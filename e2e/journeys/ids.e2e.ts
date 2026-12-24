@@ -33,8 +33,10 @@ test("opening the repository's README keeps its ID in a record", async ({ page, 
 
   expect(await readFile(readme, "utf8")).toBe(text);
   expect((await stat(readme)).mtimeMs).toBe(mtimeMs);
+  // Only the records (`content/<id>.json`): `records-version` beside them is new too when this is
+  // the Nest's first record, which depends on the journeys that ran before on this worker.
   const added = [...(await fileStates(nido.at(".nido"))).keys()].filter(
-    (path) => path.startsWith("content/") && !path.endsWith("/") && !before.has(path),
+    (path) => /^content\/[^/]+\.json$/.test(path) && !before.has(path),
   );
   expect(added).toHaveLength(1);
   expect(await readFile(nido.at(".nido", added[0]!), "utf8")).toContain('"code/app/README.md"');
