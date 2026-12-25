@@ -7,7 +7,7 @@ import modernFileIconsManifest from "modern-file-icons/manifest.json";
 import path from "node:path";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import { playwright } from "@vitest/browser-playwright";
-import type { TestProjectInlineConfiguration } from "vitest/config";
+import { configDefaults, type TestProjectInlineConfiguration } from "vitest/config";
 import {
   getModernFileIconsPublicDirectory,
   getModernFileIconsRendering,
@@ -66,18 +66,15 @@ const PDFJS_LICENSES: Record<string, string[]> = {
 
 // Browser tests run with "reduce motion" on, so they never wait on an animation. Stories tagged
 // "motion" run in a second project with animations on, to check animated closing.
-// NIDO_SKIP_BROWSER_TESTS=1 leaves both out. `bun run ci checks` sets it, since CI runs them in
-// their own jobs.
+// Both `checks` and `web-unit` skip these projects. The `stories` part runs them together.
 // `.storybook/story-limits.ts` says how long each story gets.
 const STORY_TIMEOUT = storyTimeout(process.env);
-// The CI browser runner has 4 cores and shares its machine with the Linux checks. With Vitest's
-// default there, 3 workers, a story that takes 4s on an idle machine took up to 29s, and App
-// Window Keys ran past its 30s now and then. So CI runs 2, as the journeys do
-// (`e2e/playwright.config.ts`), or NIDO_TEST_WORKERS when it's set.
-// Both self-hosted Linux runners share one 4-core machine, so CI sets NIDO_TEST_WORKERS there
-// (`.github/actions/check`): two jobs at once, each with several workers, overloaded it.
-// Vitest refuses to run projects with different worker counts together, so a cap goes to all.
+// CI leaves NIDO_TEST_WORKERS unset and limits stories to two workers to avoid timeouts.
+// A manual cap applies to every project because Vitest requires matching worker counts.
 const workerCap = testWorkers(process.env);
+// `checks` leaves unit tests to `web-unit` and also skips stories. Vitest rejects an empty
+// project list, so keep the unit project with no matching files and allow an empty run.
+const skipUnitTests = process.env.NIDO_SKIP_WEB_UNIT_TESTS === "1";
 const storyWorkers = workerCap ?? (process.env.CI ? 2 : undefined);
 const browserTestProjects: TestProjectInlineConfiguration[] =
   process.env.NIDO_SKIP_BROWSER_TESTS === "1"
@@ -253,11 +250,13 @@ export default defineConfig({
       .filter((hostname) => hostname !== ""),
   },
   test: {
+    passWithNoTests: skipUnitTests,
     projects: [
       {
         extends: true,
         test: {
           name: "unit",
+          include: skipUnitTests ? [] : configDefaults.include,
           maxWorkers: workerCap,
           globals: true,
           environment: "happy-dom",

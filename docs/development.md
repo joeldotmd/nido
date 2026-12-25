@@ -14,13 +14,24 @@ Run the full repository check (CI runs it on every pull request):
 bun run check
 ```
 
-Run the exact GitHub CI parity gate on Linux, Windows, or macOS (same command GitHub Actions runs):
+Run the CI checks on Linux, Windows, or macOS:
 
 ```bash
 bun run ci
 ```
 
-`bun run ci` requires the exact Bun version pinned by `packageManager`, performs a frozen dependency install, and then runs three parts in order: `checks` (the repository check without the browser tests, and the version and Git whitespace checks), `stories` (the Storybook story tests), and `journeys` (the end-to-end journeys at every size). `bun run ci <part>…` runs only the parts you name. GitHub runs `checks` on Linux and Windows for every pull request, and on macOS once the pull request is out of draft, since the one macOS runner is slow. It runs `stories` and `journeys` in their own Linux jobs. When a push to `main` has the same files as the pull request head commit whose CI passed, it skips the jobs that run really tested and runs the rest, such as any browser job the pull request skipped. Otherwise it runs everything.
+After a frozen dependency install, `bun run ci` runs four parts in this order.
+
+1. `checks` runs `bun run check` without browser tests or Web unit tests, then checks versions and Git whitespace.
+2. `web-unit` runs the Web unit tests.
+3. `stories` runs the Storybook tests.
+4. `journeys` runs the end-to-end journeys at all configured screen sizes.
+
+Use `bun run ci <part>…` to run just the parts you name. To run one journey shard, use a command such as `bun run ci journeys --shard=2/3`.
+
+Every push to a pull request, including a draft, runs `checks` and `web-unit` on GitHub's Linux, Windows, and macOS runners. Linux runs both in one job. Windows and macOS run them in parallel jobs. Linux runs Storybook tests in one job and journeys in three parallel shards. Pull requests skip each suite unless the changes could affect it.
+
+On a push to `main`, GitHub runs everything unless the files match the merged pull request's head commit and CI passed for that commit. In that case, it reuses results from the newest passing run. All five platform jobs must pass to skip the platform checks. GitHub reruns a browser suite if any of its jobs skipped or failed to complete the tests.
 
 Run the CLI directly from the repository:
 

@@ -1,7 +1,6 @@
 /**
- * NIDO_TEST_WORKERS caps how many Vitest workers run at once, as a count; anything else throws.
- * Unset or empty leaves Vitest's own default. CI sets it on the self-hosted Linux runners
- * (`.github/actions/check`).
+ * Set NIDO_TEST_WORKERS to a positive integer to cap Vitest workers manually.
+ * CI leaves it unset. An empty value also leaves the choice to the project.
  */
 export function testWorkers(env: { NIDO_TEST_WORKERS?: string }): number | undefined {
   const chosen = env.NIDO_TEST_WORKERS;

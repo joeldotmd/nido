@@ -104,8 +104,11 @@ async function quiet(page: Page, open: Set<Request>, lastActivity: () => number)
 export async function measureSaves(page: Page, options: Options): Promise<SaveRun[]> {
   // Each key's time: from the key's event to a task after the next frame, so the Page's work for
   // the key and the frame that shows it are both in it.
+  // Count only keys pressed since the reset. A callback for an earlier key, such as
+  // Home before the first round, can finish after the new round starts.
   await page.addInitScript(() => {
     Reflect.set(window, "nidoKeyTimes", []);
+    Reflect.set(window, "nidoKeysSince", 0);
     document.addEventListener(
       "keydown",
       (event) => {
@@ -113,7 +116,10 @@ export async function measureSaves(page: Page, options: Options): Promise<SaveRu
         requestAnimationFrame(() =>
           setTimeout(() => {
             const times: unknown = Reflect.get(window, "nidoKeyTimes");
-            if (Array.isArray(times)) times.push(performance.now() - start);
+            const since: unknown = Reflect.get(window, "nidoKeysSince");
+            if (Array.isArray(times) && typeof since === "number" && start >= since) {
+              times.push(performance.now() - start);
+            }
           }),
         );
       },
@@ -159,7 +165,10 @@ export async function measureSaves(page: Page, options: Options): Promise<SaveRu
   const runs: SaveRun[] = [];
   for (let n = 0; n < options.saves; n++) {
     finished.length = 0;
-    await page.evaluate(() => Reflect.set(window, "nidoKeyTimes", []));
+    await page.evaluate(() => {
+      Reflect.set(window, "nidoKeyTimes", []);
+      Reflect.set(window, "nidoKeysSince", performance.now());
+    });
     const catalogBefore = catalogStat(options.nestPath);
     const apiBefore = options.api?.() ?? null;
     const monitorBefore = options.monitor?.() ?? null;

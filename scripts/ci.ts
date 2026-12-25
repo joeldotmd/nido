@@ -29,19 +29,35 @@ if (Bun.version !== expectedBunVersion) {
   process.exit(1);
 }
 
-// The parts always run in this order, whatever order they're named in. GitHub runs each part in its
-// own job; `bun run ci` with no part names runs all three, so it's the sum of what GitHub runs.
-const partOrder = ["checks", "stories", "journeys"] as const;
+// With no names, run all parts in this order. Linux combines checks and web-unit.
+// Windows and macOS split them. Only Linux runs stories and journeys.
+const partOrder = ["checks", "web-unit", "stories", "journeys"] as const;
 type Part = (typeof partOrder)[number];
 
 const isPart = (name: string): name is Part => (partOrder as readonly string[]).includes(name);
 
-const requestedParts = process.argv.slice(2);
+// Only journeys accept Playwright's --shard=<current>/<total>.
+const shardArgs = process.argv.slice(2).filter((arg) => arg.startsWith("--shard="));
+const requestedParts = process.argv.slice(2).filter((arg) => !arg.startsWith("--shard="));
 for (const name of requestedParts) {
   if (!isPart(name)) {
-    console.error(`Unable to run part "${name}": choose checks, stories or journeys.`);
+    console.error(`Unable to run part "${name}": choose checks, web-unit, stories, or journeys.`);
     process.exit(1);
   }
+}
+const shard = shardArgs.at(-1);
+const shardMatch = shard === undefined ? null : /^--shard=([1-9]\d*)\/([1-9]\d*)$/.exec(shard);
+if (
+  shard !== undefined &&
+  (shardArgs.length > 1 ||
+    !shardMatch ||
+    Number(shardMatch[1]) > Number(shardMatch[2]) ||
+    requestedParts.join(" ") !== "journeys")
+) {
+  console.error(
+    `Unable to use ${shardArgs.join(" ")}: use bun run ci journeys --shard=<current>/<total> with 1 <= current <= total.`,
+  );
+  process.exit(1);
 }
 
 const parts = partOrder.filter(
@@ -51,20 +67,27 @@ const skipBrowserTests = process.env.NIDO_SKIP_BROWSER_TESTS === "1";
 
 const partCommands: Record<Part, Command[]> = {
   checks: [
-    // The browser tests run in their own parts, so `check` leaves them out here.
     {
-      label: "Repository check without the browser tests",
+      label: "Repository check excluding browser and Web unit tests",
       args: ["bun", "run", "check"],
-      env: { NIDO_SKIP_BROWSER_TESTS: "1" },
+      env: { NIDO_SKIP_BROWSER_TESTS: "1", NIDO_SKIP_WEB_UNIT_TESTS: "1" },
     },
     { label: "Version check", args: ["bun", "run", "version:check"] },
     { label: "Git whitespace check", args: ["git", "diff", "--check"] },
+  ],
+  // Without the Storybook projects, test:web runs only the unit tests.
+  "web-unit": [
+    {
+      label: "Web unit tests",
+      args: ["bun", "run", "test:web"],
+      env: { NIDO_SKIP_BROWSER_TESTS: "1" },
+    },
   ],
   stories: [{ label: "Storybook story tests", args: ["bun", "run", "test:web:stories"] }],
   journeys: [
     {
       label: "End-to-end journeys at every size",
-      args: ["bun", "run", "test:e2e:all-sizes"],
+      args: ["bun", "run", "test:e2e:all-sizes", ...shardArgs],
       // One build of the Web app for the run, not a dev server per worker (e2e/support/global-setup.ts).
       env: { NIDO_E2E_WEB: "built" },
     },
@@ -75,7 +98,7 @@ const commands: Command[] = [
   { label: "Install dependencies", args: ["bun", "install", "--frozen-lockfile"] },
 ];
 for (const part of parts) {
-  if (part !== "checks" && skipBrowserTests) {
+  if ((part === "stories" || part === "journeys") && skipBrowserTests) {
     console.log(`Skipping the ${part} part (NIDO_SKIP_BROWSER_TESTS=1).`);
     continue;
   }
@@ -89,7 +112,7 @@ const environment = {
 };
 
 console.log(
-  `CI parity environment: ${process.platform}, Bun ${Bun.version}; parts: ${parts.join(", ")}`,
+  `CI parity environment: ${process.platform}, Bun ${Bun.version}; parts: ${parts.join(", ")}${shard ? ` (${shard})` : ""}`,
 );
 
 for (const command of commands) {

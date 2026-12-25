@@ -24,13 +24,20 @@ const browserJob = (name: string, tests: "success" | "skipped"): Job => ({
   ],
 });
 
-/** The jobs of a pull request run that passed and ran every test. */
-const everythingRan: Job[] = [
+const checkJobs: Job[] = [
   check("Check (Linux)"),
   check("Check (Windows)"),
+  check("Web unit tests (Windows)"),
   check("Check (macOS)"),
+  check("Web unit tests (macOS)"),
+];
+const journeyShards = ["Journeys (1/3)", "Journeys (2/3)", "Journeys (3/3)"];
+
+/** The jobs of a pull request run that passed and ran every test. */
+const everythingRan: Job[] = [
+  ...checkJobs,
   browserJob("Story tests", "success"),
-  browserJob("Journeys", "success"),
+  ...journeyShards.map((name) => browserJob(name, "success")),
 ];
 
 type FakeOptions = {
@@ -64,7 +71,7 @@ const nothingTested = { checks: false, stories: false, journeys: false };
 const same = `${mergeSha} has the same files as pull request #7's head commit ${headSha}, which passed CI run 42.`;
 
 describe("what a push to main still has to run after its pull request's CI", () => {
-  test("when the passing run ran every job, nothing runs", async () => {
+  test("main skips all test groups when every job passed and ran its tests", async () => {
     expect(await pushToMain(fakeLookups())).toEqual({
       tested: { checks: true, stories: true, journeys: true },
       reason: `Skipped the Linux, Windows and macOS checks, the story tests and the journeys: ${same}`,
@@ -81,13 +88,11 @@ describe("what a push to main still has to run after its pull request's CI", () 
     });
   });
 
-  test("when the filter skipped both browser jobs, both run on main", async () => {
+  test("main runs both browser suites when the pull request skipped them", async () => {
     const jobs = [
-      check("Check (Linux)"),
-      check("Check (Windows)"),
-      check("Check (macOS)"),
+      ...checkJobs,
       browserJob("Story tests", "skipped"),
-      browserJob("Journeys", "skipped"),
+      ...journeyShards.map((name) => browserJob(name, "skipped")),
     ];
     expect(await pushToMain(fakeLookups({ jobs }))).toEqual({
       tested: { checks: true, stories: false, journeys: false },
@@ -95,8 +100,8 @@ describe("what a push to main still has to run after its pull request's CI", () 
     });
   });
 
-  test("a job missing from the run runs on main", async () => {
-    const jobs = everythingRan.filter((job) => job.name !== "Journeys");
+  test("a missing job makes main rerun its whole group", async () => {
+    const jobs = everythingRan.filter((job) => job.name !== "Journeys (2/3)");
     expect((await pushToMain(fakeLookups({ jobs }))).tested).toEqual({
       checks: true,
       stories: true,
@@ -104,9 +109,11 @@ describe("what a push to main still has to run after its pull request's CI", () 
     });
     const noWindows = everythingRan.filter((job) => job.name !== "Check (Windows)");
     expect((await pushToMain(fakeLookups({ jobs: noWindows }))).tested.checks).toBe(false);
+    const noWebUnit = everythingRan.filter((job) => job.name !== "Web unit tests (macOS)");
+    expect((await pushToMain(fakeLookups({ jobs: noWebUnit }))).tested.checks).toBe(false);
   });
 
-  test("a pull request run from before macOS ran on pull requests runs all three checks", async () => {
+  test("main reruns all platform jobs if the macOS check is missing", async () => {
     const noMacOS = everythingRan.filter((job) => job.name !== "Check (macOS)");
     expect(await pushToMain(fakeLookups({ jobs: noMacOS }))).toEqual({
       tested: { checks: false, stories: true, journeys: true },
@@ -114,54 +121,19 @@ describe("what a push to main still has to run after its pull request's CI", () 
     });
   });
 
-  test("a draft pull request run, whose macOS check skipped, runs all three checks", async () => {
-    const draft = everythingRan.map((job) =>
-      job.name === "Check (macOS)" ? { ...job, conclusion: "skipped" } : job,
-    );
-    expect(await pushToMain(fakeLookups({ jobs: draft }))).toEqual({
-      tested: { checks: false, stories: true, journeys: true },
-      reason: `Skipped the story tests and the journeys: ${same} Running what that run didn't test: the Linux, Windows and macOS checks.`,
-    });
-  });
-
-  test("a draft run and the ready run that ran only macOS together skip everything", async () => {
-    const draft = everythingRan.map((job) =>
-      job.name === "Check (macOS)" ? { ...job, conclusion: "skipped" } : job,
-    );
-    const ready = everythingRan.map((job) =>
-      job.name === "Check (macOS)" ? job : { ...job, conclusion: "skipped" },
-    );
-    const runs: [number, Job[]][] = [
-      [42, ready],
-      [41, draft],
-    ];
-    expect(await pushToMain(fakeLookups({ runs }))).toEqual({
-      tested: { checks: true, stories: true, journeys: true },
-      reason: `Skipped the Linux, Windows and macOS checks, the story tests and the journeys: ${mergeSha} has the same files as pull request #7's head commit ${headSha}, which passed CI runs 42 and 41.`,
-    });
-  });
-
-  test("with only the ready run passing, what the draft run tested runs on main", async () => {
-    const ready = everythingRan.map((job) =>
-      job.name === "Check (macOS)" ? job : { ...job, conclusion: "skipped" },
-    );
-    expect(await pushToMain(fakeLookups({ runs: [[42, ready]] }))).toEqual({
-      tested: nothingTested,
-      reason: `Ran every check: ${same} That run tested none of the parts main would skip.`,
-    });
-  });
-
-  test("a job counts when it passed in any of the runs", async () => {
+  test("main ignores results from older passing runs", async () => {
     const linuxFailed = everythingRan.map((job) =>
       job.name === "Check (Linux)" ? { ...job, conclusion: "failure" } : job,
     );
-    const linuxOnly = [check("Check (Linux)")];
     const runs: [number, Job[]][] = [
-      [42, linuxFailed],
-      [43, linuxOnly],
+      [43, linuxFailed],
+      [42, everythingRan],
     ];
-    expect((await pushToMain(fakeLookups({ runs }))).tested.checks).toBe(true);
-    expect((await pushToMain(fakeLookups({ jobs: linuxFailed }))).tested.checks).toBe(false);
+    expect((await pushToMain(fakeLookups({ runs }))).tested).toEqual({
+      checks: false,
+      stories: true,
+      journeys: true,
+    });
   });
 
   test("a run with none of the jobs runs everything", async () => {
@@ -246,25 +218,32 @@ describe("which parts a run's jobs really tested", () => {
       ...browserJob("Story tests", "success"),
       steps: [{ name: testsStep, conclusion: "failure" }],
     };
-    const noTestsStep: Job = { name: "Journeys", conclusion: "success", steps: [] };
-    const checks = [check("Check (Linux)"), check("Check (Windows)"), check("Check (macOS)")];
-    expect(partsTested([...checks, failedTests])).toEqual({
+    const noTestsStep: Job = { name: "Journeys (1/3)", conclusion: "success", steps: [] };
+    expect(partsTested([...checkJobs, failedTests])).toEqual({
       checks: true,
       stories: false,
       journeys: false,
     });
-    expect(partsTested([noTestsStep]).journeys).toBe(false);
+    const otherShards = journeyShards.slice(1).map((name) => browserJob(name, "success"));
+    expect(partsTested([noTestsStep, ...otherShards]).journeys).toBe(false);
   });
 
-  test("Linux, Windows and macOS count only when all three passed", () => {
-    const windowsSkipped: Job = { ...check("Check (Windows)"), conclusion: "skipped" };
-    const macOSFailed: Job = { ...check("Check (macOS)"), conclusion: "failure" };
-    expect(
-      partsTested([check("Check (Linux)"), windowsSkipped, check("Check (macOS)")]).checks,
-    ).toBe(false);
-    expect(
-      partsTested([check("Check (Linux)"), check("Check (Windows)"), macOSFailed]).checks,
-    ).toBe(false);
+  test("main skips platform checks only if all five jobs passed", () => {
+    const failed = (name: string): Job[] =>
+      checkJobs.map((job) => (job.name === name ? { ...job, conclusion: "failure" } : job));
+    expect(partsTested(checkJobs).checks).toBe(true);
+    for (const { name } of checkJobs) expect(partsTested(failed(name)).checks).toBe(false);
+  });
+
+  test("the journeys count only when every shard ran its tests", () => {
+    const shards = journeyShards.map((name) => browserJob(name, "success"));
+    expect(partsTested(shards).journeys).toBe(true);
+    for (const skipped of journeyShards) {
+      const jobs = journeyShards.map((name) =>
+        browserJob(name, name === skipped ? "skipped" : "success"),
+      );
+      expect(partsTested(jobs).journeys).toBe(false);
+    }
   });
 });
 

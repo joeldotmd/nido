@@ -3,49 +3,25 @@ name: CI
 on:
   push:
     branches: [main]
-  # The default types, plus `ready_for_review`: taking a pull request out of draft starts a new run,
-  # which runs only `Check (macOS)`. The draft run already ran every other job on the same commit.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   # One run per PR (or per branch); a newer push replaces an older run on a PR, never on main.
-  # Taking a PR out of draft starts a run in a group of its own, so it never cancels the draft run,
-  # whose results the PR keeps: `scripts/already-tested.ts` reads both runs together. A newer push
-  # doesn't cancel that run either: `Check (macOS)`'s own group below does.
-  group: >-
-    ci-${{ github.event.pull_request.number || github.ref
-    }}${{ github.event.action == 'ready_for_review' && '-ready' || '' }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every job only reads. A job that needs more grants it in its own `permissions`.
 permissions:
   contents: read
 
-# Linux, Windows and macOS jobs run on self-hosted runners only while the repository is private,
-# and never for a pull request from a fork: anyone could then run code on those machines.
-# Otherwise they run on GitHub's runners (`ubuntu-latest`, `windows-latest`, `macos-latest`). A
-# push has no pull request, so it counts as the repository's own.
-# A repository variable set to `true` moves one OS's jobs to GitHub's runner in the private
-# repository too, for example while its self-hosted runner is down: `CI_LINUX_ON_GITHUB` (every
-# Linux job, the browser jobs included), `CI_WINDOWS_ON_GITHUB` and `CI_MACOS_ON_GITHUB`. Unset or
-# any other value keeps the self-hosted runner. Steps for self-hosted machines only check
-# `runner.environment == 'self-hosted'`, so they skip on GitHub's runners.
 jobs:
-  # On a push to `main`, find what the merged pull request's passing CI runs (the draft run and the
-  # run that took it out of draft) already tested on these exact files (`scripts/already-tested.ts`):
-  # Linux, Windows and macOS, and each browser job whose tests really ran there. Those jobs skip; the
-  # rest run. Pull requests skip this job.
-  # If it fails, the run is red and every other job still runs.
+  # On main, reuse results from the newest passing CI run for the merged PR's head commit
+  # only if the trees match. A missing job or skipped test step reruns its whole group.
+  # If the lookup fails, run all checks.
   tested:
     name: Check what the pull request tested
     if: github.event_name == 'push'
-    runs-on: >-
-      ${{ github.event.repository.private
-      && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && vars.CI_LINUX_ON_GITHUB != 'true'
-      && fromJSON('["self-hosted", "linux-ci"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
@@ -65,17 +41,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun scripts/already-tested.ts
 
-  # GitHub's runners only. A branch restores its own caches and `main`'s, and only a job that runs
-  # saves one. When `tested` skips the checks on `main`, nothing saves `main`'s caches, so every new
-  # pull request branch would start cold. This job installs on each OS and saves the caches, without
-  # running any checks. Linux also caches Playwright's Chromium for the browser tests. `main` skips a
-  # browser job only when it skips the checks too, so this covers it. Self-hosted runners keep their
-  # caches on the machine, so a private repository skips this job, even for an OS that a
-  # `CI_*_ON_GITHUB` variable moves to GitHub's runner: its pull requests can then start cold.
+  # New branches can restore caches from main. When main skips the platform checks,
+  # populate its caches on each OS, including Chromium on Linux.
   caches:
     name: Save caches (${{ matrix.os }})
     needs: tested
-    if: ${{ !cancelled() && !github.event.repository.private && needs.tested.outputs.checks == 'true' }}
+    if: ${{ !cancelled() && needs.tested.outputs.checks == 'true' }}
     strategy:
       matrix:
         include:
@@ -96,142 +67,83 @@ jobs:
           part: ${{ matrix.part }}
           install-only: true
 
-  # Linux, Windows and macOS run at the same time, and each runs to the end on its own.
+  # Allow time for cold installs and slow runs. Each parallel test job gets the full
+  # timeout for its platform or browser suite.
   linux:
     name: Check (Linux)
     needs: tested
-    # `!cancelled()` lets it run when `tested` was skipped (a pull request) or failed. Taking a pull
-    # request out of draft doesn't run it again: the draft run ran it on the same commit.
-    if: >-
-      ${{ !cancelled() && needs.tested.outputs.checks != 'true'
-      && github.event.action != 'ready_for_review' }}
-    runs-on: >-
-      ${{ github.event.repository.private
-      && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && vars.CI_LINUX_ON_GITHUB != 'true'
-      && fromJSON('["self-hosted", "linux-ci"]') || 'ubuntu-latest' }}
-    # A stuck job fails after 55m instead of holding a runner for hours. On the self-hosted Linux
-    # runner the checks run 2 test workers (`.github/actions/check`): 19m beside the story tests,
-    # and 38m beside browser jobs on 2 workers. 55m leaves room for a busy machine, under the Bun
-    # cache's 60m grace period (`scripts/runner-cache.ts`).
+    # `!cancelled()` lets it run when `tested` was skipped (a pull request) or failed.
+    if: ${{ !cancelled() && needs.tested.outputs.checks != 'true' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      # Both self-hosted Linux runners share one machine, where an API test that takes 0.7s alone
-      # took 6.3s beside the journeys. Bun adds BUN_OPTIONS to every `bun` command, so each
-      # `bun test` gets 15s there, as on Windows and macOS. Tests that set their own limit keep it.
-      # A developer's machine keeps Bun's 5s, so slow tests still fail there.
-      - name: Give each Bun test 15s on the shared self-hosted Linux machine
-        if: runner.environment == 'self-hosted'
-        run: echo "BUN_OPTIONS=--timeout=15000" >> "$GITHUB_ENV"
       - uses: ./.github/actions/check
         with:
-          part: checks
-      # The tests that only run as root, run as root in a rootless Podman container. It fails if one
-      # is skipped, and when the runner has no Podman. Linux only. See `scripts/root-tests.ts`.
+          part: checks web-unit
+      # Run as root only inside the container. Any skipped test fails this step.
       - name: Run the root-only tests
         if: ${{ !cancelled() }}
         shell: bash
         run: bun scripts/root-tests.ts
 
+  # Windows and macOS run Web unit tests alongside the other checks. A failure in
+  # either job leaves the other running so both report their results.
   windows:
-    name: Check (Windows)
+    name: ${{ matrix.name }}
     needs: tested
-    # `!cancelled()` lets it run when `tested` was skipped (a pull request) or failed. Taking a pull
-    # request out of draft doesn't run it again: the draft run ran it on the same commit.
-    if: >-
-      ${{ !cancelled() && needs.tested.outputs.checks != 'true'
-      && github.event.action != 'ready_for_review' }}
-    runs-on: >-
-      ${{ github.event.repository.private
-      && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && vars.CI_WINDOWS_ON_GITHUB != 'true'
-      && fromJSON('["self-hosted", "windows-ci"]') || 'windows-latest' }}
-    # The self-hosted Windows PC takes about 19m a job: give it room.
+    # `!cancelled()` lets it run when `tested` was skipped (a pull request) or failed.
+    if: ${{ !cancelled() && needs.tested.outputs.checks != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Check (Windows)
+            part: checks
+          - name: Web unit tests (Windows)
+            part: web-unit
+    runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      # The Git-heavy tests take up to 7.2s on the self-hosted Windows PC, past Bun's 5s default.
-      # Bun adds BUN_OPTIONS to every `bun` command, so each `bun test` gets 15s there. Tests that
-      # set their own limit keep it. A developer's machine keeps 5s, so slow tests still fail there.
-      # Bash, like `.github/actions/check`'s steps: the default shell on Windows is PowerShell.
-      - name: Give each Bun test 15s on the self-hosted Windows PC
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: echo "BUN_OPTIONS=--timeout=15000" >> "$GITHUB_ENV"
       - uses: ./.github/actions/check
         with:
-          part: checks
+          part: ${{ matrix.part }}
 
-  # The self-hosted Mac takes about 25m a job and is the only one, so a draft pull request skips this
-  # job: it shows as skipped, not failed. It runs once the pull request is ready for review, in a run
-  # of its own, and on pushes to `main`. Linux, Windows and the browser jobs still run on every push,
-  # drafts included.
   macos:
-    name: Check (macOS)
+    name: ${{ matrix.name }}
     needs: tested
-    # A newer push to a pull request cancels this job in an older run, the run that took the pull
-    # request out of draft included, so the Mac doesn't keep testing a commit that's gone. On `main`
-    # each run has a group of its own, so nothing is cancelled.
-    concurrency:
-      group: ci-macos-${{ github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     # `!cancelled()` lets it run when `tested` was skipped (a pull request) or failed.
-    if: >-
-      ${{ !cancelled() && needs.tested.outputs.checks != 'true'
-      && !github.event.pull_request.draft }}
-    runs-on: >-
-      ${{ github.event.repository.private
-      && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && vars.CI_MACOS_ON_GITHUB != 'true'
-      && fromJSON('["self-hosted", "macos-ci"]') || 'macos-latest' }}
-    # The self-hosted Mac is slow: give it room.
+    if: ${{ !cancelled() && needs.tested.outputs.checks != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Check (macOS)
+            part: checks
+          - name: Web unit tests (macOS)
+            part: web-unit
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      # The Git-heavy tests take 5.5s to 5.9s on that Mac. Same 15s limit as the Windows PC above.
-      - name: Give each Bun test 15s on the self-hosted Mac
-        if: runner.environment == 'self-hosted'
-        run: echo "BUN_OPTIONS=--timeout=15000" >> "$GITHUB_ENV"
       - uses: ./.github/actions/check
         with:
-          part: checks
+          part: ${{ matrix.part }}
 
-  # The browser tests check the UI, which doesn't depend on the operating system, so they run on
-  # Linux only, each group in its own job. They start with the Linux check, not after it. Like the
-  # Linux and Windows checks, they don't run again when a pull request is taken out of draft. On a
-  # pull request, each group skips its tests when the pull request can't affect them. On a push to
-  # `main` the filter never skips: a job skips only when `tested` found that the pull request really
-  # ran its tests on the same files.
-  # The story tests' filter runs in a job of its own, on any Linux runner: when it finds nothing to
-  # test, `Story tests` shows as skipped and never waits for a runner. If the filter fails, the run
-  # is red and the story tests still run. The journeys' filter is a step in their own job: it shows
-  # green, with the reason in its summary.
-  # On self-hosted runners, both browser jobs need the `linux-browser` label, which only one runner
-  # has, so they wait for it and run one at a time. Both Linux runners share one machine, and the
-  # story tests fail often when they share it with another job: their waits run out. GitHub keeps a
-  # job waiting for a runner and never cancels it for that, unlike a `concurrency` group, which
-  # keeps only one pending job and cancels the older ones. The filter and the checks run on any
-  # Linux runner.
+  # On pull requests, filter stories in a separate job so GitHub can skip allocating
+  # a runner for Story tests. If the filter fails, the tests still run.
+  # Each journey shard filters its own tests and reports any skip in its summary.
   story-changes:
     name: Check what the story tests need
-    if: >-
-      ${{ github.event_name == 'pull_request' && github.event.action != 'ready_for_review' }}
-    runs-on: >-
-      ${{ github.event.repository.private
-      && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && vars.CI_LINUX_ON_GITHUB != 'true'
-      && fromJSON('["self-hosted", "linux-ci"]') || 'ubuntu-latest' }}
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       run: ${{ steps.changes.outputs.run }}
@@ -251,16 +163,8 @@ jobs:
     needs: [tested, story-changes]
     if: >-
       ${{ !cancelled() && needs.tested.outputs.stories != 'true'
-      && github.event.action != 'ready_for_review'
       && needs.story-changes.outputs.run != 'false' }}
-    runs-on: >-
-      ${{ github.event.repository.private
-      && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && vars.CI_LINUX_ON_GITHUB != 'true'
-      && fromJSON('["self-hosted", "linux-ci", "linux-browser"]') || 'ubuntu-latest' }}
-    # On the self-hosted runner the story tests run 1 worker (`.github/actions/check`). They took 16m
-    # with the machine to themselves and 24m beside a check, past the old 20m limit.
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -272,22 +176,17 @@ jobs:
         with:
           part: stories
 
+  # Playwright keeps each file together within a screen size. Different sizes can land
+  # on different shards. Let all three shards finish even if one fails.
   journeys:
-    name: Journeys
+    name: Journeys (${{ matrix.shard }})
     needs: tested
-    if: >-
-      ${{ !cancelled() && needs.tested.outputs.journeys != 'true'
-      && github.event.action != 'ready_for_review' }}
-    runs-on: >-
-      ${{ github.event.repository.private
-      && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && vars.CI_LINUX_ON_GITHUB != 'true'
-      && fromJSON('["self-hosted", "linux-ci", "linux-browser"]') || 'ubuntu-latest' }}
-    # The journeys run on 2 workers (`.github/actions/check`), each with its own sample Home, and
-    # take 20m to 29m, so 30m cut off runs that would have passed: one was on pace for 40m to 43m.
-    # 50m leaves room for that. On 1 worker they took 41m alone, too close to 50m.
-    # Bring it down once the journeys are faster or split across jobs.
+    if: ${{ !cancelled() && needs.tested.outputs.journeys != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
+    runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       # Two commits deep: on a pull request, HEAD is GitHub's merge commit and HEAD^1 the base.
@@ -301,7 +200,7 @@ jobs:
         run: bun scripts/browser-test-changes.ts journeys
       # The journeys run 2 Playwright workers at once, each with a browser and its own servers.
       # Sample the machine's memory in use every 5s while they run, and log the peak afterwards.
-      # `free -m` counts the whole machine, so jobs on other runners there count too.
+      # `free -m` counts the whole machine.
       - name: Watch memory
         if: steps.changes.outputs.run == 'true' && runner.os == 'Linux'
         run: |
@@ -313,6 +212,21 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         with:
           part: journeys
+          shard: ${{ matrix.shard }}
+      # Keep traces, error reports, and any screenshots for 7 days. Use the zero-based
+      # job index because shard names contain a slash. Include the attempt so a rerun
+      # can upload its own artifact.
+      - name: Keep the failed journeys' traces
+        if: ${{ failure() && steps.changes.outputs.run == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journeys-failures-shard-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
+          path: |
+            e2e/test-results/**/trace.zip
+            e2e/test-results/**/error-context.md
+            e2e/test-results/**/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Show peak memory
         if: ${{ !cancelled() && steps.changes.outputs.run == 'true' && runner.os == 'Linux' }}
         run: >-

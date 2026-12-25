@@ -1,19 +1,8 @@
 // Decides what a push to `main` still has to run after its pull request's CI.
 //
-// It finds the pull request the pushed commit merged, and the passing CI runs for that pull
-// request's head commit. If the pushed commit's tree is identical to that head commit's tree,
-// `main` didn't move under the pull request, so the jobs that run really tested would test the same
-// files again. It reads the jobs of all those runs together: Linux, Windows and macOS are tested
-// when each passed in one of them, and each browser job when its tests step really ran in one of
-// them, not when the pull request filter skipped it. Anything else runs everything: a different
-// tree, no pull request, no passing run or a failed lookup. A job that's missing or shaped
-// differently makes only its own part run again. A pull request run from before macOS ran on pull
-// requests has no macOS job, so `main` runs all three checks. On `main` the browser jobs' filter
-// never skips, so a browser job that runs there runs its full tests.
-//
-// A draft pull request's run skips macOS. Taking the pull request out of draft starts a second run
-// on the same head commit that runs only macOS, so the checks count as tested only once both runs
-// passed. If only the draft run passed, its skipped macOS job makes `main` run all three checks.
+// Reuse only the newest passing CI run for the merged pull request's head commit,
+// and only if its tree matches the pushed tree. A failed lookup or missing match
+// runs everything. A missing job reruns its group, including all shards for journeys.
 //
 // It finds the jobs and the tests step by name (`jobNames`, `testsStep`). A renamed job or step
 // would only make `main` run it again, so `already-tested.integration.test.ts` checks that the
@@ -50,14 +39,18 @@ export type Part = "checks" | "stories" | "journeys";
 export type Tested = Record<Part, boolean>;
 export type Decision = { tested: Tested; reason: string };
 
-/** The names of the jobs in `.github/workflows/ci.yml` that a push to `main` may skip. */
-export const jobNames = {
-  linux: "Check (Linux)",
-  windows: "Check (Windows)",
-  macos: "Check (macOS)",
-  stories: "Story tests",
-  journeys: "Journeys",
-} as const;
+/** The names of the jobs in `.github/workflows/ci.yml` that a push to `main` may skip, by part. */
+export const jobNames: Record<Part, readonly string[]> = {
+  checks: [
+    "Check (Linux)",
+    "Check (Windows)",
+    "Web unit tests (Windows)",
+    "Check (macOS)",
+    "Web unit tests (macOS)",
+  ],
+  stories: ["Story tests"],
+  journeys: ["Journeys (1/3)", "Journeys (2/3)", "Journeys (3/3)"],
+};
 
 /** The step in each browser job of `.github/workflows/ci.yml` that runs its tests. */
 export const testsStep = "Run the tests";
@@ -87,17 +80,14 @@ const testsRan = (jobs: Job[], name: string) =>
   );
 
 /**
- * Which parts the jobs of one or more runs really tested: a job counts when it passed in any of
- * them. A missing job or step counts as not tested.
+ * Every job in the group must pass. A journey shard can pass after skipping its tests,
+ * so also check the test step in every browser job.
  */
 export function partsTested(jobs: Job[]): Tested {
   return {
-    checks:
-      passed(jobs, jobNames.linux) &&
-      passed(jobs, jobNames.windows) &&
-      passed(jobs, jobNames.macos),
-    stories: testsRan(jobs, jobNames.stories),
-    journeys: testsRan(jobs, jobNames.journeys),
+    checks: jobNames.checks.every((name) => passed(jobs, name)),
+    stories: jobNames.stories.every((name) => testsRan(jobs, name)),
+    journeys: jobNames.journeys.every((name) => testsRan(jobs, name)),
   };
 }
 
@@ -116,8 +106,8 @@ export async function decide(
   try {
     const pullRequest = await lookups.mergedPullRequest(sha);
     if (!pullRequest) return runAll(`no merged pull request produced ${sha}.`);
-    const runIds = await lookups.passingRuns(pullRequest);
-    if (runIds.length === 0) {
+    const [runId] = await lookups.passingRuns(pullRequest);
+    if (runId === undefined) {
       return runAll(
         `pull request #${pullRequest.number} has no passing CI run for its head commit ${pullRequest.headSha}.`,
       );
@@ -131,23 +121,19 @@ export async function decide(
         `${sha} has different files from pull request #${pullRequest.number}'s head commit ${pullRequest.headSha} (main moved).`,
       );
     }
-    const jobs = await Promise.all(runIds.map((runId) => lookups.jobsOf(runId)));
-    const tested = partsTested(jobs.flat());
+    const tested = partsTested(await lookups.jobsOf(runId));
     const parts = Object.keys(partLabels) as Part[];
     const skipped = parts.filter((part) => tested[part]).map((part) => partLabels[part]);
     const running = parts.filter((part) => !tested[part]).map((part) => partLabels[part]);
-    const one = runIds.length === 1;
-    const runs = `CI run${one ? "" : "s"} ${list(runIds.map(String))}`;
-    const those = one ? "that run" : "those runs";
-    const same = `${sha} has the same files as pull request #${pullRequest.number}'s head commit ${pullRequest.headSha}, which passed ${runs}.`;
+    const same = `${sha} has the same files as pull request #${pullRequest.number}'s head commit ${pullRequest.headSha}, which passed CI run ${runId}.`;
     if (skipped.length === 0) {
       return {
         tested,
-        reason: `Ran every check: ${same} ${one ? "That run" : "Those runs"} tested none of the parts main would skip.`,
+        reason: `Ran every check: ${same} That run tested none of the parts main would skip.`,
       };
     }
     const rest =
-      running.length === 0 ? "" : ` Running what ${those} didn't test: ${list(running)}.`;
+      running.length === 0 ? "" : ` Running what that run didn't test: ${list(running)}.`;
     return { tested, reason: `Skipped ${list(skipped)}: ${same}${rest}` };
   } catch (error) {
     return runAll(`looking up the pull request failed (${(error as Error).message}).`);

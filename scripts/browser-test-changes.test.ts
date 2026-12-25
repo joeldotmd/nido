@@ -244,8 +244,7 @@ function objectIn(value: unknown, name: string): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value));
 }
 
-// Reads the real workflow file: the story tests' filter decides in a job of its own, so a pull
-// request that can't affect them skips the whole job and never waits for a browser runner.
+// Filtering separately lets GitHub skip Story tests without allocating a runner for it.
 describe("how ci.yml runs the story tests", () => {
   const workflow: unknown = Bun.YAML.parse(
     readFileSync(path.join(root, ".github", "workflows", "ci.yml"), "utf8"),
@@ -253,26 +252,18 @@ describe("how ci.yml runs the story tests", () => {
   const jobs = objectIn(objectIn(workflow, "The workflow").jobs, "jobs");
   const job = (id: string) => objectIn(jobs[id], `jobs.${id}`);
 
-  test("a job on any Linux runner checks what the pull request can affect", () => {
+  test("a separate Ubuntu job checks whether the pull request can affect stories", () => {
     const changes = job("story-changes");
     expect(JSON.stringify(changes.steps)).toContain("bun scripts/browser-test-changes.ts stories");
     expect(changes.outputs).toEqual({ run: "${{ steps.changes.outputs.run }}" });
-    expect(String(changes["runs-on"])).toContain(`fromJSON('["self-hosted", "linux-ci"]')`);
+    expect(changes["runs-on"]).toBe("ubuntu-latest");
     expect(String(changes.if)).toContain("github.event_name == 'pull_request'");
   });
 
-  test("Story tests skip as a whole job when that check says nothing can affect them", () => {
+  test("GitHub skips the Story tests job when the filter returns false", () => {
     const stories = job("stories");
     expect(stories.needs).toEqual(["tested", "story-changes"]);
     expect(String(stories.if)).toContain("needs.story-changes.outputs.run != 'false'");
     expect(JSON.stringify(stories.steps)).not.toContain("browser-test-changes");
-  });
-
-  test("Story tests and Journeys both wait for the one browser runner", () => {
-    for (const name of ["stories", "journeys"]) {
-      expect(String(job(name)["runs-on"])).toContain(
-        `fromJSON('["self-hosted", "linux-ci", "linux-browser"]')`,
-      );
-    }
   });
 });

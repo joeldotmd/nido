@@ -65,7 +65,7 @@ Write the subject like this:
    - Go through **Files changed**. Comment on any line you want changed, or say it in the chat.
    - Check the commits too: for example, a message that breaks the commit rules, or a commit that does two things.
    - If anything needs fixing, the agent fixes it, pushes, and you look again. Rewording or splitting commits rewrites history and needs a force-push, so the agent asks first (see `git-safety.md`).
-   - When you're happy, and every CI job but `Check (macOS)` is green, tick "I reviewed every change myself". For visible changes in the Web app, add before and after screenshots in both light and dark mode. For changes to command-line output, paste the output in the Screenshots section. Then mark the PR ready for review: that runs `Check (macOS)`. Merge it once that passes (`verification.md`, "Local and GitHub Verification").
+   - Once you're happy with the changes and all CI jobs that ran have passed, tick "I reviewed every change myself". For visible changes in the Web app, add before and after screenshots in both light and dark mode. For changes to command-line output, paste the output in the Screenshots section. Then mark the PR ready for review and merge it (`verification.md`, "Local and GitHub Verification").
 6. When a review arrives, go through its comments with the human. Fix only the ones the human agrees with, and reply on GitHub to the rest, saying why not. When replying to an automated reviewer, follow "Replying to automated reviewers" below.
 
 **PR standards**

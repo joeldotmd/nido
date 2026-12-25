@@ -94,8 +94,16 @@ const job = (name: string, tests?: "success" | "skipped") => ({
   ],
 });
 
-const checkJobs = [job("Check (Linux)"), job("Check (Windows)"), job("Check (macOS)")];
-const everythingRan = [...checkJobs, job("Story tests", "success"), job("Journeys", "success")];
+const checkJobs = [
+  job("Check (Linux)"),
+  job("Check (Windows)"),
+  job("Web unit tests (Windows)"),
+  job("Check (macOS)"),
+  job("Web unit tests (macOS)"),
+];
+const journeys = (tests: "success" | "skipped") =>
+  ["Journeys (1/3)", "Journeys (2/3)", "Journeys (3/3)"].map((name) => job(name, tests));
+const everythingRan = [...checkJobs, job("Story tests", "success"), ...journeys("success")];
 const sameTree = { [mergeSha]: "t1", [headSha]: "t1" };
 
 const passingRun = {
@@ -136,7 +144,7 @@ async function runScript(apiUrl: string) {
 }
 
 describe("the already-tested command-line part", () => {
-  test("when the passing run ran every job, nothing still runs", async () => {
+  test("main skips all test groups when every job passed and ran its tests", async () => {
     const result = await runScript(fakeGitHub({ trees: sameTree, runs: [passingRun] }));
     expect(result.exitCode).toBe(0);
     expect(result.output).toBe("checks=true\nstories=true\njourneys=true\n");
@@ -144,65 +152,44 @@ describe("the already-tested command-line part", () => {
     expect(result.summary).not.toContain("Running what that run didn't test");
   });
 
-  test("a browser job the filter skipped on the pull request runs on main", async () => {
-    const jobs = [...checkJobs, job("Story tests", "success"), job("Journeys", "skipped")];
+  test("main runs the journeys when the pull request skipped their tests", async () => {
+    const jobs = [...checkJobs, job("Story tests", "success"), ...journeys("skipped")];
     const result = await runScript(fakeGitHub({ trees: sameTree, runs: [passingRun], jobs }));
     expect(result.output).toBe("checks=true\nstories=true\njourneys=false\n");
     expect(result.summary).toContain("Running what that run didn't test: the journeys.");
   });
 
-  test("when the filter skipped both browser jobs, both run on main", async () => {
-    const jobs = [...checkJobs, job("Story tests", "skipped"), job("Journeys", "skipped")];
+  test("main runs both browser suites when the pull request skipped them", async () => {
+    const jobs = [...checkJobs, job("Story tests", "skipped"), ...journeys("skipped")];
     const result = await runScript(fakeGitHub({ trees: sameTree, runs: [passingRun], jobs }));
     expect(result.output).toBe("checks=true\nstories=false\njourneys=false\n");
   });
 
-  test("a job missing from the run, or shaped differently, runs on main", async () => {
+  test("main runs stories without step results and journeys without shard results", async () => {
     const jobs = [...checkJobs, { name: "Story tests", conclusion: "success" }];
     const result = await runScript(fakeGitHub({ trees: sameTree, runs: [passingRun], jobs }));
     expect(result.output).toBe("checks=true\nstories=false\njourneys=false\n");
   });
 
-  test("a run without the macOS check runs all three checks on main", async () => {
+  test("main reruns all platform jobs if the macOS check is missing", async () => {
     const jobs = everythingRan.filter((candidate) => candidate.name !== "Check (macOS)");
     const result = await runScript(fakeGitHub({ trees: sameTree, runs: [passingRun], jobs }));
     expect(result.output).toBe("checks=false\nstories=true\njourneys=true\n");
   });
 
-  test("the draft run and the ready run that ran only macOS count together", async () => {
-    const skipped = (candidate: ReturnType<typeof job>) => ({
-      ...candidate,
-      conclusion: "skipped",
-    });
-    const ready = everythingRan.map((candidate) =>
-      candidate.name === "Check (macOS)" ? candidate : skipped(candidate),
-    );
-    const draft = everythingRan.map((candidate) =>
-      candidate.name === "Check (macOS)" ? skipped(candidate) : candidate,
+  test("main ignores results from older passing runs", async () => {
+    const linuxFailed = everythingRan.map((candidate) =>
+      candidate.name === "Check (Linux)" ? { ...candidate, conclusion: "failure" } : candidate,
     );
     const api = fakeGitHub({
       trees: sameTree,
       runs: [passingRun, { ...passingRun, id: 41 }],
-      jobs: ready,
-      jobsByRun: { 41: draft },
-    });
-    const result = await runScript(api);
-    expect(result.output).toBe("checks=true\nstories=true\njourneys=true\n");
-    expect(result.summary).toContain("which passed CI runs 42 and 41.");
-  });
-
-  test("the ready run alone doesn't count what only the draft run tested", async () => {
-    const ready = everythingRan.map((candidate) =>
-      candidate.name === "Check (macOS)" ? candidate : { ...candidate, conclusion: "skipped" },
-    );
-    const draftFailed = { ...passingRun, id: 41, conclusion: "failure" };
-    const api = fakeGitHub({
-      trees: sameTree,
-      runs: [passingRun, draftFailed],
-      jobs: ready,
+      jobs: linuxFailed,
       jobsByRun: { 41: everythingRan },
     });
-    expect((await runScript(api)).output).toBe("checks=false\nstories=false\njourneys=false\n");
+    const result = await runScript(api);
+    expect(result.output).toBe("checks=false\nstories=true\njourneys=true\n");
+    expect(result.summary).toContain("which passed CI run 42.");
   });
 
   test("a different tree runs everything", async () => {
@@ -236,16 +223,44 @@ describe("the already-tested command-line part", () => {
 // making every push to `main` run that job again.
 describe("the names the script looks up in .github/workflows/ci.yml", () => {
   const workflowFile = path.join(import.meta.dir, "..", ".github", "workflows", "ci.yml");
-  const workflow = Bun.YAML.parse(readFileSync(workflowFile, "utf8")) as {
-    jobs: Record<string, { name?: string; steps?: { name?: string }[] }>;
+  type WorkflowJob = {
+    name?: string;
+    strategy?: { matrix?: { include?: Record<string, string>[]; shard?: string[] } };
+    steps?: { name?: string }[];
   };
-  const jobs = Object.values(workflow.jobs);
+  const workflow = Bun.YAML.parse(readFileSync(workflowFile, "utf8")) as {
+    jobs: Record<string, WorkflowJob>;
+  };
+  // GitHub reports the job name after substituting the matrix values.
+  const namesOf = (job: WorkflowJob): string[] => {
+    const name = job.name ?? "";
+    const matrix = job.strategy?.matrix;
+    if (!name.includes("${{")) return [name];
+    if (matrix?.include) {
+      return matrix.include.map((entry) =>
+        name.replace(/\$\{\{ matrix\.(\w+) \}\}/g, (_, key: string) => entry[key] ?? ""),
+      );
+    }
+    return (matrix?.shard ?? []).map((shard) => name.replace("${{ matrix.shard }}", shard));
+  };
+  const jobs = Object.values(workflow.jobs).flatMap((job) =>
+    namesOf(job).map((name) => ({ name, steps: job.steps })),
+  );
 
-  test.each(Object.values(jobNames))("a job is named %s", (name) => {
+  test.each(Object.values(jobNames).flat())("a job is named %s", (name) => {
     expect(jobs.map((job) => job.name)).toContain(name);
   });
 
-  test.each([jobNames.stories, jobNames.journeys])(
+  test("the script lists exactly the platform and browser jobs in the workflow", () => {
+    const listed = Object.values(jobNames).flat();
+    const inWorkflow = jobs
+      .map((job) => job.name)
+      .filter((name) => /^(Check|Web unit tests|Story tests|Journeys)\b/.test(name))
+      .filter((name) => !name.startsWith("Check what"));
+    expect(inWorkflow.toSorted()).toEqual(listed.toSorted());
+  });
+
+  test.each([...jobNames.stories, ...jobNames.journeys])(
     `the %s job has a step named "${testsStep}"`,
     (name) => {
       const job = jobs.find((candidate) => candidate.name === name);
