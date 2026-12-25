@@ -377,10 +377,12 @@ test(
     await inTable(page, nido, "phone-table-wide", "Lyon", `# Trip\n\n${wide}\n\nAfter.\n`);
     for (let step = 0; step < 9; step++) await page.keyboard.press("Tab");
     await expect.poll(() => cursorBlock(page)).toBe("15:00");
-    // Tab selects the cell's words; with the cursor alone in it, the handles show.
-    await page.keyboard.press("End");
+    // Wait for the table to redraw after Tab scrolls it sideways. If we press End sooner,
+    // the redraw can restore the selected text before the editor sees the caret.
     const shown = page.locator(".nido-page-content table");
     await expect(shown).toHaveAttribute("data-nido-more-left", "");
+    // End clears the selection so the table handles appear.
+    await page.keyboard.press("End");
     const box = (await shown.boundingBox())!;
     const row = (await handle(page, "Row actions").boundingBox())!;
     expect(row.x + row.width).toBeLessThanOrEqual(box.x);

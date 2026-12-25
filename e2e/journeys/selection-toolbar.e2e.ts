@@ -222,6 +222,14 @@ test("over a longer selection it sits above the first line; at the Page's top, u
 
   // Selected on to the Page's end, past the window's bottom: under the first line, in sight.
   await page.keyboard.press("ControlOrMeta+Shift+End");
+  // Wait for the editor to read the selection. Otherwise it can scroll back to the Page's
+  // end after we bring the first line into view, hiding the toolbar.
+  await expect
+    .poll(() => editorSelection(page))
+    .toEqual({
+      from: { text: NEXT, offset: NEXT.indexOf("tram") },
+      to: { text: "Line 40.", offset: 8 },
+    });
   await editor(page)
     .getByText(NEXT, { exact: true })
     .evaluate((line) => line.scrollIntoView({ block: "start" }));
