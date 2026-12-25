@@ -127,10 +127,7 @@ function ContextMenuContent({
       side="right"
       sideOffset={2}
       align="start"
-      className={cn(
-        "max-h-(--available-height) min-w-(--context-menu-min-width) overflow-x-hidden overflow-y-auto",
-        className,
-      )}
+      className={cn("min-w-(--context-menu-min-width)", className)}
       {...props}
     />
   );

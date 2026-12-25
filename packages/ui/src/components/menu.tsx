@@ -112,8 +112,9 @@ function cancelableAt(target: HTMLElement, name: string, handler?: (event: Event
   return event;
 }
 
+/** Where a menu is too tall for the window, it stops at the window's edge and scrolls inside. */
 const POPUP_CLASS =
-  "nido-motion-fast bg-popover text-popover-foreground data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 rounded-menu shadow-(--menu-shadow) z-50 min-w-(--menu-min-width) origin-(--transform-origin) border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) outline-none";
+  "max-h-(--available-height) overflow-x-hidden overflow-y-auto nido-motion-fast bg-popover text-popover-foreground data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 rounded-menu shadow-(--menu-shadow) z-50 min-w-(--menu-min-width) origin-(--transform-origin) border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) outline-none";
 
 type Placement = Pick<
   MenuPrimitive.Positioner.Props,
@@ -457,7 +458,7 @@ function MenuSubContent({
           data-slot={slot}
           className={cn(
             POPUP_CLASS,
-            "min-w-(--submenu-min-width) overflow-hidden shadow-(--submenu-shadow)",
+            "min-w-(--submenu-min-width) shadow-(--submenu-shadow)",
             className,
           )}
           onKeyDown={keepTab(onKeyDown)}

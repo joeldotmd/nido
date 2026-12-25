@@ -10,6 +10,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./dropdown-menu";
 
@@ -38,6 +41,65 @@ function DropdownExample() {
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** A menu of `count` items whose button sits `top` down the window, its items in a submenu or not. */
+function MenuAt({
+  top,
+  count,
+  submenu = false,
+}: {
+  top: string;
+  count: number;
+  submenu?: boolean;
+}) {
+  const items = Array.from({ length: count }, (_, index) => (
+    <DropdownMenuItem key={index}>Item {index + 1}</DropdownMenuItem>
+  ));
+  return (
+    <div className="fixed left-4" style={{ top }}>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline">Open menu</Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-56">
+          {submenu ? (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>More</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>{items}</DropdownMenuSubContent>
+            </DropdownMenuSub>
+          ) : (
+            items
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+/** Waits until a menu has been placed, and gives back where it is. */
+async function placed(menu: HTMLElement) {
+  await waitFor(() => expect(getComputedStyle(menu.parentElement ?? menu).opacity).toBe("1"));
+  return menu.getBoundingClientRect();
+}
+
+/** Expects End to reach a long menu's last item, scrolled into view inside the menu. */
+async function scrollsToItsEnd(menu: HTMLElement, last: string) {
+  await expect(menu.scrollHeight).toBeGreaterThan(menu.clientHeight);
+  await userEvent.keyboard("{End}");
+  const item = within(menu).getByRole("menuitem", { name: last });
+  await waitFor(() => expect(item).toHaveFocus());
+  const box = menu.getBoundingClientRect();
+  const itemBox = item.getBoundingClientRect();
+  await expect(itemBox.top).toBeGreaterThanOrEqual(box.top);
+  await expect(itemBox.bottom).toBeLessThanOrEqual(box.bottom);
+}
+
+async function openMenu(canvasElement: HTMLElement) {
+  const trigger = within(canvasElement).getByRole("button", { name: "Open menu" });
+  await userEvent.click(trigger);
+  const menu = await within(document.body).findByRole("menu");
+  return { trigger: trigger.getBoundingClientRect(), menu, box: await placed(menu) };
 }
 
 const meta = {
@@ -142,5 +204,56 @@ export const FocusBackRightAfterAPick: Story = {
     await expect(trigger).toHaveFocus();
     await waitFor(() => expect(body.queryByRole("menu")).toBeNull(), { timeout: 5000 });
     await expect(trigger).toHaveFocus();
+  },
+};
+
+export const OpensWhereItFits: Story = {
+  render: () => <MenuAt top="85%" count={6} />,
+  play: async ({ canvasElement }) => {
+    // Too little room below its button, so it opens above, whole.
+    const { trigger, menu, box } = await openMenu(canvasElement);
+    await expect(box.bottom).toBeLessThanOrEqual(trigger.top + 1);
+    await expect(menu.scrollHeight).toBeLessThanOrEqual(menu.clientHeight);
+  },
+};
+
+export const LongMenuAboveScrolls: Story = {
+  render: () => <MenuAt top="60%" count={40} />,
+  play: async ({ canvasElement }) => {
+    // It fits on neither side: it opens above, where there's more room, and scrolls inside.
+    const { trigger, menu, box } = await openMenu(canvasElement);
+    await expect(box.bottom).toBeLessThanOrEqual(trigger.top + 1);
+    await expect(box.top).toBeGreaterThanOrEqual(0);
+    await scrollsToItsEnd(menu, "Item 40");
+  },
+};
+
+export const LongMenuBelowScrolls: Story = {
+  render: () => <MenuAt top="30%" count={40} />,
+  play: async ({ canvasElement }) => {
+    // More room below: it stays below and scrolls inside.
+    const { trigger, menu, box } = await openMenu(canvasElement);
+    await expect(box.top).toBeGreaterThanOrEqual(trigger.bottom - 1);
+    await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
+    await scrollsToItsEnd(menu, "Item 40");
+  },
+};
+
+export const LongSubmenuScrolls: Story = {
+  render: () => <MenuAt top="40%" count={40} submenu />,
+  play: async ({ canvasElement }) => {
+    await openMenu(canvasElement);
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.keyboard("{ArrowRight}");
+    await within(document.body).findByRole("menuitem", { name: "Item 40" });
+    const submenu = within(document.body)
+      .getAllByRole("menu")
+      .find((menu) => within(menu).queryByRole("menuitem", { name: "Item 40" }));
+    if (!submenu) throw new Error("The submenu didn't open.");
+    const box = await placed(submenu);
+    // A submenu too long for the window stays inside it and scrolls.
+    await expect(box.top).toBeGreaterThanOrEqual(0);
+    await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
+    await scrollsToItsEnd(submenu, "Item 40");
   },
 };

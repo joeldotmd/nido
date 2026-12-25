@@ -70,18 +70,11 @@ function DropdownMenuTrigger({
 }
 
 function DropdownMenuContent({
-  className,
   sideOffset = 4,
   ...props
 }: Omit<React.ComponentProps<typeof MenuPopup>, "Positioner">) {
   return (
-    <MenuPopup
-      data-slot="dropdown-menu-content"
-      side="bottom"
-      sideOffset={sideOffset}
-      className={cn("max-h-(--available-height) overflow-x-hidden overflow-y-auto", className)}
-      {...props}
-    />
+    <MenuPopup data-slot="dropdown-menu-content" side="bottom" sideOffset={sideOffset} {...props} />
   );
 }
 

@@ -39,6 +39,20 @@ function ContextMenuExample() {
   );
 }
 
+/** A long right-click menu over the whole window. */
+function LongContextMenu() {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger className="fixed inset-0">Right-click anywhere</ContextMenuTrigger>
+      <ContextMenuContent className="w-56">
+        {Array.from({ length: 40 }, (_, index) => (
+          <ContextMenuItem key={index}>Item {index + 1}</ContextMenuItem>
+        ))}
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
 const meta = {
   title: "UI/ContextMenu",
   tags: ["autodocs"],
@@ -151,5 +165,26 @@ export const TypeRightAfterAPick: Story = {
     await waitFor(() => expect(body.queryByRole("menu")).toBeNull(), { timeout: 5000 });
     await expect(notes).toHaveValue("abc");
     await expect(notes).toHaveFocus();
+  },
+};
+
+export const LongMenuScrolls: Story = {
+  render: () => <LongContextMenu />,
+  play: async ({ canvasElement }) => {
+    const area = within(canvasElement).getByText("Right-click anywhere");
+    const y = Math.round(window.innerHeight * 0.7);
+    fireEvent.contextMenu(area, { clientX: 40, clientY: y });
+    const menu = await within(document.body).findByRole("menu");
+    await waitFor(() => expect(getComputedStyle(menu.parentElement ?? menu).opacity).toBe("1"));
+    // It opens beside the pointer, slid up to stay in the window, and scrolls inside.
+    const box = menu.getBoundingClientRect();
+    await expect(box.left).toBeGreaterThanOrEqual(40);
+    await expect(box.top).toBeGreaterThanOrEqual(0);
+    await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
+    await expect(menu.scrollHeight).toBeGreaterThan(menu.clientHeight);
+    await userEvent.keyboard("{End}");
+    const last = within(menu).getByRole("menuitem", { name: "Item 40" });
+    await waitFor(() => expect(last).toHaveFocus());
+    await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.bottom);
   },
 };
