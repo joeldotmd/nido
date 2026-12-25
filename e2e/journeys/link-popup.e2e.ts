@@ -120,6 +120,9 @@ test("the keyboard moves through the popup, a dimmed Open does nothing, and Esca
 }) => {
   const file = await openLinks(page, nido, "popup-keys");
   await link(page, "flat's address").click();
+  // The popup takes focus on the next frame. Wait after each click so the editor
+  // doesn't receive the first arrow key.
+  await expect(popup(page)).toBeFocused();
   const open = popup(page).getByRole("menuitem", { name: "Open" });
   const remove = popup(page).getByRole("menuitem", { name: "Remove" });
   await page.keyboard.press("ArrowDown");
@@ -134,6 +137,7 @@ test("the keyboard moves through the popup, a dimmed Open does nothing, and Esca
   await expect(editor(page)).toBeFocused();
 
   await link(page, "flat's address").click();
+  await expect(popup(page)).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
