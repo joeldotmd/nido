@@ -176,6 +176,9 @@ export const LongMenuScrolls: Story = {
     fireEvent.contextMenu(area, { clientX: 40, clientY: y });
     const menu = await within(document.body).findByRole("menu");
     await waitFor(() => expect(getComputedStyle(menu.parentElement ?? menu).opacity).toBe("1"));
+    // Even with reduced motion, the opening animation can leave the menu to the left
+    // of the pointer for the first frame.
+    await Promise.all(menu.getAnimations().map((animation) => animation.finished));
     // It opens beside the pointer, slid up to stay in the window, and scrolls inside.
     const box = menu.getBoundingClientRect();
     await expect(box.left).toBeGreaterThanOrEqual(40);

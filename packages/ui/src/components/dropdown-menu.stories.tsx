@@ -77,9 +77,12 @@ function MenuAt({
   );
 }
 
-/** Waits until a menu has been placed, and gives back where it is. */
+/** Measures the menu after positioning and the opening animation finish. */
 async function placed(menu: HTMLElement) {
   await waitFor(() => expect(getComputedStyle(menu.parentElement ?? menu).opacity).toBe("1"));
+  // The positioner is visible before the menu finishes sliding into place, even with
+  // reduced motion.
+  await Promise.all(menu.getAnimations().map((animation) => animation.finished));
   return menu.getBoundingClientRect();
 }
 
