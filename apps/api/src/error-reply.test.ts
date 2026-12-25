@@ -1,0 +1,92 @@
+import { describe, expect, test } from "bun:test";
+import {
+  FileBytesError,
+  ItemIdentityError,
+  ProtectedContentPathError,
+  TrashError,
+  UploadIncompleteError,
+} from "@nido/core";
+import { errorReply } from "./error-reply.js";
+
+describe("errorReply", () => {
+  test("maps each item identity error to its status", () => {
+    const codes = [
+      ["not-identifiable", 400],
+      ["item-changed", 409],
+      ["catalog-busy", 503],
+    ] as const;
+    for (const [code, status] of codes) {
+      const reply = errorReply(new ItemIdentityError(code, "Detail"));
+      expect(reply.status).toBe(status);
+      expect(reply.body.error.code).toBe(code);
+    }
+  });
+
+  test("maps each trash error to its status, with Core's sentence", () => {
+    const codes = [
+      ["not-found", 404],
+      ["nest-top", 400],
+      ["busy", 409],
+      ["other-drive", 409],
+      ["trash-damaged", 409],
+      ["no-nido-folder", 409],
+      ["not-in-trash", 404],
+      ["name-taken", 409],
+      ["no-free-name", 409],
+      ["not-confirmed", 400],
+      ["not-permitted", 403],
+      ["failed", 500],
+      ["inside-trashed-folder", 409],
+    ] as const;
+    for (const [code, status] of codes) {
+      expect(errorReply(new TrashError(code, "Sentence."))).toEqual({
+        status,
+        body: { error: { code, message: "Sentence." } },
+      });
+    }
+  });
+
+  test("maps a refused range to 416 invalid-range", () => {
+    const { status, body } = errorReply(new FileBytesError("invalid-range", "Bad range.", 10));
+    expect(status).toBe(416);
+    expect(body.error.code).toBe("invalid-range");
+  });
+
+  test("answers an upload that stopped partway with what landed and what didn't", () => {
+    const error = new UploadIncompleteError(
+      [{ name: "a.txt", path: "docs/a.txt", outcome: "created" }],
+      [{ name: "photos", reason: "disk-full", code: "ENOSPC" }],
+    );
+    expect(errorReply(error)).toEqual({
+      status: 500,
+      body: {
+        error: {
+          code: "upload-incomplete",
+          message: "Unable to upload `photos`: 1 of 2 items landed",
+          upload: {
+            items: [{ name: "a.txt", path: "docs/a.txt", outcome: "created" }],
+            failed: [{ name: "photos", reason: "disk-full", code: "ENOSPC" }],
+          },
+        },
+      },
+    });
+  });
+
+  test("maps a write in .nido or .git to 403 protected", () => {
+    const error = new ProtectedContentPathError(".git", "code/app/.git/HEAD", {
+      name: ".git",
+      ownName: false,
+    });
+    expect(errorReply(error)).toEqual({
+      status: 403,
+      body: { error: { code: "protected", message: error.message } },
+    });
+  });
+
+  test("answers anything unknown with internal-error", () => {
+    expect(errorReply(new Error("boom"))).toEqual({
+      status: 500,
+      body: { error: { code: "internal-error" } },
+    });
+  });
+});

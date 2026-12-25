@@ -1,0 +1,81 @@
+import type { Editor } from "@tiptap/react";
+import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
+
+/** How far above a phone's menu the typed trigger stays. */
+const KEEP_ABOVE = 8;
+
+/** The box `element` scrolls in: its nearest ancestor that can scroll up and down. */
+function scrollerOf(element: Element): Element | null {
+  for (let at = element.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === "auto" || overflowY === "scroll") return at;
+  }
+  return document.scrollingElement;
+}
+
+/** The bottom of the part of the window the page shows in, above an on-screen keyboard. */
+function visibleBottom() {
+  const viewport = window.visualViewport;
+  return viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+}
+
+function subscribeViewport(change: () => void) {
+  const viewport = window.visualViewport;
+  viewport?.addEventListener("resize", change);
+  viewport?.addEventListener("scroll", change);
+  window.addEventListener("resize", change);
+  return () => {
+    viewport?.removeEventListener("resize", change);
+    viewport?.removeEventListener("scroll", change);
+    window.removeEventListener("resize", change);
+  };
+}
+
+/**
+ * Where a menu opened by typing sits on a phone: its bottom at the bottom of what shows above the
+ * keyboard.
+ */
+export const useVisibleBottom = () =>
+  useSyncExternalStore(subscribeViewport, visibleBottom, () => 0);
+
+/**
+ * On a phone, scrolls the Page so what's typed, at `typed()`, stays in sight above `panel`. A Page
+ * too short to scroll that far gets room added at its end while the menu is open. If the menu
+ * leaves too little room, what's typed stays at the top of the Page's view. It runs again when
+ * `changed` does, as when the menu grows.
+ */
+export function useTypedInSight(
+  editor: Editor,
+  phone: boolean,
+  panel: RefObject<HTMLElement | null>,
+  typed: () => DOMRect | null,
+  changed: unknown,
+) {
+  useLayoutEffect(() => {
+    const shown = panel.current;
+    const rect = typed();
+    const page = editor.view.dom;
+    const scroller = scrollerOf(page);
+    if (!phone || !shown || !rect || !scroller) return;
+    // Never so far that what's typed goes up out of the Page's view, when the menu leaves too
+    // little room above it.
+    const over = Math.min(
+      rect.bottom + KEEP_ABOVE - shown.getBoundingClientRect().top,
+      rect.top - Math.max(0, scroller.getBoundingClientRect().top),
+    );
+    if (over <= 0) return;
+    // What can't be scrolled, and the gap under a Page that ends above the box's bottom.
+    const gap = scroller.getBoundingClientRect().bottom - page.getBoundingClientRect().bottom;
+    const unscrolled = over - (scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop);
+    const short = unscrolled > 0 ? unscrolled + Math.max(0, gap) : 0;
+    const padding = page.style.paddingBottom;
+    if (short > 0) {
+      const now = Number.parseFloat(getComputedStyle(page).paddingBottom) || 0;
+      page.style.paddingBottom = `${now + Math.ceil(short)}px`;
+    }
+    scroller.scrollBy({ top: over });
+    return () => {
+      if (short > 0) page.style.paddingBottom = padding;
+    };
+  }, [editor, phone, panel, typed, changed]);
+}

@@ -1,0 +1,74 @@
+import { lstat } from "node:fs/promises";
+import { join, posix } from "node:path";
+import { writeTextAtomic } from "../filesystem/atomic-write.js";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { tallyFolder } from "../filesystem/folder-tally.js";
+import { ensureManagedDirectory } from "./catalog-state.js";
+import type { TransferAuthority } from "./transfer-types.js";
+
+export const UPLOAD_RECORDS_RELATIVE_DIR = posix.join(".nido", "audit", "uploads");
+
+/** Something an upload replaced, as it was just before: never its content. */
+export type ReplacedItem = {
+  /** Nest-relative. */
+  path: string;
+  /** A symlink counts as a file. */
+  kind: "file" | "folder";
+  /** A file's size in bytes. */
+  size?: number;
+  /** How many files and folders a folder held, at any depth. */
+  items?: number;
+  /** The choice that replaced it: Replace on the item, or Merge on a folder holding it. */
+  by: "replace" | "merge";
+  /** Its entry in the Nest's trash, where it went, `.nido/trash/<id>/`. */
+  trashEntryId?: string;
+};
+
+/** The record an upload leaves in `.nido/audit/uploads/<id>.json` when it replaced anything. */
+export type UploadRecord = {
+  schema: "nido.upload-audit.v1";
+  id: string;
+  principal: "local-owner";
+  /** Who asked: `local-api` for the API's upload route. */
+  authority: TransferAuthority;
+  /** The folder the upload went into, Nest-relative. */
+  folder: string;
+  startedAt: string;
+  completedAt: string;
+  /** `failed` when the upload stopped partway; `replaced` then lists what it had replaced. */
+  outcome: "complete" | "failed";
+  replaced: ReplacedItem[];
+};
+
+/** What has `absolutePath` now, for the record, just before it's replaced. */
+export async function describeReplaced(
+  absolutePath: string,
+  path: string,
+  by: ReplacedItem["by"],
+): Promise<ReplacedItem> {
+  const stats = await lstat(absolutePath);
+  return stats.isDirectory()
+    ? { path, kind: "folder", items: (await tallyFolder(absolutePath)).items, by }
+    : { path, kind: "file", size: stats.size, by };
+}
+
+/** Checks that the Nest has its `.nido` folder, where an upload's journal and record go. */
+export async function assertCanRecord(nestRoot: string): Promise<void> {
+  if ((await nodeFileSystem.stat(join(nestRoot, ".nido")))?.kind !== "directory") {
+    throw new Error(`Unable to upload: the Nest has no \`.nido\` folder`);
+  }
+}
+
+/** Writes the upload's record, creating `.nido/audit/uploads` when needed. */
+export async function writeUploadRecord(nestRoot: string, record: UploadRecord): Promise<void> {
+  const folder = await ensureManagedDirectory(
+    nodeFileSystem,
+    nestRoot,
+    UPLOAD_RECORDS_RELATIVE_DIR,
+  );
+  await writeTextAtomic(
+    nodeFileSystem,
+    join(folder, `${record.id}.json`),
+    `${JSON.stringify(record, null, 2)}\n`,
+  );
+}

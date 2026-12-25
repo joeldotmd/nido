@@ -1,0 +1,17 @@
+/**
+ * What the Chats screens need from the app they're mounted in. The Web app gives its own
+ * (`apps/web/src/components/chats/screens-host.ts`); an editor extension or a standalone app later
+ * gives theirs. Paths are under the current Nest's API, such as `/chats/threads`. More joins it as
+ * the screens need it: opening an item, placing a tab, reading a setting.
+ */
+export type ChatsHost = {
+  /** Reads `path`, checked with `guard`; a failure throws the app's own error. */
+  get<T>(path: string, guard: (value: unknown) => value is T, signal: AbortSignal): Promise<T>;
+  /** Posts `body` to `path` as JSON, its answer checked with `guard`; a failure throws the app's own error. */
+  post<T>(path: string, body: object, guard: (value: unknown) => value is T): Promise<T>;
+  /**
+   * Follows the server-sent events at the path `path()` gives, read again each time the stream
+   * opens anew, until closed. Each named event's data goes to its handler as sent.
+   */
+  follow(path: () => string, events: Record<string, (data: string) => void>): { close(): void };
+};

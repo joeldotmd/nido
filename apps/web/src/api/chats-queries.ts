@@ -1,0 +1,46 @@
+import type { AgentSummary } from "@nido/chats/contract";
+import type { InstallableAgent } from "@nido/chats/screens";
+import { queryOptions, useQuery } from "@tanstack/react-query";
+import { isAgentListAnswer, isThreadListAnswer } from "@nido/chats/contract/guards";
+import { agentLogos } from "@/assets/agent-logos/agent-logos";
+import { ApiError, apiGet } from "./api-client";
+import { contentKeys, nestPath } from "./content-queries";
+import { retryQuietly } from "./query-client";
+
+/** Chats isn't running: trying again at once won't start it, so the list says so at once. */
+export const isChatsNotRunning = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.code === "chats-not-running";
+
+/** The query key of the Nest's chats list. */
+export const chatThreadsKey = (nestId: string) =>
+  [...contentKeys.nest(nestId), "chats", "threads"] as const;
+
+/** The Nest's chats, newest activity first, as the Chats routes list them. */
+export function useChatThreads(nestId: string) {
+  return useQuery({
+    queryKey: chatThreadsKey(nestId),
+    queryFn: ({ signal }) =>
+      apiGet(nestPath(nestId, "/chats/threads"), isThreadListAnswer, { signal }),
+    retry: (failureCount, error) => !isChatsNotRunning(error) && retryQuietly(failureCount, error),
+  });
+}
+
+/** The agents as the install screens show them, with each one's official logo when Nido has it. */
+export function installableAgents(agents: readonly AgentSummary[]): InstallableAgent[] {
+  return agents.map((agent) => ({ ...agent, logo: agentLogos[agent.id] ?? null }));
+}
+
+/** The query key of the agents list, the same for every Nest. */
+export const chatAgentsKey = ["chats", "agents"] as const;
+
+/** The agents Chats knows, with their names and installs. They're the same for every Nest. */
+export const chatAgentsQuery = queryOptions({
+  queryKey: chatAgentsKey,
+  queryFn: ({ signal }) => apiGet("/v1/chats/agents", isAgentListAnswer, { signal }),
+  retry: (failureCount, error) => !isChatsNotRunning(error) && retryQuietly(failureCount, error),
+  staleTime: Infinity,
+});
+
+export function useChatAgents() {
+  return useQuery(chatAgentsQuery);
+}

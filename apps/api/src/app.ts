@@ -1,0 +1,106 @@
+import { createAudioDetailsCache, createPageHeadCache, loadRegisteredNests } from "@nido/core";
+import Fastify, { type FastifyInstance } from "fastify";
+import { registerCatalogRoutes } from "./catalog-routes.js";
+import { registerChatsRoutes } from "./chats-routes.js";
+import { chatsServiceSocket, createChatsServiceClient } from "./chats-service-client.js";
+import { registerContentRoutes } from "./content-routes.js";
+import { registerCreateRoutes } from "./create-routes.js";
+import { errorReply } from "./error-reply.js";
+import { registerFileRoutes } from "./file-routes.js";
+import { registerHomeRoutes, type HomeRoutesOptions } from "./home-routes.js";
+import { registerItemLookupRoutes } from "./item-lookup-routes.js";
+import { registerItemRoutes } from "./item-routes.js";
+import { createKeptCatalogs } from "./kept-catalogs.js";
+import { createKeptIdMaps } from "./kept-id-maps.js";
+import { createLookupRefresh } from "./lookup-refresh.js";
+import { createNestChangeHub } from "./nest-change-hub.js";
+import { registerNestEventRoutes } from "./nest-event-routes.js";
+import { registerNestRoutes } from "./nest-routes.js";
+import { registerPageDocumentRoutes } from "./page-document-routes.js";
+import { registerPageSaveRoutes } from "./page-save-routes.js";
+import { createLoopbackGuard } from "./loopback-guard.js";
+import { createMovePreviews } from "./move-previews.js";
+import { registerMoveRoutes } from "./move-routes.js";
+import { registerSettingsRoutes } from "./settings-routes.js";
+import { registerTransferRoutes } from "./transfer-routes.js";
+import { registerTrashRoutes } from "./trash-routes.js";
+import { registerUploadRoutes } from "./upload-routes.js";
+import { registerWebAppRoutes } from "./web-app-routes.js";
+
+export type CreateApiAppOptions = {
+  homePath: string;
+  /** Extra hostnames the owner trusts in `Host` and `Origin`, from `NIDO_TRUSTED_HOSTS`. */
+  trustedHosts?: readonly string[];
+  /** Where to look for the background monitor's status and service. Tests pass temp places. */
+  monitor?: HomeRoutesOptions["monitor"];
+  /** The copy this API runs from; tests pass another one. */
+  apiCopy?: HomeRoutesOptions["apiCopy"];
+  /** A built Web app to serve beside `/v1`, such as `apps/web/dist`. */
+  webAppPath?: string;
+  /** The Chats service's socket; the Home's by default. Tests pass their own. */
+  chatsSocket?: string | null;
+};
+
+export async function createApiApp(options: CreateApiAppOptions): Promise<FastifyInstance> {
+  await loadRegisteredNests(options.homePath);
+  const app = Fastify({ logger: false });
+  app.addHook("onRequest", createLoopbackGuard(options.trustedHosts));
+  app.setErrorHandler((error, _request, reply) => {
+    const { status, body } = errorReply(error);
+    return reply.code(status).send(body);
+  });
+  // One Page head cache for every listing; rebuildable, so dropped on close.
+  const headCache = createPageHeadCache();
+  app.addHook("onClose", async () => {
+    headCache.clear();
+  });
+  // One change watcher per Nest someone streams; while it runs, ID maps are kept between requests.
+  const hub = createNestChangeHub();
+  // Open streams would keep `app.close()` waiting, so end them first.
+  app.addHook("preClose", async () => {
+    hub.close();
+  });
+  const catalogs = createKeptCatalogs(hub, headCache);
+  const idMaps = createKeptIdMaps(hub, catalogs);
+  // A lookup by ID that misses an item its record says is there refreshes the catalog once.
+  const refresh = createLookupRefresh();
+  // Move previews live in memory only; a restart forgets them.
+  const movePreviews = createMovePreviews();
+  app.addHook("onClose", async () => {
+    movePreviews.clear();
+  });
+  await registerHomeRoutes(app, options);
+  await registerNestRoutes(app, options);
+  await registerContentRoutes(app, options);
+  await registerItemRoutes(app, { homePath: options.homePath, headCache, idMaps, catalogs });
+  await registerItemLookupRoutes(app, { homePath: options.homePath, headCache, idMaps, refresh });
+  await registerCatalogRoutes(app, { homePath: options.homePath, headCache, catalogs });
+  await registerNestEventRoutes(app, { homePath: options.homePath, hub });
+  // Audio details for the files someone opens; rebuildable, so dropped on close.
+  const audioDetailsCache = createAudioDetailsCache();
+  app.addHook("onClose", async () => {
+    audioDetailsCache.clear();
+  });
+  await registerFileRoutes(app, { homePath: options.homePath, audioDetailsCache });
+  await registerPageDocumentRoutes(app, { homePath: options.homePath, idMaps });
+  await registerUploadRoutes(app, { homePath: options.homePath });
+  await registerTrashRoutes(app, { homePath: options.homePath, idMaps });
+  await registerCreateRoutes(app, { homePath: options.homePath });
+  await registerPageSaveRoutes(app, { homePath: options.homePath, headCache, idMaps, refresh });
+  // The Nests with a move or a finish running, one at a time each.
+  const movingNests = new Set<string>();
+  await registerMoveRoutes(app, {
+    homePath: options.homePath,
+    previews: movePreviews,
+    movingNests,
+    idMaps,
+  });
+  await registerTransferRoutes(app, { homePath: options.homePath, movingNests, idMaps });
+  await registerSettingsRoutes(app, options);
+  await registerChatsRoutes(app, {
+    homePath: options.homePath,
+    chats: createChatsServiceClient(options.chatsSocket ?? chatsServiceSocket(options.homePath)),
+  });
+  if (options.webAppPath !== undefined) await registerWebAppRoutes(app, options.webAppPath);
+  return app;
+}

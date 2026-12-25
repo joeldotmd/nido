@@ -1,0 +1,462 @@
+import { mkdir, open, readdir, rename, rm } from "node:fs/promises";
+import { basename, dirname, join, posix } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { z } from "zod";
+import { fileErrorCode } from "../filesystem/file-errors.js";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { nidoTempName } from "../filesystem/nest-exclusions.js";
+import type { ResolvedPathWithinRoot } from "../filesystem/path-safety.js";
+import { createId } from "../utils/id.js";
+import { ifNameTaken, type DuplicateNames } from "./duplicate-names.js";
+import type {
+  UploadChoice,
+  UploadedItem,
+  UploadFailedItem,
+  UploadResult,
+} from "./content-contract.js";
+import {
+  checkUploadPath,
+  clashesIn,
+  nestPath,
+  resolveUploadFolder,
+  takenBy,
+} from "./upload-clashes.js";
+import {
+  freeCopyName,
+  uploadFailure,
+  UploadError,
+  UploadIncompleteError,
+  UploadTrashError,
+} from "./upload-names.js";
+import { UploadJournal } from "./upload-journal.js";
+import {
+  assertCanRecord,
+  describeReplaced,
+  writeUploadRecord,
+  type ReplacedItem,
+} from "./upload-record.js";
+import type { TransferAuthority } from "./transfer-types.js";
+import { refreshNestCatalog } from "./catalog.js";
+import { moveToTrash } from "./trash.js";
+import { putBackFromTrash } from "./trash-restore.js";
+
+const UPLOAD_CHOICES = [
+  "merge",
+  "replace",
+  "keep-both",
+  "cancel",
+] as const satisfies UploadChoice[];
+
+const uploadPlanSchema = z
+  .object({
+    /** The folder the upload goes into, Nest-relative; `.` for the Nest's top level. */
+    folder: z.string().min(1),
+    /** The choice for each uploaded item, by its own name, when that name is taken. */
+    choices: z.record(z.string(), z.enum(UPLOAD_CHOICES)).default({}),
+    /** Folders to make, relative to `folder`, so an uploaded folder keeps its empty folders. */
+    folders: z.array(z.string()).default([]),
+  })
+  .strict();
+
+export type UploadPlan = z.infer<typeof uploadPlanSchema>;
+
+/** Reads an upload's plan, refusing anything else. */
+export function parseUploadPlan(value: unknown): UploadPlan {
+  const parsed = uploadPlanSchema.safeParse(value);
+  if (!parsed.success) throw new UploadError("invalid-upload", "Unable to read the upload's plan.");
+  return parsed.data;
+}
+
+/** One uploaded file: its path relative to the upload's folder, and its bytes. */
+export type UploadFile = { path: string; content: AsyncIterable<Uint8Array> };
+
+/** An uploaded item while its files arrive: written beside its place under a temp name. */
+type Staged = { name: string; kind: "file" | "folder"; temp: string };
+
+/**
+ * Writes `content` to a new file at `path`, refusing one already there. The file is made before
+ * any bytes are read: made while they fail, it could turn up after the upload cleared its temp
+ * files, and stay.
+ */
+async function writeNewFile(path: string, content: AsyncIterable<Uint8Array>): Promise<void> {
+  const file = await open(path, "wx");
+  await pipeline(content, file.createWriteStream());
+}
+
+/** A name the file system finds too long is the upload's fault; anything else isn't. */
+function stagingError(error: unknown, path: string): unknown {
+  if (fileErrorCode(error) === "ENAMETOOLONG") {
+    return new UploadError("invalid-upload", `Unable to upload \`${path}\`: a name is too long`);
+  }
+  return error;
+}
+
+function duplicatePath(path: string): UploadError {
+  return new UploadError(
+    "invalid-upload",
+    `Unable to upload \`${path}\`: it's in the upload twice`,
+  );
+}
+
+/**
+ * Receives an upload's files into temp names beside their places, so nothing shows in the folder
+ * until every file has arrived. Files of cancelled items are read and dropped.
+ */
+async function stageUpload(
+  folder: ResolvedPathWithinRoot,
+  plan: UploadPlan,
+  files: AsyncIterable<UploadFile>,
+  staged: Map<string, Staged>,
+  cancelled: Set<string>,
+  journal: UploadJournal,
+): Promise<void> {
+  const stage = async (
+    names: string[],
+    path: string,
+    kind: "file" | "folder",
+  ): Promise<Staged | null> => {
+    const name = names[0]!;
+    if (plan.choices[name] === "cancel") {
+      cancelled.add(name);
+      return null;
+    }
+    const existing = staged.get(name);
+    if (existing) {
+      if (existing.kind !== kind || kind === "file") throw duplicatePath(path);
+      return existing;
+    }
+    const entry: Staged = {
+      name,
+      kind,
+      temp: join(folder.absolutePath, nidoTempName(name, createId())),
+    };
+    staged.set(name, entry);
+    await journal.note("staged", entry.temp, join(folder.absolutePath, name));
+    if (kind === "folder") await mkdir(entry.temp);
+    return entry;
+  };
+
+  for (const path of plan.folders) {
+    const names = checkUploadPath(folder, path);
+    try {
+      const entry = await stage(names, path, "folder");
+      if (entry) await mkdir(join(entry.temp, ...names.slice(1)), { recursive: true });
+    } catch (error) {
+      throw stagingError(error, path);
+    }
+  }
+
+  for await (const file of files) {
+    const names = checkUploadPath(folder, file.path);
+    const entry = await stage(names, file.path, names.length > 1 ? "folder" : "file").catch(
+      (error: unknown) => {
+        throw stagingError(error, file.path);
+      },
+    );
+    if (!entry) {
+      for await (const _chunk of file.content);
+      continue;
+    }
+    const target = entry.kind === "file" ? entry.temp : join(entry.temp, ...names.slice(1));
+    try {
+      if (entry.kind === "folder") await mkdir(dirname(target), { recursive: true });
+      await writeNewFile(target, file.content);
+    } catch (error) {
+      const code = fileErrorCode(error);
+      if (code === "EEXIST" || code === "ENOTDIR" || code === "EISDIR")
+        throw duplicatePath(file.path);
+      throw stagingError(error, file.path);
+    }
+  }
+}
+
+/** What an upload's Replace and Merge need to move what they replace to trash. */
+type TrashContext = {
+  nestRoot: string;
+  authority: TransferAuthority;
+  journal: UploadJournal;
+  now: () => Date;
+};
+
+/**
+ * Replaces what has the name at `place` (Nest-relative `path`) with the staged item: the old item
+ * moves to the Nest's trash first, where it can be restored, then the new one takes its place.
+ * When the new one can't, the old one comes back from the trash; if that fails too, it stays
+ * there. Returns what was replaced, for the record.
+ */
+async function replaceWith(
+  temp: string,
+  place: string,
+  path: string,
+  by: ReplacedItem["by"],
+  context: TrashContext,
+): Promise<ReplacedItem> {
+  // Described before it's gone, recorded once the new item has taken its place.
+  const old = await describeReplaced(place, path, by);
+  const trashOptions = {
+    authority: context.authority,
+    now: context.now,
+    uploadJournal: context.journal.file,
+  };
+  // One refresh at the end of the upload, not one per replaced item.
+  const entry = await moveToTrash(context.nestRoot, place, {
+    ...trashOptions,
+    refreshCatalog: false,
+  }).catch((error: unknown) => {
+    throw new UploadTrashError(error);
+  });
+  try {
+    await rename(temp, place);
+  } catch (error) {
+    await putBackFromTrash(context.nestRoot, entry.id, trashOptions);
+    throw error;
+  }
+  return { ...old, trashEntryId: entry.id };
+}
+
+/** What a Merge has done so far: how much landed, and the files it left out. */
+type MergeProgress = { landed: number; leftOut: string[] };
+
+/**
+ * Puts a staged folder's contents into the folder at `place`, as Merge does. A folder that meets
+ * a folder (neither a symlink) merges into it. A file that meets a folder is left out, in
+ * `progress.leftOut`: Merge never replaces a folder. Anything else takes its place, replacing a
+ * file or a symlink with the name, which goes in `replaced`. Everything else in the folder stays.
+ */
+async function mergeInto(
+  staged: string,
+  place: string,
+  path: string,
+  replaced: ReplacedItem[],
+  context: TrashContext,
+  progress: MergeProgress,
+): Promise<void> {
+  // By name, so Merge and its record run in the same order on every system.
+  const children = await readdir(staged, { withFileTypes: true });
+  children.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const child of children) {
+    const from = join(staged, child.name);
+    const to = join(place, child.name);
+    const childPath = posix.join(path, child.name);
+    const existing = await nodeFileSystem.stat(to);
+    if (!existing) {
+      await rename(from, to);
+      progress.landed += 1;
+      continue;
+    }
+    if (existing.kind === "directory") {
+      if (child.isDirectory()) await mergeInto(from, to, childPath, replaced, context, progress);
+      else progress.leftOut.push(childPath);
+      continue;
+    }
+    replaced.push(await replaceWith(from, to, childPath, "merge", context));
+    progress.landed += 1;
+  }
+}
+
+/**
+ * Merges a staged folder into the one with its name. When it leaves a file out, or stops partway,
+ * the folder goes in `failed`, marked `partial` when some of it landed; otherwise it's `merged`.
+ */
+async function mergeItem(
+  item: Staged,
+  place: string,
+  path: string,
+  replaced: ReplacedItem[],
+  context: TrashContext,
+  failed: UploadFailedItem[],
+): Promise<UploadedItem | null> {
+  const progress: MergeProgress = { landed: 0, leftOut: [] };
+  const partial = () => (progress.landed > 0 ? { partial: true as const } : {});
+  try {
+    await mergeInto(item.temp, place, path, replaced, context, progress);
+  } catch (error) {
+    failed.push({ ...uploadFailure(item.name, error), ...partial() });
+    return null;
+  }
+  if (progress.leftOut.length === 0) return { name: item.name, path, outcome: "merged" };
+  for (const leftOut of progress.leftOut) {
+    failed.push({ name: item.name, reason: "folder-in-place", path: leftOut, ...partial() });
+  }
+  return null;
+}
+
+/**
+ * Puts one staged item in its place, following its choice when its name is taken. Returns null
+ * for a Merge that went in `failed`.
+ */
+async function placeItem(
+  folder: ResolvedPathWithinRoot,
+  item: Staged,
+  choice: UploadChoice | undefined,
+  stillToPlace: ReadonlySet<string>,
+  replaced: ReplacedItem[],
+  context: TrashContext,
+  failed: UploadFailedItem[],
+): Promise<UploadedItem | null> {
+  const place = join(folder.absolutePath, item.name);
+  const path = nestPath(folder, item.name);
+  const existing = await takenBy(folder, item.name);
+  if (!existing) {
+    await rename(item.temp, place);
+    return { name: item.name, path, outcome: "created" };
+  }
+  if (choice === "merge") return mergeItem(item, place, path, replaced, context, failed);
+  if (choice === "replace") {
+    replaced.push(await replaceWith(item.temp, place, path, "replace", context));
+    return { name: item.name, path, outcome: "replaced" };
+  }
+  const copyName = await freeCopyName(
+    item.name,
+    item.kind === "folder",
+    async (candidate) => stillToPlace.has(candidate) || (await takenBy(folder, candidate)) !== null,
+  );
+  await rename(item.temp, join(folder.absolutePath, copyName));
+  return { name: item.name, path: nestPath(folder, copyName), outcome: "kept-both" };
+}
+
+export type ReceiveUploadOptions = {
+  /** Who asked, for the record a Replace or Merge leaves. */
+  authority: TransferAuthority;
+  /**
+   * The Duplicate names setting, for a taken name the plan has no choice for: under `keep-both`
+   * it's kept beside the other, as Keep both does, and under `replace` the item there goes to the
+   * trash, as Replace does. Without it, or under `ask`, it's refused.
+   */
+  duplicateNames?: DuplicateNames;
+  now?: () => Date;
+};
+
+/**
+ * Saves uploaded files, and folders with their structure, into a folder of the Nest or its top
+ * level. Nothing shows in the folder until every file has arrived. Then, if a name is taken and
+ * the plan has no choice for it (`ifNameTaken`, under the Duplicate names setting), nothing is put
+ * in place and the upload fails with `upload-clash`, listing those names. Otherwise each item is put in place by its choice:
+ * Merge puts a folder's contents into the folder with its name, never replacing a folder with a
+ * file (that file is left out and listed as not landed), Replace swaps it for what has its
+ * name, Keep both saves it under a free name such as `report (2).pdf`, and Cancel leaves it out.
+ * What Replace or Merge replaces moves to the Nest's trash, where it can be restored; when it
+ * can't, the item isn't placed and goes in `failed` with the trash's sentence. Everything they
+ * replaced is listed in a record in `.nido/audit/uploads/`, with its trash entry. Paths in `.nido`
+ * or a `.git` are refused; Replace on a folder moves it whole to trash, a `.git` inside too.
+ */
+export async function receiveUpload(
+  nestRoot: string,
+  plan: UploadPlan,
+  files: AsyncIterable<UploadFile>,
+  options: ReceiveUploadOptions,
+): Promise<UploadResult> {
+  const now = options.now ?? (() => new Date());
+  const startedAt = now().toISOString();
+  const folder = await resolveUploadFolder(nestRoot, plan.folder);
+  // The journal and the record go in `.nido`.
+  await assertCanRecord(folder.rootPath);
+  const journal = new UploadJournal(folder.rootPath);
+  const staged = new Map<string, Staged>();
+  const cancelled = new Set<string>();
+  const removeStaged = () =>
+    Promise.all(
+      [...staged.values()].map((item) => rm(item.temp, { recursive: true, force: true })),
+    );
+
+  try {
+    try {
+      await stageUpload(folder, plan, files, staged, cancelled, journal);
+    } catch (error) {
+      // A file system error, such as a full disk, stops the upload before anything lands; an
+      // error that isn't one, such as the client going away, stays as it is.
+      if (error instanceof UploadError || fileErrorCode(error) === undefined) throw error;
+      throw new UploadIncompleteError(
+        [...cancelled].map((name) => ({
+          name,
+          path: nestPath(folder, name),
+          outcome: "cancelled",
+        })),
+        [...staged.keys()].map((name) => uploadFailure(name, error)),
+      );
+    }
+    if (staged.size === 0 && cancelled.size === 0) {
+      throw new UploadError("invalid-upload", "Unable to upload: there's nothing in it.");
+    }
+    const choice = (name: string) =>
+      ifNameTaken(plan.choices[name], options.duplicateNames ?? "ask");
+    const unanswered = await clashesIn(
+      folder,
+      [...staged.values()].filter((item) => choice(item.name) === undefined),
+    );
+    if (unanswered.length > 0) {
+      const names = unanswered.map((clash) => `\`${clash.name}\``).join(", ");
+      throw new UploadError(
+        "upload-clash",
+        `Unable to upload: ${names} ${unanswered.length === 1 ? "is" : "are"} already taken.`,
+        unanswered,
+      );
+    }
+
+    for (const item of staged.values()) {
+      const existing = await takenBy(folder, item.name);
+      if (plan.choices[item.name] === "merge" && existing !== null) {
+        if (item.kind !== "folder" || existing !== "folder") {
+          throw new UploadError(
+            "invalid-upload",
+            `Unable to merge \`${item.name}\`: only a folder merges into a folder`,
+          );
+        }
+      }
+    }
+
+    const items: UploadedItem[] = [];
+    const failed: UploadFailedItem[] = [];
+    const replaced: ReplacedItem[] = [];
+    const stillToPlace = new Set(staged.keys());
+    let outcome: "complete" | "failed" = "failed";
+    try {
+      // One item that can't land doesn't stop the others.
+      for (const item of staged.values()) {
+        stillToPlace.delete(item.name);
+        try {
+          const placed = await placeItem(
+            folder,
+            item,
+            choice(item.name),
+            stillToPlace,
+            replaced,
+            { nestRoot: folder.rootPath, authority: options.authority, journal, now },
+            failed,
+          );
+          if (placed) items.push(placed);
+        } catch (error) {
+          failed.push(uploadFailure(item.name, error));
+        }
+      }
+      if (failed.length === 0) outcome = "complete";
+    } finally {
+      if (replaced.length > 0) {
+        // The catalog catches up once with everything Replace and Merge moved to trash; one that
+        // fails doesn't undo the upload, and the next refresh catches up.
+        await refreshNestCatalog(folder.rootPath, { source: "nido-operation", now }).catch(
+          () => undefined,
+        );
+        await writeUploadRecord(folder.rootPath, {
+          schema: "nido.upload-audit.v1",
+          id: createId(),
+          principal: "local-owner",
+          authority: options.authority,
+          folder: folder.relativePath,
+          startedAt,
+          completedAt: now().toISOString(),
+          outcome,
+          replaced,
+        });
+      }
+    }
+    for (const name of cancelled) {
+      items.push({ name, path: nestPath(folder, name), outcome: "cancelled" });
+    }
+    if (failed.length > 0) throw new UploadIncompleteError(items, failed);
+    return { items };
+  } finally {
+    await removeStaged();
+    await journal.close();
+  }
+}

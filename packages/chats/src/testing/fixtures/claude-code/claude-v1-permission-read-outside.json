@@ -1,0 +1,37 @@
+{
+  "toolCall": {
+    "toolCallId": "toolu_example_v1_read_outside",
+    "name": "Read",
+    "status": "pending",
+    "rawInput": {
+      "file_path": "/work/outside/notes.txt"
+    },
+    "title": "Read /work/outside/notes.txt",
+    "kind": "read",
+    "content": [],
+    "locations": [
+      {
+        "path": "/work/outside/notes.txt",
+        "line": 1
+      }
+    ]
+  },
+  "options": [
+    {
+      "optionId": "allow-once",
+      "name": "Yes",
+      "kind": "allow_once"
+    },
+    {
+      "optionId": "allow-with-updates",
+      "name": "Yes, allow reading from outside/ during this session",
+      "kind": "allow_always"
+    },
+    {
+      "optionId": "reject",
+      "name": "No",
+      "kind": "reject_once"
+    }
+  ],
+  "sessionId": "11111111-1111-4111-8111-111111111111"
+}

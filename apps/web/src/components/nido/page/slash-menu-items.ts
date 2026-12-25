@@ -1,0 +1,126 @@
+import type { IconRoleId } from "@nido/core/icon-roles";
+import type { PageKeyCommand } from "./page-keys";
+
+/**
+ * A row of the "/" menu that makes a block: its name, its icon, the block key that makes it, or
+ * null for the divider and the table, which have none, and how its name previews the block (`look`).
+ */
+export type SlashBlockRow = {
+  id: string;
+  name: string;
+  icon: IconRoleId;
+  command: PageKeyCommand | null;
+  look: "text" | "list" | "quote" | "code" | "divider" | "heading";
+  /** A heading's level; its name is drawn larger the higher the heading. */
+  level?: number;
+  /** Other names the filter finds it by, such as "h3". */
+  aliases?: string[];
+};
+
+/** The "Headings" row, which holds the six headings. */
+export type SlashHeadingsRow = { id: "headings"; name: "Headings"; icon: IconRoleId };
+
+export type SlashRow = SlashBlockRow | SlashHeadingsRow;
+
+const HEADING_ICONS = [
+  "nido.block.heading.one",
+  "nido.block.heading.two",
+  "nido.block.heading.three",
+  "nido.block.heading.four",
+  "nido.block.heading.five",
+  "nido.block.heading.six",
+] as const satisfies IconRoleId[];
+
+const HEADING_COMMANDS = [
+  "page.heading1",
+  "page.heading2",
+  "page.heading3",
+  "page.heading4",
+  "page.heading5",
+  "page.heading6",
+] as const satisfies PageKeyCommand[];
+
+/** Heading 1 to 6, behind the "Headings" row. */
+export const HEADING_ROWS: SlashBlockRow[] = HEADING_COMMANDS.map((command, index) => ({
+  id: `heading${index + 1}`,
+  name: `Heading ${index + 1}`,
+  icon: HEADING_ICONS[index]!,
+  command,
+  look: "heading",
+  level: index + 1,
+  aliases: [`h${index + 1}`],
+}));
+
+export const HEADINGS_ROW: SlashHeadingsRow = {
+  id: "headings",
+  name: "Headings",
+  icon: "nido.block.headings",
+};
+
+/**
+ * The menu's rows, in its groups: text and headings, the lists, the other text blocks, then Table,
+ * alone in the last group, where richer blocks go.
+ */
+export const SLASH_ROWS: SlashRow[][] = [
+  [
+    { id: "text", name: "Text", icon: "nido.block.text", command: "page.text", look: "text" },
+    HEADINGS_ROW,
+  ],
+  [
+    {
+      id: "bulletedList",
+      name: "Bulleted list",
+      icon: "nido.block.bulleted-list",
+      command: "page.bulletedList",
+      look: "list",
+    },
+    {
+      id: "numberedList",
+      name: "Numbered list",
+      icon: "nido.block.numbered-list",
+      command: "page.numberedList",
+      look: "list",
+    },
+    { id: "toDo", name: "To-do", icon: "nido.block.to-do", command: "page.toDo", look: "list" },
+  ],
+  [
+    { id: "quote", name: "Quote", icon: "nido.block.quote", command: "page.quote", look: "quote" },
+    {
+      id: "codeBlock",
+      name: "Code block",
+      icon: "nido.block.code-block",
+      command: "page.codeBlock",
+      look: "code",
+    },
+    { id: "divider", name: "Divider", icon: "nido.block.divider", command: null, look: "divider" },
+  ],
+  [{ id: "table", name: "Table", icon: "nido.block.table", command: null, look: "text" }],
+];
+
+/** The phone bar's block-type list: every group but the last, whose blocks change no block's type. */
+export const BLOCK_TYPE_GROUPS: SlashRow[][] = SLASH_ROWS.slice(0, -1);
+
+/** Every row that makes a block, in the menu's order, the headings where their row is. */
+const BLOCK_ROWS: SlashBlockRow[] = SLASH_ROWS.flat().flatMap((row) =>
+  "command" in row ? [row] : HEADING_ROWS,
+);
+
+const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
+
+/**
+ * The rows `query` finds, in the menu's order, each heading directly: every word typed starts a
+ * word of the row's name, or the whole of it starts one of its other names, so "li" finds the two
+ * lists, "heading 5" and "h3" a heading. Empty where nothing matches.
+ */
+export function slashMatches(query: string): SlashBlockRow[] {
+  const typed = wordsOf(query);
+  if (typed.length === 0) return BLOCK_ROWS;
+  const whole = typed.join(" ");
+  return BLOCK_ROWS.filter((row) => {
+    const words = wordsOf(row.name);
+    return (
+      typed.every((word) => words.some((own) => own.startsWith(word))) ||
+      (row.aliases ?? []).some((alias) => alias.startsWith(whole))
+    );
+  });
+}

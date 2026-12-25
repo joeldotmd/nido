@@ -1,0 +1,168 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useEffect, useId, useRef, useState } from "react";
+import { ItemIcon } from "../ItemIcon";
+import { ancestorPaths, contentKind, hiddenReason } from "../item-labels";
+import { SidebarEntry } from "../SidebarEntry";
+import { SidebarItemLabel } from "../SidebarItemLabel";
+import { SidebarRowsSkeleton } from "../SidebarRowsSkeleton";
+import { TreeStatusRow } from "../SidebarTree";
+import { useSidebarRows, type SidebarRow } from "../use-sidebar-rows";
+import { useWorkspace } from "../workspace-context";
+import { useNavRowHeight } from "../use-nav-row-height";
+
+/** The Nest's top, then its folders a level below it. */
+type PickerRow = { type: "top"; depth: 0 } | SidebarRow;
+
+const rowKey = (row: PickerRow) =>
+  row.type === "top" ? "." : row.type === "item" ? row.item.path : `${row.type}:${row.path}`;
+
+/** `selected` and the folders above it: open to begin with, so it shows with what's inside. */
+const openToShow = (selected: string) =>
+  new Set(selected === "." ? [] : [...ancestorPaths(selected), selected]);
+
+/** Whether the row at `index` is an open folder with no folders to show. */
+const openAndEmpty = (rows: PickerRow[], index: number) => {
+  const row = rows[index];
+  const next = rows[index + 1];
+  return row?.type === "item" && row.open && (next === undefined || next.depth <= row.depth);
+};
+
+/**
+ * The Move dialog's Destination: the Nest's folders as a tree under the Nest's top, opened at
+ * `selected`. Each folder's listing loads when it's opened. Once the picked folder first shows, it
+ * scrolls into view, and takes focus only if the dialog itself still has it.
+ */
+export function FolderPicker({
+  selected,
+  onSelect,
+  labelledBy,
+}: {
+  selected: string;
+  onSelect(path: string): void;
+  labelledBy: string;
+}) {
+  const { nest } = useWorkspace();
+  const [openPaths, setOpenPaths] = useState(() => openToShow(selected));
+  const folders = useSidebarRows(nest.id, openPaths, { foldersOnly: true });
+  const rows: PickerRow[] = [
+    { type: "top", depth: 0 },
+    ...folders.map((row) => ({ ...row, depth: row.depth + 1 })),
+  ];
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // `--nav-row-height` in tokens.css, which the style template sets.
+  const rowHeight = useNavRowHeight();
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => rowHeight,
+    overscan: 10,
+  });
+  // Another template draws every row at another height.
+  useEffect(() => virtualizer.measure(), [virtualizer, rowHeight]);
+  const setOpen = (path: string, open: boolean) =>
+    setOpenPaths((current) => {
+      const next = new Set(current);
+      if (open) next.add(path);
+      else next.delete(path);
+      return next;
+    });
+
+  const selectedIndex = rows.findIndex(
+    (row) =>
+      (row.type === "top" && selected === ".") ||
+      (row.type === "item" && row.item.path === selected),
+  );
+  const shown = useRef(false);
+  const listId = useId();
+  useEffect(() => {
+    if (shown.current || selectedIndex === -1) return;
+    shown.current = true;
+    virtualizer.scrollToIndex(selectedIndex, { align: "center" });
+    // Drawn once scrolled to; the dialog keeps focus on itself until then.
+    requestAnimationFrame(() => {
+      const list = document.getElementById(listId);
+      const dialog = list?.closest("[role=dialog]");
+      if (!dialog || document.activeElement !== dialog) return;
+      list?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
+    });
+  }, [selectedIndex, virtualizer, listId]);
+
+  const [first] = folders;
+  const loading = first?.type === "loading" && first.depth === 0;
+
+  return (
+    <div
+      ref={scrollRef}
+      className="border-divider rounded-inset h-64 overflow-y-auto border-(length:--inset-border-width) p-(--inset-padding)"
+    >
+      {loading ? (
+        <SidebarRowsSkeleton label="Loading folders" />
+      ) : (
+        <div
+          id={listId}
+          role="list"
+          aria-labelledby={labelledBy}
+          className="relative"
+          style={{ height: virtualizer.getTotalSize() }}
+        >
+          {virtualizer.getVirtualItems().map((virtualRow) => {
+            const row = rows[virtualRow.index];
+            if (!row) return null;
+            return (
+              <div
+                key={rowKey(row)}
+                role="listitem"
+                aria-level={row.type === "top" ? 1 : row.depth + 1}
+                data-hidden={
+                  row.type === "item" && hiddenReason(row.item) !== null ? "" : undefined
+                }
+                className="absolute inset-x-0 top-0"
+                style={{ height: rowHeight, transform: `translateY(${virtualRow.start}px)` }}
+              >
+                {row.type === "top" ? (
+                  <SidebarEntry
+                    depth={0}
+                    label={nest.displayName}
+                    icon={<ItemIcon kind="container" path="." ownIcon={nest.icon} />}
+                    active={selected === "."}
+                    aria-pressed={selected === "."}
+                    onClick={() => onSelect(".")}
+                  />
+                ) : row.type === "item" ? (
+                  <SidebarEntry
+                    depth={row.depth}
+                    label={<SidebarItemLabel item={row.item} />}
+                    icon={
+                      <ItemIcon
+                        kind={contentKind(row.item)}
+                        name={row.item.name}
+                        expanded={row.open && !openAndEmpty(rows, virtualRow.index)}
+                        active={row.item.path === selected}
+                      />
+                    }
+                    active={row.item.path === selected}
+                    aria-pressed={row.item.path === selected}
+                    onClick={() => onSelect(row.item.path)}
+                    expand={
+                      // Opened, a folder with no folders inside has nothing to show or hide.
+                      openAndEmpty(rows, virtualRow.index)
+                        ? undefined
+                        : {
+                            open: row.open,
+                            onOpenChange: (open) => setOpen(row.item.path, open),
+                            // A fixed name; aria-expanded says whether it is open.
+                            label: `${row.item.name} contents`,
+                          }
+                    }
+                  />
+                ) : (
+                  <TreeStatusRow row={row} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

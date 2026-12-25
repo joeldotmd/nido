@@ -1,0 +1,274 @@
+import {
+  createChildPage,
+  createPage,
+  inspectContent,
+  materializePage,
+  promoteProjectRoot,
+  type ChildPageCreationResult,
+  type DiscoveryEntry,
+  type PageCreationResult,
+  type PageLifecycleOptions,
+  type ProjectPromotionResult,
+} from "@nido/core";
+import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
+import { danger, secondary, success, successStrong } from "../ui/style.js";
+import {
+  formatCliPath,
+  formatDiscoveryEntryInline,
+  formatTypeAnnotation,
+  type CliPlatform,
+} from "./content-format.js";
+
+type PageCommandDeps = {
+  rootPath: string;
+  print(line: string): void;
+  printError(line: string): void;
+  platform?: CliPlatform;
+  iconMode?: CliIconMode;
+};
+
+function printCreatedPage(
+  result: PageCreationResult,
+  print: (line: string) => void,
+  rootPath: string,
+  iconMode: CliIconMode = "auto",
+): void {
+  const icons = getCliIcons(iconMode);
+  print(
+    `${successStrong(iconValue(icons.success, "Created"))}: ${iconValue(
+      icons.page,
+      formatCliPath(result.page.path, rootPath),
+    )} ${formatTypeAnnotation("Page")}`,
+  );
+  print(
+    `${secondary("Page path:")} ${iconValue(icons.page, formatCliPath(result.page.pagePath, rootPath))}`,
+  );
+  print(`${secondary("ID:")} ${secondary(result.id)}`);
+}
+
+export async function runCreatePageCommand(
+  inputPath: string,
+  deps: PageCommandDeps & {
+    create?: (
+      rootPath: string,
+      inputPath: string,
+      options?: PageLifecycleOptions,
+    ) => Promise<PageCreationResult>;
+  },
+): Promise<boolean> {
+  try {
+    const create = deps.create ?? createPage;
+    printCreatedPage(
+      await create(deps.rootPath, inputPath),
+      deps.print,
+      deps.rootPath,
+      deps.iconMode,
+    );
+    return true;
+  } catch (error) {
+    deps.printError(
+      danger(
+        iconValue(
+          getCliIcons(deps.iconMode).warning,
+          `Create Page failed: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      ),
+    );
+    return false;
+  }
+}
+
+export async function runConvertContentCommand(
+  targetPath: string,
+  targetType: string,
+  deps: PageCommandDeps & {
+    inspect?: (rootPath: string, inputPath: string) => Promise<DiscoveryEntry>;
+    convertPage?: (
+      rootPath: string,
+      inputPath: string,
+      options?: PageLifecycleOptions,
+    ) => Promise<PageCreationResult>;
+    convertProject?: (rootPath: string, inputPath: string) => Promise<ProjectPromotionResult>;
+  },
+): Promise<boolean> {
+  try {
+    const normalizedType = targetType.toLowerCase();
+    if (normalizedType !== "page" && normalizedType !== "project") {
+      throw new Error(
+        `Unsupported conversion type: "${targetType}". Supported types: page, project`,
+      );
+    }
+
+    const inspect = deps.inspect ?? ((rootPath, inputPath) => inspectContent(rootPath, inputPath));
+    const source = await inspect(deps.rootPath, targetPath);
+    if (normalizedType === "page" && "kind" in source && source.kind === "page") {
+      deps.print(
+        `${success("Already a Page")}: ${formatDiscoveryEntryInline(
+          source,
+          deps.platform ?? process.platform,
+          deps.iconMode,
+        )}`,
+      );
+      deps.print(`${secondary("Changes:")} ${secondary("None")}`);
+      return true;
+    }
+
+    if (normalizedType === "project") {
+      if (!("kind" in source) || (source.kind !== "container" && source.kind !== "page")) {
+        throw new Error(
+          `Unable to convert ${formatDiscoveryEntryInline(
+            source,
+            deps.platform ?? process.platform,
+            deps.iconMode,
+          )} to Project`,
+        );
+      }
+      const convertProject = deps.convertProject ?? promoteProjectRoot;
+      const result = await convertProject(deps.rootPath, targetPath);
+      if (result.reused) {
+        deps.print(
+          `${success("Already a Project")}: ${iconValue(
+            getCliIcons(deps.iconMode).project,
+            formatCliPath(result.page.path, deps.rootPath),
+          )} ${formatTypeAnnotation("Project")}`,
+        );
+        deps.print(`${secondary("Changes:")} ${secondary("None")}`);
+        return true;
+      }
+      deps.print(
+        `${successStrong("Converted")}: ${formatDiscoveryEntryInline(
+          source,
+          deps.platform ?? process.platform,
+          deps.iconMode,
+        )} -> ${iconValue(getCliIcons(deps.iconMode).project, formatCliPath(result.page.path, deps.rootPath))} ${formatTypeAnnotation(
+          "Project",
+        )}`,
+      );
+      deps.print(`${secondary("ID:")} ${secondary(result.id)}`);
+      return true;
+    }
+
+    if (!("kind" in source) || source.kind !== "container") {
+      throw new Error(
+        `Unable to convert ${formatDiscoveryEntryInline(
+          source,
+          deps.platform ?? process.platform,
+          deps.iconMode,
+        )} to Page`,
+      );
+    }
+
+    const convertPage = deps.convertPage ?? materializePage;
+    const result = await convertPage(deps.rootPath, targetPath);
+    deps.print(
+      `${successStrong("Converted")}: ${formatDiscoveryEntryInline(
+        source,
+        deps.platform ?? process.platform,
+        deps.iconMode,
+      )} -> ${formatDiscoveryEntryInline(
+        result.page,
+        deps.platform ?? process.platform,
+        deps.iconMode,
+      )}`,
+    );
+    deps.print(
+      `${secondary("Page path:")} ${iconValue(
+        getCliIcons(deps.iconMode).page,
+        formatCliPath(result.page.pagePath, deps.rootPath),
+      )}`,
+    );
+    deps.print(`${secondary("ID:")} ${secondary(result.id)}`);
+    return true;
+  } catch (error) {
+    deps.printError(
+      danger(
+        iconValue(
+          getCliIcons(deps.iconMode).warning,
+          `Convert failed: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      ),
+    );
+    return false;
+  }
+}
+
+export async function runCreateChildPageCommand(
+  parentPath: string,
+  childName: string,
+  deps: PageCommandDeps & {
+    createChild?: (
+      rootPath: string,
+      parentPath: string,
+      childName: string,
+      options?: PageLifecycleOptions,
+    ) => Promise<ChildPageCreationResult>;
+  },
+): Promise<boolean> {
+  try {
+    const createChild = deps.createChild ?? createChildPage;
+    const result = await createChild(deps.rootPath, parentPath, childName);
+    const icons = getCliIcons(deps.iconMode);
+    printCreatedPage(result, deps.print, deps.rootPath, deps.iconMode);
+    deps.print(
+      `${secondary("In:")} ${iconValue(icons.directory, formatCliPath(result.parentPath, deps.rootPath))}`,
+    );
+    if (result.parentConverted) {
+      deps.print(
+        `${secondary("Converted existing Page:")} ${success(iconValue(icons.success, "Yes"))}`,
+      );
+    }
+    return true;
+  } catch (error) {
+    deps.printError(
+      danger(
+        iconValue(
+          getCliIcons(deps.iconMode).warning,
+          `Create child Page failed: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      ),
+    );
+    return false;
+  }
+}
+
+export async function contentCreatePage(
+  inputPath: string,
+  iconMode: CliIconMode = "auto",
+): Promise<void> {
+  const success = await runCreatePageCommand(inputPath, {
+    rootPath: process.cwd(),
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
+    iconMode,
+  });
+  if (!success) process.exitCode = 1;
+}
+
+export async function contentConvert(
+  targetPath: string,
+  targetType: string,
+  iconMode: CliIconMode = "auto",
+): Promise<void> {
+  const success = await runConvertContentCommand(targetPath, targetType, {
+    rootPath: process.cwd(),
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
+    platform: process.platform,
+    iconMode,
+  });
+  if (!success) process.exitCode = 1;
+}
+
+export async function contentCreateChildPage(
+  parentPath: string,
+  childName: string,
+  iconMode: CliIconMode = "auto",
+): Promise<void> {
+  const success = await runCreateChildPageCommand(parentPath, childName, {
+    rootPath: process.cwd(),
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
+    iconMode,
+  });
+  if (!success) process.exitCode = 1;
+}

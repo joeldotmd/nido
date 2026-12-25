@@ -1,0 +1,368 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
+import { loadBuiltinTemplates } from "../templates/loader.js";
+import { readTemplateFileContent } from "../templates/materialize.js";
+import { createItem, CreateItemError, NEW_PROJECT_TEMPLATES } from "./create-item.js";
+import { ProtectedContentPathError } from "./mutation-safety.js";
+import { readNidoPageMetadata } from "./page-metadata.js";
+
+let dir = "";
+let nest = "";
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "nido-create-item-"));
+  nest = join(dir, "nest");
+  await mkdir(join(nest, "docs"), { recursive: true });
+  await writeFile(join(nest, "docs/notes.md"), "notes");
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function refusal(run: Promise<unknown>): Promise<unknown> {
+  try {
+    await run;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a refusal");
+}
+
+/** The code `run` is refused with, or `null` when it's refused some other way. */
+async function refusalCode(run: Promise<unknown>): Promise<string | null> {
+  const error = await refusal(run);
+  return error instanceof CreateItemError ? error.code : null;
+}
+
+const fileError = (code: string) => Object.assign(new Error(code), { code });
+
+/** The disk, but each call in `failing` fails with the file system code given. */
+function failingFs(failing: Partial<Record<"stat" | "writeText" | "mkdir", string>>): FileSystem {
+  const fail = (name: keyof typeof failing) => {
+    const code = failing[name];
+    if (code !== undefined) throw fileError(code);
+  };
+  return {
+    ...nodeFileSystem,
+    stat: async (path) => (fail("stat"), nodeFileSystem.stat(path)),
+    writeText: async (path, text) => (fail("writeText"), nodeFileSystem.writeText(path, text)),
+    mkdir: async (path) => (fail("mkdir"), nodeFileSystem.mkdir(path)),
+    writeTextExclusive: undefined,
+    mkdirExclusive: undefined,
+  };
+}
+
+/** What `run` is refused with, as the API would answer it. */
+async function refusedWith(run: Promise<unknown>): Promise<{ code: string; message: string }> {
+  const error = await refusal(run);
+  if (!(error instanceof CreateItemError)) throw error;
+  return { code: error.code, message: error.message };
+}
+
+describe("createItem", () => {
+  test("makes an Untitled Page in the folder, numbered when the name is taken", async () => {
+    expect(await createItem(nest, { kind: "page", folder: "docs" })).toEqual({
+      path: "docs/Untitled",
+    });
+    expect(await readFile(join(nest, "docs/Untitled/page.md"), "utf8")).toContain("nido:");
+    expect(await createItem(nest, { kind: "page", folder: "docs" })).toEqual({
+      path: "docs/Untitled (2)",
+    });
+  });
+
+  test("makes a folder and an empty file at the Nest's top", async () => {
+    expect(await createItem(nest, { kind: "folder", folder: ".", name: "photos" })).toEqual({
+      path: "photos",
+    });
+    expect((await stat(join(nest, "photos"))).isDirectory()).toBe(true);
+    expect(await createItem(nest, { kind: "file", folder: ".", name: "todo.txt" })).toEqual({
+      path: "todo.txt",
+    });
+    expect(await readFile(join(nest, "todo.txt"), "utf8")).toBe("");
+  });
+
+  test("refuses a taken name and leaves the item there as it was", async () => {
+    expect(
+      await refusalCode(createItem(nest, { kind: "file", folder: "docs", name: "notes.md" })),
+    ).toBe("name-taken");
+    expect(await readFile(join(nest, "docs/notes.md"), "utf8")).toBe("notes");
+  });
+
+  test("says what has a taken name: a file, a folder, a Page or a Project", async () => {
+    await mkdir(join(nest, "docs/drafts"));
+    await createItem(nest, { kind: "page", folder: "docs", name: "Trip notes" });
+    await createItem(nest, { kind: "project", folder: "docs", name: "Trip" });
+    const existing = async (name: string) => {
+      const error = await refusal(createItem(nest, { kind: "folder", folder: "docs", name }));
+      return error instanceof CreateItemError ? [error.code, error.existing] : error;
+    };
+    expect(await existing("notes.md")).toEqual(["name-taken", "file"]);
+    expect(await existing("drafts")).toEqual(["name-taken", "folder"]);
+    expect(await existing("Trip notes")).toEqual(["name-taken", "page"]);
+    expect(await existing("Trip")).toEqual(["name-taken", "project"]);
+  });
+
+  test.each(["", "  ", ".", "..", "a/b", "a\\b", "x".repeat(256)])(
+    "refuses the name %p",
+    async (name) => {
+      expect(await refusalCode(createItem(nest, { kind: "folder", folder: ".", name }))).toBe(
+        "invalid-name",
+      );
+    },
+  );
+
+  test("refuses a folder that isn't there", async () => {
+    expect(
+      await refusalCode(createItem(nest, { kind: "file", folder: "gone", name: "a.txt" })),
+    ).toBe("folder-not-found");
+    expect(
+      await refusalCode(createItem(nest, { kind: "file", folder: "docs/notes.md", name: "a.txt" })),
+    ).toBe("folder-not-found");
+  });
+
+  test("never writes in .nido or .git", async () => {
+    await mkdir(join(nest, ".git"));
+    // The path refused is the folder when it's the folder, else the new item's: Web words each.
+    const inGit = await refusal(createItem(nest, { kind: "folder", folder: ".git", name: "x" }));
+    expect(inGit).toBeInstanceOf(ProtectedContentPathError);
+    expect(inGit).toHaveProperty("message", "Unable to write in `.git`: `.git`");
+    const named = await refusal(
+      createItem(nest, { kind: "folder", folder: "docs", name: ".nido" }),
+    );
+    expect(named).toBeInstanceOf(ProtectedContentPathError);
+    expect(named).toHaveProperty("message", "Unable to write in `.nido`: `docs/.nido`");
+  });
+
+  test("says why when the folder can't be written to or read", async () => {
+    const denied = failingFs({ writeText: "EACCES", mkdir: "EACCES" });
+    for (const item of [
+      { kind: "file", folder: "docs", name: "n.txt" },
+      { kind: "folder", folder: "docs", name: "sub" },
+    ] as const) {
+      expect(await refusedWith(createItem(nest, item, { fs: denied }))).toEqual({
+        code: "not-permitted",
+        message: `Unable to create \`${item.name}\`: you don't have the necessary permissions`,
+      });
+    }
+    expect(
+      await refusedWith(createItem(nest, { kind: "page", folder: "docs" }, { fs: denied })),
+    ).toMatchObject({ code: "not-permitted" });
+    expect(
+      await refusedWith(
+        createItem(
+          nest,
+          { kind: "file", folder: "docs", name: "n.txt" },
+          {
+            fs: failingFs({ stat: "EACCES" }),
+          },
+        ),
+      ),
+    ).toEqual({
+      code: "not-permitted",
+      message: "Unable to create in `docs`: you don't have the necessary permissions",
+    });
+    expect(
+      await refusedWith(
+        createItem(
+          nest,
+          { kind: "file", folder: "docs", name: "n.txt" },
+          {
+            fs: failingFs({ writeText: "ENOSPC" }),
+          },
+        ),
+      ),
+    ).toEqual({
+      code: "failed",
+      message: "Unable to create `n.txt`: the file system returned `ENOSPC`",
+    });
+  });
+
+  test("refuses a Page as taken when every numbered Untitled is taken", async () => {
+    // Every name in `docs` starting with Untitled is there, as a folder. Compared by name, as
+    // Windows paths here mix `\` and `/`.
+    const full: FileSystem = {
+      ...nodeFileSystem,
+      stat: async (path) =>
+        basename(dirname(path)) === "docs" && basename(path).startsWith("Untitled")
+          ? { kind: "directory" }
+          : nodeFileSystem.stat(path),
+    };
+    expect(
+      await refusedWith(createItem(nest, { kind: "page", folder: "docs" }, { fs: full })),
+    ).toEqual({ code: "name-taken", message: "Unable to create `Untitled`: the name is taken" });
+  });
+
+  test("takes a Page in folder form as the folder, and makes each kind inside it", async () => {
+    const { path: page } = await createItem(nest, { kind: "page", folder: "docs" });
+    expect(await createItem(nest, { kind: "page", folder: page })).toEqual({
+      path: "docs/Untitled/Untitled",
+    });
+    expect(await createItem(nest, { kind: "folder", folder: page, name: "photos" })).toEqual({
+      path: "docs/Untitled/photos",
+    });
+    expect(await createItem(nest, { kind: "file", folder: page, name: "todo.txt" })).toEqual({
+      path: "docs/Untitled/todo.txt",
+    });
+    expect(await readFile(join(nest, "docs/Untitled/Untitled/page.md"), "utf8")).toContain("nido:");
+    // The Page around them is left as it was.
+    expect(await readFile(join(nest, "docs/Untitled/page.md"), "utf8")).toContain("nido:");
+  });
+
+  test("refuses a plain Markdown file as the folder", async () => {
+    expect(await refusalCode(createItem(nest, { kind: "page", folder: "docs/notes.md" }))).toBe(
+      "folder-not-found",
+    );
+    expect(await readFile(join(nest, "docs/notes.md"), "utf8")).toBe("notes");
+  });
+
+  test.each([...NEW_PROJECT_TEMPLATES])(
+    "makes a Project from the %s template",
+    async (template) => {
+      expect(
+        await createItem(nest, { kind: "project", folder: "docs", name: "Trip", template }),
+      ).toEqual({ path: "docs/Trip" });
+      const page = await readFile(join(nest, "docs/Trip/page.md"), "utf8");
+      expect(readNidoPageMetadata(page)).toMatchObject({ role: "project" });
+      const built = loadBuiltinTemplates().find(
+        (candidate) =>
+          candidate.frontmatter.type === "project" && candidate.frontmatter.subtype === template,
+      )!;
+      expect(page).toContain(readTemplateFileContent(built, "page.md")!.trim());
+    },
+  );
+
+  test("makes a General Project when no template is given, at the Nest's top", async () => {
+    expect(await createItem(nest, { kind: "project", folder: ".", name: "Trip" })).toEqual({
+      path: "Trip",
+    });
+    expect(await readdir(join(nest, "Trip"))).toContain("planning");
+  });
+
+  test("makes a Project inside a Page and inside a Project", async () => {
+    const { path: page } = await createItem(nest, { kind: "page", folder: ".", name: "Plans" });
+    expect(await createItem(nest, { kind: "project", folder: page, name: "Trip" })).toEqual({
+      path: "Plans/Trip",
+    });
+    expect(
+      await createItem(nest, { kind: "project", folder: "Plans/Trip", name: "Day 1" }),
+    ).toEqual({ path: "Plans/Trip/Day 1" });
+    const page1 = await readFile(join(nest, "Plans/Trip/Day 1/page.md"), "utf8");
+    expect(readNidoPageMetadata(page1)).toMatchObject({ role: "project" });
+  });
+
+  test("refuses a Project with no name, a taken name or a missing folder", async () => {
+    expect(await refusedWith(createItem(nest, { kind: "project", folder: "." }))).toEqual({
+      code: "invalid-name",
+      message: "Unable to create: a name is needed",
+    });
+    expect(
+      await refusedWith(createItem(nest, { kind: "project", folder: "docs", name: "notes.md" })),
+    ).toEqual({ code: "name-taken", message: "Unable to create `notes.md`: the name is taken" });
+    expect(await readFile(join(nest, "docs/notes.md"), "utf8")).toBe("notes");
+    expect(
+      await refusedWith(createItem(nest, { kind: "project", folder: "gone", name: "Trip" })),
+    ).toEqual({
+      code: "folder-not-found",
+      message: "Unable to create: the folder `gone` doesn't exist",
+    });
+    expect(
+      await refusedWith(createItem(nest, { kind: "project", folder: ".", name: "a/b" })),
+    ).toEqual({ code: "invalid-name", message: "Unable to create `a/b`: not a valid name" });
+    expect(
+      await refusedWith(
+        createItem(
+          nest,
+          { kind: "project", folder: "docs", name: "Trip" },
+          {
+            fs: failingFs({ writeText: "EACCES", mkdir: "EACCES" }),
+          },
+        ),
+      ),
+    ).toEqual({
+      code: "not-permitted",
+      message: "Unable to create `Trip`: you don't have the necessary permissions",
+    });
+  });
+
+  describe("a Project whose template fails partway", () => {
+    /** The disk, but `fails(path)` makes that folder or file fail with `ENOSPC`. */
+    const fullAt = (fails: (path: string) => boolean): FileSystem => ({
+      ...nodeFileSystem,
+      mkdir: async (path) => {
+        if (fails(path)) throw fileError("ENOSPC");
+        return nodeFileSystem.mkdir(path);
+      },
+      writeTextExclusive: async (path, text, mode) => {
+        if (fails(path)) {
+          // A full disk can leave the start of the file behind.
+          await nodeFileSystem.writeText(path, text.slice(0, 3));
+          throw fileError("ENOSPC");
+        }
+        return nodeFileSystem.writeTextExclusive!(path, text, mode);
+      },
+    });
+    const trip = { kind: "project", folder: "docs", name: "Trip" } as const;
+
+    test.each([
+      ["a template folder", (path: string) => basename(path) === "planning"],
+      ["a template file", (path: string) => basename(path) === "tasks.md"],
+    ])("leaves nothing when %s can't be made, and a retry works", async (_, fails) => {
+      const warned: string[] = [];
+      expect(
+        await refusedWith(
+          createItem(nest, trip, { fs: fullAt(fails), warn: (line) => warned.push(line) }),
+        ),
+      ).toMatchObject({
+        code: "failed",
+        message: "Unable to create `Trip`: the file system returned `ENOSPC`",
+      });
+      expect(await readdir(join(nest, "docs"))).toEqual(["notes.md"]);
+      expect(warned).toEqual([]);
+      expect(await createItem(nest, trip)).toEqual({ path: "docs/Trip" });
+      expect(await readdir(join(nest, "docs/Trip/planning"))).toContain("tasks.md");
+    });
+
+    test("keeps what another writer put in the Project's folder meanwhile, and logs it", async () => {
+      const warned: string[] = [];
+      const fs = fullAt((path) => basename(path) === "tasks.md");
+      const racing: FileSystem = {
+        ...fs,
+        mkdir: async (path) => {
+          await fs.mkdir(path);
+          if (basename(path) === "planning") await writeFile(join(path, "mine.txt"), "mine");
+        },
+      };
+      expect(
+        await refusedWith(
+          createItem(nest, trip, { fs: racing, warn: (line) => warned.push(line) }),
+        ),
+      ).toMatchObject({ code: "failed" });
+      expect(await readFile(join(nest, "docs/Trip/planning/mine.txt"), "utf8")).toBe("mine");
+      expect(await readdir(join(nest, "docs/Trip/planning"))).toEqual(["mine.txt"]);
+      expect(warned).toHaveLength(1);
+      expect(warned[0]).toContain("ENOTEMPTY");
+    });
+
+    test("throws the template's error, not the cleanup's, and logs the cleanup's", async () => {
+      const warned: string[] = [];
+      const fs: FileSystem = {
+        ...fullAt((path) => basename(path) === "planning"),
+        removeFile: async () => {
+          throw fileError("EBUSY");
+        },
+      };
+      expect(
+        await refusedWith(createItem(nest, trip, { fs, warn: (line) => warned.push(line) })),
+      ).toEqual({
+        code: "failed",
+        message: "Unable to create `Trip`: the file system returned `ENOSPC`",
+      });
+      expect(warned).toHaveLength(1);
+      expect(warned[0]).toContain("EBUSY");
+    });
+  });
+});

@@ -1,0 +1,156 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildSampleHome, type SampleNest } from "../testing/sample-home.js";
+import { refreshNestCatalog } from "./catalog.js";
+import { readNestCatalog } from "./catalog-items.js";
+import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
+import { findItemsByName } from "./name-search.js";
+import { pageFolders } from "./page-folders.js";
+
+let dir = "";
+let nest: SampleNest;
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "nido-name-search-"));
+  nest = (await buildSampleHome(dir, { variant: "demo" })).nests[0]!;
+  await writeFile(join(nest.path, "inbox", "Résumé draft.txt"), "Draft.\n");
+});
+
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const paths = (items: { path: string }[]) => items.map((item) => item.path);
+
+describe("finding items by name", () => {
+  test("ranks exact names, then names starting with the query, then the rest", async () => {
+    const { items, truncated } = await findItemsByName(nest.path, "NOTES");
+    expect(paths(items)).toEqual([
+      // Exact, folders first: two Pages and a folder, by name.
+      "areas/notes",
+      "projects/general-project/notes",
+      "resources/notes",
+      // Starts with the query.
+      "inbox/notes.log",
+      "resources/samples/notes.txt",
+    ]);
+    expect(truncated).toBe(false);
+  });
+
+  test("ignores case and accents", async () => {
+    const { items } = await findItemsByName(nest.path, "resume");
+    expect(paths(items)).toEqual(["inbox/Résumé draft.txt"]);
+    expect(items[0]).toMatchObject({ kind: "file", size: 7 });
+  });
+
+  test("applies the hidden-file rules, and never returns what's inside .git or .nido", async () => {
+    expect(paths((await findItemsByName(nest.path, "old-project")).items)).toEqual([]);
+    expect(paths((await findItemsByName(nest.path, "HEAD")).items)).toEqual([]);
+    expect(paths((await findItemsByName(nest.path, "nest.json")).items)).toEqual([]);
+
+    const peek = { hidden: { ...DEFAULT_HIDDEN_RULES, showHidden: true } };
+    expect((await findItemsByName(nest.path, "old-project", peek)).items[0]).toMatchObject({
+      path: ".archive/old-project",
+      hidden: { revealedBy: "dotfile" },
+    });
+    expect(paths((await findItemsByName(nest.path, "HEAD", peek)).items)).toEqual([]);
+  });
+
+  test("marks Git-ignored items and hides them when the rules say so", async () => {
+    const { items } = await findItemsByName(nest.path, "left-pad");
+    expect(items[0]).toMatchObject({
+      path: "code/app/node_modules/left-pad",
+      hidden: { gitIgnored: true, revealedBy: null },
+    });
+    const hiding = { hidden: { ...DEFAULT_HIDDEN_RULES, hideGitIgnored: true } };
+    expect((await findItemsByName(nest.path, "left-pad", hiding)).items).toEqual([]);
+  });
+
+  test("stops at the limit, keeping the best matches", async () => {
+    const { items, truncated } = await findItemsByName(nest.path, "notes", { limit: 2 });
+    expect(paths(items)).toEqual(["areas/notes", "projects/general-project/notes"]);
+    expect(truncated).toBe(true);
+  });
+
+  test("finds only the types asked for, before the limit", async () => {
+    const found = async (query: string, options: Parameters<typeof findItemsByName>[2]) =>
+      paths((await findItemsByName(nest.path, query, options)).items);
+    expect(await found("notes", { types: ["page"] })).toEqual(["areas/notes", "resources/notes"]);
+    expect(await found("notes", { types: ["folder", "file"] })).toEqual([
+      "projects/general-project/notes",
+      "inbox/notes.log",
+      "resources/samples/notes.txt",
+    ]);
+    expect(await found("project", { types: ["project"] })).toEqual([
+      "projects/general-project",
+      "projects/software-project",
+    ]);
+    // The best match is a Page, so a limit applied before the type would find no file.
+    const limited = await findItemsByName(nest.path, "notes", { types: ["file"], limit: 1 });
+    expect(paths(limited.items)).toEqual(["inbox/notes.log"]);
+    expect(limited.truncated).toBe(true);
+  });
+
+  test("an empty query finds nothing", async () => {
+    expect(await findItemsByName(nest.path, "  ")).toEqual({ items: [], truncated: false });
+  });
+
+  test("refuses a limit that isn't a positive whole number", async () => {
+    for (const limit of [0, -1, 1.5, Number.NaN]) {
+      await expect(findItemsByName(nest.path, "notes", { limit })).rejects.toThrow(RangeError);
+    }
+  });
+
+  test("finds only Nido Pages and the folders with one below when asked", async () => {
+    const catalog = await readNestCatalog(nest.path, undefined, { fresh: true });
+    const options = { catalog, pagesOnly: pageFolders(catalog) };
+    // Not `inbox/notes.log`, `resources/samples/notes.txt`, nor the plain `projects/…/notes` folder.
+    expect(paths((await findItemsByName(nest.path, "notes", options)).items)).toEqual([
+      "areas/notes",
+      "resources/notes",
+    ]);
+    // A Markdown file isn't a Nido Page; a folder with Pages below is kept.
+    expect(paths((await findItemsByName(nest.path, "kanban", options)).items)).toEqual([]);
+    expect(paths((await findItemsByName(nest.path, "projects", options)).items)).toEqual([
+      "projects",
+    ]);
+    expect(paths((await findItemsByName(nest.path, "inbox", options)).items)).toEqual([]);
+    // The hidden-file rules still apply.
+    expect(paths((await findItemsByName(nest.path, "old-project", options)).items)).toEqual([]);
+  });
+
+  test("finds a Nido Page by its title as well as its name, when finding Pages", async () => {
+    const lisbon = join(nest.path, "areas", "lisbon");
+    await mkdir(lisbon);
+    await writeFile(join(lisbon, "page.md"), "---\ntitle: Trip Plan\n---\n\nDays out.\n");
+    try {
+      const catalog = await readNestCatalog(nest.path, undefined, { fresh: true });
+      const options = { catalog, pagesOnly: pageFolders(catalog) };
+      const found = async (query: string) =>
+        paths((await findItemsByName(nest.path, query, options)).items);
+      // The title written in its head, and the one made from a name, as the Pages list shows them.
+      expect(await found("trip plan")).toEqual(["areas/lisbon"]);
+      expect(await found("TRIP")).toEqual(["areas/lisbon"]);
+      expect(await found("lisbon")).toEqual(["areas/lisbon"]);
+      // A whole title ranks as an exact name does, before one that only starts with it.
+      expect(await found("Syntax Tour")).toEqual([
+        "resources/syntax-tour",
+        "resources/syntax-tour-copy",
+      ]);
+      // Other searches still go by name alone.
+      expect(paths((await findItemsByName(nest.path, "trip plan", { catalog })).items)).toEqual([]);
+    } finally {
+      await rm(lisbon, { recursive: true, force: true });
+    }
+  });
+
+  test("finds the same items from the catalog", async () => {
+    const walked = await findItemsByName(nest.path, "notes");
+    await refreshNestCatalog(nest.path, { source: "startup" });
+    // Not in the index yet, so not found until the catalog catches up.
+    await writeFile(join(nest.path, "inbox", "notes-later.txt"), "Later.\n");
+    expect(await findItemsByName(nest.path, "notes")).toEqual(walked);
+  });
+});

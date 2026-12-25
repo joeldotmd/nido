@@ -1,0 +1,126 @@
+{
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "session/new",
+    "params": {
+      "cwd": "/work/repo",
+      "mcpServers": []
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "sessionId": "22222222-2222-4222-8222-222222222222",
+      "configOptions": [
+        {
+          "name": "Model",
+          "description": "AI model to use",
+          "category": "model",
+          "type": "select",
+          "currentValue": "opus",
+          "options": [
+            {
+              "value": "default",
+              "name": "Default (recommended)",
+              "description": "Opus"
+            },
+            {
+              "value": "opus",
+              "name": "Opus",
+              "description": "Example model for complex work"
+            },
+            {
+              "value": "sonnet",
+              "name": "Sonnet",
+              "description": "Example model for everyday work"
+            },
+            {
+              "value": "haiku",
+              "name": "Haiku",
+              "description": "Example model for quick answers"
+            }
+          ],
+          "configId": "model"
+        },
+        {
+          "name": "Effort",
+          "description": "Available effort levels for this model",
+          "category": "thought_level",
+          "type": "select",
+          "currentValue": "medium",
+          "options": [
+            {
+              "value": "default",
+              "name": "Default"
+            },
+            {
+              "value": "low",
+              "name": "Low"
+            },
+            {
+              "value": "medium",
+              "name": "Medium"
+            },
+            {
+              "value": "high",
+              "name": "High"
+            }
+          ],
+          "configId": "effort"
+        },
+        {
+          "name": "Fast mode",
+          "description": "Faster responses on supported models",
+          "category": "speed",
+          "type": "boolean",
+          "currentValue": false,
+          "configId": "fast"
+        },
+        {
+          "name": "Mode",
+          "description": "Session permission mode",
+          "category": "mode",
+          "type": "select",
+          "currentValue": "auto",
+          "options": [
+            {
+              "value": "default",
+              "name": "Manual",
+              "description": "Always ask before making changes"
+            },
+            {
+              "value": "acceptEdits",
+              "name": "Accept edits",
+              "description": "Automatically accept all file edits"
+            },
+            {
+              "value": "plan",
+              "name": "Plan",
+              "description": "Create a plan before making changes"
+            },
+            {
+              "value": "auto",
+              "name": "Auto",
+              "description": "Claude handles permission decisions"
+            },
+            {
+              "value": "bypassPermissions",
+              "name": "Bypass permissions",
+              "description": "Accepts all permissions"
+            }
+          ],
+          "configId": "mode"
+        }
+      ],
+      "availableCommands": [
+        {
+          "type": "command",
+          "name": "example",
+          "description": "An example command"
+        }
+      ]
+    }
+  }
+}

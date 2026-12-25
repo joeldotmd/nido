@@ -1,0 +1,32 @@
+{
+  "name": "@nido/chats",
+  "type": "module",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "exports": {
+    "./contract": "./src/contract/index.ts",
+    "./contract/guards": "./src/contract/guards.ts",
+    "./server": "./src/server/index.ts",
+    "./client": "./src/client/index.ts",
+    "./screens": "./src/screens/index.ts",
+    "./testing": "./src/testing/index.ts",
+    "./testing/replay": "./src/testing/replay.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.12.0",
+    "@nido/core": "workspace:*",
+    "@nido/ui": "workspace:*",
+    "streamdown": "2.8.1",
+    "zod": "4.5.4"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18"
+  },
+  "peerDependencies": {
+    "react": "^19"
+  }
+}

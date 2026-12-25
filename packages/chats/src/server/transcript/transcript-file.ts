@@ -1,0 +1,112 @@
+import type { ChatsHost } from "../host";
+import type { IndexedTurn } from "../index/records";
+import type { Transcript, TranscriptRow, TranscriptTurn } from "./format";
+import { transcriptPath } from "./place";
+import { oneLine } from "./markers";
+import { transcriptText, trimBlankLines } from "./write";
+
+export type TurnStart = {
+  /** The turn as it starts: `running`, with no end. */
+  record: IndexedTurn;
+  /** The reply's heading, such as "Claude Code". */
+  agentName: string;
+  message: string;
+};
+
+export type TurnEnd = Pick<
+  IndexedTurn,
+  "status" | "endedAt" | "stopReason" | "context" | "cost" | "files"
+>;
+
+type ReplyRow = Exclude<TranscriptRow, { kind: "message" }>;
+
+const isOpen = (turn: TranscriptTurn | undefined) =>
+  turn?.record.status === "running" || turn?.record.status === "waiting";
+
+/**
+ * One chat's transcript in its Nest. It writes the whole file through the host's transcript
+ * writer when the user's message is sent, at the end of each step, and when the turn ends, and
+ * never on a timer: each write is a change the Nest's monitor catalogs. The live text between
+ * writes stays in the thread's `events.jsonl`. Writes run one at a time, in the order asked.
+ */
+export class TranscriptFile {
+  readonly path: string;
+  #transcript: Transcript;
+  #writes: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly host: Pick<ChatsHost, "writeTranscript">,
+    /** The Nest open when the chat started. */
+    readonly nestId: string,
+    transcript: Transcript,
+  ) {
+    this.#transcript = structuredClone(transcript);
+    this.path = transcriptPath(transcript.head.id, transcript.head.createdAt);
+  }
+
+  /** The transcript as the last write asked for it. */
+  get transcript(): Transcript {
+    return structuredClone(this.#transcript);
+  }
+
+  /** Adds a turn with the user's message. The chat's first message makes the file. */
+  async begin({ record, agentName, message }: TurnStart): Promise<void> {
+    const turns = this.#transcript.turns;
+    if (!isOpen({ record, agentName, rows: [] })) throw new Error("A new turn must be running.");
+    if (isOpen(turns.at(-1))) throw new Error("The last turn hasn't ended.");
+    if (!oneLine(agentName)) throw new Error("A turn needs its agent's name.");
+    if (!trimBlankLines(message)) throw new Error("A turn needs a message.");
+    if (turns.some((turn) => turn.record.id === record.id)) {
+      throw new Error(`Turn ${record.id} is already in the transcript.`);
+    }
+    turns.push({ record: { ...record }, agentName, rows: [{ kind: "message", text: message }] });
+    return this.#write();
+  }
+
+  /**
+   * At the end of a step: the reply's text that came before it, then its step line or record.
+   * Text right after text joins it, as one row.
+   */
+  async step(turnId: string, rows: readonly ReplyRow[]): Promise<void> {
+    this.#add(this.#openTurn(turnId), rows);
+    return this.#write();
+  }
+
+  /** At the end of the turn: the reply's last text, then the end marker with the turn's record. */
+  async end(turnId: string, end: TurnEnd, rows: readonly ReplyRow[] = []): Promise<void> {
+    const turn = this.#openTurn(turnId);
+    if (end.status === "running" || end.status === "waiting") {
+      throw new Error(`A turn can't end as ${end.status}.`);
+    }
+    this.#add(turn, rows);
+    turn.record = { ...turn.record, ...end };
+    return this.#write();
+  }
+
+  #openTurn(turnId: string): TranscriptTurn {
+    const turn = this.#transcript.turns.at(-1);
+    if (!turn || turn.record.id !== turnId || !isOpen(turn)) {
+      throw new Error(`Turn ${turnId} isn't the running turn.`);
+    }
+    return turn;
+  }
+
+  /** Rows the file would leave out, such as blank text, are left out here too, so IDs match. */
+  #add(turn: TranscriptTurn, rows: readonly ReplyRow[]): void {
+    for (const row of rows) {
+      const last = turn.rows.at(-1);
+      if (row.kind === "reply-text" && last?.kind === "reply-text") last.text += row.text;
+      else if (row.kind === "reply-text" && !trimBlankLines(row.text)) continue;
+      else if ((row.kind === "event" || row.kind === "notice") && !oneLine(row.text)) continue;
+      else turn.rows.push({ ...row });
+    }
+  }
+
+  #write(): Promise<void> {
+    const text = transcriptText(this.#transcript);
+    // `#writes` never rejects: a failed write is the caller's to handle, and the next one runs.
+    const write = this.#writes.then(() => this.host.writeTranscript(this.nestId, this.path, text));
+    this.#writes = write.catch(() => undefined);
+    return write.then(() => undefined);
+  }
+}

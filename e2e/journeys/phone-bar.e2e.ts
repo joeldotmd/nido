@@ -1,0 +1,390 @@
+import type { Locator, Page } from "@playwright/test";
+import { editorSelection, endOf, openPage, saved } from "../support/page-typing.js";
+import { expect, layout, test } from "../support/fixtures.js";
+
+/**
+ * The bar above a phone's on-screen keyboard, through the real API and Core, on files in the
+ * worker's sample Home. Each journey uses a folder of its own, since journeys in a worker share
+ * the Home.
+ */
+
+const LINE = "Saturday is for the old town.";
+const PAGE = `${LINE}
+
+## Sunday plans
+
+- Book the tram tickets
+`;
+/** A Page longer than the screen, of short paragraphs. */
+const LONG = `${Array.from({ length: 40 }, (_, index) => `Line ${index + 1} of the walk.`).join("\n\n")}\n`;
+const KEYBOARD = 300;
+const NAMES = [
+  "Block type",
+  "Bold",
+  "Italic",
+  "Underline",
+  "Strikethrough",
+  "Code",
+  "Link",
+  "Undo",
+  "Redo",
+];
+
+const bar = (page: Page) => page.getByRole("toolbar", { name: "Page editing" });
+const button = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true });
+const menu = (page: Page) => page.getByRole("listbox", { name: "Blocks" });
+const option = (page: Page, name: string) => menu(page).getByRole("option", { name, exact: true });
+const editor = (page: Page) => page.locator(".nido-page-content [contenteditable=true]");
+
+/**
+ * Makes the visible part of the window shorter by a keyboard's height while something takes
+ * typing, as a phone's on-screen keyboard does; an emulated phone has no keyboard of its own.
+ */
+async function withKeyboard(page: Page) {
+  await page.addInitScript((height) => {
+    const viewport = Object.assign(new EventTarget(), { height: 0, scale: 1, offsetTop: 0 });
+    const measure = () => {
+      const typing =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement.isContentEditable
+          : false;
+      viewport.height = window.innerHeight - (typing ? height : 0);
+      viewport.dispatchEvent(new Event("resize"));
+    };
+    measure();
+    document.addEventListener("focusin", measure, true);
+    document.addEventListener("focusout", () => setTimeout(measure), true);
+    window.addEventListener("resize", measure);
+    Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true });
+  }, KEYBOARD);
+}
+
+/** A tap where the browser takes touch, else a click; at `position` in `target` if given. */
+async function press(page: Page, target: Locator, position?: { x: number; y: number }) {
+  const touch = await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches);
+  await (touch ? target.tap({ position }) : target.click({ position }));
+}
+
+/** Opens the Page with a keyboard, the cursor at the end of the block saying `words`. */
+async function typing(
+  page: Page,
+  nido: Parameters<typeof openPage>[1],
+  folder: string,
+  words = LINE,
+) {
+  await withKeyboard(page);
+  const { file } = await openPage(page, nido, folder, PAGE);
+  await endOf(page, words);
+  await expect(bar(page)).toBeVisible();
+  return file;
+}
+
+const line = (page: Page, number: number) =>
+  page.locator(".nido-page-content").getByText(`Line ${number} of the walk.`, { exact: true });
+
+/** Where the cursor is drawn on screen, from the top of the window. */
+const caret = (page: Page) =>
+  page.evaluate(() => {
+    const selection = getSelection();
+    const box = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
+    return { top: box?.top ?? 0, bottom: box?.bottom ?? 0 };
+  });
+
+/** The top of the bar, from the top of the window. */
+const barTop = async (page: Page) => (await bar(page).boundingBox())?.y ?? 0;
+
+/** The icon drawn in `target`'s first icon, to compare two buttons' or rows' icons. */
+const iconOf = (target: Locator) =>
+  target
+    .locator("svg")
+    .first()
+    .evaluate((icon) => icon.innerHTML);
+
+test(
+  "the bar sits above the keyboard in four groups, and goes with the keyboard",
+  layout,
+  async ({ page, nido }) => {
+    await typing(page, nido, "bar-show");
+    const box = await bar(page).boundingBox();
+    const inner = await page.evaluate(() => ({ height: window.innerHeight, width: innerWidth }));
+    expect(box?.x).toBe(0);
+    expect(box?.width).toBe(inner.width);
+    expect(box?.height).toBe(44);
+    expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(inner.height - KEYBOARD);
+    expect(
+      await bar(page)
+        .getByRole("button")
+        .evaluateAll((all) => all.map((each) => each.getAttribute("aria-label"))),
+    ).toEqual(NAMES);
+    // Dividers after the block type, after Code, and after "Link".
+    const order = await bar(page).evaluate((element) =>
+      [...element.children].map((child) =>
+        child.getAttribute("role") === "separator" ? "|" : child.getAttribute("aria-label"),
+      ),
+    );
+    expect(order).toEqual([
+      "Block type",
+      "|",
+      "Bold",
+      "Italic",
+      "Underline",
+      "Strikethrough",
+      "Code",
+      "|",
+      "Link",
+      "|",
+      "Undo",
+      "Redo",
+    ]);
+    // Nothing to undo or redo yet.
+    await expect(button(page, "Undo")).toBeDisabled();
+    await expect(button(page, "Redo")).toBeDisabled();
+    // The keyboard closes as the Page lets go of the focus, and the bar goes with it.
+    await editor(page).evaluate((element) => element.blur());
+    await expect(bar(page)).toBeHidden();
+  },
+);
+
+test(
+  "each style button switches its style, with the gray circle, and the focus stays",
+  layout,
+  async ({ page, nido }) => {
+    const file = await typing(page, nido, "bar-styles");
+    // On text the cursor is about to type: the style waits, and what's typed has it.
+    await page.keyboard.type(" ");
+    await press(page, button(page, "Bold"));
+    await expect(button(page, "Bold")).toHaveAttribute("aria-pressed", "true");
+    await expect(button(page, "Bold")).toHaveAttribute("data-on", "true");
+    await page.keyboard.type("Go");
+    await expect.poll(() => saved(page, file)).toContain(`${LINE} **Go**`);
+    await expect(editor(page)).toBeFocused();
+    // On selected words.
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowLeft");
+    const styles: [string, string][] = [
+      ["Italic", "***Go***"],
+      ["Underline", "<u>***Go***</u>"],
+      ["Strikethrough", "<u>***~~Go~~***</u>"],
+    ];
+    for (const [name, written] of styles) {
+      await press(page, button(page, name));
+      await expect(button(page, name)).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(() => saved(page, file)).toContain(`${LINE} ${written}`);
+    }
+    const circle = await button(page, "Italic").evaluate(
+      (each) => getComputedStyle(each).backgroundColor,
+    );
+    const plain = await button(page, "Code").evaluate(
+      (each) => getComputedStyle(each).backgroundColor,
+    );
+    expect(circle).not.toBe(plain);
+    await expect(editor(page)).toBeFocused();
+  },
+);
+
+test(
+  "Undo and Redo undo and redo, and are dimmed with nothing to do",
+  layout,
+  async ({ page, nido }) => {
+    const file = await typing(page, nido, "bar-undo");
+    await page.keyboard.type(" Bus");
+    await expect(button(page, "Undo")).toBeEnabled();
+    await press(page, button(page, "Undo"));
+    await expect.poll(() => saved(page, file)).not.toContain("Bus");
+    await expect(button(page, "Redo")).toBeEnabled();
+    await press(page, button(page, "Redo"));
+    await expect.poll(() => saved(page, file)).toContain(`${LINE} Bus`);
+    await expect(button(page, "Redo")).toBeDisabled();
+    await expect(editor(page)).toBeFocused();
+  },
+);
+
+test('"Link" opens the Link box in the bar\'s place', layout, async ({ page, nido }) => {
+  await typing(page, nido, "bar-link");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+ArrowLeft");
+  await press(page, button(page, "Link"));
+  await expect(page.locator("[data-slot=popover]")).toBeVisible();
+  await expect(bar(page)).toBeHidden();
+});
+
+test(
+  "the block-type button shows the type's icon and opens the list above the bar",
+  layout,
+  async ({ page, nido }) => {
+    const file = await typing(page, nido, "bar-types", "Book the tram tickets");
+    await press(page, button(page, "Block type"));
+    await expect(menu(page)).toBeVisible();
+    await expect(button(page, "Block type")).toHaveAttribute("aria-expanded", "true");
+    // Above the bar, and the bar stays.
+    const list = await menu(page).boundingBox();
+    const under = await bar(page).boundingBox();
+    expect(Math.round((list?.y ?? 0) + (list?.height ?? 0))).toBe(Math.round(under?.y ?? -1));
+    // The block's type is marked, and the button has its icon.
+    await expect(option(page, "Bulleted list")).toHaveAttribute("data-active", "true");
+    expect(await iconOf(button(page, "Block type"))).toBe(
+      await iconOf(option(page, "Bulleted list")),
+    );
+    await expect(option(page, "To-do")).toBeVisible();
+    // A pick changes the block's type in place.
+    await press(page, option(page, "To-do"));
+    await expect(menu(page)).toBeHidden();
+    await expect.poll(() => saved(page, file)).toContain("- [ ] Book the tram tickets");
+    await expect(editor(page)).toBeFocused();
+  },
+);
+
+test(
+  'in a heading the list opens with "Headings" closed and marked',
+  layout,
+  async ({ page, nido }) => {
+    const file = await typing(page, nido, "bar-heading", "Sunday plans");
+    await press(page, button(page, "Block type"));
+    await expect(option(page, "Headings")).toHaveAttribute("data-active", "true");
+    await expect(option(page, "Headings")).toHaveAttribute("aria-expanded", "false");
+    await press(page, option(page, "Headings"));
+    await expect(option(page, "Heading 2")).toHaveAttribute("data-active", "true");
+    expect(await iconOf(button(page, "Block type"))).toBe(await iconOf(option(page, "Heading 2")));
+    await press(page, option(page, "Text"));
+    await expect.poll(() => saved(page, file)).toMatch(/\nSunday plans\n/);
+  },
+);
+
+test('the "/" menu opens above the bar', layout, async ({ page, nido }) => {
+  await typing(page, nido, "bar-slash");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/");
+  await expect(menu(page)).toBeVisible();
+  await expect(bar(page)).toBeVisible();
+  const list = await menu(page).boundingBox();
+  const under = await bar(page).boundingBox();
+  expect(Math.round((list?.y ?? 0) + (list?.height ?? 0))).toBe(Math.round(under?.y ?? -1));
+});
+
+/** Where the screen's edge falls on the bar: through a button, beside one, or nowhere. */
+const edge = (page: Page) =>
+  bar(page).evaluate((element) => {
+    const right = element.getBoundingClientRect().right;
+    const buttons = [...element.querySelectorAll("button")].map((each) =>
+      each.getBoundingClientRect(),
+    );
+    return {
+      scrolls: element.scrollWidth > element.clientWidth,
+      cut: buttons.some((box) => box.left < right && box.right > right),
+      fade: getComputedStyle(element).maskImage,
+    };
+  });
+
+test(
+  "on a narrow phone the bar scrolls, with a button cut at the edge and no fade",
+  layout,
+  async ({ page, nido }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    await typing(page, nido, "bar-narrow");
+    expect(await edge(page)).toEqual({ scrolls: true, cut: true, fade: "none" });
+    // "Redo" is the button cut.
+    const redo = await button(page, "Redo").boundingBox();
+    expect(redo?.x).toBeLessThan(375);
+    expect((redo?.x ?? 0) + (redo?.width ?? 0)).toBeGreaterThan(375);
+    // At any width the bar scrolls at, a button is cut.
+    for (const width of [320, 340, 360, 388]) {
+      await page.setViewportSize({ width, height: 700 });
+      await expect.poll(() => edge(page)).toEqual({ scrolls: true, cut: true, fade: "none" });
+    }
+    // A swipe brings the rest in.
+    await bar(page).evaluate((element) => element.scrollBy({ left: 100 }));
+    await expect(button(page, "Redo")).toBeInViewport({ ratio: 1 });
+    // Where every button fits, nothing scrolls and nothing is cut.
+    await page.setViewportSize({ width: 390, height: 700 });
+    await expect.poll(() => edge(page)).toEqual({ scrolls: false, cut: false, fade: "none" });
+    await expect(bar(page).getByRole("button")).toHaveCount(9);
+  },
+);
+
+test("new lines typed near the bottom stay above the bar", layout, async ({ page, nido }) => {
+  await withKeyboard(page);
+  await openPage(page, nido, "bar-type-low", LONG);
+  await endOf(page, "Line 30 of the walk.");
+  await expect(bar(page)).toBeVisible();
+  // The line ends 30px above the bar, so the second new line would go under it.
+  const above = (await barTop(page)) - 30;
+  await line(page, 30).evaluate((element, bottom) => {
+    let scroller = element.parentElement;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+      scroller = scroller.parentElement;
+    }
+    scroller?.scrollBy({ top: element.getBoundingClientRect().bottom - bottom });
+  }, above);
+  expect(Math.abs((await caret(page)).bottom - above)).toBeLessThan(10);
+  for (let index = 1; index <= 5; index++) {
+    await page.keyboard.press("Enter");
+    await page.keyboard.type(`New ${index}`);
+    // Right after the keys, before anything else draws the bar again.
+    const now = await page.evaluate(
+      () =>
+        new Promise<{ top: number; bottom: number }>((resolve) =>
+          requestAnimationFrame(() => {
+            const selection = getSelection();
+            const box = selection?.rangeCount
+              ? selection.getRangeAt(0).getBoundingClientRect()
+              : null;
+            resolve({ top: box?.top ?? 0, bottom: box?.bottom ?? 0 });
+          }),
+        ),
+    );
+    expect(now.bottom, `line ${index}`).toBeLessThanOrEqual(await barTop(page));
+    expect(now.top, `line ${index}`).toBeGreaterThan(0);
+  }
+});
+
+test(
+  "a tap that brings the keyboard up leaves the Page where it was tapped",
+  layout,
+  async ({ page, nido }) => {
+    await withKeyboard(page);
+    await openPage(page, nido, "bar-tap", LONG);
+    await endOf(page, "Line 38 of the walk.");
+    await editor(page).evaluate((element) => element.blur());
+    await expect(bar(page)).toBeHidden();
+    await line(page, 1).evaluate((element) => element.scrollIntoView({ block: "start" }));
+    // The keyboard opens as the Page takes the focus, before the editor has the tapped place.
+    await press(page, line(page, 5));
+    await expect(bar(page)).toBeVisible();
+    await expect
+      .poll(() => editorSelection(page))
+      .toMatchObject({ from: { text: "Line 5 of the walk." } });
+    const box = await line(page, 5).boundingBox();
+    expect(box?.y).toBeGreaterThan(0);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(await barTop(page));
+  },
+);
+
+test(
+  "a tap where the cursor already is brings it above the bar as the keyboard opens",
+  layout,
+  async ({ page, nido }) => {
+    await withKeyboard(page);
+    await openPage(page, nido, "bar-tap-same", LONG);
+    await endOf(page, "Line 30 of the walk.");
+    const top = await barTop(page);
+    await editor(page).evaluate((element) => element.blur());
+    await expect(bar(page)).toBeHidden();
+    // The line ends 20px below the bar's top: under the bar once the keyboard is up.
+    await line(page, 30).evaluate((element, bottom) => {
+      let scroller = element.parentElement;
+      while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+        scroller = scroller.parentElement;
+      }
+      scroller?.scrollBy({ top: element.getBoundingClientRect().bottom - bottom });
+    }, top + 20);
+    // A tap past the line's end, where the cursor already is.
+    const box = await line(page, 30).boundingBox();
+    await press(page, page.locator("body"), {
+      x: (box?.x ?? 0) + (box?.width ?? 0) - 2,
+      y: (box?.y ?? 0) + (box?.height ?? 0) / 2,
+    });
+    await expect(bar(page)).toBeVisible();
+    await expect
+      .poll(() => editorSelection(page))
+      .toMatchObject({ from: { text: "Line 30 of the walk.", offset: 20 } });
+    await expect.poll(async () => (await caret(page)).bottom).toBeLessThanOrEqual(top);
+  },
+);

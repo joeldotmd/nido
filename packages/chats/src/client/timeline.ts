@@ -1,0 +1,92 @@
+// A chat as the browser holds it: the window it loaded, kept up to date by the live stream's events.
+// It imports types only, so the browser never loads zod through it.
+import type {
+  ChatsEvent,
+  PendingRequest,
+  ThreadHead,
+  TimelineItem,
+  TimelineWindow,
+  TurnRecord,
+} from "../contract";
+
+export type ChatTimeline = {
+  /** Oldest first, as the chat reads. */
+  items: readonly TimelineItem[];
+  turns: readonly TurnRecord[];
+  requests: readonly PendingRequest[];
+  /** Set once a `thread` event arrives; the chat's own route gives the first one. */
+  head: ThreadHead | null;
+  /** Older items exist before the first one. */
+  hasMore: boolean;
+  /** The last event number this holds; the stream continues after it. */
+  seq: number;
+  /** The server no longer has the events after `seq`, so the window must be loaded again. */
+  stale: boolean;
+};
+
+/** The chat as `window` (newest first, as the timeline route answers) has it. */
+export function timelineFromWindow(
+  window: TimelineWindow,
+  head: ThreadHead | null = null,
+): ChatTimeline {
+  return {
+    items: [...window.items].reverse(),
+    turns: window.turns,
+    requests: window.requests,
+    head,
+    hasMore: window.hasMore,
+    seq: window.seq,
+    stale: false,
+  };
+}
+
+/** `list` with `entry` in the place of the one with its ID, or added at the end. */
+function upsert<T extends { id: string }>(list: readonly T[], entry: T): readonly T[] {
+  const at = list.findIndex(({ id }) => id === entry.id);
+  if (at === -1) return [...list, entry];
+  return list.with(at, entry);
+}
+
+/**
+ * The chat after `event`. An event this already holds (its number isn't past `seq`) changes
+ * nothing, so a stream that resumes a little early, or a window loaded while events arrived, never
+ * shows anything twice. An event for another chat changes nothing either.
+ */
+export function applyChatsEvent(timeline: ChatTimeline, event: ChatsEvent): ChatTimeline {
+  if (event.seq <= timeline.seq) return timeline;
+  if (timeline.head !== null && event.thread !== timeline.head.id) return timeline;
+  const next = { ...timeline, seq: event.seq };
+  switch (event.type) {
+    case "thread":
+      return { ...next, head: event.head };
+    case "turn":
+      return { ...next, turns: upsert(timeline.turns, event.turn) };
+    case "item":
+      return { ...next, items: upsert(timeline.items, event.item) };
+    case "text": {
+      const at = timeline.items.findIndex(({ id }) => id === event.itemId);
+      const item = timeline.items[at];
+      if (item?.kind !== "reply-text" && item?.kind !== "thinking") return next;
+      return {
+        ...next,
+        items: timeline.items.with(at, { ...item, text: item.text + event.append }),
+      };
+    }
+    case "request":
+      return { ...next, requests: upsert(timeline.requests, event.request) };
+    case "request-closed":
+      return { ...next, requests: timeline.requests.filter(({ id }) => id !== event.requestId) };
+    case "resync":
+      return { ...next, stale: true };
+  }
+}
+
+/**
+ * The live stream's query for these chats, each continuing after the number it was last at:
+ * `threads=CONV-…,CONV-…&after=CONV-…:12,CONV-…:4`.
+ */
+export function chatsEventsQuery(lastSeen: ReadonlyMap<string, number>): string {
+  const threads = [...lastSeen.keys()].join(",");
+  const after = [...lastSeen].map(([thread, seq]) => `${thread}:${seq}`).join(",");
+  return `threads=${threads}&after=${after}`;
+}

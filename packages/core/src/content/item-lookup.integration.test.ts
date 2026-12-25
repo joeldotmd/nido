@@ -1,0 +1,280 @@
+import { beforeEach, afterEach, describe, expect, test } from "bun:test";
+import { cp, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { buildSampleHome, type SampleHome, type SampleNest } from "../testing/sample-home.js";
+import { createId } from "../utils/id.js";
+import { refreshNestCatalog } from "./catalog.js";
+import { readNestCatalog } from "./catalog-items.js";
+import { buildIdMap, type IdMap } from "./id-map.js";
+import { createItem } from "./create-item.js";
+import { ensureItemId } from "./item-identity.js";
+import { findItemById, findItemByPath } from "./item-lookup.js";
+import { createNidoPageDocument } from "./page-metadata.js";
+import { moveToTrash } from "./trash.js";
+
+let dir = "";
+let home: SampleHome;
+let nest: SampleNest;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "nido-item-lookup-"));
+  home = await buildSampleHome(dir, { variant: "demo" });
+  nest = home.nests[0]!;
+  await refreshNestCatalog(nest.path, { source: "startup" });
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+/** The real file system, counting folder reads, which a walk makes and an index read doesn't. */
+function countingReaddirs() {
+  const fs = {
+    ...nodeFileSystem,
+    readdirs: 0,
+    readdir(path: string) {
+      fs.readdirs += 1;
+      return nodeFileSystem.readdir(path);
+    },
+  };
+  return fs;
+}
+
+describe("finding items by ID", () => {
+  test("finds an item with its Nest and parent folders", async () => {
+    const found = await findItemById(home.homePath, nest.pageIds["projects/software-project"]!);
+    expect(found).toMatchObject({
+      nestId: nest.id,
+      summary: { path: "projects/software-project", kind: "page", role: "project" },
+      ancestorPaths: ["projects"],
+    });
+  });
+
+  test("follows a move the catalog has seen, and one it hasn't, by rebuilding once", async () => {
+    const id = nest.pageIds["areas/notes"]!;
+    const idMaps = new Map<string, IdMap>();
+    await findItemById(home.homePath, id, { idMaps });
+
+    await rename(join(nest.path, "areas/notes"), join(nest.path, "areas/journal"));
+    await refreshNestCatalog(nest.path, { source: "on-demand" });
+    const moved = await findItemById(home.homePath, id, { idMaps });
+    expect(moved).toMatchObject({ summary: { path: "areas/journal" } });
+
+    // The daemon is off: the catalog doesn't know the new Page, so the walk finds it.
+    const newId = createId();
+    await writeFile(join(nest.path, "inbox/fresh.md"), createNidoPageDocument(newId, "Fresh\n"));
+    expect(await findItemById(home.homePath, newId, { idMaps })).toMatchObject({
+      summary: { path: "inbox/fresh.md" },
+    });
+  });
+
+  test("on a miss, uses the fresh maps it's given instead of walking", async () => {
+    const fs = countingReaddirs();
+    const idMaps = new Map<string, IdMap>();
+    const freshIdMap = async () => idMaps.get(nest.id)!;
+    idMaps.set(nest.id, await buildIdMap(nest.path, { fresh: true }));
+    expect(await findItemById(home.homePath, createId(), { idMaps, freshIdMap, fs })).toMatchObject(
+      { missing: true },
+    );
+    expect(fs.readdirs).toBe(0);
+  });
+
+  test("lookups sharing maps each ask the fresh map, even after another stored it", async () => {
+    // The index still has `moved` at areas/notes and lacks `fresh`; the fresh map has both.
+    const moved = nest.pageIds["areas/notes"]!;
+    const fresh = createId();
+    const idMaps = new Map([[nest.id, await buildIdMap(nest.path)]]);
+    await rename(join(nest.path, "areas/notes"), join(nest.path, "areas/journal"));
+    await writeFile(join(nest.path, "inbox/fresh.md"), createNidoPageDocument(fresh, "Fresh\n"));
+    const freshMap = buildIdMap(nest.path, { fresh: true });
+    const freshIdMap = () => freshMap;
+
+    // The lookup for `moved` waits at its stale path while the other one stores the fresh map.
+    let reached = () => {};
+    const atGate = new Promise<void>((resolve) => (reached = resolve));
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const stale = join(nest.path, "areas/notes");
+    const fs = new Proxy(nodeFileSystem, {
+      get: (target, key: keyof typeof nodeFileSystem) => {
+        const method = target[key] as (...args: unknown[]) => unknown;
+        return (...args: unknown[]) => {
+          if (typeof args[0] !== "string" || !args[0].startsWith(stale)) {
+            return method.apply(target, args);
+          }
+          reached();
+          return gate.then(() => method.apply(target, args));
+        };
+      },
+    });
+    const findMoved = findItemById(home.homePath, moved, { idMaps, freshIdMap, fs });
+    // Its first pass has asked the index's map before the other lookup starts.
+    await atGate;
+    expect(await findItemById(home.homePath, fresh, { idMaps, freshIdMap, fs })).toMatchObject({
+      summary: { path: "inbox/fresh.md" },
+    });
+    expect(idMaps.get(nest.id)).toBe(await freshMap);
+    release();
+    expect(await findMoved).toMatchObject({ summary: { path: "areas/journal" } });
+  });
+
+  test("builds an ID map from a catalog it's given without walking", async () => {
+    const fs = countingReaddirs();
+    const catalog = await readNestCatalog(nest.path, undefined, { fresh: true });
+    const given = await buildIdMap(nest.path, { catalog, fs });
+    expect(fs.readdirs).toBe(0);
+    expect([...given]).toEqual([...(await buildIdMap(nest.path, { fresh: true }))]);
+  });
+
+  test("doesn't trust a cached map whose path now holds another item", async () => {
+    const id = nest.pageIds["areas/notes"]!;
+    const idMaps = new Map<string, IdMap>();
+    await findItemById(home.homePath, id, { idMaps });
+
+    await rename(join(nest.path, "areas/notes"), join(nest.path, "areas/journal"));
+    await writeFile(join(nest.path, "areas/notes"), "Not the Page\n");
+    expect(await findItemById(home.homePath, id, { idMaps })).toMatchObject({
+      summary: { path: "areas/journal" },
+    });
+  });
+
+  test("counts a record only for the kind of item it was made for", async () => {
+    await mkdir(join(nest.path, "inbox/plans"));
+    await ensureItemId(nest.path, "inbox/plans");
+    // The folder becomes a Page: its frontmatter ID wins over the folder record.
+    const pageId = createId();
+    await writeFile(
+      join(nest.path, "inbox/plans/page.md"),
+      createNidoPageDocument(pageId, "Plans\n"),
+    );
+    expect((await buildIdMap(nest.path, { fresh: true })).get(pageId)).toBe("inbox/plans");
+    expect(await findItemById(home.homePath, pageId)).toMatchObject({
+      summary: { path: "inbox/plans", kind: "page" },
+    });
+  });
+
+  test("answers missing with the last known path and the nearest existing parent", async () => {
+    const { id } = await ensureItemId(nest.path, "resources/samples/notes.txt");
+    await rm(join(nest.path, "resources/samples/notes.txt"));
+    await refreshNestCatalog(nest.path, { source: "on-demand" });
+    expect(await findItemById(home.homePath, id)).toEqual({
+      missing: true,
+      nestId: nest.id,
+      lastKnownPath: "resources/samples/notes.txt",
+      nearestExistingParent: "resources/samples",
+    });
+    expect(await findItemById(home.homePath, createId())).toEqual({
+      missing: true,
+      nestId: null,
+      lastKnownPath: null,
+      nearestExistingParent: null,
+    });
+  });
+
+  test("gives a copied ID to the path the catalog has for it", async () => {
+    const id = nest.pageIds["areas/notes"]!;
+    // Lexically first and newer: the catalog's path still wins.
+    await cp(join(nest.path, "areas/notes"), join(nest.path, "areas/a-copy"), { recursive: true });
+    expect((await buildIdMap(nest.path, { fresh: true })).get(id)).toBe("areas/notes");
+
+    // The catalog has both copies of the sample's syntax tour: the earlier or first path wins.
+    const tour = nest.pageIds["resources/syntax-tour"]!;
+    expect((await buildIdMap(nest.path)).get(tour)).toBe("resources/syntax-tour");
+  });
+
+  test("gives no owner to a path the catalog index has but that has gone", async () => {
+    const id = nest.pageIds["areas/notes"]!;
+    await rename(join(nest.path, "areas/notes"), join(nest.path, "areas/journal"));
+    expect((await buildIdMap(nest.path)).has(id)).toBe(false);
+    expect((await buildIdMap(nest.path, { fresh: true })).get(id)).toBe("areas/journal");
+  });
+
+  test("finds an item by path, with or without an ID", async () => {
+    expect(await findItemByPath(nest.path, "inbox/quick-note.md")).toMatchObject({
+      id: null,
+      kind: "page",
+    });
+    expect(await findItemByPath(nest.path, ".nido/nest.json")).toMatchObject({ kind: "file" });
+  });
+
+  test("gives no ID to a Page inside .git, as listings don't", async () => {
+    const path = "code/app/.git/notes.md";
+    await writeFile(join(nest.path, path), createNidoPageDocument(createId(), "Notes\n"));
+    expect(await findItemByPath(nest.path, path)).toMatchObject({ kind: "page", id: null });
+  });
+
+  describe("with a record's file gone from its path", () => {
+    /** A refresh of the catalog that counts the Nests it refreshed. */
+    function countingRefresh() {
+      const refreshed: string[] = [];
+      const refresh = async (refreshing: { id: string; rootPath: string }) => {
+        refreshed.push(refreshing.id);
+        await refreshNestCatalog(refreshing.rootPath, { source: "on-demand" });
+      };
+      return { refreshed, refresh };
+    }
+
+    test("follows a file in a Git repository renamed on disk, refreshing the catalog once", async () => {
+      // Inside a repository, the file's ID is only in Nido's records.
+      const { id } = await ensureItemId(nest.path, "code/app/README.md");
+      await rename(join(nest.path, "code/app/README.md"), join(nest.path, "code/app/NOTES.md"));
+      expect(await findItemById(home.homePath, id)).toMatchObject({ missing: true });
+
+      const { refreshed, refresh } = countingRefresh();
+      expect(await findItemById(home.homePath, id, { refresh })).toMatchObject({
+        nestId: nest.id,
+        summary: { path: "code/app/NOTES.md", id },
+      });
+      expect(refreshed).toEqual([nest.id]);
+      // The catalog has it now: no refresh is needed to find it again.
+      expect(await findItemById(home.homePath, id, { refresh })).toMatchObject({
+        summary: { path: "code/app/NOTES.md" },
+      });
+      expect(refreshed).toEqual([nest.id]);
+    });
+
+    test("answers missing, as without it, when the refresh fails", async () => {
+      const { id } = await ensureItemId(nest.path, "code/app/README.md");
+      await rename(join(nest.path, "code/app/README.md"), join(nest.path, "code/app/NOTES.md"));
+      const refresh = () => Promise.reject(new Error("The catalog is busy."));
+      expect(await findItemById(home.homePath, id, { refresh })).toEqual({
+        missing: true,
+        nestId: nest.id,
+        lastKnownPath: "code/app/README.md",
+        nearestExistingParent: "code/app",
+      });
+    });
+
+    test("refreshes only while the record says its file is there", async () => {
+      const { id } = await ensureItemId(nest.path, "code/app/README.md");
+      await rm(join(nest.path, "code/app/README.md"));
+      const { refreshed, refresh } = countingRefresh();
+      expect(await findItemById(home.homePath, id, { refresh })).toMatchObject({
+        missing: true,
+        lastKnownPath: "code/app/README.md",
+      });
+      expect(refreshed).toEqual([nest.id]);
+      // The refresh marked the record missing: a deleted file isn't looked for again.
+      expect(await findItemById(home.homePath, id, { refresh })).toMatchObject({ missing: true });
+      // Nor is an ID no record holds.
+      expect(await findItemById(home.homePath, createId(), { refresh })).toMatchObject({
+        missing: true,
+      });
+      expect(refreshed).toEqual([nest.id]);
+    });
+
+    test("doesn't refresh for a Page moved to trash before the catalog had it", async () => {
+      // As New page makes it and opening gives it an ID; with no daemon, no refresh in between.
+      const { path } = await createItem(nest.path, { kind: "page", folder: "inbox" });
+      const { id } = await ensureItemId(nest.path, path);
+      await moveToTrash(nest.path, path, { authority: "local-cli" });
+
+      const { refreshed, refresh } = countingRefresh();
+      expect(await findItemById(home.homePath, id, { refresh })).toMatchObject({ missing: true });
+      expect(await findItemById(home.homePath, id, { refresh })).toMatchObject({ missing: true });
+      expect(refreshed).toEqual([]);
+    });
+  });
+});

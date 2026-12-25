@@ -1,0 +1,130 @@
+import {
+  listUnfinishedTransfers,
+  readTransferProgress,
+  recoverContentTransfer,
+  type ContentTransferExecutionResult,
+} from "@nido/core";
+import type { UnfinishedTransfers } from "@nido/core/move-review";
+import type { FastifyInstance } from "fastify";
+import type { KeptIdMaps } from "./kept-id-maps.js";
+import { ANOTHER_MOVE_RUNNING, fromNestTop, sendError, thrownAnswer } from "./move-routes.js";
+import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
+
+type TransferRoutesOptions = {
+  homePath: string;
+  /** The Nests with a move or a finish running, shared with the move routes. */
+  movingNests: Set<string>;
+  idMaps: Pick<KeptIdMaps, "forget">;
+};
+
+type TransferParams = NestParams & { id: string };
+
+const transferParamsSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["nestId", "id"],
+  properties: { ...nestParamsSchema.properties, id: { type: "string", minLength: 1 } },
+} as const;
+
+/** A finish the API started: running until Core answers, then why it failed, if it did. */
+type Finish = { running: boolean; error?: { code: string; message?: string } };
+
+/**
+ * `GET /v1/nests/:nestId/transfers` and `POST /v1/nests/:nestId/transfers/:id/recover`: the Nest's
+ * moves and copies that didn't finish, from this API or another process, and finishing one as
+ * `nido recover <id>` does. A finish can take as long as a move, so it answers at once and runs in
+ * the background; the list says when it's done, since the transfer leaves it. It counts as the
+ * Nest's one move while it runs.
+ */
+export async function registerTransferRoutes(
+  app: FastifyInstance,
+  options: TransferRoutesOptions,
+): Promise<void> {
+  const { homePath, movingNests, idMaps } = options;
+  // By Nest and ID. Dropped once the transfer is no longer listed.
+  const finishes = new Map<string, Finish>();
+  const key = (nestId: string, id: string) => `${nestId}/${id}`;
+
+  app.get<{ Params: NestParams }>(
+    "/v1/nests/:nestId/transfers",
+    { schema: { params: nestParamsSchema } },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        const { transfers, unreadable } = await listUnfinishedTransfers(nest.rootPath);
+        const listed = new Set(transfers.map((transfer) => key(nest.id, transfer.id)));
+        for (const [name, finish] of finishes) {
+          if (name.startsWith(`${nest.id}/`) && !finish.running && !listed.has(name)) {
+            finishes.delete(name);
+          }
+        }
+        const answer: UnfinishedTransfers = {
+          transfers: await Promise.all(
+            transfers.map(async (transfer) => {
+              const finish = finishes.get(key(nest.id, transfer.id));
+              const running = transfer.running || finish?.running === true;
+              // Read progress from the record so CLI moves, finishes and moves started before a
+              // reload all show progress. If the record is unreadable, return null progress and
+              // still serve the list.
+              if (running) {
+                const progress = await readTransferProgress(nest.rootPath, transfer.id).catch(
+                  () => null,
+                );
+                return { ...transfer, running, progress };
+              }
+              return finish?.error
+                ? { ...transfer, running, error: finish.error }
+                : { ...transfer, running };
+            }),
+          ),
+          unreadable: unreadable.map((record) => ({
+            ...record,
+            message: fromNestTop(nest, record.message),
+          })),
+        };
+        return answer;
+      }),
+  );
+
+  app.post<{ Params: TransferParams }>(
+    "/v1/nests/:nestId/transfers/:id/recover",
+    { schema: { params: transferParamsSchema } },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        const { id } = request.params;
+        const { transfers } = await listUnfinishedTransfers(nest.rootPath);
+        const transfer = transfers.find((candidate) => candidate.id === id);
+        if (!transfer) return sendError(reply, 404, "transfer-not-found");
+        const name = key(nest.id, id);
+        if (transfer.running || finishes.get(name)?.running) {
+          return sendError(reply, 409, "transfer-running");
+        }
+        if (movingNests.has(nest.id)) {
+          return sendError(reply, 409, "move-running", ANOTHER_MOVE_RUNNING);
+        }
+        // Taken before anything awaits, so two finishes sent at once can't both start.
+        movingNests.add(nest.id);
+        const finish: Finish = { running: true };
+        finishes.set(name, finish);
+        void recoverContentTransfer(nest.rootPath, id)
+          .then(
+            (result: ContentTransferExecutionResult) => {
+              if (result.status === "interrupted" && result.recovery === "required") {
+                finish.error = {
+                  code: "transfer-interrupted",
+                  message: fromNestTop(nest, result.message),
+                };
+              }
+            },
+            (error: unknown) => {
+              finish.error = thrownAnswer(nest, error);
+            },
+          )
+          .finally(() => {
+            finish.running = false;
+            idMaps.forget(nest.id);
+            movingNests.delete(nest.id);
+          });
+        return reply.code(202).send({ id });
+      }),
+  );
+}

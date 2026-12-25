@@ -1,0 +1,44 @@
+{
+  "toolCall": {
+    "toolCallId": "toolu_example_v1_write_outside",
+    "name": "Write",
+    "status": "pending",
+    "rawInput": {
+      "file_path": "/work/outside/new.txt",
+      "content": "hello"
+    },
+    "title": "Write /work/outside/new.txt",
+    "kind": "edit",
+    "content": [
+      {
+        "type": "diff",
+        "path": "/work/outside/new.txt",
+        "oldText": null,
+        "newText": "hello"
+      }
+    ],
+    "locations": [
+      {
+        "path": "/work/outside/new.txt"
+      }
+    ]
+  },
+  "options": [
+    {
+      "optionId": "allow-once",
+      "name": "Yes",
+      "kind": "allow_once"
+    },
+    {
+      "optionId": "allow-with-updates",
+      "name": "Yes, allow all edits in outside/ during this session",
+      "kind": "allow_always"
+    },
+    {
+      "optionId": "reject",
+      "name": "No",
+      "kind": "reject_once"
+    }
+  ],
+  "sessionId": "11111111-1111-4111-8111-111111111111"
+}

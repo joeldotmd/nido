@@ -1,0 +1,142 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
+import { expect, fn, screen, userEvent, within } from "storybook/test";
+import { withWorkspace } from "../../../../.storybook/story-router";
+import { LinkPopup, type LinkPlace } from "./LinkPopup";
+
+/** A line of a Page with one link, and its popup open under it. */
+function LinkInText({
+  place,
+  removable = true,
+  onOpen,
+  onEdit,
+  onRemove,
+}: {
+  place: LinkPlace;
+  removable?: boolean;
+  onOpen: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  const [link, setLink] = useState<HTMLAnchorElement | null>(null);
+  const broken = place.kind === "broken";
+  return (
+    <div className="nido-markdown max-w-xl p-10 pb-56">
+      <p>
+        The day before, book the{" "}
+        <a ref={setLink} className={broken ? "nido-link-broken" : undefined}>
+          <span className="nido-link-current">tram tickets</span>
+        </a>
+        .
+      </p>
+      {link ? (
+        <LinkPopup
+          place={place}
+          anchor={link}
+          onOpen={onOpen}
+          onEdit={removable ? onEdit : undefined}
+          onRemove={removable ? onRemove : undefined}
+          onClose={() => {}}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const meta = {
+  title: "Nido/Page/LinkPopup",
+  tags: ["autodocs"],
+  component: LinkInText,
+  decorators: [withWorkspace],
+  parameters: {
+    layout: "fullscreen",
+    docs: {
+      description: {
+        component:
+          "The popup a click or tap on a Page's link shows, under the link and lined up with its start, while the link has a light tint (`nido-link-current`). Its top line says where the link goes and isn't a button: the web address, the item's name with its icon, or the heading. A line under it, then Open, Edit and Remove; Edit opens the Link box, and Remove takes the link away and keeps its text. Neither is offered where the Page can't change the link. On a broken link Open is dimmed and the top line gives the reason, in the error color. A link another app opens, such as `tel:`, gets no popup.",
+      },
+      story: { inline: false, height: "20rem" },
+    },
+  },
+  args: {
+    place: { kind: "web", href: "https://example.com/tram-tickets" },
+    onOpen: fn(),
+    onEdit: fn(),
+    onRemove: fn(),
+  },
+} satisfies Meta<typeof LinkInText>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const menu = () => screen.findByRole("menu");
+
+/** A web link: its address, a line, then Open, Edit and Remove. */
+export const WebLink: Story = {
+  play: async ({ args }) => {
+    const popup = await menu();
+    await expect(popup).toHaveAccessibleName("https://example.com/tram-tickets");
+    await expect(within(popup).getByRole("separator")).toBeInTheDocument();
+    await expect(
+      within(popup)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Open", "Edit", "Remove"]);
+    await userEvent.click(within(popup).getByRole("menuitem", { name: "Open" }));
+    await expect(args.onOpen).toHaveBeenCalledOnce();
+  },
+};
+
+/** A link to a Page: its name and icon, as the sidebar shows them. */
+export const PageLink: Story = {
+  args: { place: { kind: "item", path: "areas/health" } },
+  play: async () => {
+    await expect(await menu()).toHaveAccessibleName("health");
+  },
+};
+
+/** A link to a heading on the same Page. */
+export const HeadingLink: Story = {
+  args: { place: { kind: "heading", text: "Saturday" } },
+  play: async () => {
+    await expect(await menu()).toHaveAccessibleName("Saturday");
+  },
+};
+
+/** A broken link: Open is dimmed, can't be used, and the reason is its description. */
+export const BrokenLink: Story = {
+  args: { place: { kind: "broken", reason: "No item at this link." } },
+  play: async ({ args }) => {
+    const popup = await menu();
+    const open = within(popup).getByRole("menuitem", { name: "Open" });
+    await expect(open).toHaveAttribute("aria-disabled", "true");
+    await expect(open).toHaveAccessibleDescription("No item at this link.");
+    await userEvent.click(open, { pointerEventsCheck: 0 });
+    await expect(args.onOpen).not.toHaveBeenCalled();
+    await userEvent.click(within(popup).getByRole("menuitem", { name: "Remove" }));
+    await expect(args.onRemove).toHaveBeenCalledOnce();
+  },
+};
+
+/** The longest reason takes two lines; the line is at most 280px wide. */
+export const BrokenLinkThatRunsCode: Story = {
+  args: {
+    place: {
+      kind: "broken",
+      reason: "Links that run code are not allowed due to security reasons.",
+    },
+  },
+};
+
+/** A link the Page can't change, such as on a read-only Page or in a table: no Edit or Remove. */
+export const WithoutRemove: Story = {
+  args: { removable: false },
+  play: async () => {
+    const popup = await menu();
+    await expect(
+      within(popup)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Open"]);
+  },
+};

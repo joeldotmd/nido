@@ -1,0 +1,119 @@
+name: Check
+description: Install Bun, the packages and, for the browser tests, Playwright Chromium (cached on the runner or with actions/cache), then run one part of `bun run ci`.
+
+inputs:
+  part:
+    description: The part of `bun run ci` to run (checks, stories or journeys).
+    required: true
+  install-only:
+    description: When `true`, install what the part needs and save the caches, but run nothing.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+    # Vitest's bin starts with `#!/usr/bin/env node`. Without Node it runs on Bun, where MSW can't
+    # patch Node's HTTP internals and the web tests reach the network. GitHub's runners have Node,
+    # self-hosted ones may not, so install the same major everywhere.
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+
+    - name: Show the Node and Bun versions
+      shell: bash
+      run: |
+        node --version
+        bun --version
+
+    # Both self-hosted Linux runners share one machine: log what it has and how busy it is.
+    - name: Show the machine's cores and load
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        echo "Cores: $(nproc)"
+        uptime
+
+    # Tests' temporary folders go in the runner's temp folder: a self-hosted runner empties it before
+    # every job but never touches the system one, where leftovers would pile up across runs.
+    - name: Set the temp folders
+      shell: bash
+      run: for name in TMPDIR TEMP TMP; do echo "$name=${{ runner.temp }}" >> "$GITHUB_ENV"; done
+
+    # A self-hosted runner keeps Bun's download cache and Playwright's browsers in one folder on the
+    # machine, so every job on every branch starts warm, and cleans it. See `scripts/runner-cache.ts`.
+    - name: Use the runner cache
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: bun scripts/runner-cache.ts start
+
+    # GitHub's runners start empty: keep both in runner.temp and restore them with actions/cache.
+    - name: Set the cache folders
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        echo "BUN_INSTALL_CACHE_DIR=${{ runner.temp }}/bun-cache" >> "$GITHUB_ENV"
+        echo "PLAYWRIGHT_BROWSERS_PATH=${{ runner.temp }}/ms-playwright" >> "$GITHUB_ENV"
+
+    # The keys name the architecture: the Linux runners are ARM64, but older caches hold x64 builds.
+    - name: Cache Bun packages
+      if: runner.environment == 'github-hosted'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ runner.temp }}/bun-cache
+        key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+        restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
+
+    - shell: bash
+      run: bun install --frozen-lockfile
+
+    # Only the browser test parts need Playwright's Chromium.
+    - name: Read the Playwright version
+      if: inputs.part != 'checks' && runner.environment == 'github-hosted'
+      id: playwright
+      shell: bash
+      working-directory: apps/web
+      run: echo "version=$(bun x playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+    # The web tests run in a real Chromium through Playwright; cache the build that version expects.
+    - name: Cache Playwright Chromium
+      if: inputs.part != 'checks' && runner.environment == 'github-hosted'
+      id: playwright-cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ runner.temp }}/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+    # GitHub's Ubuntu runners already have Chrome's system packages, so a cached browser needs no
+    # install step (`install-deps` took 10m in one run). A fresh install still adds them there,
+    # unless it only fills the cache: system packages aren't cached.
+    # Self-hosted runners have no sudo and come with the system packages, so they get only the browser.
+    # There it runs every time: it does nothing when the browser is already in the runner cache.
+    - name: Install Playwright Chromium
+      if: inputs.part != 'checks' && steps.playwright-cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: apps/web
+      env:
+        WITH_DEPS: ${{ runner.environment == 'github-hosted' && inputs.install-only != 'true' && '--with-deps' || '' }}
+      # Playwright deletes the browser builds no checkout on this machine needs: say which.
+      run: |
+        before=$(ls "$PLAYWRIGHT_BROWSERS_PATH" 2>/dev/null || true)
+        bun x playwright install $WITH_DEPS chromium
+        for build in $before; do
+          case "$build" in __*) continue ;; esac
+          [ -e "$PLAYWRIGHT_BROWSERS_PATH/$build" ] || echo "Playwright removed $build: no checkout needs it."
+        done
+
+    # Pass the part through the environment, never straight into the script.
+    # Both self-hosted Linux runners share one 4-core machine, where two jobs at once, each with
+    # several test workers, kept it at 3 to 5 times its cores. There the story tests run 1 worker:
+    # on 2 beside another job, stories ran out of time. The checks and journeys run 2: on 1 the Web
+    # unit tests took 22m against 13m, and the journeys 41m against 20m, near their 50m limit
+    # (`apps/web/src/test/test-workers.ts`, `e2e/playwright.config.ts`).
+    - if: inputs.install-only != 'true'
+      shell: bash
+      env:
+        CI_PART: ${{ inputs.part }}
+        NIDO_TEST_WORKERS: ${{ runner.environment == 'self-hosted' && runner.os == 'Linux' && (inputs.part == 'stories' && '1' || '2') || '' }}
+      run: bun run ci "$CI_PART"

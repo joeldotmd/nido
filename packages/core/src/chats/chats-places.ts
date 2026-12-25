@@ -1,0 +1,83 @@
+import { join } from "node:path";
+import { nidoStateFolder, type StateFolderOptions } from "../daemon/daemon-places.js";
+
+/**
+ * Keep machine-specific state outside the Home because synced copies could expose secrets in tool
+ * output. Uses the monitor's Home key and returns null if no state folder is available.
+ */
+export function chatsStateFolder(
+  homePath: string,
+  options: StateFolderOptions = {},
+): string | null {
+  return nidoStateFolder("chats", homePath, options);
+}
+
+export type ChatsThreadPlaces = {
+  folder: string;
+  /** Sessions, sync markers, mode, folders, rules, queue and draft. */
+  state: string;
+  /** Step details: each tool call's request and response, and thinking. */
+  steps: string;
+  /** The running turn's live events, for reconnects and crashes. */
+  events: string;
+  /** Measured row heights. */
+  heights: string;
+};
+
+/** The layout inside one Home's Chats state folder. Each name given becomes one folder or file. */
+export type ChatsStatePlaces = {
+  /** The Chats service's lock, health file and socket. */
+  service: string;
+  /** The set-up agents and their version choice. */
+  agents: string;
+  /** The last read of the agent registry. */
+  registry: string;
+  /** Sessions imported by themselves and not opened yet. */
+  import: string;
+  /** The adapter installed for one agent and version. */
+  agentVersion: (agentId: string, version: string) => string;
+  /** One folder's hidden Git database for checkpoints, with its `folder.json`. */
+  checkpoints: (folderKey: string) => string;
+  /** One folder's rules and worktree setup. */
+  folderRules: (folderKey: string) => string;
+  /** One Nest's list and turn index, rebuilt from its transcripts. */
+  nestIndex: (nestId: string) => string;
+  thread: (nestId: string, conversationId: string) => ChatsThreadPlaces;
+};
+
+/**
+ * Pass the folder from `chatsStateFolder`. Each ID becomes one folder or file name. An ID that is
+ * empty, `.` or `..`, or holds a slash, a backslash or NUL throws, so it can't reach outside its
+ * place.
+ */
+export function chatsStatePlaces(folder: string): ChatsStatePlaces {
+  const nest = (nestId: string) => join(folder, "nests", segment(nestId, "Nest ID"));
+  return {
+    service: join(folder, "service"),
+    agents: join(folder, "agents", "agents.json"),
+    registry: join(folder, "agents", "registry.json"),
+    import: join(folder, "import"),
+    agentVersion: (agentId, version) =>
+      join(folder, "agents", segment(agentId, "agent ID"), segment(version, "agent version")),
+    checkpoints: (folderKey) => join(folder, "checkpoints", segment(folderKey, "folder key")),
+    folderRules: (folderKey) => join(folder, "folders", `${segment(folderKey, "folder key")}.json`),
+    nestIndex: (nestId) => join(nest(nestId), "index.sqlite"),
+    thread: (nestId, conversationId) => {
+      const thread = join(nest(nestId), "threads", segment(conversationId, "conversation ID"));
+      return {
+        folder: thread,
+        state: join(thread, "state.json"),
+        steps: join(thread, "steps.jsonl"),
+        events: join(thread, "events.jsonl"),
+        heights: join(thread, "heights.json"),
+      };
+    },
+  };
+}
+
+function segment(value: string, name: string): string {
+  if (value === "" || value === "." || value === ".." || /[/\\\0]/.test(value)) {
+    throw new Error(`Unable to use ${JSON.stringify(value)} as a ${name} in a Chats state path.`);
+  }
+  return value;
+}

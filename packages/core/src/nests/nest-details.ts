@@ -1,0 +1,60 @@
+import { basename, join } from "node:path";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { readRecordText, type RecordFileSystem } from "../filesystem/regular-file.js";
+import { loadRegisteredNests } from "../content/catalog-home.js";
+import type { NestSummary } from "../content/content-contract.js";
+import { NestMetadataSchema } from "../setup/execution/metadata.js";
+
+export type NestDetailsFileSystem = RecordFileSystem;
+
+/** The Nest's `nest.json`, or null when it's missing, invalid or not a regular file. */
+async function readNestMetadata(rootPath: string, fs: NestDetailsFileSystem) {
+  try {
+    const text = await readRecordText(fs, join(rootPath, ".nido", "nest.json"));
+    if (text === null) return null;
+    return NestMetadataSchema.safeParse(JSON.parse(text)).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The name a Nest shows: its `nest.json`'s display name, or its slug when that's missing or blank. */
+function shownName(metadata: { displayName: string } | null, slug: string): string {
+  const name = metadata?.displayName.trim();
+  return name ? name : slug;
+}
+
+/**
+ * The name a Nest shows, as `listNestSummaries` gives it. Without the registry's slug, as in the
+ * CLI, the Nest's folder name stands in for it, which is the slug unless the folder was renamed;
+ * it only matters when `nest.json` has no usable name.
+ */
+export async function nestDisplayName(
+  nest: { rootPath: string; slug?: string },
+  fs: NestDetailsFileSystem = nodeFileSystem,
+): Promise<string> {
+  return shownName(await readNestMetadata(nest.rootPath, fs), nest.slug ?? basename(nest.rootPath));
+}
+
+/**
+ * Every Nest registered in the Home, with its name, icon and purpose. A Nest whose `nest.json`
+ * can't be read is listed by its slug, as `invalid`. Never writes.
+ */
+export async function listNestSummaries(
+  homePath: string,
+  fs: NestDetailsFileSystem = nodeFileSystem,
+): Promise<NestSummary[]> {
+  const summaries: NestSummary[] = [];
+  for (const nest of await loadRegisteredNests(homePath, fs)) {
+    const metadata = await readNestMetadata(nest.rootPath, fs);
+    summaries.push({
+      id: nest.id,
+      slug: nest.slug,
+      displayName: shownName(metadata, nest.slug),
+      icon: metadata?.icon ?? null,
+      purpose: metadata?.purpose ?? null,
+      status: metadata ? "ok" : "invalid",
+    });
+  }
+  return summaries;
+}

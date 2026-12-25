@@ -1,0 +1,45 @@
+import { describe, expect, test } from "vitest";
+import { newItemFolder } from "./new-item-folder";
+
+describe("newItemFolder", () => {
+  test("a shown folder, Project or Page in folder form takes new items itself", () => {
+    expect(newItemFolder({ kind: "container", path: "docs/photos", canContain: true })).toBe(
+      "docs/photos",
+    );
+    expect(newItemFolder({ kind: "project", path: "projects/shop", canContain: true })).toBe(
+      "projects/shop",
+    );
+    expect(newItemFolder({ kind: "page", path: "docs/trip-plan", canContain: true })).toBe(
+      "docs/trip-plan",
+    );
+    expect(newItemFolder({ kind: "repository", path: "code/app", canContain: true })).toBe(
+      "code/app",
+    );
+    expect(newItemFolder({ kind: "container", path: ".", canContain: true })).toBe(".");
+  });
+
+  test("a shown file or plain Markdown file puts them beside it, in its folder", () => {
+    expect(newItemFolder({ kind: "file", path: "docs/notes.txt", canContain: false })).toBe("docs");
+    expect(newItemFolder({ kind: "page", path: "docs/notes.md", canContain: false })).toBe("docs");
+    expect(newItemFolder({ kind: "page", path: "notes.md", canContain: false })).toBe(".");
+  });
+
+  test("a folder or Page in the trash or gone puts them in the folder it was in", () => {
+    expect(newItemFolder({ kind: "page", path: "docs/trip-plan", canContain: false })).toBe("docs");
+    expect(newItemFolder({ kind: "container", path: "docs/photos", canContain: false })).toBe(
+      "docs",
+    );
+  });
+
+  test("a tab saved before it said whether it holds items goes by its kind", () => {
+    expect(newItemFolder({ kind: "container", path: "docs/photos" })).toBe("docs/photos");
+    expect(newItemFolder({ kind: "project", path: "projects/shop" })).toBe("projects/shop");
+    expect(newItemFolder({ kind: "page", path: "docs/Roadmap" })).toBe("docs");
+  });
+
+  test("nothing shown, or a view, is the Nest's top", () => {
+    expect(newItemFolder(undefined)).toBe(".");
+    expect(newItemFolder({ kind: "page", path: null })).toBe(".");
+    expect(newItemFolder({ kind: "project", path: null })).toBe(".");
+  });
+});

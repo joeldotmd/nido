@@ -1,0 +1,57 @@
+{
+  "sessionId": "22222222-2222-4222-8222-222222222222",
+  "title": "Edit version.ts",
+  "subject": {
+    "type": "tool_call",
+    "toolCall": {
+      "toolCallId": "toolu_example_v2_edit",
+      "name": "Edit",
+      "rawInput": {
+        "file_path": "/work/repo/version.ts",
+        "old_string": "export const version = 1;",
+        "new_string": "export const version = 2;",
+        "replace_all": false
+      },
+      "title": "Edit version.ts",
+      "kind": "edit",
+      "locations": [
+        {
+          "path": "/work/repo/version.ts"
+        }
+      ],
+      "content": [
+        {
+          "type": "diff",
+          "changes": [
+            {
+              "operation": "modify",
+              "path": "/work/repo/version.ts",
+              "fileType": "text"
+            }
+          ],
+          "patch": {
+            "format": "git_patch",
+            "text": "diff --git /work/repo/version.ts /work/repo/version.ts\n--- /work/repo/version.ts\n+++ /work/repo/version.ts\n@@ -1 +1 @@\n-export const version = 1;\n+export const version = 2;\n"
+          }
+        }
+      ]
+    }
+  },
+  "options": [
+    {
+      "optionId": "allow-once",
+      "name": "Yes",
+      "kind": "allow_once"
+    },
+    {
+      "optionId": "allow-with-updates",
+      "name": "Yes, allow all edits during this session",
+      "kind": "allow_always"
+    },
+    {
+      "optionId": "reject",
+      "name": "No",
+      "kind": "reject_once"
+    }
+  ]
+}

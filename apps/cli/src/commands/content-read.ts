@@ -1,0 +1,320 @@
+import {
+  ContentInspectError,
+  ContentReadError,
+  fileErrorCode,
+  findNidoNestRoot,
+  findTrashedById,
+  insideTrashedFolderError,
+  plainFileErrorReason,
+  readContent,
+  readContentOrTrashed,
+  readTrashedItem,
+  requireHomePath,
+  TrashError,
+  trashExpirySentence,
+  type ContentReadResult,
+  type ContentReadWithTrash,
+} from "@nido/core";
+import {
+  cliPathFrom,
+  formatDiscoveryEntryDetails,
+  formatDiscoveryEntryList,
+  type CliPlatform,
+} from "./content-format.js";
+import { cliSettings } from "./content-view.js";
+import { ItemIdNotFoundError, requireItemById } from "./nest-target.js";
+import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
+import { canPageOutput, displayPagedOutput } from "../ui/pager.js";
+import { danger, isCliColorEnabled, path as pathStyle, secondary, warning } from "../ui/style.js";
+
+export type ContentReadCliOptions = {
+  raw?: boolean;
+};
+
+export type ContentReadCommandDeps = {
+  rootPath: string;
+  write(content: string): void;
+  print(line: string): void;
+  printError(line: string): void;
+  platform?: CliPlatform;
+  iconMode?: CliIconMode;
+  interactive?: boolean;
+  columns?: number;
+  colorEnabled?: boolean;
+  shouldPage?: (lines: string[]) => boolean;
+  page?: (lines: string[]) => Promise<void>;
+  renderMarkdown?: (markdown: string, options: { colors: boolean; columns: number }) => string;
+  /** Reads `inputPath` from `rootPath`. Defaults to the read that also looks in the Nest's trash. */
+  read?: (rootPath: string, inputPath: string) => Promise<ContentReadWithTrash>;
+  /** Now, for how long a trashed item has left. */
+  now?: Date;
+  /** Where the Home and its settings are found. Defaults to this process's. */
+  env?: Readonly<Record<string, string | undefined>>;
+};
+
+function textLines(text: string): string[] {
+  return text.replaceAll("\r\n", "\n").split("\n");
+}
+
+async function displayText(text: string, deps: ContentReadCommandDeps): Promise<void> {
+  const lines = textLines(text);
+  if (deps.shouldPage?.(lines) && deps.page) {
+    await deps.page(lines);
+    return;
+  }
+  deps.write(deps.interactive && !text.endsWith("\n") ? `${text}\n` : text);
+}
+
+async function displayLines(lines: string[], deps: ContentReadCommandDeps): Promise<void> {
+  if (deps.shouldPage?.(lines) && deps.page) {
+    await deps.page(lines);
+    return;
+  }
+  for (const line of lines) deps.print(line);
+}
+
+function renderMarkdownPreview(markdown: string, deps: ContentReadCommandDeps): string {
+  const render =
+    deps.renderMarkdown ??
+    ((source: string, options: { colors: boolean; columns: number }) =>
+      Bun.markdown.ansi(source, options));
+  return render(markdown, {
+    colors: deps.colorEnabled ?? false,
+    columns: deps.columns ?? 80,
+  });
+}
+
+async function renderReadResult(
+  result: ContentReadResult,
+  deps: ContentReadCommandDeps,
+  options: ContentReadCliOptions,
+): Promise<boolean> {
+  if (result.kind === "page") {
+    for (const issue of result.issues) {
+      deps.printError(warning(iconValue(getCliIcons(deps.iconMode).warning, issue.message)));
+    }
+    const body =
+      deps.interactive && !options.raw ? renderMarkdownPreview(result.body, deps) : result.body;
+    await displayText(body, deps);
+    return true;
+  }
+
+  if (result.kind === "file") {
+    if (result.content.kind === "text") {
+      await displayText(result.content.text, deps);
+      return true;
+    }
+    deps.printError(
+      danger(
+        iconValue(
+          getCliIcons(deps.iconMode).warning,
+          `Unable to show \`${pathStyle(cliPathFrom(deps.rootPath, result.node.path))}\` as text: it's binary or not valid UTF-8.`,
+        ),
+      ),
+    );
+    return false;
+  }
+
+  if (result.kind === "container") {
+    await displayLines(
+      formatDiscoveryEntryList(result.presentation.children, deps.platform, deps.iconMode),
+      deps,
+    );
+    return true;
+  }
+
+  await displayLines(
+    formatDiscoveryEntryDetails(result.node, deps.platform, deps.iconMode, deps.rootPath),
+    deps,
+  );
+  return true;
+}
+
+/**
+ * Why `path` can't be read, in plain words. A read error carries its own reason
+ * (`ContentReadError.reason`); a path error is worded by its code; a system error by Core's
+ * `plainFileErrorReason`, never its raw text. Other errors keep their own words.
+ */
+export function readErrorMessage(error: unknown, path: string): string {
+  const unable = (reason: string) => `Unable to read \`${path}\`: ${reason}.`;
+  if (error instanceof ContentReadError) return unable(error.reason);
+  if (error instanceof ContentInspectError) {
+    if (error.code === "not-found") return unable("it doesn't exist");
+    if (error.code === "outside-root") return unable("it's outside the Nest or behind a symlink");
+    // `not-traversable`: a repository's own `.git` content, opened only with `--internal`.
+    return unable("it can't be opened here");
+  }
+  // Core words the trash's refusals, such as a path inside a trashed folder.
+  if (error instanceof TrashError) return error.message;
+  if (fileErrorCode(error) !== undefined) return unable(plainFileErrorReason(error));
+  // Anything else, such as a Home or parser error, is already worded for people.
+  const message = error instanceof Error ? error.message : String(error);
+  return message.startsWith("Unable to ") ? message : unable(message.replace(/\.$/, ""));
+}
+
+function printReadError(
+  error: unknown,
+  path: string,
+  deps: Pick<ContentReadCommandDeps, "printError" | "iconMode">,
+): void {
+  printErrorLine(readErrorMessage(error, path), deps);
+}
+
+function printErrorLine(
+  message: string,
+  deps: Pick<ContentReadCommandDeps, "printError" | "iconMode">,
+): void {
+  deps.printError(danger(iconValue(getCliIcons(deps.iconMode).warning, message)));
+}
+
+/**
+ * Before printing content, warn on stderr if the item is trashed, including its expiry when
+ * available. Mention other items trashed from the same path. `path` is the item's path as typed.
+ */
+function printTrashNotes(
+  result: ContentReadWithTrash,
+  path: string,
+  deps: Pick<ContentReadCommandDeps, "printError" | "iconMode" | "now">,
+): void {
+  if (result.trash) {
+    const expiry = trashExpirySentence(result.trash.expiresAt, deps.now ?? new Date());
+    const line = `\`${path}\` is in the trash.${expiry === null ? "" : ` ${expiry}`}`;
+    deps.printError(warning(iconValue(getCliIcons(deps.iconMode).warning, line)));
+  }
+  if (result.trashedAtPath) {
+    const item = result.trash ? "An earlier item" : "An item";
+    deps.printError(
+      secondary(`${item} with this path is also in the trash. Run \`nido trash list\` to see it.`),
+    );
+  }
+}
+
+/**
+ * Reads from `rootPath`, and from the trash of the Nest that holds it, if any, with when a
+ * trashed item will be deleted under the time in trash in force.
+ */
+async function readWithTrash(
+  rootPath: string,
+  inputPath: string,
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<ContentReadWithTrash> {
+  const nestRoot = await findNidoNestRoot(rootPath);
+  if (!nestRoot) return readContent(rootPath, inputPath);
+  const retention = (await cliSettings(env))["trash.retention"];
+  return readContentOrTrashed(rootPath, inputPath, { nestRoot, retention });
+}
+
+export async function runContentReadCommand(
+  inputPath: string,
+  deps: ContentReadCommandDeps,
+  options: ContentReadCliOptions = {},
+): Promise<boolean> {
+  try {
+    const read =
+      deps.read ?? ((rootPath, path) => readWithTrash(rootPath, path, deps.env ?? process.env));
+    const result = await read(deps.rootPath, inputPath);
+    printTrashNotes(result, inputPath, deps);
+    return await renderReadResult(result, deps, options);
+  } catch (error) {
+    printReadError(error, inputPath, deps);
+    return false;
+  }
+}
+
+/** The terminal's deps for reading from `rootPath`. */
+function terminalReadDeps(rootPath: string, iconMode: CliIconMode): ContentReadCommandDeps {
+  const input = process.stdin;
+  const output = process.stdout;
+  return {
+    rootPath,
+    write: (content) => output.write(content),
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
+    iconMode,
+    interactive: Boolean(output.isTTY),
+    columns: output.columns ?? 80,
+    colorEnabled: isCliColorEnabled(),
+    shouldPage: (lines) => canPageOutput(lines, { input, output }),
+    page: async (lines) => {
+      await displayPagedOutput(lines, { input, output, startAt: "top" });
+    },
+  };
+}
+
+export async function contentRead(
+  inputPath: string,
+  iconMode: CliIconMode = "auto",
+  options: ContentReadCliOptions = {},
+): Promise<void> {
+  const deps = terminalReadDeps(process.cwd(), iconMode);
+  if (!(await runContentReadCommand(inputPath, deps, options))) process.exitCode = 1;
+}
+
+export type ContentReadByIdDeps = Omit<ContentReadCommandDeps, "rootPath"> & {
+  env: Record<string, string | undefined>;
+};
+
+/** `nido read --id <id>`: reads the item with this ID, in whichever Nest of the Home has it. */
+export async function runContentReadByIdCommand(
+  id: string,
+  deps: ContentReadByIdDeps,
+  options: ContentReadCliOptions = {},
+): Promise<boolean> {
+  let target: { nestRoot: string; path: string };
+  try {
+    target = await requireItemById(id, deps.env);
+  } catch (error) {
+    if (error instanceof ItemIdNotFoundError) {
+      let trashed: boolean | null;
+      try {
+        trashed = await readTrashedById(id, deps, options);
+      } catch (lookupError) {
+        // A trash that can't be looked through says why, never that the ID is unknown.
+        printReadError(lookupError, id, deps);
+        return false;
+      }
+      if (trashed !== null) return trashed;
+    }
+    // Finding the ID's item fails with messages already worded for people, such as "Unable to
+    // find an item with ID …" or "No Nido Home is set up yet".
+    printErrorLine(error instanceof Error ? error.message : String(error), deps);
+    return false;
+  }
+  return runContentReadCommand(target.path, { ...deps, rootPath: target.nestRoot }, options);
+}
+
+/**
+ * Reads the trashed item with the ID, with its line, or refuses an ID inside a trashed folder.
+ * Null when no Nest's trash has the ID.
+ */
+async function readTrashedById(
+  id: string,
+  deps: ContentReadByIdDeps,
+  options: ContentReadCliOptions,
+): Promise<boolean | null> {
+  const found = await findTrashedById(await requireHomePath({ env: deps.env }), id);
+  if (!found) return null;
+  const { nest, entry } = found;
+  if (!found.own) {
+    printErrorLine(insideTrashedFolderError(found.path, entry.path).message, deps);
+    return false;
+  }
+  try {
+    const retention = (await cliSettings(deps.env))["trash.retention"];
+    const result = await readTrashedItem(nest.rootPath, entry.id, { retention });
+    printTrashNotes(result, entry.path, deps);
+    return await renderReadResult(result, { ...deps, rootPath: nest.rootPath }, options);
+  } catch (error) {
+    printReadError(error, entry.path, deps);
+    return false;
+  }
+}
+
+export async function contentReadById(
+  id: string,
+  iconMode: CliIconMode = "auto",
+  options: ContentReadCliOptions = {},
+): Promise<void> {
+  const deps = { ...terminalReadDeps(process.cwd(), iconMode), env: process.env };
+  if (!(await runContentReadByIdCommand(id, deps, options))) process.exitCode = 1;
+}

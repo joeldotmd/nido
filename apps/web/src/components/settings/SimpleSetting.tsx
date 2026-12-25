@@ -1,0 +1,119 @@
+import type { NidoSettings } from "@nido/core/settings-contract";
+import {
+  SETTING_CHOICES,
+  SETTING_TEXT,
+  type SettingChoices,
+  type SettingText,
+  type SimpleSettingKey,
+} from "@nido/core/setting-choices";
+import type { ComponentType } from "react";
+import {
+  Label,
+  RadioGroup,
+  RadioGroupItem,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@nido/ui";
+import { useSettings } from "@/settings/settings-context";
+import { SettingsMessage } from "./SettingsMessage";
+import { SettingsRow } from "./SettingsRow";
+import { useSettingChoice } from "./use-setting-choice";
+import { useSettingRow } from "./use-setting-row";
+
+type Value = NidoSettings[SimpleSettingKey];
+
+/**
+ * A setting with a fixed list of values, drawn as a row with Core's title and description
+ * (`SETTING_TEXT`) and its choices from `SETTING_CHOICES`: radios for two or three choices, a
+ * dropdown otherwise. A choice is saved to settings.json at once; the stream
+ * brings it back. Core's `note`, if any, shows under the description, with `NoteAction` beside it.
+ */
+export function SimpleSetting({
+  settingKey,
+  NoteAction,
+}: {
+  settingKey: SimpleSettingKey;
+  NoteAction?: ComponentType;
+}) {
+  const { snapshot } = useSettings();
+  const choices: SettingChoices<Value> = SETTING_CHOICES[settingKey];
+  // Core resolves each value to one of the choices. Before the first snapshot the first choice
+  // shows while the controls wait.
+  const fileValue = snapshot?.values[settingKey];
+  const current = choices.find((choice) => choice.value === fileValue)?.value ?? choices[0].value;
+  const { shown, choose, block, error } = useSettingChoice<SimpleSettingKey>(settingKey, current);
+  const { id, titleId, descriptionId, errorId, shownError, describedBy } = useSettingRow(
+    block,
+    error,
+  );
+  const text: SettingText = SETTING_TEXT[settingKey];
+  const { title, description, note } = text;
+  const noteId = `${id}-note`;
+  const disabled = block !== null;
+  const describedByAll = note ? `${describedBy} ${noteId}` : describedBy;
+
+  function chooseValue(value: string) {
+    const choice = choices.find((candidate) => candidate.value === value);
+    if (choice) void choose(choice.value);
+  }
+
+  return (
+    <SettingsRow
+      title={title}
+      description={description}
+      titleId={titleId}
+      descriptionId={descriptionId}
+      note={
+        note && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p id={noteId} className="nido-settings-meta">
+              {note}
+            </p>
+            {NoteAction && <NoteAction />}
+          </div>
+        )
+      }
+      footer={shownError && <SettingsMessage id={errorId} error={shownError} />}
+    >
+      {choices.length >= 2 && choices.length <= 3 ? (
+        <RadioGroup
+          value={shown}
+          onValueChange={chooseValue}
+          disabled={disabled}
+          aria-labelledby={titleId}
+          aria-describedby={describedByAll}
+          className="flex flex-wrap gap-x-6 gap-y-2"
+        >
+          {choices.map((choice) => (
+            <div key={choice.value} className="flex items-center gap-2">
+              <RadioGroupItem value={choice.value} id={`${id}-${choice.value}`} />
+              <Label htmlFor={`${id}-${choice.value}`} className="font-normal">
+                {choice.label}
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
+      ) : (
+        <Select value={shown} disabled={disabled} onValueChange={chooseValue}>
+          <SelectTrigger
+            className="min-w-56"
+            aria-labelledby={titleId}
+            aria-describedby={describedByAll}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {choices.map((choice) => (
+              <SelectItem key={choice.value} value={choice.value}>
+                {choice.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </SettingsRow>
+  );
+}

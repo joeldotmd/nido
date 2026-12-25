@@ -1,0 +1,90 @@
+{
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+      "protocolVersion": 1,
+      "clientInfo": {
+        "name": "example-client",
+        "title": "Example client",
+        "version": "0.0.0"
+      },
+      "clientCapabilities": {
+        "fs": {
+          "readTextFile": false,
+          "writeTextFile": false
+        },
+        "terminal": false,
+        "plan": {},
+        "session": {
+          "configOptions": {
+            "boolean": {}
+          },
+          "cursors": {},
+          "promptSuggestions": {}
+        },
+        "_meta": {
+          "terminal_output": true
+        }
+      }
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "protocolVersion": 1,
+      "agentCapabilities": {
+        "_meta": {
+          "claudeCode": {
+            "promptQueueing": true
+          },
+          "authStatus": {}
+        },
+        "promptCapabilities": {
+          "image": true,
+          "embeddedContext": true
+        },
+        "mcpCapabilities": {
+          "http": true,
+          "sse": true,
+          "acp": true
+        },
+        "auth": {
+          "logout": {},
+          "status": {}
+        },
+        "providers": {},
+        "loadSession": true,
+        "sessionCapabilities": {
+          "additionalDirectories": {},
+          "close": {},
+          "delete": {},
+          "fork": {},
+          "list": {},
+          "options": {},
+          "resume": {},
+          "status": {},
+          "systemPrompt": {
+            "mode": {
+              "override": {}
+            }
+          },
+          "title": {}
+        }
+      },
+      "agentInfo": {
+        "name": "@agentclientprotocol/claude-agent-acp",
+        "title": "Claude Agent",
+        "version": "0.112.0"
+      },
+      "authMethods": [],
+      "_meta": {
+        "steering": {
+          "supported": true
+        }
+      }
+    }
+  }
+}

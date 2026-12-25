@@ -1,0 +1,138 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test as base } from "@playwright/test";
+import { nestSegment } from "@nido/core/addresses";
+import { buildSampleHome, type SampleNest } from "@nido/core/testing";
+import { builtWebApp } from "./global-setup.js";
+import { buildWebApp, type NidoServers, startFakeChats, startNido } from "./nido-servers.js";
+
+export type Nido = NidoServers & {
+  /** The sample Home's Personal Nest, which holds every kind of item. */
+  personal: SampleNest;
+  /** The Personal Nest's address, such as `/n/Personal-0190…`. */
+  nestPath: string;
+  /** An absolute path inside the Personal Nest. */
+  at(...parts: string[]): string;
+};
+
+/** Builds a `full` sample Home in a temporary folder and starts Nido over it with `startIn`. */
+async function useSampleNido(
+  startIn: (dir: string, homePath: string) => Promise<NidoServers>,
+  use: (nido: Nido) => Promise<void>,
+): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "nido-e2e-"));
+  try {
+    const home = await buildSampleHome(join(dir, "home"), { variant: "full" });
+    const personal = home.nests[0]!;
+    const servers = await startIn(dir, home.homePath);
+    try {
+      await use({
+        ...servers,
+        personal,
+        nestPath: `/n/${nestSegment(personal.displayName, personal.id)}`,
+        at: (...parts) => join(personal.path, ...parts),
+      });
+    } finally {
+      await servers.stop();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Each Playwright worker gets its own `full` sample Home and its own servers, since the journeys
+ * change the Home: they write IDs and add, move and delete files. Workers run at once, each at one
+ * screen size. The journeys in a worker share its Home, so each changes only items no other
+ * journey uses.
+ */
+export const test = base.extend<object, { nido: Nido }>({
+  nido: [
+    async ({}, use) =>
+      useSampleNido((dir, homePath) => {
+        const built = builtWebApp();
+        return startNido(homePath, join(dir, "config"), {
+          web: built === null ? "dev" : { preview: built },
+        });
+      }, use),
+    { scope: "worker", timeout: 120_000 },
+  ],
+  baseURL: async ({ nido }, use) => use(nido.webUrl),
+});
+
+/**
+ * Like `test`, with the Chats service running beside the API, with the fake agent (`fake`, "Fake
+ * agent"): a message that names one of its scripts, such as `slow`, plays that script, and any
+ * other plays its plain reply, "pong".
+ */
+export const chatsTest = base.extend<object, { nido: Nido }>({
+  nido: [async ({}, use) => useChatsNido([], use), { scope: "worker", timeout: 120_000 }],
+  baseURL: async ({ nido }, use) => use(nido.webUrl),
+});
+
+/**
+ * Like `chatsTest`, but the Chats service offers Claude Agent alone, not installed, whose adapter
+ * installs from an ACP Registry and npm of its own on this computer (`--fake-install`). Each journey
+ * gets its own Home, so each starts with nothing installed.
+ */
+export const chatsInstallTest = base.extend<{ nido: Nido }>({
+  nido: [async ({}, use) => useChatsNido(["--fake-install"], use), { timeout: 120_000 }],
+  baseURL: async ({ nido }, use) => use(nido.webUrl),
+});
+
+/** A sample Home with the Chats service, started with `flags`, beside the API. */
+function useChatsNido(flags: string[], use: (nido: Nido) => Promise<void>): Promise<void> {
+  return useSampleNido(async (dir, homePath) => {
+    const config = join(dir, "config");
+    const stopChats = await startFakeChats(homePath, config, flags);
+    try {
+      const built = builtWebApp();
+      const servers = await startNido(homePath, config, {
+        web: built === null ? "dev" : { preview: built },
+      });
+      return {
+        ...servers,
+        stop: async () => {
+          await servers.stop();
+          await stopChats();
+        },
+      };
+    } catch (error) {
+      await stopChats();
+      throw error;
+    }
+  }, use);
+}
+
+/**
+ * Like `test`, but the API serves a fresh build of the Web app itself, as `bun run start` does,
+ * with no Web server in front. It's the run's build when there is one (`global-setup.ts`), else
+ * each worker builds it once into its temporary folder.
+ */
+export const servedTest = base.extend<object, { nido: Nido }>({
+  nido: [
+    async ({}, use) =>
+      useSampleNido(async (dir, homePath) => {
+        let webAppPath = builtWebApp();
+        if (webAppPath === null) {
+          webAppPath = join(dir, "dist");
+          await buildWebApp(webAppPath);
+        }
+        return startNido(homePath, join(dir, "config"), { web: { served: webAppPath } });
+      }, use),
+    { scope: "worker", timeout: 180_000 },
+  ],
+  baseURL: async ({ nido }, use) => use(nido.webUrl),
+});
+
+/**
+ * Test details for a journey that checks something that changes with the screen's width, height or
+ * touch, such as the sidebar opening over the page, or a frame filling its area:
+ * `test(title, layout, body)`. It tags the journey `@layout`: tablet and phone sizes run only these,
+ * and desktop runs every journey (`playwright.config.ts`). `.agents/rules/testing.md` says when a
+ * journey counts. Pass it to `test()` in the journey's file, so Playwright reports that file and line.
+ */
+export const layout = { tag: "@layout" };
+
+export { expect } from "@playwright/test";

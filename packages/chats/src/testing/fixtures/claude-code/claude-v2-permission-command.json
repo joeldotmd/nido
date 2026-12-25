@@ -1,0 +1,45 @@
+{
+  "sessionId": "22222222-2222-4222-8222-222222222222",
+  "title": "date +%s > /work/outside/stamp.txt",
+  "subject": {
+    "type": "tool_call",
+    "toolCall": {
+      "toolCallId": "toolu_example_v2_command",
+      "name": "Bash",
+      "rawInput": {
+        "command": "date +%s > /work/outside/stamp.txt",
+        "description": "Write the time to stamp.txt"
+      },
+      "title": "date +%s > /work/outside/stamp.txt",
+      "kind": "execute",
+      "locations": [
+        {
+          "path": "/work/outside/stamp.txt"
+        }
+      ],
+      "content": [
+        {
+          "type": "terminal",
+          "terminalId": "toolu_example_v2_command"
+        }
+      ]
+    }
+  },
+  "options": [
+    {
+      "optionId": "allow-once",
+      "name": "Yes",
+      "kind": "allow_once"
+    },
+    {
+      "optionId": "allow-with-updates",
+      "name": "Yes, and allow access to outside/ and similar commands",
+      "kind": "allow_always"
+    },
+    {
+      "optionId": "reject",
+      "name": "No",
+      "kind": "reject_once"
+    }
+  ]
+}

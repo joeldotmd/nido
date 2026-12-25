@@ -1,0 +1,5 @@
+/*
+ * pdf.js's viewer styles, in a layer of their own. They still win over Nido's layered styles, as
+ * they must, but lose to its unlayered theme rules, so `:root`'s `color-scheme` stays Nido's.
+ */
+@import "pdfjs-dist/web/pdf_viewer.css" layer(pdfjs);

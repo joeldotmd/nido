@@ -1,0 +1,17 @@
+{
+  "name": "@nido/chats-service",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@nido/chats": "workspace:*",
+    "@nido/core": "workspace:*",
+    "fastify": "^5.12.5",
+    "zod": "4.5.4"
+  }
+}

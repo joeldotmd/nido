@@ -1,0 +1,485 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import * as core from "@nido/core";
+import {
+  createId,
+  createNidoPageDocument,
+  executeContentTransfer,
+  readTransferProgress,
+} from "@nido/core";
+import type {
+  MovePreview,
+  TransferProgressReport,
+  UnfinishedTransfers,
+} from "@nido/core/move-review";
+import {
+  acquireCatalogLock,
+  buildSampleHome,
+  nodeFileSystem,
+  type SampleNest,
+} from "@nido/core/testing";
+import Fastify, { type FastifyInstance } from "fastify";
+import { createApiApp } from "./app.js";
+import { createMovePreviews } from "./move-previews.js";
+import { ANOTHER_MOVE_RUNNING, registerMoveRoutes } from "./move-routes.js";
+import { registerTransferRoutes } from "./transfer-routes.js";
+
+let dir = "";
+let homePath = "";
+let nest: SampleNest;
+let otherNest: SampleNest;
+let app: FastifyInstance;
+
+const PLAN = createNidoPageDocument(createId(), "# Plan\n");
+const TRIP = {
+  "trip/plan.md": PLAN,
+  "trip/notes.md": "[the plan](plan.md)\n",
+  "inbox/trip-links.md": "[[trip/plan]]\n[the plan](../trip/plan.md)\n",
+  "inbox/kept.md": "[[trip/plan]]\n",
+};
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "nido-api-transfers-"));
+  const home = await buildSampleHome(dir, { variant: "full" });
+  homePath = home.homePath;
+  const [first, second] = home.nests;
+  if (!first || !second) throw new Error("The sample Home needs two Nests");
+  nest = first;
+  otherNest = second;
+  for (const [path, text] of Object.entries(TRIP)) {
+    await mkdir(dirname(join(nest.path, path)), { recursive: true });
+    await writeFile(join(nest.path, path), text);
+  }
+  app = await createApiApp({ homePath });
+});
+
+afterEach(async () => {
+  await app.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+type FileSystem = typeof nodeFileSystem;
+
+/** The file system a run gets, by the move's ID. Node's unless a test sets one. */
+let runFs: (id: string) => FileSystem = () => nodeFileSystem;
+
+/** An app with the move and transfer routes, as the API registers them, whose runs use `runFs`. */
+async function appWithRunFs(fs: (id: string) => FileSystem): Promise<void> {
+  runFs = fs;
+  await app.close();
+  app = Fastify();
+  const movingNests = new Set<string>();
+  const idMaps = { forget() {} };
+  await registerMoveRoutes(app, {
+    homePath,
+    previews: createMovePreviews(),
+    movingNests,
+    idMaps,
+    execute: (plan, approval) => executeContentTransfer(plan, approval, { fs: runFs(plan.id) }),
+  });
+  await registerTransferRoutes(app, { homePath, movingNests, idMaps });
+}
+
+/** The file system's methods that change a file. */
+const CHANGES = /^(write|append|mkdir|remove|rename|copy)/;
+
+/**
+ * Node's file system, with `act` called before the first change made once the move's record says
+ * `when`. "stop" fails that change and every later one, so the record stays as a process that's
+ * gone would leave it.
+ */
+function actingAt(
+  id: string,
+  when: (progress: TransferProgressReport) => boolean,
+  act: "stop" | (() => Promise<void>),
+): FileSystem {
+  let acted = false;
+  async function beforeChange() {
+    if (!acted) {
+      const progress = await readTransferProgress(nest.path, id);
+      if (progress && when(progress)) {
+        acted = true;
+        if (act !== "stop") await act();
+      }
+    }
+    if (acted && act === "stop") throw new Error("simulated stop");
+  }
+  const changing =
+    <A extends unknown[]>(change: ((...args: A) => Promise<void>) | undefined) =>
+    async (...args: A) => {
+      await beforeChange();
+      if (!change) throw new Error("Node's file system can't make this change");
+      return change(...args);
+    };
+  const fs = nodeFileSystem;
+  const wrapped: FileSystem = {
+    ...fs,
+    writeText: changing(fs.writeText),
+    appendText: changing(fs.appendText),
+    writeTextExclusive: changing(fs.writeTextExclusive),
+    writeBytesExclusive: changing(fs.writeBytesExclusive),
+    copyFileExclusive: changing(fs.copyFileExclusive),
+    mkdir: changing(fs.mkdir),
+    mkdirExclusive: changing(fs.mkdirExclusive),
+    rename: changing(fs.rename),
+    remove: changing(fs.remove),
+    removeFile: changing(fs.removeFile),
+    removeDirectory: changing(fs.removeDirectory),
+  };
+  // A change method added to the file system later must be wrapped too, or "stop" misses it.
+  const kept = Object.entries(wrapped).filter(
+    ([name, method]) => CHANGES.test(name) && Object.entries(fs).some(([, m]) => m === method),
+  );
+  if (kept.length > 0) throw new Error(`Not wrapped: ${kept.map(([name]) => name).join(", ")}`);
+  return wrapped;
+}
+
+const startMove = (payload: object, nestId = nest.id) =>
+  app.inject({ method: "POST", url: `/v1/nests/${nestId}/moves`, payload });
+
+const getMove = (id: string, nestId = nest.id) =>
+  app.inject({ method: "GET", url: `/v1/nests/${nestId}/moves/${id}` });
+
+const runMove = (id: string, nestId = nest.id) =>
+  app.inject({
+    method: "POST",
+    url: `/v1/nests/${nestId}/moves/${id}/run`,
+    payload: { confirmed: true },
+  });
+
+const listTransfers = (nestId = nest.id, headers: Record<string, string> = {}) =>
+  app.inject({ method: "GET", url: `/v1/nests/${nestId}/transfers`, headers });
+
+const recover = (id: string, nestId = nest.id, headers: Record<string, string> = {}) =>
+  app.inject({ method: "POST", url: `/v1/nests/${nestId}/transfers/${id}/recover`, headers });
+
+/** Asks for a move's state until `done` says it's settled. */
+async function waitForMove(id: string, done: (state: MovePreview) => boolean) {
+  for (let attempt = 0; attempt < 2000; attempt += 1) {
+    const state = (await getMove(id)).json<MovePreview>();
+    if (done(state)) return state;
+    await Bun.sleep(10);
+  }
+  throw new Error("The move didn't settle");
+}
+
+const previewed = async (payload: object) => {
+  const { id } = (await startMove(payload)).json<{ id: string }>();
+  const ready = await waitForMove(id, (state) => state.state !== "planning");
+  expect(ready.state).toBe("ready");
+  return id;
+};
+
+const ran = (id: string) => waitForMove(id, (state) => state.state !== "running");
+
+/** Asks for the list until no transfer in it is running. */
+async function settledList(): Promise<UnfinishedTransfers> {
+  for (let attempt = 0; attempt < 2000; attempt += 1) {
+    const list = (await listTransfers()).json<UnfinishedTransfers>();
+    if (!list.transfers.some((transfer) => transfer.running)) return list;
+    await Bun.sleep(10);
+  }
+  throw new Error("The finish didn't end");
+}
+
+/** Previews and runs `trip` to `archive/trip`, which stops where `when` says. Returns its ID. */
+async function stoppedMove(when: (progress: TransferProgressReport) => boolean) {
+  await appWithRunFs((id) => actingAt(id, when, "stop"));
+  const id = await previewed({ from: "trip", to: "archive/trip" });
+  expect((await runMove(id)).statusCode).toBe(202);
+  const state = await ran(id);
+  runFs = () => nodeFileSystem;
+  return { id, state };
+}
+
+async function expectMoved() {
+  expect(await readFile(join(nest.path, "archive/trip/plan.md"), "utf8")).toBe(PLAN);
+  expect(existsSync(join(nest.path, "trip"))).toBe(false);
+  expect(await readFile(join(nest.path, "inbox/kept.md"), "utf8")).toBe("[[archive/trip/plan]]\n");
+}
+
+const STOPS: [string, (progress: TransferProgressReport) => boolean, "roll-back" | "finish"][] = [
+  ["copying", (p) => p.stage === "copying" && p.entries.copied >= 1, "roll-back"],
+  ["verifying", (p) => p.stage === "verifying", "finish"],
+  ["removing-source", (p) => p.stage === "removing-source" && p.entries.removed >= 1, "finish"],
+  ["updating-links", (p) => p.stage === "updating-links" && p.linkFiles.done >= 1, "finish"],
+  ["finalizing", (p) => p.stage === "finalizing", "finish"],
+];
+
+describe("POST /v1/nests/:nestId/transfers/:id/recover", () => {
+  for (const [stage, when, recovery] of STOPS) {
+    test(`finishes a move stopped while ${stage}, then refuses a second finish`, async () => {
+      const { id, state } = await stoppedMove(when);
+      // Stopped while copying, it can't undo the copy either, which throws.
+      expect(state).toMatchObject(
+        recovery === "roll-back" || stage === "verifying"
+          ? { state: "failed", error: { code: "internal-error" } }
+          : { state: "interrupted", recovery: "required", message: "simulated stop" },
+      );
+
+      const listed = await listTransfers();
+      expect(listed.statusCode).toBe(200);
+      expect(listed.json<UnfinishedTransfers>()).toEqual({
+        transfers: [
+          {
+            id,
+            operation: "move",
+            sourcePath: "trip",
+            targetPath: "archive/trip",
+            startedAt: expect.any(String),
+            recovery,
+            running: false,
+          },
+        ],
+        unreadable: [],
+      });
+
+      const started = await recover(id);
+      expect(started.statusCode).toBe(202);
+      expect(started.json<unknown>()).toEqual({ id });
+      expect(await settledList()).toEqual({ transfers: [], unreadable: [] });
+      if (recovery === "roll-back") {
+        expect(await readFile(join(nest.path, "trip/plan.md"), "utf8")).toBe(PLAN);
+        expect(existsSync(join(nest.path, "archive/trip"))).toBe(false);
+        expect(await readFile(join(nest.path, "inbox/kept.md"), "utf8")).toBe(
+          TRIP["inbox/kept.md"],
+        );
+      } else {
+        await expectMoved();
+      }
+
+      const again = await recover(id);
+      expect(again.statusCode).toBe(404);
+      expect(again.json<unknown>()).toEqual({ error: { code: "transfer-not-found" } });
+    });
+  }
+
+  test("refuses a second finish and a move while one finishes", async () => {
+    await writeFile(join(nest.path, "inbox/other.md"), "other\n");
+    const { id } = await stoppedMove((p) => p.stage === "removing-source");
+    const other = await previewed({ from: "inbox/other.md", to: "other.md" });
+    // The finish waits for the catalog at its last step, until it's released.
+    const release = await acquireCatalogLock(nest.path);
+    try {
+      expect((await recover(id)).statusCode).toBe(202);
+      const second = await recover(id);
+      expect(second.statusCode).toBe(409);
+      expect(second.json<unknown>()).toEqual({ error: { code: "transfer-running" } });
+      // The finish's own progress, from the record it keeps up to date.
+      expect((await listTransfers()).json<UnfinishedTransfers>().transfers).toEqual([
+        expect.objectContaining({
+          id,
+          running: true,
+          progress: expect.objectContaining({ stage: expect.any(String) }),
+        }),
+      ]);
+      const move = await runMove(other);
+      expect(move.statusCode).toBe(409);
+      expect(move.json<unknown>()).toEqual({
+        error: { code: "move-running", message: ANOTHER_MOVE_RUNNING },
+      });
+    } finally {
+      await release();
+    }
+    expect(await settledList()).toEqual({ transfers: [], unreadable: [] });
+    await expectMoved();
+    expect((await runMove(other)).statusCode).toBe(202);
+    expect(await ran(other)).toMatchObject({ state: "complete" });
+  });
+
+  test("says why a finish didn't, and leaves the move to finish", async () => {
+    const { id } = await stoppedMove((p) => p.stage === "removing-source");
+    // The copy changed since it was made, so it can't be checked.
+    await writeFile(join(nest.path, "archive/trip/notes.md"), "changed\n");
+    expect((await recover(id)).statusCode).toBe(202);
+    const list = await settledList();
+    expect(list.transfers).toEqual([
+      expect.objectContaining({
+        id,
+        running: false,
+        error: {
+          code: "transfer-interrupted",
+          message: "Unable to verify the transfer destination during recovery",
+        },
+      }),
+    ]);
+    expect(JSON.stringify(list)).not.toContain(dir);
+  });
+
+  test("refuses a move that's running", async () => {
+    let resume = () => {};
+    const resumed = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    let reached = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    await appWithRunFs((id) =>
+      actingAt(
+        id,
+        (p) => p.stage === "removing-source",
+        async () => {
+          reached();
+          await resumed;
+        },
+      ),
+    );
+    const id = await previewed({ from: "trip", to: "archive/trip" });
+    expect((await runMove(id)).statusCode).toBe(202);
+    await waiting;
+    expect((await listTransfers()).json<UnfinishedTransfers>().transfers).toEqual([
+      expect.objectContaining({
+        id,
+        running: true,
+        recovery: "finish",
+        progress: expect.objectContaining({ stage: "removing-source" }),
+      }),
+    ]);
+    const refused = await recover(id);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json<unknown>()).toEqual({ error: { code: "transfer-running" } });
+    resume();
+    expect(await ran(id)).toMatchObject({ state: "complete" });
+    expect((await listTransfers()).json<UnfinishedTransfers>()).toEqual({
+      transfers: [],
+      unreadable: [],
+    });
+  });
+
+  test("is 404 for an unknown transfer, another Nest's and an unknown Nest, and 403 for a host that isn't local", async () => {
+    const { id } = await stoppedMove((p) => p.stage === "removing-source");
+    for (const response of [await recover(createId()), await recover(id, otherNest.id)]) {
+      expect(response.statusCode).toBe(404);
+      expect(response.json<unknown>()).toEqual({ error: { code: "transfer-not-found" } });
+    }
+    expect((await listTransfers(otherNest.id)).json<UnfinishedTransfers>()).toEqual({
+      transfers: [],
+      unreadable: [],
+    });
+    for (const response of [
+      await recover(id, "no-such-nest"),
+      await listTransfers("no-such-nest"),
+    ]) {
+      expect(response.statusCode).toBe(404);
+      expect(response.json<unknown>()).toEqual({ error: { code: "nest-not-found" } });
+    }
+
+    await app.close();
+    app = await createApiApp({ homePath });
+    for (const response of [
+      await recover(id, nest.id, { host: "evil.example" }),
+      await listTransfers(nest.id, { host: "evil.example" }),
+    ]) {
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({ error: { code: "forbidden-host" } });
+    }
+    // Refusing changed nothing: it's still there to finish.
+    expect((await listTransfers()).json<UnfinishedTransfers>().transfers).toEqual([
+      expect.objectContaining({ id, running: false }),
+    ]);
+  });
+});
+
+describe("GET /v1/nests/:nestId/transfers", () => {
+  test("lists a running move whose progress can't be read, with no amount", async () => {
+    let resume = () => {};
+    const resumed = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    let reached = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    await appWithRunFs((id) =>
+      actingAt(
+        id,
+        (p) => p.stage === "removing-source",
+        async () => {
+          reached();
+          await resumed;
+        },
+      ),
+    );
+    const id = await previewed({ from: "trip", to: "archive/trip" });
+    expect((await runMove(id)).statusCode).toBe(202);
+    await waiting;
+    const read = spyOn(core, "readTransferProgress").mockRejectedValue(new Error("half written"));
+    try {
+      const list = await listTransfers();
+      expect(list.statusCode).toBe(200);
+      expect(list.json<UnfinishedTransfers>().transfers).toEqual([
+        expect.objectContaining({ id, running: true, progress: null }),
+      ]);
+    } finally {
+      read.mockRestore();
+      resume();
+    }
+    expect(await ran(id)).toMatchObject({ state: "complete" });
+  });
+
+  test("lists a record it can't read apart, without naming the Home", async () => {
+    const id = createId();
+    const path = `.nido/transactions/transfers/${id}.json`;
+    await mkdir(dirname(join(nest.path, path)), { recursive: true });
+    await writeFile(join(nest.path, path), "{");
+    const listed = await listTransfers();
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json<UnfinishedTransfers>()).toEqual({
+      transfers: [],
+      unreadable: [{ id, path, message: expect.any(String) }],
+    });
+    expect(listed.body).not.toContain(dir);
+    const response = await recover(id);
+    expect(response.statusCode).toBe(404);
+  });
+});
+
+describe("a move whose last step waits for the catalog", () => {
+  const finalizing = (p: TransferProgressReport) => p.stage === "finalizing";
+
+  test("finishes once the background monitor lets go of it", async () => {
+    let released: Promise<void> | undefined;
+    await appWithRunFs((id) =>
+      actingAt(id, finalizing, async () => {
+        const release = await acquireCatalogLock(nest.path);
+        released = Bun.sleep(300).then(release);
+      }),
+    );
+    const id = await previewed({ from: "trip", to: "archive/trip" });
+    expect((await runMove(id)).statusCode).toBe(202);
+    expect(await ran(id)).toMatchObject({ state: "complete" });
+    await released;
+    await expectMoved();
+  });
+
+  test("stops when the monitor holds it too long, and is finished afterwards", async () => {
+    let release = async () => {};
+    await appWithRunFs((id) =>
+      actingAt(id, finalizing, async () => {
+        release = await acquireCatalogLock(nest.path);
+      }),
+    );
+    const id = await previewed({ from: "trip", to: "archive/trip" });
+    expect((await runMove(id)).statusCode).toBe(202);
+    try {
+      const stopped = await ran(id);
+      expect(stopped).toMatchObject({ state: "interrupted", recovery: "required" });
+      expect(JSON.stringify(stopped)).not.toContain(dir);
+      // Moved, with its links: only the catalog is left to update.
+      expect(await readFile(join(nest.path, "archive/trip/plan.md"), "utf8")).toBe(PLAN);
+      expect(existsSync(join(nest.path, "trip"))).toBe(false);
+      expect((await listTransfers()).json<UnfinishedTransfers>().transfers).toEqual([
+        expect.objectContaining({ id, running: false, recovery: "finish" }),
+      ]);
+    } finally {
+      await release();
+    }
+    expect((await recover(id)).statusCode).toBe(202);
+    expect(await settledList()).toEqual({ transfers: [], unreadable: [] });
+    await expectMoved();
+  }, 30_000);
+});

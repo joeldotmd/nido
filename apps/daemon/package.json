@@ -1,0 +1,20 @@
+{
+  "name": "@nido/daemon",
+  "version": "0.1.0",
+  "main": "src/api.ts",
+  "module": "src/api.ts",
+  "type": "module",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "dev": "bun --watch src/dev.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "bin": {
+    "nido-daemon": "./src/index.ts"
+  },
+  "dependencies": {
+    "@nido/core": "workspace:*"
+  }
+}

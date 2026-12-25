@@ -1,0 +1,59 @@
+import type { ItemSummary } from "@nido/core/content-contract";
+import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { itemLink } from "@/routes/item-address";
+import { useFocusAfterRename, useRenameGestures, useRenaming } from "./move/move-actions";
+import { RenameField } from "./move/RenameField";
+import { useItemPublicLink, useNewTabLink } from "./open-item";
+import { ItemContextMenu } from "./ItemContextMenu";
+import { useItemTrashKeys } from "./trash/use-item-trash-keys";
+import { useWorkspace } from "./workspace-context";
+
+/**
+ * A link that opens `item`, as Contents mode's cards and rows do: in the current tab, or in a new
+ * tab (not the browser's) on Ctrl+click or ⌘+click, a middle-click, the right-click menu's "Open
+ * in new tab", or with `editor.openInNewTab` on. Its right-click menu also has the item's other
+ * actions, in More actions' order, Copy link among them.
+ * Where items can be moved, F2 and the menu's Rename turn its name into a field, in its place, and
+ * its keys move it to trash and delete it (`useItemTrashKeys()`).
+ */
+export function ItemLink({
+  item,
+  className,
+  children,
+}: {
+  item: ItemSummary;
+  className?: string;
+  children: ReactNode;
+}) {
+  const { nestParam } = useWorkspace();
+  const destination = itemLink(nestParam, item);
+  const { openInNewTab, handlers } = useNewTabLink({ id: item.id, path: item.path }, destination);
+  const publicLink = useItemPublicLink();
+  const renaming = useRenaming(item, "contents");
+  const key = useItemTrashKeys(item, "contents", useRenameGestures(item, "contents").key);
+  const focusRef = useFocusAfterRename(item.path, "contents");
+  return (
+    <>
+      <ItemContextMenu
+        label={`Actions for ${item.name}`}
+        onOpenInNewTab={openInNewTab}
+        link={() => publicLink(item)}
+        item={item}
+        place="contents"
+      >
+        <Link
+          {...destination}
+          {...handlers}
+          {...key}
+          ref={focusRef}
+          hidden={renaming !== null}
+          className={className}
+        >
+          {children}
+        </Link>
+      </ItemContextMenu>
+      {renaming ? <RenameField renaming={renaming} /> : null}
+    </>
+  );
+}

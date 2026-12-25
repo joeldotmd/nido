@@ -1,0 +1,425 @@
+import { compactId } from "@nido/core/addresses";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetInstallProgress } from "@/api/agent-installs";
+import { demoChatStreams } from "@/demo/chats-answers";
+import chatsAnswers from "@/demo/chats-answers.json";
+import { demoAnswers } from "@/demo/demo-answers";
+import { FakeEventSource } from "@/test/fake-event-source";
+import { server } from "@/test/msw-server";
+import { firstPage, renderNido } from "@/test/render-nido";
+
+const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
+const chatId = "CONV-000000000000000000000001";
+const recorded = chatsAnswers.chats[chatId];
+const events = demoChatStreams[chatId] ?? [];
+
+/** The chat's stream, as last opened. */
+const chatStream = () =>
+  waitFor(() => {
+    const source = FakeEventSource.instances.findLast(
+      ({ url, readyState }) => url.includes("/chats/events") && readyState !== 2,
+    );
+    expect(source).toBeDefined();
+    return source!;
+  });
+const after = (source: FakeEventSource) =>
+  new URL(source.url, "http://localhost").searchParams.get("after");
+
+/**
+ * Waits until the open stream continues after `seq`. A load that just answered draws first, and
+ * its new stream opens in an effect after that, so the stream before it can still be open a moment.
+ */
+const streamsAfter = (seq: number) =>
+  waitFor(() => {
+    const source = FakeEventSource.instances.findLast(
+      ({ url, readyState }) => url.includes("/chats/events") && readyState !== 2,
+    );
+    expect(source && after(source)).toBe(`${chatId}:${seq}`);
+  });
+
+let visibility: DocumentVisibilityState = "visible";
+const showTab = (state: DocumentVisibilityState) => {
+  visibility = state;
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+};
+
+beforeEach(() => {
+  FakeEventSource.reset();
+  vi.stubGlobal("EventSource", FakeEventSource);
+  visibility = "visible";
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+});
+
+afterEach(() => {
+  cleanup();
+  resetInstallProgress();
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("a chat in its tab", () => {
+  it("catches up on a reload: what the window holds, then the stream after its number", async () => {
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+        HttpResponse.json(recorded.timeline),
+      ),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
+    await streamsAfter(recorded.timeline.seq);
+  });
+
+  it("closes its stream while hidden and opens it again after the last event it holds", async () => {
+    renderNido(`${nest}/chats/${chatId}`);
+    const first = await chatStream();
+    expect(after(first)).toBe(`${chatId}:0`);
+    const half = events.slice(0, 8);
+    for (const event of half) act(() => first.emit("chats", event));
+
+    showTab("hidden");
+    await waitFor(() => expect(first.readyState).toBe(2));
+    showTab("visible");
+    const second = await chatStream();
+    expect(second).not.toBe(first);
+    expect(after(second)).toBe(`${chatId}:${half.at(-1)?.seq}`);
+
+    for (const event of events) act(() => second.emit("chats", event));
+    expect(await screen.findByText("pong")).toBeInTheDocument();
+  });
+
+  it("loads the window again when the server has lost the events after its number", async () => {
+    let reads = 0;
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () => {
+        reads++;
+        return HttpResponse.json(
+          reads === 1 ? { ...recorded.timeline, items: [], seq: 0 } : recorded.timeline,
+        );
+      }),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const stream = await chatStream();
+    act(() => stream.emit("chats", { thread: chatId, seq: 1, type: "resync" }));
+    // A reply still streaming doesn't start the load again.
+    for (const event of events.slice(1, 6)) act(() => stream.emit("chats", event));
+    expect(await screen.findByText("pong")).toBeInTheDocument();
+    expect(reads).toBe(2);
+    await streamsAfter(recorded.timeline.seq);
+  });
+
+  it("says when the window can't load again after a resync, and picks up from Try again", async () => {
+    let reads = 0;
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () => {
+        reads++;
+        if (reads === 2) {
+          return HttpResponse.json(
+            { error: { code: "internal-error", message: "Unable to read the chat." } },
+            { status: 500 },
+          );
+        }
+        return HttpResponse.json(
+          reads === 1 ? { ...recorded.timeline, items: [], seq: 0 } : recorded.timeline,
+        );
+      }),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const stream = await chatStream();
+    act(() => stream.emit("chats", { thread: chatId, seq: 1, type: "resync" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("pong")).toBeInTheDocument();
+    expect(reads).toBe(3);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await streamsAfter(recorded.timeline.seq);
+  });
+
+  it("says when Chats isn't running, in the API's words, with Try again", async () => {
+    const message = "Chats isn't running.";
+    let running = false;
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id", () =>
+        running
+          ? undefined
+          : HttpResponse.json({ error: { code: "chats-not-running", message } }, { status: 503 }),
+      ),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    expect(await screen.findByText(message, {}, firstPage)).toBeInTheDocument();
+    expect(FakeEventSource.instances.some(({ url }) => url.includes("/chats/events"))).toBe(false);
+    running = true;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const stream = await chatStream();
+    for (const event of events) act(() => stream.emit("chats", event));
+    expect(await screen.findByText("pong")).toBeInTheDocument();
+    // Loaded at last, the chat takes its tab as usual.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("tablist", { name: "Open tabs" }))
+          .getAllByRole("tab")
+          .map((tab) => tab.textContent),
+      ).toEqual(["Say pong, please"]),
+    );
+  });
+});
+
+/** The key in a message's request body, or "" without one. */
+const keyOf = (body: unknown) =>
+  typeof body === "object" && body !== null && "key" in body && typeof body.key === "string"
+    ? body.key
+    : "";
+
+describe("writing in a chat", () => {
+  const last = events.at(-1)?.seq ?? 0;
+  const running = events.find((event) => event.type === "thread" && event.head.state === "running");
+
+  /** The chat, played to its end, and its box. */
+  async function openChat() {
+    renderNido(`${nest}/chats/${chatId}`);
+    const stream = await chatStream();
+    for (const event of events) act(() => stream.emit("chats", event));
+    expect(await screen.findByText("pong")).toBeInTheDocument();
+    const box = await screen.findByRole("textbox", { name: "Message Fake agent" });
+    return { stream, box };
+  }
+
+  /** Records what's posted to the chat's messages and stop routes. */
+  function posts() {
+    const sent: unknown[] = [];
+    let stops = 0;
+    server.use(
+      http.post("/v1/nests/:nestId/chats/threads/:id/messages", async ({ request }) => {
+        const body: unknown = await request.json();
+        sent.push(body);
+        const key = keyOf(body);
+        return HttpResponse.json({
+          key,
+          turnId: "01900000-0000-7000-8000-000000000001",
+          queued: false,
+        });
+      }),
+      http.post("/v1/nests/:nestId/chats/threads/:id/stop", () => {
+        stops++;
+        return HttpResponse.json({ turnId: null });
+      }),
+    );
+    return { sent, stops: () => stops };
+  }
+
+  it("sends on Enter, and Shift+Enter starts a new line", async () => {
+    const { sent } = posts();
+    const { box } = await openChat();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    expect(fireEvent.keyDown(box, { key: "Enter", shiftKey: true })).toBe(true);
+    expect(sent).toEqual([]);
+    expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(false);
+    await waitFor(() => expect(sent).toEqual([{ key: expect.any(String), text: "Hello" }]));
+    await waitFor(() => expect(box).toHaveValue(""));
+    fireEvent.change(box, { target: { value: "Again" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    // Each message gets its own key.
+    const [first, second] = sent.map((body) => keyOf(body));
+    expect(second).not.toBe(first);
+  });
+
+  it("shows Stop while the agent works, which stops it, as Ctrl+. does", async () => {
+    const { sent, stops } = posts();
+    const { stream, box } = await openChat();
+    // Ctrl+. does nothing while the agent isn't working.
+    fireEvent.keyDown(document.body, { code: "Period", key: ".", ctrlKey: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(stops()).toBe(0);
+    if (!running) throw new Error("The demo chat has no running head.");
+    act(() => stream.emit("chats", { ...running, seq: last + 1 }));
+    const stop = await screen.findByRole("button", { name: "Stop" });
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.click(stop);
+    await waitFor(() => expect(stops()).toBe(1));
+    fireEvent.keyDown(box, { code: "Period", key: ".", ctrlKey: true });
+    await waitFor(() => expect(stops()).toBe(2));
+    // Enter still sends while it works; the server queues it.
+    fireEvent.change(box, { target: { value: "Next" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("keeps a message that fails to send, says why, and sends it again with its key", async () => {
+    const keys: string[] = [];
+    let fail = true;
+    server.use(
+      http.post("/v1/nests/:nestId/chats/threads/:id/messages", async ({ request }) => {
+        const key = keyOf(await request.json());
+        keys.push(key);
+        if (fail) {
+          return HttpResponse.json(
+            { error: { code: "chats-not-running", message: "Chats isn't running." } },
+            { status: 503 },
+          );
+        }
+        return HttpResponse.json({
+          key,
+          turnId: "01900000-0000-7000-8000-000000000001",
+          queued: false,
+        });
+      }),
+    );
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Unable to send: Chats isn't running.",
+    );
+    expect(box).toHaveValue("Hello");
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    fail = false;
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(box).toHaveValue(""));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("moves the focus to the box when you type in the chat, not from another control", async () => {
+    const { box } = await openChat();
+    fireEvent.keyDown(screen.getByText("pong"), { key: "h" });
+    expect(box).toHaveFocus();
+    // A click in the chat focuses its tab panel, which holds the chat.
+    act(() => box.blur());
+    const panel = screen.getByText("pong").closest('[role="tabpanel"]');
+    if (!panel) throw new Error("The chat isn't in a tab panel.");
+    fireEvent.keyDown(panel, { key: "h" });
+    expect(box).toHaveFocus();
+    const tab = within(screen.getByRole("tablist", { name: "Open tabs" })).getAllByRole("tab")[0];
+    tab?.focus();
+    fireEvent.keyDown(tab ?? document.body, { key: "h" });
+    expect(tab).toHaveFocus();
+    act(() => box.blur());
+    fireEvent.keyDown(document.body, { key: "c", ctrlKey: true });
+    expect(box).not.toHaveFocus();
+  });
+});
+
+describe("a request in a chat", () => {
+  const askingId = "CONV-000000000000000000000002";
+  const asking = demoChatStreams[askingId] ?? [];
+  const asked = asking.findIndex((event) => event.type === "request");
+
+  it("shows the card above the box until it's answered, then the record row", async () => {
+    const answered: { path: string; body: unknown }[] = [];
+    server.use(
+      http.post(
+        "/v1/nests/:nestId/chats/threads/:id/requests/:requestId",
+        async ({ request, params }) => {
+          answered.push({ path: `${params.id}/${params.requestId}`, body: await request.json() });
+          return HttpResponse.json({ requestId: params.requestId, answer: "allow-once" });
+        },
+      ),
+    );
+    renderNido(`${nest}/chats/${askingId}`);
+    const stream = await chatStream();
+    for (const event of asking.slice(0, asked + 1)) act(() => stream.emit("chats", event));
+    const request = asking[asked];
+    if (request?.type !== "request") throw new Error("The demo chat asks nothing.");
+
+    const card = await screen.findByRole("region", { name: "Permission request" });
+    expect(within(card).getByText("Edit .env")).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Allow once" }));
+    await waitFor(() =>
+      expect(answered).toEqual([
+        { path: `${askingId}/${request.request.id}`, body: { answer: "allow-once" } },
+      ]),
+    );
+
+    for (const event of asking.slice(asked + 1)) act(() => stream.emit("chats", event));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Permission request" })).toBeNull(),
+    );
+    expect(screen.getByText("Allowed once:")).toBeInTheDocument();
+  });
+
+  it("says on the record row when a deny stopped the reply, naming the turn's agent", async () => {
+    const deniedId = "CONV-000000000000000000000006";
+    const denied = demoChatStreams[deniedId] ?? [];
+    const recorded = denied.findIndex(
+      (event) => event.type === "item" && event.item.kind === "record",
+    );
+    renderNido(`${nest}/chats/${deniedId}`);
+    const stream = await chatStream();
+    for (const event of denied.slice(0, recorded + 1)) {
+      const stopped =
+        event.type === "item" && event.item.kind === "record"
+          ? { ...event, item: { ...event.item, endedTurn: true } }
+          : event;
+      act(() => stream.emit("chats", stopped));
+    }
+
+    const note = await screen.findByText(/Fake agent stopped this reply/);
+    expect(note.closest("p")).toHaveTextContent("Denied:Edit .env· Fake agent stopped this reply");
+  });
+
+  it("shows the agent's install row above the box while its adapter is missing", async () => {
+    const notInstalled = {
+      state: "not-installed",
+      version: null,
+      listedVersion: null,
+      installedAt: null,
+      askedBy: null,
+    };
+    let adapter: object = notInstalled;
+    const fake = {
+      id: "fake",
+      name: "Fake agent",
+      programName: "Fake agent",
+      version: "1.0.0",
+      status: "not-installed",
+    };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+        HttpResponse.json(recorded.timeline),
+      ),
+      http.get("/v1/chats/agents", () => HttpResponse.json({ agents: [{ ...fake, adapter }] })),
+      http.post("/v1/chats/agents/:agentId/install", () =>
+        HttpResponse.json({ adapter: { ...notInstalled, state: "installing" } }),
+      ),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const row = within(await screen.findByRole("region", { name: "Fake agent" }, firstPage));
+    expect(row.getByText("Not installed")).toBeInTheDocument();
+    expect(row.getByRole("button", { name: "Install" })).toBeInTheDocument();
+    expect(
+      row.getByText("Install Fake agent on this computer to use in Chats."),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Fake agent" }), {
+      target: { value: "Hello" },
+    });
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+
+    // Installed: the row goes, and Send turns on with the message still there.
+    fireEvent.click(row.getByRole("button", { name: "Install" }));
+    expect(await row.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    const stream = await waitFor(() => {
+      const found = FakeEventSource.instances.find(({ url }) => url === "/v1/chats/agents/events");
+      if (found === undefined) throw new Error("No install stream yet");
+      return found;
+    });
+    adapter = { ...notInstalled, state: "installed", version: "0.119.2" };
+    act(() =>
+      stream.emit("install", {
+        type: "install-ended",
+        agentId: "fake",
+        startedAt: "2026-12-23T14:02:11.000Z",
+        elapsedMs: 9_000,
+        askedBy: "screen",
+        end: { kind: "installed", version: "0.119.2" },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Fake agent" })).toBeNull());
+    expect(screen.getByRole("textbox", { name: "Message Fake agent" })).toHaveValue("Hello");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+});

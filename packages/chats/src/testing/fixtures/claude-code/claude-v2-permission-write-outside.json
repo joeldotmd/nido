@@ -1,0 +1,56 @@
+{
+  "sessionId": "22222222-2222-4222-8222-222222222222",
+  "title": "Write /work/outside/new.txt",
+  "description": "Reason: Path is outside allowed working directories",
+  "subject": {
+    "type": "tool_call",
+    "toolCall": {
+      "toolCallId": "toolu_example_v2_write_outside",
+      "name": "Write",
+      "rawInput": {
+        "file_path": "/work/outside/new.txt",
+        "content": "hello"
+      },
+      "title": "Write /work/outside/new.txt",
+      "kind": "edit",
+      "locations": [
+        {
+          "path": "/work/outside/new.txt"
+        }
+      ],
+      "content": [
+        {
+          "type": "diff",
+          "changes": [
+            {
+              "operation": "add",
+              "path": "/work/outside/new.txt",
+              "fileType": "text"
+            }
+          ],
+          "patch": {
+            "format": "git_patch",
+            "text": "diff --git /work/outside/new.txt /work/outside/new.txt\nnew file mode 100644\n--- /dev/null\n+++ /work/outside/new.txt\n@@ -0,0 +1 @@\n+hello\n\\ No newline at end of file\n"
+          }
+        }
+      ]
+    }
+  },
+  "options": [
+    {
+      "optionId": "allow-once",
+      "name": "Yes",
+      "kind": "allow_once"
+    },
+    {
+      "optionId": "allow-with-updates",
+      "name": "Yes, allow all edits in outside/ during this session",
+      "kind": "allow_always"
+    },
+    {
+      "optionId": "reject",
+      "name": "No",
+      "kind": "reject_once"
+    }
+  ]
+}

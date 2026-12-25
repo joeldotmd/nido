@@ -1,0 +1,165 @@
+// The bodies and answers of the routes a first reply needs, under `/v1/nests/:nest/chats/` and
+// `/v1/chats/`. Later routes add theirs here.
+
+import { z } from "zod";
+import {
+  AgentChoiceSchema,
+  AgentIdSchema,
+  ItemIdSchema,
+  KeySchema,
+  LabelSchema,
+  PathSchema,
+  TimeSchema,
+  TurnIdSchema,
+} from "./basics";
+import { ChatsLimits } from "./limits";
+import { ThreadHeadSchema } from "./thread";
+import { PendingRequestSchema, RequestAnswerSchema, TimelineItemSchema } from "./timeline";
+import { TurnRecordSchema } from "./turn";
+
+/** `POST threads/:id/messages`. The device makes the key, so a retried send never sends twice. */
+export const SendMessageBodySchema = z.strictObject({
+  key: KeySchema,
+  text: z.string().min(1).max(ChatsLimits.textChars),
+});
+export type SendMessageBody = z.infer<typeof SendMessageBodySchema>;
+
+/** The same key always gets the same answer. `queued` when another turn is still running. */
+export const SendMessageAnswerSchema = z.strictObject({
+  key: KeySchema,
+  turnId: TurnIdSchema,
+  queued: z.boolean(),
+});
+export type SendMessageAnswer = z.infer<typeof SendMessageAnswerSchema>;
+
+/** `GET threads`. */
+export const ThreadListAnswerSchema = z.strictObject({
+  threads: z.array(ThreadHeadSchema),
+});
+export type ThreadListAnswer = z.infer<typeof ThreadListAnswerSchema>;
+
+/** `POST threads`: the first message makes the chat and its transcript. */
+export const NewThreadBodySchema = z.strictObject({
+  /** The working folder: a full path, or one from the home folder, `~/…`, as `POST folders` gives. */
+  folder: PathSchema,
+  choice: AgentChoiceSchema,
+  message: SendMessageBodySchema,
+});
+export type NewThreadBody = z.infer<typeof NewThreadBodySchema>;
+
+export const NewThreadAnswerSchema = z.strictObject({
+  thread: ThreadHeadSchema,
+  message: SendMessageAnswerSchema,
+});
+export type NewThreadAnswer = z.infer<typeof NewThreadAnswerSchema>;
+
+/**
+ * `POST folders`: checks a folder a new chat could work in. `computer` takes a path as typed, full
+ * or starting with `~` for the home folder; `nest` takes a Nest path, such as the Explorer's folder.
+ */
+export const FolderCheckBodySchema = z.strictObject({
+  path: PathSchema,
+  in: z.enum(["computer", "nest"]),
+});
+export type FolderCheckBody = z.infer<typeof FolderCheckBodySchema>;
+
+/** The folder as a chat's head names it, and `POST threads` takes it: `~/code/shop` or a full path. */
+export const FolderCheckAnswerSchema = z.strictObject({ folder: PathSchema });
+export type FolderCheckAnswer = z.infer<typeof FolderCheckAnswerSchema>;
+
+/** `GET threads/:id`. */
+export const ThreadAnswerSchema = z.strictObject({ thread: ThreadHeadSchema });
+export type ThreadAnswer = z.infer<typeof ThreadAnswerSchema>;
+
+/** `GET threads/:id/timeline?before=&limit=`, as the query string has it. */
+export const TimelineQuerySchema = z.strictObject({
+  /** The oldest item the browser has; the window ends just before it. */
+  before: ItemIdSchema.optional(),
+  limit: z.coerce.number().pipe(z.int().min(1).max(ChatsLimits.windowItems)).default(50),
+});
+export type TimelineQuery = z.output<typeof TimelineQuerySchema>;
+
+/** A window of the timeline, newest first, with the turns its items belong to. */
+export const TimelineWindowSchema = z.strictObject({
+  items: z.array(TimelineItemSchema).max(ChatsLimits.windowItems),
+  turns: z.array(TurnRecordSchema).max(ChatsLimits.windowItems),
+  /** Requests waiting in the dock, so a reload shows them again. */
+  requests: z.array(PendingRequestSchema).max(ChatsLimits.windowItems),
+  /** Older items exist before this window. */
+  hasMore: z.boolean(),
+  /** The chat's last event number in this answer; the live stream continues after it. */
+  seq: z.int().min(0),
+});
+export type TimelineWindow = z.infer<typeof TimelineWindowSchema>;
+
+/** `POST threads/:id/stop`. `turnId` is null when nothing was running. */
+export const StopAnswerSchema = z.strictObject({ turnId: TurnIdSchema.nullable() });
+export type StopAnswer = z.infer<typeof StopAnswerSchema>;
+
+/** `POST threads/:id/requests/:requestId`. */
+export const RequestAnswerBodySchema = z.strictObject({ answer: RequestAnswerSchema });
+export type RequestAnswerBody = z.infer<typeof RequestAnswerBodySchema>;
+
+export const RequestAnsweredSchema = z.strictObject({
+  requestId: KeySchema,
+  answer: RequestAnswerSchema,
+});
+export type RequestAnswered = z.infer<typeof RequestAnsweredSchema>;
+
+/**
+ * Who asked for an install: a person on Nido's own screens, which mark their requests, or anything
+ * else, which counts as an agent. Shown only; it grants nothing.
+ */
+export const InstallAskerSchema = z.enum(["screen", "agent"]);
+export type InstallAsker = z.infer<typeof InstallAskerSchema>;
+
+/**
+ * The adapter Chats installed for an agent into its own state folder. Only a version recorded there
+ * counts as installed: a copy anywhere else never does.
+ */
+export const AgentAdapterSchema = z.strictObject({
+  state: z.enum(["not-installed", "installing", "installed"]),
+  /** The version Chats runs, once one is installed. */
+  version: LabelSchema.nullable(),
+  /** The version the ACP Registry lists, from Chats' last read of it; null before the first. */
+  listedVersion: LabelSchema.nullable(),
+  /** When the installed version was installed and who asked; null for an install from before. */
+  installedAt: TimeSchema.nullable(),
+  askedBy: InstallAskerSchema.nullable(),
+});
+export type AgentAdapter = z.infer<typeof AgentAdapterSchema>;
+
+/**
+ * An agent Chats knows. `name` is the agent's, as the ACP Registry names it; `programName` is its
+ * own program's on the computer, such as Claude Code for Claude Agent. `version` and `status` are
+ * about that program: `too-old` means the installed program is older than its adapter needs.
+ * `adapter` is the adapter Chats installed; null for an agent Chats doesn't install, which runs as
+ * it is.
+ */
+export const AgentSummarySchema = z.strictObject({
+  id: AgentIdSchema,
+  name: LabelSchema,
+  programName: LabelSchema,
+  /** The installed program's version, when it's installed. */
+  version: LabelSchema.nullable(),
+  status: z.enum(["ready", "not-installed", "too-old"]),
+  adapter: AgentAdapterSchema.nullable(),
+});
+export type AgentSummary = z.infer<typeof AgentSummarySchema>;
+
+/** `GET /v1/chats/agents`. */
+export const AgentListAnswerSchema = z.strictObject({
+  agents: z.array(AgentSummarySchema).max(ChatsLimits.windowItems),
+});
+export type AgentListAnswer = z.infer<typeof AgentListAnswerSchema>;
+
+/** `POST /v1/chats/agents/:agentId/install`. Nido's own screens send `fromScreen`. */
+export const AgentInstallBodySchema = z.strictObject({ fromScreen: z.literal(true).optional() });
+export type AgentInstallBody = z.infer<typeof AgentInstallBodySchema>;
+
+/**
+ * `POST /v1/chats/agents/:agentId/install` and `DELETE` at the same address: the agent's adapter
+ * once the install has started, or once it was canceled.
+ */
+export const AgentInstallAnswerSchema = z.strictObject({ adapter: AgentAdapterSchema });
+export type AgentInstallAnswer = z.infer<typeof AgentInstallAnswerSchema>;

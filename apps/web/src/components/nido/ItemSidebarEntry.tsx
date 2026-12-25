@@ -1,0 +1,77 @@
+import type { ItemSummary } from "@nido/core/content-contract";
+import {
+  type RenamePlace,
+  useFocusAfterRename,
+  useRenameGestures,
+  useRenaming,
+} from "./move/move-actions";
+import { RenameField } from "./move/RenameField";
+import { openButtonHandlers, opensNewTab, useItemPublicLink, useOpenItem } from "./open-item";
+import { SidebarEntry, type SidebarEntryProps } from "./SidebarEntry";
+import { ItemContextMenu } from "./ItemContextMenu";
+import { itemTitle } from "./item-labels";
+import { useItemTrashKeys } from "./trash/use-item-trash-keys";
+
+/**
+ * A sidebar row that opens `item`: in the current tab, or in a new one on Ctrl+click, ⌘+click, a
+ * middle-click, the menu's "Open in new tab", or every time with `editor.openInNewTab` on. `onOpen`
+ * runs first on a plain click, with that setting on too, such as closing the search the row came
+ * from. Those three clicks and the menu leave the search open to open more.
+ *
+ * Where items can be moved, F2 renames it in `place`, as does a double-click or double-tap: the
+ * first click opens it, the second turns its name into a field. Its keys also move it to trash and
+ * delete it (`useItemTrashKeys`). With `titled`, as in the Pages and Projects lists, its menu names
+ * a Nido Page by its title, as its row does.
+ */
+export function ItemSidebarEntry({
+  item,
+  place,
+  titled = false,
+  onOpen,
+  ...entry
+}: Omit<
+  SidebarEntryProps,
+  "onClick" | "onAuxClick" | "onMouseDown" | "onContextMenu" | "field" | "buttonRef"
+> & {
+  item: ItemSummary;
+  /** Which sidebar list it's in, for Rename. */
+  place?: RenamePlace;
+  titled?: boolean;
+  onOpen?(): void;
+}) {
+  const open = useOpenItem();
+  const publicLink = useItemPublicLink();
+  const renaming = useRenaming(item, place);
+  const gestures = useRenameGestures(item, place);
+  const keys = useItemTrashKeys(item, place, gestures.key);
+  const focusRef = useFocusAfterRename(item.path, place);
+  const handlers = openButtonHandlers((gesture) => {
+    // Ctrl+click, ⌘+click and a middle-click leave this page as it is, search included.
+    if (!opensNewTab({ gesture }, false)) onOpen?.();
+    open(item, { gesture });
+  });
+  return (
+    // The row's padding and arrow pass right-clicks to its main button, which opens the menu.
+    <ItemContextMenu
+      label={`Actions for ${titled ? itemTitle(item) : item.name}`}
+      onOpenInNewTab={() => open(item, { newTab: true })}
+      link={() => publicLink(item)}
+      item={item}
+      place={place}
+    >
+      <SidebarEntry
+        {...entry}
+        {...handlers}
+        {...keys}
+        {...gestures.pointer}
+        onClick={(event) => {
+          // A double-click's second click renames instead.
+          if (event.detail > 1 && gestures.pointer.onDoubleClick) return;
+          handlers.onClick(event);
+        }}
+        buttonRef={focusRef}
+        field={renaming ? <RenameField renaming={renaming} /> : undefined}
+      />
+    </ItemContextMenu>
+  );
+}

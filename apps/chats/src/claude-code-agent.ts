@@ -1,0 +1,91 @@
+import {
+  AgentStartError,
+  claudeCodeCommand,
+  claudeCodeStartMode,
+  claudeCodeStartNotice,
+  claudeProgramEnv,
+  claudeIsTooOld,
+  claudeSignInCommand,
+  findClaudeAgent,
+  findClaudeProgram,
+  installableAgentName,
+  installedAdapterCommand,
+  readClaudeProgram,
+  supportedAgent,
+  startAgentProcess,
+  type AgentProcessEvent,
+} from "@nido/chats/server";
+import type { AgentProgramSummary, ChatsServiceAgent } from "./agents.js";
+
+export const claudeCodeId = "claude-code";
+/** The agent's own program, as the screens name it where they mean the program. */
+const programName = "Claude Code";
+
+function logLine(event: AgentProcessEvent): void {
+  process.stderr.write(`${JSON.stringify(event)}\n`);
+}
+
+/**
+ * Claude Code, as the service runs it: the ACP adapter Chats installed into `stateFolder`, with the
+ * `claude` installed on this computer. Both are looked for again at each start and each listing, so
+ * an install or an update shows without a restart. `findProgram` is `findClaudeProgram` unless a
+ * test gives its own.
+ */
+export function claudeCodeServiceAgent({
+  stateFolder,
+  findProgram = () => findClaudeProgram(),
+  log = logLine,
+}: {
+  stateFolder: string;
+  findProgram?: () => string | null;
+  log?: (event: AgentProcessEvent) => void;
+}): ChatsServiceAgent {
+  // The agent's name as the ACP Registry gives it, from Chats' saved copy: read again for each
+  // listing and each start, so a chat names the agent as the list does.
+  let name = supportedAgent(claudeCodeId)?.name ?? programName;
+  const readName = async () => {
+    name = (await installableAgentName(stateFolder, claudeCodeId)) ?? name;
+    return name;
+  };
+  return {
+    id: claudeCodeId,
+    agent: {
+      get name() {
+        return name;
+      },
+      start: async (cwd) => {
+        await readName();
+        const found = findProgram();
+        if (found === null) {
+          throw new AgentStartError(claudeCodeStartNotice({ reason: "not-installed" }, name).text);
+        }
+        const adapter = await installedAdapterCommand(stateFolder, claudeCodeId);
+        if (adapter === null) {
+          throw new AgentStartError(`Unable to start this reply: ${name} isn't installed in Chats`);
+        }
+        const program = await readClaudeProgram(found);
+        return startAgentProcess({ ...claudeCodeCommand(program, adapter), cwd, log });
+      },
+      signInCommand: claudeSignInCommand,
+      // Claude Code's own option IDs (`claudeCodeOptions`).
+      answers: { "allow-once": "allow-once", deny: "reject" },
+      // Manual, so every edit asks and Chats' own rules answer it, whatever the user's default.
+      startMode: claudeCodeStartMode,
+      // Its agent finishes a turn alone when the adapter dies.
+      orphan: (sessionId) => findClaudeAgent(sessionId),
+    },
+    programEnv: async () => {
+      const found = findProgram();
+      return found === null ? null : claudeProgramEnv(found);
+    },
+    summary: async (): Promise<AgentProgramSummary> => {
+      const named = { id: claudeCodeId, name: await readName(), programName };
+      const found = findProgram();
+      if (found === null) return { ...named, version: null, status: "not-installed" };
+      const { version } = await readClaudeProgram(found);
+      // A `claude` that can't tell its version may still run; its start says what's wrong.
+      const status = version !== null && claudeIsTooOld(version) ? "too-old" : "ready";
+      return { ...named, version, status };
+    },
+  };
+}

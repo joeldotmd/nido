@@ -1,0 +1,990 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import type { Locator } from "@playwright/test";
+import { compactId } from "@nido/core/addresses";
+import { largePageBody } from "@nido/core/testing";
+import {
+  closeSidebarOverlay,
+  expandInExplorer,
+  explorerItem,
+  openInExplorer,
+  openSidebar,
+  sidebarOverlays,
+  breadcrumbItem,
+  editorScroll,
+  editorScroller,
+  editorTitle,
+  pickMode,
+  settled,
+} from "../support/workspace.js";
+import { expect, layout, type Nido, test } from "../support/fixtures.js";
+
+/** The syntax tour Page's address. */
+const tourAddress = (nido: Nido) =>
+  `${nido.nestPath}/p/syntax-tour-${compactId(nido.personal.pageIds["resources/syntax-tour"]!)}`;
+
+test("opens the Nest, its folders and each mode", async ({ page, nido }) => {
+  await page.goto(nido.nestPath);
+  await expect(editorTitle(page)).toHaveText("Personal");
+
+  await openInExplorer(page, "resources");
+  await expect(editorTitle(page)).toHaveText("resources");
+  await expect(page.getByRole("link", { name: "syntax-tour", exact: true })).toBeVisible();
+
+  await openInExplorer(page, "resources", "syntax-tour");
+  await expect(page).toHaveURL(new RegExp(`${tourAddress(nido)}$`));
+  await expect(page.getByRole("heading", { name: "Syntax Tour", exact: true })).toBeVisible();
+
+  await pickMode(page, "Source");
+  await expect(page).toHaveURL(/\?mode=source$/);
+  await expect(page.getByText("A paragraph with **bold**")).toBeVisible();
+  await pickMode(page, "Contents");
+  await expect(page).toHaveURL(/\?mode=contents$/);
+  // The Page's own `page.md` isn't listed among its contents.
+  await expect(page.getByText("Nothing inside")).toBeVisible();
+  await pickMode(page, "Page");
+  await expect(page.getByRole("heading", { name: "Syntax Tour", exact: true })).toBeVisible();
+
+  await openInExplorer(page, "resources", "samples", "sample.png");
+  await expect(page.getByRole("img", { name: "sample.png" })).toBeVisible();
+});
+
+test("opens a file of a type Nido doesn't know in Source, and one that isn't text as a file card", async ({
+  page,
+  nido,
+}) => {
+  // A folder no other journey uses: the worker's Home holds their files too.
+  const folder = "unknown-types-journey";
+  await mkdir(nido.at(folder), { recursive: true });
+  try {
+    await writeFile(nido.at(folder, "Makefile"), "build:\n\tbun run build\n");
+    await page.goto(nido.nestPath);
+
+    await openInExplorer(page, folder, "Makefile");
+    await expect(page.locator(".nido-source-viewer")).toContainText("bun run build");
+
+    // sample.zip's name says no more than Makefile's, but reading it finds bytes, not text.
+    await openInExplorer(page, "resources", "samples", "sample.zip");
+    await expect(page.getByText("This file isn't text.")).toBeVisible();
+    await expect(page.locator(".nido-source-viewer")).toHaveCount(0);
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test(
+  "picks a mode right after opening an item from the sidebar",
+  layout,
+  async ({ page, nido }) => {
+    await page.goto(nido.nestPath);
+    await openInExplorer(page, "resources", "syntax-tour");
+    await expect(page.getByRole("heading", { name: "Syntax Tour", exact: true })).toBeVisible();
+    // Where the sidebar opens over the page, focus goes back to its opener, whose tooltip stays
+    // closed after a click so it doesn't cover the Mode dropdown.
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await pickMode(page, "Source");
+    await expect(page).toHaveURL(/\?mode=source$/);
+  },
+);
+
+test(
+  "opens an item's details in the right panel, beside the page or over it from the right edge",
+  layout,
+  async ({ page, nido }) => {
+    const width = page.viewportSize()!.width;
+    const showDetails = async () => {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "View details" }).click();
+    };
+    await page.goto(nido.nestPath);
+    await openInExplorer(page, "resources", "syntax-tour");
+    const title = page.getByRole("heading", { name: "Syntax Tour", exact: true });
+    await expect(title).toBeVisible();
+    await showDetails();
+
+    if (sidebarOverlays(page)) {
+      const panel = page.getByRole("dialog", { name: "Right panel" });
+      await expect(panel.getByRole("heading", { name: "syntax-tour" })).toBeVisible();
+      // Slid in to the right edge, and on a phone it fills the screen.
+      await expect.poll(async () => Math.round(rightEdge(await panel.boundingBox()))).toBe(width);
+      if (width < 640) expect(Math.round((await panel.boundingBox())!.x)).toBe(0);
+      await expectLabelAbove(panel);
+      await panel.getByRole("button", { name: "Close right panel" }).click();
+      await expect(panel).toBeHidden();
+      return;
+    }
+
+    const panel = page.getByRole("complementary", { name: "Right panel" });
+    await expect(panel.getByRole("heading", { name: "syntax-tour" })).toBeVisible();
+    await expectLabelAbove(panel);
+    // Beside the page, at the right edge, and wider after its edge moves left.
+    // The main panel; the left panel's list is a tab panel too.
+    const main = page.locator("#workspace-tabpanel");
+    await expect(main).toBeVisible();
+    expect(rightEdge(await main.boundingBox())).toBeLessThanOrEqual((await panel.boundingBox())!.x);
+    expect(Math.round(rightEdge(await panel.boundingBox()))).toBe(width);
+    const before = (await panel.boundingBox())!.width;
+    // The menu gives focus back to its button once it has finished closing, so the edge takes it
+    // after that.
+    await expect(page.getByRole("button", { name: "More actions" })).toBeFocused();
+    await panel.getByRole("separator", { name: "Right panel width" }).focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(async () => (await panel.boundingBox())!.width).toBe(before + 16);
+
+    // Closed and after a reload, it opens again at that width.
+    await panel.getByRole("button", { name: "Close right panel" }).click();
+    await expect(panel).toBeHidden();
+    await page.reload();
+    await expect(title).toBeVisible();
+    await showDetails();
+    await expect(panel.getByRole("heading", { name: "syntax-tour" })).toBeVisible();
+    expect((await panel.boundingBox())!.width).toBe(before + 16);
+  },
+);
+
+test(
+  "opens the right panel from its button on the shown tab's details, and keeps it open after a reload",
+  layout,
+  async ({ page, nido }) => {
+    await page.goto(nido.nestPath);
+    // The Nest's top folder has details too.
+    const open = page.getByRole("button", { name: "Open right panel" });
+    await expect(open).toBeEnabled();
+    await openInExplorer(page, "resources", "syntax-tour");
+    await expect(page.getByRole("heading", { name: "Syntax Tour", exact: true })).toBeVisible();
+    await open.click();
+
+    if (sidebarOverlays(page)) {
+      const panel = page.getByRole("dialog", { name: "Right panel" });
+      await expect(panel.getByRole("heading", { name: "syntax-tour" })).toBeVisible();
+      // No Maximize where the panel opens over the page.
+      await expect(panel.getByRole("button", { name: "Maximize" })).toHaveCount(0);
+      await panel.getByRole("button", { name: "Close right panel" }).click();
+      await expect(panel).toBeHidden();
+      await expect(open).toBeFocused();
+      return;
+    }
+
+    const panel = page.getByRole("complementary", { name: "Right panel" });
+    await expect(panel.getByRole("heading", { name: "syntax-tour" })).toBeVisible();
+    await expect(panel.getByRole("tab", { name: "Details" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.reload();
+    await expect(panel.getByRole("heading", { name: "syntax-tour" })).toBeVisible();
+
+    // Maximized, it fills the window, and Restore brings the rest back.
+    const maximize = panel.getByRole("button", { name: "Maximize" });
+    await maximize.click();
+    await expect(page.locator("#workspace-tabpanel")).toBeHidden();
+    await expect(page.getByRole("complementary", { name: "Left panel" })).toBeHidden();
+    await expect(panel.getByRole("button", { name: "Close right panel" })).toHaveCount(0);
+    await maximize.click();
+    await expect(page.locator("#workspace-tabpanel")).toBeVisible();
+
+    // A tab with nothing for Details closes it and dims its button, until one with details shows.
+    const views = page.getByRole("tablist", { name: "Contexts" });
+    await views.getByRole("tab", { name: "Projects" }).click();
+    await expect(panel).toBeHidden();
+    await expect(open).toBeDisabled();
+    await views.getByRole("tab", { name: "Explorer" }).click();
+    await expect(panel.getByRole("heading", { name: "Personal" })).toBeVisible();
+  },
+);
+
+/** Details puts the path's label above its value. */
+async function expectLabelAbove(panel: Locator) {
+  const label = (await panel.getByText("Path", { exact: true }).boundingBox())!;
+  const value = (await panel.getByRole("button", { name: /^Copy path / }).boundingBox())!;
+  expect(label.y + label.height).toBeLessThanOrEqual(value.y);
+}
+
+/** Where a box ends on the right. */
+const rightEdge = (box: { x: number; width: number } | null) => (box ? box.x + box.width : NaN);
+
+test(
+  "keeps the left panel's toggle at the top left, open or closed",
+  layout,
+  async ({ page, nido }) => {
+    await page.goto(nido.nestPath);
+    // Measured once the overlay has slid in or out.
+    await openSidebar(page);
+    const close = page.getByRole("button", { name: "Close left panel" });
+    await settled(page);
+    const at = (await close.boundingBox())!;
+    await close.click();
+    const open = page.getByRole("button", { name: "Open left panel" });
+    await expect(open).toBeVisible();
+    await settled(page);
+    // The dev servers' strip pushes the page down, and the overlay covers it. An installed copy
+    // has no strip.
+    const strip = await page.evaluate(
+      () =>
+        parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--nido-dev-strip-height"),
+        ) || 0,
+    );
+    expect(await open.boundingBox()).toEqual({
+      ...at,
+      y: at.y + (sidebarOverlays(page) ? strip : 0),
+    });
+
+    // On a phone, Close gets focus as the panel opens, but a tap doesn't show its tooltip.
+    if (page.viewportSize()!.width < 640) {
+      await open.tap();
+      await expect(close).toBeFocused();
+      await page.waitForTimeout(500);
+      await expect(page.getByText("Hide workspace navigation.")).toHaveCount(0);
+    }
+  },
+);
+
+test("resizes the left panel from its edge and keeps its width after a reload", async ({
+  page,
+  nido,
+}) => {
+  await page.goto(nido.nestPath);
+  const panel = page.getByRole("complementary", { name: "Left panel" });
+  await expect(panel).toBeVisible();
+  const before = (await panel.boundingBox())!.width;
+  expect(before).toBe(296);
+  // The edge is the panel's right one: the arrow to the right widens it.
+  await panel.getByRole("separator", { name: "Left panel width" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBe(before + 32);
+  // The main panel starts where the left panel ends.
+  const main = page.locator("#workspace-tabpanel");
+  expect((await main.boundingBox())!.x).toBeGreaterThanOrEqual(before + 32);
+
+  await page.reload();
+  await expect(panel).toBeVisible();
+  expect((await panel.boundingBox())!.width).toBe(before + 32);
+});
+
+test(
+  "switches contexts on the activity bar, the list and the main panel with them",
+  layout,
+  async ({ page, nido }) => {
+    await page.goto(nido.nestPath);
+    await openSidebar(page);
+    const contexts = page.getByRole("tablist", { name: "Contexts" });
+    const width = page.viewportSize()?.width ?? 0;
+    // On a phone, the bar and the list fill the screen.
+    if (width < 640) {
+      const panel = page.getByRole("dialog", { name: "Left panel" });
+      // It slides in from the left, and while it moves its box is a fraction off. Once it has
+      // stopped, it starts at the left edge and is as wide as the screen.
+      await expect
+        .poll(async () => {
+          const box = await panel.boundingBox();
+          return box && { x: box.x, width: box.width };
+        })
+        .toEqual({ x: 0, width });
+    }
+
+    // Choosing a context shows its list and its home view, and leaves the list open.
+    await contexts.getByRole("tab", { name: "Pages" }).click();
+    const pages = page.getByRole("navigation", { name: "Pages" });
+    await expect(pages).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/pages$`));
+    await expect(editorTitle(page)).toHaveText("Pages");
+
+    await contexts.getByRole("tab", { name: "Projects" }).click();
+    await expect(page.getByRole("navigation", { name: "Projects" })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/projects$`));
+
+    await contexts.getByRole("tab", { name: "Explorer" }).click();
+    await expect(explorerItem(page, "resources")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/?$`));
+    await expect(editorTitle(page)).toHaveText("Personal");
+
+    // Browsing the list leaves the main panel; opening an item shows it.
+    await page.getByRole("button", { name: "resources contents", exact: true }).click();
+    await expect(explorerItem(page, "samples")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/?$`));
+    await contexts.getByRole("tab", { name: "Pages" }).click();
+    // Pages searches the whole Nest's Pages, in place of its tree.
+    const searchPages = page.getByRole("textbox", { name: "Search pages" });
+    // It finds a Page by the title it shows, as well as by its name.
+    await searchPages.fill("syntax tour");
+    const results = page.getByRole("list", { name: "Search results" });
+    // Each Page by its title.
+    await expect(results.getByRole("button", { name: /^Syntax Tour/ }).first()).toBeVisible();
+    await searchPages.fill("");
+    // Its tree opens its own folders: resources, open in the Explorer, is closed here.
+    const resources = pages.getByRole("button", { name: "resources contents", exact: true });
+    await expect(resources).toHaveAttribute("aria-expanded", "false");
+    await resources.click();
+    await pages.getByRole("button", { name: "Syntax Tour", exact: true }).click();
+    await closeSidebarOverlay(page);
+    await expect(page).toHaveURL(new RegExp(`${tourAddress(nido)}$`));
+  },
+);
+
+test("moves Pages above Explorer by holding it, keeps the order after a reload, moves it down past the last, and shows and moves it in Settings", async ({
+  page,
+  nido,
+  request,
+}) => {
+  await page.goto(nido.nestPath);
+  await openSidebar(page);
+  const contexts = page.getByRole("tablist", { name: "Contexts" });
+  const shownOrder = () =>
+    contexts.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.ariaLabel));
+  const pages = contexts.getByRole("tab", { name: "Pages" });
+  const explorer = contexts.getByRole("tab", { name: "Explorer" });
+  await expect.poll(shownOrder).toEqual(["Explorer", "Pages", "Projects", "Chats"]);
+  try {
+    // Press and hold Pages until it lifts, drag it onto Explorer's place, and let go.
+    const from = (await pages.boundingBox())!;
+    const to = (await explorer.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await expect(pages).toHaveAttribute("data-held", "true");
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(shownOrder).toEqual(["Pages", "Explorer", "Projects", "Chats"]);
+    // The hold chose nothing.
+    await expect(explorer).toHaveAttribute("aria-selected", "true");
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/?$`));
+
+    await page.reload();
+    await openSidebar(page);
+    await expect.poll(shownOrder).toEqual(["Pages", "Explorer", "Projects", "Chats"]);
+
+    // Drag Pages past Chats, the last, and let go below the contexts, in the bar's empty space.
+    const chats = contexts.getByRole("tab", { name: "Chats" });
+    const top = (await pages.boundingBox())!;
+    const last = (await chats.boundingBox())!;
+    await page.mouse.move(top.x + top.width / 2, top.y + top.height / 2);
+    await page.mouse.down();
+    await expect(pages).toHaveAttribute("data-held", "true");
+    await page.mouse.move(last.x + last.width / 2, last.y + last.height + 60, { steps: 8 });
+    await page.mouse.up();
+    await expect(pages).not.toHaveAttribute("data-held");
+    await expect.poll(shownOrder).toEqual(["Explorer", "Projects", "Chats", "Pages"]);
+
+    // Settings lists the same order, and Restore defaults puts it back.
+    await page.getByRole("button", { name: "Settings" }).first().click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("button", { name: "Appearance" }).click();
+    const order = settings.getByRole("list", { name: "Context order" });
+    await expect(order.getByRole("listitem")).toHaveText([
+      /^Explorer/,
+      /^Projects/,
+      /^Chats/,
+      /^Pages/,
+    ]);
+    await settings.getByRole("button", { name: "Restore defaults" }).click();
+    await expect(order.getByRole("listitem")).toHaveText([
+      /^Explorer/,
+      /^Pages/,
+      /^Projects/,
+      /^Chats/,
+    ]);
+
+    // A row in Settings moves the same way: hold Projects and drag it above Explorer. Escape
+    // during a hold only puts the row back, and leaves Settings open.
+    const row = (name: string) => order.getByRole("listitem").filter({ hasText: name });
+    const projectsRow = row("Projects");
+    const held = (await projectsRow.boundingBox())!;
+    const above = (await row("Explorer").boundingBox())!;
+    await page.mouse.move(held.x + 40, held.y + held.height / 2);
+    await page.mouse.down();
+    await expect(projectsRow).toHaveAttribute("data-held", "true");
+    await page.mouse.move(held.x + 40, above.y + above.height / 2, { steps: 8 });
+    await page.keyboard.press("Escape");
+    await expect(projectsRow).not.toHaveAttribute("data-held");
+    await page.mouse.up();
+    await expect(settings).toBeVisible();
+    await expect(order.getByRole("listitem")).toHaveText([
+      /^Explorer/,
+      /^Pages/,
+      /^Projects/,
+      /^Chats/,
+    ]);
+    await page.mouse.move(held.x + 40, held.y + held.height / 2);
+    await page.mouse.down();
+    await expect(projectsRow).toHaveAttribute("data-held", "true");
+    await page.mouse.move(held.x + 40, above.y + above.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect(order.getByRole("listitem")).toHaveText([
+      /^Projects/,
+      /^Explorer/,
+      /^Pages/,
+      /^Chats/,
+    ]);
+    await page.keyboard.press("Escape");
+    await expect.poll(shownOrder).toEqual(["Projects", "Explorer", "Pages", "Chats"]);
+  } finally {
+    await request.patch(`${nido.webUrl}/v1/settings`, { data: { unset: ["activityBar.order"] } });
+  }
+});
+
+test("names an item, and shows it in its mode, from the folder it was opened from while it loads", async ({
+  page,
+  nido,
+}) => {
+  await page.goto(nido.nestPath);
+  await openInExplorer(page, "resources", "samples");
+  await expect(editorTitle(page)).toHaveText("samples");
+  // The title shows from the explorer's name before the folder loads; wait for its listing, or the
+  // hold below would catch the folder's own answer too.
+  const script = page.getByRole("link", { name: "script.ts", exact: true });
+  await expect(script).toBeVisible();
+
+  // The item's own answer waits until released, so the loading page stays.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/v1/items/**", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await script.click();
+  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(crumbs.getByRole("link", { name: "samples" })).toBeVisible();
+  await expect(crumbs).toContainText("script.ts");
+  // Its name says it's code, so it waits in Source, its first mode, not in Preview.
+  await expect(page.getByRole("status").filter({ hasText: "Loading script.ts" })).toBeAttached();
+  await expect(page.locator(".nido-source-viewer")).toBeVisible();
+
+  release();
+  await expect(page.locator(".nido-source-viewer")).toContainText("greeting");
+});
+
+test(
+  "opens items in the current tab, and in a new tab on Ctrl+click or from the menu",
+  layout,
+  async ({ page, nido }) => {
+    const tabs = page.getByRole("tablist", { name: "Open tabs" }).getByRole("tab");
+    await page.goto(nido.nestPath);
+    await expect(tabs).toHaveText(["Personal"]);
+
+    // On a narrow screen, each open closes the sidebar's overlay, so it opens again for the next.
+    await openSidebar(page);
+    await explorerItem(page, "resources").click();
+    await expect(editorTitle(page)).toHaveText("resources");
+    await expect(tabs).toHaveText(["resources"]);
+
+    await openSidebar(page);
+    await explorerItem(page, "areas").click({ modifiers: ["ControlOrMeta"] });
+    await expect(editorTitle(page)).toHaveText("areas");
+    await expect(tabs).toHaveText(["resources", "areas"]);
+
+    await openSidebar(page);
+    await explorerItem(page, "inbox").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Open in new tab" }).click();
+    await expect(editorTitle(page)).toHaveText("inbox");
+    await expect(tabs).toHaveText(["resources", "areas", "inbox"]);
+
+    // The Menu key and Shift+F10 open the same menu under the item, and Escape gives focus back. A
+    // menu too tall to fit under it moves up just enough to stay in the window, still over the item.
+    await openSidebar(page);
+    const row = explorerItem(page, "resources");
+    await settled(page);
+    const rowBox = (await row.boundingBox())!;
+    const rowMiddle = rowBox.y + rowBox.height / 2;
+    const { width: windowWidth, height: windowHeight } = page.viewportSize()!;
+    for (const key of ["Shift+F10", "ContextMenu"]) {
+      await row.focus();
+      await page.keyboard.press(key);
+      const menu = page.getByRole("menu", { name: "Actions for resources" });
+      await expect(menu).toBeVisible();
+      await settled(page);
+      const menuBox = (await menu.boundingBox())!;
+      const menuBottom = menuBox.y + menuBox.height;
+      expect(menuBox.y).toBeLessThan(rowMiddle + rowBox.height);
+      expect(menuBottom).toBeGreaterThan(rowMiddle);
+      if (menuBox.y < rowBox.y) expect(menuBottom).toBeGreaterThan(windowHeight - 1);
+      // With no room on the right, as on a phone, it ends at the item instead of starting there.
+      const menuRight = menuBox.x + menuBox.width;
+      expect(menuBox.x).toBeLessThan(rowBox.x + rowBox.width);
+      expect(menuRight).toBeGreaterThan(rowBox.x);
+      if (menuBox.x < rowBox.x - 4) {
+        expect(rowBox.x + rowBox.width / 2 + menuBox.width).toBeGreaterThan(windowWidth);
+        expect(menuRight).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+      }
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(row).toBeFocused();
+    }
+  },
+);
+
+test("closes a tab and shows the tab used last", layout, async ({ page, nido }) => {
+  const tabList = page.getByRole("tablist", { name: "Open tabs" });
+  const tabs = tabList.getByRole("tab");
+  const tab = (name: string) => tabList.getByRole("tab", { name, exact: true });
+  // The close button sits after its tab, out of the tab order and hidden from screen readers.
+  const closeButton = (name: string) => tab(name).locator("xpath=following-sibling::button");
+  await page.goto(nido.nestPath);
+  await expect(tabs).toHaveText(["Personal"]);
+
+  await openSidebar(page);
+  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await expect(tabs).toHaveText(["Personal", "resources"]);
+  await openSidebar(page);
+  await explorerItem(page, "areas").click({ modifiers: ["ControlOrMeta"] });
+  await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
+  // On a narrow screen, the sidebar opens over the tabs row.
+  await closeSidebarOverlay(page);
+  await tab("Personal").click();
+  await expect(editorTitle(page)).toHaveText("Personal");
+  await tab("areas").click();
+  await expect(editorTitle(page)).toHaveText("areas");
+
+  // Personal was used after resources, so it shows, though resources is next to areas.
+  await closeButton("areas").click();
+  await expect(tabs).toHaveText(["Personal", "resources"]);
+  await expect(editorTitle(page)).toHaveText("Personal");
+  await expect(tab("Personal")).toHaveAttribute("aria-selected", "true");
+  await expect(tab("Personal")).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "Closed areas" })).toBeAttached();
+
+  // A middle-click closes a tab that isn't shown, and changes nothing else.
+  await tab("resources").click({ button: "middle" });
+  await expect(tabs).toHaveText(["Personal"]);
+  await expect(editorTitle(page)).toHaveText("Personal");
+
+  // Delete closes the focused tab.
+  await expandInExplorer(page);
+  await explorerItem(page, "inbox").click({ modifiers: ["ControlOrMeta"] });
+  await expect(editorTitle(page)).toHaveText("inbox");
+  await closeSidebarOverlay(page);
+  await tab("inbox").focus();
+  await page.keyboard.press("Delete");
+  await expect(tabs).toHaveText(["Personal"]);
+  await expect(editorTitle(page)).toHaveText("Personal");
+  await expect(tab("Personal")).toBeFocused();
+
+  await page.reload();
+  await expect(tabs).toHaveText(["Personal"]);
+});
+
+test("closes tabs from a tab's menu and from Tab actions", layout, async ({ page, nido }) => {
+  const tabList = page.getByRole("tablist", { name: "Open tabs" });
+  const tabs = tabList.getByRole("tab");
+  const tab = (name: string) => tabList.getByRole("tab", { name, exact: true });
+  await page.goto(nido.nestPath);
+  await expect(tabs).toHaveText(["Personal"]);
+  for (const name of ["resources", "areas", "inbox"]) {
+    await openSidebar(page);
+    await explorerItem(page, name).click({ modifiers: ["ControlOrMeta"] });
+    await expect(editorTitle(page)).toHaveText(name);
+  }
+  await expect(tabs).toHaveText(["Personal", "resources", "areas", "inbox"]);
+  // On a narrow screen, the sidebar opens over the tabs row.
+  await closeSidebarOverlay(page);
+
+  // Shift+F10 on a tab opens its menu. Closing the tabs to its right shows it, since the tab
+  // shown closes.
+  await tab("resources").focus();
+  await page.keyboard.press("Shift+F10");
+  const menu = page.getByRole("menu", { name: "Actions for resources tab" });
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Close tabs to the right" }).click();
+  await expect(tabs).toHaveText(["Personal", "resources"]);
+  await expect(editorTitle(page)).toHaveText("resources");
+  await expect(tab("resources")).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "Closed 2 tabs" })).toBeAttached();
+
+  // Closing the others from a tab's right-click menu.
+  await tab("Personal").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Close other tabs" }).click();
+  await expect(tabs).toHaveText(["Personal"]);
+  await expect(editorTitle(page)).toHaveText("Personal");
+  await page.reload();
+  await expect(tabs).toHaveText(["Personal"]);
+
+  // Close all tabs, from the button after the row.
+  await page.getByRole("button", { name: "Tab actions" }).click();
+  await page.getByRole("menuitem", { name: "Close all tabs" }).click();
+  await expect(page.getByRole("heading", { name: "No open tabs" })).toBeFocused();
+  await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/no-tabs$`));
+  await expect(tabs).toHaveCount(0);
+});
+
+test("reopens closed tabs, a group at once, and remembers them across reloads", async ({
+  page,
+  nido,
+}) => {
+  const tabList = page.getByRole("tablist", { name: "Open tabs" });
+  const tabs = tabList.getByRole("tab");
+  const tab = (name: string) => tabList.getByRole("tab", { name, exact: true });
+  const reopenItem = page.getByRole("menuitem", { name: "Reopen closed tab" });
+  const status = (text: string) => page.getByRole("status").filter({ hasText: text });
+  await page.goto(nido.nestPath);
+  await expect(tabs).toHaveText(["Personal"]);
+  for (const name of ["resources", "areas"]) {
+    await openSidebar(page);
+    await explorerItem(page, name).click({ modifiers: ["ControlOrMeta"] });
+    await expect(editorTitle(page)).toHaveText(name);
+  }
+  await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
+  // On a narrow screen, the sidebar opens over the tabs row.
+  await closeSidebarOverlay(page);
+
+  // One tab closes, then the others together.
+  await tab("resources").click({ button: "middle" });
+  await expect(tabs).toHaveText(["Personal", "areas"]);
+  await page.getByRole("button", { name: "Tab actions" }).click();
+  await page.getByRole("menuitem", { name: "Close all tabs" }).click();
+  await expect(page.getByRole("heading", { name: "No open tabs" })).toBeFocused();
+
+  // After a reload, the empty panel's button brings the group back, with areas shown again.
+  await page.reload();
+  await page.getByRole("button", { name: "Reopen closed tab" }).click();
+  await expect(tabs).toHaveText(["Personal", "areas"]);
+  await expect(editorTitle(page)).toHaveText("areas");
+  await expect(tab("areas")).toBeFocused();
+  await expect(status("Reopened 2 tabs")).toBeAttached();
+
+  // After another reload, the tab closed before them comes back at its place, from a tab's menu.
+  await page.reload();
+  await expect(tabs).toHaveText(["Personal", "areas"]);
+  await tab("Personal").click({ button: "right" });
+  await reopenItem.click();
+  await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
+  await expect(editorTitle(page)).toHaveText("resources");
+  await expect(tab("resources")).toBeFocused();
+  await expect(status("Reopened resources")).toBeAttached();
+
+  // From the page, Alt+W closes the tab shown and Alt+Shift+T brings it back.
+  await editorTitle(page).click();
+  await page.keyboard.press("Alt+KeyW");
+  await expect(tabs).toHaveText(["Personal", "areas"]);
+  await expect(status("Closed resources")).toBeAttached();
+  await page.keyboard.press("Alt+Shift+KeyT");
+  await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
+  await expect(editorTitle(page)).toHaveText("resources");
+
+  await page.getByRole("button", { name: "Tab actions" }).click();
+  await expect(reopenItem).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+
+  // An item gone since it closed shows its page, and makes no tab.
+  await mkdir(nido.at("gone"));
+  try {
+    await expandInExplorer(page);
+    await explorerItem(page, "gone").click({ modifiers: ["ControlOrMeta"] });
+    await expect(editorTitle(page)).toHaveText("gone");
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/d/gone-`));
+    const goneAddress = page.url();
+    await closeSidebarOverlay(page);
+    await tab("gone").click({ button: "middle" });
+    await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
+    await rm(nido.at("gone"), { recursive: true, force: true });
+    await page.getByRole("button", { name: "Tab actions" }).click();
+    await reopenItem.click();
+    await expect(page).toHaveURL(goneAddress);
+    await expect(page.getByText("This item was deleted from")).toBeVisible();
+    await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
+  } finally {
+    await rm(nido.at("gone"), { recursive: true, force: true });
+  }
+});
+
+test(
+  "shows the empty panel after the last tab, and the tab used last at its address",
+  layout,
+  async ({ page, nido }) => {
+    const tabList = page.getByRole("tablist", { name: "Open tabs" });
+    const tabs = tabList.getByRole("tab");
+    const emptyPanel = page.getByRole("heading", { name: "No open tabs" });
+    // A top-level folder named "no-tabs", made before the page loads: a change made between the
+    // page's first read and its change stream opening isn't seen (`useNestChanges`).
+    await mkdir(nido.at("no-tabs"));
+    try {
+      await page.goto(nido.nestPath);
+      await expect(tabs).toHaveText(["Personal"]);
+      await tabList.getByRole("tab", { name: "Personal" }).focus();
+      await page.keyboard.press("Delete");
+      await expect(emptyPanel).toBeFocused();
+      await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/no-tabs$`));
+      await expect(tabs).toHaveCount(0);
+      await page.reload();
+      await expect(emptyPanel).toBeVisible();
+      await expect(tabs).toHaveCount(0);
+
+      // The folder is an item at its own address.
+      await openSidebar(page);
+      await explorerItem(page, "no-tabs").click();
+      await expect(editorTitle(page)).toHaveText("no-tabs");
+      await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/d/no-tabs-`));
+      const folderAddress = page.url();
+      await expect(tabs).toHaveText(["no-tabs"]);
+
+      // With tabs open, the panel's address shows the tab used last, not the panel.
+      await openSidebar(page);
+      await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+      await expect(editorTitle(page)).toHaveText("resources");
+      // On a narrow screen, the sidebar opens over the tabs row.
+      await closeSidebarOverlay(page);
+      await tabList.getByRole("tab", { name: "no-tabs" }).click();
+      await expect(editorTitle(page)).toHaveText("no-tabs");
+      await page.goto(`${nido.nestPath}/no-tabs`);
+      await expect(editorTitle(page)).toHaveText("no-tabs");
+      await expect(page).toHaveURL(folderAddress);
+      await expect(tabs).toHaveText(["no-tabs", "resources"]);
+      await expect(emptyPanel).toHaveCount(0);
+    } finally {
+      await rm(nido.at("no-tabs"), { recursive: true, force: true });
+    }
+  },
+);
+
+test("switches tabs from the keyboard, further back through the tabs used last while Alt is held", async ({
+  page,
+  nido,
+}) => {
+  const tabList = page.getByRole("tablist", { name: "Open tabs" });
+  const tabs = tabList.getByRole("tab");
+  const tab = (name: string) => tabList.getByRole("tab", { name, exact: true });
+  await page.goto(nido.nestPath);
+  await expect(tabs).toHaveText(["Personal"]);
+  for (const name of ["resources", "areas"]) {
+    await openSidebar(page);
+    await explorerItem(page, name).click({ modifiers: ["ControlOrMeta"] });
+    await expect(editorTitle(page)).toHaveText(name);
+  }
+  await closeSidebarOverlay(page);
+  await tab("Personal").click();
+  await expect(editorTitle(page)).toHaveText("Personal");
+
+  // Used last: Personal, areas, then resources. Held, Alt goes on from areas to resources.
+  await editorTitle(page).click();
+  await page.keyboard.down("Alt");
+  await page.keyboard.press("Period");
+  await expect(editorTitle(page)).toHaveText("areas");
+  await page.keyboard.press("Period");
+  await expect(editorTitle(page)).toHaveText("resources");
+  await page.keyboard.up("Alt");
+  await expect(tab("resources")).toHaveAttribute("aria-selected", "true");
+  await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
+
+  // Let go, resources is the tab used last: Alt+. goes back to Personal, Alt+, on to areas.
+  await page.keyboard.press("Alt+Period");
+  await expect(editorTitle(page)).toHaveText("Personal");
+  await page.keyboard.press("Alt+Comma");
+  await expect(editorTitle(page)).toHaveText("areas");
+
+  // Each switch is one step back in history.
+  await page.goBack();
+  await expect(editorTitle(page)).toHaveText("Personal");
+  await page.goBack();
+  await expect(editorTitle(page)).toHaveText("resources");
+  await page.goBack();
+  await expect(editorTitle(page)).toHaveText("Personal");
+});
+
+test("keeps each window's tabs its own, and starts a new window from the window used last", async ({
+  page,
+  context,
+  nido,
+}) => {
+  const tabsOf = (window: typeof page) =>
+    window.getByRole("tablist", { name: "Open tabs" }).getByRole("tab");
+  const tabIn = (window: typeof page, name: string) =>
+    window.getByRole("tablist", { name: "Open tabs" }).getByRole("tab", { name, exact: true });
+  await page.goto(nido.nestPath);
+  await openSidebar(page);
+  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await expect(tabsOf(page)).toHaveText(["Personal", "resources"]);
+
+  const second = await context.newPage();
+  await second.goto(nido.nestPath);
+  await expect(tabsOf(second)).toHaveText(["Personal", "resources"]);
+  await openSidebar(second);
+  await explorerItem(second, "areas").click({ modifiers: ["ControlOrMeta"] });
+  await expect(tabsOf(second)).toHaveText(["Personal", "areas", "resources"]);
+  await tabIn(second, "resources").click({ button: "middle" });
+  await expect(tabsOf(second)).toHaveText(["Personal", "areas"]);
+
+  // The second window was used last, and each window keeps its own tabs.
+  await page.reload();
+  await expect(tabsOf(page)).toHaveText(["Personal", "resources"]);
+  await second.reload();
+  await expect(tabsOf(second)).toHaveText(["Personal", "areas"]);
+  await openSidebar(page);
+  await explorerItem(page, "inbox").click({ modifiers: ["ControlOrMeta"] });
+  await expect(tabsOf(page)).toHaveText(["Personal", "resources", "inbox"]);
+
+  const third = await context.newPage();
+  await third.goto(nido.nestPath);
+  await expect(tabsOf(third)).toHaveText(["Personal", "resources", "inbox"]);
+});
+
+test("keeps the address on reload and follows back and forward", async ({ page, nido }) => {
+  const tour = `${tourAddress(nido)}?mode=source`;
+  await page.goto(tour);
+  await closeSidebarOverlay(page);
+  await expect(page.getByText("A paragraph with **bold**")).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL(tour);
+  await closeSidebarOverlay(page);
+  await expect(page.getByText("A paragraph with **bold**")).toBeVisible();
+
+  await openInExplorer(page, "resources");
+  await expect(editorTitle(page)).toHaveText("resources");
+  await page.goBack();
+  await expect(page).toHaveURL(tour);
+  await page.goForward();
+  await expect(editorTitle(page)).toHaveText("resources");
+});
+
+test("shows each step of Back and Forward in its own tab, and brings a closed tab back for its steps", async ({
+  page,
+  nido,
+}) => {
+  const tabList = page.getByRole("tablist", { name: "Open tabs" });
+  const tabs = tabList.getByRole("tab");
+  const tab = (name: string) => tabList.getByRole("tab", { name, exact: true });
+  const closeButton = (name: string) => tab(name).locator("xpath=following-sibling::button");
+  await page.goto(nido.nestPath);
+  await expect(tabs).toHaveText(["Personal"]);
+  await openSidebar(page);
+  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await expect(editorTitle(page)).toHaveText("resources");
+  await openSidebar(page);
+  await explorerItem(page, "areas").click();
+  await expect(tabs).toHaveText(["Personal", "areas"]);
+  await closeSidebarOverlay(page);
+  await closeButton("areas").click();
+  await expect(tabs).toHaveText(["Personal"]);
+
+  // The closed tab's steps stay its own across a reload: Back brings it back at its place, from
+  // the closed tabs, instead of showing resources in Personal's tab.
+  await page.reload();
+  await expect(tabs).toHaveText(["Personal"]);
+  await page.goBack();
+  await expect(editorTitle(page)).toHaveText("resources");
+  await expect(tabs).toHaveText(["Personal", "resources"]);
+  await expect(tab("resources")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("status").filter({ hasText: "Reopened resources" })).toBeAttached();
+  await page.getByRole("button", { name: "Tab actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Reopen closed tab" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await page.keyboard.press("Escape");
+
+  await page.goBack();
+  await expect(editorTitle(page)).toHaveText("Personal");
+  await expect(tabs).toHaveText(["Personal", "resources"]);
+  await page.goForward();
+  await expect(editorTitle(page)).toHaveText("resources");
+  await page.goForward();
+  await expect(editorTitle(page)).toHaveText("Personal");
+  await expect(tabs).toHaveText(["Personal", "resources"]);
+});
+
+test("jumps to a heading from a link in the Page", layout, async ({ page, nido }) => {
+  // Short enough that the Page scrolls.
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 400 });
+  await page.goto(tourAddress(nido));
+  await closeSidebarOverlay(page);
+  await page.getByRole("link", { name: "the goals" }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Open" }).click();
+  await expect(page.getByRole("heading", { name: "Goals" })).toBeInViewport();
+  expect(await editorScroll(page)).toBeGreaterThan(0);
+});
+
+test("shows a tab again at the block it was scrolled to", async ({ page, nido }) => {
+  await writeFile(nido.at("inbox", "long-read.md"), `# Long read\n\n${largePageBody(400)}\n`);
+  const tabs = page.getByRole("tablist", { name: "Open tabs" }).getByRole("tab");
+  await page.goto(nido.nestPath);
+  await openInExplorer(page, "inbox", "long-read.md");
+  const section = page.getByRole("heading", { name: "Section 250", exact: true });
+  // How far the section is below the top of the page; blocks far from the screen aren't drawn,
+  // so the same scroll would land elsewhere once the page is drawn again.
+  const offset = () =>
+    section.evaluate((heading) => {
+      const scroller = heading.closest(".overflow-y-auto")!;
+      return heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    });
+  await section.evaluate((heading) => {
+    heading.scrollIntoView({ block: "start" });
+    heading.closest(".overflow-y-auto")!.scrollBy(0, -100);
+  });
+  await expect.poll(offset).toBeGreaterThan(50);
+  const left = await offset();
+
+  // Another tab, then back.
+  await openSidebar(page);
+  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await closeSidebarOverlay(page);
+  await expect(editorTitle(page)).toHaveText("resources");
+  await tabs.first().click();
+  await expect(section).toBeInViewport();
+  await expect.poll(async () => Math.abs((await offset()) - left)).toBeLessThan(2);
+});
+
+test("shows a Page opened at a heading again where it was scrolled, not at the heading", async ({
+  page,
+  nido,
+}) => {
+  await writeFile(nido.at("inbox", "long-jump.md"), `# Long jump\n\n${largePageBody(200)}\n`);
+  const tabs = page.getByRole("tablist", { name: "Open tabs" }).getByRole("tab");
+  await page.goto(nido.nestPath);
+  await openInExplorer(page, "inbox", "long-jump.md");
+  await expect(breadcrumbItem(page)).toHaveText("long-jump.md");
+  // Its own address, once it has an ID: the name shows before, at `open?path=`.
+  await expect(page).toHaveURL(/\/p\/long-jump-md-[0-9a-f]+$/);
+  await page.goto(`${page.url()}#section-100`);
+  await closeSidebarOverlay(page);
+  const heading = page.getByRole("heading", { name: "Section 100", exact: true });
+  // How far the heading is above the window's top.
+  const above = async () => -(await heading.boundingBox())!.y;
+  await expect.poll(() => editorScroll(page)).toBeGreaterThan(0);
+  await expect.poll(above).toBeLessThan(200);
+  await editorScroller(page).evaluate((scroller) => scroller.scrollBy(0, 2000));
+  await expect.poll(above).toBeGreaterThan(1500);
+
+  // Another tab, then back: the Page doesn't jump to the heading again.
+  await openSidebar(page);
+  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await closeSidebarOverlay(page);
+  await expect(editorTitle(page)).toHaveText("resources");
+  await tabs.first().click();
+  await expect(breadcrumbItem(page)).toHaveText("long-jump.md");
+  // The page follows its place for a moment as its blocks are drawn.
+  await page.waitForTimeout(1500);
+  expect(await above()).toBeGreaterThan(1500);
+});
+
+test("shows a tab's Source again with the same lines and selection", async ({ page, nido }) => {
+  await writeFile(nido.at("inbox", "long-source.md"), `# Long source\n\n${largePageBody(400)}\n`);
+  const tabs = page.getByRole("tablist", { name: "Open tabs" }).getByRole("tab");
+  await page.goto(nido.nestPath);
+  await openInExplorer(page, "inbox", "long-source.md");
+  await pickMode(page, "Source");
+  const source = page.getByLabel("Source viewer");
+  const lines = source.locator(".view-lines");
+  // The text of the line at the top of Source.
+  const topLine = () =>
+    lines.evaluate((view) => {
+      const shown = [...view.querySelectorAll<HTMLElement>(".view-line")];
+      shown.sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top));
+      return shown[0]?.textContent ?? "";
+    });
+  await expect(lines).toContainText("# Long source");
+  const first = await topLine();
+  await source.hover();
+  await page.mouse.wheel(0, 3000);
+  await expect.poll(topLine).not.toBe(first);
+  const top = await topLine();
+  await lines.getByText("Quote", { exact: false }).first().dblclick();
+  const selection = source.locator(".selected-text");
+  await expect(selection).not.toHaveCount(0);
+
+  // Another tab, then back.
+  await openSidebar(page);
+  await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+  await closeSidebarOverlay(page);
+  await expect(editorTitle(page)).toHaveText("resources");
+  await tabs.first().click();
+  await expect(lines).toBeVisible();
+  await expect.poll(topLine).toBe(top);
+  await expect(selection).not.toHaveCount(0);
+});

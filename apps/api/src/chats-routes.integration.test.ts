@@ -1,0 +1,340 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import type { NewThreadAnswer, TimelineWindow } from "@nido/chats/contract";
+import { buildSampleHome } from "@nido/core/testing";
+import type { FastifyInstance } from "fastify";
+import { createApiApp } from "./app.js";
+import { chatsEvents as events } from "./testing/chats-events.js";
+import { listenLocally, openEventStream } from "./testing/event-stream.js";
+import { startFakeChatsService, type FakeChatsService } from "./testing/fake-chats-service.js";
+
+/** Set in the service's environment, and the fake agent's: no answer may hold it. */
+const secret = "nido-test-secret-4f1c9a";
+
+function startService(homePath: string, stateFolder: string): Promise<FakeChatsService> {
+  return startFakeChatsService(homePath, stateFolder, {
+    env: { NIDO_TEST_TOKEN: secret, ANTHROPIC_API_KEY: secret },
+  });
+}
+
+type Setup = { dir: string; homePath: string; nestId: string; work: string; stateFolder: string };
+
+async function setUp(): Promise<Setup> {
+  const dir = await mkdtemp(join(tmpdir(), "nido-api-chats-"));
+  const home = await buildSampleHome(dir, { variant: "demo" });
+  const work = join(dir, "work");
+  await mkdir(work);
+  // Short, so the socket's path stays under macOS's limit.
+  const stateFolder = await mkdtemp(join(tmpdir(), "nc-"));
+  return { dir, homePath: home.homePath, nestId: home.nests[0]!.id, work, stateFolder };
+}
+
+async function tearDown({ dir, stateFolder }: Setup): Promise<void> {
+  await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  await rm(stateFolder, { recursive: true, force: true, maxRetries: 5 });
+}
+
+const choice = { agent: "fake", model: null, effort: null, mode: null };
+let keys = 0;
+const newKey = () => `message-key-${++keys}`;
+
+/** Every answer's text, checked for the secret at the end. */
+const seen: string[] = [];
+
+function api(app: FastifyInstance) {
+  return async (method: "GET" | "POST", url: string, payload?: object) => {
+    const response = await app.inject({ method, url, payload });
+    seen.push(response.body);
+    return response;
+  };
+}
+
+/**
+ * Reads `read` until `done` holds, for up to 4 s, then fails with `what`. A chat's first reply
+ * starts its agent, which takes about 2 s on a busy runner, so the wait goes by time, not by tries,
+ * and stays under Bun's 5 s for a test.
+ */
+async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, what: string) {
+  const deadline = Date.now() + 4_000;
+  for (;;) {
+    const value = await read();
+    if (done(value)) return value;
+    if (Date.now() > deadline) throw new Error(what);
+    await Bun.sleep(20);
+  }
+}
+
+describe("Chats routes, with the service and the fake agent", () => {
+  let setup: Setup;
+  let service: FakeChatsService;
+  let app: FastifyInstance;
+  let request: ReturnType<typeof api>;
+  let listening: Promise<string> | null = null;
+  /** The app's address, listening from the first call. */
+  const baseUrl = () => (listening ??= listenLocally(app));
+
+  beforeAll(async () => {
+    setup = await setUp();
+    service = await startService(setup.homePath, setup.stateFolder);
+    app = await createApiApp({ homePath: setup.homePath, chatsSocket: service.socket });
+    request = api(app);
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await service.stop();
+    await tearDown(setup);
+    expect(seen.join("\n")).not.toContain(secret);
+  });
+
+  const nestPath = () => `/v1/nests/${setup.nestId}/chats`;
+
+  async function newChat(text: string): Promise<NewThreadAnswer> {
+    const created = await request("POST", `${nestPath()}/threads`, {
+      folder: setup.work,
+      choice,
+      message: { key: newKey(), text },
+    });
+    expect(created.statusCode).toBe(200);
+    return created.json();
+  }
+
+  async function follow(base: string, query: string, headers: Record<string, string> = {}) {
+    const stream = await openEventStream(`${base}${nestPath()}/events?${query}`, headers);
+    expect(stream.response.status).toBe(200);
+    const readUntil = async (text: string) => {
+      const block = await stream.readUntil(text);
+      seen.push(block);
+      return block;
+    };
+    return { ...stream, readUntil };
+  }
+
+  test("lists the agents", async () => {
+    const answer = await request("GET", "/v1/chats/agents");
+    expect(answer.statusCode).toBe(200);
+    expect(answer.json<unknown>()).toEqual({
+      agents: [
+        {
+          id: "fake",
+          name: "Fake agent",
+          programName: "Fake agent",
+          version: "1.0.0",
+          status: "ready",
+          adapter: null,
+        },
+      ],
+    });
+  });
+
+  test("starts a chat, and shows its reply in the list, its head and its timeline", async () => {
+    const { thread, message } = await newChat("Say pong\nplease");
+    expect(thread).toMatchObject({ title: "Say pong", next: choice, archived: false });
+    expect(message).toMatchObject({ queued: false });
+
+    const path = `${nestPath()}/threads/${thread.id}`;
+    // A turn takes two folder checkpoints, which can take seconds on a slow machine: wait for its
+    // end on the chat's stream, not for a set time. The stream follows the chat before the head is
+    // read, so a turn that ends after that read ends in the stream.
+    const stream = await follow(await baseUrl(), `threads=${thread.id}`);
+    let head = (await request("GET", path)).json().thread;
+    if (head.state !== "idle" || head.turns !== 1) {
+      await stream.readUntil('"status":"finished"');
+      head = (await request("GET", path)).json().thread;
+    }
+    await stream.cancel();
+    expect(head).toMatchObject({ id: thread.id, agents: ["fake"], state: "idle", turns: 1 });
+
+    const listed = (await request("GET", `${nestPath()}/threads`)).json();
+    expect(listed.threads.map(({ id }: { id: string }) => id)).toContain(thread.id);
+
+    const window: TimelineWindow = (await request("GET", `${path}/timeline?limit=10`)).json();
+    expect(window.items.map(({ kind }) => kind)).toEqual(["reply-text", "message"]);
+    expect(window.items[0]).toMatchObject({ kind: "reply-text", text: "pong" });
+    expect(window.items[1]).toMatchObject({ kind: "message", text: "Say pong\nplease" });
+    expect(window.turns).toHaveLength(1);
+    expect(window.turns[0]).toMatchObject({ status: "finished" });
+    expect(window).toMatchObject({ hasMore: false, requests: [] });
+
+    const older = (await request("GET", `${path}/timeline?limit=1`)).json();
+    expect(older).toMatchObject({ hasMore: true });
+    const rest = await request("GET", `${path}/timeline?limit=1&before=${older.items[0].id}`);
+    expect(rest.json()).toMatchObject({ hasMore: false, items: [{ kind: "message" }] });
+    // The turn's two checkpoints run 14 Git processes, which take 100–200 ms each on the macOS
+    // runner: past Bun's 5s for a test when the runner is slow.
+  }, 15_000);
+
+  test("streams a running turn, and a reconnect gets what it missed", async () => {
+    const base = await baseUrl();
+    const { thread } = await newChat("slow");
+    const first = await follow(base, `threads=${thread.id}`);
+    const block = await first.readUntil("Working on it");
+    const read = events(block);
+    const started = read.find(({ data }) => data.type === "turn")?.data;
+    if (started?.type !== "turn") throw new Error("The stream sent no turn.");
+    expect(read.at(-1)?.id).toBe(`${thread.id}:${read.at(-1)?.data.seq}`);
+    await first.cancel();
+
+    // Back from the first event: the rest of what came is sent again.
+    const resumed = await follow(base, `threads=${thread.id}`, { "last-event-id": read[0]!.id });
+    const again = events(await resumed.readUntil("Working on it"));
+    expect(again.map(({ data }) => data.seq)).toEqual(read.slice(1).map(({ data }) => data.seq));
+
+    const stopped = await request("POST", `${nestPath()}/threads/${thread.id}/stop`);
+    expect(stopped.json<unknown>()).toEqual({ turnId: started.turn.id });
+    await resumed.readUntil('"status":"stopped"');
+    await resumed.cancel();
+  });
+
+  test("answers a request the turn waits on", async () => {
+    const base = await baseUrl();
+    const { thread } = await newChat("permission");
+    const stream = await follow(base, `threads=${thread.id}`);
+    const asked = events(await stream.readUntil('"type":"request"')).find(
+      ({ data }) => data.type === "request",
+    )?.data;
+    if (asked?.type !== "request") throw new Error("The stream sent no request.");
+    const requestId = asked.request.id;
+    const path = `${nestPath()}/threads/${thread.id}/requests`;
+
+    // The list follows the open chat's live state, as its own head does.
+    await waitFor(
+      async () => (await request("GET", `${nestPath()}/threads`)).json(),
+      (listed) =>
+        listed.threads.find(({ id }: { id: string }) => id === thread.id)?.state === "waiting",
+      "The list didn't show the chat waiting.",
+    );
+
+    const window: TimelineWindow = (
+      await request("GET", `${nestPath()}/threads/${thread.id}/timeline`)
+    ).json();
+    expect(window.requests.map(({ id }) => id)).toEqual([requestId]);
+
+    const unknown = await request("POST", `${path}/no-such-request`, { answer: "allow-once" });
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json()).toMatchObject({ error: { code: "request-not-found" } });
+
+    const answered = await request("POST", `${path}/${requestId}`, { answer: "allow-once" });
+    expect(answered.json<unknown>()).toEqual({ requestId, answer: "allow-once" });
+    await stream.readUntil('"status":"finished"');
+    await stream.cancel();
+  });
+
+  test("restarting the API leaves a running turn running", async () => {
+    const { thread } = await newChat("slow");
+    const first = await follow(await baseUrl(), `threads=${thread.id}`);
+    await first.readUntil("Working on it");
+    await app.close();
+
+    app = await createApiApp({ homePath: setup.homePath, chatsSocket: service.socket });
+    request = api(app);
+    listening = null;
+    const head = (await request("GET", `${nestPath()}/threads/${thread.id}`)).json();
+    expect(head.thread.state).toBe("running");
+    const again = await follow(await baseUrl(), `threads=${thread.id}`);
+    await again.readUntil("Working on it");
+    await request("POST", `${nestPath()}/threads/${thread.id}/stop`);
+    await again.readUntil('"status":"stopped"');
+    await again.cancel();
+  });
+
+  test("two windows each hold three streams, and a request still answers", async () => {
+    const base = await baseUrl();
+    const { thread } = await newChat("Hello");
+    const opened = await Promise.all(
+      [1, 2].flatMap(() => [
+        openEventStream(`${base}/v1/nests/${setup.nestId}/events`),
+        openEventStream(`${base}/v1/settings/events`),
+        openEventStream(`${base}${nestPath()}/events?threads=${thread.id}`),
+      ]),
+    );
+    expect(opened.map(({ response }) => response.status)).toEqual([200, 200, 200, 200, 200, 200]);
+    const answer = await fetch(`${base}${nestPath()}/threads`, {
+      signal: AbortSignal.timeout(2_000),
+    });
+    expect(answer.status).toBe(200);
+    await Promise.all(opened.map((stream) => stream.cancel()));
+  });
+
+  test("checks a new chat's folder, typed or in the Nest", async () => {
+    const check = (body: object) => request("POST", `${nestPath()}/folders`, body);
+    const typed = await check({ path: setup.work, in: "computer" });
+    expect(typed.statusCode).toBe(200);
+    expect(basename(typed.json<{ folder: string }>().folder)).toBe("work");
+
+    const inNest = await check({ path: ".", in: "nest" });
+    expect(inNest.statusCode).toBe(200);
+    expect(inNest.json<{ folder: string }>().folder).not.toBe(".");
+
+    for (const body of [
+      { path: join(setup.work, "missing"), in: "computer" },
+      { path: "relative/path", in: "computer" },
+      { path: "../..", in: "nest" },
+    ]) {
+      const refused = await check(body);
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json<unknown>()).toEqual({
+        error: { code: "folder-not-found", message: "There's no folder at that path." },
+      });
+    }
+    expect((await check({ path: setup.work, in: "elsewhere" })).statusCode).toBe(400);
+  });
+
+  test("checks requests at the edge, and names what it doesn't know", async () => {
+    const bad = await request("GET", `${nestPath()}/threads/not-a-chat`);
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json()).toMatchObject({ error: { code: "invalid-request" } });
+
+    const missing = await request("GET", `${nestPath()}/threads/CONV-000000000000000000000000`);
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({ error: { code: "thread-not-found" } });
+
+    const nest = await request("GET", "/v1/nests/no-such-nest/chats/threads");
+    expect(nest.statusCode).toBe(404);
+    expect(nest.json()).toMatchObject({ error: { code: "nest-not-found" } });
+
+    const agent = await request("POST", `${nestPath()}/threads`, {
+      folder: setup.work,
+      choice: { ...choice, agent: "nobody" },
+      message: { key: newKey(), text: "Hello" },
+    });
+    expect(agent.statusCode).toBe(400);
+    expect(agent.json()).toMatchObject({ error: { code: "agent-not-found" } });
+
+    const extra = await request("POST", `${nestPath()}/threads`, {
+      folder: setup.work,
+      choice,
+      message: { key: newKey(), text: "Hello" },
+      env: { HOME: "/" },
+    });
+    expect(extra.statusCode).toBe(400);
+  });
+});
+
+describe("Chats routes without the service", () => {
+  test("answer that Chats isn't running once the service stops", async () => {
+    const setup = await setUp();
+    const service = await startService(setup.homePath, setup.stateFolder);
+    const app = await createApiApp({ homePath: setup.homePath, chatsSocket: service.socket });
+    try {
+      expect((await app.inject({ method: "GET", url: "/v1/chats/agents" })).statusCode).toBe(200);
+      await service.stop();
+      for (const url of [
+        "/v1/chats/agents",
+        `/v1/nests/${setup.nestId}/chats/threads`,
+        `/v1/nests/${setup.nestId}/chats/events?threads=CONV-000000000000000000000000`,
+      ]) {
+        const answer = await app.inject({ method: "GET", url });
+        expect(answer.statusCode).toBe(503);
+        expect(answer.json<unknown>()).toEqual({
+          error: { code: "chats-not-running", message: "Chats isn't running." },
+        });
+      }
+    } finally {
+      await app.close();
+      await tearDown(setup);
+    }
+  });
+});

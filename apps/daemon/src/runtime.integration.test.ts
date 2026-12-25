@@ -1,0 +1,827 @@
+import { describe, expect, test } from "bun:test";
+import { execFile, spawn } from "node:child_process";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import {
+  createId,
+  daemonStateFolder,
+  isDaemonUpToDate,
+  listTrash,
+  moveToTrash,
+  readContentHistory,
+  refreshNestCatalog,
+  updateSettings,
+  watchDirectoryTree,
+} from "@nido/core";
+import { acquireCatalogLock, temporaryLocatorEnv, writeGitRepository } from "@nido/core/testing";
+import { getDaemonStatus, stopDaemon } from "./api.js";
+import { CHATS_SERVICE_ENV } from "./chats-service.js";
+import { monitorHome, runDaemon } from "./runtime.js";
+
+const execFileAsync = promisify(execFile);
+
+// These tests are about the monitor alone: the monitors they start start no Chats service.
+const monitorOnly = { ...process.env, [CHATS_SERVICE_ENV]: "off" };
+
+async function waitFor(
+  predicate: () => Promise<boolean>,
+  timeoutMs = 5000,
+  intervalMs = 50,
+): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (await predicate()) return;
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, intervalMs));
+  }
+  throw new Error(`Condition was not met within ${timeoutMs}ms`);
+}
+
+/**
+ * Where a test's monitor keeps its files: a state folder under `base`, never the real one. Call it
+ * once `home` exists, since the folder's name comes from the Home's real path.
+ */
+function monitorPlaces(
+  base: string,
+  home: string,
+): { env: Record<string, string>; stateDir: string } {
+  const env = temporaryLocatorEnv(join(base, "state"));
+  return { env, stateDir: daemonStateFolder(home, { env }) ?? "" };
+}
+
+/** Whether the monitor watches the Nest `nestId` and has cataloged every change it saw there. */
+async function upToDate(
+  home: string,
+  env: Record<string, string>,
+  nestId: string,
+): Promise<boolean> {
+  return isDaemonUpToDate(await getDaemonStatus(home, { env }), nestId);
+}
+
+describe("daemon runtime integration", () => {
+  test("catches startup changes, watches live edits, blocks duplicate daemon, and stops cleanly", async () => {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-runtime-"));
+    const home = join(base, "nido");
+    const nest = join(home, "nests", "dogfood");
+    const nestId = createId();
+    const daemonEntry = resolve(import.meta.dir, "index.ts");
+    let child: ReturnType<typeof spawn> | undefined;
+
+    try {
+      await mkdir(join(home, ".nido"), { recursive: true });
+      await mkdir(join(nest, ".nido"), { recursive: true });
+      await writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({
+          version: 1,
+          nests: [{ id: nestId, slug: "dogfood", path: "nests/dogfood" }],
+        }),
+        "utf8",
+      );
+      await writeFile(
+        join(nest, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id: nestId, displayName: "dogfood", purpose: "personal" }),
+        "utf8",
+      );
+
+      await refreshNestCatalog(nest, { source: "on-demand" });
+      const { env, stateDir } = monitorPlaces(base, home);
+      // A status temp file an earlier daemon left when it stopped mid-write.
+      const leftoverTemp = join(stateDir, "status.json.4242.tmp");
+      await mkdir(stateDir, { recursive: true });
+      await writeFile(leftoverTemp, "{}", "utf8");
+      const longAgo = new Date(Date.now() - 10 * 60_000);
+      await utimes(leftoverTemp, longAgo, longAgo);
+      await writeFile(join(nest, "offline.txt"), "created while daemon off", "utf8");
+
+      child = spawn(
+        process.execPath,
+        [
+          daemonEntry,
+          "run",
+          "--home",
+          home,
+          "--state-dir",
+          stateDir,
+          "--debounce-ms",
+          "50",
+          "--integrity-ms",
+          "2000",
+        ],
+        { env: monitorOnly, stdio: "ignore", windowsHide: true },
+      );
+
+      await waitFor(() => upToDate(home, env, nestId));
+      // This checkout has no installed marker, so the monitor runs as a dev build.
+      expect((await getDaemonStatus(home, { env })).health?.copy).toEqual({
+        folder: await realpath(resolve(import.meta.dir, "..", "..", "..")),
+        installed: false,
+      });
+      await expect(access(leftoverTemp)).rejects.toThrow();
+      expect(await readFile(join(stateDir, "lock.json"), "utf8")).toContain("pid");
+      await waitFor(async () =>
+        (await readContentHistory(nest)).some(
+          (event) =>
+            event.type === "created" && event.path === "offline.txt" && event.source === "startup",
+        ),
+      );
+
+      await writeFile(join(nest, "live.txt"), "one", "utf8");
+      await waitFor(async () =>
+        (await readContentHistory(nest)).some(
+          (event) =>
+            event.type === "created" && event.path === "live.txt" && event.source === "daemon",
+        ),
+      );
+
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 10));
+      await writeFile(join(nest, "live.txt"), "two changed", "utf8");
+      await waitFor(async () =>
+        (await readContentHistory(nest)).some(
+          (event) =>
+            event.type === "updated" && event.path === "live.txt" && event.source === "daemon",
+        ),
+      );
+
+      await mkdir(join(nest, "deleted-directory"));
+      await writeFile(join(nest, "deleted-directory", "child.txt"), "child", "utf8");
+      await waitFor(async () =>
+        (await readContentHistory(nest)).some(
+          (event) => event.type === "created" && event.path === "deleted-directory",
+        ),
+      );
+      await rm(join(nest, "deleted-directory"), { recursive: true, force: true });
+      await waitFor(async () =>
+        (await readContentHistory(nest)).some(
+          (event) => event.type === "deleted" && event.path === "deleted-directory",
+        ),
+      );
+
+      const secondNest = join(home, "nests", "second");
+      const secondNestId = createId();
+      await mkdir(join(secondNest, ".nido"), { recursive: true });
+      await writeFile(
+        join(secondNest, ".nido", "nest.json"),
+        JSON.stringify({
+          version: 1,
+          id: secondNestId,
+          displayName: "second",
+          purpose: "personal",
+        }),
+        "utf8",
+      );
+      await writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({
+          version: 1,
+          nests: [
+            { id: nestId, slug: "dogfood", path: "nests/dogfood" },
+            { id: secondNestId, slug: "second", path: "nests/second" },
+          ],
+        }),
+        "utf8",
+      );
+      await waitFor(() => upToDate(home, env, secondNestId));
+      await expect(
+        readFile(join(secondNest, ".nido", "catalog", "index.json"), "utf8"),
+      ).resolves.toContain("nido.reconciliation-index.v1");
+
+      const duplicate = spawn(
+        process.execPath,
+        [daemonEntry, "run", "--home", home, "--state-dir", stateDir],
+        {
+          env: monitorOnly,
+          stdio: ["ignore", "pipe", "pipe"],
+          windowsHide: true,
+        },
+      );
+      let duplicateError = "";
+      duplicate.stderr?.on("data", (chunk) => {
+        duplicateError += String(chunk);
+      });
+      const duplicateCode = await new Promise<number | null>((resolvePromise) =>
+        duplicate.once("exit", resolvePromise),
+      );
+      expect(duplicateCode).not.toBe(0);
+      // `nido-daemon run` prints the lock's error as it is.
+      expect(duplicateError).toBe(
+        `Unable to start the background monitor: it's already running (pid ${child.pid}).\n`,
+      );
+
+      // A ceiling against a hang, not a speed check: a busy machine can take a while to stop it.
+      expect(await stopDaemon(home, { env, timeoutMs: 30_000 })).toBe(true);
+      expect((await getDaemonStatus(home, { env })).health).toBeNull();
+      const exitCode = await new Promise<number | null>((resolvePromise) => {
+        if (!child || child.exitCode !== null) {
+          resolvePromise(child?.exitCode ?? null);
+          return;
+        }
+        child.once("exit", resolvePromise);
+      });
+      expect(exitCode).toBe(0);
+
+      await expect(readFile(join(stateDir, "status.json"), "utf8")).rejects.toThrow();
+      // Its own files are this computer's, so none of them go in the Home.
+      await expect(access(join(home, ".nido", "daemon"))).rejects.toThrow();
+    } finally {
+      if (child && child.exitCode === null) child.kill();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("records nothing when Git commits in a Nest", async () => {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-runtime-"));
+    const home = join(base, "nido");
+    const nestId = createId();
+    const nest = join(home, "nests", "code");
+    let child: ReturnType<typeof spawn> | undefined;
+
+    try {
+      await mkdir(join(home, ".nido"), { recursive: true });
+      await mkdir(join(nest, ".nido"), { recursive: true });
+      await writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({ version: 1, nests: [{ id: nestId, slug: "code", path: "nests/code" }] }),
+        "utf8",
+      );
+      await writeFile(
+        join(nest, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id: nestId, displayName: "code", purpose: "personal" }),
+        "utf8",
+      );
+      await writeGitRepository(nest);
+      await writeFile(join(nest, "readme.md"), "# Code\n", "utf8");
+      await refreshNestCatalog(nest, { source: "on-demand" });
+      const { env, stateDir } = monitorPlaces(base, home);
+
+      child = spawn(
+        process.execPath,
+        [
+          resolve(import.meta.dir, "index.ts"),
+          "run",
+          "--home",
+          home,
+          "--state-dir",
+          stateDir,
+          "--debounce-ms",
+          "50",
+        ],
+        { env: monitorOnly, stdio: "ignore", windowsHide: true },
+      );
+      await waitFor(() => upToDate(home, env, nestId));
+
+      const git = (...args: string[]) =>
+        execFileAsync("git", [
+          "-C",
+          nest,
+          "-c",
+          "user.name=Nido",
+          "-c",
+          "user.email=nido@example.com",
+          ...args,
+        ]);
+      await git("add", "readme.md");
+      await git("commit", "-q", "-m", "First");
+      // A change after the commit: once it's recorded, so is anything the commit set off.
+      await writeFile(join(nest, "after.md"), "# After\n", "utf8");
+      await waitFor(async () =>
+        (await readContentHistory(nest)).some((event) => event.path === "after.md"),
+      );
+
+      expect(
+        (await readContentHistory(nest)).map((event) => `${event.type} ${event.path}`),
+      ).toEqual(["created after.md"]);
+
+      expect(await stopDaemon(home, { env, timeoutMs: 30_000 })).toBe(true);
+    } finally {
+      if (child && child.exitCode === null) child.kill();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("rewrites its status on every heartbeat while nothing changes", async () => {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-runtime-"));
+    const home = join(base, "nido");
+    let child: ReturnType<typeof spawn> | undefined;
+
+    try {
+      await mkdir(join(home, ".nido"), { recursive: true });
+      await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests: [] }));
+      const { env, stateDir } = monitorPlaces(base, home);
+      child = spawn(
+        process.execPath,
+        [
+          resolve(import.meta.dir, "index.ts"),
+          "run",
+          "--home",
+          home,
+          "--state-dir",
+          stateDir,
+          "--heartbeat-ms",
+          "50",
+        ],
+        { env: monitorOnly, stdio: "ignore", windowsHide: true },
+      );
+
+      const beats = new Set<string>();
+      await waitFor(async () => {
+        const { health } = await getDaemonStatus(home, { env });
+        if (health) beats.add(health.updatedAt);
+        return beats.size >= 3;
+      });
+      expect((await getDaemonStatus(home, { env })).health?.heartbeatMs).toBe(50);
+      expect(await stopDaemon(home, { env, timeoutMs: 30_000 })).toBe(true);
+    } finally {
+      if (child && child.exitCode === null) child.kill();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("marks a Nest pending from its first change until that change is cataloged", async () => {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-runtime-"));
+    const home = join(base, "nido");
+    const nestId = createId();
+    const nest = join(home, "nests", "notes");
+    let child: ReturnType<typeof spawn> | undefined;
+
+    try {
+      await mkdir(join(home, ".nido"), { recursive: true });
+      await mkdir(join(nest, ".nido"), { recursive: true });
+      await writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({ version: 1, nests: [{ id: nestId, slug: "notes", path: "nests/notes" }] }),
+      );
+      await writeFile(
+        join(nest, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id: nestId, displayName: "notes", purpose: "personal" }),
+      );
+      const { env, stateDir } = monitorPlaces(base, home);
+      // A long debounce keeps the change pending long enough to see, and a fast heartbeat shows it.
+      child = spawn(
+        process.execPath,
+        [
+          resolve(import.meta.dir, "index.ts"),
+          "run",
+          "--home",
+          home,
+          "--state-dir",
+          stateDir,
+          "--debounce-ms",
+          "500",
+          "--heartbeat-ms",
+          "50",
+        ],
+        { env: monitorOnly, stdio: "ignore", windowsHide: true },
+      );
+      const notes = async () =>
+        (await getDaemonStatus(home, { env })).health?.nests.find((entry) => entry.id === nestId);
+      // Its startup refresh clears the mark it had since the monitor started.
+      await waitFor(async () => (await notes())?.lastReconcileAt !== undefined);
+      expect((await notes())?.pendingSince).toBeUndefined();
+
+      await writeFile(join(nest, "change.txt"), "changed", "utf8");
+      await waitFor(async () => (await notes())?.pendingSince !== undefined);
+      expect((await getDaemonStatus(home, { env })).catchingUpSince).toBe(
+        (await notes())?.pendingSince ?? "",
+      );
+      await waitFor(async () => (await notes())?.pendingSince === undefined);
+      const done = await notes();
+      expect(done?.lastLagMs).toBeGreaterThanOrEqual(500);
+      expect(done?.longestLagMs).toBeGreaterThanOrEqual(done?.lastLagMs ?? 0);
+      expect((await getDaemonStatus(home, { env })).catchingUpSince).toBeNull();
+      expect(await stopDaemon(home, { env, timeoutMs: 30_000 })).toBe(true);
+    } finally {
+      if (child && child.exitCode === null) child.kill();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // Regression: its status says running before its startup refresh, but a stop request was only
+  // read once that refresh was done, so `nido daemon stop` timed out on a big Nest.
+  test("stops on request while its startup refresh is still running", async () => {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-runtime-"));
+    const home = join(base, "nido");
+    const nestId = createId();
+    const nest = join(home, "nests", "busy");
+    let child: ReturnType<typeof spawn> | undefined;
+    let releaseCatalog: (() => Promise<void>) | undefined;
+
+    try {
+      await mkdir(join(home, ".nido"), { recursive: true });
+      await mkdir(join(nest, ".nido"), { recursive: true });
+      await writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({ version: 1, nests: [{ id: nestId, slug: "busy", path: "nests/busy" }] }),
+      );
+      await writeFile(
+        join(nest, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id: nestId, displayName: "busy", purpose: "personal" }),
+      );
+      // Its startup refresh waits for this lock, standing in for a refresh that takes a while.
+      releaseCatalog = await acquireCatalogLock(nest);
+      const { env, stateDir } = monitorPlaces(base, home);
+      child = spawn(
+        process.execPath,
+        [resolve(import.meta.dir, "index.ts"), "run", "--home", home, "--state-dir", stateDir],
+        { env: monitorOnly, stdio: "ignore", windowsHide: true },
+      );
+      await waitFor(async () => (await getDaemonStatus(home, { env })).state === "running");
+      expect(await upToDate(home, env, nestId)).toBe(false);
+
+      // Within the default 5s, which the held lock would outlast if the request waited for it.
+      expect(await stopDaemon(home, { env })).toBe(true);
+      expect((await getDaemonStatus(home, { env })).health).toBeNull();
+    } finally {
+      await releaseCatalog?.();
+      if (child && child.exitCode === null) child.kill();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // Regression: a change seen just before a Nest left home.json still refreshed it, writing into
+  // its .nido and listing it in the status again.
+  test("stops refreshing a Nest once it leaves home.json, even with a change pending", async () => {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-runtime-"));
+    const home = join(base, "nido");
+    const kept = { id: createId(), slug: "kept" };
+    const left = { id: createId(), slug: "left" };
+    const nestPath = (slug: string) => join(home, "nests", slug);
+    const register = (nests: Array<{ id: string; slug: string }>) =>
+      writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({
+          version: 1,
+          nests: nests.map(({ id, slug }) => ({ id, slug, path: `nests/${slug}` })),
+        }),
+        "utf8",
+      );
+    const watchedSlugs = async () =>
+      ((await getDaemonStatus(home, { env })).health?.nests ?? []).map((nest) => nest.slug);
+    const recordedPaths = async () =>
+      (await readContentHistory(nestPath("left"))).map((event) => event.path);
+    const sleep = (ms: number) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+    let child: ReturnType<typeof spawn> | undefined;
+    let env: Record<string, string> = {};
+
+    try {
+      await mkdir(join(home, ".nido"), { recursive: true });
+      const places = monitorPlaces(base, home);
+      env = places.env;
+      for (const nest of [kept, left]) {
+        await mkdir(join(nestPath(nest.slug), ".nido"), { recursive: true });
+        await writeFile(
+          join(nestPath(nest.slug), ".nido", "nest.json"),
+          JSON.stringify({ version: 1, id: nest.id, displayName: nest.slug, purpose: "personal" }),
+          "utf8",
+        );
+      }
+      await register([kept]);
+
+      // A long wait before each refresh, so a change can still be waiting when its Nest leaves.
+      child = spawn(
+        process.execPath,
+        [
+          resolve(import.meta.dir, "index.ts"),
+          "run",
+          "--home",
+          home,
+          "--state-dir",
+          places.stateDir,
+          "--debounce-ms",
+          "500",
+        ],
+        { env: monitorOnly, stdio: "ignore", windowsHide: true },
+      );
+      await waitFor(() => upToDate(home, env, kept.id));
+
+      await register([kept, left]);
+      await waitFor(() => upToDate(home, env, left.id));
+      await writeFile(join(nestPath("left"), "early.txt"), "early", "utf8");
+      await waitFor(async () => (await recordedPaths()).includes("early.txt"));
+
+      await register([kept]);
+      await sleep(200);
+      await writeFile(join(nestPath("left"), "late.txt"), "late", "utf8");
+      await waitFor(async () => !(await watchedSlugs()).includes("left"));
+      // Past the time the change in it would have been refreshed.
+      await sleep(1200);
+
+      expect(await recordedPaths()).not.toContain("late.txt");
+      expect(await watchedSlugs()).toEqual(["kept"]);
+      // Its pending and lag marks went with it.
+      const status = await getDaemonStatus(home, { env });
+      expect(status.health?.nests.map((nest) => nest.id)).toEqual([kept.id]);
+      expect(status.catchingUpSince).toBeNull();
+      expect(await stopDaemon(home, { env, timeoutMs: 30_000 })).toBe(true);
+    } finally {
+      if (child && child.exitCode === null) child.kill();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // Regression: a periodic refresh that finished after the stop opened new watchers and wrote the
+  // status back, so the monitor never exited.
+  test("exits and leaves no status when stopped while a periodic refresh runs", async () => {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-runtime-"));
+    const home = join(base, "nido");
+    const nestId = createId();
+    const nest = join(home, "nests", "busy");
+    let child: ReturnType<typeof spawn> | undefined;
+
+    try {
+      await mkdir(join(home, ".nido"), { recursive: true });
+      await mkdir(join(nest, ".nido"), { recursive: true });
+      await writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({ version: 1, nests: [{ id: nestId, slug: "busy", path: "nests/busy" }] }),
+        "utf8",
+      );
+      await writeFile(
+        join(nest, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id: nestId, displayName: "busy", purpose: "personal" }),
+        "utf8",
+      );
+      for (let index = 0; index < 50; index += 1) {
+        await writeFile(join(nest, `file-${index}.txt`), String(index), "utf8");
+      }
+      const { env, stateDir } = monitorPlaces(base, home);
+
+      // Refreshing every 20ms keeps one running, so the stop lands in the middle of it.
+      child = spawn(
+        process.execPath,
+        [
+          resolve(import.meta.dir, "index.ts"),
+          "run",
+          "--home",
+          home,
+          "--state-dir",
+          stateDir,
+          "--integrity-ms",
+          "20",
+        ],
+        { env: monitorOnly, stdio: "ignore", windowsHide: true },
+      );
+      const exited = new Promise<number | null>((resolvePromise) =>
+        child?.once("exit", resolvePromise),
+      );
+      await waitFor(async () => (await getDaemonStatus(home, { env })).state === "running");
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 300));
+
+      // Ceilings against a hang, not speed checks.
+      expect(await stopDaemon(home, { env, timeoutMs: 15_000 })).toBe(true);
+      const exitCode = await Promise.race([
+        exited,
+        new Promise<string>((resolvePromise) =>
+          setTimeout(() => resolvePromise("still running"), 15_000),
+        ),
+      ]);
+      expect(exitCode).toBe(0);
+      await expect(readFile(join(stateDir, "status.json"), "utf8")).rejects.toThrow();
+    } finally {
+      if (child && child.exitCode === null) child.kill();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // Regression: on a signal, the stop poll saw the monitor stopping and returned while the first
+  // stop was still clearing the status, so the process exited and left a "stopping" status.
+  test("returns from a signal only once it has cleared its status and let go of the lock", async () => {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-runtime-"));
+    const home = join(base, "nido");
+    const nestId = createId();
+    const nest = join(home, "nests", "work");
+    let letGo: () => void = () => undefined;
+    const lockHeld = new Promise<void>((resolvePromise) => {
+      letGo = resolvePromise;
+    });
+    let releasing = false;
+
+    try {
+      await mkdir(join(home, ".nido"), { recursive: true });
+      await mkdir(join(nest, ".nido"), { recursive: true });
+      await writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({ version: 1, nests: [{ id: nestId, slug: "work", path: "nests/work" }] }),
+      );
+      await writeFile(
+        join(nest, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id: nestId, displayName: "work", purpose: "personal" }),
+      );
+      const { stateDir } = monitorPlaces(base, home);
+      let ready: () => void = () => undefined;
+      const started = new Promise<void>((resolvePromise) => {
+        ready = resolvePromise;
+      });
+      let returned = false;
+      const ended = monitorHome({
+        homePath: home,
+        stateFolder: stateDir,
+        onReady: () => ready(),
+        // Held until the test lets go, standing in for a slow last write.
+        releaseLock: async () => {
+          releasing = true;
+          await lockHeld;
+        },
+      }).finally(() => {
+        returned = true;
+      });
+      await started;
+
+      process.emit("SIGINT");
+      await waitFor(async () => releasing);
+      // Several turns of the 100ms stop poll, which used to return here.
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
+      expect(returned).toBe(false);
+
+      letGo();
+      expect(await ended).toBe("signal");
+      await expect(readFile(join(stateDir, "status.json"), "utf8")).rejects.toThrow();
+    } finally {
+      letGo();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // Regression: a Nest counted as up to date once its watcher was set up after its startup
+  // refresh, so a change made in between was never cataloged and reads skipped their refresh.
+  test("keeps a Nest pending until a change made while its watcher starts is cataloged", async () => {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-runtime-"));
+    const home = join(base, "nido");
+    const nestId = createId();
+    const nest = join(home, "nests", "notes");
+    let running: Promise<void> | undefined;
+
+    try {
+      await mkdir(join(home, ".nido"), { recursive: true });
+      await mkdir(join(nest, ".nido"), { recursive: true });
+      await writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({ version: 1, nests: [{ id: nestId, slug: "notes", path: "nests/notes" }] }),
+      );
+      await writeFile(
+        join(nest, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id: nestId, displayName: "notes", purpose: "personal" }),
+      );
+      // Cataloged once, so the history records a file added since.
+      await refreshNestCatalog(nest, { source: "on-demand" });
+      const { env, stateDir } = monitorPlaces(base, home);
+      let changed = false;
+      running = runDaemon({
+        homePath: home,
+        stateFolder: stateDir,
+        heartbeatMs: 50,
+        // The change lands before the watcher exists, so only a refresh can see it.
+        watchDirectoryTree: async (rootPath, onSignal) => {
+          if (!changed) {
+            changed = true;
+            await writeFile(join(nest, "while-watching.md"), "added while the watcher starts\n");
+          }
+          return watchDirectoryTree(rootPath, onSignal);
+        },
+      });
+
+      await waitFor(() => upToDate(home, env, nestId), 15_000);
+      const history = await readContentHistory(nest);
+      expect(history.some((event) => event.path === "while-watching.md")).toBe(true);
+      expect(await stopDaemon(home, { env, timeoutMs: 30_000 })).toBe(true);
+      await running;
+    } finally {
+      await stopDaemon(home, { env: monitorPlaces(base, home).env }).catch(() => undefined);
+      await running?.catch(() => undefined);
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("expired trash", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const TRASHED = new Date("2026-12-01T09:00:00.000Z");
+
+  /** A Home with a Nest per slug, each with `old.txt` in its trash since `TRASHED`. */
+  async function homeWithTrash(slugs: string[]) {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-purge-"));
+    const home = join(base, "nido");
+    const nests = slugs.map((slug) => ({ id: createId(), slug, path: join(home, "nests", slug) }));
+    await mkdir(join(home, ".nido"), { recursive: true });
+    await writeFile(
+      join(home, ".nido", "home.json"),
+      JSON.stringify({
+        version: 1,
+        nests: nests.map(({ id, slug }) => ({ id, slug, path: `nests/${slug}` })),
+      }),
+    );
+    for (const nest of nests) {
+      await mkdir(join(nest.path, ".nido"), { recursive: true });
+      await writeFile(
+        join(nest.path, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id: nest.id, displayName: nest.slug, purpose: "personal" }),
+      );
+      await writeFile(join(nest.path, "old.txt"), "old");
+      await moveToTrash(nest.path, "old.txt", { authority: "local-cli", now: () => TRASHED });
+    }
+    const { stateDir } = monitorPlaces(base, home);
+    return { base, home, nests, stateDir };
+  }
+
+  const inTrash = async (nestPath: string) => (await listTrash(nestPath)).length;
+
+  /** Starts a monitor in this process; `stop()` ends it the way a pause does. */
+  function startMonitor(
+    home: string,
+    stateFolder: string,
+    options: { now: () => Date; trashPurgeIntervalMs?: number },
+  ) {
+    let stopRequested = false;
+    const ended = monitorHome({
+      homePath: home,
+      stateFolder,
+      releaseLock: async () => undefined,
+      ...options,
+      yieldWhen: async () => (stopRequested ? "paused" : null),
+    });
+    return {
+      stop: async () => {
+        stopRequested = true;
+        await ended;
+      },
+    };
+  }
+
+  test("at its start, deletes what has expired in every Nest, past a Nest whose trash is damaged", async () => {
+    const { base, home, nests, stateDir } = await homeWithTrash(["first", "second", "broken"]);
+    const broken = nests[2]!.path;
+    await rm(join(broken, ".nido", "trash"), { recursive: true });
+    await writeFile(join(broken, ".nido", "trash"), "not a folder");
+    const monitor = startMonitor(home, stateDir, {
+      now: () => new Date(TRASHED.getTime() + 31 * DAY),
+    });
+    try {
+      await waitFor(async () => (await inTrash(nests[0]!.path)) === 0);
+      await waitFor(async () => (await inTrash(nests[1]!.path)) === 0);
+      expect(await readFile(join(broken, ".nido", "trash"), "utf8")).toBe("not a folder");
+    } finally {
+      await monitor.stop();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("deletes at a later run once the time is up, following the setting each run reads", async () => {
+    const { base, home, nests, stateDir } = await homeWithTrash(["notes"]);
+    const nest = nests[0]!.path;
+    let clock = TRASHED.getTime() + DAY;
+    const monitor = startMonitor(home, stateDir, {
+      now: () => new Date(clock),
+      trashPurgeIntervalMs: 50,
+    });
+    const settle = () => new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
+    try {
+      await settle();
+      expect(await inTrash(nest)).toBe(1);
+
+      // With Never, it stays however old, over several runs.
+      await updateSettings(home, { set: { "trash.retention": "never" } });
+      // Runs that read the earlier setting are over before the clock moves.
+      await settle();
+      clock = TRASHED.getTime() + 400 * DAY;
+      await settle();
+      expect(await inTrash(nest)).toBe(1);
+
+      // The next run uses the changed setting.
+      await updateSettings(home, { set: { "trash.retention": "7-days" } });
+      await waitFor(async () => (await inTrash(nest)) === 0);
+    } finally {
+      await monitor.stop();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("runs no purge once it has stopped", async () => {
+    const { base, home, nests, stateDir } = await homeWithTrash(["notes"]);
+    const nest = nests[0]!.path;
+    let clock = TRASHED.getTime() + DAY;
+    const monitor = startMonitor(home, stateDir, {
+      now: () => new Date(clock),
+      trashPurgeIntervalMs: 50,
+    });
+    try {
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 300));
+      await monitor.stop();
+      clock = TRASHED.getTime() + 400 * DAY;
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 300));
+      expect(await inTrash(nest)).toBe(1);
+    } finally {
+      await monitor.stop();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+});

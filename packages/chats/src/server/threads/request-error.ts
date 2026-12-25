@@ -1,0 +1,21 @@
+/** Why a request about chats can't be done, as its route answers. */
+export type ChatsRequestErrorCode =
+  | "nest-not-found"
+  | "thread-not-found"
+  | "request-not-found"
+  | "answer-not-offered"
+  | "agent-not-found"
+  | "program-not-installed"
+  | "folder-not-found"
+  | "invalid-request";
+
+/** A request about chats that can't be done. The message is the one the route answers with. */
+export class ChatsRequestError extends Error {
+  constructor(
+    readonly code: ChatsRequestErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ChatsRequestError";
+  }
+}

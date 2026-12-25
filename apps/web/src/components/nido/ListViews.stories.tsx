@@ -1,0 +1,484 @@
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { http, HttpResponse } from "msw";
+import { useState } from "react";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { withWorkspace } from "../../../.storybook/story-router";
+import { MoveActionsContext } from "./move/move-actions";
+import type { ActivityContext } from "./workspace-types";
+import { SIDE_PANEL_WIDTH, SidePanel } from "@nido/ui";
+import { ListViews, ListViewsBar, ListViewsHeader } from "./ListViews";
+import { PanelToggle } from "./PanelToggle";
+
+/** The left panel with its views, its own view and open folders, as the shell keeps them. */
+function SidebarStory({
+  activePath = null,
+  initialContext = "explorer",
+  newItemFolder = ".",
+}: {
+  activePath?: string | null;
+  initialContext?: ActivityContext;
+  newItemFolder?: string;
+}) {
+  const [context, setContext] = useState(initialContext);
+  const [openPaths, setOpenPaths] = useState(() => new Set<string>());
+  const [pageOpenPaths, setPageOpenPaths] = useState(() => new Set<string>());
+  return (
+    <div className="flex h-[680px]">
+      <SidePanel
+        position="left"
+        open
+        onClose={fn()}
+        beside
+        width={SIDE_PANEL_WIDTH.left.initial}
+        onWidthChange={fn()}
+        className="nido-ui-navigation bg-sidebar text-sidebar-foreground border-sidebar-border"
+        header={<ListViewsHeader />}
+        toggle={(close) => <PanelToggle position="left" action="close" onClick={close} />}
+        bar={<ListViewsBar context={context} onContextChange={setContext} />}
+      >
+        <ListViews
+          context={context}
+          openPaths={openPaths}
+          selectedPaths={new Set()}
+          onFolderOpenChange={(path, open) => setOpenPaths((paths) => withPath(paths, path, open))}
+          pageOpenPaths={pageOpenPaths}
+          onPageFolderOpenChange={(path, open) =>
+            setPageOpenPaths((paths) => withPath(paths, path, open))
+          }
+          activePath={activePath}
+          newItemFolder={newItemFolder}
+        />
+      </SidePanel>
+    </div>
+  );
+}
+
+/** `paths` with `path` in it, or out of it. */
+function withPath(paths: Set<string>, path: string, present: boolean) {
+  const next = new Set(paths);
+  if (present) next.add(path);
+  else next.delete(path);
+  return next;
+}
+
+const meta = {
+  title: "Nido/ListViews",
+  tags: ["autodocs"],
+  component: SidebarStory,
+  parameters: {
+    layout: "centered",
+    docs: {
+      description: {
+        component:
+          "The demo Nest's left panel with its views. Across its top, one row: Close left panel first, then the views' header, the Nest picker and Search. Below it, the activity bar with Explorer, Pages, Projects and Chats, and Settings at its bottom; beside the bar, the chosen context's list; Explorer, Pages and Projects end in their Trash row. Each list but Projects starts with a search box (`ListHeader`); Explorer and Pages put their \"New\" button beside it. Choosing a context shows its list and opens its home view in the main panel; Chats has none, so the main panel stays as it was until a chat opens. The Chats list shows each chat's title and when it was last active, and while searched says how many match; a row opens its chat in a tab. The Explorer and Pages draw only the rows in view and load a folder when it opens; Pages lists only the Nido Pages and the folders with one below, and keeps its own open folders. Hidden items shown by Show hidden files are dimmed. These stories also cover the parts it draws: SidebarProjects, SidebarTree, SidebarPages, SearchDialog, SidebarSearchResults, SidebarItemLabel, ExplorerListHeader, PagesListHeader and ChatsList.",
+      },
+      story: { inline: false, height: "44rem" },
+    },
+  },
+  decorators: [withWorkspace],
+} satisfies Meta<typeof SidebarStory>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Explorer: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "resources contents" }));
+    await expect(await canvas.findByRole("button", { name: "samples" })).toBeVisible();
+  },
+};
+
+/** Settings sits at the bottom of the activity bar, not in the list. */
+export const SettingsOnTheBar: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const settings = canvas.getByRole("button", { name: "Settings" });
+    await expect(canvas.getByRole("tabpanel", { name: "Explorer" })).not.toContainElement(settings);
+    const bar = canvas.getByRole("tablist", { name: "Contexts" }).parentElement!;
+    await expect(bar).toContainElement(settings);
+  },
+};
+
+export const ActiveItem: Story = {
+  args: { activePath: "inbox" },
+};
+
+export const Projects: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("tab", { name: "Projects" }));
+    await expect(canvas.getByRole("tab", { name: "Projects" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const projects = within(await canvas.findByRole("navigation", { name: "Projects" }));
+    // Each Project by its title.
+    await expect(await projects.findByRole("button", { name: "General Project" })).toBeVisible();
+    // The Projects list ends in its Trash row, outside the list.
+    const trash = canvas.getByRole("button", { name: "Trash" });
+    await expect(trash).toBeVisible();
+    await expect(canvas.getByRole("navigation", { name: "Projects" })).not.toContainElement(trash);
+  },
+};
+
+/**
+ * Pages: the Nido Pages, by their titles, and the folders with one somewhere below, by their names,
+ * as a tree with an arrow on each row. A folder loads when it opens; a Page with no Pages inside says "Nothing inside".
+ */
+export const Pages: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("tab", { name: "Pages" }));
+    const pages = within(await canvas.findByRole("navigation", { name: "Pages" }));
+    await expect((await pages.findAllByRole("listitem")).map((row) => row.textContent)).toEqual([
+      "areas",
+      "projects",
+      "resources",
+    ]);
+    await userEvent.click(pages.getByRole("button", { name: "areas contents" }));
+    await userEvent.click(await pages.findByRole("button", { name: "Health contents" }));
+    await expect(await pages.findByText("Nothing inside")).toBeVisible();
+    // The Pages list ends in its Trash row, outside the list.
+    const trash = canvas.getByRole("button", { name: "Trash" });
+    await expect(trash).toBeVisible();
+    await expect(canvas.getByRole("navigation", { name: "Pages" })).not.toContainElement(trash);
+  },
+};
+
+/**
+ * Chats, last on the bar: its chats, newest activity first, each with its title and time. Each row
+ * opens its chat in a tab; its right-click menu has "Open in new tab".
+ */
+export const Chats: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("tab", { name: "Chats" }));
+    const chats = within(await canvas.findByRole("list", { name: "Chats" }));
+    const titles = [
+      "other-code",
+      "code",
+      "markdown",
+      "permission",
+      "permission",
+      "slow",
+      "error",
+      "permission",
+      "Say pong, please",
+    ];
+    const rows = chats.getAllByRole("listitem");
+    await expect(rows).toHaveLength(titles.length);
+    for (const [index, title] of titles.entries()) {
+      await expect(rows[index]?.textContent).toMatch(new RegExp(`^${title}\\S`));
+    }
+    await expect(chats.getAllByRole("button")).toHaveLength(titles.length);
+    await expect(canvas.getByRole("textbox", { name: "Search chats" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "New chat" })).toBeVisible();
+  },
+};
+
+/** "Search chats" keeps the chats whose titles match, and says how many of them that is. */
+export const SearchChats: Story = {
+  args: { initialContext: "chats" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search chats" }), "perm");
+    const chats = within(await canvas.findByRole("list", { name: "Chats" }));
+    await waitFor(() => expect(chats.getAllByRole("listitem")).toHaveLength(3));
+    await expect(canvas.getByText("3 of 9 chats")).toHaveAttribute("role", "status");
+  },
+};
+
+export const SearchChatsNoMatches: Story = {
+  args: { initialContext: "chats" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search chats" }), "zebra");
+    await expect(await canvas.findByText("No matches")).toBeVisible();
+  },
+};
+
+/** A Nest with no chats yet. */
+export const NoChats: Story = {
+  args: { initialContext: "chats" },
+  parameters: {
+    demoHandlers: [
+      http.get("/v1/nests/:nestId/chats/threads", () => HttpResponse.json({ threads: [] })),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText("No chats yet")).toBeVisible();
+  },
+};
+
+export const HiddenFilesShown: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // View hidden files, from the right-click menu of the Explorer's empty space.
+    const peek = async () => {
+      const explorer = await canvas.findByRole("navigation", { name: "Explorer" });
+      await userEvent.pointer({ keys: "[MouseRight]", target: explorer });
+      await userEvent.click(
+        await within(document.body).findByRole("menuitemcheckbox", { name: /^View hidden files/ }),
+      );
+    };
+    await peek();
+    const hidden = await canvas.findByRole("button", { name: ".archive" });
+    await expect(hidden.closest("[data-hidden]")).not.toBeNull();
+    // The setting is kept in this browser; turn it off again for the other stories.
+    await peek();
+  },
+};
+
+export const SearchResults: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Search" }));
+    const dialog = within(await body.findByRole("dialog", { name: "Search" }));
+    await expect(dialog.getByRole("textbox", { name: "Find by name" })).toHaveFocus();
+    await userEvent.keyboard("notes");
+    const results = await dialog.findByRole("list", { name: "Search results" });
+    const notesTxt = within(results).getByRole("button", { name: /^notes\.txt/ });
+    await expect(within(notesTxt).getByText("resources/samples")).toHaveClass("nido-inline-code");
+  },
+};
+
+/** "Search files" looks through the whole Nest by name, in place of the tree. */
+export const SearchFiles: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search files" }), "notes");
+    const results = await canvas.findByRole("list", { name: "Search results" });
+    await expect(within(results).getByRole("button", { name: /^notes\.txt/ })).toBeVisible();
+  },
+};
+
+export const SearchFilesNoMatches: Story = {
+  parameters: {
+    demoHandlers: [
+      http.get("/v1/nests/:nestId/items/search", () =>
+        HttpResponse.json({ items: [], truncated: false }),
+      ),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search files" }), "zebra");
+    await expect(await canvas.findByText("No matches")).toBeVisible();
+  },
+};
+
+/**
+ * "Search pages" looks through the whole Nest by name, in place of the tree: only Nido Pages, shown
+ * by their titles, and the folders with one below, each with its folder.
+ */
+export const SearchPages: Story = {
+  args: { initialContext: "pages" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search pages" }), "notes");
+    const results = within(await canvas.findByRole("list", { name: "Search results" }));
+    await expect(results.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Notesareas",
+      "Notesresources",
+    ]);
+  },
+};
+
+export const SearchPagesNoMatches: Story = {
+  args: { initialContext: "pages" },
+  parameters: {
+    demoHandlers: [
+      http.get("/v1/nests/:nestId/items/search", () =>
+        HttpResponse.json({ items: [], truncated: false }),
+      ),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search pages" }), "zebra");
+    await expect(await canvas.findByText("No matches")).toBeVisible();
+  },
+};
+
+/** "Search projects" keeps the Projects whose titles match; "New project" sits beside it. */
+export const SearchProjects: Story = {
+  args: { initialContext: "projects" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("button", { name: "New project" })).toBeVisible();
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search projects" }), "soft");
+    const projects = within(await canvas.findByRole("navigation", { name: "Projects" }));
+    await waitFor(() =>
+      expect(projects.getAllByRole("button").map((button) => button.textContent)).toEqual([
+        "Software Project",
+      ]),
+    );
+  },
+};
+
+export const SearchProjectsNoMatches: Story = {
+  args: { initialContext: "projects" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search projects" }), "zebra");
+    await expect(await canvas.findByText("No matches")).toBeVisible();
+  },
+};
+
+/**
+ * "New", the "+" beside "Search files", opens a menu of Page, Folder, File and Project. Folder and
+ * File each open a name field first among the items of the folder it goes in, the Nest's top here.
+ * A name ending in / makes a folder either way.
+ */
+export const NewFolderOrFile: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const newButton = await canvas.findByRole("button", { name: "New" });
+    // On a computer it shows only the plus; its name says what it does.
+    await expect(newButton).toHaveTextContent("");
+    await userEvent.click(newButton);
+    const menu = await within(document.body).findByRole("menu", { name: "New" });
+    await expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Page", "Folder", "File", "Project"]);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Folder" }));
+    const field = canvas.getByRole("textbox", { name: "Name" });
+    await waitFor(() => expect(field).toHaveFocus());
+    await expect(field).toHaveAttribute("placeholder", "Folder name");
+  },
+};
+
+/** A new item's field in a closed folder opens it, and shows first among its items. */
+export const NewFileInFolder: Story = {
+  args: { newItemFolder: "resources/samples" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "New" }));
+    const menu = await within(document.body).findByRole("menu", { name: "New" });
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "File" }));
+    const field = await canvas.findByRole("textbox", { name: "Name" });
+    await waitFor(() => expect(field).toHaveFocus());
+    await expect(canvas.getByRole("button", { name: "samples contents" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(field.closest("[role=listitem]")).toHaveAttribute("aria-level", "3");
+  },
+};
+
+/** Hovering "New page" says what it does. */
+export const NewPageTooltip: Story = {
+  args: { initialContext: "pages" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.hover(await canvas.findByRole("button", { name: "New page" }));
+    await expect(await within(document.body).findByRole("tooltip")).toHaveTextContent("New page");
+  },
+};
+
+/** On a phone, "New page" floats over the bottom right of the list, with its label. */
+export const NewPageOnPhone: Story = {
+  args: { initialContext: "pages" },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const pill = await within(canvasElement).findByRole("button", { name: "New page" });
+    await expect(pill).toBeVisible();
+    await expect(pill).toHaveTextContent("New page");
+  },
+};
+
+export const Loading: Story = {
+  parameters: { demoState: "slow" },
+  play: async ({ canvasElement }) => {
+    // The activity bar keeps a status of its own, for where a moved context went.
+    await expect(
+      within(canvasElement).getByRole("status", { name: "Loading folders" }),
+    ).toBeVisible();
+  },
+};
+
+export const Failing: Story = {
+  parameters: { demoState: "error" },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole("alert")).toBeVisible();
+  },
+};
+
+/** Where items can be moved, as in the app. */
+const movable: Decorator[] = [
+  (Story) => (
+    <MoveActionsContext value={{ rename: fn(), move: fn(), movedHere: () => false }}>
+      <Story />
+    </MoveActionsContext>
+  ),
+];
+
+/** The open right-click menu's rows in order, a separator as "—". */
+async function rightClickRows(target: HTMLElement) {
+  await userEvent.pointer({ keys: "[MouseRight]", target });
+  const menu = await within(document.body).findByRole("menu", {
+    name: `Actions for ${target.textContent}`,
+  });
+  return [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((row) =>
+    row.getAttribute("role") === "separator" ? "—" : row.textContent,
+  );
+}
+
+/** Every action that applies to a file, as on a Contents card: Open in new tab, then More actions' groups. */
+const fileMenu = [
+  "Open in new tab",
+  "—",
+  "Favorite",
+  "Share",
+  "Copy link",
+  "—",
+  "Rename",
+  "Move",
+  "Download",
+  "—",
+  "History",
+  "View details",
+];
+
+/** An Explorer row's right-click menu, for a file. */
+export const ExplorerRightClick: Story = {
+  decorators: movable,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "resources contents" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "samples contents" }));
+    const pdf = await canvas.findByRole("button", { name: "sample.pdf" });
+    await expect(await rightClickRows(pdf)).toEqual(fileMenu);
+  },
+};
+
+/** A Page's right-click menu in Pages: a folder, so no Download. */
+export const PagesRightClick: Story = {
+  decorators: movable,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("tab", { name: "Pages" }));
+    const pages = within(await canvas.findByRole("navigation", { name: "Pages" }));
+    await userEvent.click(await pages.findByRole("button", { name: "resources contents" }));
+    const page = await pages.findByRole("button", { name: "Manual Page" });
+    await expect(await rightClickRows(page)).toEqual(fileMenu.filter((row) => row !== "Download"));
+  },
+};
+
+/** A project's right-click menu in Projects: a folder, so no Download. */
+export const ProjectsRightClick: Story = {
+  decorators: movable,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("tab", { name: "Projects" }));
+    const projects = within(await canvas.findByRole("navigation", { name: "Projects" }));
+    const project = await projects.findByRole("button", { name: "General Project" });
+    await expect(await rightClickRows(project)).toEqual(
+      fileMenu.filter((row) => row !== "Download"),
+    );
+  },
+};

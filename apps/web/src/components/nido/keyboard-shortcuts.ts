@@ -1,0 +1,390 @@
+import { useEffect, useRef, useState } from "react";
+import { isRecord } from "@nido/ui";
+import { useAppWindow } from "./app-window";
+import { isMacPlatform } from "./use-show-hidden";
+
+/**
+ * A shortcut's modifier key: `primary` is Ctrl, or ⌘ on macOS; `control` is Ctrl on every system;
+ * `alt` is Option on macOS.
+ */
+type Modifier = "primary" | "control" | "alt" | "shift";
+
+/**
+ * A key that runs a command: a physical key (`KeyboardEvent.code`) and the modifiers pressed with
+ * it. `appWindow` keys work only in an app window (`useAppWindow()`), since a browser tab keeps
+ * them for itself. A key with a `system` works only on macOS (`mac`) or only elsewhere (`other`).
+ */
+type Shortcut = {
+  code: string;
+  modifiers: readonly Modifier[];
+  appWindow?: true;
+  system?: "mac" | "other";
+};
+
+/**
+ * The shortcuts that run a command, keyed by the command's ID, so the Keyboard shortcuts section
+ * can list and change them once it exists. Each names a physical key, so it stays on the same key
+ * whatever the keyboard layout, and the modifiers pressed with it, exactly: no other modifier may
+ * be down. AltGr, which Windows reports as Ctrl+Alt, never matches Alt (`pressesShortcut`), so
+ * the characters it types always come through. A command can have several
+ * keys; an app window's keys come on top of the others, which keep working there.
+ */
+export const COMMAND_SHORTCUTS = {
+  "layout.toggleMaximize": [{ code: "Backslash", modifiers: ["primary"] }],
+  "tabs.close": [
+    { code: "KeyW", modifiers: ["alt"] },
+    { code: "KeyW", modifiers: ["primary"], appWindow: true },
+  ],
+  "tabs.reopen": [
+    { code: "KeyT", modifiers: ["alt", "shift"] },
+    { code: "KeyT", modifiers: ["primary", "shift"], appWindow: true },
+  ],
+  // ⌘+Tab is the Mac's own, so it's Control+Tab there too.
+  "tabs.next": [
+    { code: "Period", modifiers: ["alt"] },
+    { code: "Tab", modifiers: ["control"], appWindow: true },
+  ],
+  "tabs.previous": [
+    { code: "Comma", modifiers: ["alt"] },
+    { code: "Tab", modifiers: ["control", "shift"], appWindow: true },
+  ],
+  // A focused item's keys (`useItemTrashKeys()`). A Mac keyboard's ⌫ is Backspace.
+  "items.moveToTrash": [
+    { code: "Delete", modifiers: [], system: "other" },
+    { code: "Backspace", modifiers: ["primary"], system: "mac" },
+  ],
+  "items.delete": [
+    { code: "Delete", modifiers: ["shift"], system: "other" },
+    { code: "Backspace", modifiers: ["alt", "primary"], system: "mac" },
+  ],
+  // A Page's formatting and block keys, while the focus is in it (`page/page-keys.ts`).
+  "page.bold": [{ code: "KeyB", modifiers: ["primary"] }],
+  "page.italic": [{ code: "KeyI", modifiers: ["primary"] }],
+  "page.underline": [{ code: "KeyU", modifiers: ["primary"] }],
+  "page.strike": [{ code: "KeyS", modifiers: ["primary", "shift"] }],
+  "page.code": [{ code: "KeyE", modifiers: ["primary"] }],
+  "page.text": [{ code: "Digit0", modifiers: ["primary", "alt"] }],
+  "page.heading1": [{ code: "Digit1", modifiers: ["primary", "alt"] }],
+  "page.heading2": [{ code: "Digit2", modifiers: ["primary", "alt"] }],
+  "page.heading3": [{ code: "Digit3", modifiers: ["primary", "alt"] }],
+  "page.heading4": [{ code: "Digit4", modifiers: ["primary", "alt"] }],
+  "page.heading5": [{ code: "Digit5", modifiers: ["primary", "alt"] }],
+  "page.heading6": [{ code: "Digit6", modifiers: ["primary", "alt"] }],
+  "page.numberedList": [{ code: "Digit7", modifiers: ["primary", "shift"] }],
+  "page.bulletedList": [{ code: "Digit8", modifiers: ["primary", "shift"] }],
+  "page.toDo": [{ code: "Digit9", modifiers: ["primary", "shift"] }],
+  "page.quote": [{ code: "Period", modifiers: ["primary", "shift"] }],
+  "page.codeBlock": [{ code: "KeyC", modifiers: ["primary", "alt"] }],
+  // Opens the Link box on the selection (`page/LinkBox.tsx`).
+  "page.link": [{ code: "KeyK", modifiers: ["primary"] }],
+  // Opens a new chat from anywhere in Nido (`NewChatShortcut`); a browser tab keeps Ctrl+N for a
+  // new window, so only an app window has it.
+  "chats.new": [{ code: "KeyN", modifiers: ["primary"], appWindow: true }],
+  // Stops the reply in the chat that shows, wherever the focus is (`ChatPage.tsx`).
+  "chats.stop": [{ code: "Period", modifiers: ["primary"] }],
+  // Saves an open Page now, wherever the focus is (`PageMode.tsx`).
+  "page.save": [{ code: "KeyS", modifiers: ["primary"] }],
+} as const satisfies Record<string, readonly Shortcut[]>;
+
+export type ShortcutCommand = keyof typeof COMMAND_SHORTCUTS;
+
+const SHORTCUT_COMMANDS = Object.keys(COMMAND_SHORTCUTS).filter(
+  (command): command is ShortcutCommand => command in COMMAND_SHORTCUTS,
+);
+
+const usesModifier = (shortcut: Shortcut, modifier: Modifier) =>
+  shortcut.modifiers.some((used) => used === modifier);
+
+/** The keys `command` has on this system, macOS when `mac`. */
+const systemKeys = (command: ShortcutCommand, mac: boolean): readonly Shortcut[] =>
+  COMMAND_SHORTCUTS[command].filter(
+    (shortcut: Shortcut) => shortcut.system === undefined || (shortcut.system === "mac") === mac,
+  );
+
+/**
+ * The keys `command` takes here: on this system, and in an app window all of them, elsewhere
+ * those a tab has.
+ */
+const commandKeys = (command: ShortcutCommand, mac: boolean, appWindow: boolean) =>
+  systemKeys(command, mac).filter((shortcut) => appWindow || !shortcut.appWindow);
+
+/**
+ * The key `command`'s hints show on this system: in an app window its app window key, the one
+ * people expect there, else its first.
+ */
+export function shownShortcut(
+  command: ShortcutCommand,
+  mac: boolean,
+  appWindow: boolean,
+): Shortcut {
+  const keys = systemKeys(command, mac);
+  return (appWindow ? keys.find((shortcut) => shortcut.appWindow) : undefined) ?? keys[0]!;
+}
+
+/**
+ * The keys Preview's viewers answer while their area has focus, keyed by the command's ID for the
+ * Keyboard shortcuts section, as physical keys (`KeyboardEvent.code`) pressed without Ctrl, ⌘ or
+ * Alt, so the browser keeps Ctrl/⌘ with + − 0 for its own page zoom. Shift with an arrow pans
+ * further. `hint` is the key's label in tooltips.
+ */
+export const VIEWER_SHORTCUTS = {
+  "preview.zoomIn": { codes: ["Equal", "NumpadAdd"], hint: "+" },
+  "preview.zoomOut": { codes: ["Minus", "NumpadSubtract"], hint: "−" },
+  "preview.actualSize": { codes: ["Digit0", "Numpad0"], hint: "0" },
+  "preview.fit": { codes: ["Digit1", "Numpad1", "KeyF"], hint: "F" },
+  "preview.panLeft": { codes: ["ArrowLeft"], hint: "←" },
+  "preview.panRight": { codes: ["ArrowRight"], hint: "→" },
+  "preview.panUp": { codes: ["ArrowUp"], hint: "↑" },
+  "preview.panDown": { codes: ["ArrowDown"], hint: "↓" },
+} as const satisfies Record<string, { codes: readonly string[]; hint: string }>;
+
+export type ViewerCommand = keyof typeof VIEWER_SHORTCUTS;
+
+const VIEWER_COMMANDS = Object.keys(VIEWER_SHORTCUTS).filter(
+  (command): command is ViewerCommand => command in VIEWER_SHORTCUTS,
+);
+
+/** The viewer command `event` presses, or null: any key with Ctrl, ⌘ or Alt is the browser's. */
+export function viewerCommand(event: KeyboardEvent): ViewerCommand | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  return (
+    VIEWER_COMMANDS.find((command) =>
+      VIEWER_SHORTCUTS[command].codes.some((code) => code === event.code),
+    ) ?? null
+  );
+}
+
+/**
+ * The keys a video or audio file answers while Preview's area has focus, before the viewer's own:
+ * ← and → skip instead of panning, and F is full screen instead of Fit. Physical keys
+ * (`KeyboardEvent.code`) pressed without Ctrl, ⌘ or Alt, as for `VIEWER_SHORTCUTS`; 1 to 9 jump
+ * to 10% to 90% of the file, and 0 to its start (`mediaCommand`).
+ */
+export const MEDIA_SHORTCUTS = {
+  "media.playPause": { codes: ["KeyK", "Space"], hint: "K" },
+  "media.back": { codes: ["ArrowLeft"], hint: "←" },
+  "media.forward": { codes: ["ArrowRight"], hint: "→" },
+  "media.mute": { codes: ["KeyM"], hint: "M" },
+  "media.captions": { codes: ["KeyC"], hint: "C" },
+  "media.fullScreen": { codes: ["KeyF"], hint: "F" },
+} as const satisfies Record<string, { codes: readonly string[]; hint: string }>;
+
+export type MediaCommand = keyof typeof MEDIA_SHORTCUTS;
+
+const MEDIA_COMMANDS = Object.keys(MEDIA_SHORTCUTS).filter(
+  (command): command is MediaCommand => command in MEDIA_SHORTCUTS,
+);
+
+/**
+ * The media command `event` presses; for a digit, the share of the file to jump to, 0 for 0 to
+ * 0.9 for 9. Null for any other key, and any key with Ctrl, ⌘ or Alt.
+ */
+export function mediaCommand(event: KeyboardEvent): MediaCommand | { jumpTo: number } | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  const digit = /^(?:Digit|Numpad)(\d)$/.exec(event.code)?.[1];
+  if (digit !== undefined) return { jumpTo: Number(digit) / 10 };
+  return (
+    MEDIA_COMMANDS.find((command) =>
+      MEDIA_SHORTCUTS[command].codes.some((code) => code === event.code),
+    ) ?? null
+  );
+}
+
+// The keys' labels on a US keyboard, shown where the browser can't read the keyboard layout.
+const US_KEY_LABELS: Record<string, string> = {
+  Backslash: "\\",
+  Period: ".",
+  Comma: ",",
+  Tab: "Tab",
+};
+const usKeyLabel = (code: string) =>
+  US_KEY_LABELS[code] ?? /^(?:Key|Digit)([A-Z0-9])$/.exec(code)?.[1] ?? code;
+
+// Keys whose hint is the symbol printed on them, where `aria-keyshortcuts` still names them.
+const KEY_SYMBOLS: Record<string, string> = { Backspace: "⌫" };
+const hintKeyLabel = (code: string) => KEY_SYMBOLS[code] ?? usKeyLabel(code);
+
+/**
+ * Whether the right Alt key is held, which is AltGr on keyboards that have one. Windows reports
+ * AltGr as Ctrl+Alt, so a Ctrl+Alt shortcut stands back while it's held and AltGr's characters come
+ * through. The key itself tells: some browsers say AltGraph is down for any Ctrl+Alt on Windows,
+ * and for Option on a Mac, where there's no AltGr.
+ */
+let rightAltDown = false;
+if (typeof window !== "undefined") {
+  const track = (event: KeyboardEvent) => {
+    if (event.code === "AltRight") rightAltDown = event.type === "keydown";
+  };
+  window.addEventListener("keydown", track, true);
+  window.addEventListener("keyup", track, true);
+  window.addEventListener("blur", () => {
+    rightAltDown = false;
+  });
+}
+
+/**
+ * Whether `event` presses `shortcut`: its key with its modifiers and no others. Off a Mac, a
+ * Ctrl+Alt key pressed with the right Alt key is AltGr, and none.
+ */
+function pressesShortcut(event: KeyboardEvent, shortcut: Shortcut, mac: boolean): boolean {
+  const ctrl = usesModifier(shortcut, "control") || (!mac && usesModifier(shortcut, "primary"));
+  const meta = mac && usesModifier(shortcut, "primary");
+  return (
+    event.code === shortcut.code &&
+    event.ctrlKey === ctrl &&
+    event.metaKey === meta &&
+    event.altKey === usesModifier(shortcut, "alt") &&
+    event.shiftKey === usesModifier(shortcut, "shift") &&
+    !(ctrl && event.altKey && rightAltDown && !mac)
+  );
+}
+
+/** The key of `command` that `event` presses, of those it takes here (`commandKeys`). */
+function pressedShortcut(
+  event: KeyboardEvent,
+  command: ShortcutCommand,
+  mac: boolean,
+  appWindow: boolean,
+): Shortcut | undefined {
+  return commandKeys(command, mac, appWindow).find((shortcut) =>
+    pressesShortcut(event, shortcut, mac),
+  );
+}
+
+/** Whether `event` is one of `command`'s shortcuts here. */
+export function isCommandShortcut(
+  event: KeyboardEvent,
+  command: ShortcutCommand,
+  mac: boolean,
+  appWindow: boolean,
+): boolean {
+  return pressedShortcut(event, command, mac, appWindow) !== undefined;
+}
+
+// The modifiers `shortcut` uses, as `labels` names them, in `labels`' order.
+const modifierLabels = (shortcut: Shortcut, labels: [Modifier, string][]) =>
+  labels.filter(([modifier]) => usesModifier(shortcut, modifier)).map(([, label]) => label);
+
+/**
+ * `shortcut`'s hint, with `key` the label of its key: symbols in macOS's order (⌥⇧T, ⌘\), else
+ * names joined with + (Alt+Shift+T, Ctrl+\).
+ */
+export function shortcutHint(shortcut: Shortcut, key: string, mac: boolean): string {
+  if (mac) {
+    const symbols = [
+      ["control", "⌃"],
+      ["alt", "⌥"],
+      ["shift", "⇧"],
+      ["primary", "⌘"],
+    ] satisfies [Modifier, string][];
+    return [...modifierLabels(shortcut, symbols), key].join("");
+  }
+  const names = [
+    ["primary", "Ctrl"],
+    ["control", "Ctrl"],
+    ["alt", "Alt"],
+    ["shift", "Shift"],
+  ] satisfies [Modifier, string][];
+  return [...modifierLabels(shortcut, names), key].join("+");
+}
+
+/**
+ * The key `command`'s hint shows, for `aria-keyshortcuts`, which names a key by its US label, ⌘
+ * Meta and Option Alt.
+ */
+export function ariaShortcut(command: ShortcutCommand, mac: boolean, appWindow: boolean): string {
+  const shortcut = shownShortcut(command, mac, appWindow);
+  const names = [
+    ["primary", mac ? "Meta" : "Control"],
+    ["control", "Control"],
+    ["alt", "Alt"],
+    ["shift", "Shift"],
+  ] satisfies [Modifier, string][];
+  return [...modifierLabels(shortcut, names), usKeyLabel(shortcut.code)].join("+");
+}
+
+/**
+ * The label on the key at `code` in this keyboard's layout, such as "#" for Backslash on a UK
+ * keyboard, or null where the browser can't tell. Only some browsers have
+ * `navigator.keyboard.getLayoutMap()`, on localhost or HTTPS, and TypeScript doesn't type it.
+ */
+async function layoutKeyLabel(code: string): Promise<string | null> {
+  if (!("keyboard" in navigator)) return null;
+  const keyboard: unknown = navigator.keyboard;
+  if (!isRecord(keyboard) || typeof keyboard.getLayoutMap !== "function") return null;
+  try {
+    const layout: unknown = await Reflect.apply(keyboard.getLayoutMap, keyboard, []);
+    if (!isRecord(layout) || typeof layout.get !== "function") return null;
+    const label: unknown = Reflect.apply(layout.get, layout, [code]);
+    return typeof label === "string" && label !== "" ? label.toUpperCase() : null;
+  } catch {
+    // A page in a frame, or without permission, is refused; the US label stands in.
+    return null;
+  }
+}
+
+/**
+ * `command`'s shortcut as this keyboard shows it, for tooltips and menus: in an app window, its
+ * app window key.
+ */
+export function useShortcutHint(command: ShortcutCommand): string {
+  const mac = isMacPlatform();
+  const shortcut = shownShortcut(command, mac, useAppWindow());
+  const { code } = shortcut;
+  const [label, setLabel] = useState<{ code: string; key: string } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void layoutKeyLabel(code).then((key) => {
+      if (current && key) setLabel({ code, key });
+    });
+    return () => {
+      current = false;
+    };
+  }, [code]);
+  const key = label?.code === code ? label.key : hintKeyLabel(code);
+  return shortcutHint(shortcut, key, mac);
+}
+
+// Focus is in a dialog, such as Settings or the sidebar over the page, while one is open.
+export const inDialog = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]') !== null;
+
+/**
+ * A command a shortcut runs, given the key pressed. It returns false when it had nothing to do,
+ * so an app window key goes on to the window: Ctrl+W with no tab open closes it.
+ */
+type ShortcutRun = (event: KeyboardEvent) => boolean | void;
+
+/**
+ * Runs each of `commands` on its shortcut, anywhere on the page, also while typing, and cancels
+ * the key, so Option+W types nothing on a Mac. Holding the key runs it once. Nothing runs while a
+ * dialog is open, and an app window's keys are still cancelled then, so Ctrl+W doesn't close the
+ * window by surprise. Keys pressed inside a frame, such as an HTML file's, never reach the page.
+ */
+export function useCommandShortcuts(commands: Partial<Record<ShortcutCommand, ShortcutRun>>): void {
+  const appWindow = useAppWindow();
+  const latest = useRef({ commands, appWindow });
+  useEffect(() => {
+    latest.current = { commands, appWindow };
+  });
+  useEffect(() => {
+    const mac = isMacPlatform();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const { commands, appWindow } = latest.current;
+      for (const command of SHORTCUT_COMMANDS) {
+        const run = commands[command];
+        const shortcut = run && pressedShortcut(event, command, mac, appWindow);
+        if (!shortcut) continue;
+        if (inDialog(event.target)) {
+          if (shortcut.appWindow) event.preventDefault();
+        } else if (event.repeat || run(event) !== false || !shortcut.appWindow) {
+          event.preventDefault();
+        }
+        return;
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+}

@@ -1,0 +1,122 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, apiGet, apiSend, KEEPALIVE_LIMIT } from "./api-client";
+import { apiConnection } from "./api-connection";
+import { isNestList } from "./api-guards";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function respond(status: number, body?: unknown) {
+  return vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(
+      async () => new Response(body === undefined ? null : JSON.stringify(body), { status }),
+    );
+}
+
+async function failure(promise: Promise<unknown>): Promise<ApiError> {
+  const error = await promise.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+  if (!(error instanceof ApiError)) throw new Error("expected an ApiError");
+  return error;
+}
+
+describe("apiGet", () => {
+  it("returns an answer of the right shape and reports the API live", async () => {
+    apiConnection.report("unreachable");
+    respond(200, { nests: [] });
+    await expect(apiGet("/v1/nests", isNestList)).resolves.toEqual({ nests: [] });
+    expect(apiConnection.getState()).toBe("live");
+  });
+
+  it("is unreachable when the request fails or the proxy has no API", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    const failed = await failure(apiGet("/v1/nests", isNestList));
+    expect(failed).toMatchObject({ kind: "unreachable", status: null, code: null });
+    expect(failed.message).toBe("Unable to connect to the server.");
+    expect(apiConnection.getState()).toBe("unreachable");
+
+    vi.restoreAllMocks();
+    respond(502);
+    expect(await failure(apiGet("/v1/nests", isNestList))).toMatchObject({
+      kind: "unreachable",
+      status: 502,
+    });
+  });
+
+  it("names each refusal by its status and keeps the API's code, message and details", async () => {
+    const lastSeen = { nestId: "n1", lastKnownPath: "a/b.md", nearestExistingParent: "a" };
+    respond(404, { error: { code: "item-not-found", ...lastSeen } });
+    const missing = await failure(apiGet("/v1/items/x", isNestList));
+    expect(missing).toMatchObject({ kind: "not-found", status: 404, code: "item-not-found" });
+    expect(missing.details).toEqual({ code: "item-not-found", ...lastSeen });
+    expect(missing.message).toBe("The Nido API answered HTTP 404.");
+
+    vi.restoreAllMocks();
+    respond(409, { error: { code: "item-changed", message: "It changed." } });
+    const changed = await failure(apiGet("/v1/nests", isNestList));
+    expect(changed).toMatchObject({ kind: "conflict", code: "item-changed" });
+    expect(changed.message).toBe("It changed.");
+
+    vi.restoreAllMocks();
+    respond(400, { error: { code: "invalid-request" } });
+    expect(await failure(apiGet("/v1/nests", isNestList))).toMatchObject({ kind: "refused" });
+    expect(apiConnection.getState()).toBe("live");
+  });
+
+  it("treats the API's own 503 as a server failure, not a lost connection", async () => {
+    respond(503, { error: { code: "catalog-busy" } });
+    expect(await failure(apiGet("/v1/nests", isNestList))).toMatchObject({
+      kind: "server",
+      code: "catalog-busy",
+    });
+    expect(apiConnection.getState()).toBe("live");
+  });
+
+  it("refuses an answer of the wrong shape", async () => {
+    respond(200, { nests: "none" });
+    expect(await failure(apiGet("/v1/nests", isNestList))).toMatchObject({
+      kind: "server",
+      status: 200,
+    });
+  });
+
+  it("passes on a canceled request without reporting a lost connection", async () => {
+    apiConnection.report("live");
+    const controller = new AbortController();
+    controller.abort();
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new DOMException("Aborted", "AbortError"));
+    await expect(apiGet("/v1/nests", isNestList, { signal: controller.signal })).rejects.toThrow(
+      "Aborted",
+    );
+    expect(apiConnection.getState()).toBe("live");
+  });
+});
+
+describe("apiSend", () => {
+  it("sends the body as JSON", async () => {
+    const fetchSpy = respond(200, { nests: [] });
+    await apiSend("POST", "/v1/nests", { path: "a" }, isNestList);
+    expect(fetchSpy).toHaveBeenCalledWith("/v1/nests", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"path":"a"}',
+    });
+  });
+
+  it("sends with keepalive when asked and the body fits its 64 KB, and as usual when it doesn't", async () => {
+    const fetchSpy = respond(200, { nests: [] });
+    const keepalive = () => fetchSpy.mock.lastCall?.[1]?.keepalive;
+    await apiSend("POST", "/v1/nests", { path: "a" }, isNestList, { keepalive: true });
+    expect(keepalive()).toBe(true);
+    // Counted in bytes: "é" is two in UTF-8, so this body is a little over the limit.
+    const path = "é".repeat(KEEPALIVE_LIMIT / 2);
+    await apiSend("POST", "/v1/nests", { path }, isNestList, { keepalive: true });
+    expect(keepalive()).toBeUndefined();
+    await apiSend("POST", "/v1/nests", { path: "a" }, isNestList);
+    expect(keepalive()).toBeUndefined();
+  });
+});

@@ -1,0 +1,342 @@
+// Small checks for the Chats answers and events the browser reads. The browser imports these and
+// the contract's types, never the zod schemas, so zod stays out of its bundle. Keep this module's
+// imports type-only.
+//
+// The API is local and trusted, so these check every top-level field and each kind's own fields,
+// not every limit: the schemas refuse more than the guards do, never less.
+
+import type {
+  AgentAdapter,
+  AgentInstallAnswer,
+  AgentListAnswer,
+  AgentSummary,
+  InstallAsker,
+  FolderCheckAnswer,
+  NewThreadAnswer,
+  RequestAnswered,
+  SendMessageAnswer,
+  StopAnswer,
+  ThreadAnswer,
+  ThreadListAnswer,
+  TimelineWindow,
+} from "./api";
+import type { AgentChoice, FileChange } from "./basics";
+import type { ChatsEvent } from "./events";
+import type { AgentInstallEvent, InstallEnd, InstallFailureReason, InstallStep } from "./installs";
+import type { ThreadHead, ThreadState } from "./thread";
+import type { PendingRequest, RequestAnswer, TimelineItem } from "./timeline";
+import type { TurnRecord, TurnStatus } from "./turn";
+
+type Guard<T> = (value: unknown) => value is T;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const isString = (value: unknown): value is string => typeof value === "string";
+const isStringOrNull = (value: unknown) => value === null || isString(value);
+const isCount = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0;
+const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
+
+function isArrayOf<T>(value: unknown, guard: Guard<T>): value is T[] {
+  return Array.isArray(value) && value.every(guard);
+}
+
+// A record of every value, so the compiler flags a guard that misses one the schema added.
+function isOneOf<T extends string>(known: Record<T, true>): Guard<T> {
+  return (value: unknown): value is T => isString(value) && Object.hasOwn(known, value);
+}
+
+const isTurnStatus = isOneOf<TurnStatus>({
+  running: true,
+  waiting: true,
+  finished: true,
+  stopped: true,
+  interrupted: true,
+  failed: true,
+  refused: true,
+  limit: true,
+});
+const isThreadState = isOneOf<ThreadState>({
+  idle: true,
+  running: true,
+  waiting: true,
+  interrupted: true,
+  failed: true,
+});
+const isRequestAnswer = isOneOf<RequestAnswer>({ "allow-once": true, deny: true });
+const isAgentStatus = isOneOf<AgentSummary["status"]>({
+  ready: true,
+  "not-installed": true,
+  "too-old": true,
+});
+const isAdapterState = isOneOf<AgentAdapter["state"]>({
+  "not-installed": true,
+  installing: true,
+  installed: true,
+});
+
+function isAgentChoice(value: unknown): value is AgentChoice {
+  return (
+    isRecord(value) &&
+    isString(value.agent) &&
+    isStringOrNull(value.model) &&
+    isStringOrNull(value.effort) &&
+    isStringOrNull(value.mode)
+  );
+}
+
+function isFileChange(value: unknown): value is FileChange {
+  return isRecord(value) && isString(value.path) && isCount(value.added) && isCount(value.removed);
+}
+
+export function isThreadHead(value: unknown): value is ThreadHead {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.title) &&
+    isString(value.folder) &&
+    isString(value.createdAt) &&
+    isString(value.lastActivityAt) &&
+    isBoolean(value.archived) &&
+    isThreadState(value.state) &&
+    isAgentChoice(value.next) &&
+    isArrayOf(value.agents, isString) &&
+    isStringOrNull(value.branch) &&
+    isCount(value.turns)
+  );
+}
+
+export function isTurnRecord(value: unknown): value is TurnRecord {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isStringOrNull(value.parent) &&
+    isString(value.agent) &&
+    isStringOrNull(value.adapterVersion) &&
+    isStringOrNull(value.model) &&
+    isStringOrNull(value.effort) &&
+    isStringOrNull(value.mode) &&
+    isTurnStatus(value.status) &&
+    isString(value.startedAt) &&
+    isStringOrNull(value.endedAt) &&
+    isStringOrNull(value.stopReason) &&
+    (value.context === null ||
+      (isRecord(value.context) && isCount(value.context.used) && isCount(value.context.size))) &&
+    (value.cost === null ||
+      (isRecord(value.cost) &&
+        typeof value.cost.amount === "number" &&
+        isString(value.cost.currency))) &&
+    isStringOrNull(value.checkpointBefore) &&
+    isStringOrNull(value.checkpointAfter) &&
+    isArrayOf(value.files, isFileChange) &&
+    isArrayOf(value.agentFiles, isString) &&
+    isStringOrNull(value.editOf)
+  );
+}
+
+/** Each item kind's own fields, past `id`, `turnId` and `kind`. */
+function hasItemFields(item: Record<string, unknown>): boolean {
+  switch (item.kind) {
+    case "message":
+      return isString(item.turnId) && isString(item.text) && isString(item.sentAt);
+    case "reply-text":
+      return isString(item.text);
+    case "step":
+      return (
+        isString(item.stepKind) &&
+        isString(item.title) &&
+        isString(item.status) &&
+        isString(item.startedAt) &&
+        isStringOrNull(item.endedAt)
+      );
+    case "thinking":
+      return isString(item.text) && isString(item.startedAt) && isStringOrNull(item.endedAt);
+    case "summary":
+      return isCount(item.durationMs) && isCount(item.steps) && isCount(item.failedSteps);
+    case "record":
+      return isRequestAnswer(item.answer) && isString(item.title) && isBoolean(item.endedTurn);
+    case "plan":
+      return isArrayOf(
+        item.entries,
+        (entry): entry is unknown =>
+          isRecord(entry) && isString(entry.text) && isString(entry.status),
+      );
+    case "divider":
+      return isString(item.agent);
+    case "event":
+      return isString(item.text);
+    case "notice":
+      return isString(item.tone) && isString(item.text);
+    case "files":
+      return isArrayOf(item.files, isFileChange);
+    case "setup":
+      return isArrayOf(
+        item.steps,
+        (step): step is unknown => isRecord(step) && isString(step.title) && isString(step.status),
+      );
+    default:
+      return false;
+  }
+}
+
+export function isTimelineItem(value: unknown): value is TimelineItem {
+  return (
+    isRecord(value) && isString(value.id) && isStringOrNull(value.turnId) && hasItemFields(value)
+  );
+}
+
+export function isPendingRequest(value: unknown): value is PendingRequest {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.turnId) &&
+    value.kind === "permission" &&
+    isString(value.title) &&
+    isStringOrNull(value.text) &&
+    isString(value.openedAt)
+  );
+}
+
+export function isChatsEvent(value: unknown): value is ChatsEvent {
+  if (!isRecord(value) || !isString(value.thread) || !isCount(value.seq)) return false;
+  switch (value.type) {
+    case "thread":
+      return isThreadHead(value.head);
+    case "turn":
+      return isTurnRecord(value.turn);
+    case "item":
+      return isTimelineItem(value.item);
+    case "text":
+      return isString(value.itemId) && isString(value.append);
+    case "request":
+      return isPendingRequest(value.request);
+    case "request-closed":
+      return (
+        isString(value.requestId) && (isRequestAnswer(value.answer) || value.answer === "cancelled")
+      );
+    case "resync":
+      return true;
+    default:
+      return false;
+  }
+}
+
+export function isThreadListAnswer(value: unknown): value is ThreadListAnswer {
+  return isRecord(value) && isArrayOf(value.threads, isThreadHead);
+}
+
+export function isThreadAnswer(value: unknown): value is ThreadAnswer {
+  return isRecord(value) && isThreadHead(value.thread);
+}
+
+export function isSendMessageAnswer(value: unknown): value is SendMessageAnswer {
+  return (
+    isRecord(value) && isString(value.key) && isString(value.turnId) && isBoolean(value.queued)
+  );
+}
+
+export function isNewThreadAnswer(value: unknown): value is NewThreadAnswer {
+  return isRecord(value) && isThreadHead(value.thread) && isSendMessageAnswer(value.message);
+}
+
+export function isFolderCheckAnswer(value: unknown): value is FolderCheckAnswer {
+  return isRecord(value) && isString(value.folder);
+}
+
+export function isTimelineWindow(value: unknown): value is TimelineWindow {
+  return (
+    isRecord(value) &&
+    isArrayOf(value.items, isTimelineItem) &&
+    isArrayOf(value.turns, isTurnRecord) &&
+    isArrayOf(value.requests, isPendingRequest) &&
+    isBoolean(value.hasMore) &&
+    isCount(value.seq)
+  );
+}
+
+export function isStopAnswer(value: unknown): value is StopAnswer {
+  return isRecord(value) && isStringOrNull(value.turnId);
+}
+
+export function isRequestAnswered(value: unknown): value is RequestAnswered {
+  return isRecord(value) && isString(value.requestId) && isRequestAnswer(value.answer);
+}
+
+function isAgentSummary(value: unknown): value is AgentSummary {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isString(value.programName) &&
+    isStringOrNull(value.version) &&
+    isAgentStatus(value.status) &&
+    (value.adapter === null || isAgentAdapter(value.adapter))
+  );
+}
+
+const isInstallAsker = isOneOf<InstallAsker>({ screen: true, agent: true });
+
+function isAgentAdapter(value: unknown): value is AgentAdapter {
+  return (
+    isRecord(value) &&
+    isAdapterState(value.state) &&
+    isStringOrNull(value.version) &&
+    isStringOrNull(value.listedVersion) &&
+    isStringOrNull(value.installedAt) &&
+    (value.askedBy === null || isInstallAsker(value.askedBy))
+  );
+}
+
+export function isAgentListAnswer(value: unknown): value is AgentListAnswer {
+  return isRecord(value) && isArrayOf(value.agents, isAgentSummary);
+}
+
+export function isAgentInstallAnswer(value: unknown): value is AgentInstallAnswer {
+  return isRecord(value) && isAgentAdapter(value.adapter);
+}
+
+const isFailureReason = isOneOf<InstallFailureReason>({
+  unreachable: true,
+  timeout: true,
+  "registry-refused": true,
+  "not-listed": true,
+  "entry-refused": true,
+  "version-missing": true,
+  integrity: true,
+  "disk-full": true,
+  "adapter-invalid": true,
+  "start-check": true,
+  failed: true,
+});
+
+function isInstallStep(value: unknown): value is InstallStep {
+  if (!isRecord(value)) return false;
+  if (value.kind === "finding-version") return true;
+  return (
+    (value.kind === "downloading" || value.kind === "starting") &&
+    isString(value.version) &&
+    isCount(value.bytes)
+  );
+}
+
+function isInstallEnd(value: unknown): value is InstallEnd {
+  if (!isRecord(value)) return false;
+  if (value.kind === "installed") return isString(value.version);
+  if (value.kind === "failed") return isFailureReason(value.reason);
+  return value.kind === "canceled";
+}
+
+export function isAgentInstallEvent(value: unknown): value is AgentInstallEvent {
+  if (
+    !isRecord(value) ||
+    !isString(value.agentId) ||
+    !isString(value.startedAt) ||
+    !isCount(value.elapsedMs) ||
+    !isInstallAsker(value.askedBy)
+  ) {
+    return false;
+  }
+  if (value.type === "install-step") return isInstallStep(value.step);
+  return value.type === "install-ended" && isInstallEnd(value.end);
+}

@@ -1,0 +1,322 @@
+import { z } from "zod";
+import type { FileSystem } from "../filesystem/filesystem.js";
+import type { AdoptionConflictCode } from "./adoption.js";
+import type { ProtectedName } from "./mutation-safety.js";
+import type { MoveLinkPlan } from "./move-links.js";
+import type { TrashEntry } from "./trash-types.js";
+import type { DiscoveryEntry } from "./types.js";
+
+export type ContentTransferOperation = "copy" | "move";
+
+export type TransferSnapshotEntry =
+  | { path: string; kind: "directory" }
+  | { path: string; kind: "file"; sha256: string; bytes: number };
+
+export type ContentTransferSnapshot = {
+  kind: "file" | "directory";
+  entries: TransferSnapshotEntry[];
+  digest: string;
+  totalBytes: number;
+};
+
+export type ContentTransferConflictCode =
+  | AdoptionConflictCode
+  | "source-tree-unsafe"
+  | "source-identity-conflict"
+  | "source-target-overlap"
+  | "copy-would-duplicate-identity"
+  | "target-identity-conflict"
+  | "target-not-in-nest"
+  | "stale-source"
+  | "stale-target"
+  /** A file the move's link step edits changed after the plan. */
+  | "stale-links";
+
+export type ContentTransferConflict = {
+  code: ContentTransferConflictCode;
+  message: string;
+  path: string;
+  /** For `target-protected`: the `.nido` or `.git` in the target, when Core can name it. */
+  protectedName?: ProtectedName;
+};
+
+export type ContentTransferPlan = {
+  schema: "nido.transfer-plan.v1";
+  id: string;
+  operation: ContentTransferOperation;
+  status: "ready" | "conflict";
+  source: DiscoveryEntry | null;
+  sourceRootPath: string;
+  sourcePath: string;
+  targetRootPath: string;
+  targetPath: string;
+  nestRootPath: string | null;
+  sourceNestRootPath?: string | null;
+  identityMigrations?: ContentIdentityMigration[];
+  snapshot: ContentTransferSnapshot | null;
+  conflicts: ContentTransferConflict[];
+  /** For a move that's ready: the link edits it needs. A copy changes no link. */
+  links?: MoveLinkPlan | null;
+  /** The item at the target goes to trash when the transfer runs, before anything is copied. */
+  replacesTarget?: boolean;
+  requiresConfirmation: true;
+};
+
+/**
+ * What to do when the target's name is taken: keep both, giving what arrives the first free
+ * "name (2)", or replace, moving the item there to trash first. Without it, a taken name is the
+ * conflict `target-exists`.
+ */
+export type ContentTransferIfTaken = "keep-both" | "replace";
+
+/**
+ * The record kinds a transfer carries. Symlinks are refused, and unsupported items can't be
+ * transferred.
+ */
+export const TransferredRecordKindSchema = z.enum(["file", "container", "page", "reference"]);
+export type TransferredRecordKind = z.infer<typeof TransferredRecordKindSchema>;
+
+export type ContentIdentityMigration = {
+  id: string;
+  targetId?: string;
+  kind: TransferredRecordKind;
+  sourceNestRootPath: string;
+  sourcePath: string;
+  targetNestRootPath: string;
+  targetPath: string;
+};
+
+/**
+ * How the move or copy was approved: a person answered the CLI's prompt, `--yes` was passed, a
+ * client asked the local API, which can't tell a person from a script, or `nido move` ran, which
+ * asks no question.
+ */
+export const TransferAuthoritySchema = z.enum([
+  "local-interactive",
+  "local-scripted",
+  "local-api",
+  "local-cli",
+]);
+export type TransferAuthority = z.infer<typeof TransferAuthoritySchema>;
+
+export type ContentTransferApproval = {
+  confirmed: true;
+  planId: string;
+  authority: TransferAuthority;
+};
+
+/**
+ * What a transfer did. `replaced`: the trash entry of the item a Replace moved out of the target,
+ * while it's still in the trash. A transfer that's done keeps it there; one blocked or rolled back
+ * puts it back, and names it only when it couldn't.
+ */
+export type ContentTransferExecutionResult =
+  | {
+      status: "complete";
+      id: string;
+      operation: ContentTransferOperation;
+      sourcePath: string;
+      targetPath: string;
+      auditPath: string;
+      recovered: boolean;
+      /** What a move did to the links that reach what moved. Null for a copy. */
+      links: TransferLinkResult | null;
+      replaced?: TrashEntry;
+    }
+  | { status: "blocked"; conflicts: ContentTransferConflict[]; replaced?: TrashEntry }
+  | {
+      status: "interrupted";
+      id: string;
+      message: string;
+      recovery: "rolled-back" | "required";
+      transactionPath: string | null;
+      replaced?: TrashEntry;
+    };
+
+export type TransferFileSystem = Pick<
+  FileSystem,
+  "stat" | "readText" | "writeText" | "mkdir" | "readdir" | "remove" | "rename" | "isWritable"
+> &
+  Pick<
+    Partial<FileSystem>,
+    | "readBytes"
+    | "readByteChunks"
+    | "writeBytesExclusive"
+    | "writeTextExclusive"
+    | "appendText"
+    | "copyFileExclusive"
+    | "mkdirExclusive"
+    | "removeFile"
+    | "removeDirectory"
+    | "describe"
+    | "chmod"
+    | "chown"
+    | "syncFile"
+  >;
+
+export type ContentTransferPlanOptions = ContentTransferOptions & {
+  /** When the target's name is taken. */
+  ifTaken?: ContentTransferIfTaken;
+  /** A move leaves every link as written. */
+  leaveLinks?: boolean;
+  /** A move leaves the links in these files and folders, as absolute paths, as written. */
+  leaveLinksIn?: string[];
+};
+
+/** The link step's result: the files it edited and those it left. */
+export type TransferLinkResult = {
+  edited: Extract<LinkFileOutcome, { outcome: "edited" }>[];
+  skipped: Extract<LinkFileOutcome, { outcome: "skipped" }>[];
+};
+
+export type ContentTransferOptions = {
+  fs?: TransferFileSystem;
+  idFactory?: () => string;
+  now?: () => string;
+};
+
+export const SnapshotEntrySchema = z.discriminatedUnion("kind", [
+  z.object({ path: z.string(), kind: z.literal("directory") }),
+  z.object({
+    path: z.string(),
+    kind: z.literal("file"),
+    sha256: z.string(),
+    bytes: z.number().int().nonnegative(),
+  }),
+]);
+
+export const SnapshotSchema = z.object({
+  kind: z.enum(["file", "directory"]),
+  entries: z.array(SnapshotEntrySchema),
+  digest: z.string(),
+  totalBytes: z.number().int().nonnegative(),
+});
+
+const ContentIdentityMigrationSchema = z.object({
+  id: z.string(),
+  targetId: z.string().optional(),
+  // Wider than before, so transactions saved with only file and folder records still parse.
+  kind: TransferredRecordKindSchema,
+  sourceNestRootPath: z.string(),
+  sourcePath: z.string(),
+  targetNestRootPath: z.string(),
+  targetPath: z.string(),
+});
+
+const LinkEditFileSchema = z.object({
+  nestRootPath: z.string(),
+  path: z.string(),
+  editNestRootPath: z.string(),
+  editPath: z.string(),
+  movesWithSource: z.boolean(),
+  sha256: z.string(),
+  edits: z.array(
+    z.object({
+      start: z.number().int().nonnegative(),
+      end: z.number().int().nonnegative(),
+      line: z.number().int().positive(),
+      before: z.string(),
+      after: z.string(),
+      replacement: z.string(),
+      note: z.enum(["made-full-path", "still-broken"]).nullable(),
+    }),
+  ),
+});
+
+/** A file of a move's link step, by its Nest and its path before the move. */
+const LinkFileKeySchema = z.object({ nestRootPath: z.string(), path: z.string() });
+
+/** The file's place after the move, where it's edited. */
+const LinkFilePlacesSchema = LinkFileKeySchema.extend({
+  editNestRootPath: z.string(),
+  editPath: z.string(),
+});
+
+/** What the link step did with one file. */
+export const LinkFileOutcomeSchema = z.discriminatedUnion("outcome", [
+  LinkFilePlacesSchema.extend({
+    outcome: z.literal("edited"),
+    links: z.number().int().nonnegative(),
+  }),
+  LinkFilePlacesSchema.extend({
+    outcome: z.literal("skipped"),
+    reason: z.enum([
+      "git-repository",
+      "syncthing",
+      "unwritable",
+      "not-utf8",
+      "unreadable",
+      "check-failed",
+      "changed",
+    ]),
+    links: z.number().int().nonnegative().nullable(),
+  }),
+]);
+export type LinkFileOutcome = z.infer<typeof LinkFileOutcomeSchema>;
+
+export const TransferTransactionSchema = z.object({
+  // v2 keeps its per-entry progress in a separate log (`transfer-state.ts`). v1 has none, so its
+  // record alone is the whole state. An older Nido refuses v2 rather than miss the log. v3 adds a
+  // move's link step, which an older Nido would skip.
+  schema: z.enum([
+    "nido.transfer-transaction.v1",
+    "nido.transfer-transaction.v2",
+    "nido.transfer-transaction.v3",
+  ]),
+  id: z.string(),
+  operation: z.enum(["copy", "move"]),
+  stage: z.enum(["copying", "verifying", "removing-source", "updating-links", "finalizing"]),
+  authority: TransferAuthoritySchema,
+  startedAt: z.string(),
+  updatedAt: z.string(),
+  /**
+   * The process running the transfer, so that another one doesn't recover it at the same time.
+   * Null once it stops without finishing, and in a record from before Nido named it.
+   */
+  runner: z
+    .object({ pid: z.number().int().positive(), startedAt: z.string().nullable() })
+    .nullable()
+    .default(null),
+  sourceRootPath: z.string(),
+  sourcePath: z.string(),
+  targetRootPath: z.string(),
+  targetPath: z.string(),
+  nestRootPath: z.string(),
+  sourceNestRootPath: z.string().nullable().default(null),
+  identityMigrations: z.array(ContentIdentityMigrationSchema).default([]),
+  // Transitional read support for transactions written during early reconciliation dogfood.
+  identityMigration: ContentIdentityMigrationSchema.nullable().optional(),
+  snapshot: SnapshotSchema,
+  createdTargetPaths: z.array(z.string()),
+  removedSourcePaths: z.array(z.string()),
+  pendingTargetPath: z.string().nullable(),
+  pendingSourcePath: z.string().nullable(),
+  /** The files whose links the move updates, as the reviewed plan has them. */
+  linkFiles: z.array(LinkEditFileSchema).default([]),
+  /** What the link step did, file by file. */
+  linkOutcomes: z.array(LinkFileOutcomeSchema).default([]),
+  /** A file being written, with the sha256 it has once written, so recovery knows it's done. */
+  pendingLinkFile: LinkFileKeySchema.extend({ sha256: z.string(), links: z.number().int() })
+    .nullable()
+    .default(null),
+});
+
+export type TransferTransaction = z.infer<typeof TransferTransactionSchema>;
+
+/**
+ * One step of a transfer's progress: the fields it sets, with a path added to
+ * `createdTargetPaths` or `removedSourcePaths`. One line of the progress log each.
+ */
+export const TransferProgressSchema = z
+  .object({
+    at: z.string(),
+    pendingTargetPath: z.string().nullable().optional(),
+    createdTargetPath: z.string().optional(),
+    pendingSourcePath: z.string().nullable().optional(),
+    removedSourcePath: z.string().optional(),
+    pendingLinkFile: TransferTransactionSchema.shape.pendingLinkFile.optional(),
+    linkOutcome: LinkFileOutcomeSchema.optional(),
+  })
+  .strict();
+
+export type TransferProgress = Omit<z.infer<typeof TransferProgressSchema>, "at">;

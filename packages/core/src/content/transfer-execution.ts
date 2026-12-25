@@ -1,0 +1,598 @@
+import { dirname, relative, resolve, sep } from "node:path";
+import { fileErrorCode } from "../filesystem/file-errors.js";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
+import { refreshNestCatalog } from "./catalog.js";
+import type { CatalogStateFileSystem } from "./catalog-state.js";
+import {
+  loadIdentityRecords,
+  removeItemIdentityRecord,
+  saveItemIdentityRecord,
+} from "./item-identity-records.js";
+import {
+  assertWritable,
+  copyFileExclusive,
+  hashFile,
+  requireTransferFs,
+  type ExecutableTransferFileSystem,
+} from "./transfer-filesystem.js";
+import {
+  currentPlanConflicts,
+  isTransferredRecord,
+  loadTransferredRecords,
+  transferConflict,
+} from "./transfer-plan.js";
+import {
+  absoluteFromSnapshot,
+  scanExistingSourceRemainder,
+  snapshotEntry,
+  verifySnapshotAt,
+} from "./transfer-snapshot.js";
+import { transferLinkResult, updateTransferLinks } from "./transfer-links.js";
+import { moveToTrash } from "./trash.js";
+import { putBackFromTrash } from "./trash-restore.js";
+import type { TrashEntry } from "./trash-types.js";
+import { claimTransfer, releaseTransfer, releaseTransferHere } from "./transfer-runner.js";
+import {
+  checkpointTransfer,
+  recordTransferProgress,
+  removeTransferTransaction,
+  saveTransferTransaction,
+  tryWriteTransferAudit,
+  writeTransferAudit,
+} from "./transfer-state.js";
+import type {
+  ContentTransferApproval,
+  ContentTransferExecutionResult,
+  ContentTransferOptions,
+  ContentTransferPlan,
+  TransferProgress,
+  TransferTransaction,
+} from "./transfer-types.js";
+
+function domainRelative(root: string, absolute: string): string {
+  const value = relative(resolve(root), resolve(absolute)).split(sep).join("/");
+  return value === "" ? "." : value;
+}
+
+async function refreshTransferRootCatalogs(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  source: "on-demand" | "nido-operation",
+): Promise<void> {
+  const roots = new Set<string>();
+  if (tx.sourceNestRootPath) roots.add(resolve(tx.sourceNestRootPath));
+  roots.add(resolve(tx.nestRootPath));
+
+  if (source === "on-demand") {
+    for (const root of roots) {
+      await refreshNestCatalog(root, { fs, source });
+    }
+    return;
+  }
+
+  if (
+    tx.operation === "move" &&
+    tx.sourceNestRootPath &&
+    resolve(tx.sourceNestRootPath) === resolve(tx.nestRootPath)
+  ) {
+    const sourceAbsolute = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
+    const targetAbsolute = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
+    await refreshNestCatalog(tx.nestRootPath, {
+      fs,
+      source,
+      intents: [
+        {
+          type: "move",
+          fromPath: domainRelative(tx.nestRootPath, sourceAbsolute),
+          toPath: domainRelative(tx.nestRootPath, targetAbsolute),
+        },
+      ],
+    });
+    return;
+  }
+
+  if (tx.sourceNestRootPath) {
+    await refreshNestCatalog(tx.sourceNestRootPath, { fs, source });
+  }
+  if (!tx.sourceNestRootPath || resolve(tx.sourceNestRootPath) !== resolve(tx.nestRootPath)) {
+    await refreshNestCatalog(tx.nestRootPath, { fs, source });
+  }
+}
+
+async function migrateTransferIdentity(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+): Promise<void> {
+  const migrations = [
+    ...(tx.identityMigrations ?? []),
+    ...(tx.identityMigration ? [tx.identityMigration] : []),
+  ].filter(
+    (migration, index, all) =>
+      all.findIndex((candidate) => candidate.id === migration.id) === index,
+  );
+  if (migrations.length === 0) return;
+  const stateFs: CatalogStateFileSystem = fs;
+  for (const migration of migrations) {
+    const targetId = migration.targetId ?? migration.id;
+    const sameNest =
+      resolve(migration.sourceNestRootPath) === resolve(migration.targetNestRootPath);
+    const sourceRecords = await loadTransferredRecords(migration.sourceNestRootPath, stateFs);
+    // Every kind, for the ID: they all share `.nido/content/<id>.json`.
+    const targetRecords = await loadIdentityRecords(migration.targetNestRootPath, stateFs);
+    const sourceRecord = sourceRecords.find(
+      (record) => record.id === migration.id && record.status === "active",
+    );
+    const targetRecord = targetRecords.find((record) => record.id === targetId);
+    const targetPathConflict = targetRecords.find(
+      (record) =>
+        isTransferredRecord(record) &&
+        record.status === "active" &&
+        record.path === migration.targetPath &&
+        record.id !== targetId,
+    );
+
+    if (targetPathConflict) {
+      throw new Error(`Target identity path is already owned: "${migration.targetPath}"`);
+    }
+
+    if (tx.operation === "copy") {
+      if (
+        !sourceRecord ||
+        sourceRecord.path !== migration.sourcePath ||
+        sourceRecord.kind !== migration.kind
+      ) {
+        throw new Error(`Source identity changed before copy finalization: "${migration.id}"`);
+      }
+      if (
+        targetRecord &&
+        (targetRecord.path !== migration.targetPath || targetRecord.kind !== migration.kind)
+      ) {
+        throw new Error(`Target copy identity UUID is already bound elsewhere: "${targetId}"`);
+      }
+      if (!targetRecord) {
+        await saveItemIdentityRecord(
+          migration.targetNestRootPath,
+          {
+            schema: "nido.item-identity.v1",
+            id: targetId,
+            kind: migration.kind,
+            path: migration.targetPath,
+            status: "active",
+          },
+          stateFs,
+        );
+      }
+      continue;
+    }
+
+    if (sameNest) {
+      if (!sourceRecord) {
+        throw new Error(`Source identity disappeared before migration: "${migration.id}"`);
+      }
+      if (
+        sourceRecord.kind !== migration.kind ||
+        (sourceRecord.path !== migration.sourcePath && sourceRecord.path !== migration.targetPath)
+      ) {
+        throw new Error(`Source identity changed before migration: "${migration.id}"`);
+      }
+      if (sourceRecord.path !== migration.targetPath) {
+        await saveItemIdentityRecord(
+          migration.targetNestRootPath,
+          {
+            schema: "nido.item-identity.v1",
+            id: migration.id,
+            kind: migration.kind,
+            path: migration.targetPath,
+            status: "active",
+          },
+          stateFs,
+        );
+      }
+      continue;
+    }
+
+    if (
+      targetRecord &&
+      (targetRecord.path !== migration.targetPath || targetRecord.kind !== migration.kind)
+    ) {
+      throw new Error(`Target identity UUID is already bound elsewhere: "${migration.id}"`);
+    }
+    if (
+      sourceRecord &&
+      (sourceRecord.path !== migration.sourcePath || sourceRecord.kind !== migration.kind)
+    ) {
+      throw new Error(`Source identity changed before migration: "${migration.id}"`);
+    }
+    if (!sourceRecord && !targetRecord) {
+      throw new Error(`Source identity disappeared before migration: "${migration.id}"`);
+    }
+
+    if (!targetRecord) {
+      await saveItemIdentityRecord(
+        migration.targetNestRootPath,
+        {
+          schema: "nido.item-identity.v1",
+          id: migration.id,
+          kind: migration.kind,
+          path: migration.targetPath,
+          status: "active",
+        },
+        stateFs,
+      );
+    }
+    if (sourceRecord) {
+      await removeItemIdentityRecord(migration.sourceNestRootPath, migration.id, stateFs);
+    }
+  }
+}
+
+export async function finalizeTransferDomainState(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+): Promise<void> {
+  await migrateTransferIdentity(fs, tx);
+  await refreshTransferRootCatalogs(fs, tx, "nido-operation");
+}
+
+async function copySnapshot(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  now: () => string,
+): Promise<void> {
+  const sourceRoot = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
+  const targetRoot = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
+
+  // Each line of the progress log records the entry just copied and names the next one, so a big
+  // folder costs one line per entry instead of two. A crash between them leaves the copied entry
+  // pending, as a crash right after copying it always did, and rollback checks it before removing.
+  let created: string | null = null;
+  const step = (pendingTargetPath: string | null): TransferProgress => {
+    const progress: TransferProgress = { pendingTargetPath };
+    if (created !== null) progress.createdTargetPath = created;
+    created = null;
+    return progress;
+  };
+  for (const entry of tx.snapshot.entries) {
+    const source = absoluteFromSnapshot(sourceRoot, entry.path);
+    const target = absoluteFromSnapshot(targetRoot, entry.path);
+    await recordTransferProgress(fs, tx, step(entry.path), now);
+    await assertWritable(fs, dirname(target), "Transfer destination parent");
+
+    try {
+      if (entry.kind === "directory") {
+        await fs.mkdirExclusive(target);
+      } else {
+        await copyFileExclusive(fs, source, target);
+      }
+    } catch (error) {
+      // EEXIST means Nido never established ownership of the destination path.
+      // Clear the pending path so rollback cannot delete another writer's file.
+      if (fileErrorCode(error) === "EEXIST") {
+        await recordTransferProgress(fs, tx, { pendingTargetPath: null }, now);
+      }
+      throw error;
+    }
+    created = entry.path;
+  }
+  if (created !== null) await recordTransferProgress(fs, tx, step(null), now);
+}
+
+export async function rollbackCreatedTarget(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+): Promise<{ complete: boolean; message?: string }> {
+  const targetRoot = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
+  const candidates = [...tx.createdTargetPaths];
+  if (tx.pendingTargetPath && !candidates.includes(tx.pendingTargetPath)) {
+    candidates.push(tx.pendingTargetPath);
+  }
+
+  for (const relativePath of candidates.slice().reverse()) {
+    const expected = snapshotEntry(tx.snapshot, relativePath);
+    if (!expected) continue;
+    const absolute = absoluteFromSnapshot(targetRoot, relativePath);
+    const stat = await fs.stat(absolute);
+    if (!stat) continue;
+    await assertWritable(fs, dirname(absolute), "Transfer rollback parent");
+
+    if (expected.kind === "file") {
+      if (stat.kind !== "file") {
+        return {
+          complete: false,
+          message: `Rollback blocked by changed target: "${relativePath}"`,
+        };
+      }
+      const hashed = await hashFile(fs, absolute);
+      if (hashed.sha256 !== expected.sha256) {
+        return {
+          complete: false,
+          message: `Rollback refused to remove changed target: "${relativePath}"`,
+        };
+      }
+      await fs.removeFile(absolute);
+      continue;
+    }
+
+    if (stat.kind !== "directory") {
+      return { complete: false, message: `Rollback blocked by changed target: "${relativePath}"` };
+    }
+    if ((await fs.readdir(absolute)).length > 0) {
+      return {
+        complete: false,
+        message: `Rollback refused to remove non-empty target: "${relativePath}"`,
+      };
+    }
+    await fs.removeDirectory(absolute);
+  }
+  return { complete: true };
+}
+
+export async function removeSourceSafely(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  now: () => string,
+): Promise<void> {
+  const sourceRoot = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
+  const current = await scanExistingSourceRemainder(fs, sourceRoot, tx.snapshot);
+  if (!current) return;
+
+  // One line per entry, as in `copySnapshot`: each records the entry just removed and names the next.
+  let removed: string | null = null;
+  const step = (pendingSourcePath: string | null): TransferProgress => {
+    const progress: TransferProgress = { pendingSourcePath };
+    if (removed !== null) progress.removedSourcePath = removed;
+    removed = null;
+    return progress;
+  };
+  const entries = current.entries.slice().reverse();
+  for (const entry of entries) {
+    const absolute = absoluteFromSnapshot(sourceRoot, entry.path);
+    await recordTransferProgress(fs, tx, step(entry.path), now);
+    const stat = await fs.stat(absolute);
+    if (!stat) continue;
+    await assertWritable(fs, dirname(absolute), "Move source parent");
+
+    if (entry.kind === "file") {
+      if (stat.kind !== "file") throw new Error(`Source changed before removal: "${entry.path}"`);
+      const hashed = await hashFile(fs, absolute);
+      if (hashed.sha256 !== entry.sha256) {
+        throw new Error(`Source changed before removal: "${entry.path}"`);
+      }
+      await fs.removeFile(absolute);
+    } else {
+      if (stat.kind !== "directory") {
+        throw new Error(`Source changed before removal: "${entry.path}"`);
+      }
+      if ((await fs.readdir(absolute)).length > 0) {
+        throw new Error(`Source directory gained new content before removal: "${entry.path}"`);
+      }
+      await fs.removeDirectory(absolute);
+    }
+    removed = entry.path;
+  }
+  if (entries.length > 0) await recordTransferProgress(fs, tx, step(null), now);
+}
+
+export async function completeTransferTransaction(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  recovered: boolean,
+  now: () => string,
+): Promise<ContentTransferExecutionResult> {
+  const auditPath = await writeTransferAudit(fs, tx, "complete", recovered, now);
+  await removeTransferTransaction(fs, tx.nestRootPath, tx.id);
+  return {
+    status: "complete",
+    id: tx.id,
+    operation: tx.operation,
+    sourcePath: tx.sourcePath,
+    targetPath: tx.targetPath,
+    auditPath,
+    recovered,
+    links: transferLinkResult(tx),
+  };
+}
+
+export async function executeContentTransfer(
+  plan: ContentTransferPlan,
+  approval: ContentTransferApproval,
+  options: ContentTransferOptions = {},
+): Promise<ContentTransferExecutionResult> {
+  const fs = options.fs ?? nodeFileSystem;
+  requireTransferFs(fs);
+  const now = options.now ?? (() => new Date().toISOString());
+  if (plan.status !== "ready") return { status: "blocked", conflicts: plan.conflicts };
+  if (!approval.confirmed || approval.planId !== plan.id) {
+    return {
+      status: "blocked",
+      conflicts: [
+        transferConflict(
+          "stale-source",
+          "Transfer approval does not match the reviewed plan",
+          plan.sourcePath,
+        ),
+      ],
+    };
+  }
+
+  // Replace: everything else is checked first, so the item at the target goes to trash only for a
+  // transfer that can run. Errors moving it pass through, with nothing changed.
+  let replaced: TrashEntry | undefined;
+  const nestRoot = plan.nestRootPath;
+  if (plan.replacesTarget && nestRoot) {
+    const conflicts = await currentPlanConflicts(plan, fs, true);
+    if (conflicts.length > 0) return { status: "blocked", conflicts };
+    const target = resolvePathWithinRoot(plan.targetRootPath, plan.targetPath).absolutePath;
+    // Gone since the plan: there's nothing to replace.
+    if (await fs.stat(target)) {
+      replaced = await moveToTrash(nestRoot, target, {
+        authority: approval.authority,
+        now: () => new Date(now()),
+      });
+    }
+  }
+  if (!replaced || !nestRoot) return runPlannedTransfer(fs, plan, approval, now);
+
+  /** Brings back what Replace moved to trash. False when it can't, such as when its place is taken. */
+  const putBack = (entry: TrashEntry) =>
+    putBackFromTrash(nestRoot, entry.id, {
+      authority: approval.authority,
+      now: () => new Date(now()),
+    });
+
+  let result: ContentTransferExecutionResult;
+  try {
+    result = await runPlannedTransfer(fs, plan, approval, now);
+  } catch (error) {
+    // Nothing took the target's place yet.
+    await putBack(replaced);
+    throw error;
+  }
+  // Blocked, or rolled back: the target is empty, so the replaced item goes back there. When it
+  // can't, the result names it as still in the trash, as it does once a transfer is done or needs
+  // recovery.
+  const stopped =
+    result.status === "blocked" ||
+    (result.status === "interrupted" && result.recovery === "rolled-back");
+  if (stopped && (await putBack(replaced))) return result;
+  return { ...result, replaced };
+}
+
+/** Checks the plan once more and runs it, from its record. */
+async function runPlannedTransfer(
+  fs: ExecutableTransferFileSystem,
+  plan: ContentTransferPlan,
+  approval: ContentTransferApproval,
+  now: () => string,
+): Promise<ContentTransferExecutionResult> {
+  const freshConflicts = await currentPlanConflicts(plan, fs);
+  if (freshConflicts.length > 0) return { status: "blocked", conflicts: freshConflicts };
+  if (!plan.snapshot || !plan.nestRootPath) {
+    return {
+      status: "blocked",
+      conflicts: [transferConflict("stale-source", "Plan is not executable", plan.sourcePath)],
+    };
+  }
+
+  const startedAt = now();
+  const tx: TransferTransaction = {
+    schema: "nido.transfer-transaction.v3",
+    id: plan.id,
+    operation: plan.operation,
+    stage: "copying",
+    authority: approval.authority,
+    startedAt,
+    updatedAt: startedAt,
+    runner: null,
+    sourceRootPath: plan.sourceRootPath,
+    sourcePath: plan.sourcePath,
+    targetRootPath: plan.targetRootPath,
+    targetPath: plan.targetPath,
+    nestRootPath: plan.nestRootPath,
+    sourceNestRootPath: plan.sourceNestRootPath ?? null,
+    identityMigrations: plan.identityMigrations ?? [],
+    snapshot: plan.snapshot,
+    createdTargetPaths: [],
+    removedSourcePaths: [],
+    pendingTargetPath: null,
+    pendingSourcePath: null,
+    linkFiles: plan.links?.files ?? [],
+    linkOutcomes: [],
+    pendingLinkFile: null,
+  };
+  await refreshTransferRootCatalogs(fs, tx, "on-demand");
+  await claimTransfer(tx);
+  let transactionPath: string;
+  try {
+    transactionPath = await saveTransferTransaction(fs, tx, true);
+  } catch (error) {
+    // The record may be another transfer's, so leave it as it is.
+    releaseTransferHere(tx.id);
+    throw error;
+  }
+
+  try {
+    return await runTransfer(fs, tx, transactionPath, now);
+  } finally {
+    await releaseTransfer(fs, tx, now);
+  }
+}
+
+async function runTransfer(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  transactionPath: string,
+  now: () => string,
+): Promise<ContentTransferExecutionResult> {
+  try {
+    await copySnapshot(fs, tx, now);
+    tx.stage = "verifying";
+    await checkpointTransfer(fs, tx, now);
+    const sourceAbsolute = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
+    const targetAbsolute = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
+    if (!(await verifySnapshotAt(fs, targetAbsolute, tx.snapshot))) {
+      throw new Error("Post-transfer destination verification failed");
+    }
+    if (!(await verifySnapshotAt(fs, sourceAbsolute, tx.snapshot))) {
+      throw new Error("Transfer source changed during execution");
+    }
+
+    if (tx.operation === "copy") {
+      tx.stage = "finalizing";
+      await checkpointTransfer(fs, tx, now);
+      await finalizeTransferDomainState(fs, tx);
+      return await completeTransferTransaction(fs, tx, false, now);
+    }
+
+    tx.stage = "removing-source";
+    await checkpointTransfer(fs, tx, now);
+    await removeSourceSafely(fs, tx, now);
+    if (await fs.stat(sourceAbsolute)) throw new Error("Move source still exists after cleanup");
+    if (!(await verifySnapshotAt(fs, targetAbsolute, tx.snapshot))) {
+      throw new Error("Move destination changed during source cleanup");
+    }
+    tx.stage = "updating-links";
+    await checkpointTransfer(fs, tx, now);
+    await updateTransferLinks(fs, tx, now);
+    tx.stage = "finalizing";
+    await checkpointTransfer(fs, tx, now);
+    await finalizeTransferDomainState(fs, tx);
+    return await completeTransferTransaction(fs, tx, false, now);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (tx.stage === "copying" || tx.stage === "verifying") {
+      const rollback = await rollbackCreatedTarget(fs, tx);
+      if (rollback.complete) {
+        const audited = await tryWriteTransferAudit(fs, tx, "rolled-back", false, now);
+        if (audited) {
+          await removeTransferTransaction(fs, tx.nestRootPath, tx.id);
+          return {
+            status: "interrupted",
+            id: tx.id,
+            message,
+            recovery: "rolled-back",
+            transactionPath: null,
+          };
+        }
+        return {
+          status: "interrupted",
+          id: tx.id,
+          message: `${message}; rollback completed but audit finalization still requires recovery`,
+          recovery: "required",
+          transactionPath,
+        };
+      }
+      await tryWriteTransferAudit(fs, tx, "interrupted", false, now);
+      return {
+        status: "interrupted",
+        id: tx.id,
+        message: rollback.message ?? message,
+        recovery: "required",
+        transactionPath,
+      };
+    }
+    await tryWriteTransferAudit(fs, tx, "interrupted", false, now);
+    return { status: "interrupted", id: tx.id, message, recovery: "required", transactionPath };
+  }
+}

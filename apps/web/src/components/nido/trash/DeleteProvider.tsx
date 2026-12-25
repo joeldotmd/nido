@@ -1,0 +1,259 @@
+import type { DeletePreview, ItemSummary, TrashListItem } from "@nido/core/content-contract";
+import { emptyTrashText, type TrashShow } from "@nido/core/trash-shows";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { toast } from "@nido/ui";
+import { ApiError, apiGet, apiSend } from "@/api/api-client";
+import { isDeleted, isDeletePreview, isTrashEmptied, trashedIn } from "@/api/api-guards";
+import { contentKeys, nestPath } from "@/api/content-queries";
+import { parentPath } from "@/lib/nest-path";
+import { InlineCodeText } from "../InlineCodeText";
+import {
+  FIXED_TAB_KEYS,
+  trashedTabKey,
+  useWorkspace,
+  type WorkspaceTab,
+} from "../workspace-context";
+import { DeleteDialog } from "./DeleteDialog";
+import { deletedText, deleteQuestion, emptiedText } from "./delete-text";
+
+/** What deleting a trash entry needs of it: a row of the Trash list, or the entry a page shows. */
+export type DeleteEntry = Pick<TrashListItem, "id" | "name" | "path" | "kind">;
+
+/**
+ * Delete and "Empty trash", each asking first. Focus goes back to `returnFocus`, what chose the
+ * action, when the question closes, if it's still on the page.
+ */
+export type DeleteActions = {
+  /** Deletes a live item. */
+  deleteItem(item: ItemSummary, returnFocus?: HTMLElement | null): void;
+  /** Deletes a trashed item, by its entry. */
+  deleteEntry(entry: DeleteEntry, returnFocus?: HTMLElement | null): void;
+  /**
+   * Deletes what `show`'s Trash holds, everything under "All": `entries` are the ones it shows,
+   * which the question counts, and only those go.
+   */
+  emptyTrash(
+    entries: readonly Pick<TrashListItem, "id">[],
+    show: TrashShow,
+    returnFocus?: HTMLElement | null,
+  ): void;
+};
+
+export const DeleteActionsContext = createContext<DeleteActions | null>(null);
+
+/** Null where items can't be changed, such as in the demo: Delete and "Empty trash" are left out. */
+export const useDeleteActions = () => useContext(DeleteActionsContext);
+
+/** The question on screen, and what its button does. */
+type Question = {
+  title: string;
+  text: string;
+  returnFocus: HTMLElement | null;
+  run(): Promise<void>;
+};
+
+/**
+ * The keys of the tabs that show one of the trash entries `ids`: a tab on the entry, and a tab on
+ * the item's own address whose read found it, or a folder it was in, in the trash.
+ */
+function tabKeysShowing(
+  queryClient: QueryClient,
+  nestId: string,
+  ids: ReadonlySet<string>,
+): Set<string> {
+  const keys = new Set([...ids].map(trashedTabKey));
+  for (const query of queryClient.getQueryCache().getAll()) {
+    const { error } = query.state;
+    if (!(error instanceof ApiError)) continue;
+    const inTrash = trashedIn(error.details);
+    if (!inTrash) continue;
+    const entryId = "trash" in inTrash ? inTrash.trash.entryId : inTrash.insideTrashed.entryId;
+    if (!ids.has(entryId)) continue;
+    // An item's queries are keyed by its ID, or by its Nest and path, as its tab is.
+    const [first, second, third, fourth] = query.queryKey;
+    if (first === "item" && typeof second === "string") keys.add(second);
+    if (first === "nest" && second === nestId && third === "item" && typeof fourth === "string") {
+      keys.add(fourth);
+    }
+  }
+  return keys;
+}
+
+/** Whether `tab` shows the live item at `path`, or one inside it. A trashed item's tab doesn't. */
+function showsLiveItemAt(tab: WorkspaceTab, path: string): boolean {
+  if (tab.key.startsWith(`${FIXED_TAB_KEYS.trash}/`)) return false;
+  return tab.path === path || (tab.path?.startsWith(`${path}/`) ?? false);
+}
+
+/**
+ * Gives the items under it Delete, and the Trash "Empty trash". Each asks first. Once confirmed,
+ * the item goes for good: the message that says so has no Undo. Its tabs in this window close,
+ * those of items inside a folder too; elsewhere they show the deleted-item page. A delete Core
+ * refuses shows Core's sentence until it's closed.
+ */
+export function DeleteProvider({ children }: { children: ReactNode }) {
+  const { nest, closeTabsWhere } = useWorkspace();
+  const queryClient = useQueryClient();
+  const [question, setQuestion] = useState<Question | null>(null);
+
+  const showError = useCallback((id: string, error: unknown) => {
+    toast.add({
+      id,
+      title: <InlineCodeText message={error instanceof Error ? error.message : String(error)} />,
+      description: undefined,
+      // Core's reason stays until it's closed, as a failed move to trash's does.
+      timeout: 0,
+    });
+  }, []);
+  const showDone = useCallback((id: string, message: string) => {
+    toast.add({ id, title: <InlineCodeText message={message} />, description: undefined });
+  }, []);
+  const reloadTrash = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: contentKeys.trash(nest.id), exact: true }),
+    [nest.id, queryClient],
+  );
+
+  /** Reads what the question needs, then asks it; a refusal shows instead. */
+  const ask = useCallback(
+    async (
+      toastId: string,
+      previewPath: string,
+      returnFocus: HTMLElement | null,
+      run: (preview: DeletePreview) => Promise<void>,
+    ) => {
+      let preview: DeletePreview;
+      try {
+        preview = await apiGet(nestPath(nest.id, previewPath), isDeletePreview);
+      } catch (error) {
+        showError(toastId, error);
+        return;
+      }
+      setQuestion({
+        title: "Delete",
+        text: deleteQuestion(preview),
+        returnFocus,
+        run: () => run(preview),
+      });
+    },
+    [nest.id, showError],
+  );
+
+  const deleteItem = useCallback(
+    (item: ItemSummary, returnFocus: HTMLElement | null = null) => {
+      const toastId = `delete-${item.id ?? item.path}`;
+      void ask(
+        toastId,
+        `/items/delete-preview?path=${encodeURIComponent(item.path)}`,
+        returnFocus,
+        async () => {
+          try {
+            const { path } = await apiSend(
+              "POST",
+              nestPath(nest.id, "/items/delete"),
+              { path: item.path, confirmed: true },
+              isDeleted,
+            );
+            showDone(toastId, deletedText(path));
+            closeTabsWhere(
+              (tab) => (item.id !== null && tab.key === item.id) || showsLiveItemAt(tab, path),
+            );
+          } catch (error) {
+            showError(toastId, error);
+          } finally {
+            if (item.id)
+              void queryClient.invalidateQueries({ queryKey: contentKeys.itemById(item.id) });
+            void queryClient.invalidateQueries({
+              queryKey: contentKeys.itemByPath(nest.id, item.path),
+            });
+            void queryClient.invalidateQueries({
+              queryKey: [...contentKeys.nest(nest.id), "folder", parentPath(item.path)],
+            });
+          }
+        },
+      );
+    },
+    [ask, closeTabsWhere, nest.id, queryClient, showDone, showError],
+  );
+
+  const deleteEntry = useCallback(
+    (entry: DeleteEntry, returnFocus: HTMLElement | null = null) => {
+      const toastId = `delete-${entry.id}`;
+      const at = `/trash/${encodeURIComponent(entry.id)}`;
+      void ask(toastId, `${at}/delete-preview`, returnFocus, async () => {
+        // Read before the delete: once it's gone, the tabs read it again and their answers change.
+        const showing = tabKeysShowing(queryClient, nest.id, new Set([entry.id]));
+        try {
+          const { path } = await apiSend(
+            "DELETE",
+            nestPath(nest.id, at),
+            { confirmed: true },
+            isDeleted,
+          );
+          showDone(toastId, deletedText(path));
+          closeTabsWhere((tab) => showing.has(tab.key));
+        } catch (error) {
+          showError(toastId, error);
+        } finally {
+          void reloadTrash();
+          void queryClient.invalidateQueries({ queryKey: ["item"] });
+        }
+      });
+    },
+    [ask, closeTabsWhere, nest.id, queryClient, reloadTrash, showDone, showError],
+  );
+
+  const emptyTrash = useCallback(
+    (
+      entries: readonly Pick<TrashListItem, "id">[],
+      show: TrashShow,
+      returnFocus: HTMLElement | null = null,
+    ) => {
+      if (entries.length === 0) return;
+      setQuestion({
+        title: "Empty trash",
+        text: emptyTrashText(entries.length, show),
+        returnFocus,
+        run: async () => {
+          const ids = new Set(entries.map((entry) => entry.id));
+          const showing = tabKeysShowing(queryClient, nest.id, ids);
+          try {
+            const { deleted } = await apiSend(
+              "DELETE",
+              nestPath(nest.id, "/trash", show === "all" ? {} : { show }),
+              { confirmed: true, entryIds: [...ids] },
+              isTrashEmptied,
+            );
+            showDone("empty-trash", emptiedText(deleted));
+            closeTabsWhere((tab) => showing.has(tab.key));
+          } catch (error) {
+            showError("empty-trash", error);
+          } finally {
+            void reloadTrash();
+            void queryClient.invalidateQueries({ queryKey: ["item"] });
+          }
+        },
+      });
+    },
+    [closeTabsWhere, nest.id, queryClient, reloadTrash, showDone, showError],
+  );
+
+  const actions = useMemo<DeleteActions>(
+    () => ({ deleteItem, deleteEntry, emptyTrash }),
+    [deleteItem, deleteEntry, emptyTrash],
+  );
+
+  return (
+    <DeleteActionsContext value={actions}>
+      {children}
+      <DeleteDialog
+        question={question}
+        onConfirm={() => {
+          if (question) void question.run();
+          setQuestion(null);
+        }}
+        onCancel={() => setQuestion(null)}
+      />
+    </DeleteActionsContext>
+  );
+}

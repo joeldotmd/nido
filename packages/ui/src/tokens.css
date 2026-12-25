@@ -1,0 +1,2319 @@
+/*
+ * Nido's design tokens: colors, type, spacing, shapes, elevation and motion, in light and dark.
+ * Apps import this after Tailwind (`@import "@nido/ui/tokens.css";`), and Tailwind's utilities
+ * read the `@theme` names below.
+ */
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text: var(--destructive-text);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-link: var(--link);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-pressed: var(--destructive-pressed);
+  --color-status-success: var(--status-success);
+  --color-status-success-foreground: var(--status-success-foreground);
+  --color-status-warning: var(--status-warning);
+  --color-status-warning-foreground: var(--status-warning-foreground);
+  --color-status-error: var(--status-error);
+  --color-status-error-foreground: var(--status-error-foreground);
+  --color-status-info: var(--status-info);
+  --color-status-info-foreground: var(--status-info-foreground);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-canvas: var(--canvas);
+  --color-chrome: var(--chrome);
+  --color-chrome-foreground: var(--chrome-foreground);
+  --color-subtle: var(--subtle);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-selection: var(--selection);
+  --color-selection-foreground: var(--selection-foreground);
+  --color-divider: var(--divider);
+  --text-page-title: var(--type-page-title);
+  --text-content-h1: var(--type-content-h1);
+  --text-content-h2: var(--type-content-h2);
+  --text-content-h3: var(--type-content-h3);
+  --text-content-h4: var(--type-content-h4);
+  --text-content-h5: var(--type-content-h5);
+  --text-content-h6: var(--type-content-h6);
+  --text-content-body: var(--type-content-body);
+  --text-ui-title: var(--type-ui-title);
+  --text-ui-heading: var(--type-ui-heading);
+  --text-ui-base: var(--type-ui-base);
+  --text-ui-sm: var(--type-ui-sm);
+  --text-ui-xs: var(--type-ui-xs);
+  --text-ui-tooltip: var(--type-ui-tooltip);
+  --text-editor-base: var(--type-editor-base);
+  --text-control: var(--control-text);
+  --text-control--line-height: var(--control-line);
+  --text-control-sm: var(--control-text-sm);
+  --text-control-sm--line-height: var(--control-line);
+  --text-field: var(--field-text);
+  --text-field--line-height: var(--field-line);
+  --text-label: var(--label-text);
+  --text-navigation: var(--nav-row-text);
+  --text-navigation--line-height: var(--nav-row-line);
+  --text-menu: var(--menu-text);
+  --text-menu--line-height: var(--control-line);
+  --text-menu-sm: var(--menu-text-sm);
+  --text-menu-sm--line-height: var(--menu-line-sm);
+  --text-menu-shortcut: var(--menu-shortcut-text);
+  --text-menu-shortcut--line-height: var(--menu-line-sm);
+  --text-tooltip: var(--tooltip-text);
+  --text-toast: var(--toast-text);
+  --text-dialog-title: var(--dialog-title-text);
+  --text-dialog-title--line-height: var(--dialog-title-line);
+  --text-dialog-description: var(--dialog-description-text);
+  --text-dialog-description--line-height: var(--dialog-line);
+  --text-sheet-title: var(--sheet-title-text);
+  --text-sheet-title--line-height: var(--sheet-title-line);
+  --text-sheet-description: var(--sheet-description-text);
+  --text-sheet-description--line-height: var(--sheet-line);
+  --text-card-body: var(--card-text);
+  --text-card-body--line-height: var(--card-line);
+  --text-card-title: var(--card-title-text);
+  --text-card-title--line-height: var(--card-title-line);
+  --text-card-description: var(--card-description-text);
+  --text-card-description--line-height: var(--card-line);
+  --text-table: var(--table-text);
+  --text-table--line-height: var(--table-line);
+  --text-table-caption: var(--table-caption-text);
+  --text-table-caption--line-height: var(--table-line);
+  --text-dialog: var(--dialog-text);
+  --text-dialog--line-height: var(--dialog-line);
+  --text-sheet: var(--sheet-text);
+  --text-sheet--line-height: var(--sheet-line);
+  --text-contents: var(--contents-text);
+  --text-contents--line-height: 1.45;
+  --text-notice: var(--notice-text);
+  --text-notice--line-height: var(--notice-line);
+  --font-sans: var(--font-ui-family);
+  --font-mono: var(--font-editor-family);
+  --radius-control: var(--shape-control);
+  --radius-control-sm: var(--shape-control-sm);
+  --radius-field: var(--shape-field);
+  --radius-field-sm: var(--shape-field-sm);
+  --radius-tab: var(--shape-tab);
+  --radius-icon-button: var(--shape-icon-button);
+  --radius-icon-button-sm: var(--shape-icon-button-sm);
+  --radius-viewer: var(--shape-viewer);
+  --radius-surface: var(--shape-surface);
+  --radius-nested: var(--shape-nested);
+  --radius-navigation: var(--shape-navigation);
+  --radius-menu: var(--shape-menu);
+  --radius-menu-item: var(--shape-menu-item);
+  --radius-tooltip: var(--shape-tooltip);
+  --radius-toast: var(--shape-toast);
+  --radius-dialog: var(--shape-dialog);
+  --radius-card: var(--shape-card);
+  --radius-notice: var(--shape-notice);
+  --radius-multiline: var(--shape-multiline);
+  --radius-placeholder: var(--shape-placeholder);
+  --radius-small: var(--shape-small);
+  --radius-checkbox: var(--shape-checkbox);
+  --radius-radio: var(--shape-radio);
+  --radius-switch: var(--shape-switch);
+  --radius-chip: var(--shape-chip);
+  --radius-inset: var(--shape-inset);
+  --radius-sheet: var(--shape-sheet);
+  --radius-choice-card: var(--shape-choice-card);
+  --radius-choice-preview: var(--shape-choice-preview);
+  --shadow-nido-card: var(--elevation-card);
+  --shadow-nido-floating: var(--elevation-floating);
+  /* shadcn's radius scale, multiples of `--radius`. Nido's components use the named shapes above;
+     radius-classes.integration.test.ts fails on these classes in component code. */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  /* Scrollbars and native controls follow the theme, not the system. This overrides the
+     color-scheme meta tag in index.html once the stylesheet loads. */
+  color-scheme: light;
+  /*
+   * The corners and sizes that differ between style templates are in the template blocks below
+   * (Luma, the default, and Rhea). The values here are the same in every template.
+   */
+  /* Opened tabs follow the small button. */
+  --shape-tab: var(--shape-control-sm);
+  --shape-viewer: 26px;
+  --shape-surface: 28px;
+  --shape-nested: 21px;
+  /* A small placeholder, such as an icon's, which inline code shares. A loading placeholder's
+     corners are in the style templates (below). */
+  --shape-small: 17px;
+  /* A small floating label, such as the time over a media player's seek bar. */
+  --shape-chip: 19px;
+  /* A bordered box inside a panel, such as the folder list in the move dialog. */
+  --shape-inset: 19px;
+  /* The top corners of a sheet that rises from the bottom of the screen. */
+  --shape-sheet: 25px;
+  /* A choice drawn as a card, such as a Style template card, and the picture inside it. */
+  --shape-choice-card: calc(var(--radius) * 1.4);
+  --shape-choice-preview: var(--radius);
+  /* The corner unit shadcn's radius scale multiplies (`rounded-sm` to `rounded-4xl`). */
+  --radius: 0.625rem;
+  --elevation-card: 0 2px 8px rgb(0 0 0 / 6%);
+  --elevation-floating: 0 10px 28px rgb(0 0 0 / 17%);
+  --font-ui-family: "Manrope Variable", "Manrope", sans-serif;
+  --font-content-family: "Manrope Variable", "Manrope", sans-serif;
+  --font-editor-family: "IBM Plex Mono", ui-monospace, monospace;
+  --type-scale-ui: 1;
+  --type-scale-content: 1;
+  --type-scale-editor: 1;
+  --motion-duration-fast: 140ms;
+  --motion-duration-standard: 200ms;
+  --motion-duration-panel: 210ms;
+  /* One sweep of a repeating loading animation, such as the loading bar's. */
+  --motion-duration-loading: 1.6s;
+  /* How long a highlight shows before it's gone, as a change made elsewhere's on a Page: at
+     full strength for half of it, then fading. Reduced motion keeps it: the highlight holds. */
+  --motion-duration-highlight: 4s;
+  --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* A repeating loading animation's steady pace. */
+  --motion-ease-linear: linear;
+  /* Hidden items the peek reveals, and Git-ignored ones. */
+  --opacity-hidden-item: 0.55;
+  /* A control dimmed while it has nothing to act on, such as a panel's toggle. */
+  --opacity-dimmed-control: 0.4;
+  /* Icon buttons in viewer controls: larger where the pointer is a finger. */
+  --control-size: 32px;
+  /* A field's fill and edge are in the style templates (below), from these fills, which are tuned
+     for each theme: a filled field's, a filled and an outlined checkbox's, and a switch's. */
+  --field-fill-soft: color-mix(in oklab, var(--input) 50%, transparent);
+  --check-fill-soft: color-mix(in oklab, var(--input) 90%, transparent);
+  --check-fill-outlined: transparent;
+  --field-fill-clear: transparent;
+  --switch-fill-outlined: var(--input);
+  /* A field's faint fill: a little in Light, more in Dark. */
+  --field-fill-faint: color-mix(in oklab, var(--input) 20%, transparent);
+  /* A filled outline button's fill, and as the pointer is over it. */
+  --outline-fill-soft: var(--background);
+  --outline-fill-soft-hover: var(--accent);
+  /* A clear outline button's fill: none in Light, faint in Dark. */
+  --outline-fill-clear: transparent;
+}
+
+/*
+ * Sizes, on the size unit. Appearance → Size scales the unit: set on <html> as `data-size`, and
+ * Normal needs no attribute. They're set on any element with the attribute as well, so a Style
+ * card that sets `data-size="normal"` on its picture keeps Normal while the page is Small or Large.
+ */
+:root,
+[data-size] {
+  /* 4px. Page layout, such as panel padding and widths, and the icons inside controls are
+     multiples of it, so they keep their size at every Size. */
+  --fixed-unit: 0.25rem;
+  /* The size unit: the sizes below are multiples of it, so one number scales every control. 4px
+     at Normal; Appearance → Size scales it (below). */
+  --size-unit: var(--fixed-unit);
+  /* Buttons, fields and choices. Their heights are in the template blocks below. */
+  --control-gap-sm: calc(var(--size-unit) * 1);
+  --control-border-width: 1px;
+  --button-padding-y: calc(var(--size-unit) * 2);
+  /* Text fields, multi-line fields and select fields. Typed text has a phone size and a wider
+     size (from 48rem up), both in the style templates (below). */
+  --multiline-min-height: calc(var(--size-unit) * 16);
+  --select-gap: calc(var(--size-unit) * 1.5);
+  /* Checkboxes, radios, switches and labels. */
+  --check-size: calc(var(--size-unit) * 4);
+  --radio-dot-size: calc(var(--size-unit) * 2);
+  --label-gap: calc(var(--size-unit) * 2);
+  /* The pressed choice in a row of choices, such as the Trash's All, Pages and Projects. */
+  --choice-pressed-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  /* Menus and select lists: the floating list, then its rows, headings and separators. */
+  /* A floating list has no border: a faint ring (`--surface-ring`) and its shadow (in the style
+     templates) edge it. */
+  --menu-border-width: 0px;
+  --menu-edge: transparent;
+  /* A right-click menu's submenu has the same shadow in every template; a dropdown menu's
+     submenu has it in some. */
+  --context-submenu-shadow:
+    0 0 0 1px var(--surface-ring), 0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* The end padding of a row with a check mark, which leaves room for it, and the mark's place. */
+  --select-row-padding-end: calc(var(--size-unit) * 8);
+  --menu-check-inset: calc(var(--size-unit) * 2);
+  --menu-check-size: calc(var(--size-unit) * 4);
+  --menu-text-sm: var(--type-ui-xs);
+  /* The line height of a heading's and a shortcut's 12px text: 16px. */
+  --menu-line-sm: calc(1 / 0.75);
+  /* Tooltips. */
+  --tooltip-padding-x: calc(var(--size-unit) * 3);
+  --tooltip-padding-y: calc(var(--size-unit) * 1.5);
+  --tooltip-text: var(--type-ui-xs);
+  --tooltip-gap: calc(var(--size-unit) * 1.5);
+  /* Toasts. */
+  --toast-padding-x: calc(var(--size-unit) * 4);
+  --toast-padding-y: calc(var(--size-unit) * 3);
+  --toast-gap: calc(var(--size-unit) * 3);
+  --toast-text: var(--type-ui-sm);
+  --toast-border-width: 1px;
+  --toast-shadow: var(--elevation-floating);
+  /*
+   * A folder's list and grid, the breadcrumbs, the page's bar and the right panel. Page layout,
+   * such as column widths and the space between sections, stays in Tailwind's classes.
+   */
+  /* A list row's height: `CONTENTS_TABLE_ROW_HEIGHT` in ContentsTable.tsx is the same number. */
+  --contents-row-height: calc(var(--size-unit) * 12);
+  /* The first column's start padding, its header's included, follows a table cell's. */
+  --contents-row-padding-start: var(--table-cell-padding);
+  --contents-row-padding-end: calc(var(--size-unit) * 1);
+  --contents-row-gap: calc(var(--size-unit) * 3);
+  /* The text of a folder's list and the Trash's, larger than a basic table's. */
+  --contents-text: var(--type-ui-base);
+  /* A grid card's height: `CONTENTS_GRID_ROW_HEIGHT` in ContentsGrid.tsx adds the gap below it. */
+  --contents-card-height: calc(var(--size-unit) * 20);
+  --contents-card-padding: calc(var(--size-unit) * 2);
+  --contents-card-head-height: calc(var(--size-unit) * 8);
+  --contents-card-gap: calc(var(--size-unit) * 2);
+  --contents-card-text-inset: calc(var(--size-unit) * 1);
+  /* The gap between a folder's title and the Nest's icon before it. */
+  --page-title-icon-gap: calc(var(--fixed-unit) * 3);
+  --crumb-padding-x: calc(var(--size-unit) * 1);
+  --crumb-padding-y: calc(var(--size-unit) * 0.5);
+  --crumb-gap: calc(var(--size-unit) * 1);
+  /* The page's bar: Back and Forward, the mode dropdown, and the item's buttons. */
+  --bar-padding-x: calc(var(--size-unit) * 2);
+  --bar-gap: calc(var(--size-unit) * 0.5);
+  --bar-divider-height: calc(var(--size-unit) * 4);
+  --bar-divider-margin-x: calc(var(--size-unit) * 1);
+  --bar-mode-padding-x: calc(var(--size-unit) * 2);
+  --bar-mode-gap: calc(var(--size-unit) * 1);
+  --bar-status-gap: calc(var(--size-unit) * 1);
+  /* The room the main panel always keeps between the side panels, which give way to it. */
+  --main-panel-min-width: calc(var(--fixed-unit) * 80);
+  /* The side panels: a header row, the edge, and the Details in the right one. */
+  --panel-header-height: calc(var(--fixed-unit) * 10);
+  --panel-header-padding-start: calc(var(--fixed-unit) * 4);
+  --panel-header-padding-end: calc(var(--fixed-unit) * 2);
+  --panel-header-gap: calc(var(--fixed-unit) * 2);
+  --panel-edge-width: 1px;
+  --panel-padding-x: calc(var(--fixed-unit) * 6);
+  --panel-section-gap: calc(var(--fixed-unit) * 4);
+  /* Below the item's type, and between its problems. */
+  --details-type-gap: calc(var(--size-unit) * 2);
+  /* Past the top row's own padding, so Details' name lines up with its rows. */
+  --details-header-padding-start: calc(var(--size-unit) * 2);
+  --details-problem-gap: calc(var(--size-unit) * 1);
+  --details-row-padding-y: calc(var(--size-unit) * 1.5);
+  /* Between a label and its value, which sits below it. */
+  --details-label-gap: calc(var(--size-unit) * 0.5);
+  /* A copyable value's padding, which a negative margin of the same size keeps in line. */
+  --details-copy-padding-x: calc(var(--size-unit) * 1.5);
+  /*
+   * Preview controls, the media player's sliders, the PDF reader's search and thumbnails, and the
+   * upload and move screens. Widths and the space around a preview stay in Tailwind's classes.
+   */
+  /* The bar of preview controls, floating or docked to an edge, and text in it, such as the time. */
+  --viewer-bar-padding: calc(var(--size-unit) * 1);
+  --viewer-bar-gap: calc(var(--size-unit) * 0.5);
+  --viewer-dock-padding-x: calc(var(--size-unit) * 4);
+  --viewer-dock-padding-y: calc(var(--size-unit) * 1);
+  --viewer-text-padding-x: calc(var(--size-unit) * 2);
+  /* The zoom field's list of presets, and a PDF's page number field. */
+  --viewer-list-padding: calc(var(--size-unit) * 1);
+  --viewer-list-offset: calc(var(--size-unit) * 2);
+  --viewer-option-padding-x: calc(var(--size-unit) * 2);
+  --viewer-option-padding-y: calc(var(--size-unit) * 1.5);
+  --page-field-gap: calc(var(--size-unit) * 1);
+  /* A PDF's thumbnails, and their shadow when they cover the page. */
+  --thumbnail-list-padding: calc(var(--size-unit) * 3);
+  --thumbnail-list-gap: calc(var(--size-unit) * 3);
+  --thumbnail-list-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --thumbnail-padding: calc(var(--size-unit) * 1);
+  --thumbnail-gap: calc(var(--size-unit) * 1);
+  /* The media player's Timeline and Volume, and the time over the Timeline. */
+  --slider-margin-x: calc(var(--size-unit) * 2);
+  --slider-track-height: calc(var(--size-unit) * 1);
+  --slider-thumb-size: calc(var(--size-unit) * 3);
+  --slider-tip-padding-x: calc(var(--size-unit) * 2);
+  --slider-tip-padding-y: calc(var(--size-unit) * 1);
+  --slider-tip-offset: calc(var(--size-unit) * 2);
+  /* The floating Add button, larger on a phone, and the label shown while files are dragged in. */
+  --add-button-size: calc(var(--size-unit) * 12);
+  --add-button-size-phone: calc(var(--size-unit) * 14);
+  --add-button-icon-size: calc(var(--fixed-unit) * 6);
+  --drop-label-padding-x: calc(var(--size-unit) * 3);
+  --drop-label-padding-y: calc(var(--size-unit) * 1.5);
+  --drop-label-gap: calc(var(--size-unit) * 1.5);
+  /* A move's progress bar, and a bordered box inside a panel, such as the move dialog's folders. */
+  --progress-height: calc(var(--size-unit) * 2);
+  --inset-padding: calc(var(--size-unit) * 1.5);
+  --inset-border-width: 1px;
+  /*
+   * The Settings window's rows and lists, and the icon picker. The window's columns, its gutters
+   * and the space between sections stay in Tailwind's classes.
+   */
+  /* A setting's row, packed closer in a list of icon roles, and the gaps around its title. */
+  --settings-row-padding-y: calc(var(--size-unit) * 3);
+  --settings-row-padding-y-compact: calc(var(--size-unit) * 1.5);
+  --settings-row-gap-x: calc(var(--size-unit) * 6);
+  --settings-row-gap-y: calc(var(--size-unit) * 2);
+  --settings-row-media-gap: calc(var(--size-unit) * 3);
+  --settings-row-controls-gap: calc(var(--size-unit) * 2);
+  /* A collapsible section's heading, which a negative margin of its padding keeps in line. */
+  --section-toggle-padding-x: calc(var(--size-unit) * 1);
+  --section-toggle-gap: calc(var(--size-unit) * 1);
+  /* A row in a bordered list, such as the hidden patterns or the activity bar's order. */
+  --settings-list-row-padding-start: calc(var(--size-unit) * 3);
+  --settings-list-row-padding-end: calc(var(--size-unit) * 1);
+  --settings-list-row-padding-y: calc(var(--size-unit) * 1);
+  --pattern-row-gap: calc(var(--size-unit) * 2);
+  --order-row-gap: calc(var(--size-unit) * 3);
+  /* A row held to be dragged into a new place, in the activity bar or its order setting. */
+  --held-row-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  /* The problem shown under a field as it's typed in, such as a name that's taken. */
+  --field-problem-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  /* The icon picker: its library buttons, and each tile of an icon and its name. */
+  --icon-library-gap: calc(var(--size-unit) * 1);
+  --icon-grid-gap: calc(var(--size-unit) * 1);
+  --icon-tile-height: calc(var(--size-unit) * 14);
+  --icon-tile-gap: calc(var(--size-unit) * 1);
+  --icon-tile-icon-size: calc(var(--fixed-unit) * 6);
+  --icon-tile-text-padding-x: calc(var(--size-unit) * 1);
+  --icon-tile-selected-ring-width: 1px;
+  /*
+   * Dialogs, sheets, cards, notices and tables. A caller's own layout, such as the Settings
+   * window's columns, stays in Tailwind's classes.
+   */
+  /* The space a dialog keeps from the window's edges below its widest size (in the templates). */
+  --dialog-margin: calc(var(--fixed-unit) * 4);
+  /* Like a floating list, a dialog has a faint ring instead of a border, and a shadow in the
+     style templates. */
+  --dialog-border-width: 0px;
+  --dialog-edge: transparent;
+  --dialog-footer-gap: calc(var(--size-unit) * 2);
+  /* The dimmed, slightly blurred page behind a dialog or a sheet. */
+  --dialog-backdrop: rgb(0 0 0 / 0.3);
+  --dialog-backdrop-blur: 8px;
+  /* A sheet: a panel that slides in from an edge. Its widest size is from a side. */
+  --sheet-max-width: calc(var(--fixed-unit) * 96);
+  --sheet-gap: calc(var(--size-unit) * 4);
+  --sheet-border-width: 1px;
+  --sheet-edge: var(--border);
+  --sheet-footer-gap: calc(var(--size-unit) * 2);
+  /* A card. The space around its parts and between them is in the style templates. */
+  --card-border-width: 0px;
+  --card-edge: transparent;
+  /* A notice (`Alert`), and its icon. Its padding and the space beside the icon are in the
+     templates. */
+  --notice-row-gap: calc(var(--size-unit) * 0.5);
+  --notice-description-gap: calc(var(--size-unit) * 1);
+  --notice-border-width: 1px;
+  /*
+   * Navigation: sidebar rows, the activity bar, tabs, the list header and the Settings sidebar.
+   * Panel widths and the space around lists stay in Tailwind's classes.
+   */
+  /* A target sized for a finger, such as an activity bar button or a Settings row on a phone. */
+  --touch-target-size: calc(var(--fixed-unit) * 11);
+  /*
+   * Nido's own parts follow the nearest shadcn part (`followedParts` in
+   * style-templates/parts.ts): sidebar rows its sidebar row, the activity bar's buttons its icon
+   * button, and opened tabs its small button.
+   */
+  /* A sidebar row's padding. Its text and heights are in the template blocks below. */
+  --nav-row-padding-x: calc(var(--size-unit) * 2);
+  --nav-row-gap: calc(var(--size-unit) * 2);
+  /* The box an entry's arrow or leading icon sits in, which entries without one keep empty. */
+  --nav-icon-box: calc(var(--fixed-unit) * 8);
+  /* The space between the rows of a list, and below a group's label. */
+  --nav-list-gap: calc(var(--size-unit) * 0.5);
+  /* A group's plain label above its rows, and the space after the group. */
+  --nav-label-height: calc(var(--size-unit) * 6);
+  --nav-label-padding-y: calc(var(--size-unit) * 0.5);
+  --nav-group-gap: calc(var(--size-unit) * 3);
+  /* The Explorer's tree rows: a level's indent, and the start padding before the first level. */
+  --tree-row-padding-start: calc(var(--size-unit) * 1.5);
+  --tree-row-padding-end: calc(var(--size-unit) * 1);
+  --tree-row-padding-y: calc(var(--size-unit) * 1);
+  --tree-row-gap: calc(var(--size-unit) * 1.5);
+  --tree-arrow-box: calc(var(--size-unit) * 6);
+  --tree-indent: calc(var(--size-unit) * 3.5);
+  /* A Pages group heading. */
+  --list-heading-padding-top: calc(var(--size-unit) * 2);
+  --list-heading-padding-bottom: calc(var(--size-unit) * 1);
+  --list-group-gap: calc(var(--size-unit) * 1.5);
+  /* The activity bar, wider on a phone, where its buttons are touch targets. */
+  --activity-bar-width: calc(var(--fixed-unit) * 12);
+  --activity-bar-width-phone: calc(var(--fixed-unit) * 13);
+  --activity-bar-padding-y: calc(var(--fixed-unit) * 1.5);
+  --activity-bar-padding-top-phone: calc(var(--fixed-unit) * 2);
+  --activity-bar-gap: calc(var(--size-unit) * 1);
+  --activity-bar-edge-width: 1px;
+  --activity-button-size: var(--control-height);
+  /* Opened tabs, and a tab's Close button, which a touch target surrounds on a touch screen. */
+  --tab-height: var(--control-height-sm);
+  --tab-min-width: calc(var(--fixed-unit) * 36);
+  --tab-max-width: calc(var(--fixed-unit) * 52);
+  --tab-padding-x: calc(var(--size-unit) * 3);
+  --tab-gap: calc(var(--size-unit) * 2);
+  --tab-border-width: 1px;
+  --tab-list-gap: calc(var(--size-unit) * 1);
+  --tab-close-size: calc(var(--size-unit) * 6);
+  --tab-close-margin-x: calc(var(--size-unit) * 1);
+  /* The list header: a search box, taller on a phone, and the New button beside it. */
+  --list-header-gap: calc(var(--size-unit) * 1.5);
+  --search-height: calc(var(--size-unit) * 8.5);
+  --search-height-phone: calc(var(--size-unit) * 10);
+  --search-padding-x: calc(var(--size-unit) * 3);
+  --search-gap: calc(var(--size-unit) * 2);
+}
+
+/* Appearance → Size: Small and Large scale the size unit. Text, borders and corners keep theirs. */
+[data-size="small"] {
+  --size-unit: calc(var(--fixed-unit) * 0.9);
+}
+
+[data-size="large"] {
+  --size-unit: calc(var(--fixed-unit) * 1.1);
+}
+
+:root {
+  /*
+   * Floating surfaces (`.nido-floating-surface`): glass that follows the theme. The opacity keeps
+   * text at 4.5:1 and the edge at 3:1 even over pure black or white; surface-contrast.test.ts
+   * checks these values.
+   */
+  --surface-floating-bg: rgb(255 255 255 / 0.72);
+  --surface-floating-border: rgb(0 0 0 / 0.45);
+  --surface-floating-solid: var(--popover);
+  --surface-floating-blur: 12px;
+  /* The faint ring around menus, dialogs and cards, in place of a border. */
+  --surface-ring: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --type-page-title: calc(2.5rem * var(--type-scale-content));
+  --type-content-h1: calc(2rem * var(--type-scale-content));
+  --type-content-h2: calc(1.5rem * var(--type-scale-content));
+  --type-content-h3: calc(1.25rem * var(--type-scale-content));
+  --type-content-h4: calc(1.125rem * var(--type-scale-content));
+  --type-content-h5: calc(1.0625rem * var(--type-scale-content));
+  --type-content-h6: calc(1rem * var(--type-scale-content));
+  --type-content-body: calc(1rem * var(--type-scale-content));
+  --type-ui-title: calc(1.5rem * var(--type-scale-ui));
+  --type-ui-heading: calc(1.25rem * var(--type-scale-ui));
+  --type-ui-base: calc(1rem * var(--type-scale-ui));
+  --type-ui-sm: calc(0.875rem * var(--type-scale-ui));
+  --type-ui-xs: calc(0.75rem * var(--type-scale-ui));
+  --type-ui-tooltip: calc(0.6875rem * var(--type-scale-ui));
+  --type-editor-base: calc(0.875rem * var(--type-scale-editor));
+  --type-content-line: 1.6;
+  --type-heading-large-line: 1.2;
+  --type-heading-small-line: 1.3;
+  --type-heading-minor-line: 1.4;
+  --type-ui-line: 1.4;
+  --type-editor-line: 1.5;
+  --content-paragraph-gap: 1rem;
+  --content-title-gap: 1.5rem;
+  --content-heading-large-before: 2rem;
+  --content-heading-large-after: 0.75rem;
+  --content-heading-small-before: 1.5rem;
+  --content-heading-small-after: 0.5rem;
+  --content-list-gap: 0.25rem;
+  --content-block-gap: 1.25rem;
+  /* Nido Ink, the brand's dark gray. `BRAND_INK` in brand.ts is the same color, for code. */
+  --brand-ink: oklch(0.28908 0 0); /* #2B2B2B */
+  /* Approved neutral-gray palette, expressed in OKLCH from the reference hex colors. */
+  --background: oklch(0.97315 0 0); /* #F6F6F6 */
+  --foreground: var(--brand-ink);
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: var(--canvas);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.5209 0.19622 266.75); /* #365BD8 */
+  --primary-hover: oklch(0.4823 0.19486 266.556); /* #2C4FCA */
+  --primary-pressed: oklch(0.43975 0.18251 266.389); /* #2444B5 */
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.94912 0 0);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.94912 0 0);
+  --muted-foreground: oklch(0.50676 0 0); /* #656565 */
+  --accent: oklch(0.91887 0 0);
+  --accent-foreground: var(--foreground);
+  --link: var(--primary);
+  --destructive: oklch(0.50542 0.19049 27.518); /* #B91C1C */
+  --destructive-hover: oklch(0.44369 0.16132 26.899); /* #991B1B */
+  --destructive-pressed: oklch(0.39584 0.13307 25.723); /* #7F1D1D */
+  --destructive-foreground: oklch(1 0 0);
+  /* Error text, such as a failed save or a field's error: `--destructive` where it's dark enough. */
+  --destructive-text: var(--destructive);
+  --border: oklch(0.88837 0 0); /* #DADADA */
+  --input: var(--border);
+  --ring: oklch(0.6385 0.1625 272.72); /* #6C81ED */
+  --status-success: oklch(0.93051 0.03721 156.426);
+  --status-success-foreground: oklch(0.44792 0.10832 151.328);
+  --status-warning: oklch(0.95661 0.05669 90.713);
+  --status-warning-foreground: oklch(0.47319 0.1247 46.201);
+  --status-error: oklch(0.90944 0.04291 9.013);
+  --status-error-foreground: oklch(0.44369 0.16132 26.899);
+  --status-info: oklch(0.91839 0.03913 272.953);
+  --status-info-foreground: oklch(0.43478 0.1667 265.568);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.94912 0 0); /* #EEEEEE */
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --canvas: oklch(1 0 0); /* #FFFFFF */
+  --chrome: var(--background);
+  --chrome-foreground: var(--foreground);
+  --subtle: var(--background);
+  --subtle-foreground: var(--muted-foreground);
+  --selection: oklch(0.91887 0 0); /* #E4E4E4 */
+  --selection-foreground: var(--foreground);
+  --divider: var(--border);
+}
+
+/*
+ * Style templates: the corners and sizes of Nido's interface, and the few colors that go with
+ * them, as sets of shared values. One attribute on the page picks a template,
+ * `<html data-style-template="rhea">`; with none, the page is in Luma. The same attribute on any
+ * element draws what's inside it in that template, as a Style template card in Settings does.
+ * Each template's values are shadcn's for its style (`style-templates/README.md`), and
+ * StyleTemplates.stories.tsx measures them.
+ */
+:root,
+[data-style-template="luma"] {
+  /* Corners. Buttons, icon buttons and fields; opened tabs follow the button. */
+  --shape-control: calc(var(--radius) * 2.6);
+  --shape-icon-button: calc(var(--radius) * 2.6);
+  --shape-field: calc(var(--radius) * 2.2);
+  /* Sidebar rows, menu rows and multi-line fields. */
+  --shape-navigation: calc(var(--radius) * 1.4);
+  --shape-menu-item: calc(var(--radius) * 1.8);
+  --shape-multiline: calc(var(--radius) * 1.8);
+  /* Floating lists (menus and select lists), tooltips and toasts. */
+  --shape-menu: calc(var(--radius) * 2.2);
+  --shape-tooltip: calc(var(--radius) * 1.4);
+  --shape-toast: calc(var(--radius) * 1.8);
+  /* Dialogs, cards and notices. */
+  --shape-dialog: calc(var(--radius) * 2.6);
+  --shape-card: calc(var(--radius) * 2.6);
+  --shape-notice: calc(var(--radius) * 1.8);
+  /* Checkboxes, radios, and a switch and its thumb. */
+  --shape-checkbox: 5px;
+  --shape-radio: calc(infinity * 1px);
+  --shape-switch: calc(infinity * 1px);
+  /* Heights shared by buttons, select fields and text fields. */
+  --control-height-sm: calc(var(--size-unit) * 8);
+  --control-height: calc(var(--size-unit) * 9);
+  --control-height-lg: calc(var(--size-unit) * 10);
+  /* Fields: a text field's and a select field's side padding, and a multi-line field's. */
+  --field-padding-x: calc(var(--size-unit) * 3);
+  --select-padding-x: calc(var(--size-unit) * 3);
+  --field-file-height: calc(var(--size-unit) * 7);
+  --multiline-padding-y: calc(var(--size-unit) * 3);
+  --switch-width: calc(var(--size-unit) * 11);
+  --switch-thumb-width: calc(var(--size-unit) * 6);
+  /* Menus: a dropdown menu's, a right-click menu's, a submenu's and a select list's narrowest. */
+  --menu-min-width: calc(var(--size-unit) * 48);
+  --context-menu-min-width: calc(var(--size-unit) * 48);
+  --submenu-min-width: calc(var(--size-unit) * 36);
+  --select-min-width: calc(var(--size-unit) * 36);
+  --menu-padding: calc(var(--size-unit) * 1.5);
+  /* A menu row; a row inset lines up with the text of rows that have an icon. */
+  --menu-row-padding-x: calc(var(--size-unit) * 3);
+  --menu-row-padding-y: calc(var(--size-unit) * 2);
+  --menu-row-gap: calc(var(--size-unit) * 2.5);
+  --menu-row-min-height: auto;
+  --menu-row-inset: calc(var(--size-unit) * 9.5);
+  --menu-row-weight: 500;
+  --menu-label-padding-y: calc(var(--size-unit) * 2.5);
+  --menu-separator-margin-y: calc(var(--size-unit) * 1.5);
+  /* A card: the space around its parts and between them, and its ring and shadow. */
+  --card-spacing: calc(var(--size-unit) * 6);
+  --card-shadow:
+    0 0 0 1px var(--surface-ring), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  /* A table: its header row, and the padding of every cell. */
+  --table-head-height: calc(var(--size-unit) * 12);
+  --table-head-padding-x: calc(var(--size-unit) * 3);
+  --table-cell-padding: calc(var(--size-unit) * 3);
+  /* A sidebar row, and a smaller one, such as a section under a Settings category. */
+  --nav-row-height: calc(var(--size-unit) * 9);
+  --nav-row-height-sm: calc(var(--size-unit) * 8);
+  /* A loading placeholder. */
+  --shape-placeholder: calc(var(--radius) * 1.8);
+  /* Fields are filled, with no edge until the system asks for more contrast (below); checkboxes,
+     radios and switches are filled a little more. */
+  --field-fill: var(--field-fill-soft);
+  --field-edge: transparent;
+  --check-fill: var(--check-fill-soft);
+  --switch-fill: var(--check-fill-soft);
+  /* An outline button's fill, and as the pointer is over it. */
+  --outline-fill: var(--outline-fill-soft);
+  --outline-fill-hover: var(--outline-fill-soft-hover);
+  /* A switch: its height, its border, which the thumb sits inside, and the thumb's shadow. */
+  --switch-height: calc(var(--size-unit) * 5);
+  --switch-border-width: 2px;
+  --switch-thumb-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  /* The gap in a right-click menu's rows with a check mark or a dot. */
+  --context-menu-check-row-gap: calc(var(--size-unit) * 2.5);
+  /* Shadows: a floating list's, a dialog's and a sheet's. */
+  --menu-shadow:
+    0 0 0 1px var(--surface-ring), 0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --dialog-shadow:
+    0 0 0 1px var(--surface-ring), 0 20px 25px -5px rgb(0 0 0 / 0.1),
+    0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --sheet-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  /* The Close button of a dialog or a sheet: a filled circle. */
+  --dialog-close-fill: var(--secondary);
+  /* The gap under a dialog's title and under a card's. */
+  --dialog-header-gap: calc(var(--size-unit) * 1.5);
+  --card-header-gap: calc(var(--size-unit) * 1.5);
+  /* A button's side padding, and the smaller one on the side that holds an icon. */
+  --button-padding-x-sm: calc(var(--size-unit) * 3);
+  --button-padding-x: calc(var(--size-unit) * 3);
+  --button-padding-x-lg: calc(var(--size-unit) * 4);
+  --button-icon-padding-x-sm: calc(var(--size-unit) * 2);
+  --button-icon-padding-x: calc(var(--size-unit) * 2.5);
+  --button-icon-padding-x-lg: calc(var(--size-unit) * 3);
+  /* A small button's text and icon, and the corners of a small button, a small icon button and a
+     small select field. Opened tabs follow the small button. */
+  --control-text-sm: var(--type-ui-sm);
+  --button-icon-size-sm: calc(var(--fixed-unit) * 4);
+  --shape-control-sm: calc(var(--radius) * 2.6);
+  --shape-icon-button-sm: calc(var(--radius) * 2.6);
+  --shape-field-sm: calc(var(--radius) * 2.2);
+  /* A select field's end padding, beside its arrow. */
+  --select-padding-end: calc(var(--size-unit) * 3);
+  /* A faint shadow under fields, checkboxes, switches and outline buttons; none here. */
+  --field-shadow: 0 0 #0000;
+  --checkbox-shadow: 0 0 #0000;
+  --switch-shadow: 0 0 #0000;
+  --outline-shadow: 0 0 #0000;
+  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
+     weight. */
+  --radio-group-gap: calc(var(--size-unit) * 3);
+  --submenu-trigger-gap: calc(var(--size-unit) * 2);
+  /* A dropdown menu\'s submenu shadow. */
+  --submenu-shadow: var(--menu-shadow);
+  --menu-label-weight: 400;
+  /* A dialog: its widest size, its padding and the gap between its parts, the Close button's
+     distance from the top and end edges, and its title's size. */
+  --dialog-max-width: calc(var(--fixed-unit) * 112);
+  --dialog-padding: calc(var(--size-unit) * 6);
+  --dialog-gap: calc(var(--size-unit) * 6);
+  --dialog-close-offset: calc(var(--size-unit) * 4);
+  --dialog-title-text: var(--type-ui-base);
+  /* A dialog's and a card's footer: a band across the bottom with an edge above it, or none. */
+  --dialog-footer-padding: 0px;
+  --dialog-footer-edge-width: 0px;
+  --dialog-footer-fill: transparent;
+  --card-footer-padding-y: 0px;
+  --card-footer-edge-width: 0px;
+  --card-footer-fill: transparent;
+  /* A sheet: its padding, the gap under its title, its Close button's offset and its title's size,
+     and the text size its backdrop sets, which holds no text. */
+  --sheet-padding: calc(var(--size-unit) * 6);
+  --sheet-header-gap: calc(var(--size-unit) * 1.5);
+  --sheet-close-offset: calc(var(--size-unit) * 4);
+  --sheet-title-text: var(--type-ui-base);
+  --sheet-overlay-text: 1em;
+  /* A notice: its padding, and the space beside its icon. */
+  --notice-padding-x: calc(var(--size-unit) * 4);
+  --notice-padding-y: calc(var(--size-unit) * 3);
+  --notice-icon-gap: calc(var(--size-unit) * 2.5);
+  /* Text, line heights and icons. A button's, menu row's and select field's text and line height
+     (20px for 14px text). */
+  --control-text: var(--type-ui-sm);
+  --control-line: calc(1.25 / 0.875);
+  /* Typed text in fields and its line height, on a phone and from 48rem up. */
+  --field-text-phone: var(--type-ui-base);
+  --field-line-phone: 1.5;
+  --field-text-wide: var(--type-ui-sm);
+  --field-line-wide: calc(1.25 / 0.875);
+  /* A multi-line field can be made taller by dragging its corner, or not. */
+  --multiline-resize: vertical;
+  /* A label's text and weight, and the width of a focus ring. */
+  --label-text: var(--type-ui-sm);
+  --label-weight: 500;
+  --focus-ring-width: 3px;
+  /* Menu rows: their text, the line height of rows with a check mark or a dot and of a submenu
+     row, a shortcut's text and the icons. */
+  --menu-text: var(--type-ui-sm);
+  --menu-check-line: calc(1.25 / 0.875);
+  --menu-shortcut-text: var(--type-ui-xs);
+  --menu-icon-size: calc(var(--fixed-unit) * 4);
+  /* Icons in a select field, in buttons of each size, and a switch's thumb height. */
+  --select-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size-lg: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-sm: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-lg: calc(var(--fixed-unit) * 4);
+  --switch-thumb-height: calc(var(--size-unit) * 4);
+  /* A dialog's and a sheet's text, their line height and their title's line height. */
+  --dialog-text: var(--type-ui-sm);
+  --dialog-description-text: var(--type-ui-sm);
+  --dialog-line: 1.5;
+  --dialog-title-line: 1;
+  --sheet-text: var(--type-ui-sm);
+  --sheet-description-text: var(--type-ui-sm);
+  --sheet-line: 1.5;
+  --sheet-title-line: 1.5;
+  /* A card's text, its title's, their line heights and its description's. */
+  --card-text: var(--type-ui-sm);
+  --card-line: 1.5;
+  --card-title-text: var(--type-ui-base);
+  --card-title-line: 1.5;
+  --card-description-text: var(--type-ui-sm);
+  /* A notice's text, line height and icon, and how far the icon sits below the text's top. */
+  --notice-text: var(--type-ui-sm);
+  --notice-line: 1.5;
+  --notice-icon-size: calc(var(--fixed-unit) * 4);
+  --notice-icon-offset: calc(var(--size-unit) * 0.5);
+  /* A table's text, its line height and its caption's text. */
+  --table-text: var(--type-ui-sm);
+  --table-line: calc(1.25 / 0.875);
+  --table-caption-text: var(--type-ui-sm);
+  /* A sidebar row's text and line height. */
+  --nav-row-text: var(--type-ui-sm);
+  --nav-row-line: 1.4;
+  /* The gap in a button, a text field's and a select field's top and bottom padding, and a
+     select list row's end padding, which leaves room for its check mark. */
+  --control-gap: calc(var(--size-unit) * 1.5);
+  --field-padding-y: calc(var(--size-unit) * 1);
+  --select-padding-y: calc(var(--size-unit) * 2);
+  --select-item-padding-end: calc(var(--size-unit) * 8);
+  /* The top and bottom padding of a menu row with a check mark or a dot. */
+  --menu-check-row-padding-y: var(--menu-row-padding-y);
+}
+
+[data-style-template="rhea"] {
+  /* Corners. Buttons, icon buttons and fields; opened tabs follow the button. */
+  --shape-control: calc(var(--radius) * 1.8);
+  --shape-icon-button: calc(var(--radius) * 1.8);
+  --shape-field: calc(var(--radius) * 1.8);
+  /* Sidebar rows, menu rows and multi-line fields. */
+  --shape-navigation: calc(var(--radius) * 1.4);
+  --shape-menu-item: calc(var(--radius) * 1.4);
+  --shape-multiline: calc(var(--radius) * 1.8);
+  /* Floating lists (menus and select lists), tooltips and toasts. */
+  --shape-menu: calc(var(--radius) * 1.8);
+  --shape-tooltip: calc(var(--radius) * 1.4);
+  --shape-toast: calc(var(--radius) * 1.8);
+  /* Dialogs, cards and notices. */
+  --shape-dialog: min(calc(var(--radius) * 2.6), 24px);
+  --shape-card: min(calc(var(--radius) * 2.6), 24px);
+  --shape-notice: calc(var(--radius) * 1.8);
+  /* Checkboxes, radios, and a switch and its thumb. */
+  --shape-checkbox: 5px;
+  --shape-radio: calc(var(--radius) * 1.8);
+  --shape-switch: calc(var(--radius) * 1.8);
+  /* Heights shared by buttons, select fields and text fields. */
+  --control-height-sm: calc(var(--size-unit) * 7);
+  --control-height: calc(var(--size-unit) * 8);
+  --control-height-lg: calc(var(--size-unit) * 9);
+  /* Fields: a text field's and a select field's side padding, and a multi-line field's. */
+  --field-padding-x: calc(var(--size-unit) * 2.5);
+  --select-padding-x: calc(var(--size-unit) * 3);
+  --field-file-height: calc(var(--size-unit) * 6);
+  --multiline-padding-y: calc(var(--size-unit) * 2);
+  --switch-width: calc(var(--size-unit) * 8);
+  --switch-thumb-width: calc(var(--size-unit) * 4);
+  /* Menus: a dropdown menu's, a right-click menu's, a submenu's and a select list's narrowest. */
+  --menu-min-width: calc(var(--size-unit) * 32);
+  --context-menu-min-width: calc(var(--size-unit) * 36);
+  --submenu-min-width: 96px;
+  --select-min-width: calc(var(--size-unit) * 36);
+  --menu-padding: calc(var(--size-unit) * 1);
+  /* A menu row; a row inset lines up with the text of rows that have an icon. */
+  --menu-row-padding-x: calc(var(--size-unit) * 2);
+  --menu-row-padding-y: calc(var(--size-unit) * 1.5);
+  --menu-row-gap: calc(var(--size-unit) * 2);
+  --menu-row-min-height: calc(var(--size-unit) * 7);
+  --menu-row-inset: calc(var(--size-unit) * 7);
+  --menu-row-weight: 400;
+  --menu-label-padding-y: calc(var(--size-unit) * 1);
+  --menu-separator-margin-y: calc(var(--size-unit) * 1);
+  /* A card: the space around its parts and between them, and its ring and shadow. */
+  --card-spacing: calc(var(--size-unit) * 5);
+  --card-shadow:
+    0 0 0 1px var(--surface-ring), 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  /* A table: its header row, and the padding of every cell. */
+  --table-head-height: calc(var(--size-unit) * 10);
+  --table-head-padding-x: calc(var(--size-unit) * 2);
+  --table-cell-padding: calc(var(--size-unit) * 2);
+  /* A sidebar row, and a smaller one, such as a section under a Settings category. */
+  --nav-row-height: calc(var(--size-unit) * 8);
+  --nav-row-height-sm: calc(var(--size-unit) * 7);
+  /* A loading placeholder. */
+  --shape-placeholder: calc(var(--radius) * 1.8);
+  /* Fields are filled, with no edge until the system asks for more contrast (below); checkboxes,
+     radios and switches are filled a little more. */
+  --field-fill: var(--field-fill-soft);
+  --field-edge: transparent;
+  --check-fill: var(--check-fill-soft);
+  --switch-fill: var(--check-fill-soft);
+  /* An outline button's fill, and as the pointer is over it. */
+  --outline-fill: var(--outline-fill-soft);
+  --outline-fill-hover: var(--outline-fill-soft-hover);
+  /* A switch: its height, its border, which the thumb sits inside, and the thumb's shadow. */
+  --switch-height: calc(var(--size-unit) * 5);
+  --switch-border-width: 2px;
+  --switch-thumb-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  /* The gap in a right-click menu's rows with a check mark or a dot. */
+  --context-menu-check-row-gap: calc(var(--size-unit) * 2);
+  /* Shadows: a floating list's, a dialog's and a sheet's. */
+  --menu-shadow:
+    0 0 0 1px var(--surface-ring), 0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --dialog-shadow:
+    0 0 0 1px var(--surface-ring), 0 20px 25px -5px rgb(0 0 0 / 0.1),
+    0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --sheet-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  /* The Close button of a dialog or a sheet: a filled circle. */
+  --dialog-close-fill: var(--secondary);
+  /* The gap under a dialog's title and under a card's. */
+  --dialog-header-gap: calc(var(--size-unit) * 1.5);
+  --card-header-gap: calc(var(--size-unit) * 1.5);
+  /* A button's side padding, and the smaller one on the side that holds an icon. */
+  --button-padding-x-sm: calc(var(--size-unit) * 3);
+  --button-padding-x: calc(var(--size-unit) * 3);
+  --button-padding-x-lg: calc(var(--size-unit) * 4);
+  --button-icon-padding-x-sm: calc(var(--size-unit) * 2);
+  --button-icon-padding-x: calc(var(--size-unit) * 2.5);
+  --button-icon-padding-x-lg: calc(var(--size-unit) * 3);
+  /* A small button's text and icon, and the corners of a small button, a small icon button and a
+     small select field. Opened tabs follow the small button. */
+  --control-text-sm: var(--type-ui-sm);
+  --button-icon-size-sm: calc(var(--fixed-unit) * 4);
+  --shape-control-sm: calc(var(--radius) * 1.8);
+  --shape-icon-button-sm: calc(var(--radius) * 1.8);
+  --shape-field-sm: calc(var(--radius) * 1.8);
+  /* A select field's end padding, beside its arrow. */
+  --select-padding-end: calc(var(--size-unit) * 3);
+  /* A faint shadow under fields, checkboxes, switches and outline buttons; none here. */
+  --field-shadow: 0 0 #0000;
+  --checkbox-shadow: 0 0 #0000;
+  --switch-shadow: 0 0 #0000;
+  --outline-shadow: 0 0 #0000;
+  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
+     weight. */
+  --radio-group-gap: calc(var(--size-unit) * 3);
+  --submenu-trigger-gap: calc(var(--size-unit) * 2);
+  /* A dropdown menu\'s submenu shadow. */
+  --submenu-shadow: var(--menu-shadow);
+  --menu-label-weight: 400;
+  /* A dialog: its widest size, its padding and the gap between its parts, the Close button's
+     distance from the top and end edges, and its title's size. */
+  --dialog-max-width: calc(var(--fixed-unit) * 112);
+  --dialog-padding: calc(var(--size-unit) * 6);
+  --dialog-gap: calc(var(--size-unit) * 6);
+  --dialog-close-offset: calc(var(--size-unit) * 4);
+  --dialog-title-text: var(--type-ui-base);
+  /* A dialog's and a card's footer: a band across the bottom with an edge above it, or none. */
+  --dialog-footer-padding: 0px;
+  --dialog-footer-edge-width: 0px;
+  --dialog-footer-fill: transparent;
+  --card-footer-padding-y: 0px;
+  --card-footer-edge-width: 0px;
+  --card-footer-fill: transparent;
+  /* A sheet: its padding, the gap under its title, its Close button's offset and its title's size,
+     and the text size its backdrop sets, which holds no text. */
+  --sheet-padding: calc(var(--size-unit) * 6);
+  --sheet-header-gap: calc(var(--size-unit) * 1.5);
+  --sheet-close-offset: calc(var(--size-unit) * 4);
+  --sheet-title-text: var(--type-ui-base);
+  --sheet-overlay-text: 1em;
+  /* A notice: its padding, and the space beside its icon. */
+  --notice-padding-x: calc(var(--size-unit) * 4);
+  --notice-padding-y: calc(var(--size-unit) * 3);
+  --notice-icon-gap: calc(var(--size-unit) * 2.5);
+  /* Text, line heights and icons. A button's, menu row's and select field's text and line height
+     (20px for 14px text). */
+  --control-text: var(--type-ui-sm);
+  --control-line: calc(1.25 / 0.875);
+  /* Typed text in fields and its line height, on a phone and from 48rem up. */
+  --field-text-phone: var(--type-ui-base);
+  --field-line-phone: 1.5;
+  --field-text-wide: var(--type-ui-sm);
+  --field-line-wide: calc(1.25 / 0.875);
+  /* A multi-line field can be made taller by dragging its corner, or not. */
+  --multiline-resize: vertical;
+  /* A label's text and weight, and the width of a focus ring. */
+  --label-text: var(--type-ui-sm);
+  --label-weight: 500;
+  --focus-ring-width: 3px;
+  /* Menu rows: their text, the line height of rows with a check mark or a dot and of a submenu
+     row, a shortcut's text and the icons. */
+  --menu-text: var(--type-ui-sm);
+  --menu-check-line: calc(1.25 / 0.875);
+  --menu-shortcut-text: var(--type-ui-xs);
+  --menu-icon-size: calc(var(--fixed-unit) * 4);
+  /* Icons in a select field, in buttons of each size, and a switch's thumb height. */
+  --select-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size-lg: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-sm: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-lg: calc(var(--fixed-unit) * 4);
+  --switch-thumb-height: calc(var(--size-unit) * 4);
+  /* A dialog's and a sheet's text, their line height and their title's line height. */
+  --dialog-text: var(--type-ui-sm);
+  --dialog-description-text: var(--type-ui-sm);
+  --dialog-line: 1.5;
+  --dialog-title-line: 1;
+  --sheet-text: var(--type-ui-sm);
+  --sheet-description-text: var(--type-ui-sm);
+  --sheet-line: 1.5;
+  --sheet-title-line: 1.5;
+  /* A card's text, its title's, their line heights and its description's. */
+  --card-text: var(--type-ui-sm);
+  --card-line: 1.5;
+  --card-title-text: var(--type-ui-base);
+  --card-title-line: 1.5;
+  --card-description-text: var(--type-ui-sm);
+  /* A notice's text, line height and icon, and how far the icon sits below the text's top. */
+  --notice-text: var(--type-ui-sm);
+  --notice-line: 1.5;
+  --notice-icon-size: calc(var(--fixed-unit) * 4);
+  --notice-icon-offset: calc(var(--size-unit) * 0.5);
+  /* A table's text, its line height and its caption's text. */
+  --table-text: var(--type-ui-sm);
+  --table-line: calc(1.25 / 0.875);
+  --table-caption-text: var(--type-ui-sm);
+  /* A sidebar row's text and line height. */
+  --nav-row-text: var(--type-ui-sm);
+  --nav-row-line: 1.4;
+  /* The gap in a button, a text field's and a select field's top and bottom padding, and a
+     select list row's end padding, which leaves room for its check mark. */
+  --control-gap: calc(var(--size-unit) * 1.5);
+  --field-padding-y: calc(var(--size-unit) * 1);
+  --select-padding-y: calc(var(--size-unit) * 2);
+  --select-item-padding-end: calc(var(--size-unit) * 8);
+  /* The top and bottom padding of a menu row with a check mark or a dot. */
+  --menu-check-row-padding-y: var(--menu-row-padding-y);
+}
+
+[data-style-template="maia"] {
+  /* Corners. Buttons, icon buttons and fields; opened tabs follow the button. */
+  --shape-control: calc(var(--radius) * 2.6);
+  --shape-icon-button: calc(var(--radius) * 2.6);
+  --shape-field: calc(var(--radius) * 2.6);
+  /* Sidebar rows, menu rows and multi-line fields. */
+  --shape-navigation: var(--radius);
+  --shape-menu-item: calc(var(--radius) * 1.4);
+  --shape-multiline: calc(var(--radius) * 1.4);
+  /* Floating lists (menus and select lists), tooltips and toasts. */
+  --shape-menu: calc(var(--radius) * 1.8);
+  --shape-tooltip: calc(var(--radius) * 1.8);
+  --shape-toast: calc(var(--radius) * 1.8);
+  /* Dialogs, cards and notices. */
+  --shape-dialog: calc(var(--radius) * 2.6);
+  --shape-card: calc(var(--radius) * 1.8);
+  --shape-notice: var(--radius);
+  /* Checkboxes, radios, and a switch and its thumb. */
+  --shape-checkbox: 6px;
+  --shape-radio: calc(infinity * 1px);
+  --shape-switch: calc(infinity * 1px);
+  /* Heights shared by buttons, select fields and text fields. */
+  --control-height-sm: calc(var(--size-unit) * 8);
+  --control-height: calc(var(--size-unit) * 9);
+  --control-height-lg: calc(var(--size-unit) * 10);
+  /* Fields: a text field's and a select field's side padding, and a multi-line field's. */
+  --field-padding-x: calc(var(--size-unit) * 3);
+  --select-padding-x: calc(var(--size-unit) * 3);
+  --field-file-height: calc(var(--size-unit) * 7);
+  --multiline-padding-y: calc(var(--size-unit) * 3);
+  --switch-width: 32px;
+  --switch-thumb-width: calc(var(--size-unit) * 4);
+  /* Menus: a dropdown menu's, a right-click menu's, a submenu's and a select list's narrowest. */
+  --menu-min-width: calc(var(--size-unit) * 48);
+  --context-menu-min-width: calc(var(--size-unit) * 48);
+  --submenu-min-width: calc(var(--size-unit) * 36);
+  --select-min-width: calc(var(--size-unit) * 36);
+  --menu-padding: calc(var(--size-unit) * 1);
+  /* A menu row; a row inset lines up with the text of rows that have an icon. */
+  --menu-row-padding-x: calc(var(--size-unit) * 3);
+  --menu-row-padding-y: calc(var(--size-unit) * 2);
+  --menu-row-gap: calc(var(--size-unit) * 2.5);
+  --menu-row-min-height: auto;
+  --menu-row-inset: calc(var(--size-unit) * 9.5);
+  --menu-row-weight: 400;
+  --menu-label-padding-y: calc(var(--size-unit) * 2.5);
+  --menu-separator-margin-y: calc(var(--size-unit) * 1);
+  /* A card: the space around its parts and between them, and its ring, with no shadow. */
+  --card-spacing: calc(var(--size-unit) * 6);
+  --card-shadow: 0 0 0 1px var(--surface-ring);
+  /* A table: its header row, and the padding of every cell. */
+  --table-head-height: calc(var(--size-unit) * 12);
+  --table-head-padding-x: calc(var(--size-unit) * 3);
+  --table-cell-padding: calc(var(--size-unit) * 3);
+  /* A sidebar row, and a smaller one, such as a section under a Settings category. */
+  --nav-row-height: calc(var(--size-unit) * 9);
+  --nav-row-height-sm: calc(var(--size-unit) * 8);
+  /* A loading placeholder. */
+  --shape-placeholder: calc(var(--radius) * 1.4);
+  /* Fields, checkboxes and radios are outlined; fields are filled a little, and checkboxes and
+     radios only in the dark theme. A switch's track is filled with the edge's color. */
+  --field-fill: color-mix(in oklab, var(--input) 30%, transparent);
+  --field-edge: var(--input);
+  --check-fill: var(--check-fill-outlined);
+  --switch-fill: var(--switch-fill-outlined);
+  /* An outline button's fill, and as the pointer is over it. */
+  --outline-fill: color-mix(in oklab, var(--input) 30%, transparent);
+  --outline-fill-hover: color-mix(in oklab, var(--input) 50%, transparent);
+  /* A switch: its height, its border, which the thumb sits inside, and the thumb's shadow. */
+  --switch-height: 18.4px;
+  --switch-border-width: 1px;
+  --switch-thumb-shadow: 0 0 #0000;
+  /* The gap in a right-click menu's rows with a check mark or a dot. */
+  --context-menu-check-row-gap: calc(var(--size-unit) * 2);
+  /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
+  --menu-shadow: 0 0 0 1px var(--surface-ring), 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  --dialog-shadow: 0 0 0 1px var(--surface-ring);
+  --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
+  --dialog-close-fill: transparent;
+  /* The gap under a dialog's title and under a card's. */
+  --dialog-header-gap: calc(var(--size-unit) * 2);
+  --card-header-gap: calc(var(--size-unit) * 2);
+  /* A button's side padding, and the smaller one on the side that holds an icon. */
+  --button-padding-x-sm: calc(var(--size-unit) * 3);
+  --button-padding-x: calc(var(--size-unit) * 3);
+  --button-padding-x-lg: calc(var(--size-unit) * 4);
+  --button-icon-padding-x-sm: calc(var(--size-unit) * 2);
+  --button-icon-padding-x: calc(var(--size-unit) * 2.5);
+  --button-icon-padding-x-lg: calc(var(--size-unit) * 3);
+  /* A small button's text and icon, and the corners of a small button, a small icon button and a
+     small select field. Opened tabs follow the small button. */
+  --control-text-sm: var(--type-ui-sm);
+  --button-icon-size-sm: calc(var(--fixed-unit) * 4);
+  --shape-control-sm: calc(var(--radius) * 2.6);
+  --shape-icon-button-sm: calc(var(--radius) * 2.6);
+  --shape-field-sm: calc(var(--radius) * 2.6);
+  /* A select field's end padding, beside its arrow. */
+  --select-padding-end: calc(var(--size-unit) * 3);
+  /* A faint shadow under fields, checkboxes, switches and outline buttons; none here. */
+  --field-shadow: 0 0 #0000;
+  --checkbox-shadow: 0 0 #0000;
+  --switch-shadow: 0 0 #0000;
+  --outline-shadow: 0 0 #0000;
+  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
+     weight. */
+  --radio-group-gap: calc(var(--size-unit) * 3);
+  --submenu-trigger-gap: calc(var(--size-unit) * 2);
+  /* A dropdown menu\'s submenu shadow. */
+  --submenu-shadow: var(--menu-shadow);
+  --menu-label-weight: 400;
+  /* A dialog: its widest size, its padding and the gap between its parts, the Close button's
+     distance from the top and end edges, and its title's size. */
+  --dialog-max-width: calc(var(--fixed-unit) * 112);
+  --dialog-padding: calc(var(--size-unit) * 6);
+  --dialog-gap: calc(var(--size-unit) * 6);
+  --dialog-close-offset: calc(var(--size-unit) * 4);
+  --dialog-title-text: var(--type-ui-base);
+  /* A dialog's and a card's footer: a band across the bottom with an edge above it, or none. */
+  --dialog-footer-padding: 0px;
+  --dialog-footer-edge-width: 0px;
+  --dialog-footer-fill: transparent;
+  --card-footer-padding-y: 0px;
+  --card-footer-edge-width: 0px;
+  --card-footer-fill: transparent;
+  /* A sheet: its padding, the gap under its title, its Close button's offset and its title's size,
+     and the text size its backdrop sets, which holds no text. */
+  --sheet-padding: calc(var(--size-unit) * 6);
+  --sheet-header-gap: calc(var(--size-unit) * 1.5);
+  --sheet-close-offset: calc(var(--size-unit) * 4);
+  --sheet-title-text: var(--type-ui-base);
+  --sheet-overlay-text: 1em;
+  /* A notice: its padding, and the space beside its icon. */
+  --notice-padding-x: calc(var(--size-unit) * 4);
+  --notice-padding-y: calc(var(--size-unit) * 3);
+  --notice-icon-gap: calc(var(--size-unit) * 2.5);
+  /* Text, line heights and icons. A button's, menu row's and select field's text and line height
+     (20px for 14px text). */
+  --control-text: var(--type-ui-sm);
+  --control-line: calc(1.25 / 0.875);
+  /* Typed text in fields and its line height, on a phone and from 48rem up. */
+  --field-text-phone: var(--type-ui-base);
+  --field-line-phone: 1.5;
+  --field-text-wide: var(--type-ui-sm);
+  --field-line-wide: calc(1.25 / 0.875);
+  /* A multi-line field can be made taller by dragging its corner, or not. */
+  --multiline-resize: vertical;
+  /* A label's text and weight, and the width of a focus ring. */
+  --label-text: var(--type-ui-sm);
+  --label-weight: 500;
+  --focus-ring-width: 3px;
+  /* Menu rows: their text, the line height of rows with a check mark or a dot and of a submenu
+     row, a shortcut's text and the icons. */
+  --menu-text: var(--type-ui-sm);
+  --menu-check-line: calc(1.25 / 0.875);
+  --menu-shortcut-text: var(--type-ui-xs);
+  --menu-icon-size: calc(var(--fixed-unit) * 4);
+  /* Icons in a select field, in buttons of each size, and a switch's thumb height. */
+  --select-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size-lg: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-sm: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-lg: calc(var(--fixed-unit) * 4);
+  --switch-thumb-height: calc(var(--size-unit) * 4);
+  /* A dialog's and a sheet's text, their line height and their title's line height. */
+  --dialog-text: var(--type-ui-sm);
+  --dialog-description-text: var(--type-ui-sm);
+  --dialog-line: 1.5;
+  --dialog-title-line: 1;
+  --sheet-text: var(--type-ui-sm);
+  --sheet-description-text: var(--type-ui-sm);
+  --sheet-line: 1.5;
+  --sheet-title-line: 1.5;
+  /* A card's text, its title's, their line heights and its description's. */
+  --card-text: var(--type-ui-sm);
+  --card-line: 1.5;
+  --card-title-text: var(--type-ui-base);
+  --card-title-line: 1.5;
+  --card-description-text: var(--type-ui-sm);
+  /* A notice's text, line height and icon, and how far the icon sits below the text's top. */
+  --notice-text: var(--type-ui-sm);
+  --notice-line: 1.5;
+  --notice-icon-size: calc(var(--fixed-unit) * 4);
+  --notice-icon-offset: calc(var(--size-unit) * 0.5);
+  /* A table's text, its line height and its caption's text. */
+  --table-text: var(--type-ui-sm);
+  --table-line: calc(1.25 / 0.875);
+  --table-caption-text: var(--type-ui-sm);
+  /* A sidebar row's text and line height. */
+  --nav-row-text: var(--type-ui-sm);
+  --nav-row-line: 1.4;
+  /* The gap in a button, a text field's and a select field's top and bottom padding, and a
+     select list row's end padding, which leaves room for its check mark. */
+  --control-gap: calc(var(--size-unit) * 1.5);
+  --field-padding-y: calc(var(--size-unit) * 1);
+  --select-padding-y: calc(var(--size-unit) * 2);
+  --select-item-padding-end: calc(var(--size-unit) * 8);
+  /* The top and bottom padding of a menu row with a check mark or a dot. */
+  --menu-check-row-padding-y: var(--menu-row-padding-y);
+}
+
+[data-style-template="vega"] {
+  /* Corners. Buttons, icon buttons and fields; opened tabs follow the button. */
+  --shape-control: calc(var(--radius) * 0.8);
+  --shape-icon-button: calc(var(--radius) * 0.8);
+  --shape-field: calc(var(--radius) * 0.8);
+  /* Sidebar rows, menu rows and multi-line fields. */
+  --shape-navigation: calc(var(--radius) * 0.8);
+  --shape-menu-item: calc(var(--radius) * 0.6);
+  --shape-multiline: calc(var(--radius) * 0.8);
+  /* Floating lists (menus and select lists), tooltips and toasts. */
+  --shape-menu: calc(var(--radius) * 0.8);
+  --shape-tooltip: calc(var(--radius) * 0.8);
+  --shape-toast: calc(var(--radius) * 1.8);
+  /* Dialogs, cards and notices. */
+  --shape-dialog: calc(var(--radius) * 1.4);
+  --shape-card: calc(var(--radius) * 1.4);
+  --shape-notice: var(--radius);
+  /* Checkboxes, radios, and a switch and its thumb. */
+  --shape-checkbox: 4px;
+  --shape-radio: calc(infinity * 1px);
+  --shape-switch: calc(infinity * 1px);
+  /* Heights shared by buttons, select fields and text fields. */
+  --control-height-sm: calc(var(--size-unit) * 8);
+  --control-height: calc(var(--size-unit) * 9);
+  --control-height-lg: calc(var(--size-unit) * 10);
+  /* Fields: a text field's and a select field's side padding, and a multi-line field's. */
+  --field-padding-x: calc(var(--size-unit) * 2.5);
+  --select-padding-x: calc(var(--size-unit) * 2.5);
+  --field-file-height: calc(var(--size-unit) * 7);
+  --multiline-padding-y: calc(var(--size-unit) * 2);
+  --switch-width: 32px;
+  --switch-thumb-width: calc(var(--size-unit) * 4);
+  /* Menus: a dropdown menu's, a right-click menu's, a submenu's and a select list's narrowest. */
+  --menu-min-width: calc(var(--size-unit) * 32);
+  --context-menu-min-width: calc(var(--size-unit) * 36);
+  --submenu-min-width: 96px;
+  --select-min-width: calc(var(--size-unit) * 36);
+  --menu-padding: calc(var(--size-unit) * 1);
+  /* A menu row; a row inset lines up with the text of rows that have an icon. */
+  --menu-row-padding-x: calc(var(--size-unit) * 2);
+  --menu-row-padding-y: calc(var(--size-unit) * 1.5);
+  --menu-row-gap: calc(var(--size-unit) * 2);
+  --menu-row-min-height: auto;
+  --menu-row-inset: calc(var(--size-unit) * 8);
+  --menu-row-weight: 400;
+  --menu-label-padding-y: calc(var(--size-unit) * 1.5);
+  --menu-separator-margin-y: calc(var(--size-unit) * 1);
+  /* A card: the space around its parts and between them, and its ring and a faint shadow. */
+  --card-spacing: calc(var(--size-unit) * 6);
+  --card-shadow: 0 0 0 1px var(--surface-ring), 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  /* A table: its header row, and the padding of every cell. */
+  --table-head-height: calc(var(--size-unit) * 10);
+  --table-head-padding-x: calc(var(--size-unit) * 2);
+  --table-cell-padding: calc(var(--size-unit) * 2);
+  /* A sidebar row, and a smaller one, such as a section under a Settings category. */
+  --nav-row-height: calc(var(--size-unit) * 8);
+  --nav-row-height-sm: calc(var(--size-unit) * 7);
+  /* A loading placeholder. */
+  --shape-placeholder: calc(var(--radius) * 0.8);
+  /* Fields, checkboxes and radios are outlined, and filled a little only in the dark theme. A
+     switch's track is filled with the edge's color. */
+  --field-fill: var(--field-fill-clear);
+  --field-edge: var(--input);
+  --check-fill: var(--check-fill-outlined);
+  --switch-fill: var(--switch-fill-outlined);
+  /* An outline button's fill, and as the pointer is over it. */
+  --outline-fill: var(--outline-fill-soft);
+  --outline-fill-hover: var(--outline-fill-soft-hover);
+  /* A switch: its height, its border, which the thumb sits inside, and the thumb's shadow. */
+  --switch-height: 18.4px;
+  --switch-border-width: 1px;
+  --switch-thumb-shadow: 0 0 #0000;
+  /* The gap in a right-click menu's rows with a check mark or a dot. */
+  --context-menu-check-row-gap: calc(var(--size-unit) * 2);
+  /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
+  --menu-shadow:
+    0 0 0 1px var(--surface-ring), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --dialog-shadow: 0 0 0 1px var(--surface-ring);
+  --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
+  --dialog-close-fill: transparent;
+  /* The gap under a dialog's title and under a card's. */
+  --dialog-header-gap: calc(var(--size-unit) * 2);
+  --card-header-gap: calc(var(--size-unit) * 1);
+  /* A button's side padding, and the smaller one on the side that holds an icon. */
+  --button-padding-x-sm: calc(var(--size-unit) * 2.5);
+  --button-padding-x: calc(var(--size-unit) * 2.5);
+  --button-padding-x-lg: calc(var(--size-unit) * 2.5);
+  --button-icon-padding-x-sm: calc(var(--size-unit) * 1.5);
+  --button-icon-padding-x: calc(var(--size-unit) * 2);
+  --button-icon-padding-x-lg: calc(var(--size-unit) * 2);
+  /* A small button's text and icon, and the corners of a small button, a small icon button and a
+     small select field. Opened tabs follow the small button. */
+  --control-text-sm: var(--type-ui-sm);
+  --button-icon-size-sm: calc(var(--fixed-unit) * 4);
+  --shape-control-sm: min(calc(var(--radius) * 0.8), 10px);
+  --shape-icon-button-sm: min(calc(var(--radius) * 0.8), 10px);
+  --shape-field-sm: calc(var(--radius) * 0.8);
+  /* A select field's end padding, beside its arrow. */
+  --select-padding-end: calc(var(--size-unit) * 2);
+  /* A faint shadow under fields, checkboxes, switches and outline buttons. */
+  --field-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --checkbox-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --switch-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --outline-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
+     weight. */
+  --radio-group-gap: calc(var(--size-unit) * 3);
+  --submenu-trigger-gap: calc(var(--size-unit) * 2);
+  /* A dropdown menu\'s submenu shadow. */
+  --submenu-shadow: var(--context-submenu-shadow);
+  --menu-label-weight: 500;
+  /* A dialog: its widest size, its padding and the gap between its parts, the Close button's
+     distance from the top and end edges, and its title's size. */
+  --dialog-max-width: calc(var(--fixed-unit) * 112);
+  --dialog-padding: calc(var(--size-unit) * 6);
+  --dialog-gap: calc(var(--size-unit) * 6);
+  --dialog-close-offset: calc(var(--size-unit) * 4);
+  --dialog-title-text: var(--type-ui-sm);
+  /* A dialog's and a card's footer: a band across the bottom with an edge above it, or none. */
+  --dialog-footer-padding: 0px;
+  --dialog-footer-edge-width: 0px;
+  --dialog-footer-fill: transparent;
+  --card-footer-padding-y: 0px;
+  --card-footer-edge-width: 0px;
+  --card-footer-fill: transparent;
+  /* A sheet: its padding, the gap under its title, its Close button's offset and its title's size,
+     and the text size its backdrop sets, which holds no text. */
+  --sheet-padding: calc(var(--size-unit) * 4);
+  --sheet-header-gap: calc(var(--size-unit) * 1.5);
+  --sheet-close-offset: calc(var(--size-unit) * 4);
+  --sheet-title-text: var(--type-ui-sm);
+  --sheet-overlay-text: 1em;
+  /* A notice: its padding, and the space beside its icon. */
+  --notice-padding-x: calc(var(--size-unit) * 4);
+  --notice-padding-y: calc(var(--size-unit) * 3);
+  --notice-icon-gap: calc(var(--size-unit) * 2.5);
+  /* Text, line heights and icons. A button's, menu row's and select field's text and line height
+     (20px for 14px text). */
+  --control-text: var(--type-ui-sm);
+  --control-line: calc(1.25 / 0.875);
+  /* Typed text in fields and its line height, on a phone and from 48rem up. */
+  --field-text-phone: var(--type-ui-base);
+  --field-line-phone: 1.5;
+  --field-text-wide: var(--type-ui-sm);
+  --field-line-wide: calc(1.25 / 0.875);
+  /* A multi-line field can be made taller by dragging its corner, or not. */
+  --multiline-resize: vertical;
+  /* A label's text and weight, and the width of a focus ring. */
+  --label-text: var(--type-ui-sm);
+  --label-weight: 500;
+  --focus-ring-width: 3px;
+  /* Menu rows: their text, the line height of rows with a check mark or a dot and of a submenu
+     row, a shortcut's text and the icons. */
+  --menu-text: var(--type-ui-sm);
+  --menu-check-line: calc(1.25 / 0.875);
+  --menu-shortcut-text: var(--type-ui-xs);
+  --menu-icon-size: calc(var(--fixed-unit) * 4);
+  /* Icons in a select field, in buttons of each size, and a switch's thumb height. */
+  --select-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size-lg: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-sm: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-lg: calc(var(--fixed-unit) * 4);
+  --switch-thumb-height: calc(var(--size-unit) * 4);
+  /* A dialog's and a sheet's text, their line height and their title's line height. */
+  --dialog-text: var(--type-ui-sm);
+  --dialog-description-text: var(--type-ui-sm);
+  --dialog-line: 1.5;
+  --dialog-title-line: 1;
+  --sheet-text: var(--type-ui-sm);
+  --sheet-description-text: var(--type-ui-sm);
+  --sheet-line: 1.5;
+  --sheet-title-line: 1.5;
+  /* A card's text, its title's, their line heights and its description's. */
+  --card-text: var(--type-ui-sm);
+  --card-line: 1.5;
+  --card-title-text: var(--type-ui-base);
+  --card-title-line: 1.5;
+  --card-description-text: var(--type-ui-sm);
+  /* A notice's text, line height and icon, and how far the icon sits below the text's top. */
+  --notice-text: var(--type-ui-sm);
+  --notice-line: 1.5;
+  --notice-icon-size: calc(var(--fixed-unit) * 4);
+  --notice-icon-offset: calc(var(--size-unit) * 0.5);
+  /* A table's text, its line height and its caption's text. */
+  --table-text: var(--type-ui-sm);
+  --table-line: calc(1.25 / 0.875);
+  --table-caption-text: var(--type-ui-sm);
+  /* A sidebar row's text and line height. */
+  --nav-row-text: var(--type-ui-sm);
+  --nav-row-line: 1.4;
+  /* The gap in a button, a text field's and a select field's top and bottom padding, and a
+     select list row's end padding, which leaves room for its check mark. */
+  --control-gap: calc(var(--size-unit) * 1.5);
+  --field-padding-y: calc(var(--size-unit) * 1);
+  --select-padding-y: calc(var(--size-unit) * 2);
+  --select-item-padding-end: calc(var(--size-unit) * 8);
+  /* The top and bottom padding of a menu row with a check mark or a dot. */
+  --menu-check-row-padding-y: var(--menu-row-padding-y);
+}
+
+[data-style-template="nova"] {
+  /* Corners. Buttons, icon buttons and fields; opened tabs follow the button. */
+  --shape-control: var(--radius);
+  --shape-icon-button: var(--radius);
+  --shape-field: var(--radius);
+  /* Sidebar rows, menu rows and multi-line fields. */
+  --shape-navigation: calc(var(--radius) * 0.8);
+  --shape-menu-item: calc(var(--radius) * 0.8);
+  --shape-multiline: var(--radius);
+  /* Floating lists (menus and select lists), tooltips and toasts. */
+  --shape-menu: var(--radius);
+  --shape-tooltip: calc(var(--radius) * 0.8);
+  --shape-toast: calc(var(--radius) * 1.8);
+  /* Dialogs, cards and notices. */
+  --shape-dialog: calc(var(--radius) * 1.4);
+  --shape-card: calc(var(--radius) * 1.4);
+  --shape-notice: var(--radius);
+  /* Checkboxes, radios, and a switch and its thumb. */
+  --shape-checkbox: 4px;
+  --shape-radio: calc(infinity * 1px);
+  --shape-switch: calc(infinity * 1px);
+  /* Heights shared by buttons, select fields and text fields. */
+  --control-height-sm: calc(var(--size-unit) * 7);
+  --control-height: calc(var(--size-unit) * 8);
+  --control-height-lg: calc(var(--size-unit) * 9);
+  /* Fields: a text field's and a select field's side padding, and a multi-line field's. */
+  --field-padding-x: calc(var(--size-unit) * 2.5);
+  --select-padding-x: calc(var(--size-unit) * 2.5);
+  --field-file-height: calc(var(--size-unit) * 6);
+  --multiline-padding-y: calc(var(--size-unit) * 2);
+  --switch-width: 32px;
+  --switch-thumb-width: calc(var(--size-unit) * 4);
+  /* Menus: a dropdown menu's, a right-click menu's, a submenu's and a select list's narrowest. */
+  --menu-min-width: calc(var(--size-unit) * 32);
+  --context-menu-min-width: calc(var(--size-unit) * 36);
+  --submenu-min-width: 96px;
+  --select-min-width: calc(var(--size-unit) * 36);
+  --menu-padding: calc(var(--size-unit) * 1);
+  /* A menu row; a row inset lines up with the text of rows that have an icon. */
+  --menu-row-padding-x: calc(var(--size-unit) * 1.5);
+  --menu-row-padding-y: calc(var(--size-unit) * 1);
+  --menu-row-gap: calc(var(--size-unit) * 1.5);
+  --menu-row-min-height: auto;
+  --menu-row-inset: calc(var(--size-unit) * 7);
+  --menu-row-weight: 400;
+  --menu-label-padding-y: calc(var(--size-unit) * 1);
+  --menu-separator-margin-y: calc(var(--size-unit) * 1);
+  /* A card: the space around its parts and between them, and its ring, with no shadow. */
+  --card-spacing: calc(var(--size-unit) * 4);
+  --card-shadow: 0 0 0 1px var(--surface-ring);
+  /* A table: its header row, and the padding of every cell. */
+  --table-head-height: calc(var(--size-unit) * 10);
+  --table-head-padding-x: calc(var(--size-unit) * 2);
+  --table-cell-padding: calc(var(--size-unit) * 2);
+  /* A sidebar row, and a smaller one, such as a section under a Settings category. */
+  --nav-row-height: calc(var(--size-unit) * 8);
+  --nav-row-height-sm: calc(var(--size-unit) * 7);
+  /* A loading placeholder. */
+  --shape-placeholder: calc(var(--radius) * 0.8);
+  /* Fields, checkboxes and radios are outlined, and filled a little only in the dark theme. A
+     switch's track is filled with the edge's color. */
+  --field-fill: var(--field-fill-clear);
+  --field-edge: var(--input);
+  --check-fill: var(--check-fill-outlined);
+  --switch-fill: var(--switch-fill-outlined);
+  /* An outline button's fill, and as the pointer is over it. */
+  --outline-fill: var(--outline-fill-soft);
+  --outline-fill-hover: var(--outline-fill-soft-hover);
+  /* A switch: its height, its border, which the thumb sits inside, and the thumb's shadow. */
+  --switch-height: 18.4px;
+  --switch-border-width: 1px;
+  --switch-thumb-shadow: 0 0 #0000;
+  /* The gap in a right-click menu's rows with a check mark or a dot. */
+  --context-menu-check-row-gap: calc(var(--size-unit) * 1.5);
+  /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
+  --menu-shadow:
+    0 0 0 1px var(--surface-ring), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --dialog-shadow: 0 0 0 1px var(--surface-ring);
+  --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
+  --dialog-close-fill: transparent;
+  /* The gap under a dialog's title and under a card's. */
+  --dialog-header-gap: calc(var(--size-unit) * 2);
+  --card-header-gap: calc(var(--size-unit) * 1);
+  /* A button's side padding, and the smaller one on the side that holds an icon. */
+  --button-padding-x-sm: calc(var(--size-unit) * 2.5);
+  --button-padding-x: calc(var(--size-unit) * 2.5);
+  --button-padding-x-lg: calc(var(--size-unit) * 2.5);
+  --button-icon-padding-x-sm: calc(var(--size-unit) * 1.5);
+  --button-icon-padding-x: calc(var(--size-unit) * 2);
+  --button-icon-padding-x-lg: calc(var(--size-unit) * 2);
+  /* A small button's text and icon, and the corners of a small button, a small icon button and a
+     small select field. Opened tabs follow the small button. */
+  --control-text-sm: 0.8rem;
+  --button-icon-size-sm: calc(var(--fixed-unit) * 3.5);
+  --shape-control-sm: min(calc(var(--radius) * 0.8), 12px);
+  --shape-icon-button-sm: min(calc(var(--radius) * 0.8), 12px);
+  --shape-field-sm: min(calc(var(--radius) * 0.8), 10px);
+  /* A select field's end padding, beside its arrow. */
+  --select-padding-end: calc(var(--size-unit) * 2);
+  /* A faint shadow under fields, checkboxes, switches and outline buttons; none here. */
+  --field-shadow: 0 0 #0000;
+  --checkbox-shadow: 0 0 #0000;
+  --switch-shadow: 0 0 #0000;
+  --outline-shadow: 0 0 #0000;
+  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
+     weight. */
+  --radio-group-gap: calc(var(--size-unit) * 2);
+  --submenu-trigger-gap: calc(var(--size-unit) * 1.5);
+  /* A dropdown menu\'s submenu shadow. */
+  --submenu-shadow: var(--context-submenu-shadow);
+  --menu-label-weight: 500;
+  /* A dialog: its widest size, its padding and the gap between its parts, the Close button's
+     distance from the top and end edges, and its title's size. */
+  --dialog-max-width: calc(var(--fixed-unit) * 96);
+  --dialog-padding: calc(var(--size-unit) * 4);
+  --dialog-gap: calc(var(--size-unit) * 4);
+  --dialog-close-offset: calc(var(--size-unit) * 2);
+  --dialog-title-text: var(--type-ui-base);
+  /* A dialog's and a card's footer: a band across the bottom with an edge above it, or none. */
+  --dialog-footer-padding: var(--dialog-padding);
+  --dialog-footer-edge-width: 1px;
+  --dialog-footer-fill: color-mix(in oklab, var(--muted) 50%, transparent);
+  --card-footer-padding-y: var(--card-spacing);
+  --card-footer-edge-width: 1px;
+  --card-footer-fill: color-mix(in oklab, var(--muted) 50%, transparent);
+  /* A sheet: its padding, the gap under its title, its Close button's offset and its title's size,
+     and the text size its backdrop sets, which holds no text. */
+  --sheet-padding: calc(var(--size-unit) * 4);
+  --sheet-header-gap: calc(var(--size-unit) * 0.5);
+  --sheet-close-offset: calc(var(--size-unit) * 3);
+  --sheet-title-text: var(--type-ui-base);
+  --sheet-overlay-text: 1em;
+  /* A notice: its padding, and the space beside its icon. */
+  --notice-padding-x: calc(var(--size-unit) * 2.5);
+  --notice-padding-y: calc(var(--size-unit) * 2);
+  --notice-icon-gap: calc(var(--size-unit) * 2);
+  /* Text, line heights and icons. A button's, menu row's and select field's text and line height
+     (20px for 14px text). */
+  --control-text: var(--type-ui-sm);
+  --control-line: calc(1.25 / 0.875);
+  /* Typed text in fields and its line height, on a phone and from 48rem up. */
+  --field-text-phone: var(--type-ui-base);
+  --field-line-phone: 1.5;
+  --field-text-wide: var(--type-ui-sm);
+  --field-line-wide: calc(1.25 / 0.875);
+  /* A multi-line field can be made taller by dragging its corner, or not. */
+  --multiline-resize: vertical;
+  /* A label's text and weight, and the width of a focus ring. */
+  --label-text: var(--type-ui-sm);
+  --label-weight: 500;
+  --focus-ring-width: 3px;
+  /* Menu rows: their text, the line height of rows with a check mark or a dot and of a submenu
+     row, a shortcut's text and the icons. */
+  --menu-text: var(--type-ui-sm);
+  --menu-check-line: calc(1.25 / 0.875);
+  --menu-shortcut-text: var(--type-ui-xs);
+  --menu-icon-size: calc(var(--fixed-unit) * 4);
+  /* Icons in a select field, in buttons of each size, and a switch's thumb height. */
+  --select-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size-lg: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-sm: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-lg: calc(var(--fixed-unit) * 4);
+  --switch-thumb-height: calc(var(--size-unit) * 4);
+  /* A dialog's and a sheet's text, their line height and their title's line height. */
+  --dialog-text: var(--type-ui-sm);
+  --dialog-description-text: var(--type-ui-sm);
+  --dialog-line: 1.5;
+  --dialog-title-line: 1;
+  --sheet-text: var(--type-ui-sm);
+  --sheet-description-text: var(--type-ui-sm);
+  --sheet-line: 1.5;
+  --sheet-title-line: 1.5;
+  /* A card's text, its title's, their line heights and its description's. */
+  --card-text: var(--type-ui-sm);
+  --card-line: 1.5;
+  --card-title-text: var(--type-ui-base);
+  --card-title-line: 1.5;
+  --card-description-text: var(--type-ui-sm);
+  /* A notice's text, line height and icon, and how far the icon sits below the text's top. */
+  --notice-text: var(--type-ui-sm);
+  --notice-line: 1.5;
+  --notice-icon-size: calc(var(--fixed-unit) * 4);
+  --notice-icon-offset: calc(var(--size-unit) * 0.5);
+  /* A table's text, its line height and its caption's text. */
+  --table-text: var(--type-ui-sm);
+  --table-line: calc(1.25 / 0.875);
+  --table-caption-text: var(--type-ui-sm);
+  /* A sidebar row's text and line height. */
+  --nav-row-text: var(--type-ui-sm);
+  --nav-row-line: 1.4;
+  /* The gap in a button, a text field's and a select field's top and bottom padding, and a
+     select list row's end padding, which leaves room for its check mark. */
+  --control-gap: calc(var(--size-unit) * 1.5);
+  --field-padding-y: calc(var(--size-unit) * 1);
+  --select-padding-y: calc(var(--size-unit) * 2);
+  --select-item-padding-end: calc(var(--size-unit) * 8);
+  /* The top and bottom padding of a menu row with a check mark or a dot. */
+  --menu-check-row-padding-y: var(--menu-row-padding-y);
+}
+
+[data-style-template="mira"] {
+  /* Corners. Buttons, icon buttons and fields; opened tabs follow the button. */
+  --shape-control: calc(var(--radius) * 0.8);
+  --shape-icon-button: calc(var(--radius) * 0.8);
+  --shape-field: calc(var(--radius) * 0.8);
+  /* Sidebar rows, menu rows and multi-line fields. */
+  --shape-navigation: calc(var(--radius) * 0.6 + 2px);
+  --shape-menu-item: calc(var(--radius) * 0.8);
+  --shape-multiline: calc(var(--radius) * 0.8);
+  /* Floating lists (menus and select lists), tooltips and toasts. */
+  --shape-menu: var(--radius);
+  --shape-tooltip: calc(var(--radius) * 0.8);
+  --shape-toast: calc(var(--radius) * 0.8);
+  /* Dialogs, cards and notices. */
+  --shape-dialog: calc(var(--radius) * 1.4);
+  --shape-card: var(--radius);
+  --shape-notice: var(--radius);
+  /* Checkboxes, radios, and a switch and its thumb. */
+  --shape-checkbox: 4px;
+  --shape-radio: calc(infinity * 1px);
+  --shape-switch: calc(infinity * 1px);
+  /* Heights shared by buttons, select fields and text fields. */
+  --control-height-sm: calc(var(--size-unit) * 6);
+  --control-height: calc(var(--size-unit) * 7);
+  --control-height-lg: calc(var(--size-unit) * 8);
+  /* Fields: a text field's and a select field's side padding, and a multi-line field's. */
+  --field-padding-x: calc(var(--size-unit) * 2);
+  --select-padding-x: calc(var(--size-unit) * 2);
+  --field-file-height: calc(var(--size-unit) * 6);
+  --multiline-padding-y: calc(var(--size-unit) * 2);
+  --switch-width: 28px;
+  --switch-thumb-width: calc(var(--size-unit) * 3.5);
+  /* Menus: a dropdown menu's, a right-click menu's, a submenu's and a select list's narrowest. */
+  --menu-min-width: calc(var(--size-unit) * 32);
+  --context-menu-min-width: calc(var(--size-unit) * 32);
+  --submenu-min-width: calc(var(--size-unit) * 32);
+  --select-min-width: calc(var(--size-unit) * 32);
+  --menu-padding: calc(var(--size-unit) * 1);
+  /* A menu row; a row inset lines up with the text of rows that have an icon. */
+  --menu-row-padding-x: calc(var(--size-unit) * 2);
+  --menu-row-padding-y: calc(var(--size-unit) * 1);
+  --menu-row-gap: calc(var(--size-unit) * 2);
+  --menu-row-min-height: calc(var(--size-unit) * 7);
+  --menu-row-inset: calc(var(--size-unit) * 7.5);
+  --menu-row-weight: 400;
+  --menu-label-padding-y: calc(var(--size-unit) * 1.5);
+  --menu-separator-margin-y: calc(var(--size-unit) * 1);
+  /* A card: the space around its parts and between them, and its ring, with no shadow. */
+  --card-spacing: calc(var(--size-unit) * 4);
+  --card-shadow: 0 0 0 1px var(--surface-ring);
+  /* A table: its header row, and the padding of every cell. */
+  --table-head-height: calc(var(--size-unit) * 10);
+  --table-head-padding-x: calc(var(--size-unit) * 2);
+  --table-cell-padding: calc(var(--size-unit) * 2);
+  /* A sidebar row, and a smaller one, such as a section under a Settings category. */
+  --nav-row-height: calc(var(--size-unit) * 8);
+  --nav-row-height-sm: calc(var(--size-unit) * 7);
+  /* A loading placeholder. */
+  --shape-placeholder: calc(var(--radius) * 0.8);
+  /* Fields, checkboxes and radios are outlined, and filled a little only in the dark theme. A
+     switch's track is filled with the edge's color. */
+  --field-fill: var(--field-fill-faint);
+  --field-edge: var(--input);
+  --check-fill: var(--check-fill-outlined);
+  --switch-fill: var(--switch-fill-outlined);
+  /* An outline button's fill, and as the pointer is over it. */
+  --outline-fill: var(--outline-fill-clear);
+  --outline-fill-hover: color-mix(in oklab, var(--input) 50%, transparent);
+  /* A switch: its height, its border, which the thumb sits inside, and the thumb's shadow. */
+  --switch-height: 16.6px;
+  --switch-border-width: 1px;
+  --switch-thumb-shadow: 0 0 #0000;
+  /* The gap in a right-click menu's rows with a check mark or a dot. */
+  --context-menu-check-row-gap: calc(var(--size-unit) * 2);
+  /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
+  --menu-shadow:
+    0 0 0 1px var(--surface-ring), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --dialog-shadow: 0 0 0 1px var(--surface-ring);
+  --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
+  --dialog-close-fill: transparent;
+  /* The gap under a dialog's title and under a card's. */
+  --dialog-header-gap: calc(var(--size-unit) * 1);
+  --card-header-gap: calc(var(--size-unit) * 1);
+  /* A button's side padding, and the smaller one on the side that holds an icon. */
+  --button-padding-x-sm: calc(var(--size-unit) * 2);
+  --button-padding-x: calc(var(--size-unit) * 2);
+  --button-padding-x-lg: calc(var(--size-unit) * 2.5);
+  --button-icon-padding-x-sm: calc(var(--size-unit) * 1.5);
+  --button-icon-padding-x: calc(var(--size-unit) * 1.5);
+  --button-icon-padding-x-lg: calc(var(--size-unit) * 2);
+  /* A small button's text and icon, and the corners of a small button, a small icon button and a
+     small select field. Opened tabs follow the small button. */
+  --control-text-sm: var(--type-ui-xs);
+  --button-icon-size-sm: calc(var(--fixed-unit) * 3);
+  --shape-control-sm: calc(var(--radius) * 0.8);
+  --shape-icon-button-sm: calc(var(--radius) * 0.8);
+  --shape-field-sm: calc(var(--radius) * 0.8);
+  /* A select field's end padding, beside its arrow. */
+  --select-padding-end: calc(var(--size-unit) * 2);
+  /* A faint shadow under fields, checkboxes, switches and outline buttons; none here. */
+  --field-shadow: 0 0 #0000;
+  --checkbox-shadow: 0 0 #0000;
+  --switch-shadow: 0 0 #0000;
+  --outline-shadow: 0 0 #0000;
+  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
+     weight. */
+  --radio-group-gap: calc(var(--size-unit) * 3);
+  --submenu-trigger-gap: calc(var(--size-unit) * 2);
+  /* A dropdown menu\'s submenu shadow. */
+  --submenu-shadow: var(--menu-shadow);
+  --menu-label-weight: 400;
+  /* A dialog: its widest size, its padding and the gap between its parts, the Close button's
+     distance from the top and end edges, and its title's size. */
+  --dialog-max-width: calc(var(--fixed-unit) * 96);
+  --dialog-padding: calc(var(--size-unit) * 4);
+  --dialog-gap: calc(var(--size-unit) * 4);
+  --dialog-close-offset: calc(var(--size-unit) * 2);
+  --dialog-title-text: var(--type-ui-sm);
+  /* A dialog's and a card's footer: a band across the bottom with an edge above it, or none. */
+  --dialog-footer-padding: 0px;
+  --dialog-footer-edge-width: 0px;
+  --dialog-footer-fill: transparent;
+  --card-footer-padding-y: 0px;
+  --card-footer-edge-width: 0px;
+  --card-footer-fill: transparent;
+  /* A sheet: its padding, the gap under its title, its Close button's offset and its title's size,
+     and the text size its backdrop sets, which holds no text. */
+  --sheet-padding: calc(var(--size-unit) * 6);
+  --sheet-header-gap: calc(var(--size-unit) * 1.5);
+  --sheet-close-offset: calc(var(--size-unit) * 4);
+  --sheet-title-text: var(--type-ui-sm);
+  --sheet-overlay-text: 1em;
+  /* A notice: its padding, and the space beside its icon. */
+  --notice-padding-x: calc(var(--size-unit) * 2);
+  --notice-padding-y: calc(var(--size-unit) * 1.5);
+  --notice-icon-gap: calc(var(--size-unit) * 1.5);
+  /* Text, line heights and icons. A button's, menu row's and select field's text and line height
+     (20px for 14px text). */
+  --control-text: var(--type-ui-xs);
+  --control-line: 1.625;
+  /* Typed text in fields and its line height, on a phone and from 48rem up. */
+  --field-text-phone: var(--type-ui-sm);
+  --field-line-phone: calc(1.25 / 0.875);
+  --field-text-wide: var(--type-ui-xs);
+  --field-line-wide: 1.625;
+  /* A multi-line field can be made taller by dragging its corner, or not. */
+  --multiline-resize: none;
+  /* A label's text and weight, and the width of a focus ring. */
+  --label-text: var(--type-ui-xs);
+  --label-weight: 500;
+  --focus-ring-width: 2px;
+  /* Menu rows: their text, the line height of rows with a check mark or a dot and of a submenu
+     row, a shortcut's text and the icons. */
+  --menu-text: var(--type-ui-xs);
+  --menu-check-line: calc(1 / 0.75);
+  --menu-shortcut-text: calc(0.625rem * var(--type-scale-ui));
+  --menu-icon-size: calc(var(--fixed-unit) * 3.5);
+  /* Icons in a select field, in buttons of each size, and a switch's thumb height. */
+  --select-icon-size: calc(var(--fixed-unit) * 3.5);
+  --button-icon-size: calc(var(--fixed-unit) * 3.5);
+  --button-icon-size-lg: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-sm: calc(var(--fixed-unit) * 3);
+  --button-icon-size-icon-lg: calc(var(--fixed-unit) * 4);
+  --switch-thumb-height: calc(var(--size-unit) * 3.5);
+  /* A dialog's and a sheet's text, their line height and their title's line height. */
+  --dialog-text: var(--type-ui-xs);
+  --dialog-description-text: var(--type-ui-xs);
+  --dialog-line: 1.625;
+  --dialog-title-line: calc(1.25 / 0.875);
+  --sheet-text: var(--type-ui-xs);
+  --sheet-description-text: var(--type-ui-xs);
+  --sheet-line: 1.625;
+  --sheet-title-line: calc(1.25 / 0.875);
+  /* A card's text, its title's, their line heights and its description's. */
+  --card-text: var(--type-ui-xs);
+  --card-line: 1.625;
+  --card-title-text: var(--type-ui-sm);
+  --card-title-line: calc(1.25 / 0.875);
+  --card-description-text: var(--type-ui-xs);
+  /* A notice's text, line height and icon, and how far the icon sits below the text's top. */
+  --notice-text: var(--type-ui-xs);
+  --notice-line: 1.625;
+  --notice-icon-size: calc(var(--fixed-unit) * 3.5);
+  --notice-icon-offset: calc(var(--size-unit) * 0.5);
+  /* A table's text, its line height and its caption's text. */
+  --table-text: var(--type-ui-xs);
+  --table-line: calc(1 / 0.75);
+  --table-caption-text: var(--type-ui-xs);
+  /* A sidebar row's text and line height. */
+  --nav-row-text: var(--type-ui-xs);
+  --nav-row-line: calc(1 / 0.75);
+  /* The gap in a button, a text field's and a select field's top and bottom padding, and a
+     select list row's end padding, which leaves room for its check mark. */
+  --control-gap: calc(var(--size-unit) * 1);
+  --field-padding-y: calc(var(--size-unit) * 0.5);
+  --select-padding-y: calc(var(--size-unit) * 1.5);
+  --select-item-padding-end: calc(var(--size-unit) * 2);
+  /* The top and bottom padding of a menu row with a check mark or a dot. */
+  --menu-check-row-padding-y: calc(var(--size-unit) * 1.5);
+}
+
+[data-style-template="lyra"] {
+  /* Corners. Buttons, icon buttons and fields; opened tabs follow the button. */
+  --shape-control: 0;
+  --shape-icon-button: 0;
+  --shape-field: 0;
+  /* Sidebar rows, menu rows and multi-line fields. */
+  --shape-navigation: 0;
+  --shape-menu-item: 0;
+  --shape-multiline: 0;
+  /* Floating lists (menus and select lists), tooltips and toasts. */
+  --shape-menu: 0;
+  --shape-tooltip: 0;
+  --shape-toast: 0;
+  /* Dialogs, cards and notices. */
+  --shape-dialog: 0;
+  --shape-card: 0;
+  --shape-notice: 0;
+  /* Checkboxes, radios, and a switch and its thumb. */
+  --shape-checkbox: 0;
+  --shape-radio: calc(infinity * 1px);
+  --shape-switch: calc(infinity * 1px);
+  /* Heights shared by buttons, select fields and text fields. */
+  --control-height-sm: calc(var(--size-unit) * 7);
+  --control-height: calc(var(--size-unit) * 8);
+  --control-height-lg: calc(var(--size-unit) * 9);
+  /* Fields: a text field's and a select field's side padding, and a multi-line field's. */
+  --field-padding-x: calc(var(--size-unit) * 2.5);
+  --select-padding-x: calc(var(--size-unit) * 2.5);
+  --field-file-height: calc(var(--size-unit) * 6);
+  --multiline-padding-y: calc(var(--size-unit) * 2);
+  --switch-width: 32px;
+  --switch-thumb-width: calc(var(--size-unit) * 4);
+  /* Menus: a dropdown menu's, a right-click menu's, a submenu's and a select list's narrowest. */
+  --menu-min-width: calc(var(--size-unit) * 32);
+  --context-menu-min-width: calc(var(--size-unit) * 36);
+  --submenu-min-width: 96px;
+  --select-min-width: calc(var(--size-unit) * 36);
+  --menu-padding: 0px;
+  /* A menu row; a row inset lines up with the text of rows that have an icon. */
+  --menu-row-padding-x: calc(var(--size-unit) * 2);
+  --menu-row-padding-y: calc(var(--size-unit) * 2);
+  --menu-row-gap: calc(var(--size-unit) * 2);
+  --menu-row-min-height: auto;
+  --menu-row-inset: calc(var(--size-unit) * 7);
+  --menu-row-weight: 400;
+  --menu-label-padding-y: calc(var(--size-unit) * 2);
+  --menu-separator-margin-y: 0px;
+  /* A card: the space around its parts and between them, and its ring, with no shadow. */
+  --card-spacing: calc(var(--size-unit) * 4);
+  --card-shadow: 0 0 0 1px var(--surface-ring);
+  /* A table: its header row, and the padding of every cell. */
+  --table-head-height: calc(var(--size-unit) * 10);
+  --table-head-padding-x: calc(var(--size-unit) * 2);
+  --table-cell-padding: calc(var(--size-unit) * 2);
+  /* A sidebar row, and a smaller one, such as a section under a Settings category. */
+  --nav-row-height: calc(var(--size-unit) * 8);
+  --nav-row-height-sm: calc(var(--size-unit) * 7);
+  /* A loading placeholder. */
+  --shape-placeholder: 0;
+  /* Fields, checkboxes and radios are outlined, and filled a little only in the dark theme. A
+     switch's track is filled with the edge's color. */
+  --field-fill: var(--field-fill-clear);
+  --field-edge: var(--input);
+  --check-fill: var(--check-fill-outlined);
+  --switch-fill: var(--switch-fill-outlined);
+  /* An outline button's fill, and as the pointer is over it. */
+  --outline-fill: var(--outline-fill-soft);
+  --outline-fill-hover: var(--outline-fill-soft-hover);
+  /* A switch: its height, its border, which the thumb sits inside, and the thumb's shadow. */
+  --switch-height: 18.4px;
+  --switch-border-width: 1px;
+  --switch-thumb-shadow: 0 0 #0000;
+  /* The gap in a right-click menu's rows with a check mark or a dot. */
+  --context-menu-check-row-gap: calc(var(--size-unit) * 2);
+  /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
+  --menu-shadow:
+    0 0 0 1px var(--surface-ring), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --dialog-shadow: 0 0 0 1px var(--surface-ring);
+  --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
+  --dialog-close-fill: transparent;
+  /* The gap under a dialog's title and under a card's. */
+  --dialog-header-gap: calc(var(--size-unit) * 1);
+  --card-header-gap: calc(var(--size-unit) * 1);
+  /* A button's side padding, and the smaller one on the side that holds an icon. */
+  --button-padding-x-sm: calc(var(--size-unit) * 2.5);
+  --button-padding-x: calc(var(--size-unit) * 2.5);
+  --button-padding-x-lg: calc(var(--size-unit) * 2.5);
+  --button-icon-padding-x-sm: calc(var(--size-unit) * 1.5);
+  --button-icon-padding-x: calc(var(--size-unit) * 2);
+  --button-icon-padding-x-lg: calc(var(--size-unit) * 2);
+  /* A small button's text and icon, and the corners of a small button, a small icon button and a
+     small select field. Opened tabs follow the small button. */
+  --control-text-sm: var(--type-ui-xs);
+  --button-icon-size-sm: calc(var(--fixed-unit) * 3.5);
+  --shape-control-sm: 0;
+  --shape-icon-button-sm: 0;
+  --shape-field-sm: 0;
+  /* A select field's end padding, beside its arrow. */
+  --select-padding-end: calc(var(--size-unit) * 2);
+  /* A faint shadow under fields, checkboxes, switches and outline buttons; none here. */
+  --field-shadow: 0 0 #0000;
+  --checkbox-shadow: 0 0 #0000;
+  --switch-shadow: 0 0 #0000;
+  --outline-shadow: 0 0 #0000;
+  /* The gap between radios, between a submenu row's text and its arrow, and a menu heading's
+     weight. */
+  --radio-group-gap: calc(var(--size-unit) * 2);
+  --submenu-trigger-gap: calc(var(--size-unit) * 2);
+  /* A dropdown menu\'s submenu shadow. */
+  --submenu-shadow: var(--context-submenu-shadow);
+  --menu-label-weight: 400;
+  /* A dialog: its widest size, its padding and the gap between its parts, the Close button's
+     distance from the top and end edges, and its title's size. */
+  --dialog-max-width: calc(var(--fixed-unit) * 96);
+  --dialog-padding: calc(var(--size-unit) * 4);
+  --dialog-gap: calc(var(--size-unit) * 4);
+  --dialog-close-offset: calc(var(--size-unit) * 2);
+  --dialog-title-text: var(--type-ui-sm);
+  /* A dialog's and a card's footer: a band across the bottom with an edge above it, or none. */
+  --dialog-footer-padding: 0px;
+  --dialog-footer-edge-width: 0px;
+  --dialog-footer-fill: transparent;
+  --card-footer-padding-y: var(--card-spacing);
+  --card-footer-edge-width: 1px;
+  --card-footer-fill: transparent;
+  /* A sheet: its padding, the gap under its title, its Close button's offset and its title's size,
+     and the text size its backdrop sets, which holds no text. */
+  --sheet-padding: calc(var(--size-unit) * 4);
+  --sheet-header-gap: calc(var(--size-unit) * 0.5);
+  --sheet-close-offset: calc(var(--size-unit) * 3);
+  --sheet-title-text: var(--type-ui-sm);
+  --sheet-overlay-text: var(--type-ui-xs);
+  /* A notice: its padding, and the space beside its icon. */
+  --notice-padding-x: calc(var(--size-unit) * 2.5);
+  --notice-padding-y: calc(var(--size-unit) * 2);
+  --notice-icon-gap: calc(var(--size-unit) * 2);
+  /* Text, line heights and icons. A button's, menu row's and select field's text and line height
+     (20px for 14px text). */
+  --control-text: var(--type-ui-xs);
+  --control-line: calc(1 / 0.75);
+  /* Typed text in fields and its line height, on a phone and from 48rem up. */
+  --field-text-phone: var(--type-ui-xs);
+  --field-line-phone: calc(1 / 0.75);
+  --field-text-wide: var(--type-ui-xs);
+  --field-line-wide: calc(1 / 0.75);
+  /* A multi-line field can be made taller by dragging its corner, or not. */
+  --multiline-resize: vertical;
+  /* A label's text and weight, and the width of a focus ring. */
+  --label-text: var(--type-ui-xs);
+  --label-weight: 400;
+  --focus-ring-width: 1px;
+  /* Menu rows: their text, the line height of rows with a check mark or a dot and of a submenu
+     row, a shortcut's text and the icons. */
+  --menu-text: var(--type-ui-xs);
+  --menu-check-line: calc(1 / 0.75);
+  --menu-shortcut-text: var(--type-ui-xs);
+  --menu-icon-size: calc(var(--fixed-unit) * 4);
+  /* Icons in a select field, in buttons of each size, and a switch's thumb height. */
+  --select-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size: calc(var(--fixed-unit) * 4);
+  --button-icon-size-lg: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-sm: calc(var(--fixed-unit) * 4);
+  --button-icon-size-icon-lg: calc(var(--fixed-unit) * 4);
+  --switch-thumb-height: calc(var(--size-unit) * 4);
+  /* A dialog's and a sheet's text, their line height and their title's line height. */
+  --dialog-text: var(--type-ui-xs);
+  --dialog-description-text: var(--type-ui-xs);
+  --dialog-line: 1.625;
+  --dialog-title-line: calc(1.25 / 0.875);
+  --sheet-text: var(--type-ui-xs);
+  --sheet-description-text: var(--type-ui-xs);
+  --sheet-line: 1.625;
+  --sheet-title-line: calc(1.25 / 0.875);
+  /* A card's text, its title's, their line heights and its description's. */
+  --card-text: var(--type-ui-xs);
+  --card-line: 1.625;
+  --card-title-text: var(--type-ui-sm);
+  --card-title-line: calc(1.25 / 0.875);
+  --card-description-text: var(--type-ui-xs);
+  /* A notice's text, line height and icon, and how far the icon sits below the text's top. */
+  --notice-text: var(--type-ui-xs);
+  --notice-line: calc(1 / 0.75);
+  --notice-icon-size: calc(var(--fixed-unit) * 4);
+  --notice-icon-offset: 0px;
+  /* A table's text, its line height and its caption's text. */
+  --table-text: var(--type-ui-xs);
+  --table-line: calc(1 / 0.75);
+  --table-caption-text: var(--type-ui-xs);
+  /* A sidebar row's text and line height. */
+  --nav-row-text: var(--type-ui-xs);
+  --nav-row-line: calc(1 / 0.75);
+  /* The gap in a button, a text field's and a select field's top and bottom padding, and a
+     select list row's end padding, which leaves room for its check mark. */
+  --control-gap: calc(var(--size-unit) * 1.5);
+  --field-padding-y: calc(var(--size-unit) * 1);
+  --select-padding-y: calc(var(--size-unit) * 2);
+  --select-item-padding-end: calc(var(--size-unit) * 8);
+  /* The top and bottom padding of a menu row with a check mark or a dot. */
+  --menu-check-row-padding-y: calc(var(--size-unit) * 2);
+}
+
+.dark {
+  color-scheme: dark;
+  --elevation-card: 0 3px 10px rgb(0 0 0 / 35%);
+  --elevation-floating: 0 12px 30px rgb(0 0 0 / 58%);
+  --surface-floating-bg: rgb(33 33 33 / 0.8);
+  --surface-floating-border: rgb(255 255 255 / 0.35);
+  --background: oklch(0.21779 0 0); /* #1A1A1A */
+  --foreground: oklch(0.95514 0 0); /* #F0F0F0 */
+  --card: var(--sidebar);
+  --card-foreground: var(--foreground);
+  --popover: var(--sidebar);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.55485 0.18065 268.604); /* #4867DB */
+  --primary-hover: oklch(0.57298 0.17499 269.369); /* #506DDE */
+  --primary-pressed: oklch(0.4781 0.18087 268.433); /* #344FC1 */
+  --primary-foreground: oklch(1 0 0);
+  --secondary: var(--sidebar);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.33289 0 0); /* #363636 */
+  --muted-foreground: oklch(0.79837 0 0); /* #BDBDBD */
+  --accent: oklch(0.33289 0 0); /* #363636 */
+  --accent-foreground: var(--foreground);
+  --link: oklch(0.79527 0.10313 272.962); /* #A6B8FF */
+  --destructive: oklch(0.50542 0.19049 27.518);
+  --destructive-hover: oklch(0.44369 0.16132 26.899);
+  --destructive-pressed: oklch(0.39584 0.13307 25.723);
+  --destructive-foreground: oklch(1 0 0);
+  /* Lighter than `--destructive`, so error text keeps 4.5:1 on dark surfaces. */
+  --destructive-text: oklch(0.722 0.14818 23.89); /* #F47C77 */
+  --border: oklch(0.37909 0 0); /* #424242 */
+  --input: oklch(0.56926 0 0); /* #777777 */
+  /* `--input` is a visible edge in Dark, too strong to fill with: fields take a faint white. */
+  --field-fill-soft: oklch(1 0 0 / 0.075);
+  --check-fill-soft: oklch(1 0 0 / 0.135);
+  --check-fill-outlined: color-mix(in oklab, var(--input) 30%, transparent);
+  --field-fill-clear: color-mix(in oklab, var(--input) 30%, transparent);
+  --switch-fill-outlined: color-mix(in oklab, var(--input) 80%, transparent);
+  --outline-fill-soft: color-mix(in oklab, var(--input) 30%, transparent);
+  --outline-fill-soft-hover: color-mix(in oklab, var(--input) 50%, transparent);
+  --field-fill-faint: color-mix(in oklab, var(--input) 30%, transparent);
+  --outline-fill-clear: color-mix(in oklab, var(--input) 30%, transparent);
+  --surface-ring: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --ring: oklch(0.72887 0.14018 272.617); /* #8AA0FF */
+  --status-success: oklch(0.3305 0.05165 169.272);
+  --status-success-foreground: oklch(0.84454 0.11354 159.648);
+  --status-warning: oklch(0.34666 0.05344 83.356);
+  --status-warning-foreground: oklch(0.89538 0.10768 86.313);
+  --status-error: oklch(0.31113 0.05511 8.355);
+  --status-error-foreground: oklch(0.82866 0.09674 12.972);
+  --status-info: oklch(0.33357 0.05738 267.187);
+  --status-info-foreground: oklch(0.83228 0.08328 273.223);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.24776 0 0); /* #212121 */
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --canvas: var(--brand-ink);
+  --chrome: var(--background);
+  --chrome-foreground: var(--foreground);
+  --subtle: var(--sidebar);
+  --subtle-foreground: var(--muted-foreground);
+  --selection: oklch(0.39793 0 0); /* #474747 */
+  --selection-foreground: var(--foreground);
+  --divider: var(--border);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control-size: 44px;
+  }
+
+  /* Mira's phone fields are 14px and Lyra's 12px with a mouse, as in shadcn; on a touch screen
+     they're 16px, so the browser doesn't zoom in when one is tapped. */
+  [data-style-template="mira"],
+  [data-style-template="lyra"] {
+    --field-text-phone: var(--type-ui-base);
+    --field-line-phone: 1.5;
+  }
+}
+
+/* Typed text in fields has the template's phone size (16px on a touch screen, so the browser
+   doesn't zoom in) and its wider size from 48rem up. Set on every template's root, so a card that sets a
+   template on itself gets that template's sizes. */
+:root,
+[data-style-template] {
+  --field-text: var(--field-text-phone);
+  --field-line: var(--field-line-phone);
+}
+
+@media (width >= 48rem) {
+  :root,
+  [data-style-template] {
+    --field-text: var(--field-text-wide);
+    --field-line: var(--field-line-wide);
+  }
+}
+
+/* Fields and choices get a visible edge when the system asks for more contrast. */
+@media (prefers-contrast: more) {
+  :root,
+  [data-style-template] {
+    --field-edge: var(--input);
+  }
+}
+
+/* Appearance → Surface style, set on <html> as `data-surface`. Glass needs no attribute. */
+html[data-surface="solid"] {
+  --surface-floating-bg: var(--surface-floating-solid);
+}
+
+/* Dark glass in every theme, with the dark theme's text colors on it. */
+html[data-surface="dark-glass"] {
+  --surface-floating-bg: rgb(33 33 33 / 0.8);
+  --surface-floating-border: rgb(255 255 255 / 0.35);
+  --surface-floating-solid: oklch(0.24776 0 0); /* #212121 */
+}
+
+html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
+  color-scheme: dark;
+  --foreground: oklch(0.95514 0 0); /* #F0F0F0 */
+  --muted-foreground: oklch(0.79837 0 0); /* #BDBDBD */
+  --accent: oklch(0.33289 0 0); /* #363636 */
+  --accent-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --muted: oklch(0.33289 0 0); /* #363636 */
+  --border: oklch(0.37909 0 0); /* #424242 */
+  --ring: oklch(0.72887 0.14018 272.617);
+  --destructive-text: oklch(0.722 0.14818 23.89); /* #F47C77 */
+}
+
+/*
+ * Floating surfaces turn solid when the system asks for less transparency or more contrast, and
+ * where the browser can't blur. Set on the tokens, so surfaces that take them through utilities,
+ * such as menus, turn solid too.
+ */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root,
+  html[data-surface] {
+    --surface-floating-bg: var(--surface-floating-solid);
+    --surface-floating-blur: 0px;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root,
+  html[data-surface] {
+    --surface-floating-bg: var(--surface-floating-solid);
+  }
+}
+
+/*
+ * Code colors, for the editor, Page code blocks and chat. `syntaxHighlighter` in
+ * `@nido/ui/syntax` gives each piece of code one of the classes below. surface-contrast.test.ts
+ * keeps each color at 4.5:1 on the code backgrounds, in light and dark.
+ */
+:root {
+  --syntax-text: var(--foreground);
+  --syntax-comment: oklch(0.49507 0.02153 250.782); /* #59636E */
+  --syntax-string: oklch(0.32103 0.10845 259.113); /* #0A3069 */
+  --syntax-regexp: oklch(0.43906 0.11793 148.065); /* #116329 */
+  --syntax-constant: oklch(0.45095 0.16414 258.179); /* #0550AE */
+  --syntax-keyword: oklch(0.55175 0.20512 24.525); /* #CF222E */
+  --syntax-operator: var(--syntax-keyword);
+  --syntax-punctuation: var(--syntax-text);
+  --syntax-variable: var(--syntax-text);
+  --syntax-property: var(--syntax-constant);
+  --syntax-function: oklch(0.4743 0.19084 293.837); /* #6639BA */
+  --syntax-type: oklch(0.46567 0.13706 43.346); /* #953800 */
+  --syntax-tag: oklch(0.43906 0.11793 148.065); /* #116329 */
+  --syntax-heading: var(--syntax-constant);
+  --syntax-link: var(--link);
+  --syntax-inserted: oklch(0.43906 0.11793 148.065); /* #116329 */
+  --syntax-deleted: oklch(0.38704 0.15067 20.773); /* #82071E */
+  --syntax-changed: var(--syntax-type);
+  --syntax-invalid: var(--syntax-deleted);
+}
+
+.dark {
+  --syntax-comment: oklch(0.67686 0.01553 254.645); /* #9198A1 */
+  --syntax-string: oklch(0.85599 0.07683 244.093); /* #A5D6FF */
+  --syntax-regexp: oklch(0.8416 0.16413 145.752); /* #7EE787 */
+  --syntax-constant: oklch(0.78565 0.11535 246.66); /* #79C0FF */
+  --syntax-keyword: oklch(0.7345 0.16261 25.784); /* #FF7B72 */
+  --syntax-function: oklch(0.80051 0.12745 305.856); /* #D2A8FF */
+  --syntax-type: oklch(0.79915 0.14119 60.101); /* #FFA657 */
+  --syntax-tag: oklch(0.8416 0.16413 145.752); /* #7EE787 */
+  --syntax-inserted: oklch(0.90725 0.11234 146.344); /* #AFF5B4 */
+  --syntax-deleted: oklch(0.92227 0.03968 27.493); /* #FFDCD7 */
+  --syntax-changed: oklch(0.92017 0.06407 73.745); /* #FFDFB6 */
+  --syntax-invalid: oklch(0.80135 0.11343 25.812); /* #FFA198 */
+}
+
+/* Dark glass in the light theme: code on a floating surface takes the dark theme's colors too. */
+html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
+  --syntax-text: var(--foreground);
+  --syntax-comment: oklch(0.67686 0.01553 254.645); /* #9198A1 */
+  --syntax-string: oklch(0.85599 0.07683 244.093); /* #A5D6FF */
+  --syntax-regexp: oklch(0.8416 0.16413 145.752); /* #7EE787 */
+  --syntax-constant: oklch(0.78565 0.11535 246.66); /* #79C0FF */
+  --syntax-keyword: oklch(0.7345 0.16261 25.784); /* #FF7B72 */
+  --syntax-operator: var(--syntax-keyword);
+  --syntax-punctuation: var(--syntax-text);
+  --syntax-variable: var(--syntax-text);
+  --syntax-property: var(--syntax-constant);
+  --syntax-function: oklch(0.80051 0.12745 305.856); /* #D2A8FF */
+  --syntax-type: oklch(0.79915 0.14119 60.101); /* #FFA657 */
+  --syntax-tag: oklch(0.8416 0.16413 145.752); /* #7EE787 */
+  --syntax-heading: var(--syntax-constant);
+  --syntax-link: oklch(0.79527 0.10313 272.962); /* #A6B8FF */
+  --syntax-inserted: oklch(0.90725 0.11234 146.344); /* #AFF5B4 */
+  --syntax-deleted: oklch(0.92227 0.03968 27.493); /* #FFDCD7 */
+  --syntax-changed: oklch(0.92017 0.06407 73.745); /* #FFDFB6 */
+  --syntax-invalid: oklch(0.80135 0.11343 25.812); /* #FFA198 */
+}
+
+.nido-syntax-text {
+  color: var(--syntax-text);
+}
+.nido-syntax-comment {
+  color: var(--syntax-comment);
+}
+.nido-syntax-string {
+  color: var(--syntax-string);
+}
+.nido-syntax-regexp {
+  color: var(--syntax-regexp);
+}
+.nido-syntax-constant {
+  color: var(--syntax-constant);
+}
+.nido-syntax-keyword {
+  color: var(--syntax-keyword);
+}
+.nido-syntax-operator {
+  color: var(--syntax-operator);
+}
+.nido-syntax-punctuation {
+  color: var(--syntax-punctuation);
+}
+.nido-syntax-variable {
+  color: var(--syntax-variable);
+}
+.nido-syntax-property {
+  color: var(--syntax-property);
+}
+.nido-syntax-function {
+  color: var(--syntax-function);
+}
+.nido-syntax-type {
+  color: var(--syntax-type);
+}
+.nido-syntax-tag {
+  color: var(--syntax-tag);
+}
+.nido-syntax-heading {
+  color: var(--syntax-heading);
+}
+.nido-syntax-link {
+  color: var(--syntax-link);
+}
+.nido-syntax-inserted {
+  color: var(--syntax-inserted);
+}
+.nido-syntax-deleted {
+  color: var(--syntax-deleted);
+}
+.nido-syntax-changed {
+  color: var(--syntax-changed);
+}
+.nido-syntax-invalid {
+  color: var(--syntax-invalid);
+}

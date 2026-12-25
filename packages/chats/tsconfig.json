@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM"],
+    "jsx": "react-jsx",
+    "types": ["bun", "react"]
+  },
+  "include": ["src", "../ui/src/css.d.ts"]
+}

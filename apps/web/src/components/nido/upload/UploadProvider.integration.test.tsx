@@ -1,0 +1,355 @@
+import { compactId } from "@nido/core/addresses";
+import type { UploadClash } from "@nido/core/content-contract";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { toast } from "@nido/ui";
+import { demoAnswers } from "@/demo/demo-answers";
+import type { SettingsStreamState } from "@/settings/settings-stream";
+import { server } from "@/test/msw-server";
+import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
+import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
+import { demoItem } from "../../../../.storybook/demo-items";
+
+const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
+const samples = `${nest}/d/samples-${compactId(demoItem("resources/samples").id ?? "")}`;
+
+type Sent = { plan: unknown; parts: [string, string][] };
+
+/**
+ * Answers the clash check with `clashes`, and each upload with the next of `answers` (the last one
+ * again after that). Returns what each upload sent: its plan, then each part's name with the path
+ * or file name.
+ */
+function answerUploads(clashes: UploadClash[], ...answers: (() => Response)[]) {
+  const sent: Sent[] = [];
+  server.use(
+    http.post("/v1/nests/:nestId/uploads/clashes", () => HttpResponse.json({ clashes })),
+    http.post("/v1/nests/:nestId/uploads", async ({ request }) => {
+      const form = await request.formData();
+      const parts = [...form.entries()];
+      const [, plan] = parts.shift() ?? [];
+      sent.push({
+        plan: JSON.parse(String(plan)),
+        parts: parts.map(([name, value]) => [name, typeof value === "string" ? value : value.name]),
+      });
+      const answer = answers[Math.min(sent.length - 1, answers.length - 1)];
+      return answer ? answer() : HttpResponse.json({ items: [] });
+    }),
+  );
+  return sent;
+}
+
+const landed = (...names: string[]) =>
+  HttpResponse.json({
+    items: names.map((name) => ({ name, path: `resources/samples/${name}`, outcome: "created" })),
+  });
+
+/** Settings with the Duplicate names setting at `value`. */
+const duplicateNames = (value: "keep-both" | "replace"): SettingsStreamState => ({
+  connection: "live",
+  ready: true,
+  snapshot: {
+    status: "ok",
+    revision: "0".repeat(64),
+    client: "web",
+    values: { ...DEFAULT_SETTING_VALUES, "files.duplicateNames": value },
+    sources: { ...DEFAULT_SETTING_SOURCES, "files.duplicateNames": "file" },
+    issues: [],
+  },
+});
+
+/** Opens samples' Contents, picks Upload files from its + and chooses `files`. */
+async function uploadFiles(...files: File[]) {
+  await uploadFilesWith(undefined, ...files);
+}
+
+/** `uploadFiles`, with the pages seeing `settings`. */
+async function uploadFilesWith(settings: SettingsStreamState | undefined, ...files: File[]) {
+  renderNido(samples, settings);
+  fireEvent.click(await screen.findByRole("button", { name: "Add" }, firstPage));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Upload files" }));
+  const input = screen.getByTestId<HTMLInputElement>("upload-files-input");
+  fireEvent.change(input, { target: { files } });
+}
+
+const file = (name: string) => new File([name], name);
+
+describe("Upload", () => {
+  afterEach(() => act(() => toast.close()));
+
+  it("sends the picked files into the folder shown and says so", firstPageTest, async () => {
+    const sent = answerUploads([], () => landed("a.txt", "b.txt"));
+    await uploadFiles(file("a.txt"), file("b.txt"));
+    expect(await screen.findByText("Uploaded 2 items to “samples”")).toBeDefined();
+    expect(sent).toEqual([
+      {
+        plan: { folder: "resources/samples", choices: {}, folders: [] },
+        parts: [
+          ["path", "a.txt"],
+          ["file", "a.txt"],
+          ["path", "b.txt"],
+          ["file", "b.txt"],
+        ],
+      },
+    ]);
+  });
+
+  it(
+    "asks about each taken name first, and leaves out an item whose answer is Skip",
+    firstPageTest,
+    async () => {
+      const sent = answerUploads(
+        [
+          { name: "a.txt", existing: "file", keepBothName: "a (2).txt" },
+          { name: "b.txt", existing: "file", keepBothName: "b (2).txt" },
+        ],
+        () => landed("a (2).txt"),
+      );
+      await uploadFiles(file("a.txt"), file("b.txt"));
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).toContain("“a.txt” already exists here.");
+      expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Keep both" }));
+      await waitFor(() =>
+        expect(screen.getByRole("dialog").textContent).toContain("“b.txt” already exists"),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]).toEqual({
+        plan: {
+          folder: "resources/samples",
+          choices: { "a.txt": "keep-both", "b.txt": "cancel" },
+          folders: [],
+        },
+        parts: [
+          ["path", "a.txt"],
+          ["file", "a.txt"],
+        ],
+      });
+    },
+  );
+
+  it(
+    "under the Duplicate names setting's Keep both, asks nothing and lets the API keep both",
+    firstPageTest,
+    async () => {
+      let checked = false;
+      const sent = answerUploads(
+        [{ name: "a.txt", existing: "file", keepBothName: "a (2).txt" }],
+        () =>
+          HttpResponse.json({
+            items: [{ name: "a.txt", path: "resources/samples/a (2).txt", outcome: "kept-both" }],
+          }),
+      );
+      server.use(
+        http.post("/v1/nests/:nestId/uploads/clashes", () => {
+          checked = true;
+          return HttpResponse.json({ clashes: [] });
+        }),
+      );
+      await uploadFilesWith(duplicateNames("keep-both"), file("a.txt"));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.plan).toEqual({ folder: "resources/samples", choices: {}, folders: [] });
+      expect(checked).toBe(false);
+      expect(screen.queryByText(/already exists/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    },
+  );
+
+  it(
+    "under the Duplicate names setting's Replace, asks nothing and lets the API replace",
+    firstPageTest,
+    async () => {
+      let checked = false;
+      const sent = answerUploads(
+        [{ name: "a.txt", existing: "file", keepBothName: "a (2).txt" }],
+        () =>
+          HttpResponse.json({
+            items: [{ name: "a.txt", path: "resources/samples/a.txt", outcome: "replaced" }],
+          }),
+      );
+      server.use(
+        http.post("/v1/nests/:nestId/uploads/clashes", () => {
+          checked = true;
+          return HttpResponse.json({ clashes: [] });
+        }),
+      );
+      await uploadFilesWith(duplicateNames("replace"), file("a.txt"));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.plan).toEqual({ folder: "resources/samples", choices: {}, folders: [] });
+      expect(checked).toBe(false);
+      expect(screen.queryByText(/already exists/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    },
+  );
+
+  // Include a free file to distinguish Skip, which sends it, from Cancel, which sends nothing.
+  const oneTaken = () =>
+    answerUploads([{ name: "a.txt", existing: "file", keepBothName: "a (2).txt" }], () =>
+      landed("c.txt"),
+    );
+
+  it(
+    "sends nothing at all when the answer is Cancel, not even a free file",
+    firstPageTest,
+    async () => {
+      const sent = oneTaken();
+      await uploadFiles(file("a.txt"), file("c.txt"));
+      await screen.findByRole("button", { name: "Skip" });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(sent).toEqual([]);
+      expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+      expect(screen.queryByText(/Upload(ing|ed)/)).toBeNull();
+    },
+  );
+
+  it("sends the rest when the answer is Skip", firstPageTest, async () => {
+    const sent = oneTaken();
+    await uploadFiles(file("a.txt"), file("c.txt"));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      plan: { folder: "resources/samples", choices: { "a.txt": "cancel" }, folders: [] },
+      parts: [
+        ["path", "c.txt"],
+        ["file", "c.txt"],
+      ],
+    });
+  });
+
+  it("asks nothing more after Cancel", firstPageTest, async () => {
+    const sent = answerUploads([
+      { name: "a.txt", existing: "file", keepBothName: "a (2).txt" },
+      { name: "b.txt", existing: "file", keepBothName: "b (2).txt" },
+    ]);
+    await uploadFiles(file("a.txt"), file("b.txt"));
+    await screen.findByRole("button", { name: "Skip" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // No question about b.txt opened after it.
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("makes the same choice for the others when the box is ticked", firstPageTest, async () => {
+    const sent = answerUploads(
+      ["a.txt", "b.txt", "c.txt"].map((name) => ({
+        name,
+        existing: "file" as const,
+        keepBothName: name.replace(".txt", " (2).txt"),
+      })),
+      () => landed("a.txt", "b.txt", "c.txt"),
+    );
+    await uploadFiles(file("a.txt"), file("b.txt"), file("c.txt"));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Apply to all 3" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // Asked once: no clash dialog left (the toast is a dialog too).
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(sent[0]?.plan).toEqual({
+      folder: "resources/samples",
+      choices: { "a.txt": "replace", "b.txt": "replace", "c.txt": "replace" },
+      folders: [],
+    });
+  });
+
+  it("lists what didn't land and why, and Retry sends just those", firstPageTest, async () => {
+    const sent = answerUploads(
+      [],
+      () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "upload-incomplete",
+              message: "The upload stopped partway.",
+              upload: {
+                items: [{ name: "a.txt", path: "resources/samples/a.txt", outcome: "created" }],
+                failed: [{ name: "b.txt", reason: "disk-full", code: "ENOSPC" }],
+              },
+            },
+          },
+          { status: 500 },
+        ),
+      () => landed("b.txt", "c.txt"),
+    );
+    await uploadFiles(file("a.txt"), file("b.txt"), file("c.txt"));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(document.body.textContent).toContain(
+      "1 of 3 items uploaded. “b.txt” didn't: the disk is full. “c.txt” didn't: the upload stopped first.",
+    );
+    fireEvent.click(retry);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.parts).toEqual([
+      ["path", "b.txt"],
+      ["file", "b.txt"],
+      ["path", "c.txt"],
+      ["file", "c.txt"],
+    ]);
+    expect(await screen.findByText("Uploaded 2 items to “samples”")).toBeDefined();
+  });
+
+  it("says why a Replace couldn't move the old item to trash", firstPageTest, async () => {
+    answerUploads([{ name: "a.txt", existing: "file", keepBothName: "a (2).txt" }], () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: "upload-incomplete",
+            message: "The upload stopped partway.",
+            upload: {
+              items: [],
+              failed: [
+                {
+                  name: "a.txt",
+                  reason: "other",
+                  message:
+                    "Unable to move `resources/samples/a.txt` to trash: it is being used by another app.",
+                },
+              ],
+            },
+          },
+        },
+        { status: 500 },
+      ),
+    );
+    await uploadFiles(file("a.txt"));
+    fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
+    await screen.findByRole("button", { name: "Retry" });
+    expect(document.body.textContent).toContain(
+      "0 of 1 item uploaded. Unable to move resources/samples/a.txt to trash: it is being used by another app.",
+    );
+    expect(screen.getByText("resources/samples/a.txt").tagName).toBe("CODE");
+  });
+
+  describe("the file picker", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** Makes the screen's main pointer a finger (`coarse`) or a mouse. */
+    function pointer(coarse: boolean) {
+      const matchMedia = window.matchMedia.bind(window);
+      vi.stubGlobal("matchMedia", (query: string) =>
+        query === "(pointer: coarse)"
+          ? Object.defineProperty(matchMedia(query), "matches", { value: coarse })
+          : matchMedia(query),
+      );
+    }
+
+    it("goes straight to the files on a touch screen", firstPageTest, async () => {
+      pointer(true);
+      renderNido(samples);
+      await screen.findByRole("button", { name: "Add" }, firstPage);
+      const input = screen.getByTestId<HTMLInputElement>("upload-files-input");
+      expect(input.accept).toBe("application/octet-stream");
+      expect(input.multiple).toBe(true);
+    });
+
+    it("accepts every file with a mouse", firstPageTest, async () => {
+      pointer(false);
+      renderNido(samples);
+      await screen.findByRole("button", { name: "Add" }, firstPage);
+      expect(screen.getByTestId<HTMLInputElement>("upload-files-input").accept).toBe("");
+    });
+  });
+});

@@ -1,0 +1,168 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { createId } from "../utils/id.js";
+import { createChildPage, createPage, materializePage } from "./page-lifecycle.js";
+import { readNidoPageMetadata } from "./page-metadata.js";
+
+describe("Page lifecycle", () => {
+  test("creates a Nido-owned page-container with UUIDv7 metadata and starter body", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-create-page-"));
+    try {
+      const id = createId();
+      const result = await createPage(root, "notes", {
+        body: "# Notes",
+        idFactory: () => id,
+      });
+      const raw = await readFile(join(root, "notes", "page.md"), "utf8");
+
+      expect(result.id).toBe(id);
+      expect(result.page).toMatchObject({
+        kind: "page",
+        path: "notes",
+        representation: "page-container",
+        pagePath: "notes/page.md",
+      });
+      expect(readNidoPageMetadata(raw)).toMatchObject({
+        schema: "nido.page.v1",
+        id,
+      });
+      expect(raw).toContain("# Notes");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("materializes page.md into an existing folder without changing existing children", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-materialize-page-"));
+    try {
+      await mkdir(join(root, "project"));
+      await writeFile(join(root, "project", "report.txt"), "keep me", "utf8");
+      const before = await readFile(join(root, "project", "report.txt"), "utf8");
+      const id = createId();
+
+      const result = await materializePage(root, "project", {
+        body: "# Project",
+        idFactory: () => id,
+      });
+
+      expect(result.page).toMatchObject({
+        kind: "page",
+        path: "project",
+        pagePath: "project/page.md",
+      });
+      expect(await readFile(join(root, "project", "report.txt"), "utf8")).toBe(before);
+      expect((await readdir(join(root, "project"))).sort()).toEqual(["page.md", "report.txt"]);
+      expect(
+        readNidoPageMetadata(await readFile(join(root, "project", "page.md"), "utf8")),
+      ).toMatchObject({
+        id,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("creates a structural child without changing the parent page body", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-child-page-"));
+    try {
+      await materializePage(root, ".", { body: "# Root" });
+      const parentBefore = await readFile(join(root, "page.md"), "utf8");
+
+      const child = await createChildPage(root, ".", "child", { body: "# Child" });
+
+      expect(child.parentPath).toBe(".");
+      expect(child.parentConverted).toBe(false);
+      expect(child.page.path).toBe("child");
+      expect(await readFile(join(root, "page.md"), "utf8")).toBe(parentBefore);
+      expect(await readFile(join(root, "child", "page.md"), "utf8")).toContain("# Child");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("safely converts standalone Markdown before creating a child and preserves its exact content", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-convert-page-"));
+    try {
+      const original = "---\ntitle: Manual Note\n---\n# Manual\n\nKeep this exactly.\n";
+      await writeFile(join(root, "manual.md"), original, "utf8");
+
+      const child = await createChildPage(root, "manual.md", "child", { body: "# Child" });
+
+      expect(child.parentConverted).toBe(true);
+      expect(child.parentPath).toBe("manual");
+      expect(await readFile(join(root, "manual", "page.md"), "utf8")).toBe(original);
+      expect(await readFile(join(root, "manual", "child", "page.md"), "utf8")).toContain("# Child");
+      await expect(readFile(join(root, "manual.md"), "utf8")).rejects.toThrow();
+      expect(readNidoPageMetadata(original)).toBeNull();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("blocks collisions before mutating standalone Markdown", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-convert-collision-"));
+    try {
+      await writeFile(join(root, "manual.md"), "# Manual", "utf8");
+      await mkdir(join(root, "manual"));
+      await writeFile(join(root, "manual", "existing.txt"), "existing", "utf8");
+
+      await expect(createChildPage(root, "manual.md", "child")).rejects.toThrow(
+        "collides with existing path",
+      );
+      expect(await readFile(join(root, "manual.md"), "utf8")).toBe("# Manual");
+      expect(await readFile(join(root, "manual", "existing.txt"), "utf8")).toBe("existing");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("preserves a concurrently changed standalone Page instead of deleting newer content", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-convert-stale-"));
+    try {
+      const sourcePath = join(root, "manual.md");
+      await writeFile(sourcePath, "# Original", "utf8");
+      let sourceReads = 0;
+      const fs = {
+        ...nodeFileSystem,
+        async readText(path: string) {
+          if (path === sourcePath) {
+            sourceReads++;
+            if (sourceReads === 2) {
+              await writeFile(sourcePath, "# Concurrent Edit", "utf8");
+            }
+          }
+          return nodeFileSystem.readText(path);
+        },
+      };
+
+      await expect(createChildPage(root, "manual.md", "child", { fs })).rejects.toThrow(
+        "changed during conversion",
+      );
+
+      expect(await readFile(sourcePath, "utf8")).toBe("# Concurrent Edit");
+      await expect(readFile(join(root, "manual", "page.md"), "utf8")).rejects.toThrow();
+      expect(await readdir(root)).toEqual(["manual.md"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("blocks Page creation in protected .nido space and through symlink ancestors", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-create-safety-"));
+    const outside = await mkdtemp(join(tmpdir(), "nido-create-outside-"));
+    try {
+      await mkdir(join(root, ".nido"));
+      await expect(createPage(root, ".nido/page")).rejects.toThrow("Unable to write in `.nido`");
+
+      await symlink(outside, join(root, "shortcut"), "dir");
+      await expect(createPage(root, "shortcut/page")).rejects.toThrow("symlink");
+      expect(await readdir(outside)).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});

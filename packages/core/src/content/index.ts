@@ -1,0 +1,425 @@
+export { inspectContent, resolveContentPath, type InspectContentOptions } from "./inspect.js";
+export {
+  readContent,
+  ContentReadError,
+  type ContentReadResult,
+  type ContainerContentRead,
+  type FileContentRead,
+  type GeneratedContainerActions,
+  type PageContentRead,
+  type ReadContentOptions,
+  type ReferenceContentRead,
+} from "./read.js";
+export {
+  listContent,
+  listContentWithHidden,
+  streamContentTree,
+  treeContent,
+  treeContentWithSummary,
+  type ContentTreeResult,
+  type ContentTraversalOptions,
+  type ListContentOptions,
+  type ListedContent,
+} from "./traversal.js";
+export {
+  classifyHidden,
+  DEFAULT_HIDDEN_RULES,
+  hiddenRulesFromSettings,
+  type HiddenClass,
+  type HiddenFacts,
+  type HiddenReason,
+  type HiddenRules,
+} from "./hidden-rules.js";
+export {
+  findGitRepositoryRoot,
+  gitRelativePath,
+  isGitIgnored,
+  isGitRepositoryRoot,
+  isolatedGitCommand,
+  nodeGitRepositoryService,
+  type GitRepositoryService,
+} from "./git-repository.js";
+export { listItems, type ListItemsFileSystem, type ListItemsOptions } from "./listing.js";
+export {
+  ensureItemId,
+  type EnsureItemIdFileSystem,
+  type EnsureItemIdOptions,
+} from "./item-identity.js";
+export { identityRecordsStamp, loadIdentityRecords } from "./item-identity-records.js";
+export { buildIdMap, type BuildIdMapOptions, type IdMap } from "./id-map.js";
+export {
+  findItemById,
+  findItemByPath,
+  type FindItemByIdOptions,
+  type ItemLookupFileSystem,
+  type MissingItem,
+} from "./item-lookup.js";
+export { listProjects } from "./projects.js";
+export { listPagesByFolder, type ListPagesOptions } from "./pages.js";
+export { isNidoPage, pageFolders, type PageFolders } from "./page-folders.js";
+export { findItemsByName, type NameSearchOptions } from "./name-search.js";
+export {
+  ITEM_TYPES,
+  itemTypeNamed,
+  matchesItemTypes,
+  type ItemType,
+  type TypedItem,
+} from "./item-types.js";
+export {
+  readNestCatalog,
+  type CatalogItemsFileSystem,
+  type CatalogItemsOptions,
+  type NestCatalog,
+} from "./catalog-items.js";
+export { createPageHeadCache, type PageHead, type PageHeadCache } from "./page-head-cache.js";
+export { DEFAULT_PAGE_SORT_ORDER, DEFAULT_SORT_ORDER, sortItems } from "./item-sort.js";
+export { PAGE_MODE_AVAILABLE } from "./item-modes.js";
+export {
+  FileBytesError,
+  openFileBytes,
+  type ByteRange,
+  type FileBytes,
+  type FileBytesErrorCode,
+} from "./file-bytes.js";
+export { openFolderArchive, type FolderArchive } from "./folder-archive.js";
+export { ifNameTaken, transferIfNameTaken, type DuplicateNames } from "./duplicate-names.js";
+export { findUploadClashes } from "./upload-clashes.js";
+export {
+  createItem,
+  CreateItemError,
+  NEW_PROJECT_TEMPLATES,
+  UNTITLED_PAGE_NAME,
+} from "./create-item.js";
+export { UploadError, UploadIncompleteError, type UploadErrorCode } from "./upload-names.js";
+export {
+  parseUploadPlan,
+  receiveUpload,
+  type ReceiveUploadOptions,
+  type UploadFile,
+  type UploadPlan,
+} from "./upload.js";
+export {
+  sweepUploadLeftovers,
+  UPLOAD_JOURNALS_RELATIVE_DIR,
+  UPLOAD_LEFTOVER_AGE_MS,
+  type UploadSweepResult,
+} from "./upload-journal.js";
+export {
+  UPLOAD_RECORDS_RELATIVE_DIR,
+  type ReplacedItem,
+  type UploadRecord,
+} from "./upload-record.js";
+export { readItemText, textLimitsFromSettings } from "./text-read.js";
+export {
+  audioDetailsLimitsFromSettings,
+  createAudioDetailsCache,
+  readAudioDetails,
+  type AudioCover,
+  type AudioDetailsCache,
+  type AudioDetailsRead,
+} from "./audio-details.js";
+export { findVideoCaptions } from "./video-captions.js";
+export { mediaInfoFor } from "./media-types.js";
+export {
+  readPageDocument,
+  readPageDocumentUnless,
+  readPageLinks,
+  type PageLinkResolver,
+  type ReadPageDocumentOptions,
+} from "./page-document.js";
+export { resolveLink, type LinkReference, type ResolveLinkOptions } from "./link-resolution.js";
+export {
+  savePageFile,
+  type PageFileSaveOptions,
+  type PageFileSaveOutcome,
+  type PageFileSaveRequest,
+} from "./page-edit/page-file-save.js";
+export {
+  restorePageFile,
+  type PageFileRestoreOptions,
+  type PageFileRestoreOutcome,
+  type PageRestoreRequest,
+} from "./page-edit/page-file-restore.js";
+export { textRevision } from "./page-edit/text-revision.js";
+export { ProtectedContentPathError, type ProtectedName } from "./mutation-safety.js";
+export {
+  listTrash,
+  listTrashAt,
+  moveToTrash,
+  type ListTrashOptions,
+  type MoveToTrashOptions,
+} from "./trash.js";
+export {
+  restoreFromTrash,
+  restoreFromTrashAt,
+  type RestoreFromTrashOptions,
+} from "./trash-restore.js";
+export {
+  restoreNameTakenText,
+  trashExpiresAt,
+  trashExpirySentence,
+  trashRetentionLine,
+  trashTimeLeft,
+  type TrashTimeLeft,
+} from "./trash-text.js";
+export { purgeExpiredTrash, type TrashPurgeOptions, type TrashPurgeResult } from "./trash-purge.js";
+export {
+  emptyTrashText,
+  isShownInTrash,
+  isTrashShow,
+  TRASH_SHOW_LABELS,
+  TRASH_SHOWS,
+  trashEmptyText,
+  type TrashShow,
+} from "./trash-shows.js";
+export {
+  deleteItem,
+  deleteTrashEntry,
+  deleteTrashedAt,
+  describeDelete,
+  describeEmptyTrash,
+  describeTrashedDelete,
+  describeTrashedDeleteAt,
+  emptyTrash,
+  type DeleteItemOptions,
+  type DeleteOptions,
+  type EmptyTrashOptions,
+} from "./trash-delete.js";
+export { DELETE_RECORDS_RELATIVE_DIR } from "./delete-record.js";
+export {
+  findTrashedAtPath,
+  findTrashedById,
+  findTrashedForId,
+  insideTrashedFolderError,
+  readContentOrTrashed,
+  readTrashedItem,
+  type ContentReadWithTrash,
+  type ReadContentOrTrashedOptions,
+  type ReadTrashedOptions,
+  type TrashedById,
+  type TrashedFor,
+  type TrashedMark,
+} from "./trash-read.js";
+export { createTrashedIdIndex, type TrashedIdIndex } from "./trash-id-index.js";
+export {
+  findTrashedItemByPath,
+  listTrashedItems,
+  trashedPageRead,
+  trashedReadRoot,
+  type TrashedPageRead,
+  type TrashedReadRoot,
+} from "./trash-entry-read.js";
+export {
+  TrashError,
+  type DeleteItemResult,
+  type DeletePreview,
+  type DeleteRecord,
+  type DeleteTrashEntryResult,
+  type EmptyTrashResult,
+  type TrashAuditRecord,
+  type TrashEntry,
+  type TrashErrorCode,
+  type TrashRestoreResult,
+} from "./trash-types.js";
+export {
+  findBrokenLinks,
+  type BrokenLink,
+  type BrokenLinkReason,
+  type BrokenLinksReport,
+  type UncheckedLinkFile,
+} from "./broken-links.js";
+export { mdastParser } from "./markdown/mdast-parser.js";
+export type { MarkdownSourceParser } from "./markdown/markdown-parser.js";
+export {
+  watchNestChanges,
+  type NestChangeFeed,
+  type WatchNestChangesOptions,
+} from "./nest-changes.js";
+export type {
+  ApiErrorBody,
+  AudioDetails,
+  AudioDetailsLimits,
+  BlockData,
+  EnsuredItemId,
+  ItemDetails,
+  ItemsById,
+  ItemIssueCode,
+  ItemKind,
+  InsideTrashed,
+  ItemLastSeen,
+  ItemListing,
+  ItemMode,
+  ItemRole,
+  ItemSummary,
+  LinkFragment,
+  LinkTarget,
+  NameSearchResult,
+  NestChangeEvent,
+  NestSummary,
+  PageBlock,
+  PageDocument,
+  PageDocumentUnchanged,
+  PageLinks,
+  PageGroup,
+  PageInline,
+  PreviewKind,
+  ProjectList,
+  PageSortOrder,
+  SortOrder,
+  SourceRange,
+  TextLimits,
+  TextRead,
+  TrashListItem,
+  UploadChoice,
+  UploadClash,
+  UploadedItem,
+  UploadItem,
+  UploadOutcome,
+  UploadResult,
+  UploadFailedItem,
+  UploadFailureReason,
+  UploadIncomplete,
+  VideoCaptions,
+  CreateItemErrorCode,
+  CreateItemExisting,
+  NewItem,
+  NewItemKind,
+  NewProjectTemplate,
+} from "./content-contract.js";
+export { parseReferenceFile, type ParsedReferenceFile } from "./reference.js";
+export {
+  createNidoPageDocument,
+  readNidoPageMetadata,
+  NidoPageMetadataSchema,
+  type NidoPageMetadata,
+} from "./page-metadata.js";
+export {
+  createChildPage,
+  createPage,
+  materializePage,
+  type ChildPageCreationResult,
+  type PageCreationResult,
+  type PageLifecycleOptions,
+} from "./page-lifecycle.js";
+export {
+  createChildProject,
+  createProject,
+  promoteProjectRoot,
+  type ProjectCreationResult,
+  type ProjectLifecycleOptions,
+  type ProjectPromotionResult,
+} from "./project-lifecycle.js";
+export {
+  createContainer,
+  createFile,
+  createMarkdown,
+  type FilesystemCreationKind,
+  type FilesystemCreationOptions,
+  type FilesystemCreationResult,
+} from "./filesystem-creation.js";
+export {
+  planContentAdoption,
+  planContentImport,
+  type AdoptionConflict,
+  type AdoptionConflictCode,
+  type AdoptionPlanOptions,
+  type AdoptionPlannedChange,
+  type ContentAdoptionPlan,
+} from "./adoption.js";
+export {
+  executeContentTransfer,
+  listUnfinishedTransfers,
+  planContentTransfer,
+  readTransferProgress,
+  recoverContentTransfer,
+  type ContentTransferApproval,
+  type ContentTransferConflict,
+  type ContentTransferConflictCode,
+  type ContentTransferExecutionResult,
+  type ContentTransferOperation,
+  type ContentTransferOptions,
+  type ContentTransferPlan,
+  type ContentTransferIfTaken,
+  type ContentTransferPlanOptions,
+  type ContentTransferSnapshot,
+  type TransferLinkResult,
+  type BreakingLink,
+  type BreakingLinkReason,
+  type LinkEdit,
+  type LinkEditFile,
+  type LinkEditNote,
+  type MoveLinkPlan,
+  type SkippedLinkFile,
+  type SkippedLinkFileReason,
+  type TransferSnapshotEntry,
+  type UnfinishedTransfer,
+  type UnreadableTransfer,
+} from "./transfer.js";
+export {
+  identifyNonPageContent,
+  readNonPageContentIdentity,
+  type ContentIdentityOptions,
+} from "./content-identity.js";
+export {
+  refreshNestCatalog,
+  type RefreshNestCatalogOptions,
+  type CatalogIntent,
+} from "./catalog.js";
+export {
+  findRegisteredNest,
+  findRegisteredNestAt,
+  loadRegisteredNests,
+  refreshRegisteredNestCatalogs,
+  type RegisteredNest,
+} from "./catalog-home.js";
+export {
+  findNidoNestRoot,
+  isNidoHome,
+  NO_HOME_MESSAGE,
+  notAHomeMessage,
+  requireHomePath,
+  resolveHomePath,
+  savedHomeMissingMessage,
+} from "./nido-roots.js";
+export {
+  acquireCatalogLock,
+  catalogLockPath,
+  loadCatalogIndex,
+  readContentHistory,
+  readResolvedContentHistory,
+} from "./catalog-state.js";
+export type {
+  ContentHistoryQuery,
+  ItemIdentityKind,
+  ItemIdentityRecord,
+  CatalogEntry,
+  CatalogEvent,
+  CatalogFinding,
+  CatalogIndex,
+  CatalogRefreshResult,
+  CatalogSource,
+} from "./catalog-types.js";
+export {
+  ContentInspectError,
+  ItemIdentityError,
+  type ItemIdentityErrorCode,
+  type BasicContentNode,
+  type ContainerNode,
+  type ContentNode,
+  type ContentTreeNode,
+  type ContentTreeEvent,
+  type ContentTraversalSummary,
+  type DiscoveryEntry,
+  type ContentInspectErrorCode,
+  type ContentKind,
+  type ContentNodeBase,
+  type FileNode,
+  type InvalidReferenceEntry,
+  type PageNode,
+  type PageRepresentation,
+  type ReferenceNode,
+  type ReferenceResolutionStatus,
+  type ReferenceTarget,
+  type SymlinkEntry,
+  type UnsupportedEntry,
+} from "./types.js";

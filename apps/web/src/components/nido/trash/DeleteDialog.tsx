@@ -1,0 +1,64 @@
+import { useState } from "react";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@nido/ui";
+
+/** A permanent delete's question. Its title is its red button's label too. */
+export type DeleteDialogQuestion = {
+  title: string;
+  text: string;
+  returnFocus?: HTMLElement | null;
+};
+
+/**
+ * Asks before a permanent delete. Cancel has first focus, so a stray Enter deletes nothing, and
+ * closing it any other way is Cancel. It keeps showing the question while it closes. Focus then
+ * goes back to the question's `returnFocus` if that's still on the page, because the menu that
+ * chose Delete is gone by then.
+ */
+export function DeleteDialog({
+  question,
+  onConfirm,
+  onCancel,
+}: {
+  question: DeleteDialogQuestion | null;
+  onConfirm(): void;
+  onCancel(): void;
+}) {
+  const [last, setLast] = useState(question);
+  if (question && question !== last) setLast(question);
+  const shown = question ?? last;
+  return (
+    <Dialog
+      open={question !== null}
+      onOpenChange={(open) => {
+        if (!open) onCancel();
+      }}
+    >
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          const returnFocus = shown?.returnFocus;
+          if (!returnFocus?.isConnected) return;
+          event.preventDefault();
+          returnFocus.focus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{shown?.title}</DialogTitle>
+          <DialogDescription className="break-words">{shown?.text}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="destructive" onClick={onConfirm}>
+            {shown?.title}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

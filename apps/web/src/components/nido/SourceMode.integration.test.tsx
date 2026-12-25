@@ -1,0 +1,139 @@
+import { compactId } from "@nido/core/addresses";
+import type { TextRead } from "@nido/core/content-contract";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { demoAnswers } from "@/demo/demo-answers";
+import { stubElementSize } from "@/test/element-size";
+import { server } from "@/test/msw-server";
+import { renderNido } from "@/test/render-nido";
+
+// Mock Monaco: once a read gave text, its load ran on into the next tests and slowed them on a busy
+// machine. The browse journey (e2e/journeys/browse.e2e.ts) shows text in the real viewer.
+vi.mock("./source-viewer-loader", () => ({
+  loadSourceViewer: async () => ({
+    SourceViewer: ({ source }: { source: string }) => <pre>{source}</pre>,
+  }),
+}));
+
+const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
+// The defaults, 5 and 50 of the settings' 1,048,576-byte MB.
+const limits = { warnAboveBytes: 5 * 1_048_576, downloadOnlyAboveBytes: 50 * 1_048_576 };
+
+/** Answers every text read with `answer(force)`, and records the paths and `force` flags asked. */
+function answerText(answer: (force: boolean) => TextRead) {
+  const asked: { path: string | null; force: boolean }[] = [];
+  server.use(
+    http.get("/v1/nests/:nestId/items/text", ({ request }) => {
+      const url = new URL(request.url);
+      const force = url.searchParams.get("force") === "true";
+      asked.push({ path: url.searchParams.get("path"), force });
+      return HttpResponse.json(answer(force));
+    }),
+  );
+  return asked;
+}
+
+const openSource = (path: string) =>
+  renderNido(`${nest}/open?path=${encodeURIComponent(path)}&mode=source`);
+
+afterEach(cleanup);
+
+describe("Source", () => {
+  it("asks before opening a large file, then reads it with force", async () => {
+    const asked = answerText((force) =>
+      force
+        ? { kind: "text", text: "export {};\n", size: 12_000_000, revision: "r" }
+        : { kind: "large", size: 12_000_000, limits },
+    );
+    openSource("resources/samples/script.ts");
+    // The first render draws the whole app between four requests made one after another. It's all
+    // CPU work: 0.6s on a core of its own, but 6.2s with nine processes sharing one core, where the
+    // default 4s failed. 10s covers that and keeps the test under its 15s limit.
+    expect(
+      await screen.findByText(
+        "This file is over the warning limit (5 MB). Opening it may be slow.",
+        {},
+        { timeout: 10_000 },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("download=1"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open anyway" }));
+    await waitFor(() =>
+      expect(asked).toContainEqual({ path: "resources/samples/script.ts", force: true }),
+    );
+    expect(screen.queryByRole("button", { name: "Open anyway" })).not.toBeInTheDocument();
+    expect(await screen.findByText("export {};")).toBeInTheDocument();
+  });
+
+  it("still opens a large file anyway when its tab shows again", async () => {
+    stubElementSize();
+    const asked = answerText((force) =>
+      force
+        ? { kind: "text", text: "export {};\n", size: 12_000_000, revision: "r" }
+        : { kind: "large", size: 12_000_000, limits },
+    );
+    openSource("resources/samples/script.ts");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open anyway" }, { timeout: 10_000 }),
+    );
+    expect(await screen.findByText("export {};")).toBeInTheDocument();
+
+    // Another tab, then back: the file is read with force again, without asking.
+    const explorer = await screen.findByRole("navigation", { name: "Explorer" });
+    fireEvent.click(await within(explorer).findByRole("button", { name: "resources" }), {
+      ctrlKey: true,
+    });
+    expect(
+      await screen.findByRole("tab", { name: /resources/, selected: true }),
+    ).toBeInTheDocument();
+    asked.length = 0;
+    fireEvent.click(screen.getByRole("tab", { name: /script\.ts/ }));
+    expect(await screen.findByText("export {};")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open anyway" })).not.toBeInTheDocument();
+    expect(asked.every(({ force }) => force)).toBe(true);
+  });
+
+  it("offers only Download for a file above the download-only limit, which it names", async () => {
+    answerText(() => ({ kind: "too-large", size: 60_000_000, limits }));
+    openSource("resources/samples/script.ts");
+    expect(
+      await screen.findByText(
+        "Unable to open this file in Nido: it's 60 MB, over the Download-only limit (50 MB).",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open anyway" })).not.toBeInTheDocument();
+  });
+
+  it("reads a Page folder's page.md", async () => {
+    const asked = answerText(() => ({ kind: "binary", size: 3 }));
+    openSource("projects/general-project");
+    expect(await screen.findByText("This file isn't text.")).toBeInTheDocument();
+    expect(asked).toEqual([{ path: "projects/general-project/page.md", force: false }]);
+  });
+
+  it("says when the file can't be read, and reads it again", async () => {
+    let reads = 0;
+    // A missing file isn't tried again on its own, so only Try again reads it twice.
+    server.use(
+      http.get("/v1/nests/:nestId/items/text", () => {
+        reads += 1;
+        return HttpResponse.json(
+          { error: { code: "not-found", message: "No such file." } },
+          { status: 404 },
+        );
+      }),
+    );
+    openSource("resources/samples/script.ts");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Unable to load this file. It isn't there anymore.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(reads).toBe(2));
+  });
+});

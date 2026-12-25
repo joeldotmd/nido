@@ -1,0 +1,212 @@
+import {
+  answerRequest,
+  newMessageKey,
+  sendMessage,
+  stopChat,
+  type ChatsHost,
+} from "@nido/chats/client";
+import { agentInstalled } from "@nido/chats/client";
+import {
+  ChatView,
+  AgentInstallCard,
+  MessageBox,
+  PermissionCard,
+  useChatStream,
+} from "@nido/chats/screens";
+import { useEffect, useRef, type RefObject } from "react";
+import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
+import { installableAgents, isChatsNotRunning, useChatAgents } from "@/api/chats-queries";
+import { WithoutTab } from "@/routes/WithoutTab";
+import { useCommandShortcuts, useShortcutHint } from "../nido/keyboard-shortcuts";
+import { LoadError } from "../nido/LoadError";
+import { chatTabKey, useWorkspace } from "../nido/workspace-context";
+import { WorkspacePage } from "../nido/WorkspacePage";
+import { useChatsHost } from "./screens-host";
+import { useBottomStaysPut } from "./use-bottom-stays-put";
+
+/**
+ * A chat in its own tab, named after the chat and kept live while it shows (`useChatStream`), with
+ * the box to write to its agent at the bottom. A request the agent waits on shows in a card above
+ * the box, the oldest first, until it's answered. When it can't load, why, with Try again; when it
+ * can't load again after the server lost its events, the same above the chat, which stops there
+ * until Try again.
+ */
+export function ChatPage({ chatId }: { chatId: string }) {
+  const { nest, showTab } = useWorkspace();
+  const host = useChatsHost(nest.id);
+  const { timeline, error, retry } = useChatStream(host, chatId);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const tabKey = chatTabKey(chatId);
+  const head = timeline?.head ?? null;
+  const title = head?.title ?? null;
+  const working = head?.state === "running" || head?.state === "waiting";
+  const agents = useChatAgents();
+  const agent = head?.next.agent ?? null;
+  const nameOf = (id: string) => agents.data?.agents.find((each) => each.id === id)?.name ?? id;
+  const agentName = agent === null ? null : nameOf(agent);
+  /** The agent of a turn, or the chat's when the turn isn't loaded. */
+  const turnAgentName = (turnId: string | null) => {
+    const turnAgent = timeline?.turns.find(({ id }) => id === turnId)?.agent ?? agent;
+    return turnAgent === null ? "The agent" : nameOf(turnAgent);
+  };
+  const send = useSend(host, chatId);
+  const stopShortcut = useShortcutHint("chats.stop");
+  const request = timeline?.requests[0] ?? null;
+  const progress = useInstallProgress();
+  const installs = useAgentInstallActions();
+  // The chat's agent, when its adapter is missing or being installed: its install row shows above
+  // the box, and Send waits for it.
+  const missing =
+    installableAgents(agents.data?.agents ?? []).find(
+      (each) =>
+        each.id === agent && (!agentInstalled(each) || progress(each.id).kind === "running"),
+    ) ?? null;
+
+  const stop = () => {
+    // A stop that fails leaves Stop showing, to press again.
+    stopChat(host, chatId).catch(() => {});
+  };
+  useCommandShortcuts({
+    "chats.stop": () => {
+      if (!working) return false;
+      stop();
+    },
+  });
+  useTypingGoesToBox(boxRef, [scrollRef, footerRef]);
+  const boxShows = timeline !== null && agentName !== null;
+  useBottomStaysPut(scrollRef, boxShows);
+
+  useEffect(() => {
+    if (title === null) return;
+    showTab({ key: tabKey, label: title, kind: "file", path: null, icon: "ui.projection.chats" });
+  }, [showTab, tabKey, title]);
+
+  return (
+    <WorkspacePage
+      crumbs={[{ label: nest.displayName, path: "." }, { label: title ?? "" }]}
+      scrollRef={scrollRef}
+      tabKey={title === null ? null : tabKey}
+      busy={timeline === null && error === null}
+      footer={
+        boxShows ? (
+          // The same gutter as the chat above, so the box lines up with its column.
+          <div ref={footerRef} className="[scrollbar-gutter:stable] overflow-hidden">
+            <div className="mx-auto w-full max-w-[768px] px-5 pt-1 pb-4 max-sm:px-4">
+              {request !== null ? (
+                <PermissionCard
+                  key={request.id}
+                  request={request}
+                  onAnswer={(answer) => answerRequest(host, chatId, request.id, answer)}
+                />
+              ) : null}
+              {missing !== null ? (
+                <AgentInstallCard
+                  agent={missing}
+                  progress={progress(missing.id)}
+                  onInstall={() => installs.install(missing.id)}
+                  onCancel={() => installs.cancel(missing.id)}
+                />
+              ) : null}
+              <MessageBox
+                ref={boxRef}
+                canSend={missing === null}
+                placeholder={`Message ${agentName}`}
+                working={working}
+                stopShortcut={stopShortcut}
+                onSend={send}
+                onStop={stop}
+              />
+            </div>
+          </div>
+        ) : null
+      }
+    >
+      {timeline === null && error !== null ? (
+        <WithoutTab>
+          <ChatLoadError error={error} onRetry={retry} />
+        </WithoutTab>
+      ) : (
+        <>
+          {/* A held chat keeps its tab, so this error isn't in `WithoutTab`. */}
+          {error !== null ? <ChatLoadError error={error} onRetry={retry} /> : null}
+          <ChatView items={timeline?.items ?? null} agentName={turnAgentName} working={working} />
+        </>
+      )}
+    </WorkspacePage>
+  );
+}
+
+/**
+ * Sends a message to the chat. A message tried again after it failed keeps its key, so one that
+ * reached the server before the answer was lost isn't sent twice.
+ */
+function useSend(host: ChatsHost, chatId: string) {
+  const failed = useRef<{ text: string; key: string } | null>(null);
+  return async (text: string) => {
+    const key = failed.current?.text === text ? failed.current.key : newMessageKey();
+    failed.current = { text, key };
+    await sendMessage(host, chatId, key, text);
+    failed.current = null;
+  };
+}
+
+/** What takes keys of its own: a field, a button, a link, a menu, a list, the tabs, a dialog. */
+const TAKES_KEYS = [
+  "input",
+  "textarea",
+  "select",
+  "button",
+  "a[href]",
+  "[contenteditable]:not([contenteditable='false'])",
+  ...["menu", "menubar", "listbox", "tree", "grid", "tablist", "dialog", "alertdialog"].map(
+    (role) => `[role='${role}']`,
+  ),
+].join(", ");
+
+/**
+ * Typing a character in the chat, while nothing else that takes keys has the focus, moves the focus
+ * to the box, and the character goes there.
+ */
+function useTypingGoesToBox(
+  boxRef: RefObject<HTMLTextAreaElement | null>,
+  areas: RefObject<HTMLElement | null>[],
+) {
+  const latestAreas = useRef(areas);
+  useEffect(() => {
+    latestAreas.current = areas;
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const box = boxRef.current;
+      if (!box || event.defaultPrevented || event.isComposing) return;
+      if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
+      const { target } = event;
+      // In the chat, or on what holds it, such as its tab panel after a click in the chat.
+      const inChat =
+        target === document.body ||
+        (target instanceof Node &&
+          latestAreas.current.some(
+            (area) => area.current?.contains(target) || target.contains(area.current),
+          ));
+      if (!inChat || (target instanceof Element && target.closest(TAKES_KEYS))) return;
+      box.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [boxRef]);
+}
+
+function ChatLoadError({ error, onRetry }: { error: unknown; onRetry(): void }) {
+  return (
+    <LoadError
+      subject="chat"
+      error={error}
+      // Chats not started: the API's own sentence says so.
+      message={isChatsNotRunning(error) ? error.message : undefined}
+      onRetry={onRetry}
+      className="px-5 pt-6"
+    />
+  );
+}

@@ -1,0 +1,487 @@
+import { compactId } from "@nido/core/addresses";
+import type { ItemDetails } from "@nido/core/content-contract";
+import type { MovePreview } from "@nido/core/move-review";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { moveKeys } from "@/api/move-queries";
+import { toast } from "@nido/ui";
+import { demoAnswers } from "@/demo/demo-answers";
+import { stubElementSize } from "@/test/element-size";
+import { server } from "@/test/msw-server";
+import { renderNido } from "@/test/render-nido";
+import { demoItem } from "../../../../.storybook/demo-items";
+import {
+  blockedPreview,
+  completePreview,
+  moveId,
+  moveNotes,
+  planningPreview,
+  progressAt,
+  readyPreview,
+  runningPreview,
+} from "../../../../.storybook/move-previews";
+import { SLOW_PREVIEW_TOAST } from "./rename-toasts";
+import { SLOW_PREVIEW_MS } from "./RenameProvider";
+
+const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
+const samples = `${nest}/d/samples-${compactId(demoItem("resources/samples").id ?? "")}`;
+
+/** Answers the move API: each POST with the preview's ID, each GET with the next of `previews`. */
+function answerMoves(...previews: MovePreview[]) {
+  const started: unknown[] = [];
+  let read = 0;
+  server.use(
+    http.post("/v1/nests/:nestId/moves", async ({ request }) => {
+      started.push(await request.json());
+      return HttpResponse.json({ id: moveId }, { status: 202 });
+    }),
+    http.get("/v1/nests/:nestId/moves/:id", () =>
+      HttpResponse.json(previews[Math.min(read++, previews.length - 1)]),
+    ),
+  );
+  return started;
+}
+
+/** Answers each run with `answer`, 202 by default, and counts the runs. */
+function answerRuns(answer = () => HttpResponse.json({ id: moveId }, { status: 202 })) {
+  const runs: unknown[] = [];
+  server.use(
+    http.post("/v1/nests/:nestId/moves/:id/run", async ({ request }) => {
+      runs.push(await request.json());
+      return answer();
+    }),
+  );
+  return runs;
+}
+
+const button = (dialog: HTMLElement, name: string) => within(dialog).getByRole("button", { name });
+
+beforeEach(() => stubElementSize());
+
+afterEach(() => {
+  cleanup();
+  toast.close();
+  localStorage.clear();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** Opens `name`'s More actions menu from the keyboard and picks Move. */
+async function openMove(address = samples, name = "notes.txt", menu = `More actions for ${name}`) {
+  const page = renderNido(address);
+  // The first render draws the whole app, which can take over 5s on a busy runner: 10s, as Rename's
+  // tests allow.
+  const button = await screen.findByRole("button", { name: menu }, { timeout: 10_000 });
+  button.focus();
+  fireEvent.click(button);
+  const move = await screen.findByRole("menuitem", { name: "Move" });
+  fireEvent.keyDown(move, { key: "Enter" });
+  const dialog = await screen.findByRole("dialog", { name: "Move" });
+  return {
+    page,
+    button,
+    dialog,
+    destination: within(dialog).getByRole("list", { name: "Destination" }),
+    field: within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Name" }),
+  };
+}
+
+/** Moving notes.txt up to `resources`, as the API answers it. */
+const moved = <T extends MovePreview>(preview: T): T => ({ ...preview, ...moveNotes });
+
+describe("Move", () => {
+  it("opens with the item's folder picked and focused, and Move off until another is picked", async () => {
+    const { dialog, destination, field } = await openMove();
+    const samplesRow = await within(destination).findByRole("button", { name: "samples" });
+    expect(samplesRow).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(samplesRow).toHaveFocus());
+    // The folders above it are open; it has no folders inside, so it has no arrow.
+    expect(within(destination).getByRole("button", { name: "resources contents" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(within(destination).queryByRole("button", { name: "samples contents" })).toBeNull();
+    expect(field).toHaveValue("notes.txt");
+    expect(button(dialog, "Move")).toBeDisabled();
+
+    fireEvent.click(within(destination).getByRole("button", { name: "resources" }));
+    expect(button(dialog, "Move")).toBeEnabled();
+    fireEvent.click(samplesRow);
+    expect(button(dialog, "Move")).toBeDisabled();
+    // A new name in the same folder is a move too.
+    fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
+    expect(button(dialog, "Move")).toBeEnabled();
+  });
+
+  it("closes as Move is pressed, moves to the picked folder at once, then shows the toast", async () => {
+    const started = answerMoves(
+      moved(planningPreview),
+      moved(readyPreview),
+      moved(runningPreview(progressAt("copying"))),
+      moved(completePreview),
+    );
+    const runs = answerRuns();
+    const { dialog, destination } = await openMove();
+    fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
+    fireEvent.click(button(dialog, "Move"));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull());
+    await waitFor(() =>
+      expect(started).toEqual([{ from: "resources/samples/notes.txt", to: "resources/notes.txt" }]),
+    );
+
+    const toastTitle = await screen.findByText(/^Moved/, {}, { timeout: 3000 });
+    expect(toastTitle).toHaveTextContent(
+      "Moved resources/samples/notes.txt to resources/notes.txt",
+    );
+    expect(within(toastTitle).getByText("resources/notes.txt").tagName).toBe("CODE");
+    expect(runs).toEqual([{ confirmed: true }]);
+    expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
+  });
+
+  it("shows a slow move's progress in the toast", async () => {
+    answerMoves(
+      moved(readyPreview),
+      moved(runningPreview(progressAt("copying"))),
+      moved(runningPreview(progressAt("copying"))),
+      moved(runningPreview(progressAt("copying"))),
+      moved(completePreview),
+    );
+    answerRuns();
+    const { dialog, destination } = await openMove();
+    fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
+    fireEvent.click(button(dialog, "Move"));
+    expect(await screen.findByText("Copying: 1,200 of 6,000", {}, { timeout: 4000 })).toBeDefined();
+    expect(screen.getByRole("progressbar", { name: "Move" })).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
+
+    expect(await screen.findByText(/^Moved/, {}, { timeout: 4000 })).toHaveTextContent(
+      "Moved resources/samples/notes.txt to resources/notes.txt",
+    );
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  }, 15000);
+
+  it("shows the toast for a slow check while closed, and stays closed", async () => {
+    answerMoves(moved(planningPreview));
+    const runs = answerRuns();
+    const { dialog, destination } = await openMove();
+    fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.click(button(dialog, "Move"));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
+    expect(screen.queryByText(SLOW_PREVIEW_TOAST)).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(SLOW_PREVIEW_MS));
+    expect(screen.getByText(SLOW_PREVIEW_TOAST)).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
+    expect(runs).toEqual([]);
+  });
+
+  it("moves to the Nest's top", async () => {
+    const started = answerMoves(planningPreview);
+    const { dialog, destination } = await openMove();
+    const [top] = within(destination).getAllByRole("button", { pressed: false });
+    expect(top).toHaveTextContent(demoAnswers.nest.displayName);
+    fireEvent.click(top!);
+    fireEvent.click(button(dialog, "Move"));
+    await waitFor(() =>
+      expect(started).toEqual([{ from: "resources/samples/notes.txt", to: "notes.txt" }]),
+    );
+  });
+
+  describe("when the folder has an item with that name", () => {
+    const taken = moved(blockedPreview("target-exists", "The target already exists."));
+    const answeredId = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
+
+    /**
+     * Answers the move API. The first preview is blocked by the taken name. The one started with
+     * the answer gets its own ID, and each read of it returns the next of `previews`.
+     */
+    function answerTakenThen(...previews: MovePreview[]) {
+      const started: unknown[] = [];
+      let read = 0;
+      server.use(
+        http.post("/v1/nests/:nestId/moves", async ({ request }) => {
+          started.push(await request.json());
+          const id = started.length === 1 ? moveId : answeredId;
+          return HttpResponse.json({ id }, { status: 202 });
+        }),
+        http.get("/v1/nests/:nestId/moves/:id", ({ params }) =>
+          HttpResponse.json(
+            params.id === moveId
+              ? taken
+              : { ...previews[Math.min(read++, previews.length - 1)], id: answeredId },
+          ),
+        ),
+      );
+      return started;
+    }
+
+    /** Answers the run of the preview started with the answer. */
+    const answerRun = () =>
+      answerRuns(() => HttpResponse.json({ id: answeredId }, { status: 202 }));
+
+    /**
+     * Moves notes.txt to `resources`, where the API says the name is taken. Returns the question
+     * and the More actions button the move started from, to check where focus goes back.
+     */
+    async function moveOntoTakenName() {
+      const opened = await openMove();
+      const { dialog, destination } = opened;
+      fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
+      fireEvent.click(button(dialog, "Move"));
+      const question = await screen.findByRole(
+        "dialog",
+        { name: "File already exists" },
+        { timeout: 3000 },
+      );
+      return { question, menuButton: opened.button };
+    }
+
+    it("asks Keep both, Replace or Cancel, with Cancel last and focused", async () => {
+      answerTakenThen();
+      const runs = answerRuns();
+      const { question } = await moveOntoTakenName();
+      expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
+      expect(question).toHaveTextContent("“notes.txt” already exists in resources.");
+      expect(within(question).getByText("resources").tagName).toBe("CODE");
+      expect(
+        within(question)
+          .getAllByRole("button")
+          .map((one) => one.textContent),
+      ).toEqual(["Keep both", "Replace", "Cancel"]);
+      await waitFor(() => expect(button(question, "Cancel")).toHaveFocus());
+      expect(screen.queryByText(/^Unable to move/)).toBeNull();
+      expect(runs).toEqual([]);
+    });
+
+    it("moves nothing and says nothing on Cancel, and gives focus back to the item", async () => {
+      const started = answerTakenThen();
+      const runs = answerRuns();
+      const { question, menuButton } = await moveOntoTakenName();
+      fireEvent.click(button(question, "Cancel"));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "File already exists" })).toBeNull(),
+      );
+      await waitFor(() => expect(menuButton).toHaveFocus());
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(started).toHaveLength(1);
+      expect(runs).toEqual([]);
+      expect(screen.queryByText(/^(Moved|Unable)/)).toBeNull();
+    });
+
+    it("moves to “name (2)” on Keep both", async () => {
+      const kept = { ...moveNotes, to: "resources/notes (2).txt" };
+      const started = answerTakenThen(
+        { ...readyPreview, ...kept },
+        { ...completePreview, ...kept },
+      );
+      const runs = answerRun();
+      fireEvent.click(button((await moveOntoTakenName()).question, "Keep both"));
+      expect(await screen.findByText(/^Moved/, {}, { timeout: 3000 })).toHaveTextContent(
+        "Moved resources/samples/notes.txt to resources/notes (2).txt",
+      );
+      expect(started).toEqual([
+        { from: moveNotes.from, to: moveNotes.to },
+        { from: moveNotes.from, to: moveNotes.to, ifTaken: "keep-both" },
+      ]);
+      expect(runs).toEqual([{ confirmed: true }]);
+      expect(screen.queryByText(/to trash$/)).toBeNull();
+    });
+
+    it("says the item it replaced is in the trash, with Undo, on Replace", async () => {
+      const replaced = {
+        id: "4b0f2c1e-9d7a-4c3b-8e5f-6a7b8c9d0e1f",
+        name: "notes.txt",
+        kind: "file",
+        path: "resources/notes.txt",
+      } as const;
+      const started = answerTakenThen(moved(readyPreview), { ...moved(completePreview), replaced });
+      answerRun();
+      const restores: string[] = [];
+      server.use(
+        http.post("/v1/nests/:nestId/trash/:entryId/restore", ({ params }) => {
+          restores.push(String(params.entryId));
+          return HttpResponse.json({
+            status: "restored",
+            nestId: demoAnswers.nest.id,
+            path: "resources/notes (restored).txt",
+            beside: true,
+            replaced: null,
+          });
+        }),
+      );
+      fireEvent.click(button((await moveOntoTakenName()).question, "Replace"));
+      // Toasts are dialogs: find each message by its whole text.
+      const findMessage = (text: string) =>
+        waitFor(
+          () => {
+            const found = screen
+              .queryAllByRole("dialog")
+              .find((shown) => shown.textContent?.includes(text));
+            if (!found) throw new Error(`No message says ${text}.`);
+            return found;
+          },
+          { timeout: 3000 },
+        );
+      await findMessage("Moved resources/samples/notes.txt to resources/notes.txt");
+      expect(started.at(-1)).toEqual({ ...moveNotes, ifTaken: "replace" });
+      const message = await findMessage("Moved resources/notes.txt to trash");
+      fireEvent.click(within(message).getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(restores).toEqual([replaced.id]));
+    });
+  });
+
+  it("says in the toast when a folder can't go inside itself", async () => {
+    answerMoves({
+      id: moveId,
+      from: "resources/samples",
+      to: "resources/samples/samples",
+      state: "blocked",
+      conflicts: [
+        {
+          code: "source-target-overlap",
+          message: "The target is inside the source.",
+          path: "resources/samples/samples",
+        },
+      ],
+    });
+    const { dialog, destination } = await openMove(
+      `${nest}/d/resources-${compactId(demoItem("resources").id ?? "")}`,
+      "samples",
+    );
+    fireEvent.click(await within(destination).findByRole("button", { name: "inbox" }));
+    fireEvent.click(button(dialog, "Move"));
+    expect(
+      await screen.findByText(
+        "Unable to move: a folder can't go inside itself.",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
+  });
+
+  it("says in the toast when another move is running", async () => {
+    answerMoves(moved(readyPreview));
+    answerRuns(() =>
+      HttpResponse.json(
+        {
+          error: {
+            code: "move-running",
+            message: "Unable to move: another move is running in this Nest.",
+          },
+        },
+        { status: 409 },
+      ),
+    );
+    const { dialog, destination } = await openMove();
+    fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
+    fireEvent.click(button(dialog, "Move"));
+    expect(
+      await screen.findByText(
+        "Unable to move: another move is running in this Nest.",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
+  });
+
+  it("says in the toast when the move stops once it has started", async () => {
+    answerMoves(
+      moved(readyPreview),
+      moved(runningPreview(progressAt("copying"))),
+      moved(blockedPreview("stale-target", "The target changed.")),
+    );
+    answerRuns();
+    const { dialog, destination } = await openMove();
+    fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
+    fireEvent.click(button(dialog, "Move"));
+    expect(
+      await screen.findByText(
+        "Unable to move: something changed just now. Try again.",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
+  });
+
+  it("shows only its own toast when it moves the open item", async () => {
+    const png = demoAnswers.byPath["resources/samples/sample.png"]!;
+    const to = "resources/sample.png";
+    answerMoves(
+      { ...readyPreview, from: png.path, to },
+      { ...completePreview, from: png.path, to },
+    );
+    answerRuns();
+    const { page, dialog, destination } = await openMove(
+      `${nest}/f/sample-png-${compactId(png.id!)}`,
+      "sample.png",
+      "More actions",
+    );
+    fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
+    fireEvent.click(button(dialog, "Move"));
+    expect(await screen.findByText(/^Moved/, {}, { timeout: 3000 })).toHaveTextContent(
+      `Moved ${png.path} to ${to}`,
+    );
+
+    // The Nest's change reaches the page: the item is read again, now in `resources`.
+    const details: ItemDetails = {
+      ...demoAnswers.byId[png.id!]!,
+      summary: { ...png, path: to },
+      ancestorPaths: ["resources"],
+    };
+    server.use(http.get(`/v1/items/${png.id}`, () => HttpResponse.json(details)));
+    await act(() => page.queryClient.invalidateQueries());
+    await waitFor(() => expect(screen.getByRole("link", { name: "resources" })).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.queryByText(/^Moved from/)).toBeNull();
+    expect(screen.getByText(/^Moved/)).toHaveTextContent(`Moved ${png.path} to ${to}`);
+  });
+
+  it("still says when the open item is moved elsewhere after its own move stopped", async () => {
+    const png = demoAnswers.byPath["resources/samples/sample.png"]!;
+    const to = "resources/sample.png";
+    answerMoves({ ...readyPreview, from: png.path, to });
+    answerRuns(() =>
+      HttpResponse.json(
+        {
+          error: {
+            code: "move-running",
+            message: "Unable to move: another move is running in this Nest.",
+          },
+        },
+        { status: 409 },
+      ),
+    );
+    const { page, dialog, destination } = await openMove(
+      `${nest}/f/sample-png-${compactId(png.id!)}`,
+      "sample.png",
+      "More actions",
+    );
+    fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
+    fireEvent.click(button(dialog, "Move"));
+    expect(
+      await screen.findByText(
+        "Unable to move: another move is running in this Nest.",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeDefined();
+    act(() => toast.close());
+
+    // The same move, made somewhere else, reaches the page.
+    const details: ItemDetails = {
+      ...demoAnswers.byId[png.id!]!,
+      summary: { ...png, path: to },
+      ancestorPaths: ["resources"],
+    };
+    server.use(http.get(`/v1/items/${png.id}`, () => HttpResponse.json(details)));
+    await act(() => page.queryClient.invalidateQueries());
+    expect(await screen.findByText(/^Moved from/, {}, { timeout: 3000 })).toBeDefined();
+  });
+});

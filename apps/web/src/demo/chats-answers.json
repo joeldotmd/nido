@@ -1,0 +1,3626 @@
+{
+  "chats": {
+    "CONV-000000000000000000000001": {
+      "created": {
+        "thread": {
+          "id": "CONV-000000000000000000000001",
+          "title": "Say pong, please",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:01.000Z",
+          "lastActivityAt": "2026-01-01T09:00:01.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [],
+          "branch": null,
+          "turns": 0
+        },
+        "message": {
+          "key": "demo-message-1",
+          "turnId": "00000000-0000-7000-8000-000000000001",
+          "queued": false
+        }
+      },
+      "queued": null,
+      "answered": null,
+      "stopped": null,
+      "events": [
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 1,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000001",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:02.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 2,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000001:0",
+            "turnId": "00000000-0000-7000-8000-000000000001",
+            "kind": "message",
+            "text": "Say pong, please",
+            "sentAt": "2026-01-01T09:00:02.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 3,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000001",
+            "title": "Say pong, please",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:01.000Z",
+            "lastActivityAt": "2026-01-01T09:00:02.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 4,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000001:thinking-1",
+            "turnId": "00000000-0000-7000-8000-000000000001",
+            "kind": "thinking",
+            "text": "",
+            "startedAt": "2026-01-01T09:00:03.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 5,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-000000000001:thinking-1",
+          "append": "The user wants one word back."
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 6,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000001:thinking-1",
+            "turnId": "00000000-0000-7000-8000-000000000001",
+            "kind": "thinking",
+            "text": "The user wants one word back.",
+            "startedAt": "2026-01-01T09:00:03.000Z",
+            "endedAt": "2026-01-01T09:00:04.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 7,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000001:1",
+            "turnId": "00000000-0000-7000-8000-000000000001",
+            "kind": "reply-text",
+            "text": ""
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 8,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-000000000001:1",
+          "append": "po"
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 9,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-000000000001:1",
+          "append": "n"
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 10,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-000000000001:1",
+          "append": "g"
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 11,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000001",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:02.000Z",
+            "endedAt": "2026-01-01T09:00:05.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": "0000000000000000000000000000000000000001",
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000001",
+          "seq": 12,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000001",
+            "title": "Say pong, please",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:01.000Z",
+            "lastActivityAt": "2026-01-01T09:00:05.000Z",
+            "archived": false,
+            "state": "idle",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        }
+      ],
+      "head": {
+        "thread": {
+          "id": "CONV-000000000000000000000001",
+          "title": "Say pong, please",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:01.000Z",
+          "lastActivityAt": "2026-01-01T09:00:05.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 1
+        }
+      },
+      "timeline": {
+        "items": [
+          {
+            "id": "00000000-0000-7000-8000-000000000001:1",
+            "turnId": "00000000-0000-7000-8000-000000000001",
+            "kind": "reply-text",
+            "text": "pong"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000001:0",
+            "turnId": "00000000-0000-7000-8000-000000000001",
+            "kind": "message",
+            "text": "Say pong, please",
+            "sentAt": "2026-01-01T09:00:02.000Z"
+          }
+        ],
+        "turns": [
+          {
+            "id": "00000000-0000-7000-8000-000000000001",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:02.000Z",
+            "endedAt": "2026-01-01T09:00:05.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": null,
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        ],
+        "requests": [],
+        "hasMore": false,
+        "seq": 12
+      }
+    },
+    "CONV-000000000000000000000002": {
+      "created": {
+        "thread": {
+          "id": "CONV-000000000000000000000002",
+          "title": "permission",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:06.000Z",
+          "lastActivityAt": "2026-01-01T09:00:06.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [],
+          "branch": null,
+          "turns": 0
+        },
+        "message": {
+          "key": "demo-message-2",
+          "turnId": "00000000-0000-7000-8000-000000000002",
+          "queued": false
+        }
+      },
+      "queued": null,
+      "answered": {
+        "requestId": "00000000-0000-4000-8000-000000000003",
+        "answer": "allow-once"
+      },
+      "stopped": null,
+      "events": [
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 1,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000002",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:07.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 2,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000002:0",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "message",
+            "text": "permission",
+            "sentAt": "2026-01-01T09:00:07.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 3,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000002",
+            "title": "permission",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:06.000Z",
+            "lastActivityAt": "2026-01-01T09:00:07.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 4,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000002:1",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:08.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 5,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000002:1",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:08.000Z",
+            "endedAt": "2026-01-01T09:00:09.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 6,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000002:2",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:10.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 7,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000002:2",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:10.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 8,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000002:2",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "waiting",
+            "startedAt": "2026-01-01T09:00:10.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 9,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000002",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "waiting",
+            "startedAt": "2026-01-01T09:00:07.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 10,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000002",
+            "title": "permission",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:06.000Z",
+            "lastActivityAt": "2026-01-01T09:00:07.000Z",
+            "archived": false,
+            "state": "waiting",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 11,
+          "type": "request",
+          "request": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "permission",
+            "title": "Edit .env",
+            "text": null,
+            "openedAt": "2026-01-01T09:00:11.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 12,
+          "type": "request-closed",
+          "requestId": "00000000-0000-4000-8000-000000000003",
+          "answer": "allow-once"
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 13,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000002",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:07.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 14,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000002",
+            "title": "permission",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:06.000Z",
+            "lastActivityAt": "2026-01-01T09:00:07.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 15,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000002:2",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:10.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 16,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000002:3",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "record",
+            "answer": "allow-once",
+            "title": "Edit .env",
+            "endedTurn": false
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 17,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000002:2",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:10.000Z",
+            "endedAt": "2026-01-01T09:00:12.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 18,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000002:4",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "reply-text",
+            "text": ""
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 19,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-000000000002:4",
+          "append": "done"
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 20,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000002",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:07.000Z",
+            "endedAt": "2026-01-01T09:00:13.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": "0000000000000000000000000000000000000001",
+            "files": [],
+            "agentFiles": [
+              "~/nido/nests/personal/projects/software-project/.env"
+            ],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000002",
+          "seq": 21,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000002",
+            "title": "permission",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:06.000Z",
+            "lastActivityAt": "2026-01-01T09:00:13.000Z",
+            "archived": false,
+            "state": "idle",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        }
+      ],
+      "head": {
+        "thread": {
+          "id": "CONV-000000000000000000000002",
+          "title": "permission",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:06.000Z",
+          "lastActivityAt": "2026-01-01T09:00:13.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 1
+        }
+      },
+      "timeline": {
+        "items": [
+          {
+            "id": "00000000-0000-7000-8000-000000000002:4",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "reply-text",
+            "text": "done"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000002:3",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "record",
+            "answer": "allow-once",
+            "title": "Edit .env",
+            "endedTurn": false
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000002:2",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:10.000Z",
+            "endedAt": "2026-01-01T09:00:12.000Z"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000002:1",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:08.000Z",
+            "endedAt": "2026-01-01T09:00:09.000Z"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000002:0",
+            "turnId": "00000000-0000-7000-8000-000000000002",
+            "kind": "message",
+            "text": "permission",
+            "sentAt": "2026-01-01T09:00:07.000Z"
+          }
+        ],
+        "turns": [
+          {
+            "id": "00000000-0000-7000-8000-000000000002",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:07.000Z",
+            "endedAt": "2026-01-01T09:00:13.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": null,
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        ],
+        "requests": [],
+        "hasMore": false,
+        "seq": 21
+      }
+    },
+    "CONV-000000000000000000000003": {
+      "created": {
+        "thread": {
+          "id": "CONV-000000000000000000000003",
+          "title": "error",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:14.000Z",
+          "lastActivityAt": "2026-01-01T09:00:14.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [],
+          "branch": null,
+          "turns": 0
+        },
+        "message": {
+          "key": "demo-message-3",
+          "turnId": "00000000-0000-7000-8000-000000000004",
+          "queued": false
+        }
+      },
+      "queued": null,
+      "answered": null,
+      "stopped": null,
+      "events": [
+        {
+          "thread": "CONV-000000000000000000000003",
+          "seq": 1,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000004",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:15.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000003",
+          "seq": 2,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000004:0",
+            "turnId": "00000000-0000-7000-8000-000000000004",
+            "kind": "message",
+            "text": "error",
+            "sentAt": "2026-01-01T09:00:15.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000003",
+          "seq": 3,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000003",
+            "title": "error",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:14.000Z",
+            "lastActivityAt": "2026-01-01T09:00:15.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000003",
+          "seq": 4,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000004:1",
+            "turnId": "00000000-0000-7000-8000-000000000004",
+            "kind": "reply-text",
+            "text": ""
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000003",
+          "seq": 5,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-000000000004:1",
+          "append": "Let me check"
+        },
+        {
+          "thread": "CONV-000000000000000000000003",
+          "seq": 6,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000004:2",
+            "turnId": "00000000-0000-7000-8000-000000000004",
+            "kind": "notice",
+            "tone": "error",
+            "text": "The agent is busy. Try again later."
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000003",
+          "seq": 7,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000004",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "failed",
+            "startedAt": "2026-01-01T09:00:15.000Z",
+            "endedAt": "2026-01-01T09:00:16.000Z",
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": "0000000000000000000000000000000000000001",
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000003",
+          "seq": 8,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000003",
+            "title": "error",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:14.000Z",
+            "lastActivityAt": "2026-01-01T09:00:16.000Z",
+            "archived": false,
+            "state": "failed",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        }
+      ],
+      "head": {
+        "thread": {
+          "id": "CONV-000000000000000000000003",
+          "title": "error",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:14.000Z",
+          "lastActivityAt": "2026-01-01T09:00:16.000Z",
+          "archived": false,
+          "state": "failed",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 1
+        }
+      },
+      "timeline": {
+        "items": [
+          {
+            "id": "00000000-0000-7000-8000-000000000004:2",
+            "turnId": "00000000-0000-7000-8000-000000000004",
+            "kind": "notice",
+            "tone": "error",
+            "text": "The agent is busy. Try again later."
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000004:1",
+            "turnId": "00000000-0000-7000-8000-000000000004",
+            "kind": "reply-text",
+            "text": "Let me check"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000004:0",
+            "turnId": "00000000-0000-7000-8000-000000000004",
+            "kind": "message",
+            "text": "error",
+            "sentAt": "2026-01-01T09:00:15.000Z"
+          }
+        ],
+        "turns": [
+          {
+            "id": "00000000-0000-7000-8000-000000000004",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "failed",
+            "startedAt": "2026-01-01T09:00:15.000Z",
+            "endedAt": "2026-01-01T09:00:16.000Z",
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": null,
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        ],
+        "requests": [],
+        "hasMore": false,
+        "seq": 8
+      }
+    },
+    "CONV-000000000000000000000004": {
+      "created": {
+        "thread": {
+          "id": "CONV-000000000000000000000004",
+          "title": "slow",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:17.000Z",
+          "lastActivityAt": "2026-01-01T09:00:17.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [],
+          "branch": null,
+          "turns": 0
+        },
+        "message": {
+          "key": "demo-message-4",
+          "turnId": "00000000-0000-7000-8000-000000000005",
+          "queued": false
+        }
+      },
+      "queued": {
+        "key": "demo-message-5",
+        "turnId": "00000000-0000-7000-8000-000000000006",
+        "queued": true
+      },
+      "answered": null,
+      "stopped": {
+        "turnId": "00000000-0000-7000-8000-000000000005"
+      },
+      "events": [
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 1,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000005",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:18.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 2,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000005:0",
+            "turnId": "00000000-0000-7000-8000-000000000005",
+            "kind": "message",
+            "text": "slow",
+            "sentAt": "2026-01-01T09:00:18.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 3,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000004",
+            "title": "slow",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:17.000Z",
+            "lastActivityAt": "2026-01-01T09:00:18.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 4,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000005:1",
+            "turnId": "00000000-0000-7000-8000-000000000005",
+            "kind": "reply-text",
+            "text": ""
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 5,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-000000000005:1",
+          "append": "Working on it"
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 6,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000005",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "stopped",
+            "startedAt": "2026-01-01T09:00:18.000Z",
+            "endedAt": "2026-01-01T09:00:19.000Z",
+            "stopReason": "cancelled",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": "0000000000000000000000000000000000000001",
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 7,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000004",
+            "title": "slow",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:17.000Z",
+            "lastActivityAt": "2026-01-01T09:00:19.000Z",
+            "archived": false,
+            "state": "idle",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 8,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000006",
+            "parent": "00000000-0000-7000-8000-000000000005",
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:20.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 9,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000006:0",
+            "turnId": "00000000-0000-7000-8000-000000000006",
+            "kind": "message",
+            "text": "steps",
+            "sentAt": "2026-01-01T09:00:20.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 10,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000004",
+            "title": "slow",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:17.000Z",
+            "lastActivityAt": "2026-01-01T09:00:20.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 2
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 11,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000006:1",
+            "turnId": "00000000-0000-7000-8000-000000000006",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:21.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 12,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000006:1",
+            "turnId": "00000000-0000-7000-8000-000000000006",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:21.000Z",
+            "endedAt": "2026-01-01T09:00:22.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 13,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000006:2",
+            "turnId": "00000000-0000-7000-8000-000000000006",
+            "kind": "step",
+            "stepKind": "execute",
+            "title": "bun test",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:23.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 14,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000006:2",
+            "turnId": "00000000-0000-7000-8000-000000000006",
+            "kind": "step",
+            "stepKind": "execute",
+            "title": "bun test",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:23.000Z",
+            "endedAt": "2026-01-01T09:00:24.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 15,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000006:3",
+            "turnId": "00000000-0000-7000-8000-000000000006",
+            "kind": "reply-text",
+            "text": ""
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 16,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-000000000006:3",
+          "append": "The tests pass."
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 17,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000006",
+            "parent": "00000000-0000-7000-8000-000000000005",
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:20.000Z",
+            "endedAt": "2026-01-01T09:00:25.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": "0000000000000000000000000000000000000001",
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000004",
+          "seq": 18,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000004",
+            "title": "slow",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:17.000Z",
+            "lastActivityAt": "2026-01-01T09:00:25.000Z",
+            "archived": false,
+            "state": "idle",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 2
+          }
+        }
+      ],
+      "head": {
+        "thread": {
+          "id": "CONV-000000000000000000000004",
+          "title": "slow",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:17.000Z",
+          "lastActivityAt": "2026-01-01T09:00:25.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 2
+        }
+      },
+      "timeline": {
+        "items": [
+          {
+            "id": "00000000-0000-7000-8000-000000000006:3",
+            "turnId": "00000000-0000-7000-8000-000000000006",
+            "kind": "reply-text",
+            "text": "The tests pass."
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000006:2",
+            "turnId": "00000000-0000-7000-8000-000000000006",
+            "kind": "step",
+            "stepKind": "execute",
+            "title": "bun test",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:23.000Z",
+            "endedAt": "2026-01-01T09:00:24.000Z"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000006:1",
+            "turnId": "00000000-0000-7000-8000-000000000006",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:21.000Z",
+            "endedAt": "2026-01-01T09:00:22.000Z"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000006:0",
+            "turnId": "00000000-0000-7000-8000-000000000006",
+            "kind": "message",
+            "text": "steps",
+            "sentAt": "2026-01-01T09:00:20.000Z"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000005:1",
+            "turnId": "00000000-0000-7000-8000-000000000005",
+            "kind": "reply-text",
+            "text": "Working on it"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000005:0",
+            "turnId": "00000000-0000-7000-8000-000000000005",
+            "kind": "message",
+            "text": "slow",
+            "sentAt": "2026-01-01T09:00:18.000Z"
+          }
+        ],
+        "turns": [
+          {
+            "id": "00000000-0000-7000-8000-000000000005",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "stopped",
+            "startedAt": "2026-01-01T09:00:18.000Z",
+            "endedAt": "2026-01-01T09:00:19.000Z",
+            "stopReason": "cancelled",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": null,
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000006",
+            "parent": "00000000-0000-7000-8000-000000000005",
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:20.000Z",
+            "endedAt": "2026-01-01T09:00:25.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": null,
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        ],
+        "requests": [],
+        "hasMore": false,
+        "seq": 18
+      }
+    },
+    "CONV-000000000000000000000005": {
+      "created": {
+        "thread": {
+          "id": "CONV-000000000000000000000005",
+          "title": "permission",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:26.000Z",
+          "lastActivityAt": "2026-01-01T09:00:26.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [],
+          "branch": null,
+          "turns": 0
+        },
+        "message": {
+          "key": "demo-message-6",
+          "turnId": "00000000-0000-7000-8000-000000000007",
+          "queued": false
+        }
+      },
+      "queued": null,
+      "answered": null,
+      "stopped": null,
+      "events": [
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 1,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000007",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:27.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 2,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000007:0",
+            "turnId": "00000000-0000-7000-8000-000000000007",
+            "kind": "message",
+            "text": "permission",
+            "sentAt": "2026-01-01T09:00:27.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 3,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000005",
+            "title": "permission",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:26.000Z",
+            "lastActivityAt": "2026-01-01T09:00:27.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 4,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000007:1",
+            "turnId": "00000000-0000-7000-8000-000000000007",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:28.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 5,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000007:1",
+            "turnId": "00000000-0000-7000-8000-000000000007",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:28.000Z",
+            "endedAt": "2026-01-01T09:00:29.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 6,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000007:2",
+            "turnId": "00000000-0000-7000-8000-000000000007",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:30.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 7,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000007:2",
+            "turnId": "00000000-0000-7000-8000-000000000007",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:30.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 8,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000007:2",
+            "turnId": "00000000-0000-7000-8000-000000000007",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "waiting",
+            "startedAt": "2026-01-01T09:00:30.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 9,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000007",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "waiting",
+            "startedAt": "2026-01-01T09:00:27.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 10,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000005",
+            "title": "permission",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:26.000Z",
+            "lastActivityAt": "2026-01-01T09:00:27.000Z",
+            "archived": false,
+            "state": "waiting",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000005",
+          "seq": 11,
+          "type": "request",
+          "request": {
+            "id": "00000000-0000-4000-8000-000000000008",
+            "turnId": "00000000-0000-7000-8000-000000000007",
+            "kind": "permission",
+            "title": "Edit .env",
+            "text": null,
+            "openedAt": "2026-01-01T09:00:31.000Z"
+          }
+        }
+      ],
+      "head": {
+        "thread": {
+          "id": "CONV-000000000000000000000005",
+          "title": "permission",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:26.000Z",
+          "lastActivityAt": "2026-01-01T09:00:27.000Z",
+          "archived": false,
+          "state": "waiting",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 1
+        }
+      },
+      "timeline": {
+        "items": [],
+        "turns": [],
+        "requests": [
+          {
+            "id": "00000000-0000-4000-8000-000000000008",
+            "turnId": "00000000-0000-7000-8000-000000000007",
+            "kind": "permission",
+            "title": "Edit .env",
+            "text": null,
+            "openedAt": "2026-01-01T09:00:31.000Z"
+          }
+        ],
+        "hasMore": false,
+        "seq": 0
+      }
+    },
+    "CONV-000000000000000000000006": {
+      "created": {
+        "thread": {
+          "id": "CONV-000000000000000000000006",
+          "title": "permission",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:32.000Z",
+          "lastActivityAt": "2026-01-01T09:00:32.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [],
+          "branch": null,
+          "turns": 0
+        },
+        "message": {
+          "key": "demo-message-7",
+          "turnId": "00000000-0000-7000-8000-000000000009",
+          "queued": false
+        }
+      },
+      "queued": null,
+      "answered": {
+        "requestId": "00000000-0000-4000-8000-00000000000a",
+        "answer": "deny"
+      },
+      "stopped": null,
+      "events": [
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 1,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000009",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:33.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 2,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000009:0",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "message",
+            "text": "permission",
+            "sentAt": "2026-01-01T09:00:33.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 3,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000006",
+            "title": "permission",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:32.000Z",
+            "lastActivityAt": "2026-01-01T09:00:33.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 4,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000009:1",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:34.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 5,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000009:1",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:34.000Z",
+            "endedAt": "2026-01-01T09:00:35.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 6,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000009:2",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:36.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 7,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000009:2",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "pending",
+            "startedAt": "2026-01-01T09:00:36.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 8,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000009:2",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "waiting",
+            "startedAt": "2026-01-01T09:00:36.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 9,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000009",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "waiting",
+            "startedAt": "2026-01-01T09:00:33.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 10,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000006",
+            "title": "permission",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:32.000Z",
+            "lastActivityAt": "2026-01-01T09:00:33.000Z",
+            "archived": false,
+            "state": "waiting",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 11,
+          "type": "request",
+          "request": {
+            "id": "00000000-0000-4000-8000-00000000000a",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "permission",
+            "title": "Edit .env",
+            "text": null,
+            "openedAt": "2026-01-01T09:00:37.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 12,
+          "type": "request-closed",
+          "requestId": "00000000-0000-4000-8000-00000000000a",
+          "answer": "deny"
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 13,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000009",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:33.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 14,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000006",
+            "title": "permission",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:32.000Z",
+            "lastActivityAt": "2026-01-01T09:00:33.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 15,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000009:2",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "denied",
+            "startedAt": "2026-01-01T09:00:36.000Z",
+            "endedAt": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 16,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000009:3",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "record",
+            "answer": "deny",
+            "title": "Edit .env",
+            "endedTurn": false
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 17,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000009:2",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "denied",
+            "startedAt": "2026-01-01T09:00:36.000Z",
+            "endedAt": "2026-01-01T09:00:38.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 18,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-000000000009:4",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "reply-text",
+            "text": ""
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 19,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-000000000009:4",
+          "append": "The edit was refused, so .env is unchanged.\n\n"
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 20,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-000000000009:4",
+          "append": "done"
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 21,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-000000000009",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:33.000Z",
+            "endedAt": "2026-01-01T09:00:39.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": "0000000000000000000000000000000000000001",
+            "files": [],
+            "agentFiles": [
+              "~/nido/nests/personal/projects/software-project/.env"
+            ],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000006",
+          "seq": 22,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000006",
+            "title": "permission",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:32.000Z",
+            "lastActivityAt": "2026-01-01T09:00:39.000Z",
+            "archived": false,
+            "state": "idle",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        }
+      ],
+      "head": {
+        "thread": {
+          "id": "CONV-000000000000000000000006",
+          "title": "permission",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:32.000Z",
+          "lastActivityAt": "2026-01-01T09:00:39.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 1
+        }
+      },
+      "timeline": {
+        "items": [
+          {
+            "id": "00000000-0000-7000-8000-000000000009:4",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "reply-text",
+            "text": "The edit was refused, so .env is unchanged.\n\ndone"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000009:3",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "record",
+            "answer": "deny",
+            "title": "Edit .env",
+            "endedTurn": false
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000009:2",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "step",
+            "stepKind": "edit",
+            "title": "Edit .env",
+            "status": "denied",
+            "startedAt": "2026-01-01T09:00:36.000Z",
+            "endedAt": "2026-01-01T09:00:38.000Z"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000009:1",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "step",
+            "stepKind": "read",
+            "title": "Read answer.ts",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:34.000Z",
+            "endedAt": "2026-01-01T09:00:35.000Z"
+          },
+          {
+            "id": "00000000-0000-7000-8000-000000000009:0",
+            "turnId": "00000000-0000-7000-8000-000000000009",
+            "kind": "message",
+            "text": "permission",
+            "sentAt": "2026-01-01T09:00:33.000Z"
+          }
+        ],
+        "turns": [
+          {
+            "id": "00000000-0000-7000-8000-000000000009",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:33.000Z",
+            "endedAt": "2026-01-01T09:00:39.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": null,
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        ],
+        "requests": [],
+        "hasMore": false,
+        "seq": 22
+      }
+    },
+    "CONV-000000000000000000000007": {
+      "created": {
+        "thread": {
+          "id": "CONV-000000000000000000000007",
+          "title": "markdown",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:40.000Z",
+          "lastActivityAt": "2026-01-01T09:00:40.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [],
+          "branch": null,
+          "turns": 0
+        },
+        "message": {
+          "key": "demo-message-8",
+          "turnId": "00000000-0000-7000-8000-00000000000b",
+          "queued": false
+        }
+      },
+      "queued": null,
+      "answered": null,
+      "stopped": null,
+      "events": [
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 1,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-00000000000b",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:41.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 2,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-00000000000b:0",
+            "turnId": "00000000-0000-7000-8000-00000000000b",
+            "kind": "message",
+            "text": "markdown",
+            "sentAt": "2026-01-01T09:00:41.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 3,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000007",
+            "title": "markdown",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:40.000Z",
+            "lastActivityAt": "2026-01-01T09:00:41.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 4,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-00000000000b:1",
+            "turnId": "00000000-0000-7000-8000-00000000000b",
+            "kind": "reply-text",
+            "text": ""
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 5,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000b:1",
+          "append": "# Sign-in redirect fi"
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 6,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000b:1",
+          "append": "xed\n\nAfter signing in, people now land on **the page they "
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 7,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000b:1",
+          "append": "asked for**.\n\n## What changed\n\n- `safeNext` reads the `next` address and checks it.\n- A link to another site is "
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 8,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000b:1",
+          "append": "ignored.\n\n### How to try it\n\n1. Sign out.\n2. Open `/orders` and sign in again.\n\n> A redirect to another site is never followed.\n\n"
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 9,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000b:1",
+          "append": "| Route | Before | After | Test |\n| --- | --- | --- | --- |\n| `/sign-in?next=/orders` | Home page | Orders | Passes |\n| `/sign-in?next=/cart` | Home "
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 10,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000b:1",
+          "append": "page | Cart | Passes |\n| `/sign-in?next=/account/settings?tab=email` | Home page | Email settings | Passes |\n| `/sign-in?next=//evil.example` | Home page | Home page | Passes |\n\n"
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 11,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000b:1",
+          "append": "```ts\nexport function safeNext(next: string | null): string {\n  if (!next || !next.startsWith(\"/\") || next.startsWith(\"//\")) return \"/\";\n"
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 12,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000b:1",
+          "append": "  return next;\n}\n```\n\n---\n\n"
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 13,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000b:1",
+          "append": "تم الإصلاح. جميع الاختبارات ناجحة، ومنها ثلاثة اختبارات جديدة."
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 14,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-00000000000b",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:41.000Z",
+            "endedAt": "2026-01-01T09:00:42.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": "0000000000000000000000000000000000000001",
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000007",
+          "seq": 15,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000007",
+            "title": "markdown",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:40.000Z",
+            "lastActivityAt": "2026-01-01T09:00:42.000Z",
+            "archived": false,
+            "state": "idle",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        }
+      ],
+      "head": {
+        "thread": {
+          "id": "CONV-000000000000000000000007",
+          "title": "markdown",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:40.000Z",
+          "lastActivityAt": "2026-01-01T09:00:42.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 1
+        }
+      },
+      "timeline": {
+        "items": [
+          {
+            "id": "00000000-0000-7000-8000-00000000000b:1",
+            "turnId": "00000000-0000-7000-8000-00000000000b",
+            "kind": "reply-text",
+            "text": "# Sign-in redirect fixed\n\nAfter signing in, people now land on **the page they asked for**.\n\n## What changed\n\n- `safeNext` reads the `next` address and checks it.\n- A link to another site is ignored.\n\n### How to try it\n\n1. Sign out.\n2. Open `/orders` and sign in again.\n\n> A redirect to another site is never followed.\n\n| Route | Before | After | Test |\n| --- | --- | --- | --- |\n| `/sign-in?next=/orders` | Home page | Orders | Passes |\n| `/sign-in?next=/cart` | Home page | Cart | Passes |\n| `/sign-in?next=/account/settings?tab=email` | Home page | Email settings | Passes |\n| `/sign-in?next=//evil.example` | Home page | Home page | Passes |\n\n```ts\nexport function safeNext(next: string | null): string {\n  if (!next || !next.startsWith(\"/\") || next.startsWith(\"//\")) return \"/\";\n  return next;\n}\n```\n\n---\n\nتم الإصلاح. جميع الاختبارات ناجحة، ومنها ثلاثة اختبارات جديدة."
+          },
+          {
+            "id": "00000000-0000-7000-8000-00000000000b:0",
+            "turnId": "00000000-0000-7000-8000-00000000000b",
+            "kind": "message",
+            "text": "markdown",
+            "sentAt": "2026-01-01T09:00:41.000Z"
+          }
+        ],
+        "turns": [
+          {
+            "id": "00000000-0000-7000-8000-00000000000b",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:41.000Z",
+            "endedAt": "2026-01-01T09:00:42.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": null,
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        ],
+        "requests": [],
+        "hasMore": false,
+        "seq": 15
+      }
+    },
+    "CONV-000000000000000000000008": {
+      "created": {
+        "thread": {
+          "id": "CONV-000000000000000000000008",
+          "title": "code",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:43.000Z",
+          "lastActivityAt": "2026-01-01T09:00:43.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [],
+          "branch": null,
+          "turns": 0
+        },
+        "message": {
+          "key": "demo-message-9",
+          "turnId": "00000000-0000-7000-8000-00000000000c",
+          "queued": false
+        }
+      },
+      "queued": null,
+      "answered": null,
+      "stopped": null,
+      "events": [
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 1,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-00000000000c",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:44.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 2,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-00000000000c:0",
+            "turnId": "00000000-0000-7000-8000-00000000000c",
+            "kind": "message",
+            "text": "code",
+            "sentAt": "2026-01-01T09:00:44.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 3,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000008",
+            "title": "code",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:43.000Z",
+            "lastActivityAt": "2026-01-01T09:00:44.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 4,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-00000000000c:1",
+            "turnId": "00000000-0000-7000-8000-00000000000c",
+            "kind": "reply-text",
+            "text": ""
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 5,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000c:1",
+          "append": "Sessions now expire after 30 minutes without a request.\n\n```ts\n"
+        },
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 6,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000c:1",
+          "append": "const IDLE_LIMIT_MS = 30 * 60 * 1000; // 30 minutes\n\nexport function isExpired(lastSeen: Date, now = new Date()): boolean {\n  return now.getTime() - last"
+        },
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 7,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000c:1",
+          "append": "Seen.getTime() > IDLE_LIMIT_MS;\n}\n\nexport const sessionCookie = {\n  name: \"sid\",\n  httpOnly: true,\n  sameSite: \"lax\" as const,\n};\n```\n\n"
+        },
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 8,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000c:1",
+          "append": "Run the tests again:\n\n```bash\nbun test src/auth --timeout 5000 | tee \"$HOME/test"
+        },
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 9,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000c:1",
+          "append": ".log\" # keeps a copy\n```\n\nThe last lines should read:\n\n```text\n12 pass\n0 fail\nRan 12 tests across 3 files. [412.00ms]\n```"
+        },
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 10,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-00000000000c",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:44.000Z",
+            "endedAt": "2026-01-01T09:00:45.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": "0000000000000000000000000000000000000001",
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000008",
+          "seq": 11,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000008",
+            "title": "code",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:43.000Z",
+            "lastActivityAt": "2026-01-01T09:00:45.000Z",
+            "archived": false,
+            "state": "idle",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        }
+      ],
+      "head": {
+        "thread": {
+          "id": "CONV-000000000000000000000008",
+          "title": "code",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:43.000Z",
+          "lastActivityAt": "2026-01-01T09:00:45.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 1
+        }
+      },
+      "timeline": {
+        "items": [
+          {
+            "id": "00000000-0000-7000-8000-00000000000c:1",
+            "turnId": "00000000-0000-7000-8000-00000000000c",
+            "kind": "reply-text",
+            "text": "Sessions now expire after 30 minutes without a request.\n\n```ts\nconst IDLE_LIMIT_MS = 30 * 60 * 1000; // 30 minutes\n\nexport function isExpired(lastSeen: Date, now = new Date()): boolean {\n  return now.getTime() - lastSeen.getTime() > IDLE_LIMIT_MS;\n}\n\nexport const sessionCookie = {\n  name: \"sid\",\n  httpOnly: true,\n  sameSite: \"lax\" as const,\n};\n```\n\nRun the tests again:\n\n```bash\nbun test src/auth --timeout 5000 | tee \"$HOME/test.log\" # keeps a copy\n```\n\nThe last lines should read:\n\n```text\n12 pass\n0 fail\nRan 12 tests across 3 files. [412.00ms]\n```"
+          },
+          {
+            "id": "00000000-0000-7000-8000-00000000000c:0",
+            "turnId": "00000000-0000-7000-8000-00000000000c",
+            "kind": "message",
+            "text": "code",
+            "sentAt": "2026-01-01T09:00:44.000Z"
+          }
+        ],
+        "turns": [
+          {
+            "id": "00000000-0000-7000-8000-00000000000c",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:44.000Z",
+            "endedAt": "2026-01-01T09:00:45.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": null,
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        ],
+        "requests": [],
+        "hasMore": false,
+        "seq": 11
+      }
+    },
+    "CONV-000000000000000000000009": {
+      "created": {
+        "thread": {
+          "id": "CONV-000000000000000000000009",
+          "title": "other-code",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:46.000Z",
+          "lastActivityAt": "2026-01-01T09:00:46.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [],
+          "branch": null,
+          "turns": 0
+        },
+        "message": {
+          "key": "demo-message-10",
+          "turnId": "00000000-0000-7000-8000-00000000000d",
+          "queued": false
+        }
+      },
+      "queued": null,
+      "answered": null,
+      "stopped": null,
+      "events": [
+        {
+          "thread": "CONV-000000000000000000000009",
+          "seq": 1,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-00000000000d",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "running",
+            "startedAt": "2026-01-01T09:00:47.000Z",
+            "endedAt": null,
+            "stopReason": null,
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000009",
+          "seq": 2,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-00000000000d:0",
+            "turnId": "00000000-0000-7000-8000-00000000000d",
+            "kind": "message",
+            "text": "other-code",
+            "sentAt": "2026-01-01T09:00:47.000Z"
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000009",
+          "seq": 3,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000009",
+            "title": "other-code",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:46.000Z",
+            "lastActivityAt": "2026-01-01T09:00:47.000Z",
+            "archived": false,
+            "state": "running",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000009",
+          "seq": 4,
+          "type": "item",
+          "item": {
+            "id": "00000000-0000-7000-8000-00000000000d:1",
+            "turnId": "00000000-0000-7000-8000-00000000000d",
+            "kind": "reply-text",
+            "text": ""
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000009",
+          "seq": 5,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000d:1",
+          "append": "Orders now keep who placed them.\n\n```prisma\nmodel Order {\n  id        Int      @id @default(autoincrement())\n  createdAt DateTime @def"
+        },
+        {
+          "thread": "CONV-000000000000000000000009",
+          "seq": 6,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000d:1",
+          "append": "ault(now())\n  user      User     @relation(fields: [userId], references: [id])\n  userId    Int // who placed it\n}\n```\n\nThe order page shows it:\n\n```vue\n<template>\n  <p v-if=\"order.user\" class=\"placed-by\">Placed by {{ order.us"
+        },
+        {
+          "thread": "CONV-000000000000000000000009",
+          "seq": 7,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000d:1",
+          "append": "er.name }}</p>\n</template>\n\n<script setup lang=\"ts\">\ndefineProps<{ order: { user?: { name: string } } }>();\n</script>\n```\n\nAnd the email:\n\n```liquid\n{% if order.user %}\n  Placed by {{ order.user.name | escape }}"
+        },
+        {
+          "thread": "CONV-000000000000000000000009",
+          "seq": 8,
+          "type": "text",
+          "itemId": "00000000-0000-7000-8000-00000000000d:1",
+          "append": " on {{ order.created_at | date: \"%B %d\" }}\n{% endif %}\n```"
+        },
+        {
+          "thread": "CONV-000000000000000000000009",
+          "seq": 9,
+          "type": "turn",
+          "turn": {
+            "id": "00000000-0000-7000-8000-00000000000d",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:47.000Z",
+            "endedAt": "2026-01-01T09:00:48.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": "0000000000000000000000000000000000000001",
+            "checkpointAfter": "0000000000000000000000000000000000000001",
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        },
+        {
+          "thread": "CONV-000000000000000000000009",
+          "seq": 10,
+          "type": "thread",
+          "head": {
+            "id": "CONV-000000000000000000000009",
+            "title": "other-code",
+            "folder": "~/nido/nests/personal/projects/software-project",
+            "createdAt": "2026-01-01T09:00:46.000Z",
+            "lastActivityAt": "2026-01-01T09:00:48.000Z",
+            "archived": false,
+            "state": "idle",
+            "next": {
+              "agent": "fake",
+              "model": null,
+              "effort": null,
+              "mode": null
+            },
+            "agents": [
+              "fake"
+            ],
+            "branch": null,
+            "turns": 1
+          }
+        }
+      ],
+      "head": {
+        "thread": {
+          "id": "CONV-000000000000000000000009",
+          "title": "other-code",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:46.000Z",
+          "lastActivityAt": "2026-01-01T09:00:48.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 1
+        }
+      },
+      "timeline": {
+        "items": [
+          {
+            "id": "00000000-0000-7000-8000-00000000000d:1",
+            "turnId": "00000000-0000-7000-8000-00000000000d",
+            "kind": "reply-text",
+            "text": "Orders now keep who placed them.\n\n```prisma\nmodel Order {\n  id        Int      @id @default(autoincrement())\n  createdAt DateTime @default(now())\n  user      User     @relation(fields: [userId], references: [id])\n  userId    Int // who placed it\n}\n```\n\nThe order page shows it:\n\n```vue\n<template>\n  <p v-if=\"order.user\" class=\"placed-by\">Placed by {{ order.user.name }}</p>\n</template>\n\n<script setup lang=\"ts\">\ndefineProps<{ order: { user?: { name: string } } }>();\n</script>\n```\n\nAnd the email:\n\n```liquid\n{% if order.user %}\n  Placed by {{ order.user.name | escape }} on {{ order.created_at | date: \"%B %d\" }}\n{% endif %}\n```"
+          },
+          {
+            "id": "00000000-0000-7000-8000-00000000000d:0",
+            "turnId": "00000000-0000-7000-8000-00000000000d",
+            "kind": "message",
+            "text": "other-code",
+            "sentAt": "2026-01-01T09:00:47.000Z"
+          }
+        ],
+        "turns": [
+          {
+            "id": "00000000-0000-7000-8000-00000000000d",
+            "parent": null,
+            "agent": "fake",
+            "adapterVersion": "0.0.0",
+            "model": "default",
+            "effort": "medium",
+            "mode": "default",
+            "status": "finished",
+            "startedAt": "2026-01-01T09:00:47.000Z",
+            "endedAt": "2026-01-01T09:00:48.000Z",
+            "stopReason": "end_turn",
+            "context": null,
+            "cost": null,
+            "checkpointBefore": null,
+            "checkpointAfter": null,
+            "files": [],
+            "agentFiles": [],
+            "editOf": null
+          }
+        ],
+        "requests": [],
+        "hasMore": false,
+        "seq": 10
+      }
+    }
+  },
+  "agents": {
+    "agents": [
+      {
+        "id": "fake",
+        "name": "Fake agent",
+        "programName": "Fake agent",
+        "version": "1.0.0",
+        "status": "ready",
+        "adapter": null
+      }
+    ]
+  },
+  "threads": {
+    "threads": [
+      {
+        "id": "CONV-000000000000000000000009",
+        "title": "other-code",
+        "folder": "~/nido/nests/personal/projects/software-project",
+        "createdAt": "2026-01-01T09:00:46.000Z",
+        "lastActivityAt": "2026-01-01T09:00:48.000Z",
+        "archived": false,
+        "state": "idle",
+        "next": {
+          "agent": "fake",
+          "model": null,
+          "effort": null,
+          "mode": null
+        },
+        "agents": [
+          "fake"
+        ],
+        "branch": null,
+        "turns": 1
+      },
+      {
+        "id": "CONV-000000000000000000000008",
+        "title": "code",
+        "folder": "~/nido/nests/personal/projects/software-project",
+        "createdAt": "2026-01-01T09:00:43.000Z",
+        "lastActivityAt": "2026-01-01T09:00:45.000Z",
+        "archived": false,
+        "state": "idle",
+        "next": {
+          "agent": "fake",
+          "model": null,
+          "effort": null,
+          "mode": null
+        },
+        "agents": [
+          "fake"
+        ],
+        "branch": null,
+        "turns": 1
+      },
+      {
+        "id": "CONV-000000000000000000000007",
+        "title": "markdown",
+        "folder": "~/nido/nests/personal/projects/software-project",
+        "createdAt": "2026-01-01T09:00:40.000Z",
+        "lastActivityAt": "2026-01-01T09:00:42.000Z",
+        "archived": false,
+        "state": "idle",
+        "next": {
+          "agent": "fake",
+          "model": null,
+          "effort": null,
+          "mode": null
+        },
+        "agents": [
+          "fake"
+        ],
+        "branch": null,
+        "turns": 1
+      },
+      {
+        "id": "CONV-000000000000000000000006",
+        "title": "permission",
+        "folder": "~/nido/nests/personal/projects/software-project",
+        "createdAt": "2026-01-01T09:00:32.000Z",
+        "lastActivityAt": "2026-01-01T09:00:39.000Z",
+        "archived": false,
+        "state": "idle",
+        "next": {
+          "agent": "fake",
+          "model": null,
+          "effort": null,
+          "mode": null
+        },
+        "agents": [
+          "fake"
+        ],
+        "branch": null,
+        "turns": 1
+      },
+      {
+        "id": "CONV-000000000000000000000005",
+        "title": "permission",
+        "folder": "~/nido/nests/personal/projects/software-project",
+        "createdAt": "2026-01-01T09:00:26.000Z",
+        "lastActivityAt": "2026-01-01T09:00:27.000Z",
+        "archived": false,
+        "state": "waiting",
+        "next": {
+          "agent": "fake",
+          "model": null,
+          "effort": null,
+          "mode": null
+        },
+        "agents": [
+          "fake"
+        ],
+        "branch": null,
+        "turns": 1
+      },
+      {
+        "id": "CONV-000000000000000000000004",
+        "title": "slow",
+        "folder": "~/nido/nests/personal/projects/software-project",
+        "createdAt": "2026-01-01T09:00:17.000Z",
+        "lastActivityAt": "2026-01-01T09:00:25.000Z",
+        "archived": false,
+        "state": "idle",
+        "next": {
+          "agent": "fake",
+          "model": null,
+          "effort": null,
+          "mode": null
+        },
+        "agents": [
+          "fake"
+        ],
+        "branch": null,
+        "turns": 2
+      },
+      {
+        "id": "CONV-000000000000000000000003",
+        "title": "error",
+        "folder": "~/nido/nests/personal/projects/software-project",
+        "createdAt": "2026-01-01T09:00:14.000Z",
+        "lastActivityAt": "2026-01-01T09:00:16.000Z",
+        "archived": false,
+        "state": "failed",
+        "next": {
+          "agent": "fake",
+          "model": null,
+          "effort": null,
+          "mode": null
+        },
+        "agents": [
+          "fake"
+        ],
+        "branch": null,
+        "turns": 1
+      },
+      {
+        "id": "CONV-000000000000000000000002",
+        "title": "permission",
+        "folder": "~/nido/nests/personal/projects/software-project",
+        "createdAt": "2026-01-01T09:00:06.000Z",
+        "lastActivityAt": "2026-01-01T09:00:13.000Z",
+        "archived": false,
+        "state": "idle",
+        "next": {
+          "agent": "fake",
+          "model": null,
+          "effort": null,
+          "mode": null
+        },
+        "agents": [
+          "fake"
+        ],
+        "branch": null,
+        "turns": 1
+      },
+      {
+        "id": "CONV-000000000000000000000001",
+        "title": "Say pong, please",
+        "folder": "~/nido/nests/personal/projects/software-project",
+        "createdAt": "2026-01-01T09:00:01.000Z",
+        "lastActivityAt": "2026-01-01T09:00:05.000Z",
+        "archived": false,
+        "state": "idle",
+        "next": {
+          "agent": "fake",
+          "model": null,
+          "effort": null,
+          "mode": null
+        },
+        "agents": [
+          "fake"
+        ],
+        "branch": null,
+        "turns": 1
+      }
+    ]
+  },
+  "reply": {
+    "message": "long",
+    "events": [
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 13,
+        "type": "turn",
+        "turn": {
+          "id": "00000000-0000-7000-8000-00000000000e",
+          "parent": "00000000-0000-7000-8000-00000000000f",
+          "agent": "fake",
+          "adapterVersion": "0.0.0",
+          "model": "default",
+          "effort": "medium",
+          "mode": "default",
+          "status": "running",
+          "startedAt": "2026-01-01T09:00:54.000Z",
+          "endedAt": null,
+          "stopReason": null,
+          "context": null,
+          "cost": null,
+          "checkpointBefore": "0000000000000000000000000000000000000001",
+          "checkpointAfter": null,
+          "files": [],
+          "agentFiles": [],
+          "editOf": null
+        }
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 14,
+        "type": "item",
+        "item": {
+          "id": "00000000-0000-7000-8000-00000000000e:0",
+          "turnId": "00000000-0000-7000-8000-00000000000e",
+          "kind": "message",
+          "text": "long",
+          "sentAt": "2026-01-01T09:00:54.000Z"
+        }
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 15,
+        "type": "thread",
+        "head": {
+          "id": "CONV-00000000000000000000000a",
+          "title": "reply",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:49.000Z",
+          "lastActivityAt": "2026-01-01T09:00:54.000Z",
+          "archived": false,
+          "state": "running",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 2
+        }
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 16,
+        "type": "item",
+        "item": {
+          "id": "00000000-0000-7000-8000-00000000000e:1",
+          "turnId": "00000000-0000-7000-8000-00000000000e",
+          "kind": "reply-text",
+          "text": ""
+        }
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 17,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "This is "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 18,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "the demo's "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 19,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "recorded reply. "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 20,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "It comes in "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 21,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "a few words "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 22,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "at a time, "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 23,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "as an agent's reply does, "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 24,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "so there's time "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 25,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "to stop it "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 26,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "before it ends. "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 27,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "Every message "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 28,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "you send "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 29,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "in the demo "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 30,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "gets this "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 31,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-00000000000e:1",
+        "append": "same reply."
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 32,
+        "type": "turn",
+        "turn": {
+          "id": "00000000-0000-7000-8000-00000000000e",
+          "parent": "00000000-0000-7000-8000-00000000000f",
+          "agent": "fake",
+          "adapterVersion": "0.0.0",
+          "model": "default",
+          "effort": "medium",
+          "mode": "default",
+          "status": "finished",
+          "startedAt": "2026-01-01T09:00:54.000Z",
+          "endedAt": "2026-01-01T09:00:55.000Z",
+          "stopReason": "end_turn",
+          "context": null,
+          "cost": null,
+          "checkpointBefore": "0000000000000000000000000000000000000001",
+          "checkpointAfter": "0000000000000000000000000000000000000001",
+          "files": [],
+          "agentFiles": [],
+          "editOf": null
+        }
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 33,
+        "type": "thread",
+        "head": {
+          "id": "CONV-00000000000000000000000a",
+          "title": "reply",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:49.000Z",
+          "lastActivityAt": "2026-01-01T09:00:55.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 2
+        }
+      }
+    ],
+    "stopped": [
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 34,
+        "type": "turn",
+        "turn": {
+          "id": "00000000-0000-7000-8000-000000000010",
+          "parent": "00000000-0000-7000-8000-00000000000e",
+          "agent": "fake",
+          "adapterVersion": "0.0.0",
+          "model": "default",
+          "effort": "medium",
+          "mode": "default",
+          "status": "running",
+          "startedAt": "2026-01-01T09:00:56.000Z",
+          "endedAt": null,
+          "stopReason": null,
+          "context": null,
+          "cost": null,
+          "checkpointBefore": "0000000000000000000000000000000000000001",
+          "checkpointAfter": null,
+          "files": [],
+          "agentFiles": [],
+          "editOf": null
+        }
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 35,
+        "type": "item",
+        "item": {
+          "id": "00000000-0000-7000-8000-000000000010:0",
+          "turnId": "00000000-0000-7000-8000-000000000010",
+          "kind": "message",
+          "text": "long",
+          "sentAt": "2026-01-01T09:00:56.000Z"
+        }
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 36,
+        "type": "thread",
+        "head": {
+          "id": "CONV-00000000000000000000000a",
+          "title": "reply",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:49.000Z",
+          "lastActivityAt": "2026-01-01T09:00:56.000Z",
+          "archived": false,
+          "state": "running",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 3
+        }
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 37,
+        "type": "item",
+        "item": {
+          "id": "00000000-0000-7000-8000-000000000010:1",
+          "turnId": "00000000-0000-7000-8000-000000000010",
+          "kind": "reply-text",
+          "text": ""
+        }
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 38,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-000000000010:1",
+        "append": "This is "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 39,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-000000000010:1",
+        "append": "the demo's "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 40,
+        "type": "text",
+        "itemId": "00000000-0000-7000-8000-000000000010:1",
+        "append": "recorded reply. "
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 41,
+        "type": "turn",
+        "turn": {
+          "id": "00000000-0000-7000-8000-000000000010",
+          "parent": "00000000-0000-7000-8000-00000000000e",
+          "agent": "fake",
+          "adapterVersion": "0.0.0",
+          "model": "default",
+          "effort": "medium",
+          "mode": "default",
+          "status": "stopped",
+          "startedAt": "2026-01-01T09:00:56.000Z",
+          "endedAt": "2026-01-01T09:00:57.000Z",
+          "stopReason": "cancelled",
+          "context": null,
+          "cost": null,
+          "checkpointBefore": "0000000000000000000000000000000000000001",
+          "checkpointAfter": "0000000000000000000000000000000000000001",
+          "files": [],
+          "agentFiles": [],
+          "editOf": null
+        }
+      },
+      {
+        "thread": "CONV-00000000000000000000000a",
+        "seq": 42,
+        "type": "thread",
+        "head": {
+          "id": "CONV-00000000000000000000000a",
+          "title": "reply",
+          "folder": "~/nido/nests/personal/projects/software-project",
+          "createdAt": "2026-01-01T09:00:49.000Z",
+          "lastActivityAt": "2026-01-01T09:00:57.000Z",
+          "archived": false,
+          "state": "idle",
+          "next": {
+            "agent": "fake",
+            "model": null,
+            "effort": null,
+            "mode": null
+          },
+          "agents": [
+            "fake"
+          ],
+          "branch": null,
+          "turns": 3
+        }
+      }
+    ]
+  }
+}

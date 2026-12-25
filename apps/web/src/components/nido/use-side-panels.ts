@@ -1,0 +1,91 @@
+import type { ItemSummary } from "@nido/core/content-contract";
+import { SIDE_PANEL_WIDTH, sidePanelWidth, type SidePanelPosition } from "@nido/ui";
+import { useCallback, useState } from "react";
+import { readStored, writeStored } from "@/lib/browser-storage";
+
+const WIDTH_KEYS = {
+  left: "nido.leftPanel.width",
+  right: "nido.rightPanel.width",
+} as const satisfies Record<SidePanelPosition, string>;
+
+const isNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/** A side panel's width beside the main panel, which this browser remembers. */
+function useStoredWidth(position: SidePanelPosition) {
+  const [width, setStoredWidth] = useState(() => {
+    const stored = readStored(WIDTH_KEYS[position], isNumber);
+    return stored === undefined
+      ? SIDE_PANEL_WIDTH[position].initial
+      : sidePanelWidth(position, stored);
+  });
+  const setWidth = useCallback(
+    (next: number) => {
+      setStoredWidth(next);
+      writeStored(WIDTH_KEYS[position], next);
+    },
+    [position],
+  );
+  return { width, setWidth };
+}
+
+const OPEN_KEYS = {
+  left: "nido.leftPanel.open",
+  right: "nido.rightPanel.open",
+} as const satisfies Record<SidePanelPosition, string>;
+
+// Beside the main panel, until the browser remembers otherwise.
+const OPEN_AT_FIRST = { left: true, right: false } as const;
+
+const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
+
+/**
+ * Whether a side panel is open. Beside the main panel, the browser remembers it; over the page,
+ * it starts closed. Crossing that width starts it the new layout's way.
+ */
+function useStoredOpen(position: SidePanelPosition, beside: boolean) {
+  const startOpen = () =>
+    beside && (readStored(OPEN_KEYS[position], isBoolean) ?? OPEN_AT_FIRST[position]);
+  const [state, setState] = useState(() => ({ beside, open: startOpen() }));
+  if (state.beside !== beside) setState({ beside, open: startOpen() });
+  const setOpen = useCallback(
+    (open: boolean) => {
+      setState((current) => ({ ...current, open }));
+      if (beside) writeStored(OPEN_KEYS[position], open);
+    },
+    [beside, position],
+  );
+  const close = useCallback(() => setOpen(false), [setOpen]);
+  return { open: state.open, setOpen, close };
+}
+
+/** An item "View details" picked, and the key of the tab shown then, or null with none. */
+export type PickedDetails = { item: ItemSummary; tab: string | null };
+
+/**
+ * The side panels' state for the workspace shell, for each position: whether it's open, and its
+ * width beside the main panel, both of which this browser remembers (`beside` says whether the
+ * panels sit beside the main panel). The right panel also holds the item "View details" picked,
+ * with the tab shown then; `unpick` lets Details go back to the shown tab's item.
+ */
+export function useSidePanels(beside: boolean) {
+  const left = useStoredOpen("left", beside);
+  const leftWidth = useStoredWidth("left");
+  const right = useStoredOpen("right", beside);
+  const rightWidth = useStoredWidth("right");
+  const [picked, setPicked] = useState<PickedDetails | null>(null);
+  const { setOpen: setRightOpen } = right;
+  const pick = useCallback(
+    (item: ItemSummary, tab: string | null) => {
+      setPicked({ item, tab });
+      setRightOpen(true);
+    },
+    [setRightOpen],
+  );
+  const unpick = useCallback(() => setPicked(null), []);
+
+  return {
+    left: { ...left, ...leftWidth },
+    right: { ...right, ...rightWidth, picked, pick, unpick },
+  };
+}

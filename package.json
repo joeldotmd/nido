@@ -1,0 +1,104 @@
+{
+  "name": "nido",
+  "type": "module",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "packageManager": "bun@1.4.2",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun --filter '*' --if-present dev",
+    "dev:web": "bun --filter @nido/web dev",
+    "dev:api": "bun --filter @nido/api dev",
+    "dev:chats": "bun apps/chats/src/main.ts",
+    "build": "bun --filter '*' --if-present build",
+    "build:web": "bun --filter @nido/web build",
+    "start": "bun apps/api/src/index.ts --web-app apps/web/dist",
+    "test": "bun --filter '*' --filter '!@nido/web' --if-present test && bun --filter @nido/web test && bun test ./scripts",
+    "test:split": "bun scripts/test-split.ts",
+    "demo-answers": "bun apps/api/scripts/generate-demo-answers.ts",
+    "demo-answers:check": "bun apps/api/scripts/generate-demo-answers.ts --check",
+    "test:web": "bun --filter @nido/web test",
+    "test:web:watch": "bun --filter @nido/web test:watch",
+    "test:web:stories": "bun --filter @nido/web test:stories",
+    "storybook:web": "bun run --cwd apps/web storybook",
+    "build:storybook:web": "bun run --cwd apps/web build-storybook",
+    "typecheck": "bun --filter '*' --if-present typecheck && tsc --noEmit -p e2e",
+    "typecheck:web": "bun --filter @nido/web typecheck",
+    "preview:web": "bun --filter @nido/web preview",
+    "check:web": "bun run typecheck:web && bun run test:web && bun run build:web",
+    "check": "bun run format:check && bun run typecheck && bun run test && bun run demo-answers:check && bun run test:split && bun run build && bun run test:e2e",
+    "test:e2e": "bun scripts/e2e.ts --project=desktop",
+    "test:e2e:all-sizes": "bun scripts/e2e.ts",
+    "shots": "bun scripts/story-shots.ts",
+    "shots:compare": "bun scripts/story-shots-compare.ts",
+    "measure:large-page": "bun run build:web && bun e2e/measure/large-page.measure.ts",
+    "measure:load": "bun run build:web && bun e2e/measure/load.measure.ts",
+    "measure:lists": "bun e2e/measure/lists.measure.ts",
+    "measure:move-links": "bun e2e/measure/move-links.measure.ts",
+    "measure:page-typing": "bun run build:web && bun e2e/measure/page-typing.measure.ts",
+    "check:real-home": "playwright test -c e2e/real-home/playwright.config.ts",
+    "ci": "bun scripts/ci.ts",
+    "version:check": "bun scripts/version-check.ts",
+    "version:bump": "bun scripts/version-bump.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.2.2",
+    "@commitlint/config-conventional": "^21.2.2",
+    "@nido/core": "workspace:*",
+    "@playwright/test": "1.64.1",
+    "@types/bun": "latest",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.5.0",
+    "prettier": "3.9.6",
+    "prettier-plugin-tailwindcss": "0.8.1",
+    "typescript": "^7"
+  },
+  "overrides": {
+    "seroval": "1.6.12",
+    "seroval-plugins": "1.6.12",
+    "@inquirer/ansi": "2.0.9",
+    "@inquirer/confirm": "6.3.4",
+    "@inquirer/core": "12.0.5",
+    "@inquirer/figures": "2.0.9",
+    "@inquirer/type": "4.2.0",
+    "@mswjs/interceptors": "0.45.9",
+    "tldts-core": "7.4.19",
+    "linkifyjs": "4.3.3",
+    "prosemirror-changeset": "2.4.4",
+    "prosemirror-schema-list": "1.5.1",
+    "prosemirror-transform": "1.12.4",
+    "prosemirror-view": "1.42.7",
+    "strtok3": "10.7.0",
+    "@tokenizer/inflate": "0.6.0",
+    "@svta/cml-utils": "1.7.0",
+    "signal-polyfill": "0.2.2",
+    "headers-polyfill": {
+      "set-cookie-parser": "3.2.1"
+    },
+    "@fastify/static": {
+      "content-disposition": "3.0.0"
+    },
+    "@fastify/busboy": "3.2.6",
+    "@codemirror/view": "6.44.2",
+    "streamdown": {
+      "marked": "18.4.0"
+    },
+    "rehype-harden": "1.1.9",
+    "hast-util-raw": "9.2.1",
+    "hast-util-to-parse5": "8.0.1",
+    "shiki": "4.6.0"
+  },
+  "lint-staged": {
+    "*": "prettier --write --ignore-unknown"
+  },
+  "patchedDependencies": {
+    "micromark-util-edit-map@1.0.0": "patches/micromark-util-edit-map@1.0.0.patch",
+    "micromark-extension-gfm-autolink-literal@2.1.0": "patches/micromark-extension-gfm-autolink-literal@2.1.0.patch"
+  }
+}

@@ -1,0 +1,106 @@
+import {
+  ContentInspectError,
+  ContentReadError,
+  CreateItemError,
+  FileBytesError,
+  ItemIdentityError,
+  ProtectedContentPathError,
+  SettingsError,
+  TrashError,
+  UploadError,
+  UploadIncompleteError,
+  type ApiErrorBody,
+  type CreateItemErrorCode,
+  type TrashErrorCode,
+} from "@nido/core";
+
+export type ErrorReply = {
+  status: number;
+  body: ApiErrorBody;
+};
+
+const invalidRequest: ErrorReply = {
+  status: 400,
+  body: { error: { code: "invalid-request", message: "Unable to read the request." } },
+};
+
+const itemIdentityStatus = { "not-identifiable": 400, "item-changed": 409, "catalog-busy": 503 };
+
+const trashStatus = {
+  "not-found": 404,
+  "nest-top": 400,
+  busy: 409,
+  "other-drive": 409,
+  "trash-damaged": 409,
+  "no-nido-folder": 409,
+  "not-in-trash": 404,
+  "name-taken": 409,
+  "no-free-name": 409,
+  "not-confirmed": 400,
+  "not-permitted": 403,
+  failed: 500,
+  "inside-trashed-folder": 409,
+} satisfies Record<TrashErrorCode, number>;
+
+const createStatus = {
+  "invalid-name": 400,
+  "name-taken": 409,
+  "folder-not-found": 400,
+  "not-permitted": 403,
+  failed: 500,
+} satisfies Record<CreateItemErrorCode, number>;
+
+// Fastify marks its own request errors (malformed JSON, unsupported content type) with a 4xx
+// `statusCode`.
+function clientErrorStatus(error: unknown): number | null {
+  if (typeof error !== "object" || error === null) return null;
+  const statusCode: unknown = Reflect.get(error, "statusCode");
+  return typeof statusCode === "number" && statusCode >= 400 && statusCode < 500
+    ? statusCode
+    : null;
+}
+
+/** The status and body every route answers for an error it throws. */
+export function errorReply(error: unknown): ErrorReply {
+  const reply = (status: number, code: string, message: string): ErrorReply => ({
+    status,
+    body: { error: { code, message } },
+  });
+  if (error instanceof ContentInspectError) {
+    return reply(error.code === "not-found" ? 404 : 400, error.code, error.message);
+  }
+  if (error instanceof ContentReadError) return reply(400, error.code, error.message);
+  // Nido never writes in `.nido` or `.git`.
+  if (error instanceof ProtectedContentPathError) return reply(403, "protected", error.message);
+  if (error instanceof FileBytesError) return reply(416, error.code, error.message);
+  if (error instanceof ItemIdentityError) {
+    return reply(itemIdentityStatus[error.code], error.code, error.message);
+  }
+  if (error instanceof UploadError) {
+    if (error.code !== "upload-clash") return reply(400, error.code, error.message);
+    const clash = reply(409, error.code, error.message);
+    return { ...clash, body: { error: { ...clash.body.error, clashes: error.clashes } } };
+  }
+  if (error instanceof CreateItemError) {
+    const created = reply(createStatus[error.code], error.code, error.message);
+    if (error.existing === undefined) return created;
+    return { ...created, body: { error: { ...created.body.error, existing: error.existing } } };
+  }
+  if (error instanceof UploadIncompleteError) {
+    const { items, failed } = error;
+    return {
+      status: 500,
+      body: { error: { code: error.code, message: error.message, upload: { items, failed } } },
+    };
+  }
+  if (error instanceof TrashError) return reply(trashStatus[error.code], error.code, error.message);
+  if (error instanceof SettingsError) {
+    return reply(error.code === "invalid-edit" ? 400 : 409, error.code, error.message);
+  }
+  if (typeof error === "object" && error !== null && Reflect.get(error, "validation")) {
+    return invalidRequest;
+  }
+  const clientStatus = clientErrorStatus(error);
+  if (clientStatus !== null) return { ...invalidRequest, status: clientStatus };
+  return { status: 500, body: { error: { code: "internal-error" } } };
+}

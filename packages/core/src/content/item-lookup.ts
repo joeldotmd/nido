@@ -1,0 +1,166 @@
+import { join, resolve } from "node:path";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { isInternal, type CatalogItemsFileSystem } from "./catalog-items.js";
+import { loadRegisteredNests, type RegisteredNest } from "./catalog-home.js";
+import { readContentHistory } from "./catalog-state.js";
+import type { ItemDetails, ItemLastSeen, ItemSummary } from "./content-contract.js";
+import { hasGitMarker } from "./git-repository.js";
+import { buildIdMap, type IdMap } from "./id-map.js";
+import { inspectContent } from "./inspect.js";
+import { loadIdentityRecords } from "./item-identity-records.js";
+import { listedItem, recordIds } from "./listing.js";
+import { ancestorPaths } from "./pages.js";
+import type { PageHeadCache } from "./page-head-cache.js";
+import { ContentInspectError } from "./types.js";
+
+export type ItemLookupFileSystem = CatalogItemsFileSystem;
+
+/** An item no Nest has: where it was last seen, or all null when no Nest knows the ID. */
+export type MissingItem = { missing: true } & (
+  ItemLastSeen | { nestId: null; lastKnownPath: null; nearestExistingParent: null }
+);
+
+export type FindItemByIdOptions = {
+  /** ID maps by Nest ID, kept between calls. A missing or rebuilt map is stored here. */
+  idMaps?: Map<string, IdMap>;
+  /** A Nest's ID map built from its files, not the index. Defaults to a fresh walk. */
+  freshIdMap?: (nest: RegisteredNest) => Promise<IdMap>;
+  headCache?: PageHeadCache;
+  fs?: ItemLookupFileSystem;
+  /**
+   * Refreshes a Nest's catalog. Called once, on a miss, for the Nest whose record says the item is
+   * still there, as after a file in a Git repository is renamed on disk. A refresh that fails
+   * changes nothing.
+   */
+  refresh?: (nest: RegisteredNest) => Promise<unknown>;
+};
+
+/**
+ * Looks up a Nest-relative path without assigning an ID. Items inside `.nido` and `.git` always
+ * have null IDs.
+ */
+export async function findItemByPath(
+  nestRoot: string,
+  path: string,
+  options: Omit<FindItemByIdOptions, "idMaps"> & { idMap?: IdMap } = {},
+): Promise<ItemSummary> {
+  const fs = options.fs ?? nodeFileSystem;
+  const root = resolve(nestRoot);
+  const isRepositoryRoot = (absolutePath: string) => hasGitMarker(absolutePath, fs);
+  const entry = await inspectContent(root, path, { fs, isRepositoryRoot });
+  const ids = await recordIds(root, fs);
+  const item = await listedItem(root, { entry }, ids, fs, options.headCache, options.idMap);
+  if (!item) throw new ContentInspectError("not-found", `Content path does not exist: "${path}"`);
+  return isInternal(entry.path) ? { ...item.summary, id: null } : item.summary;
+}
+
+/** Where `id` was last seen: any record for it, else the newest history event for it. */
+async function lastKnownPath(
+  nestRoot: string,
+  id: string,
+  fs: ItemLookupFileSystem,
+): Promise<string | null> {
+  const record = (await loadIdentityRecords(nestRoot, fs)).find((candidate) => candidate.id === id);
+  if (record) return record.path;
+  const events = await readContentHistory(nestRoot, { id, limit: 1 }, fs);
+  return events.at(-1)?.path ?? null;
+}
+
+async function nearestExistingParent(
+  nestRoot: string,
+  path: string,
+  fs: ItemLookupFileSystem,
+): Promise<string> {
+  for (const parent of ancestorPaths(path).reverse()) {
+    if ((await fs.stat(join(nestRoot, parent)))?.kind === "directory") return parent;
+  }
+  return ".";
+}
+
+async function summaryAt(
+  nestRoot: string,
+  path: string,
+  options: FindItemByIdOptions,
+): Promise<ItemSummary | null> {
+  try {
+    return await findItemByPath(nestRoot, path, options);
+  } catch (error) {
+    if (error instanceof ContentInspectError && error.code === "not-found") return null;
+    throw error;
+  }
+}
+
+/**
+ * Retry misses with fresh maps before returning the last known location. Skip maps already
+ * checked. Only the optional refresh can write.
+ */
+export async function findItemById(
+  homePath: string,
+  id: string,
+  options: FindItemByIdOptions = {},
+): Promise<ItemDetails | MissingItem> {
+  const fs = options.fs ?? nodeFileSystem;
+  const idMaps = options.idMaps ?? new Map<string, IdMap>();
+  const freshIdMap =
+    options.freshIdMap ??
+    ((nest: RegisteredNest) => buildIdMap(nest.rootPath, { fresh: true, fs }));
+  const nests = await loadRegisteredNests(homePath, fs);
+  // Track the maps this call checked because another lookup can replace shared maps between
+  // passes.
+  const asked = new Map<string, IdMap>();
+
+  for (const fresh of [false, true]) {
+    for (const nest of nests) {
+      let idMap = fresh ? await freshIdMap(nest) : idMaps.get(nest.id);
+      // The first pass already asked this very map.
+      if (fresh && idMap === asked.get(nest.id)) continue;
+      idMap ??= await buildIdMap(nest.rootPath, { fs });
+      idMaps.set(nest.id, idMap);
+      if (!fresh) asked.set(nest.id, idMap);
+      const path = idMap.get(id);
+      const summary = path ? await summaryAt(nest.rootPath, path, { ...options, fs }) : null;
+      // A stale map can name a path that now holds another item.
+      if (path && summary?.id === id)
+        return { nestId: nest.id, summary, ancestorPaths: ancestorPaths(path) };
+    }
+  }
+
+  const refreshed = await findAfterRefresh(nests, id, { ...options, fs, idMaps });
+  if (refreshed) return refreshed;
+
+  for (const nest of nests) {
+    const path = await lastKnownPath(nest.rootPath, id, fs);
+    if (path) {
+      const parent = await nearestExistingParent(nest.rootPath, path, fs);
+      return { missing: true, nestId: nest.id, lastKnownPath: path, nearestExistingParent: parent };
+    }
+  }
+  return { missing: true, nestId: null, lastKnownPath: null, nearestExistingParent: null };
+}
+
+/** `id` found again once `refresh` brings the catalog of the Nest whose record holds it up to date. */
+async function findAfterRefresh(
+  nests: RegisteredNest[],
+  id: string,
+  options: FindItemByIdOptions & { fs: ItemLookupFileSystem; idMaps: Map<string, IdMap> },
+): Promise<ItemDetails | null> {
+  const { refresh, fs, idMaps } = options;
+  if (!refresh) return null;
+  for (const nest of nests) {
+    const records = await loadIdentityRecords(nest.rootPath, fs);
+    if (!records.some((record) => record.id === id && record.status === "active")) continue;
+    try {
+      await refresh(nest);
+    } catch {
+      return null;
+    }
+    const idMap = await buildIdMap(nest.rootPath, { fs });
+    idMaps.set(nest.id, idMap);
+    const path = idMap.get(id);
+    const summary = path ? await summaryAt(nest.rootPath, path, options) : null;
+    return path && summary?.id === id
+      ? { nestId: nest.id, summary, ancestorPaths: ancestorPaths(path) }
+      : null;
+  }
+  return null;
+}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- An installed app's title bar: the tabs row's color, set with the theme
+         (`packages/ui/src/themes.ts`). -->
+    <meta name="theme-color" content="#F6F6F6" />
+    <script>
+      // Paints the theme this browser showed last before the stylesheet and settings arrive, so
+      // a Dark theme doesn't flash light. System paints the system's mode as it is now. With
+      // nothing remembered, it paints Light, the default theme, which is what the app draws
+      // without settings.
+      // `src/appearance/remembered-theme.ts` writes the key; keep the two in step.
+      (function () {
+        var mode = null;
+        try {
+          mode = JSON.parse(localStorage.getItem("nido.themeMode"));
+        } catch {
+          // Blocked storage or an unreadable value: paint Light.
+        }
+        if (mode === "system") {
+          mode = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        if (mode === "dark") {
+          document.documentElement.classList.add("dark");
+          // Dark's tabs row color, `chrome` in `packages/ui/src/themes.ts`.
+          document.querySelector('meta[name="theme-color"]').content = "#1A1A1A";
+        }
+      })();
+      // Draws the page in the style template this browser showed last, so it doesn't flash Luma,
+      // the default, first. `src/appearance/remembered-style-template.ts` writes the key.
+      (function () {
+        var template = null;
+        try {
+          template = JSON.parse(localStorage.getItem("nido.styleTemplate"));
+        } catch {
+          // Blocked storage or an unreadable value: Luma.
+        }
+        if (typeof template === "string" && /^[a-z]+$/.test(template) && template !== "luma") {
+          document.documentElement.setAttribute("data-style-template", template);
+        }
+      })();
+      // Draws the page at the size this browser showed last, so it doesn't jump from Normal, the
+      // default. `src/appearance/remembered-size.ts` writes the key.
+      (function () {
+        var size = null;
+        try {
+          size = JSON.parse(localStorage.getItem("nido.size"));
+        } catch {
+          // Blocked storage or an unreadable value: Normal.
+        }
+        if (size === "small" || size === "large") {
+          document.documentElement.setAttribute("data-size", size);
+        }
+      })();
+    </script>
+    <!-- The filled Nido symbol, which shows on light and dark browser tabs alike. -->
+    <link rel="icon" type="image/png" href="/app-icons/favicon.png" />
+    <!-- iOS's home screen icon. iOS turns transparency black, so this one is opaque. -->
+    <link rel="apple-touch-icon" href="/app-icons/apple-touch-icon.png" />
+    <!-- Lets the browser install Nido as an app. Browsers fetch the manifest without cookies
+         unless told to, so a sign-in in front of Nido's address would answer its sign-in page
+         instead. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <title>Nido</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/frontend.tsx"></script>
+  </body>
+</html>

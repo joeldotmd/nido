@@ -1,0 +1,355 @@
+import { timelineFromWindow } from "@nido/chats/client";
+import { isTimelineWindow } from "@nido/chats/contract/guards";
+import type { TimelineItem } from "@nido/chats/contract";
+import { ChatView } from "@nido/chats/screens";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, waitFor, within } from "storybook/test";
+import answers from "@/demo/chats-answers.json";
+
+/** A demo chat's items as its timeline route answered them once it was done. */
+function recordedItems(chatId: keyof typeof answers.chats) {
+  const window = answers.chats[chatId].timeline;
+  if (!isTimelineWindow(window)) throw new Error("Unable to read the demo chats.");
+  return timelineFromWindow(window).items;
+}
+
+const meta = {
+  title: "Chats/ChatView",
+  tags: ["autodocs"],
+  component: ChatView,
+  parameters: {
+    docs: {
+      description: {
+        component:
+          'A chat\'s conversation, oldest first, in a 768px column (the whole width on a phone): each of your messages as a soft gray bubble on the right, at most 82% of the column (88% on a phone), and the agent\'s reply under it as Markdown drawn like a Page, each paragraph reading in the direction of its own text. Each answer to a request is a quiet record row: a shield with a check or a crossed circle, "Allowed once:" or "Denied:", and the request\'s title in the code font; a deny that also ended the turn adds "· Codex stopped this reply", named after the turn\'s agent (on a phone, on its own line under the title). Each run of a reply\'s steps is a list with a thin line on its left: one quiet row per step, with an icon for its kind, the verb ("Read", "Edited", "Ran"…), the detail in the code font, the time when it took a second or more, and a check, a cross or a stop mark; a step still running says so ("Running") with no mark. If a reply fails, a warning below it says why. It also appears when no reply text arrived. Thinking, other notices and the other rows come with the changes that draw them. The items are a demo chat\'s, as its timeline route answered once it was done. While `items` is null, it draws placeholders in the same places.',
+      },
+    },
+  },
+  args: {
+    items: recordedItems("CONV-000000000000000000000001"),
+    agentName: () => "Fake agent",
+  },
+} satisfies Meta<typeof ChatView>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** One message and its reply. */
+export const Reply: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Say pong, please")).toBeVisible();
+    await expect(canvas.getByText("pong")).toBeVisible();
+  },
+};
+
+/**
+ * A reply in Markdown, drawn like a Page: headings, lists, a quote, a line, inline code, and a
+ * paragraph in Arabic that reads right to left. A table sits in a rounded box with lines between
+ * its rows, and scrolls inside itself when it's wider than the column. A code block shows its
+ * language and a Copy button; a table shows Copy, Download and Full screen.
+ */
+export const MarkdownReply: Story = {
+  args: { items: recordedItems("CONV-000000000000000000000007") },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("heading", { level: 1, name: "Sign-in redirect fixed" }),
+    ).toBeVisible();
+    await expect(canvas.getByRole("table")).toBeVisible();
+    await expect(canvas.getByTitle("Copy Code")).toBeVisible();
+    await expect(canvas.getByTitle("View fullscreen")).toBeVisible();
+    // On a desktop the table fills its box, and the box doesn't scroll.
+    const table = canvas.getByRole("table");
+    const box = table.parentElement;
+    if (box === null) throw new Error("The table has no box.");
+    await expect(table.offsetWidth).toBe(box.clientWidth);
+    await expect(box.scrollWidth).toBe(box.clientWidth);
+  },
+};
+
+/** The same reply on a phone: the table is wider than the column, and scrolls inside its box. */
+export const MarkdownReplyOnPhone: Story = {
+  args: MarkdownReply.args,
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = canvas.getByRole("table");
+    const box = table.parentElement;
+    if (box === null) throw new Error("The table has no box.");
+    await waitFor(() => expect(table.offsetWidth).toBeGreaterThan(box.clientWidth));
+    // The box scrolls sideways, and the reply around it stays put.
+    const reply = box.closest(".nido-reply");
+    if (!(reply instanceof HTMLElement)) throw new Error("The table isn't in a reply.");
+    await expect(reply.scrollWidth).toBe(reply.clientWidth);
+    box.scrollLeft = 100;
+    await expect(box.scrollLeft).toBe(100);
+  },
+};
+
+/** Two turns: a reply stopped early, then the queued message's read, command and reply. */
+export const TwoTurns: Story = {
+  args: { items: recordedItems("CONV-000000000000000000000004") },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("slow")).toBeVisible();
+    await expect(canvas.getByText("steps")).toBeVisible();
+    await expect(canvas.getByText("answer.ts")).toBeVisible();
+    await expect(canvas.getByText("bun test")).toBeVisible();
+  },
+};
+
+type StepItem = Extract<TimelineItem, { kind: "step" }>;
+
+/** A step of the made-up turn `T`, `seconds` long, at `place`. */
+function step(place: number, change: Partial<StepItem>, seconds = 0): StepItem {
+  const startedAt = new Date(Date.UTC(2026, 11, 20, 9, 0, place * 10));
+  return {
+    id: `T:${place}`,
+    turnId: "T",
+    kind: "step",
+    stepKind: "read",
+    title: "Read src/auth/login.ts",
+    status: "finished",
+    startedAt: startedAt.toISOString(),
+    endedAt: new Date(startedAt.getTime() + seconds * 1000).toISOString(),
+    ...change,
+  };
+}
+
+/** A reply that used each kind of step: one row each, then a failed one and a stopped one. */
+const everyKind: TimelineItem[] = [
+  {
+    id: "T:0",
+    turnId: "T",
+    kind: "message",
+    text: "Fix the redirect after sign-in.",
+    sentAt: "2026-12-20T09:00:00.000Z",
+  },
+  step(1, { stepKind: "think", title: "Thinking" }, 2),
+  step(2, { stepKind: "search", title: 'Grep "redirect" in src/auth' }, 1),
+  step(3, {}),
+  step(4, { title: "Read src/auth/session.ts" }),
+  step(5, { stepKind: "edit", title: "Edit src/auth/login.ts" }),
+  step(6, { stepKind: "fetch", title: "Fetch https://example.com/docs/redirects" }, 3),
+  step(7, { stepKind: "other", title: "ToolSearch" }),
+  step(8, { stepKind: "execute", title: "bun test tests/login.test.ts", status: "failed" }, 12),
+  step(9, { stepKind: "execute", title: "bun run dev", status: "stopped" }, 95),
+  {
+    id: "T:10",
+    turnId: "T",
+    kind: "reply-text",
+    text: "The redirect now goes back to the page you came from.",
+  },
+];
+
+/**
+ * Every kind of step: "Thought", "Searched", "Read", "Edited", "Fetched" and "Ran", a tool with no
+ * verb of its own that shows the agent's title, a failed command with a cross, and a stopped one.
+ */
+export const Steps: Story = {
+  args: { items: everyKind },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const verb of ["Thought", "Searched", "Edited", "Fetched"]) {
+      await expect(canvas.getByText(verb)).toBeVisible();
+    }
+    await expect(canvas.getAllByText("Read")).toHaveLength(2);
+    await expect(canvas.getByText("src/auth/session.ts")).toBeVisible();
+    await expect(canvas.getByText("ToolSearch")).toBeVisible();
+    await expect(canvas.getAllByRole("img", { name: "Done" })).toHaveLength(7);
+    await expect(canvas.getByRole("img", { name: "Failed" })).toBeVisible();
+    await expect(canvas.getByRole("img", { name: "Stopped" })).toBeVisible();
+    // Times show from a second up, compact, and screen readers hear them in words.
+    await expect(canvas.getByText("1m 35s")).toBeVisible();
+    await expect(canvas.getByText("1 minute 35 seconds")).toBeInTheDocument();
+  },
+};
+
+/** The same on a phone: a long detail is cut short, and the time and mark keep their place. */
+export const StepsOnPhone: Story = {
+  args: Steps.args,
+  globals: { viewport: { value: "phone" } },
+};
+
+/** While the agent works: the step still running says so, with no mark and no time yet. */
+export const StepRunning: Story = {
+  args: {
+    working: true,
+    items: [
+      ...everyKind.slice(0, 6),
+      step(6, {
+        stepKind: "execute",
+        title: "bun test tests/login.test.ts",
+        status: "running",
+        endedAt: null,
+      }),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const row = canvas.getByText("Running").closest("li");
+    if (row === null) throw new Error("The running step has no row.");
+    await expect(row).toHaveTextContent("Runningbun test tests/login.test.ts");
+    await expect(within(row).queryByRole("img")).toBeNull();
+  },
+};
+
+/** An edit allowed once: its record row stays in the chat. */
+export const AllowedOnce: Story = {
+  args: { items: recordedItems("CONV-000000000000000000000002") },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Allowed once:")).toBeVisible();
+    await expect(canvas.getByText("Edit .env")).toBeVisible();
+  },
+};
+
+/** An edit denied: its record row, then the agent's reply goes on. */
+export const Denied: Story = {
+  args: { items: recordedItems("CONV-000000000000000000000006") },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Denied:")).toBeVisible();
+    await expect(canvas.getByText("Edit .env")).toBeVisible();
+  },
+};
+
+/** The denied demo chat, as an agent whose deny ends the turn leaves it: no reply after the row. */
+const deniedAndStopped = recordedItems("CONV-000000000000000000000006")
+  .filter((item) => item.kind !== "reply-text")
+  .map((item) => (item.kind === "record" ? { ...item, endedTurn: true } : item));
+
+/**
+ * An edit denied, from an agent whose deny ends the turn (Codex): the same record row says the
+ * agent stopped, and no reply follows.
+ */
+export const DeniedAndStopped: Story = {
+  args: { items: deniedAndStopped, agentName: () => "Codex" },
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement).getByText("Denied:").closest("p");
+    await expect(row).toHaveTextContent("Denied:Edit .env· Codex stopped this reply");
+  },
+};
+
+/** The same, on a phone: the note takes its own line under the title, and a long title gives way. */
+export const DeniedAndStoppedOnPhone: Story = {
+  args: {
+    items: deniedAndStopped.map((item) =>
+      item.kind === "record"
+        ? { ...item, title: "Edit packages/chats/src/server/permissions/folder-edits.ts" }
+        : item,
+    ),
+    agentName: () => "Codex",
+  },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/Codex stopped this reply/)).toBeVisible();
+  },
+};
+
+/** The pong demo chat, as a turn the agent ended with an error leaves it, with or without text. */
+function failedReply(keepText: boolean, text: string) {
+  const items = recordedItems("CONV-000000000000000000000001").filter(
+    (item) => keepText || item.kind !== "reply-text",
+  );
+  const turnId = items[0]?.turnId ?? null;
+  return [
+    ...items,
+    { id: `${turnId}:9`, turnId, kind: "notice" as const, tone: "error" as const, text },
+  ];
+}
+
+// What the chat says when Claude Agent's sign-in ran out, as its adapter sends no reason of its own.
+const signInExpired =
+  'Sign in to continue. Run "claude auth login" in a terminal, then send your message again.';
+
+/** A reply that failed before any text: only the agent's reason follows the message. */
+export const FailedBeforeReply: Story = {
+  name: "Fails before any reply text",
+  args: { items: failedReply(false, signInExpired), agentName: () => "Claude Agent" },
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement)
+      .getByText(/Unable to finish this reply with/)
+      .closest("p");
+    await expect(row).toHaveTextContent(
+      `Unable to finish this reply with Claude Agent: ${signInExpired}`,
+    );
+  },
+};
+
+/** A reply that failed partway: what arrived stays, and the reason follows it. */
+export const FailedAfterText: Story = {
+  name: "Fails after reply text",
+  args: { items: failedReply(true, "The agent is busy. Try again later.") },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("pong")).toBeVisible();
+    await expect(
+      canvas.getByText(/Unable to finish this reply with/).closest("p"),
+    ).toHaveTextContent("Unable to finish this reply with Fake agent: The agent is busy.");
+  },
+};
+
+/** A reply that couldn't start: the reason is the whole row, with no "Unable to finish" before it. */
+export const FailedToStart: Story = {
+  name: "Fails to start",
+  args: {
+    items: failedReply(
+      false,
+      "Unable to start Claude Agent: `claude` isn't installed on this computer",
+    ),
+    agentName: () => "Claude Agent",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const row = canvas.getByText(/^Unable to start Claude Agent:/).closest("p");
+    await expect(row).toHaveTextContent(
+      "Unable to start Claude Agent: claude isn't installed on this computer",
+    );
+    await expect(canvas.queryByText(/Unable to finish this reply/)).toBeNull();
+    await expect(within(row ?? canvasElement).getByText("claude")).toHaveClass("nido-inline-code");
+  },
+};
+
+/** A backtick with no partner stays as text, and turns nothing after it into code. */
+export const FailedWithLoneBacktick: Story = {
+  name: "Fails with a lone backtick",
+  args: {
+    items: failedReply(false, "Internal error: Unexpected character '`' at line 3"),
+    agentName: () => "Claude Agent",
+  },
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement)
+      .getByText(/Unable to finish this reply with/)
+      .closest("p");
+    await expect(row).toHaveTextContent(
+      "Unable to finish this reply with Claude Agent: Internal error: Unexpected character '`' at line 3",
+    );
+    await expect(row?.querySelector("code") ?? null).toBeNull();
+  },
+};
+
+/** On a phone a long reason wraps onto more lines, under the sign's line. */
+export const FailedOnPhone: Story = {
+  name: "Failed reply on phone",
+  args: {
+    items: failedReply(false, signInExpired),
+    agentName: () => "Claude Agent",
+  },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/Unable to finish this reply with/)).toBeVisible();
+  },
+};
+
+/** Still loading: a bubble and a few lines of reply in outline, where they'll show. */
+export const Loading: Story = {
+  args: { items: null },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole("status", { name: "Loading chat" })).toBeVisible();
+  },
+};
+
+/** Your messages on a phone take a little more of the width. */
+export const OnPhone: Story = { globals: { viewport: { value: "phone" } } };

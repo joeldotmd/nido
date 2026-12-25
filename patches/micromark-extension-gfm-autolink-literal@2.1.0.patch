@@ -1,0 +1,110 @@
+diff --git a/dev/lib/syntax.js b/dev/lib/syntax.js
+index 904e27200ae4980183beda525d33feef70c2e7f7..ccee057dfb4faf4a8772f3461b62cf5eff3b4ac3 100644
+--- a/dev/lib/syntax.js
++++ b/dev/lib/syntax.js
+@@ -953,6 +953,8 @@ function gfmAtext(code) {
+ function previousUnbalanced(events) {
+   let index = events.length
+   let result = false
++  /** @type {{index: number, token: Event[1]} | undefined} */
++  let found
+ 
+   while (index--) {
+     const token = events[index][1]
+@@ -962,6 +964,7 @@ function previousUnbalanced(events) {
+       !token._balanced
+     ) {
+       result = true
++      found = {index, token}
+       break
+     }
+ 
+@@ -971,12 +974,32 @@ function previousUnbalanced(events) {
+       result = false
+       break
+     }
++
++    // Patched: an earlier walk found an unbalanced bracket before this token.
++    // It still counts while that bracket is unbalanced and in the same place.
++    // Without this, every word after an unclosed `[` walked back to it, which
++    // made long paragraphs quadratic.
++    const unbalanced = token._gfmAutolinkLiteralUnbalanced
++    if (
++      unbalanced &&
++      !unbalanced.token._balanced &&
++      events[unbalanced.index] &&
++      events[unbalanced.index][1] === unbalanced.token
++    ) {
++      result = true
++      found = unbalanced
++      break
++    }
+   }
+ 
+-  if (events.length > 0 && !result) {
+-    // Mark the last token as “walked into” w/o finding
+-    // anything.
+-    events[events.length - 1][1]._gfmAutolinkLiteralWalkedInto = true
++  if (events.length > 0) {
++    if (result) {
++      events[events.length - 1][1]._gfmAutolinkLiteralUnbalanced = found
++    } else {
++      // Mark the last token as “walked into” w/o finding
++      // anything.
++      events[events.length - 1][1]._gfmAutolinkLiteralWalkedInto = true
++    }
+   }
+ 
+   return result
+diff --git a/lib/syntax.js b/lib/syntax.js
+index dffbaf15146b34d3b3f634286629ccb148866f4c..442a92a990cfa234d670923371e724a5ad2c6a24 100644
+--- a/lib/syntax.js
++++ b/lib/syntax.js
+@@ -831,10 +831,15 @@ function gfmAtext(code) {
+ function previousUnbalanced(events) {
+   let index = events.length;
+   let result = false;
++  let found;
+   while (index--) {
+     const token = events[index][1];
+     if ((token.type === 'labelLink' || token.type === 'labelImage') && !token._balanced) {
+       result = true;
++      found = {
++        index,
++        token
++      };
+       break;
+     }
+ 
+@@ -844,11 +849,26 @@ function previousUnbalanced(events) {
+       result = false;
+       break;
+     }
++
++    // Patched: an earlier walk found an unbalanced bracket before this token.
++    // It still counts while that bracket is unbalanced and in the same place.
++    // Without this, every word after an unclosed `[` walked back to it, which
++    // made long paragraphs quadratic.
++    const unbalanced = token._gfmAutolinkLiteralUnbalanced;
++    if (unbalanced && !unbalanced.token._balanced && events[unbalanced.index] && events[unbalanced.index][1] === unbalanced.token) {
++      result = true;
++      found = unbalanced;
++      break;
++    }
+   }
+-  if (events.length > 0 && !result) {
+-    // Mark the last token as “walked into” w/o finding
+-    // anything.
+-    events[events.length - 1][1]._gfmAutolinkLiteralWalkedInto = true;
++  if (events.length > 0) {
++    if (result) {
++      events[events.length - 1][1]._gfmAutolinkLiteralUnbalanced = found;
++    } else {
++      // Mark the last token as “walked into” w/o finding
++      // anything.
++      events[events.length - 1][1]._gfmAutolinkLiteralWalkedInto = true;
++    }
+   }
+   return result;
+ }
+\ No newline at end of file

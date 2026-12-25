@@ -1,0 +1,46 @@
+{
+  "toolCall": {
+    "toolCallId": "toolu_example_v1_edit",
+    "name": "Edit",
+    "status": "pending",
+    "rawInput": {
+      "file_path": "/work/repo/version.ts",
+      "old_string": "export const version = 1;",
+      "new_string": "export const version = 2;",
+      "replace_all": false
+    },
+    "title": "Edit version.ts",
+    "kind": "edit",
+    "content": [
+      {
+        "type": "diff",
+        "path": "/work/repo/version.ts",
+        "oldText": "export const version = 1;",
+        "newText": "export const version = 2;"
+      }
+    ],
+    "locations": [
+      {
+        "path": "/work/repo/version.ts"
+      }
+    ]
+  },
+  "options": [
+    {
+      "optionId": "allow-once",
+      "name": "Yes",
+      "kind": "allow_once"
+    },
+    {
+      "optionId": "allow-with-updates",
+      "name": "Yes, allow all edits during this session",
+      "kind": "allow_always"
+    },
+    {
+      "optionId": "reject",
+      "name": "No",
+      "kind": "reject_once"
+    }
+  ],
+  "sessionId": "11111111-1111-4111-8111-111111111111"
+}

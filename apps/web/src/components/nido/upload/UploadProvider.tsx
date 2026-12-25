@@ -1,0 +1,282 @@
+import type {
+  ItemSummary,
+  UploadChoice,
+  UploadClash,
+  UploadItem,
+} from "@nido/core/content-contract";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { ReactNode } from "react";
+import { ApiError } from "@/api/api-client";
+import { isUploadIncomplete } from "@/api/api-guards";
+import { findUploadClashes, isStaleAfterUpload, sendUpload } from "@/api/upload-queries";
+import { useSettings } from "@/settings/settings-context";
+import { useMediaQuery } from "../use-media-query";
+import { useWorkspace } from "../workspace-context";
+import { carriesFiles, droppedUpload, takeDrop } from "./dropped-files";
+import { onlyNamed, pickedUpload, topName, type PickedUpload } from "./picked-files";
+import {
+  UploadClashDialog,
+  type ClashAnswer,
+  type ClashChoice,
+  type ClashQuestion,
+} from "./UploadClashDialog";
+import { canMerge } from "./upload-sentences";
+import { showIncomplete, showUploaded, showUploadError, showUploading } from "./upload-toasts";
+
+/** Uploads into `folder`: a folder, a folder Page, a Project or the Nest's top. */
+export type Uploads = {
+  pickFiles(folder: ItemSummary): void;
+  pickFolder(folder: ItemSummary): void;
+  /** Call it from the `drop` event itself: the browser empties `transfer` once the event is over. */
+  drop(folder: ItemSummary, transfer: DataTransfer): void;
+};
+
+export const UploadsContext = createContext<Uploads | null>(null);
+
+/** Null where nothing can be uploaded, such as in the demo: Upload is left out. */
+export const useUploads = () => useContext(UploadsContext);
+
+type Asking = ClashQuestion & { answer(answer: ClashAnswer): void };
+
+/** The API's choice for one taken name: Skip leaves the item out, which it calls `cancel`. */
+const apiChoice = (choice: ClashChoice): UploadChoice => (choice === "skip" ? "cancel" : choice);
+
+/**
+ * On a touch screen, a file input that accepts any type offers the camera too. This type opens the
+ * files straight away and keeps every file pickable. On desktop it would filter the files.
+ */
+const anyFileOnTouch = "application/octet-stream";
+
+let nextToastId = 0;
+
+/** The Nest-relative path of `name` in `folder`. */
+const inFolder = (folder: ItemSummary, name: string) =>
+  folder.path === "." ? name : `${folder.path}/${name}`;
+
+/**
+ * Before sending, an upload asks about each taken name in turn: Cancel stops the whole upload, and
+ * Skip leaves out just that item. Under the Duplicate names setting's Keep both or Replace it
+ * doesn't ask, and the API keeps both or sends the item with the name to the trash. One toast
+ * follows each upload; when some items didn't land, it says why and offers Retry for those. The
+ * folder then reloads, and what landed shows selected in the Explorer.
+ */
+export function UploadProvider({ children }: { children: ReactNode }) {
+  const { nest, revealInExplorer } = useWorkspace();
+  const { snapshot } = useSettings();
+  const duplicateNames = snapshot?.values["files.duplicateNames"];
+  // Keep both and Replace need no answers: with none, the API follows the setting.
+  const asks = duplicateNames !== "keep-both" && duplicateNames !== "replace";
+  const queryClient = useQueryClient();
+  const filesInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+  const target = useRef<ItemSummary | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const touch = useMediaQuery("(pointer: coarse)");
+  // An upload asks its questions only once the one before has finished asking its own.
+  const turn = useRef<Promise<void>>(Promise.resolve());
+
+  const ask = useCallback(
+    (question: ClashQuestion) =>
+      new Promise<ClashAnswer>((resolve) =>
+        setAsking({
+          ...question,
+          answer(answer) {
+            setAsking(null);
+            resolve(answer);
+          },
+        }),
+      ),
+    [],
+  );
+
+  /**
+   * Asks about `clashes` in name order, into `choices`. A choice made for the others answers the
+   * rest, except Merge for one it doesn't fit, which is asked. False when the answer is Cancel.
+   */
+  const askAll = useCallback(
+    async (
+      clashes: readonly UploadClash[],
+      kinds: ReadonlyMap<string, UploadItem["kind"]>,
+      choices: Record<string, UploadChoice>,
+    ) => {
+      const previous = turn.current;
+      let done: () => void = () => {};
+      turn.current = new Promise((resolve) => (done = resolve));
+      await previous;
+      try {
+        const sorted = [...clashes].sort((a, b) => (a.name < b.name ? -1 : 1));
+        let forOthers: ClashChoice | null = null;
+        for (const [index, clash] of sorted.entries()) {
+          const kind = kinds.get(clash.name) ?? "file";
+          if (forOthers && (forOthers !== "merge" || canMerge(clash, kind))) {
+            choices[clash.name] = apiChoice(forOthers);
+            continue;
+          }
+          const answer = await ask({ clash, kind, others: sorted.length - index - 1 });
+          if (answer === "cancel") return false;
+          choices[clash.name] = apiChoice(answer.choice);
+          if (answer.forOthers) forOthers = answer.choice;
+        }
+        return true;
+      } finally {
+        done();
+      }
+    },
+    [ask],
+  );
+
+  const run = useCallback(
+    async (folder: ItemSummary, picked: PickedUpload) => {
+      const folderName = folder.path === "." ? nest.displayName : folder.name;
+      const kinds = new Map(picked.items.map((item) => [item.name, item.kind]));
+      const id = `upload-${nextToastId++}`;
+      const reload = (paths: readonly string[]) =>
+        queryClient.invalidateQueries({
+          predicate: ({ queryKey }) => isStaleAfterUpload(nest.id, folder.path, paths, queryKey),
+        });
+
+      const choices: Record<string, UploadChoice> = {};
+      let clashes;
+      try {
+        clashes = asks ? await findUploadClashes(nest.id, folder.path, picked.items) : [];
+      } catch (error) {
+        showUploadError(id, error);
+        return;
+      }
+      for (;;) {
+        // Cancel stops the whole upload, before anything is sent.
+        if (!(await askAll(clashes, kinds, choices))) return;
+        const sent = picked.items.map((item) => item.name).filter((n) => choices[n] !== "cancel");
+        if (sent.length === 0) return;
+        const entries = picked.entries.filter((entry) => choices[topName(entry.path)] !== "cancel");
+        showUploading(id, sent, folderName);
+        try {
+          const result = await sendUpload(nest.id, folder.path, choices, entries);
+          const landed = result.items.filter((item) => item.outcome !== "cancelled");
+          showUploaded(
+            id,
+            landed.map((item) => item.name),
+            folderName,
+          );
+          await reload(landed.map((item) => item.path));
+          revealInExplorer(landed.map((item) => item.path));
+          return;
+        } catch (error) {
+          // A name taken since it was checked: ask about it too, then send again.
+          if (
+            error instanceof ApiError &&
+            error.code === "upload-clash" &&
+            error.details?.clashes
+          ) {
+            clashes = error.details.clashes;
+            continue;
+          }
+          const upload = error instanceof ApiError ? error.details?.upload : undefined;
+          if (!isUploadIncomplete(upload)) {
+            showUploadError(id, error);
+            return;
+          }
+          const landed = upload.items.filter((item) => item.outcome !== "cancelled");
+          const landedNames = new Set(landed.map((item) => item.name));
+          const missing = new Set(sent.filter((name) => !landedNames.has(name)));
+          showIncomplete(
+            id,
+            { sent, landed: landed.map((item) => item.name), failed: upload.failed },
+            () => void run(folder, onlyNamed(picked, missing)),
+          );
+          await reload([
+            ...landed.map((item) => item.path),
+            ...upload.failed.flatMap((item) => (item.partial ? [inFolder(folder, item.name)] : [])),
+          ]);
+          revealInExplorer(landed.map((item) => item.path));
+          return;
+        }
+      }
+    },
+    [askAll, asks, nest.displayName, nest.id, queryClient, revealInExplorer],
+  );
+
+  const uploads = useMemo<Uploads>(
+    () => ({
+      pickFiles(folder) {
+        target.current = folder;
+        filesInput.current?.click();
+      },
+      pickFolder(folder) {
+        target.current = folder;
+        folderInput.current?.click();
+      },
+      drop(folder, transfer) {
+        const taken = takeDrop(transfer);
+        if (taken.length === 0) return;
+        void droppedUpload(taken).then(
+          (dropped) => {
+            if (dropped.items.length > 0) void run(folder, dropped);
+          },
+          (error: unknown) => showUploadError(`upload-${nextToastId++}`, error),
+        );
+      },
+    }),
+    [run],
+  );
+
+  // Files dropped where they can't upload would have the browser open them in place of the app.
+  // Drop targets take the drag first; anywhere else the pointer says no and a drop does nothing.
+  useEffect(() => {
+    const refuse = (event: DragEvent) => {
+      if (event.defaultPrevented || !carriesFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", refuse);
+    window.addEventListener("drop", refuse);
+    return () => {
+      window.removeEventListener("dragover", refuse);
+      window.removeEventListener("drop", refuse);
+    };
+  }, []);
+
+  const picked = (input: HTMLInputElement) => {
+    const folder = target.current;
+    const files = input.files ? [...input.files] : [];
+    // Cleared, so picking the same files again uploads them again.
+    input.value = "";
+    if (folder && files.length > 0) void run(folder, pickedUpload(files));
+  };
+
+  return (
+    <UploadsContext value={uploads}>
+      {children}
+      <input
+        ref={filesInput}
+        type="file"
+        multiple
+        accept={touch ? anyFileOnTouch : undefined}
+        hidden
+        data-testid="upload-files-input"
+        onChange={(event) => picked(event.currentTarget)}
+      />
+      <input
+        // React has no prop for it.
+        ref={(input) => {
+          folderInput.current = input;
+          input?.setAttribute("webkitdirectory", "");
+        }}
+        type="file"
+        hidden
+        data-testid="upload-folder-input"
+        onChange={(event) => picked(event.currentTarget)}
+      />
+      <UploadClashDialog question={asking} onAnswer={(choice) => asking?.answer(choice)} />
+    </UploadsContext>
+  );
+}

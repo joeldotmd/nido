@@ -1,0 +1,45 @@
+{
+  "toolCall": {
+    "toolCallId": "toolu_example_v1_plan",
+    "name": "ExitPlanMode",
+    "status": "pending",
+    "rawInput": {
+      "plan": "# Plan\n\n- Change `version` in version.ts from 1 to 2.\n",
+      "planFilePath": "/home/user/.claude/plans/example-plan.md"
+    },
+    "title": "Approve Plan",
+    "kind": "switch_mode",
+    "content": [
+      {
+        "type": "content",
+        "content": {
+          "type": "text",
+          "text": "# Plan\n\n- Change `version` in version.ts from 1 to 2.\n"
+        }
+      }
+    ]
+  },
+  "options": [
+    {
+      "optionId": "exit-plan-default",
+      "name": "Yes, manually approve edits",
+      "kind": "allow_once"
+    },
+    {
+      "optionId": "exit-plan-auto",
+      "name": "Yes, and use auto mode",
+      "kind": "allow_always"
+    },
+    {
+      "optionId": "exit-plan-bypass",
+      "name": "Yes, and bypass permissions",
+      "kind": "allow_always"
+    },
+    {
+      "optionId": "reject",
+      "name": "No, keep planning",
+      "kind": "reject_once"
+    }
+  ],
+  "sessionId": "11111111-1111-4111-8111-111111111111"
+}

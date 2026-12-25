@@ -1,0 +1,67 @@
+import { chatsTest as test, expect } from "../support/fixtures.js";
+import { openSidebar } from "../support/workspace.js";
+
+test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow one", async ({
+  page,
+  nido,
+}) => {
+  await page.goto(nido.nestPath);
+  await openSidebar(page);
+  await page.getByRole("tablist", { name: "Contexts" }).getByRole("tab", { name: "Chats" }).click();
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: "What are we working on?" }),
+  ).toBeVisible();
+  const tabs = page.getByRole("tablist", { name: "Open tabs" }).getByRole("tab");
+  await expect(tabs.last()).toHaveText("New chat");
+
+  // A folder typed on the computer, checked by the server before it's taken.
+  await page.getByRole("button", { name: /^(Choose folder|Folder: )/ }).click();
+  await page.getByRole("menuitem", { name: "Choose folder…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Choose folder" });
+  const path = dialog.getByRole("textbox", { name: "Path" });
+  await path.fill(nido.at("no-such-folder"));
+  await dialog.getByRole("button", { name: "Choose" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("There's no folder at that path.");
+  await path.fill(nido.at("resources"));
+  await dialog.getByRole("button", { name: "Choose" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Folder: / })).toHaveText("resources");
+  await expect(page.getByRole("button", { name: "Agent and model" })).toHaveText("Fake agent");
+
+  // The first message makes the chat, titled by its first line, and the tab becomes the chat's.
+  const box = page.getByRole("textbox", { name: "Message Fake agent" });
+  await box.fill("Say pong, please");
+  await box.press("Enter");
+  await expect(page).toHaveURL(/\/chats\/CONV-[0-9a-f]{24}$/);
+  await expect(tabs.last()).toHaveText("Say pong, please");
+  await expect(page.getByText("pong", { exact: true })).toBeVisible();
+
+  // A reply that reads a file and runs the tests: one quiet row per step, each with its check.
+  await box.fill("steps");
+  await box.press("Enter");
+  await expect(page.getByText("The tests pass.", { exact: true })).toBeVisible();
+  const doneSteps = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("img", { name: "Done" }) });
+  await expect(doneSteps).toHaveText([/^Read\s*answer\.ts/, /^Ran\s*bun test/]);
+
+  // A reply that works for a minute, stopped.
+  await box.fill("slow");
+  await box.press("Enter");
+  await expect(page.getByText("Working on it", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+  await expect(page.getByText(", done.")).toHaveCount(0);
+
+  // The chat is in the list, newest first.
+  await expect(
+    page.getByRole("list", { name: "Chats" }).getByRole("listitem").first(),
+  ).toContainText("Say pong, please");
+
+  // The steps read the same after a reload, from what the server saved.
+  await page.reload();
+  await expect(doneSteps).toHaveText([/^Read\s*answer\.ts/, /^Ran\s*bun test/]);
+});

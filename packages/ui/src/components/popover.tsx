@@ -1,0 +1,81 @@
+import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import * as React from "react";
+
+import { cn } from "../cn";
+import { usePortalContainer } from "./portal-container";
+
+/** What a popover is placed against: an element, or a box such as a text selection's. */
+export type PopoverAnchor = PopoverPrimitive.Positioner.Props["anchor"];
+
+/** Where it doesn't fit, it flips to the other side and slides along its anchor, as a menu does. */
+const COLLISION_AVOIDANCE = { side: "flip", align: "shift", fallbackAxisSide: "none" } as const;
+
+/**
+ * A panel opened at `anchor`, not by a trigger, such as a box at a Page's text. The page around it
+ * stays usable, and Escape or a press outside it calls `onClose`. `positionerClassName` can move
+ * it elsewhere, such as above an on-screen keyboard, without taking the focus out of it.
+ */
+function Popover({
+  anchor,
+  onClose,
+  side = "bottom",
+  align = "start",
+  sideOffset = 6,
+  alignOffset = 0,
+  collisionPadding = 10,
+  initialFocus,
+  className,
+  positionerClassName,
+  positionerStyle,
+  ...props
+}: Omit<PopoverPrimitive.Popup.Props, "initialFocus" | "finalFocus"> & {
+  anchor: PopoverAnchor;
+  onClose(): void;
+  side?: PopoverPrimitive.Positioner.Props["side"];
+  align?: PopoverPrimitive.Positioner.Props["align"];
+  sideOffset?: number;
+  alignOffset?: number;
+  collisionPadding?: number;
+  initialFocus?: React.RefObject<HTMLElement | null>;
+  positionerClassName?: string;
+  positionerStyle?: React.CSSProperties;
+}) {
+  return (
+    <PopoverPrimitive.Root
+      open
+      modal={false}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <PopoverPrimitive.Portal container={usePortalContainer()}>
+        <PopoverPrimitive.Positioner
+          anchor={anchor}
+          side={side}
+          align={align}
+          sideOffset={sideOffset}
+          alignOffset={alignOffset}
+          collisionPadding={collisionPadding}
+          collisionAvoidance={COLLISION_AVOIDANCE}
+          positionMethod="fixed"
+          className={cn("z-50", positionerClassName)}
+          style={positionerStyle}
+        >
+          <PopoverPrimitive.Popup
+            data-slot="popover"
+            initialFocus={initialFocus ?? true}
+            finalFocus={false}
+            className={cn(
+              "nido-motion-fast bg-popover text-popover-foreground rounded-menu border-(length:--menu-border-width) border-(--menu-edge) shadow-(--menu-shadow) outline-none",
+              "data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 origin-(--transform-origin)",
+              className,
+            )}
+            {...props}
+          />
+        </PopoverPrimitive.Positioner>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
+  );
+}
+
+export { Popover };

@@ -1,0 +1,44 @@
+import { rm } from "node:fs/promises";
+import type { ChatsThreadPlaces } from "@nido/core";
+import { z } from "zod";
+import { ChatsEventSchema, type ChatsEvent } from "../../contract";
+import { inOrder, jsonLines, readJsonLines, writeTextFile, type WriteOptions } from "./files";
+
+export const eventsVersion = 1;
+
+/**
+ * One line of `events.jsonl`: a live event of the running turn. A browser that reconnects, or the
+ * engine after a crash, reads them back. The Nest's monitor never sees this file.
+ */
+const EventLineSchema = z.strictObject({
+  version: z.literal(eventsVersion),
+  event: ChatsEventSchema,
+});
+
+/** The running turn's events, in the order they were added. */
+export async function readEvents(places: ChatsThreadPlaces): Promise<ChatsEvent[]> {
+  const lines = await readJsonLines(places.events, EventLineSchema, eventsVersion);
+  return lines.map(({ event }) => event);
+}
+
+/** Adds `events` after the saved ones. Events that don't match the contract are refused. */
+export function appendEvents(
+  places: ChatsThreadPlaces,
+  events: readonly ChatsEvent[],
+  options?: WriteOptions,
+): Promise<void> {
+  const added = events.map((event) => ({
+    version: eventsVersion,
+    event: ChatsEventSchema.parse(event),
+  }));
+  return inOrder(places.events, async () => {
+    const saved = await readEvents(places);
+    const lines = [...saved.map((event) => ({ version: eventsVersion, event })), ...added];
+    await writeTextFile(places.events, jsonLines(lines), options);
+  });
+}
+
+/** Forgets the events once their turn has ended and the transcript holds it. */
+export function clearEvents(places: ChatsThreadPlaces): Promise<void> {
+  return inOrder(places.events, () => rm(places.events, { force: true }));
+}

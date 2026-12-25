@@ -1,0 +1,1470 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { chatsStatePlaces, writeTranscript } from "@nido/core";
+import { ChatsEventSchema, type ChatsEvent } from "../../contract";
+import {
+  fakeAgentCommand,
+  readSavedSession,
+  startupFailureMessage,
+  type FakeAgentProtocol,
+  type FakeAgentScript,
+  type SavedSession,
+} from "../../testing";
+import { clientInfo, within } from "../acp/test-agents";
+import { claudeSignInCommand } from "../agents/claude-code";
+import { findClaudeAgent } from "../agents/claude-code-sessions";
+import type { ChatIndex } from "../index/chat-index";
+import { openChatIndex } from "../index/open";
+import { startAgentProcess } from "../process/agent-process";
+import { appendEvents, clearEvents, readEvents } from "../thread-state/events";
+import { readThreadState, writeThreadState } from "../thread-state/state";
+import { readSteps } from "../thread-state/steps";
+import { transcriptPath } from "../transcript/place";
+import type { Transcript } from "../transcript/format";
+import { readTranscript } from "../transcript/read";
+import type { Chat } from "./chat";
+import { ChatsEngine } from "./engine";
+import { handOffSentence } from "./hand-off";
+import { AgentStartError, type EngineAgent, type EngineLogEvent } from "./options";
+
+const nestId = "nest-1";
+const head = {
+  id: "CONV-0123456789abcdef01234567",
+  title: "Fix the answer",
+  folder: "~/code/answer",
+  createdAt: "2026-12-06T10:00:00Z",
+  archived: false,
+};
+
+let root: string;
+let nest: string;
+let folder: string;
+let stateFolder: string;
+let engine: ChatsEngine;
+let logged: EngineLogEvent[];
+let closeIndex: () => void;
+let chatIndex: ChatIndex;
+/** How many transcript writes still fail, as on a full disk. */
+let failedWrites = 0;
+/** How the fake agent speaks ACP. */
+let protocol: FakeAgentProtocol = {};
+
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(path.join(tmpdir(), "nido-chats-engine-")));
+  nest = path.join(root, "nest");
+  folder = path.join(root, "folder");
+  stateFolder = path.join(root, "state");
+  await mkdir(nest);
+  await mkdir(folder);
+  await writeFile(path.join(folder, "answer.ts"), "export const answer = 41;\n");
+  await writeFile(path.join(folder, ".env"), "PORT=3000\n");
+  logged = [];
+  failedWrites = 0;
+  protocol = {};
+});
+
+afterEach(async () => {
+  await engine?.close();
+  closeIndex();
+  await rm(root, { recursive: true, force: true });
+});
+
+/**
+ * The fake agent, with Claude Code's option IDs. Each start plays the next of `scripts` in every
+ * turn, and the last one from then on.
+ */
+function fakeAgent(
+  scripts: FakeAgentScript[],
+  more: Pick<EngineAgent, "startMode"> = {},
+): EngineAgent {
+  return {
+    ...more,
+    name: "Claude Code",
+    start: (cwd) => {
+      const script = (scripts.length > 1 ? scripts.shift() : scripts[0]) ?? "reply";
+      return startAgentProcess({ ...fakeAgentCommand(script, protocol), cwd, log: () => {} });
+    },
+    answers: { "allow-once": "allow-once", deny: "reject" },
+    signInCommand: claudeSignInCommand,
+  };
+}
+
+/** A new chat in `folder` whose next message goes to the fake agent, and every event it sends. */
+async function openChat(
+  ...scripts: FakeAgentScript[]
+): Promise<{ chat: Chat; events: ChatsEvent[] }> {
+  await writeNewThreadState();
+  return startEngine(fakeAgent(scripts), { head, turns: [] });
+}
+
+/** The thread state of a new chat in `folder`, whose next message goes to the fake agent. */
+function writeNewThreadState(): Promise<void> {
+  return writeThreadState(chatsStatePlaces(stateFolder).thread(nestId, head.id), {
+    version: 1,
+    sessions: [],
+    folder,
+    next: { agent: "claude-code", model: "haiku", effort: null, mode: null },
+  });
+}
+
+/** Starts the engine with `agent` as Claude Code, opens the chat, and keeps every event it sends. */
+async function startEngine(
+  agent: EngineAgent,
+  transcript: Transcript,
+): Promise<{ chat: Chat; events: ChatsEvent[] }> {
+  const { index } = await openChatIndex(chatsStatePlaces(stateFolder), nestId, async () => []);
+  closeIndex = () => index.close();
+  chatIndex = index;
+  engine = new ChatsEngine({
+    host: {
+      stateFolder,
+      nestFolder: async () => nest,
+      writeTranscript: async (_nest, file, text) => {
+        if (failedWrites > 0) {
+          failedWrites -= 1;
+          throw Object.assign(new Error("No space left on device"), { code: "ENOSPC" });
+        }
+        return writeTranscript(path.join(nest, file), text);
+      },
+    },
+    agent: (id) => (id === "claude-code" ? agent : undefined),
+    clientInfo,
+    log: (event) => logged.push(event),
+    // Short, so the test that waits for a stuck agent stays well under its time limit.
+    stopWaitMs: 500,
+    orphanCheckMs: 20,
+  });
+  const chat = await engine.open({ nestId, transcript, index });
+  const events: ChatsEvent[] = [];
+  chat.events.subscribe((event) => events.push(event));
+  return { chat, events };
+}
+
+/**
+ * Runs a turn in the stand-in service, with the fake agent playing `stuck`, and kills the service
+ * once the reply's first text is saved, as a crash would. With `silent`, the agent plays `silent`
+ * with `protocol`, and the kill comes once the agent saved the message.
+ */
+async function crashMidTurn(silent?: {
+  protocol: FakeAgentProtocol;
+  earlier?: boolean;
+}): Promise<void> {
+  await writeNewThreadState();
+  const args = silent
+    ? { script: "silent", protocol: silent.protocol, prompted: true, earlier: silent.earlier }
+    : {};
+  const service = Bun.spawn(
+    [
+      process.execPath,
+      path.join(import.meta.dir, "test-engine.ts"),
+      JSON.stringify({ nest, nestId, stateFolder, head, ...args }),
+    ],
+    { stdout: "pipe", stderr: "inherit" },
+  );
+  let said = "";
+  for await (const chunk of service.stdout) {
+    said += new TextDecoder().decode(chunk);
+    if (said.includes("replying")) break;
+  }
+  service.kill("SIGKILL");
+  await within(service.exited);
+}
+
+async function readNestTranscript() {
+  return readTranscript(
+    await readFile(path.join(nest, transcriptPath(head.id, head.createdAt)), "utf8"),
+  );
+}
+
+const places = () => chatsStatePlaces(stateFolder).thread(nestId, head.id);
+
+/** Resolves with the chat's first event from now on that `matches` accepts. */
+function nextEvent(chat: Chat, matches: (event: ChatsEvent) => boolean): Promise<ChatsEvent> {
+  return new Promise((resolve) => {
+    const stop = chat.events.subscribe((event) => {
+      if (!matches(event)) return;
+      stop();
+      resolve(event);
+    });
+  });
+}
+
+/** Sends `text` with a new key, as the device would. */
+const send = (chat: Chat, text: string) => chat.send({ key: Bun.randomUUIDv7(), text });
+
+const versions = [
+  ["version 1", { v1Only: true }],
+  ["version 2", {}],
+] as const;
+
+test("a turn runs with the fake agent, from the message to the end marker", async () => {
+  const { chat, events } = await openChat("steps");
+  const { turnId, ended } = await send(chat, "Do the tests pass?");
+  const record = await within(ended);
+
+  expect(record).toMatchObject({
+    id: turnId,
+    parent: null,
+    agent: "claude-code",
+    model: "haiku",
+    effort: "medium",
+    mode: "default",
+    status: "finished",
+    stopReason: "end_turn",
+    files: [],
+  });
+  expect(record.checkpointBefore).toMatch(/^[0-9a-f]{40}$/);
+  expect(record.checkpointAfter).toBe(record.checkpointBefore);
+
+  const transcript = await readNestTranscript();
+  expect(transcript.turns).toHaveLength(1);
+  expect(transcript.turns[0]?.agentName).toBe("Claude Code");
+  expect(transcript.turns[0]?.record.status).toBe("finished");
+  expect(transcript.turns[0]?.rows).toEqual([
+    { kind: "message", text: "Do the tests pass?" },
+    { kind: "step", title: "Read answer.ts" },
+    { kind: "step", title: "Ran bun test" },
+    { kind: "reply-text", text: "The tests pass." },
+  ]);
+
+  // The live rows have the IDs the transcript gives them.
+  const items = new Map(
+    events.flatMap((event) => (event.type === "item" ? [[event.item.id, event.item.kind]] : [])),
+  );
+  expect([...items]).toEqual([
+    [`${turnId}:0`, "message"],
+    [`${turnId}:1`, "step"],
+    [`${turnId}:2`, "step"],
+    [`${turnId}:3`, "reply-text"],
+  ]);
+
+  const steps = await readSteps(places());
+  expect(steps.map(({ id, title, status }) => ({ id, title, status }))).toEqual([
+    { id: `${turnId}:1`, title: "Read answer.ts", status: "finished" },
+    { id: `${turnId}:2`, title: "bun test", status: "finished" },
+  ]);
+  expect(steps[1]?.response).toContain("1 pass");
+
+  const state = await readThreadState(places());
+  expect(state?.sessions).toEqual([
+    expect.objectContaining({ agent: "claude-code", protocolVersion: 2, syncedThrough: turnId }),
+  ]);
+  // The transcript holds the ended turn, so its live events are gone.
+  expect(await readEvents(places())).toEqual([]);
+  expect(chat.events.since()).toEqual([]);
+  expect(logged).toEqual([]);
+});
+
+test("the turn waits for an answer in the dock, and counts the lines the edit changed", async () => {
+  const { chat, events } = await openChat("permission");
+  const asked = new Promise<string>((resolve) =>
+    chat.events.subscribe((event) => {
+      if (event.type === "request") resolve(event.request.id);
+    }),
+  );
+  const { turnId, ended } = await send(chat, "Change the answer to 42.");
+  const requestId = await within(asked);
+  expect(events.filter((event) => event.type === "turn").at(-1)).toMatchObject({
+    turn: { status: "waiting" },
+  });
+  // While the dock asks, the step's row waits for permission instead of saying it runs.
+  const stepRows = () =>
+    events.flatMap((event) =>
+      event.type === "item" && event.item.kind === "step" && event.item.title === "Edit .env"
+        ? [event.item.status]
+        : [],
+    );
+  expect(stepRows().at(-1)).toBe("waiting");
+  // The fake agent doesn't write files: the test makes the edit it asks for.
+  await writeFile(path.join(folder, ".env"), "PORT=4000\n");
+  chat.answer(requestId, "allow-once");
+  const record = await within(ended);
+
+  expect(record.status).toBe("finished");
+  expect(stepRows().at(-1)).toBe("finished");
+  expect(record.files).toEqual([{ path: ".env", added: 1, removed: 1 }]);
+  expect(record.agentFiles).toEqual([path.join(folder, ".env")]);
+  expect(events).toContainEqual(
+    expect.objectContaining({ type: "request-closed", requestId, answer: "allow-once" }),
+  );
+  const transcript = await readNestTranscript();
+  expect(transcript.turns[0]?.rows).toEqual([
+    { kind: "message", text: "Change the answer to 42." },
+    { kind: "step", title: "Read answer.ts" },
+    { kind: "step", title: "Edited .env" },
+    { kind: "record", answer: "allow-once", title: "Edit .env", endedTurn: false },
+    { kind: "reply-text", text: "done" },
+  ]);
+  expect(transcript.turns[0]?.record.files).toEqual(record.files);
+  expect(turnId).toBe(record.id);
+});
+
+test("an edit inside the folder is allowed once by rule, with no dock and no record row", async () => {
+  const { chat, events } = await openChat("folder-edit");
+  const { ended } = await send(chat, "Change the answer to 42.");
+  const record = await within(ended);
+
+  expect(record.status).toBe("finished");
+  expect(events.some((event) => event.type === "request")).toBe(false);
+  const transcript = await readNestTranscript();
+  expect(transcript.turns[0]?.rows).toEqual([
+    { kind: "message", text: "Change the answer to 42." },
+    { kind: "step", title: "Edited answer.ts" },
+    { kind: "reply-text", text: "done" },
+  ]);
+});
+
+test("a file outside the folder still waits for an answer in the dock", async () => {
+  const { chat } = await openChat("write-outside");
+  const asked = nextEvent(chat, (event) => event.type === "request");
+  const { ended } = await send(chat, "Write a note next to the folder.");
+  const request = await within(asked);
+  if (request.type !== "request") throw new Error("Expected a request.");
+  expect(request.request.title).toBe("Write ../notes.txt");
+  chat.answer(request.request.id, "deny");
+  expect((await within(ended)).status).toBe("finished");
+});
+
+test.each([
+  [false, "the turn goes on"],
+  [true, "the record says the deny ended the turn"],
+] as const)("a deny leaves a record row; with denyEndsTurn %p, %s", async (denyEndsTurn) => {
+  await writeNewThreadState();
+  const { chat, events } = await startEngine(
+    { ...fakeAgent(["permission"]), denyEndsTurn },
+    { head, turns: [] },
+  );
+  const asked = nextEvent(chat, (event) => event.type === "request");
+  const { ended } = await send(chat, "Change the port.");
+  const request = await within(asked);
+  if (request.type !== "request") throw new Error("Expected a request.");
+  chat.answer(request.request.id, "deny");
+  await within(ended);
+
+  const record = {
+    kind: "record" as const,
+    answer: "deny" as const,
+    title: "Edit .env",
+    endedTurn: denyEndsTurn,
+  };
+  expect(events).toContainEqual(
+    expect.objectContaining({ type: "item", item: expect.objectContaining(record) }),
+  );
+  // The denied step never ran: its row is denied, and its line has no verb.
+  const lastStep = events.findLast(
+    (event) =>
+      event.type === "item" && event.item.kind === "step" && event.item.title === "Edit .env",
+  );
+  expect(lastStep).toMatchObject({ item: { status: "denied" } });
+  const transcript = await readNestTranscript();
+  expect(transcript.turns[0]?.rows).toContainEqual(record);
+  expect(transcript.turns[0]?.rows).toContainEqual({ kind: "step", title: "Edit .env" });
+});
+
+test("two messages run in order, one turn after the other, on one session", async () => {
+  const { chat, events } = await openChat("reply");
+  const first = await send(chat, "Ping");
+  const second = await send(chat, "Ping again");
+  const [one, two] = await within(Promise.all([first.ended, second.ended]));
+
+  expect(two.parent).toBe(one.id);
+  const turnEvents = events.flatMap((event) =>
+    event.type === "turn"
+      ? [`${event.turn.id === one.id ? "first" : "second"} ${event.turn.status}`]
+      : [],
+  );
+  expect(turnEvents).toEqual([
+    "first running",
+    "first finished",
+    "second running",
+    "second finished",
+  ]);
+
+  const transcript = await readNestTranscript();
+  expect(transcript.turns.map(({ record, rows }) => [record.id, rows])).toEqual([
+    [
+      one.id,
+      [
+        { kind: "message", text: "Ping" },
+        { kind: "reply-text", text: "pong" },
+      ],
+    ],
+    [
+      two.id,
+      [
+        { kind: "message", text: "Ping again" },
+        { kind: "reply-text", text: "pong" },
+      ],
+    ],
+  ]);
+  expect((await readThreadState(places()))?.sessions).toHaveLength(1);
+});
+
+test("the events arrive numbered from 1, with no gaps, across turns", async () => {
+  const { chat, events } = await openChat("reply");
+  await within((await send(chat, "Ping")).ended);
+  await within((await send(chat, "Ping again")).ended);
+
+  expect(events.map(({ seq }) => seq)).toEqual(events.map((_, at) => at + 1));
+  for (const event of events) {
+    expect(ChatsEventSchema.parse(event)).toEqual(event);
+    expect(event.thread).toBe(head.id);
+  }
+  const text = events.flatMap((event) => (event.type === "text" ? [event.append] : []));
+  expect(text).toEqual([
+    "The user wants one word back.",
+    "po",
+    "n",
+    "g",
+    "The user wants one word back.",
+    "po",
+    "n",
+    "g",
+  ]);
+
+  // A browser that saw every event gets nothing more; one that missed ended events loads again.
+  const last = chat.events.seq;
+  expect(chat.events.since(last)).toEqual([]);
+  expect(chat.events.since(3)).toEqual([{ thread: head.id, seq: last, type: "resync" }]);
+});
+
+test("an agent that dies mid-turn leaves the turn interrupted, and the next turn starts it again", async () => {
+  const { chat, events } = await openChat("crash", "reply");
+  const crashed = await within((await send(chat, "Start")).ended);
+  expect(crashed.status).toBe("interrupted");
+  expect(events.filter((event) => event.type === "thread").at(-1)).toMatchObject({
+    head: { state: "interrupted" },
+  });
+
+  const next = await within((await send(chat, "Ping")).ended);
+  expect(next.status).toBe("finished");
+  const transcript = await readNestTranscript();
+  expect(transcript.turns.map(({ record, rows }) => [record.status, rows])).toEqual([
+    [
+      "interrupted",
+      [
+        { kind: "message", text: "Start" },
+        { kind: "reply-text", text: "Starting" },
+      ],
+    ],
+    [
+      "finished",
+      [
+        { kind: "message", text: "Ping" },
+        // The new session hasn't seen "Start", so it reads the transcript first.
+        { kind: "event", text: "Claude Code was asked to read the transcript first." },
+        { kind: "reply-text", text: "pong" },
+      ],
+    ],
+  ]);
+  // The new agent got a new session.
+  const sessions = (await readThreadState(places()))?.sessions;
+  expect(sessions).toEqual([expect.objectContaining({ syncedThrough: next.id })]);
+});
+
+test("a new session in a chat with earlier turns reads the transcript first, without the dock", async () => {
+  const { chat, events } = await openChat("crash", "hand-off");
+  await within((await send(chat, "Start")).ended);
+
+  // The agent died, so the next turn starts a new session, which hasn't seen "Start".
+  const next = await within((await send(chat, "What did I ask first?")).ended);
+  expect(next.status).toBe("finished");
+  const file = path.join(nest, transcriptPath(head.id, head.createdAt));
+  const [firstLine = ""] = (await readFile(file, "utf8")).split("\n");
+  const transcript = await readNestTranscript();
+  expect(transcript.turns[1]?.rows).toEqual([
+    { kind: "message", text: "What did I ask first?" },
+    { kind: "event", text: "Claude Code was asked to read the transcript first." },
+    { kind: "step", title: `Read ${file}` },
+    { kind: "reply-text", text: firstLine },
+  ]);
+  // The nest is outside the chat's folder: the read was allowed by rule, not in the dock.
+  expect(events.some((event) => event.type === "request")).toBe(false);
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      type: "item",
+      item: expect.objectContaining({ kind: "event", turnId: next.id }),
+    }),
+  );
+});
+
+describe.each(versions)("a reply the agent ends with an error, in %s", (_, speaks) => {
+  test.each([
+    [
+      // Claude Code's adapter sends only "Authentication required": the chat says what to do.
+      "before any text",
+      "sign-in-error",
+      [],
+      'Sign in to continue. Run "claude auth login" in a terminal, then send your message again.',
+    ],
+    [
+      "after some text",
+      "error",
+      [{ kind: "reply-text", text: "Let me check" }],
+      "The agent is busy. Try again later.",
+    ],
+  ] as const)(
+    "%s says why in the chat and logs only the code",
+    async (_when, script, before, reason) => {
+      protocol = speaks;
+      const { chat, events } = await openChat(script);
+      const { turnId, ended } = await send(chat, "Hi");
+      const record = await within(ended);
+
+      expect(record).toMatchObject({ status: "failed", stopReason: null });
+      expect(events.filter((event) => event.type === "thread").at(-1)).toMatchObject({
+        head: { state: "failed" },
+      });
+      const notice = { kind: "notice", tone: "error", text: reason } as const;
+      // The live row, then the transcript's, with the same ID.
+      const place = before.length + 1;
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "item",
+          item: { id: `${turnId}:${place}`, turnId, ...notice },
+        }),
+      );
+      const transcript = await readNestTranscript();
+      expect(transcript.turns[0]?.record.status).toBe("failed");
+      expect(transcript.turns[0]?.rows).toEqual([
+        { kind: "message", text: "Hi" },
+        ...before,
+        notice,
+      ]);
+      expect(logged).toEqual([
+        {
+          event: "chats.engine.turn_failed",
+          thread: head.id,
+          turn: turnId,
+          agent: "claude-code",
+          code: expect.any(Number),
+        },
+      ]);
+    },
+  );
+});
+
+/** Sends "Hi" to `agent` and checks the turn failed with `text` as its one row after the message. */
+async function expectNotStarted(agent: EngineAgent, text: string): Promise<void> {
+  const { chat, events } = await startEngine(agent, { head, turns: [] });
+  const { turnId, ended } = await send(chat, "Hi");
+
+  expect(await within(ended)).toMatchObject({ status: "failed" });
+  const notice = { kind: "notice", tone: "error", text } as const;
+  const items = events.flatMap((event) => (event.type === "item" ? [event.item] : []));
+  expect(items.filter((item) => item.kind === "notice")).toEqual([
+    { id: `${turnId}:1`, turnId, ...notice },
+  ]);
+  expect(events.filter((event) => event.type === "thread").at(-1)).toMatchObject({
+    head: { state: "failed" },
+  });
+  const transcript = await readNestTranscript();
+  expect(transcript.turns[0]?.rows).toEqual([{ kind: "message", text: "Hi" }, notice]);
+  expect(logged).toEqual([
+    { event: "chats.engine.turn_not_started", thread: head.id, turn: turnId },
+  ]);
+}
+
+describe("a reply that can't start says why in the chat once, keeps the message, and logs only the code", () => {
+  test("with the agent's own sentence, as it gave it", async () => {
+    await writeNewThreadState();
+    const reason = "Unable to start Claude Agent: `claude` isn't installed on this computer";
+    const agent: EngineAgent = {
+      ...fakeAgent(["reply"]),
+      start: async () => {
+        throw new AgentStartError(reason);
+      },
+    };
+    await expectNotStarted(agent, reason);
+  });
+
+  describe.each(versions)("when the agent refuses its session, in %s", (_, speaks) => {
+    test.each([
+      ["asking to sign in, for ACP's auth error", "sign-in", "sign-in required"],
+      [
+        "with the agent's reason, without the protocol's \"Internal error\" label",
+        "startup-failure",
+        startupFailureMessage,
+      ],
+      ['with "no reason given" for a bare "Internal error"', "plain-error", "no reason given"],
+      [
+        "saying the program quit, when it exits instead of answering",
+        "quit",
+        "the program quit during startup",
+      ],
+    ] as const)("%s", async (_, refusal, cause) => {
+      protocol = { ...speaks, refuseNewSession: refusal };
+      await writeNewThreadState();
+      await expectNotStarted(fakeAgent(["reply"]), `Unable to start Claude Code: ${cause}`);
+    });
+  });
+
+  test("saying the program quit, when it exits before it answers `initialize`", async () => {
+    await writeNewThreadState();
+    const agent: EngineAgent = {
+      ...fakeAgent(["reply"]),
+      start: (cwd) =>
+        startAgentProcess({
+          command: process.execPath,
+          args: ["-e", "process.exit(1)"],
+          cwd,
+          log: () => {},
+        }),
+    };
+    await expectNotStarted(agent, "Unable to start Claude Code: the program quit during startup");
+  });
+
+  test("saying the program couldn't be opened, without its path, when it can't be spawned", async () => {
+    await writeNewThreadState();
+    const missing = path.join(root, "no-such-program");
+    const agent: EngineAgent = {
+      ...fakeAgent(["reply"]),
+      start: (cwd) => startAgentProcess({ command: missing, args: [], cwd, log: () => {} }),
+    };
+    await expectNotStarted(agent, "Unable to start Claude Code: the program couldn't be opened");
+  });
+});
+
+test("a failed transcript write is logged, and the chat still takes the next messages", async () => {
+  const { chat, events } = await openChat("reply");
+  failedWrites = 1;
+  const first = await within((await send(chat, "Ping")).ended);
+  expect(first.status).toBe("finished");
+  expect(events.filter((event) => event.type === "thread").at(-1)).toMatchObject({
+    head: { state: "idle" },
+  });
+  expect(logged).toEqual([
+    { event: "chats.engine.transcript_not_written", thread: head.id, turn: first.id },
+  ]);
+
+  // The next write writes the whole file, the first turn included.
+  const second = await within((await send(chat, "Ping again")).ended);
+  expect(second.status).toBe("finished");
+  const transcript = await readNestTranscript();
+  expect(transcript.turns.map(({ record }) => [record.id, record.status])).toEqual([
+    [first.id, "finished"],
+    [second.id, "finished"],
+  ]);
+});
+
+test.each(versions)(
+  "Stop ends a reply mid-way in %s, and keeps what arrived",
+  async (_, speaks) => {
+    protocol = speaks;
+    const { chat, events } = await openChat("slow");
+    const replying = nextEvent(chat, (event) => event.type === "text");
+    const { ended } = await send(chat, "Take your time");
+    await within(replying);
+    chat.stop();
+    const record = await within(ended);
+
+    expect(record).toMatchObject({ status: "stopped", stopReason: "cancelled" });
+    expect(events.filter((event) => event.type === "thread").at(-1)).toMatchObject({
+      head: { state: "idle" },
+    });
+    const transcript = await readNestTranscript();
+    expect(transcript.turns[0]?.record.status).toBe("stopped");
+    expect(transcript.turns[0]?.rows).toEqual([
+      { kind: "message", text: "Take your time" },
+      { kind: "reply-text", text: "Working on it" },
+    ]);
+    // The agent ended the turn itself, so it still runs, on the same session.
+    expect(logged).toEqual([]);
+    expect((await readThreadState(places()))?.sessions).toEqual([
+      expect.objectContaining({ syncedThrough: record.id }),
+    ]);
+  },
+);
+
+test("Stop before the prompt is sent ends the turn without sending it", async () => {
+  const { chat } = await openChat("reply");
+  // The turn's first event comes once the message is in the transcript, just before the prompt.
+  chat.events.subscribe((event) => {
+    if (event.type === "turn") chat.stop();
+  });
+  const record = await within((await send(chat, "Ping")).ended);
+
+  expect(record).toMatchObject({ status: "stopped", stopReason: null });
+  const transcript = await readNestTranscript();
+  expect(transcript.turns[0]?.rows).toEqual([{ kind: "message", text: "Ping" }]);
+  // The agent never saw the turn.
+  expect((await readThreadState(places()))?.sessions).toEqual([
+    expect.objectContaining({ syncedThrough: null }),
+  ]);
+});
+
+test("Stop answers the open request cancelled, and the turn ends stopped", async () => {
+  const { chat, events } = await openChat("permission");
+  const asked = nextEvent(chat, (event) => event.type === "request");
+  const { ended } = await send(chat, "Change the answer to 42.");
+  const request = await within(asked);
+  if (request.type !== "request") throw new Error("Expected a request.");
+  chat.stop();
+  const record = await within(ended);
+
+  expect(record.status).toBe("stopped");
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      type: "request-closed",
+      requestId: request.request.id,
+      answer: "cancelled",
+    }),
+  );
+  expect(() => chat.answer(request.request.id, "allow-once")).toThrow();
+  const transcript = await readNestTranscript();
+  // A cancelled request leaves no record row.
+  expect(transcript.turns[0]?.rows).toEqual([
+    { kind: "message", text: "Change the answer to 42." },
+    { kind: "step", title: "Read answer.ts" },
+    { kind: "step", title: "Edited .env" },
+  ]);
+});
+
+test("an agent that doesn't end a stopped turn is stopped, and the next turn starts it again", async () => {
+  const { chat, events } = await openChat("stuck", "reply");
+  const replying = nextEvent(chat, (event) => event.type === "text");
+  const { ended } = await send(chat, "Take your time");
+  await within(replying);
+  chat.stop();
+  const record = await within(ended);
+
+  expect(record).toMatchObject({ status: "stopped", stopReason: null });
+  expect(logged).toEqual([
+    { event: "chats.engine.stuck_agent_stopped", thread: head.id, turn: record.id },
+  ]);
+  expect(events.filter((event) => event.type === "thread").at(-1)).toMatchObject({
+    head: { state: "idle" },
+  });
+  const transcript = await readNestTranscript();
+  expect(transcript.turns[0]?.rows).toEqual([
+    { kind: "message", text: "Take your time" },
+    { kind: "reply-text", text: "Working on it" },
+  ]);
+
+  const next = await within((await send(chat, "Ping")).ended);
+  expect(next.status).toBe("finished");
+});
+
+test.each(versions)(
+  "a step the agent never ends is closed as stopped when the turn ends, in %s",
+  async (_, speaks) => {
+    protocol = speaks;
+    const { chat, events } = await openChat("left-running");
+    const started = nextEvent(chat, (event) => event.type === "item" && event.item.kind === "step");
+    const { ended } = await send(chat, "Start the dev server");
+    await within(started);
+    chat.stop();
+    const record = await within(ended);
+
+    expect(record.status).toBe("stopped");
+    const step = events.filter((event) => event.type === "item").at(-1);
+    expect(step).toMatchObject({
+      item: { kind: "step", title: "bun run dev", status: "stopped", endedAt: expect.any(String) },
+    });
+    const steps = await readSteps(places());
+    expect(steps.map(({ title, status }) => ({ title, status }))).toEqual([
+      { title: "bun run dev", status: "stopped" },
+    ]);
+    const transcript = await readNestTranscript();
+    expect(transcript.turns[0]?.rows).toEqual([
+      { kind: "message", text: "Start the dev server" },
+      { kind: "step", title: "Ran bun run dev" },
+    ]);
+  },
+);
+
+test("a command a Stop left running stays in the chat's background work after the turn", async () => {
+  const { chat } = await openChat("left-running");
+  const started = nextEvent(chat, (event) => event.type === "item" && event.item.kind === "step");
+  const { ended } = await send(chat, "Start the dev server");
+  await within(started);
+  chat.stop();
+  await within(ended);
+
+  expect(chat.background).toEqual([{ kind: "step", id: expect.stringMatching(/^toolu_fake_/) }]);
+});
+
+// Each crash test starts a second process with its own agent first: more than the default 5s on a
+// busy machine.
+const crashTestMs = 15_000;
+
+test(
+  "a restart ends the turn a killed engine left running as interrupted, and keeps what arrived",
+  async () => {
+    await crashMidTurn();
+    const left = await readNestTranscript();
+    // No end marker: the reader shows the turn as interrupted, with no end time.
+    expect(left.turns.map(({ record }) => [record.status, record.endedAt])).toEqual([
+      ["interrupted", null],
+    ]);
+    const turnId = left.turns[0]?.record.id;
+
+    const { chat } = await startEngine(fakeAgent(["reply"]), left);
+    // In version 2 the engine tries to resume the session first, so the next message waits for it.
+    const next = await within((await send(chat, "Ping")).ended);
+    expect(next).toMatchObject({ status: "finished", parent: turnId });
+    const transcript = await readNestTranscript();
+    // The reply's text was only in the live events: it was still growing when the engine died.
+    expect(transcript.turns.map(({ record, rows }) => [record.status, rows])).toEqual([
+      [
+        "interrupted",
+        [
+          { kind: "message", text: "Take your time" },
+          { kind: "reply-text", text: "Working on it" },
+        ],
+      ],
+      [
+        "finished",
+        [
+          { kind: "message", text: "Ping" },
+          // The new agent has no saved session, so its new one reads the transcript first.
+          { kind: "event", text: "Claude Code was asked to read the transcript first." },
+          { kind: "reply-text", text: "pong" },
+        ],
+      ],
+    ]);
+    expect(transcript.turns[0]?.record.endedAt).toEqual(expect.any(String));
+    expect(chatIndex.turns(head.id).map(({ status }) => status)).toEqual([
+      "interrupted",
+      "finished",
+    ]);
+    expect(await readEvents(places())).toEqual([]);
+  },
+  crashTestMs,
+);
+
+/**
+ * After `crashMidTurn`: a live process stands in for Claude Code's agent that outlived its adapter,
+ * with its live-session file, and an agent that finds it. `lookedThrice` settles once the engine
+ * has looked for it three times.
+ */
+async function orphanedAgent() {
+  const sessionId = (await readThreadState(places()))?.sessions[0]?.sessionId;
+  if (!sessionId) throw new Error("The killed engine saved no session.");
+  const program = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 60_000)"]);
+  const configFolder = path.join(root, "claude");
+  await mkdir(path.join(configFolder, "sessions"), { recursive: true });
+  await writeFile(
+    path.join(configFolder, "sessions", `${program.pid}.json`),
+    JSON.stringify({
+      pid: program.pid,
+      sessionId,
+      cwd: folder,
+      status: "busy",
+      entrypoint: "sdk-ts",
+    }),
+  );
+  let looks = 0;
+  let looked: () => void = () => {};
+  const lookedThrice = new Promise<void>((resolve) => (looked = resolve));
+  const agent: EngineAgent = {
+    ...fakeAgent(["reply"]),
+    orphan: async (id) => {
+      const pid = await findClaudeAgent(id, configFolder);
+      if (++looks === 3) looked();
+      return pid;
+    },
+  };
+  return { process: program, agent, lookedThrice };
+}
+
+test(
+  "a turn stays running while Claude Code's orphaned agent works on it, then is interrupted",
+  async () => {
+    await crashMidTurn();
+    const orphan = await orphanedAgent();
+    try {
+      const { chat } = await startEngine(orphan.agent, await readNestTranscript());
+      const queued = await send(chat, "Ping");
+      await within(orphan.lookedThrice);
+      // Still running, with no end marker, and the next message waits behind it.
+      expect(chatIndex.turns(head.id).map(({ status }) => status)).toEqual(["running"]);
+      // Sent while the chat opened, before anyone could follow it.
+      expect(chat.events.since().filter((event) => event.type === "thread")).toEqual([
+        expect.objectContaining({ head: expect.objectContaining({ state: "running" }) }),
+      ]);
+      expect((await readNestTranscript()).turns.map(({ record }) => record.endedAt)).toEqual([
+        null,
+      ]);
+
+      const interrupted = nextEvent(
+        chat,
+        (event) => event.type === "turn" && event.turn.status === "interrupted",
+      );
+      orphan.process.kill();
+      await within(orphan.process.exited);
+      await within(interrupted);
+      const next = await within(queued.ended);
+      expect(next.status).toBe("finished");
+      const transcript = await readNestTranscript();
+      expect(transcript.turns.map(({ record }) => record.status)).toEqual([
+        "interrupted",
+        "finished",
+      ]);
+    } finally {
+      orphan.process.kill();
+    }
+  },
+  crashTestMs,
+);
+
+test(
+  "closing the chat while an orphaned agent works leaves its turn open, unless a message waits",
+  async () => {
+    await crashMidTurn();
+    const orphan = await orphanedAgent();
+    try {
+      // Nothing waits: the close doesn't wait for the agent, and the turn stays open.
+      const { chat: idle } = await startEngine(orphan.agent, await readNestTranscript());
+      await within(orphan.lookedThrice);
+      await within(idle.close());
+      closeIndex();
+      expect((await readNestTranscript()).turns.map(({ record }) => record.endedAt)).toEqual([
+        null,
+      ]);
+
+      // A message waits: the close waits for the agent, then runs it.
+      const { chat } = await startEngine(orphan.agent, await readNestTranscript());
+      const queued = await send(chat, "Please keep this message");
+      let closed = false;
+      const closing = chat.close().then(() => (closed = true));
+      expect(closed).toBe(false);
+      orphan.process.kill();
+      await within(closing);
+      expect((await within(queued.ended)).status).toBe("finished");
+      const transcript = await readNestTranscript();
+      expect(transcript.turns.map(({ record, rows }) => [record.status, rows[0]])).toEqual([
+        ["interrupted", { kind: "message", text: "Take your time" }],
+        ["finished", { kind: "message", text: "Please keep this message" }],
+      ]);
+    } finally {
+      orphan.process.kill();
+    }
+  },
+  crashTestMs,
+);
+
+test("the same key sent twice sends once and gets the same answer", async () => {
+  const { chat } = await openChat("reply");
+  const message = { key: "message-key-1", text: "Ping" };
+  // A retry while the first send is still being stored, and one after its turn ended.
+  const [first, retried] = await within(Promise.all([chat.send(message), chat.send(message)]));
+  const record = await within(first.ended);
+  const late = await chat.send({ ...message, text: "Ping, changed" });
+
+  for (const answer of [retried, late]) {
+    expect(answer).toMatchObject({ key: "message-key-1", turnId: first.turnId, queued: false });
+    expect((await within(answer.ended)).id).toBe(record.id);
+  }
+  const transcript = await readNestTranscript();
+  expect(transcript.turns.map(({ rows }) => rows[0])).toEqual([{ kind: "message", text: "Ping" }]);
+  expect((await readThreadState(places()))?.sent).toEqual([
+    { key: "message-key-1", turnId: first.turnId, queued: false },
+  ]);
+});
+
+test("a message is stored before the answer, and leaves the queue once its turn starts", async () => {
+  const { chat } = await openChat("slow");
+  const replying = nextEvent(chat, (event) => event.type === "text");
+  const running = await send(chat, "Take your time");
+  await within(replying);
+  const queued = await send(chat, "Ping");
+
+  expect(queued.queued).toBe(true);
+  const stored = await readThreadState(places());
+  expect(stored?.queue).toEqual([{ key: queued.key, turnId: queued.turnId, text: "Ping" }]);
+  expect(stored?.sent).toEqual([
+    { key: running.key, turnId: running.turnId, queued: false },
+    { key: queued.key, turnId: queued.turnId, queued: true },
+  ]);
+
+  // The fake agent plays "slow" in every turn, so each one is stopped once it replies.
+  const queuedReplying = nextEvent(
+    chat,
+    (event) => event.type === "text" && event.itemId.startsWith(queued.turnId),
+  );
+  chat.stop();
+  await within(queuedReplying);
+  expect((await readThreadState(places()))?.queue).toEqual([]);
+  chat.stop();
+  expect(await within(queued.ended)).toMatchObject({ status: "stopped" });
+});
+
+test("a stored message that never started runs when the chat opens again", async () => {
+  const message = { key: "message-key-2", turnId: Bun.randomUUIDv7(), text: "Ping" };
+  await writeThreadState(places(), {
+    version: 1,
+    sessions: [],
+    folder,
+    next: { agent: "claude-code", model: "haiku", effort: null, mode: null },
+    sent: [{ key: message.key, turnId: message.turnId, queued: true }],
+    queue: [message],
+  });
+  const { chat } = await startEngine(fakeAgent(["reply"]), { head, turns: [] });
+
+  // The device sends it again, as it got no answer before the stop.
+  const sent = await chat.send({ key: message.key, text: message.text });
+  expect(sent).toMatchObject({ turnId: message.turnId, queued: true });
+  const record = await within(sent.ended);
+  expect(record).toMatchObject({ id: message.turnId, status: "finished" });
+  const transcript = await readNestTranscript();
+  expect(transcript.turns.map(({ record, rows }) => [record.id, rows[0]])).toEqual([
+    [message.turnId, { kind: "message", text: "Ping" }],
+  ]);
+  expect((await readThreadState(places()))?.queue).toEqual([]);
+});
+
+/** The folder the fake agent saves its sessions in, so they outlive its program. */
+async function sessionsFolder(): Promise<string> {
+  const sessions = path.join(root, "sessions");
+  await mkdir(sessions, { recursive: true });
+  return sessions;
+}
+
+/** The chat's saved session, by the ID in its thread state. */
+async function savedSession(sessions: string) {
+  const sessionId = (await readThreadState(places()))?.sessions[0]?.sessionId;
+  if (!sessionId) throw new Error("The chat saved no session.");
+  return { sessionId, saved: readSavedSession(sessions, sessionId) };
+}
+
+/** Chooses `next` for the chat's next turn, as the device would. */
+async function choose(next: { effort: string | null; mode: string | null }) {
+  const state = await readThreadState(places());
+  if (!state) throw new Error("The chat has no thread state.");
+  await writeThreadState(places(), { ...state, next: { ...state.next, ...next } });
+}
+
+describe("a chat that chose no mode", () => {
+  // The fake agent starts in "default", so "plan" shows the start mode was set.
+  test("runs in its agent's start mode", async () => {
+    await writeNewThreadState();
+    const { chat } = await startEngine(fakeAgent(["reply"], { startMode: "plan" }), {
+      head,
+      turns: [],
+    });
+    const record = await within((await send(chat, "Ping")).ended);
+    expect(record).toMatchObject({ status: "finished", mode: "plan" });
+  });
+
+  test("runs in the mode it chose, over the agent's start mode", async () => {
+    await writeNewThreadState();
+    await choose({ effort: null, mode: "acceptEdits" });
+    const { chat } = await startEngine(fakeAgent(["reply"], { startMode: "plan" }), {
+      head,
+      turns: [],
+    });
+    const record = await within((await send(chat, "Ping")).ended);
+    expect(record).toMatchObject({ status: "finished", mode: "acceptEdits" });
+  });
+
+  test(
+    "picks up its session after a restart in its agent's start mode",
+    async () => {
+      const sessions = await sessionsFolder();
+      protocol = { sessions: { folder: sessions } };
+      await writeNewThreadState();
+      const agent = () => fakeAgent(["reply"], { startMode: "plan" });
+      const { chat } = await startEngine(agent(), { head, turns: [] });
+      await within((await send(chat, "Ping")).ended);
+      await engine.close();
+      closeIndex();
+
+      const { chat: again } = await startEngine(agent(), await readNestTranscript());
+      const second = await within((await send(again, "Ping again")).ended);
+
+      expect(second).toMatchObject({ status: "finished", mode: "plan" });
+      const { saved } = await savedSession(sessions);
+      expect(saved?.pickups[0]?.configOptions).toContainEqual({ configId: "mode", value: "plan" });
+    },
+    crashTestMs,
+  );
+});
+
+type SavedPickUp = SavedSession["pickups"][number]["method"];
+type Protocol = { v1Only?: boolean; resume?: boolean; load?: boolean };
+
+const pickUps: [string, Protocol, SavedPickUp][] = [
+  ["version 1 resumes", { v1Only: true }, "session/resume"],
+  ["version 1 loads, when it can't resume,", { v1Only: true, resume: false }, "session/load"],
+  ["version 2 resumes", {}, "session/resume"],
+];
+
+test.each(pickUps)(
+  "%s the session after a restart, with the chat's model, effort and mode",
+  async (_, { v1Only, resume }, method) => {
+    const sessions = await sessionsFolder();
+    protocol = { v1Only, sessions: { folder: sessions, resume } };
+    const { chat } = await openChat("reply");
+    const first = await within((await send(chat, "Ping")).ended);
+    await engine.close();
+    closeIndex();
+    await choose({ effort: "low", mode: "plan" });
+
+    const { chat: again } = await startEngine(fakeAgent(["reply"]), await readNestTranscript());
+    const second = await within((await send(again, "Ping again")).ended);
+
+    expect(second).toMatchObject({
+      status: "finished",
+      parent: first.id,
+      model: "haiku",
+      effort: "low",
+      mode: "plan",
+    });
+    const { saved } = await savedSession(sessions);
+    expect(saved?.pickups).toEqual([
+      {
+        method,
+        configOptions: [
+          { configId: "model", value: "haiku" },
+          { configId: "effort", value: "low" },
+          { configId: "mode", value: "plan" },
+        ],
+        replayed: method === "session/load",
+      },
+    ]);
+    expect(saved?.messages.map(({ text }) => text)).toEqual(["Ping", "Ping again"]);
+    expect((await readThreadState(places()))?.sessions).toEqual([
+      expect.objectContaining({ syncedThrough: second.id }),
+    ]);
+  },
+  crashTestMs,
+);
+
+const newSessions: [string, Protocol & { forget?: boolean }][] = [
+  ["version 1 offers neither resume nor load", { v1Only: true, resume: false, load: false }],
+  ["version 2 no longer has the session", { forget: true }],
+];
+
+test.each(newSessions)(
+  "a restart starts a new session when %s",
+  async (_, { v1Only, resume, load, forget = false }) => {
+    const sessions = await sessionsFolder();
+    protocol = { v1Only, sessions: { folder: sessions, resume, load } };
+    const { chat } = await openChat("reply");
+    await within((await send(chat, "Ping")).ended);
+    await engine.close();
+    closeIndex();
+    const { sessionId } = await savedSession(sessions);
+    if (forget) await rm(path.join(sessions, `${sessionId}.json`));
+
+    const { chat: again } = await startEngine(fakeAgent(["reply"]), await readNestTranscript());
+    const second = await within((await send(again, "Ping again")).ended);
+
+    expect(second.status).toBe("finished");
+    const state = await readThreadState(places());
+    expect(state?.sessions).toEqual([expect.objectContaining({ syncedThrough: second.id })]);
+    expect(state?.sessions[0]?.sessionId).not.toBe(sessionId);
+    if (!forget) expect(readSavedSession(sessions, sessionId)?.pickups).toEqual([]);
+  },
+  crashTestMs,
+);
+
+test(
+  "a restart in version 2 sends the turn's key again, and the agent that has it runs no second turn",
+  async () => {
+    const sessions = await sessionsFolder();
+    protocol = { sessions: { folder: sessions } };
+    await crashMidTurn({ protocol });
+    const turnId = (await readNestTranscript()).turns[0]?.record.id;
+
+    const { chat } = await startEngine(fakeAgent(["reply"]), await readNestTranscript());
+    const next = await within((await send(chat, "Ping")).ended);
+
+    expect(next).toMatchObject({ status: "finished", parent: turnId });
+    const transcript = await readNestTranscript();
+    expect(transcript.turns.map(({ record, rows }) => [record.status, rows])).toEqual([
+      ["interrupted", [{ kind: "message", text: "Take your time" }]],
+      [
+        "finished",
+        [
+          { kind: "message", text: "Ping" },
+          { kind: "reply-text", text: "pong" },
+        ],
+      ],
+    ]);
+    const { saved } = await savedSession(sessions);
+    // The agent got the first message once, and the history before the key again.
+    expect(saved?.messages.map(({ key, text }) => [key, text])).toEqual([
+      ["take-your-time", "Take your time"],
+      [expect.any(String), "Ping"],
+    ]);
+    expect(saved?.pickups).toEqual([
+      {
+        method: "session/resume",
+        configOptions: [{ configId: "model", value: "haiku" }],
+        replayed: true,
+      },
+    ]);
+  },
+  crashTestMs,
+);
+
+test(
+  "a restart in version 2 runs the turn again when the agent never got its message",
+  async () => {
+    const sessions = await sessionsFolder();
+    protocol = { sessions: { folder: sessions } };
+    await crashMidTurn({ protocol });
+    const turnId = (await readNestTranscript()).turns[0]?.record.id;
+    if (!turnId) throw new Error("The killed engine saved no turn.");
+    // The agent saved the session, but not the message, as when it died before it could.
+    const { sessionId, saved } = await savedSession(sessions);
+    await writeFile(
+      path.join(sessions, `${sessionId}.json`),
+      JSON.stringify({ ...saved, messages: [] }),
+    );
+
+    const { chat } = await startEngine(fakeAgent(["reply"]), await readNestTranscript());
+    const finished = nextEvent(
+      chat,
+      (event) =>
+        event.type === "turn" && event.turn.id === turnId && event.turn.status === "finished",
+    );
+    await within(finished);
+
+    const transcript = await readNestTranscript();
+    expect(transcript.turns.map(({ record, rows }) => [record.id, record.status, rows])).toEqual([
+      [
+        turnId,
+        "finished",
+        [
+          { kind: "message", text: "Take your time" },
+          { kind: "reply-text", text: "pong" },
+        ],
+      ],
+    ]);
+    expect((await savedSession(sessions)).saved?.messages.map(({ text }) => text)).toEqual([
+      "Take your time",
+    ]);
+  },
+  crashTestMs,
+);
+
+test(
+  "a chat written under the agent's old name still recovers, and its old turns keep their heading",
+  async () => {
+    const sessions = await sessionsFolder();
+    protocol = { sessions: { folder: sessions } };
+    const first = await openChat("reply");
+    await within((await send(first.chat, "Ping")).ended);
+    await engine.close();
+    closeIndex();
+    // Killed mid-turn under the old name, once the agent had the hand-off.
+    await crashMidTurn({ protocol, earlier: true });
+    const transcript = await readNestTranscript();
+    const turnId = transcript.turns[1]?.record.id;
+    if (!turnId) throw new Error("The killed engine saved no second turn.");
+    expect(transcript.turns.map(({ agentName }) => agentName)).toEqual([
+      "Claude Code",
+      "Claude Code",
+    ]);
+    const { sessionId, saved } = await savedSession(sessions);
+    await writeFile(
+      path.join(sessions, `${sessionId}.json`),
+      JSON.stringify({ ...saved, messages: [] }),
+    );
+
+    // The same agent, now named as the ACP Registry names it.
+    const renamed = { ...fakeAgent(["reply"]), name: "Claude Agent" };
+    const { chat } = await startEngine(renamed, transcript);
+    const ended = nextEvent(
+      chat,
+      (event) =>
+        event.type === "turn" &&
+        event.turn.id === turnId &&
+        event.turn.status !== "running" &&
+        event.turn.status !== "waiting",
+    );
+    await within(ended);
+
+    // Its own hand-off line under the old name isn't a reply, so the turn runs, not interrupted.
+    const after = await readNestTranscript();
+    expect(after.turns[1]?.record.status).toBe("finished");
+    expect(after.turns.map(({ agentName }) => agentName)).toEqual(["Claude Code", "Claude Code"]);
+    expect(after.turns[0]?.rows).toEqual(transcript.turns[0]?.rows);
+    await within((await send(chat, "Again")).ended);
+    expect((await readNestTranscript()).turns.map(({ agentName }) => agentName)).toEqual([
+      "Claude Code",
+      "Claude Code",
+      "Claude Agent",
+    ]);
+  },
+  crashTestMs,
+);
+
+test(
+  "an old-name turn whose hand-off line is written again keeps that name, so a second cut-off still recovers",
+  async () => {
+    const sessions = await sessionsFolder();
+    protocol = { sessions: { folder: sessions } };
+    const first = await openChat("reply");
+    await within((await send(first.chat, "Ping")).ended);
+    await engine.close();
+    closeIndex();
+    // Cut off under "Claude Code" once the agent had the hand-off, which it never saved, and the
+    // stop lost the event line, so the resumed turn writes it again.
+    await crashMidTurn({ protocol, earlier: true });
+    const crashed = await readNestTranscript();
+    const turnId = crashed.turns[1]?.record.id;
+    if (!turnId) throw new Error("The killed engine saved no second turn.");
+    const { sessionId, saved } = await savedSession(sessions);
+    const forget = () =>
+      writeFile(
+        path.join(sessions, `${sessionId}.json`),
+        JSON.stringify({ ...saved, messages: [] }),
+      );
+    await forget();
+    const lostLine = {
+      ...crashed,
+      turns: crashed.turns.map((turn) => ({
+        ...turn,
+        rows: turn.rows.filter(({ kind }) => kind !== "event"),
+      })),
+    };
+    const kept = (await readEvents(places())).filter(
+      (event) => event.type !== "item" || event.item.kind !== "event",
+    );
+    await clearEvents(places());
+    await appendEvents(places(), kept);
+
+    const renamed = { ...fakeAgent(["reply"]), name: "Claude Agent" };
+    const finished = (chat: Chat) =>
+      nextEvent(
+        chat,
+        (event) =>
+          event.type === "turn" &&
+          event.turn.id === turnId &&
+          event.turn.status !== "running" &&
+          event.turn.status !== "waiting",
+      );
+    const once = await startEngine(renamed, lostLine);
+    await within(finished(once.chat));
+    // Its line names the agent as its heading does, not as the agent is named now.
+    const resumed = (await readNestTranscript()).turns[1];
+    expect(resumed?.agentName).toBe("Claude Code");
+    expect(resumed?.rows.slice(0, 2)).toEqual([
+      { kind: "message", text: "Take your time" },
+      { kind: "event", text: "Claude Code was asked to read the transcript first." },
+    ]);
+    await engine.close();
+    closeIndex();
+
+    // Cut off again before any reply: the line written again is all the turn has, and the agent
+    // saved nothing.
+    await forget();
+    const againCut = {
+      ...crashed,
+      turns: crashed.turns.map((turn, at) =>
+        at === 1 ? { ...turn, rows: resumed?.rows.slice(0, 2) ?? [] } : turn,
+      ),
+    };
+    await clearEvents(places());
+    await appendEvents(places(), kept);
+    const twice = await startEngine(renamed, againCut);
+    await within(finished(twice.chat));
+
+    const after = await readNestTranscript();
+    expect(after.turns[1]?.record.status).toBe("finished");
+    expect(after.turns[1]?.rows).toEqual([
+      { kind: "message", text: "Take your time" },
+      { kind: "event", text: "Claude Code was asked to read the transcript first." },
+      { kind: "reply-text", text: "pong" },
+    ]);
+    // The message is sent again, rather than the turn ending interrupted.
+    const sent = (await savedSession(sessions)).saved?.messages.map(({ text }) => text) ?? [];
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toEndWith("Take your time");
+  },
+  crashTestMs,
+);
+
+for (const lost of [false, true]) {
+  test(
+    `a restart in version 2 sends a hand-off again, link and all, when the agent never got it${lost ? ", though the stop lost its event line" : ""}`,
+    async () => {
+      const sessions = await sessionsFolder();
+      protocol = { sessions: { folder: sessions } };
+      const first = await openChat("reply");
+      await within((await send(first.chat, "Ping")).ended);
+      await engine.close();
+      closeIndex();
+      // A new session, so the second turn hands off; the engine is killed once the agent has it.
+      await crashMidTurn({ protocol, earlier: true });
+      let transcript = await readNestTranscript();
+      const turnId = transcript.turns[1]?.record.id;
+      if (!turnId) throw new Error("The killed engine saved no second turn.");
+      // The agent saved the session, but not the message, as when it died before it could.
+      const { sessionId, saved } = await savedSession(sessions);
+      await writeFile(
+        path.join(sessions, `${sessionId}.json`),
+        JSON.stringify({ ...saved, messages: [] }),
+      );
+      if (lost) {
+        // As when the engine stopped before the event line reached the transcript or the log.
+        transcript = {
+          ...transcript,
+          turns: transcript.turns.map((turn) => ({
+            ...turn,
+            rows: turn.rows.filter(({ kind }) => kind !== "event"),
+          })),
+        };
+        const kept = (await readEvents(places())).filter(
+          (event) => event.type !== "item" || event.item.kind !== "event",
+        );
+        await clearEvents(places());
+        await appendEvents(places(), kept);
+      }
+
+      const { chat } = await startEngine(fakeAgent(["reply"]), transcript);
+      const ended = nextEvent(
+        chat,
+        (event) =>
+          event.type === "turn" &&
+          event.turn.id === turnId &&
+          event.turn.status !== "running" &&
+          event.turn.status !== "waiting",
+      );
+      await within(ended);
+
+      const after = await readNestTranscript();
+      expect(after.turns[1]?.record.status).toBe("finished");
+      expect(after.turns[1]?.rows).toEqual([
+        { kind: "message", text: "Take your time" },
+        { kind: "event", text: "Claude Code was asked to read the transcript first." },
+        { kind: "reply-text", text: "pong" },
+      ]);
+      expect((await savedSession(sessions)).saved?.messages.map(({ text }) => text)).toEqual([
+        `${handOffSentence}\n\nTake your time`,
+      ]);
+    },
+    crashTestMs,
+  );
+}
+
+test(
+  "a restart in version 1 never sends the turn again",
+  async () => {
+    const sessions = await sessionsFolder();
+    protocol = { v1Only: true, sessions: { folder: sessions } };
+    await crashMidTurn({ protocol });
+
+    const { chat } = await startEngine(fakeAgent(["reply"]), await readNestTranscript());
+    const next = await within((await send(chat, "Ping")).ended);
+
+    expect(next.status).toBe("finished");
+    const transcript = await readNestTranscript();
+    expect(transcript.turns.map(({ record, rows }) => [record.status, rows[0]])).toEqual([
+      ["interrupted", { kind: "message", text: "Take your time" }],
+      ["finished", { kind: "message", text: "Ping" }],
+    ]);
+    const { saved } = await savedSession(sessions);
+    expect(saved?.messages.map(({ text }) => text)).toEqual(["Take your time", "Ping"]);
+    expect(saved?.pickups.map(({ method, replayed }) => [method, replayed])).toEqual([
+      ["session/resume", false],
+    ]);
+  },
+  crashTestMs,
+);

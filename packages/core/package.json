@@ -1,0 +1,50 @@
+{
+  "name": "@nido/core",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./settings-contract": "./src/settings/settings-contract.ts",
+    "./content-contract": "./src/content/content-contract.ts",
+    "./daemon-contract": "./src/daemon/daemon-contract.ts",
+    "./icon-roles": "./src/icons/icon-roles.ts",
+    "./setting-choices": "./src/settings/setting-choices.ts",
+    "./addresses": "./src/addresses/item-address.ts",
+    "./item-modes": "./src/content/item-modes.ts",
+    "./move-review": "./src/content/move-review.ts",
+    "./markdown-reader": "./src/content/markdown-reader.ts",
+    "./trash-text": "./src/content/trash-text.ts",
+    "./durations": "./src/durations.ts",
+    "./trash-shows": "./src/content/trash-shows.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "type": "module",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@11ty/gray-matter": "^3.0.0",
+    "diff": "^9.0.0",
+    "get-east-asian-width": "1.6.0",
+    "github-slugger": "2.0.0",
+    "jsonc-parser": "^3.3.1",
+    "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-gfm": "3.1.0",
+    "mdast-util-to-markdown": "2.2.2",
+    "micromark-extension-gfm": "3.0.0",
+    "micromark-util-character": "2.1.1",
+    "micromark-util-types": "2.0.3",
+    "music-metadata": "12.3.5",
+    "uuidv7": "^1.2.1",
+    "yazl": "3.3.1",
+    "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "@types/mdast": "4.0.4",
+    "@types/yazl": "3.3.1",
+    "myst-parser": "1.7.4"
+  }
+}

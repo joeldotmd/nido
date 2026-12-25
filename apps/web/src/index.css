@@ -1,0 +1,116 @@
+@import "@fontsource-variable/manrope/index.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "../styles/globals.css";
+
+@layer base {
+  :root {
+    @apply font-sans;
+  }
+
+  html {
+    font-family: var(--font-ui-family);
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground m-0 min-h-screen min-w-[320px] antialiased;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  summary,
+  input:is(
+      [type="button"],
+      [type="submit"],
+      [type="reset"],
+      [type="checkbox"],
+      [type="radio"],
+      [type="file"]
+    ):not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="link"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  [role="menuitemcheckbox"]:not([aria-disabled="true"]),
+  [role="menuitemradio"]:not([aria-disabled="true"]),
+  [role="option"]:not([aria-disabled="true"]),
+  [data-clickable="true"]:not([aria-disabled="true"]) {
+    @apply cursor-pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  [aria-disabled="true"] {
+    @apply cursor-not-allowed;
+  }
+}
+
+@layer utilities {
+  [data-hidden] {
+    opacity: var(--opacity-hidden-item);
+  }
+
+  .nido-motion-fast {
+    transition-duration: var(--motion-duration-fast);
+    transition-timing-function: var(--motion-ease-out);
+    animation-duration: var(--motion-duration-fast);
+    animation-timing-function: var(--motion-ease-out);
+  }
+
+  .nido-motion-standard {
+    transition-duration: var(--motion-duration-standard);
+    transition-timing-function: var(--motion-ease-out);
+    animation-duration: var(--motion-duration-standard);
+    animation-timing-function: var(--motion-ease-out);
+  }
+
+  .nido-motion-panel {
+    transition-duration: var(--motion-duration-panel);
+    transition-timing-function: var(--motion-ease-out);
+    animation-duration: var(--motion-duration-panel);
+    animation-timing-function: var(--motion-ease-out);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration-fast: 1ms;
+    --motion-duration-standard: 1ms;
+    --motion-duration-panel: 1ms;
+    --motion-duration-loading: 1ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+.nido-source-viewer .monaco-editor,
+.nido-source-viewer .monaco-editor-background,
+.nido-source-viewer .monaco-editor .margin {
+  background: var(--canvas) !important;
+}
+
+.nido-source-viewer .monaco-editor .margin {
+  border-right: 1px solid var(--divider);
+}

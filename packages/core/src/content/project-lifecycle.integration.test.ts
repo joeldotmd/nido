@@ -1,0 +1,134 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createId } from "../utils/id.js";
+import { createNidoPageDocument, readNidoPageMetadata } from "./page-metadata.js";
+import { createProject, promoteProjectRoot } from "./project-lifecycle.js";
+
+describe("Project lifecycle", () => {
+  test("creates a canonical General Project with page metadata and no generated README", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-project-create-"));
+    try {
+      const created = await createProject(root, "demo", { idFactory: createId });
+      expect(created.subtype).toBe("general");
+      const pageRaw = await readFile(join(root, "demo", "page.md"), "utf8");
+      expect(readNidoPageMetadata(pageRaw)).toMatchObject({
+        schema: "nido.page.v1",
+        id: created.id,
+        role: "project",
+      });
+      expect(pageRaw).toContain("# Project Name");
+      expect(await readdir(join(root, "demo"))).toContain("planning");
+      await expect(readFile(join(root, "demo", "README.md"), "utf8")).rejects.toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("initializes approved Software Project capabilities from template configuration", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-project-software-"));
+    try {
+      await createProject(root, "app", { subtype: "software" });
+      const metadata = readNidoPageMetadata(await readFile(join(root, "app", "page.md"), "utf8"));
+      expect(metadata).toMatchObject({
+        role: "project",
+        capabilities: ["planning", "repositories"],
+      });
+      expect(await readdir(join(root, "app"))).toContain("repos");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("promotes an existing root without changing README or existing children", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-project-promote-"));
+    try {
+      await mkdir(join(root, "existing"));
+      const readme = "# External README\n\nKeep this exactly.\n";
+      await writeFile(join(root, "existing", "README.md"), readme, "utf8");
+      await writeFile(join(root, "existing", "notes.txt"), "notes", "utf8");
+
+      const promoted = await promoteProjectRoot(root, "existing");
+      expect(promoted.reused).toBe(false);
+      expect(
+        readNidoPageMetadata(await readFile(join(root, "existing", "page.md"), "utf8")),
+      ).toMatchObject({
+        id: promoted.id,
+        role: "project",
+      });
+      expect(await readFile(join(root, "existing", "README.md"), "utf8")).toBe(readme);
+      expect(await readFile(join(root, "existing", "notes.txt"), "utf8")).toBe("notes");
+
+      const rerun = await promoteProjectRoot(root, "existing");
+      expect(rerun).toMatchObject({ id: promoted.id, reused: true });
+      expect(await readFile(join(root, "existing", "README.md"), "utf8")).toBe(readme);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("promotes an existing canonical Page to Project without changing UUID, body, or children", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-project-promote-page-"));
+    try {
+      await mkdir(join(root, "existing"));
+      const id = createId();
+      const body = "# Existing Page\n\nKeep this body exactly.\n";
+      await writeFile(
+        join(root, "existing", "page.md"),
+        createNidoPageDocument(id, body, { tags: ["keep"] }),
+        "utf8",
+      );
+      await writeFile(join(root, "existing", "notes.txt"), "notes", "utf8");
+
+      const promoted = await promoteProjectRoot(root, "existing");
+      expect(promoted).toMatchObject({ id, reused: false });
+      const raw = await readFile(join(root, "existing", "page.md"), "utf8");
+      expect(readNidoPageMetadata(raw)).toMatchObject({ id, role: "project", tags: ["keep"] });
+      expect(raw.endsWith(body)).toBe(true);
+      expect(await readFile(join(root, "existing", "notes.txt"), "utf8")).toBe("notes");
+      expect((await readdir(join(root, "existing"))).sort()).toEqual(["notes.txt", "page.md"]);
+
+      const rerun = await promoteProjectRoot(root, "existing");
+      expect(rerun).toMatchObject({ id, reused: true });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("does not silently replace another semantic Page role during Project promotion", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-project-promote-role-conflict-"));
+    try {
+      await mkdir(join(root, "existing"));
+      const id = createId();
+      await writeFile(
+        join(root, "existing", "page.md"),
+        createNidoPageDocument(id, "# Area\n", { role: "area" }),
+        "utf8",
+      );
+      await expect(promoteProjectRoot(root, "existing")).rejects.toThrow('already has role "area"');
+      expect(
+        readNidoPageMetadata(await readFile(join(root, "existing", "page.md"), "utf8")),
+      ).toMatchObject({
+        id,
+        role: "area",
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("blocks conversion when page.md exists but is not a canonical Nido Page", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-project-conflict-"));
+    try {
+      await mkdir(join(root, "existing"));
+      await writeFile(join(root, "existing", "page.md"), "# User page\n", "utf8");
+      await expect(promoteProjectRoot(root, "existing")).rejects.toThrow(
+        "Existing page.md is not a canonical Nido Page",
+      );
+      expect(await readFile(join(root, "existing", "page.md"), "utf8")).toBe("# User page\n");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

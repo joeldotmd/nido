@@ -1,0 +1,243 @@
+import { relative, resolve, sep } from "node:path";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
+import { isValidUuidv7 } from "../utils/id.js";
+import { requireTransferFs, type ExecutableTransferFileSystem } from "./transfer-filesystem.js";
+import {
+  completeTransferTransaction,
+  finalizeTransferDomainState,
+  removeSourceSafely,
+  rollbackCreatedTarget,
+} from "./transfer-execution.js";
+import { linkEditedSnapshotPaths, updateTransferLinks } from "./transfer-links.js";
+import {
+  claimTransfer,
+  isTransferRunning,
+  lockRecovery,
+  releaseTransfer,
+} from "./transfer-runner.js";
+import { verifySnapshotAt } from "./transfer-snapshot.js";
+import {
+  auditSource,
+  checkpointTransfer,
+  listTransferTransactionIds,
+  loadTransferTransaction,
+  peekTransferTransaction,
+  removeTransferTransaction,
+  transactionRelativePath,
+  tryWriteTransferAudit,
+} from "./transfer-state.js";
+import type { UnfinishedTransfer, UnreadableTransfer } from "./move-review.js";
+import type {
+  ContentTransferExecutionResult,
+  ContentTransferOptions,
+  TransferTransaction,
+} from "./transfer-types.js";
+
+export type { UnfinishedTransfer, UnreadableTransfer };
+
+function unfinishedTransfer(
+  tx: TransferTransaction,
+  id: string,
+): Omit<UnfinishedTransfer, "running"> {
+  // Recovery finds a record by its file name, so a record naming another ID can't be recovered.
+  if (tx.id !== id) throw new Error(`The record names another transfer: "${tx.id}"`);
+  const source = auditSource(tx);
+  const target = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
+  return {
+    id: tx.id,
+    operation: tx.operation,
+    sourcePath: source.scope === "nest" ? source.path : source.name,
+    targetPath: relative(tx.nestRootPath, target).split(sep).join("/") || ".",
+    startedAt: tx.startedAt,
+    recovery: tx.stage === "copying" ? "roll-back" : "finish",
+  };
+}
+
+/**
+ * The Nest's unfinished transfers, oldest first. A record that can't be read is listed apart, so
+ * it neither hides the others nor goes unnoticed.
+ */
+export async function listUnfinishedTransfers(
+  nestRootPath: string,
+  options: Pick<ContentTransferOptions, "fs"> = {},
+): Promise<{ transfers: UnfinishedTransfer[]; unreadable: UnreadableTransfer[] }> {
+  const fs = options.fs ?? nodeFileSystem;
+  requireTransferFs(fs);
+  const root = resolve(nestRootPath);
+  const transfers: UnfinishedTransfer[] = [];
+  const unreadable: UnreadableTransfer[] = [];
+  for (const id of await listTransferTransactionIds(fs, root)) {
+    try {
+      // A transfer may be running: read it the way that's safe while it saves, and skip it once
+      // it has finished.
+      const tx = await peekTransferTransaction(fs, root, id);
+      if (!tx) continue;
+      transfers.push({ ...unfinishedTransfer(tx, id), running: await isTransferRunning(tx) });
+    } catch (error) {
+      unreadable.push({
+        id,
+        path: transactionRelativePath(id),
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  transfers.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  return { transfers, unreadable };
+}
+
+export async function recoverContentTransfer(
+  nestRootPath: string,
+  id: string,
+  options: ContentTransferOptions = {},
+): Promise<ContentTransferExecutionResult> {
+  const fs = options.fs ?? nodeFileSystem;
+  requireTransferFs(fs);
+  const now = options.now ?? (() => new Date().toISOString());
+  // The ID names a file under `.nido`, so nothing but an ID may reach the path.
+  if (!isValidUuidv7(id)) throw new Error(`Unable to recover "${id}": it isn't a transfer ID.`);
+  const noTransfer = new Error(
+    `Unable to recover "${id}": this Nest has no unfinished transfer with that ID.`,
+  );
+  if (!(await listTransferTransactionIds(fs, resolve(nestRootPath))).includes(id)) throw noTransfer;
+  const unlock = await lockRecovery(fs, resolve(nestRootPath), id);
+  try {
+    // Read only under the lock: a recovery that held it before may have finished the transfer.
+    if (!(await listTransferTransactionIds(fs, resolve(nestRootPath))).includes(id)) {
+      throw noTransfer;
+    }
+    const tx = await loadRecord(fs, nestRootPath, id);
+    if (await isTransferRunning(tx)) {
+      throw new Error(`Unable to recover "${id}": it's still running.`);
+    }
+    return await recoverClaimed(fs, tx, now);
+  } finally {
+    await unlock();
+  }
+}
+
+async function loadRecord(
+  fs: ExecutableTransferFileSystem,
+  nestRootPath: string,
+  id: string,
+): Promise<TransferTransaction> {
+  return (
+    loadTransferTransaction(fs, resolve(nestRootPath), id)
+      // The list's checks too, so recovery never acts on a transfer other than the one named.
+      .then((loaded) => {
+        unfinishedTransfer(loaded, id);
+        return loaded;
+      })
+      .catch((error) => {
+        // A schema error can run over many lines; the record's path says where to look.
+        const reason = (error instanceof Error ? error.message : String(error)).split("\n")[0];
+        throw new Error(
+          `Unable to read transfer "${id}" (\`${transactionRelativePath(id)}\`): ${reason}`,
+        );
+      })
+  );
+}
+
+async function recoverClaimed(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  now: () => string,
+): Promise<ContentTransferExecutionResult> {
+  const transactionPath = resolvePathWithinRoot(
+    tx.nestRootPath,
+    transactionRelativePath(tx.id),
+  ).absolutePath;
+  const targetAbsolute = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
+  const sourceAbsolute = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
+
+  // Named in the record, so another process doesn't recover it at the same time.
+  await claimTransfer(tx);
+  try {
+    await checkpointTransfer(fs, tx, now);
+    return await recoverTransfer(fs, tx, transactionPath, targetAbsolute, sourceAbsolute, now);
+  } finally {
+    await releaseTransfer(fs, tx, now);
+  }
+}
+
+async function recoverTransfer(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  transactionPath: string,
+  targetAbsolute: string,
+  sourceAbsolute: string,
+  now: () => string,
+): Promise<ContentTransferExecutionResult> {
+  try {
+    if (tx.stage === "copying") {
+      const rollback = await rollbackCreatedTarget(fs, tx);
+      if (!rollback.complete) {
+        await tryWriteTransferAudit(fs, tx, "interrupted", true, now);
+        return {
+          status: "interrupted",
+          id: tx.id,
+          message: rollback.message ?? "Transfer rollback requires manual resolution",
+          recovery: "required",
+          transactionPath,
+        };
+      }
+      const audited = await tryWriteTransferAudit(fs, tx, "rolled-back", true, now);
+      if (!audited) {
+        return {
+          status: "interrupted",
+          id: tx.id,
+          message: "Transfer rollback completed but audit finalization still requires recovery",
+          recovery: "required",
+          transactionPath,
+        };
+      }
+      await removeTransferTransaction(fs, tx.nestRootPath, tx.id);
+      return {
+        status: "interrupted",
+        id: tx.id,
+        message: "Interrupted transfer rolled back safely",
+        recovery: "rolled-back",
+        transactionPath: null,
+      };
+    }
+
+    // Once the link step has started, moved files may hold their new links.
+    const edited =
+      tx.stage === "updating-links" || tx.stage === "finalizing"
+        ? linkEditedSnapshotPaths(tx)
+        : new Set<string>();
+    if (!(await verifySnapshotAt(fs, targetAbsolute, tx.snapshot, edited))) {
+      throw new Error("Unable to verify the transfer destination during recovery");
+    }
+    if (tx.operation === "copy") {
+      if (!(await verifySnapshotAt(fs, sourceAbsolute, tx.snapshot))) {
+        throw new Error("Recovery found changed copy source");
+      }
+      await finalizeTransferDomainState(fs, tx);
+      return await completeTransferTransaction(fs, tx, true, now);
+    }
+
+    if (tx.stage !== "updating-links" && tx.stage !== "finalizing") {
+      tx.stage = "removing-source";
+      await checkpointTransfer(fs, tx, now);
+      await removeSourceSafely(fs, tx, now);
+      if (await fs.stat(sourceAbsolute)) {
+        throw new Error("Unable to finish cleaning up the move's source during recovery");
+      }
+      if (!(await verifySnapshotAt(fs, targetAbsolute, tx.snapshot))) {
+        throw new Error("Recovery destination verification failed after move cleanup");
+      }
+    }
+    if (tx.stage !== "finalizing") {
+      tx.stage = "updating-links";
+      await checkpointTransfer(fs, tx, now);
+      await updateTransferLinks(fs, tx, now);
+    }
+    await finalizeTransferDomainState(fs, tx);
+    return await completeTransferTransaction(fs, tx, true, now);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await tryWriteTransferAudit(fs, tx, "interrupted", true, now);
+    return { status: "interrupted", id: tx.id, message, recovery: "required", transactionPath };
+  }
+}

@@ -1,0 +1,131 @@
+import type { RequestAnswer } from "../../contract";
+import type { StartedAgent } from "../acp/connect";
+import type { ClientInfo } from "../acp/v1";
+import type { ChatsHost } from "../host";
+
+/**
+ * What the engine logs. IDs and counts only: never a message, a reply, a path or an error's text,
+ * which can hold what the user or the agent wrote.
+ */
+export type EngineLogEvent =
+  | { event: "chats.engine.events_not_saved"; thread: string; count: number }
+  | { event: "chats.engine.transcript_not_written"; thread: string; turn: string }
+  | { event: "chats.engine.step_not_saved"; thread: string; turn: string }
+  | { event: "chats.engine.turn_not_started"; thread: string; turn: string }
+  | { event: "chats.engine.turn_failed"; thread: string; turn: string; agent: string; code: number }
+  | { event: "chats.engine.hand_off_not_sent"; thread: string; turn: string }
+  | { event: "chats.engine.stuck_agent_stopped"; thread: string; turn: string }
+  | { event: "chats.engine.stuck_session_closed"; thread: string; turn: string }
+  | { event: "chats.engine.idle_agent_stopped"; agent: string; chats: number }
+  | { event: "chats.engine.agent_restarting"; agent: string; waitMs: number };
+
+export type EngineLog = (event: EngineLogEvent) => void;
+
+/**
+ * What tells one of an agent's processes from another: chats whose agent gives the same one share a
+ * process. A different account, version or start setting needs a process of its own.
+ */
+export type ProcessIdentity = {
+  /** The account: the agent's config folder, such as `CODEX_HOME`. */
+  account: string;
+  version: string;
+  command: string;
+  args: readonly string[];
+  env: Readonly<Record<string, string>>;
+};
+
+/**
+ * An agent's start that failed with its own sentence for the chat, such as "Unable to start Claude
+ * Agent: `claude` isn't installed on this computer". The chat shows it as it is.
+ */
+export class AgentStartError extends Error {}
+
+/** The agent's program quit, or closed its output, before it finished starting. */
+export class AgentQuitError extends Error {
+  constructor() {
+    super("The agent's program quit during startup.");
+  }
+}
+
+/** How the engine runs one agent. The agent's own module gives it. */
+export type EngineAgent = {
+  /** The reply's heading in the transcript, such as "Claude Agent". */
+  name: string;
+  /**
+   * Starts the agent's program in the chat's folder. A shared process starts in the folder of the
+   * chat that needed it first; each session still has its own folder. A start that knows why it
+   * failed throws an `AgentStartError` that says so.
+   */
+  start(cwd: string): Promise<StartedAgent>;
+  /**
+   * Set when one process serves every chat with the same identity, as a Codex adapter can. Left
+   * out, each chat starts its own process.
+   */
+  sharedProcess?: ProcessIdentity;
+  /**
+   * The command that signs the agent in, run in a terminal. A turn that fails for want of sign-in
+   * names it. Left out, that turn says only to sign in.
+   */
+  signInCommand?: string;
+  /** The agent's option ID for each answer the user can give a permission request. */
+  answers: Record<RequestAnswer, string>;
+  /**
+   * Set when the agent ends its turn after a deny, as Codex does with its "cancel" option. Left
+   * out, the turn goes on after a deny, as with Claude Code's "reject".
+   */
+  denyEndsTurn?: boolean;
+  /**
+   * The mode a chat runs in while it hasn't chosen one, set on its session before each turn. Left
+   * out, such a chat runs in whatever mode the agent starts in, which can be the user's own
+   * default, such as one that asks for nothing.
+   */
+  startMode?: string;
+  /**
+   * The process ID of the agent's own program when it still works on session `sessionId` with its
+   * adapter gone, else null. Only an agent that can outlive its adapter has it.
+   */
+  orphan?(sessionId: string): Promise<number | null>;
+};
+
+export type EngineOptions = {
+  host: Pick<ChatsHost, "writeTranscript" | "nestFolder" | "stateFolder">;
+  /** The agent with this ID, or undefined when Chats has none. */
+  agent(agentId: string): EngineAgent | undefined;
+  /** How Chats names itself to an agent in `initialize`. */
+  clientInfo: ClientInfo;
+  log: EngineLog;
+  /**
+   * How long an agent gets to end a stopped turn before its program is stopped. `stopWaitMs` when
+   * left out.
+   */
+  stopWaitMs?: number;
+  /** How often to look again for an orphaned agent. `orphanCheckMs` when left out. */
+  orphanCheckMs?: number;
+  /** How long an untouched chat keeps its agent running. `keepWarmMs` when left out. */
+  keepWarmMs?: number;
+  /** The waits before a crashed shared process starts again. `restartWait` when left out. */
+  restartWait?: RestartWait;
+};
+
+/** How long an agent gets to end a stopped turn before its program is stopped. */
+export const stopWaitMs = 5_000;
+
+/** How often the engine looks again for an orphaned agent that holds a turn open. */
+export const orphanCheckMs = 1_000;
+
+/**
+ * How long a chat nobody touches keeps its agent running once nothing runs. A constant
+ * until Settings has a "Keep-warm time" row.
+ */
+export const keepWarmMs = 30 * 60_000;
+
+/** The waits before a crashed shared process starts again, as the daemon waits for the service. */
+export type RestartWait = {
+  /** The wait after a first crash. Each crash in a row doubles it, up to `maxMs`. */
+  firstMs: number;
+  maxMs: number;
+  /** A process that ran this long before it crashed counts as a first crash again. */
+  steadyMs: number;
+};
+
+export const restartWait: RestartWait = { firstMs: 1_000, maxMs: 60_000, steadyMs: 60_000 };

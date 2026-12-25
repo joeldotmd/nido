@@ -1,0 +1,51 @@
+# dependencies (bun install)
+node_modules
+
+# output
+out
+dist
+*.tgz
+
+# code coverage
+coverage
+*.lcov
+
+# logs
+logs
+_.log
+report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+
+# dotenv environment variable files, except an example with no real values
+.env
+.env.*
+!.env.example
+
+# caches
+.eslintcache
+.cache
+*.tsbuildinfo
+.opensrc
+
+# IntelliJ based IDEs
+.idea
+
+# Finder (MacOS) folder config
+.DS_Store
+
+# Storybook
+*storybook.log
+storybook-static
+
+# Git worktrees
+/.worktrees/
+
+# Scratch files: logs, throwaway scripts and screenshots (.agents/rules/change-discipline.md)
+/.scratch/
+
+# Ignore a skills folder that tools place in the repository root. Prettier reads this file too,
+# so its files don't break the format check.
+/skills/
+
+# Playwright
+/e2e/test-results/
+/e2e/real-home/output/

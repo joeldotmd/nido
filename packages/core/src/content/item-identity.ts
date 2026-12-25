@@ -1,0 +1,192 @@
+import { join, resolve } from "node:path";
+import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
+import { createId } from "../utils/id.js";
+import { isInternal } from "./catalog-items.js";
+import { acquireCatalogLock, CatalogBusyError } from "./catalog-state.js";
+import type { ItemIdentityKind, ItemIdentityRecord } from "./catalog-types.js";
+import type { EnsuredItemId } from "./content-contract.js";
+import { identifyNonPageContent } from "./content-identity.js";
+import { hasGitMarker, repositoryRootBelowNest } from "./git-repository.js";
+import type { IdMap } from "./id-map.js";
+import { inspectContent, resolveContentPath } from "./inspect.js";
+import {
+  activeRecordsFor,
+  isIdTaken,
+  loadIdentityRecords,
+  removeItemIdentityRecord,
+  saveItemIdentityRecord,
+} from "./item-identity-records.js";
+import { writeMarkdownId } from "./markdown-id-write.js";
+import { readPageHead } from "./page-head-cache.js";
+import { ItemIdentityError, type PageNode } from "./types.js";
+
+export type EnsureItemIdFileSystem = FileSystem &
+  Required<
+    Pick<
+      FileSystem,
+      "describe" | "readBytes" | "chmod" | "chown" | "syncFile" | "writeTextExclusive"
+    >
+  >;
+
+export type EnsureItemIdOptions = {
+  fs?: EnsureItemIdFileSystem;
+  /** The Nest's ID owners. With it, a copy whose ID another path owns gets a new ID. */
+  idMap?: IdMap;
+  /** Makes each new ID; the demo answers use it so their IDs stay the same between runs. */
+  idFactory?: () => string;
+};
+
+type Context = {
+  root: string;
+  fs: EnsureItemIdFileSystem;
+  createId: () => string;
+  /** Whether another path owns `id`. */
+  isCopy: (id: string, path: string) => boolean;
+};
+
+/**
+ * Saves `record` under the catalog lock, replacing the record for `replaces`. If another call gave
+ * the path an ID first, that ID wins. An ID another path's record already has is swapped for a new
+ * one. Returns the path's ID.
+ */
+async function saveRecord(
+  { root, fs, createId }: Context,
+  record: ItemIdentityRecord,
+  replaces?: string,
+): Promise<string> {
+  const release = await acquireCatalogLock(root, fs);
+  try {
+    const records = await loadIdentityRecords(root, fs);
+    const existing = activeRecordsFor(records, record.path, record.kind).find(
+      (other) => other.id !== replaces,
+    );
+    if (existing) return existing.id;
+    const taken = isIdTaken(records, record.id, record.path);
+    const saved = taken ? { ...record, id: createId() } : record;
+    await saveItemIdentityRecord(root, saved, fs);
+    if (replaces) await removeItemIdentityRecord(root, replaces, fs);
+    return saved.id;
+  } finally {
+    await release();
+  }
+}
+
+async function activeRecord(
+  { root, fs }: Context,
+  path: string,
+  kind: ItemIdentityKind,
+): Promise<ItemIdentityRecord | undefined> {
+  return activeRecordsFor(await loadIdentityRecords(root, fs), path, kind)[0];
+}
+
+/** A record-kept ID for anything but Markdown, files and folders. */
+async function recordedId(
+  context: Context,
+  path: string,
+  kind: ItemIdentityKind,
+): Promise<EnsuredItemId> {
+  const current = await activeRecord(context, path, kind);
+  if (current && !context.isCopy(current.id, path)) {
+    return { id: current.id, created: false, store: "records" };
+  }
+  const record: ItemIdentityRecord = {
+    schema: "nido.item-identity.v1",
+    id: context.createId(),
+    kind,
+    path,
+    status: "active",
+  };
+  const id = await saveRecord(context, record, current?.id);
+  return { id, created: true, store: "records" };
+}
+
+/**
+ * The record wins, then the frontmatter's ID; otherwise a new ID is written into the frontmatter.
+ * Inside a repository below the Nest top, or when the frontmatter can't be edited safely, the ID
+ * goes in a record and the file isn't touched.
+ */
+async function markdownId(context: Context, page: PageNode): Promise<EnsuredItemId> {
+  const { root, fs, isCopy, createId } = context;
+  const current = await activeRecord(context, page.path, "page");
+  if (current && !isCopy(current.id, page.path)) {
+    return { id: current.id, created: false, store: "records" };
+  }
+
+  const filePath = join(root, page.pagePath);
+  const details = await fs.describe(filePath);
+  if (details?.kind !== "file") {
+    throw new ItemIdentityError("item-changed", `The Page file is gone: "${page.pagePath}"`);
+  }
+  const { id: frontmatterId } = await readPageHead(filePath, details, fs);
+  const ownId = frontmatterId && !isCopy(frontmatterId, page.path) ? frontmatterId : null;
+  // A Page folder that is itself a repository holds its `page.md` too.
+  const leaveFile =
+    page.repository !== undefined || (await repositoryRootBelowNest(root, page.path, fs)) !== null;
+
+  if (!current && ownId && !leaveFile) {
+    return { id: ownId, created: false, store: "frontmatter" };
+  }
+  if (!current && !ownId && !leaveFile) {
+    const id = createId();
+    if (await writeMarkdownId(fs, filePath, id)) return { id, created: true, store: "frontmatter" };
+  }
+  // A record wins over the frontmatter. A repository's own frontmatter ID is recorded as it is.
+  const record: ItemIdentityRecord = {
+    schema: "nido.item-identity.v1",
+    id: (!current && ownId) || createId(),
+    kind: "page",
+    path: page.path,
+    status: "active",
+  };
+  const id = await saveRecord(context, record, current?.id);
+  return { id, created: id !== ownId, store: "records" };
+}
+
+/**
+ * Use on open only. Listing must never assign IDs. Keep IDs in editable Markdown frontmatter when
+ * safe, otherwise in records. Protected paths raise `not-identifiable` and paths outside the Nest
+ * raise `outside-root`.
+ */
+export async function ensureItemId(
+  nestRoot: string,
+  path: string,
+  options: EnsureItemIdOptions = {},
+): Promise<EnsuredItemId> {
+  const fs = options.fs ?? nodeFileSystem;
+  const root = resolve(nestRoot);
+  const { relativePath } = resolveContentPath(root, path);
+  if (relativePath === "." || isInternal(relativePath)) {
+    throw new ItemIdentityError("not-identifiable", `Unable to give this item an ID: "${path}"`);
+  }
+  const context: Context = {
+    root,
+    fs,
+    createId: options.idFactory ?? createId,
+    isCopy: (id, itemPath) => {
+      const owner = options.idMap?.get(id);
+      return owner !== undefined && owner !== itemPath;
+    },
+  };
+
+  try {
+    const isRepositoryRoot = (absolutePath: string) => hasGitMarker(absolutePath, fs);
+    const entry = await inspectContent(root, relativePath, { fs, isRepositoryRoot });
+    if ("kind" in entry && entry.kind === "page") return await markdownId(context, entry);
+    if ("kind" in entry && (entry.kind === "file" || entry.kind === "container")) {
+      const { record, reused } = await identifyNonPageContent(root, entry.path, {
+        fs,
+        idFactory: context.createId,
+      });
+      return { id: record.id, created: !reused, store: "records" };
+    }
+    const kind = "kind" in entry ? entry.kind : entry.entryKind;
+    // A broken reference keeps the kind it has when it's fixed.
+    return await recordedId(context, entry.path, kind === "invalid-reference" ? "reference" : kind);
+  } catch (error) {
+    if (error instanceof CatalogBusyError) {
+      // Core's busy message names the Nest's absolute path, which callers may pass on.
+      throw new ItemIdentityError("catalog-busy", "The catalog is busy; try again.");
+    }
+    throw error;
+  }
+}

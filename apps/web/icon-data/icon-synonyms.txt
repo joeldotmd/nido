@@ -1,0 +1,52 @@
+# Nido icon synonyms: words that mean the same thing when searching for an icon.
+# Searching any word in a group also finds icons named or tagged with the group's other words,
+# in Hugeicons, Lucide and Solar alike. Synonym matches rank after name and tag matches.
+#
+# To extend it: one group per line, comma-separated, lower case, single words.
+# A word may appear in only one group, so add words to an existing group before starting a new one.
+# The build checks both rules. Lucide's tags (lucide-static's tags.json) are a good place to look.
+home, house, building, residence
+trash, delete, bin, remove, garbage, rubbish
+settings, gear, cog, preferences, options
+search, find, magnifier, magnifying, lens
+close, cancel, cross, dismiss
+back, previous, left
+forward, next, right
+up, top, ascending
+down, bottom, descending
+copy, duplicate, clone
+link, chain, url, hyperlink
+share, send, export
+favorite, star, like
+history, recent, clock, time
+more, ellipsis, dots, overflow, menu
+sidebar, panel, drawer
+file, document, page, paper
+folder, directory
+list, rows, bullets
+grid, tiles, layout
+sort, order, reorder
+check, tick, done, complete
+eye, view, see, show, visible, preview
+edit, pencil, pen, write
+add, plus, new, create
+minus, subtract
+download, import
+refresh, reload, sync, synchronize
+info, information, about, help
+warning, alert, caution, danger
+user, person, account, profile
+mail, email, envelope, letter
+calendar, date, event
+lock, padlock, secure
+key, password
+notification, bell, reminder
+image, picture, photo
+message, chat, comment, conversation
+code, source, programming
+terminal, console, shell, command
+project, workspace
+repository, repo, git
+collapse, shrink, fold
+expand, grow, unfold
+checklist, todo, tasks

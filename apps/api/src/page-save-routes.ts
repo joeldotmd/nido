@@ -1,0 +1,581 @@
+import {
+  ContentInspectError,
+  findItemById,
+  findItemByPath,
+  findTrashedForId,
+  loadRegisteredNests,
+  mdastParser,
+  refreshNestCatalog,
+  restoreFromTrash,
+  restorePageFile,
+  savePageFile,
+  textRevision,
+  type PageFileSaveRequest,
+  type PageHeadCache,
+  type RegisteredNest,
+} from "@nido/core";
+import type {
+  PageRestoreAnswer,
+  PageRestoreBody,
+  PageSaveAnswer,
+  PageSaveBody,
+} from "@nido/core/content-contract";
+import { Ajv } from "ajv";
+import type { FastifyInstance, FastifyReply, FastifyRequest, FastifySchemaCompiler } from "fastify";
+import type { KeptIdMaps } from "./kept-id-maps.js";
+import { createLookupRefresh, type LookupRefresh } from "./lookup-refresh.js";
+import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
+import { readWebTableColumnPadding } from "./web-settings.js";
+
+/**
+ * The largest save this route reads. A save that merges carries the Page's whole start text, and
+ * a big paste or a select-all delete carries many blocks; the API's usual 1 MiB is too little.
+ */
+export const PAGE_SAVE_BODY_LIMIT = 64 * 1024 * 1024;
+
+/**
+ * How deep formatting may nest in a save: marks and links inside each other. The editor never
+ * comes close. Core's Markdown writer slows sharply with depth (80 deep takes a second, 160 deep
+ * 13s, and nothing else is answered meanwhile), so a body nested deeper is refused before
+ * anything reads it.
+ */
+export const MAX_FORMATTING_DEPTH = 32;
+
+/**
+ * How deep blocks may nest in a save: lists in lists, quotes, callouts, any block inside a block,
+ * the outermost block of an edit counting as 1. A body nested thousands deep would overflow the
+ * schema check, which reads blocks by calling itself, so it's refused first.
+ */
+export const MAX_BLOCK_DEPTH = 32;
+
+const nullableString = { type: ["string", "null"] } as const;
+
+/** How deep a save or restore body nests, as far as `bodyNesting` read it. */
+export type BodyNesting = { formatting: number; blocks: number };
+
+/**
+ * Measure how deep the formatting and blocks of a save or restore body nest. Read every field,
+ * including callout titles and table cells, and accept any shape, since this runs before schema
+ * validation. Use an explicit stack so deeply nested input can't overflow the call stack.
+ *
+ * Count a formatting level for a node with a string `type` and a `children` array, such as marks
+ * and links. Count a block for a string `kind` and no string `type`, which excludes callout data.
+ * Stop at the first depth beyond `MAX_FORMATTING_DEPTH` or `MAX_BLOCK_DEPTH`, so a depth over its
+ * limit means only "over".
+ */
+export function bodyNesting(body: unknown): BodyNesting {
+  const deepest: BodyNesting = { formatting: 0, blocks: 0 };
+  const pending: Array<{ value: unknown; at: BodyNesting }> = [
+    { value: body, at: { formatting: 0, blocks: 0 } },
+  ];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { value, at } = next;
+    if (Array.isArray(value)) {
+      for (const item of value) pending.push({ value: item, at });
+      continue;
+    }
+    if (!isObject(value)) continue;
+    const typed = typeof value.type === "string";
+    const here = {
+      formatting: at.formatting + (typed && Array.isArray(value.children) ? 1 : 0),
+      blocks: at.blocks + (!typed && typeof value.kind === "string" ? 1 : 0),
+    };
+    deepest.formatting = Math.max(deepest.formatting, here.formatting);
+    deepest.blocks = Math.max(deepest.blocks, here.blocks);
+    if (here.formatting > MAX_FORMATTING_DEPTH || here.blocks > MAX_BLOCK_DEPTH) break;
+    for (const [key, field] of Object.entries(value)) {
+      // What sits beside `children` is at the depth of the thing that holds it.
+      pending.push({ value: field, at: key === "children" ? here : at });
+    }
+  }
+  return { ...deepest };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** Refuses a body whose formatting or blocks nest past their limits. */
+async function refuseDeepNesting(request: FastifyRequest, reply: FastifyReply) {
+  const nesting = bodyNesting(request.body);
+  const refusal =
+    nesting.blocks > MAX_BLOCK_DEPTH
+      ? {
+          code: "blocks-too-deep",
+          message: `Blocks are nested more than ${MAX_BLOCK_DEPTH} levels deep.`,
+        }
+      : nesting.formatting > MAX_FORMATTING_DEPTH
+        ? {
+            code: "formatting-too-deep",
+            message: `Formatting is nested more than ${MAX_FORMATTING_DEPTH} levels deep.`,
+          }
+        : null;
+  if (refusal) await reply.code(400).send({ error: refusal });
+}
+
+/**
+ * Checks this route's body without changing it. Fastify's own validator turns a value into the
+ * type the schema asks for when it can, so a text of `null` would be saved as an empty one.
+ */
+const exactValidator = new Ajv({ coerceTypes: false, removeAdditional: true, allErrors: false });
+const exactly: FastifySchemaCompiler<object> = ({ schema }) => exactValidator.compile(schema);
+
+/**
+ * Validate `PageSaveBody` and its `PageEdit` values before passing them to Core. Omit
+ * `additionalProperties: false` inside `oneOf` because Fastify strips unrecognized fields while
+ * trying each branch. Testing a heading could erase a paragraph's `inline`.
+ */
+const saveBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["path", "id", "revision", "edits"],
+  properties: {
+    path: { type: "string", minLength: 1 },
+    id: { type: "string", minLength: 1 },
+    revision: { type: "string", minLength: 1 },
+    startText: { type: "string" },
+    startBom: { type: "boolean" },
+    saveAnyway: { type: "boolean" },
+    edits: { type: "array", items: { $ref: "#/definitions/edit" } },
+  },
+  definitions: {
+    edit: {
+      type: "object",
+      additionalProperties: false,
+      required: ["parent", "from", "to", "blocks"],
+      properties: {
+        parent: nullableString,
+        from: { type: "integer", minimum: 0 },
+        to: { type: "integer", minimum: 0 },
+        blocks: { type: "array", items: { $ref: "#/definitions/block" } },
+      },
+    },
+    block: {
+      oneOf: [
+        {
+          type: "object",
+          required: ["kind", "key"],
+          properties: { kind: { const: "keep" }, key: { type: "string" } },
+        },
+        {
+          type: "object",
+          required: ["kind", "data", "continues", "children"],
+          properties: {
+            kind: { const: "new" },
+            data: { $ref: "#/definitions/blockData" },
+            continues: nullableString,
+            children: { type: "array", items: { $ref: "#/definitions/block" } },
+          },
+        },
+        {
+          type: "object",
+          required: ["kind", "text", "front"],
+          properties: {
+            kind: { const: "exact" },
+            text: { type: "string" },
+            front: { type: "string" },
+          },
+        },
+      ],
+    },
+    blockData: {
+      oneOf: [
+        {
+          type: "object",
+          required: ["type", "depth", "inline"],
+          properties: {
+            type: { const: "heading" },
+            depth: { enum: [1, 2, 3, 4, 5, 6] },
+            inline: { $ref: "#/definitions/inlines" },
+          },
+        },
+        {
+          type: "object",
+          required: ["type", "inline"],
+          properties: { type: { const: "paragraph" }, inline: { $ref: "#/definitions/inlines" } },
+        },
+        {
+          type: "object",
+          required: ["type", "ordered", "start"],
+          properties: {
+            type: { const: "list" },
+            ordered: { type: "boolean" },
+            start: { type: ["integer", "null"], minimum: 0 },
+          },
+        },
+        {
+          type: "object",
+          required: ["type", "checked", "inline"],
+          properties: {
+            type: { const: "list-item" },
+            checked: { type: ["boolean", "null"] },
+            inline: { $ref: "#/definitions/inlines" },
+          },
+        },
+        {
+          type: "object",
+          required: ["type"],
+          properties: { type: { enum: ["quote", "thematic-break"] } },
+        },
+        {
+          type: "object",
+          required: ["type", "lang", "text"],
+          properties: { type: { const: "code" }, lang: nullableString, text: { type: "string" } },
+        },
+        {
+          type: "object",
+          required: ["type", "kind", "title"],
+          properties: {
+            type: { const: "callout" },
+            kind: { type: "string", minLength: 1 },
+            title: { $ref: "#/definitions/inlines" },
+            readFrom: {
+              type: "object",
+              required: ["text", "front"],
+              additionalProperties: false,
+              properties: { text: { type: "string" }, front: { type: "string" } },
+            },
+          },
+        },
+        {
+          type: "object",
+          required: ["type", "name", "argument"],
+          properties: {
+            type: { const: "colon-fence" },
+            name: { type: "string", minLength: 1 },
+            argument: nullableString,
+            readFrom: {
+              type: "object",
+              required: ["text", "front"],
+              additionalProperties: false,
+              properties: { text: { type: "string" }, front: { type: "string" } },
+            },
+          },
+        },
+        {
+          type: "object",
+          required: ["type", "text", "name"],
+          properties: {
+            type: { const: "source" },
+            text: { type: "string" },
+            name: nullableString,
+          },
+        },
+        {
+          type: "object",
+          required: ["type", "align", "rows"],
+          properties: {
+            type: { const: "table" },
+            align: { type: "array", items: { $ref: "#/definitions/tableAlign" } },
+            rows: {
+              type: "array",
+              items: { type: "array", items: { $ref: "#/definitions/tableCell" } },
+            },
+          },
+        },
+      ],
+    },
+    tableCell: {
+      oneOf: [
+        {
+          type: "object",
+          required: ["kind", "row", "column"],
+          properties: {
+            kind: { const: "keep" },
+            row: { type: "integer", minimum: 0 },
+            column: { type: "integer", minimum: 0 },
+          },
+        },
+        {
+          type: "object",
+          required: ["kind", "inline"],
+          properties: { kind: { const: "new" }, inline: { $ref: "#/definitions/inlines" } },
+        },
+      ],
+    },
+    tableAlign: {
+      oneOf: [
+        {
+          type: "object",
+          required: ["kind", "column"],
+          properties: { kind: { const: "keep" }, column: { type: "integer", minimum: 0 } },
+        },
+        {
+          type: "object",
+          required: ["kind", "align"],
+          properties: {
+            kind: { const: "new" },
+            align: { enum: ["left", "center", "right", null] },
+          },
+        },
+      ],
+    },
+    inlines: { type: "array", items: { $ref: "#/definitions/inline" } },
+    inline: {
+      oneOf: [
+        {
+          type: "object",
+          required: ["type", "value"],
+          properties: { type: { enum: ["text", "code"] }, value: { type: "string" } },
+        },
+        {
+          type: "object",
+          required: ["type", "children"],
+          properties: {
+            type: { enum: ["emphasis", "strong", "strike", "underline"] },
+            children: { $ref: "#/definitions/inlines" },
+          },
+        },
+        {
+          type: "object",
+          required: ["type", "href", "title", "children"],
+          properties: {
+            type: { const: "link" },
+            href: { type: "string" },
+            title: nullableString,
+            children: { $ref: "#/definitions/inlines" },
+          },
+        },
+        {
+          type: "object",
+          required: ["type"],
+          properties: { type: { const: "break" } },
+        },
+        {
+          type: "object",
+          required: ["type", "source"],
+          properties: {
+            type: { enum: ["wiki-link", "image", "html"] },
+            source: { type: "string" },
+          },
+        },
+      ],
+    },
+  },
+} as const;
+
+/** `PageRestoreBody`, with the same edits as a save. */
+const restoreBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["path", "id", "startText", "startBom", "edits"],
+  properties: {
+    path: { type: "string", minLength: 1 },
+    id: { type: "string", minLength: 1 },
+    startText: { type: "string" },
+    startBom: { type: "boolean" },
+    edits: saveBodySchema.properties.edits,
+  },
+  definitions: saveBodySchema.definitions,
+} as const;
+
+/** The HTTP status of each answer. Only `saved` and `restored` wrote anything. */
+const ANSWER_STATUS: Record<PageSaveAnswer["status"] | PageRestoreAnswer["status"], number> = {
+  saved: 200,
+  restored: 201,
+  "send-start-text": 409,
+  "start-text-mismatch": 409,
+  "changed-again": 409,
+  "read-only": 409,
+  "names-taken": 409,
+  refused: 422,
+  "not-permitted": 403,
+  "not-found": 404,
+};
+
+type PageSaveRoutesOptions = {
+  homePath: string;
+  headCache: PageHeadCache;
+  idMaps: KeptIdMaps;
+  /** Core's save. Tests pass one that answers what a real file can't be made to here. */
+  save?: typeof savePageFile;
+  /** Core's catalog refresh, after a restore. Tests pass one that finds the catalog busy. */
+  refreshCatalog?: typeof refreshNestCatalog;
+  /** Refreshes a Nest's catalog when a save misses a Page its record says is there. */
+  refresh?: LookupRefresh;
+};
+
+/**
+ * `POST /v1/nests/:nestId/items/document/edits` saves a Page's edits (`PageSaveBody`) and answers
+ * a `PageSaveAnswer`. The Page is found at its path when the item there has its ID, else by that
+ * ID in any Nest, IDs in Nido's records included, so a renamed or moved Page is still saved.
+ * `POST /v1/nests/:nestId/items/document/restore` puts a deleted Page back (`PageRestoreBody`,
+ * answered with a `PageRestoreAnswer`): from the Nest's trash when it's there, else rebuilt from
+ * the text sent, or saves it when it's back already. Saves and restores of one Page wait for each
+ * other.
+ */
+export async function registerPageSaveRoutes(
+  app: FastifyInstance,
+  options: PageSaveRoutesOptions,
+): Promise<void> {
+  const {
+    homePath,
+    headCache,
+    idMaps,
+    save: saveFile = savePageFile,
+    refreshCatalog = refreshNestCatalog,
+    refresh = createLookupRefresh(),
+  } = options;
+  // The last save waiting or running for each Page ID.
+  const queues = new Map<string, Promise<unknown>>();
+
+  /** Runs `work` once every save queued before it for `id` has finished. */
+  function queued<Result>(id: string, work: () => Promise<Result>): Promise<Result> {
+    const running = (queues.get(id) ?? Promise.resolve()).then(work);
+    const settled = running.then(
+      () => undefined,
+      () => undefined,
+    );
+    queues.set(id, settled);
+    void settled.then(() => {
+      if (queues.get(id) === settled) queues.delete(id);
+    });
+    return running;
+  }
+
+  /** The ID of the item at `path`, or null when nothing is there. */
+  async function idAt(nest: RegisteredNest, path: string): Promise<string | null> {
+    try {
+      const item = await findItemByPath(nest.rootPath, path, {
+        idMap: await idMaps.get(nest),
+        headCache,
+      });
+      return item.id;
+    } catch (error) {
+      if (error instanceof ContentInspectError && error.code === "not-found") return null;
+      throw error;
+    }
+  }
+
+  /** Where the Page with `id` is: at `path` when that holds it, else wherever its ID is. */
+  async function locate(nest: RegisteredNest, path: string, id: string) {
+    if ((await idAt(nest, path)) === id) return { nest, path };
+    const nests = await loadRegisteredNests(homePath);
+    const lookup = await idMaps.lookup(nests);
+    const found = await findItemById(homePath, id, {
+      idMaps: lookup.idMaps,
+      freshIdMap: lookup.freshIdMap,
+      headCache,
+      refresh,
+    });
+    lookup.keep();
+    if ("missing" in found) return null;
+    const owner = nests.find((candidate) => candidate.id === found.nestId);
+    return owner ? { nest: owner, path: found.summary.path } : null;
+  }
+
+  /** Saves `request` to the Page at `place`. */
+  async function saveAt(
+    place: { nest: RegisteredNest; path: string },
+    request: PageFileSaveRequest,
+  ): Promise<Exclude<PageSaveAnswer, { status: "not-found" }>> {
+    const outcome = await saveFile(place.nest.rootPath, place.path, request, {
+      parser: mdastParser,
+      // The saving person's setting; the editor doesn't send it.
+      tableColumnPadding: await readWebTableColumnPadding(homePath),
+    });
+    if (outcome.status !== "saved") return outcome;
+    const { revision, change, retake, report } = outcome;
+    return {
+      status: "saved",
+      nestId: place.nest.id,
+      path: place.path,
+      revision,
+      change,
+      retake,
+      report,
+    };
+  }
+
+  async function save(nest: RegisteredNest, body: PageSaveBody): Promise<PageSaveAnswer> {
+    const place = await locate(nest, body.path, body.id);
+    if (!place) return { status: "not-found" };
+    const request = { revision: body.revision, edits: body.edits, writeAnyway: body.saveAnyway };
+    return saveAt(
+      place,
+      body.startText === undefined
+        ? request
+        : { ...request, startText: body.startText, startBom: body.startBom ?? false },
+    );
+  }
+
+  async function restore(nest: RegisteredNest, body: PageRestoreBody): Promise<PageRestoreAnswer> {
+    const { startText, startBom, edits } = body;
+    // A Page that's back already, here or elsewhere, is saved and merged: two files must never
+    // carry one ID.
+    const request = { revision: textRevision(startText, startBom), startText, startBom, edits };
+    const place = await locate(nest, body.path, body.id);
+    if (place) return saveAt(place, request);
+    // A Page in this Nest's trash comes back from there, with its ID, its folder and its pictures,
+    // beside whatever has its name now, as a rebuilt Page does; then the edits are saved on top.
+    const trashed = await findTrashedForId(homePath, body.id, { nestId: nest.id });
+    if (trashed && "trash" in trashed) {
+      let back;
+      try {
+        back = await restoreFromTrash(nest.rootPath, trashed.trash.entryId, {
+          authority: "local-api",
+          ifTaken: "keep-both",
+        });
+      } finally {
+        idMaps.forget(nest.id);
+      }
+      const saved = await saveAt({ nest, path: back.path }, request);
+      const { path, beside } = back;
+      // The Page is back either way: the answer says where, with the save's failure.
+      if (saved.status !== "saved") return { ...saved, restored: { path, beside } };
+      const { revision, change, retake } = saved;
+      return { status: "restored", nestId: nest.id, path, beside, revision, change, retake };
+    }
+    const outcome = await restorePageFile(
+      nest.rootPath,
+      body.path,
+      { startText, startBom, edits },
+      { parser: mdastParser, tableColumnPadding: await readWebTableColumnPadding(homePath) },
+    );
+    if (outcome.status !== "restored") return outcome;
+    const { path, beside, revision, change, retake } = outcome;
+    // In Git repositories only Nido's records hold the ID. Tell the catalog this new file is the
+    // same item so it regains its ID. The file is already written. Reporting a busy catalog as a
+    // failed restore would make Web restore a second copy.
+    try {
+      await refreshCatalog(nest.rootPath, {
+        source: "nido-operation",
+        intents: [{ type: "restore", id: body.id, path }],
+      });
+    } catch (error) {
+      app.log.warn({ err: error, path }, "The catalog didn't take the restored item's ID back.");
+    }
+    return { status: "restored", nestId: nest.id, path, beside, revision, change, retake };
+  }
+
+  app.post<{ Params: NestParams; Body: PageSaveBody }>(
+    "/v1/nests/:nestId/items/document/edits",
+    {
+      bodyLimit: PAGE_SAVE_BODY_LIMIT,
+      schema: { params: nestParamsSchema, body: saveBodySchema },
+      validatorCompiler: exactly,
+      // Before the schema check, which reads nesting by calling itself.
+      preValidation: refuseDeepNesting,
+    },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        const answer = await queued(request.body.id, () => save(nest, request.body));
+        return reply.code(ANSWER_STATUS[answer.status]).send(answer);
+      }),
+  );
+
+  app.post<{ Params: NestParams; Body: PageRestoreBody }>(
+    "/v1/nests/:nestId/items/document/restore",
+    {
+      bodyLimit: PAGE_SAVE_BODY_LIMIT,
+      schema: { params: nestParamsSchema, body: restoreBodySchema },
+      validatorCompiler: exactly,
+      preValidation: refuseDeepNesting,
+    },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        const answer = await queued(request.body.id, () => restore(nest, request.body));
+        return reply.code(ANSWER_STATUS[answer.status]).send(answer);
+      }),
+  );
+}

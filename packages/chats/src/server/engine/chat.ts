@@ -1,0 +1,929 @@
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { chatsStatePlaces, type ChatsThreadPlaces } from "@nido/core";
+import {
+  ChatsLimits,
+  KeySchema,
+  LabelSchema,
+  type ChatsEvent,
+  type RequestAnswer,
+  type SendMessageAnswer,
+  type SendMessageBody,
+  type ThreadState,
+  type TurnRecord,
+  type TurnStatus,
+} from "../../contract";
+import {
+  agentErrorText,
+  authRequiredCode,
+  needsSignIn,
+  type TurnEnd as AgentTurnEnd,
+  type AgentStep,
+  type BackgroundWork,
+  type PromptPart,
+} from "../acp/driver";
+import { openFolderCheckpoints, type FolderCheckpoints } from "../checkpoints/checkpoints";
+import { AgentProgramError } from "../process/agent-process";
+import type { ChatIndex } from "../index/chat-index";
+import { editsOnlyInside } from "../permissions/folder-edits";
+import { listEntry, rowId } from "../index/records";
+import {
+  sentKeys,
+  writeThreadState,
+  type StoredMessage,
+  type ThreadStateFile,
+} from "../thread-state/state";
+import type { ChatMoment } from "../threads/timeline-window";
+import type { TranscriptRow, TranscriptTurn } from "../transcript/format";
+import { indexedTranscript } from "../transcript/read";
+import type { TranscriptFile } from "../transcript/transcript-file";
+import { AgentConnection } from "./connection";
+import type { ChatEvents } from "./events";
+import { handOffEvent, handOffPrompt, handsOff, isHandOffRow, readsOnlyInside } from "./hand-off";
+import { KeepWarm } from "./idle";
+import {
+  AgentQuitError,
+  AgentStartError,
+  keepWarmMs,
+  orphanCheckMs,
+  stopWaitMs,
+  type EngineAgent,
+  type EngineOptions,
+} from "./options";
+import type { AgentProcesses } from "./processes";
+import { arrivedRows, isOpenTurn } from "./recover";
+import type { SessionChoice } from "./sessions";
+import { TurnTimeline } from "./timeline";
+
+/** What a chat needs from where it was opened. */
+export type ChatParts = {
+  nestId: string;
+  file: TranscriptFile;
+  state: ThreadStateFile;
+  index: ChatIndex;
+  events: ChatEvents;
+  /** The working folder's item ID when it's inside a Nest, so its checkpoints survive a rename. */
+  folderItemId?: string;
+  /** The engine's agent processes, which chats may share. */
+  processes: AgentProcesses;
+};
+
+/** A sent message: the answer its key always gets. `ended` settles with the turn's last record. */
+export type SentMessage = SendMessageAnswer & { ended: Promise<TurnRecord> };
+
+/**
+ * The turn that runs now. `stopped` is set by Stop. `prompted` is set while the agent has the
+ * prompt: Stop cancels the turn on the agent then, and `stopTimer` closes its session, or stops its
+ * process, if the agent doesn't end the turn in time.
+ */
+type RunningTurn = {
+  id: string;
+  stopped: boolean;
+  prompted: { timeline: TurnTimeline; agent: EngineAgent; connection: AgentConnection } | null;
+  stopTimer?: ReturnType<typeof setTimeout>;
+};
+
+const now = () => new Date().toISOString();
+
+/** A label from an agent, or null when it doesn't fit one. */
+const label = (value: string | null | undefined) => {
+  const parsed = LabelSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+};
+
+/**
+ * The turn's status from how the agent ended it. A prompt the agent knew already ran nothing again:
+ * its reply went to an engine that stopped, so the turn stays interrupted.
+ */
+function endStatus(end: AgentTurnEnd): TurnStatus {
+  if (end.outcome === "failed") return "failed";
+  if (end.outcome === "known") return "interrupted";
+  if (end.stopReason === "cancelled") return "stopped";
+  if (end.stopReason === "refusal") return "refused";
+  return "finished";
+}
+
+/**
+ * Why a turn failed, for the chat: the agent's own words, or for want of sign-in, which agents
+ * send with no reason of their own ("Authentication required"), how to sign in.
+ */
+function failureReason(agent: EngineAgent, end: { code: number; message: string }): string {
+  if (end.code !== authRequiredCode) return end.message;
+  if (agent.signInCommand === undefined)
+    return "Sign in to continue, then send your message again.";
+  return `Sign in to continue. Run "${agent.signInCommand}" in a terminal, then send your message again.`;
+}
+
+/**
+ * Why the agent didn't start, as one row for the chat: its own when it gave one, else "Unable to
+ * start <agent>:" with the cause: sign-in required, a program that couldn't be opened (its message
+ * names the program's path, so it stays out), a program that quit during startup, or the agent's
+ * message, "no reason given" when it has none.
+ */
+function startFailure(agent: EngineAgent, error: unknown): string {
+  if (error instanceof AgentStartError) return error.message;
+  const label = `Unable to start ${agent.name}`;
+  if (needsSignIn(error)) return `${label}: sign-in required`;
+  if (error instanceof AgentProgramError) return `${label}: the program couldn't be opened`;
+  if (error instanceof AgentQuitError) return `${label}: the program quit during startup`;
+  const reason = error instanceof Error ? agentErrorText(error).trim() : "";
+  return `${label}: ${reason || "no reason given"}`;
+}
+
+/**
+ * One chat in the engine. Messages wait in one ordered queue, and each runs as a turn, one at a
+ * time: the "before" checkpoint, the agent's session and settings, the message in the transcript,
+ * the prompt with its events and requests, then the "after" checkpoint, the changed lines and the
+ * end marker. The agent keeps running between turns, until the chat is idle; opening the
+ * chat or sending a message starts it again.
+ */
+export class Chat {
+  #queue: Promise<unknown> = Promise.resolve();
+  #connection: AgentConnection | null = null;
+  #turn: RunningTurn | null = null;
+  #state: ThreadStateFile;
+  /** State writes, one after another, so none loses another's change. */
+  #stateWrites: Promise<unknown> = Promise.resolve();
+  /** Each key sent since the chat opened, with its answer once the message is stored. */
+  readonly #sent = new Map<string, Promise<SentMessage>>();
+  /** How many turns and waits are in the queue, running or not, so a send knows it waits. */
+  #queued = 0;
+  readonly #places: ChatsThreadPlaces;
+  /** Ends the wait for an orphaned agent when the chat closes. */
+  readonly #closing = new AbortController();
+  /** How many sent messages haven't started their turn yet. */
+  #waiting = 0;
+  /** Stops the agent once the chat is idle. */
+  readonly #keepWarm: KeepWarm;
+  #closed = false;
+  /** The transcript's full path, once found. */
+  #transcriptPath: Promise<string> | null = null;
+
+  constructor(
+    private readonly options: EngineOptions,
+    private readonly parts: ChatParts,
+  ) {
+    this.#state = parts.state;
+    this.#places = chatsStatePlaces(options.host.stateFolder).thread(parts.nestId, this.id);
+    this.#keepWarm = new KeepWarm(
+      options.keepWarmMs ?? keepWarmMs,
+      () => this.#queued > 0 || this.background.length > 0,
+      () => this.#connection?.process.stopIfIdle(),
+    );
+  }
+
+  get id(): string {
+    return this.parts.file.transcript.head.id;
+  }
+
+  get events(): ChatEvents {
+    return this.parts.events;
+  }
+
+  /**
+   * The transcript as the chat has it now, with the running turn's live events and the last event
+   * number, read at one moment, so a window of the timeline and the stream after it miss nothing.
+   */
+  live(): ChatMoment {
+    return {
+      transcript: this.parts.file.transcript,
+      events: this.events.since(),
+      seq: this.events.seq,
+    };
+  }
+
+  /**
+   * Puts a message in the chat's queue, and answers once it's stored in the thread state, so the
+   * device can let go of it. Its turn starts once every turn before it has ended. The device makes
+   * the key: a key sent again gets the first answer, whatever its text, and sends nothing.
+   */
+  async send({ key, text }: SendMessageBody): Promise<SentMessage> {
+    KeySchema.parse(key);
+    if (!text.trim() || text.length > ChatsLimits.textChars) {
+      throw new Error(`A message needs 1 to ${ChatsLimits.textChars} characters.`);
+    }
+    this.#keepWarm.touch();
+    const known = this.#sent.get(key) ?? this.#sentEarlier(key);
+    if (known) return known;
+    const message = { key, turnId: Bun.randomUUIDv7(), text };
+    const answer = { key, turnId: message.turnId, queued: this.#queued > 0 };
+    const stored = this.#updateState((state) => ({
+      ...state,
+      sent: [...state.sent, answer].slice(-sentKeys),
+      queue: [...state.queue, message],
+    }));
+    const ended = this.#enqueue(message, stored);
+    const sent = stored.then(() => ({ ...answer, ended }));
+    this.#remember(key, sent);
+    // A message that wasn't stored isn't sent: the device sends it again.
+    sent.catch(() => this.#sent.delete(key));
+    return sent;
+  }
+
+  /** Keeps the answer to `key`, and as many keys as the thread state keeps. */
+  #remember(key: string, sent: Promise<SentMessage>): void {
+    this.#sent.set(key, sent);
+    const oldest = this.#sent.keys().next().value;
+    if (this.#sent.size > sentKeys && oldest !== undefined) this.#sent.delete(oldest);
+  }
+
+  /**
+   * Runs `message` as a turn once every turn before it has ended. A message that wasn't stored
+   * doesn't run. Resolves with the turn's last record.
+   */
+  #enqueue({ turnId, text, key }: StoredMessage, stored: Promise<void>): Promise<TurnRecord> {
+    this.#waiting += 1;
+    const ended = this.#append(async () => {
+      this.#waiting -= 1;
+      await stored;
+      return this.#run(turnId, text, key).finally(() => (this.#turn = null));
+    });
+    // Its sender may not wait for the end: a restored message has none.
+    ended.catch(() => undefined);
+    return ended;
+  }
+
+  /**
+   * Puts `work` at the end of the queue. Uncounted work, such as starting the agent, doesn't make
+   * a message sent meanwhile wait in the queue.
+   */
+  #append<T>(work: () => Promise<T>, { counted = true } = {}): Promise<T> {
+    if (counted) this.#queued += 1;
+    const done = this.#queue.then(work).finally(() => {
+      if (!counted) return;
+      this.#queued -= 1;
+      // The last turn's end touched the chat while it still counted: look again once it doesn't.
+      if (this.#queued === 0) this.#keepWarm.check();
+    });
+    this.#queue = done.catch(() => undefined);
+    return done;
+  }
+
+  /**
+   * Starts the chat's agent again and picks up its session, as opening the chat does. Only a chat
+   * whose agent has a session to pick up starts it. Does nothing while the queue holds a turn,
+   * which starts the agent itself.
+   */
+  wake(): void {
+    this.#keepWarm.touch();
+    if (this.#queued > 0 || this.#connection) return;
+    if (!this.#state.sessions.some(({ agent }) => agent === this.#state.next.agent)) return;
+    this.#reconnect();
+  }
+
+  /** Picks up the chat's session again behind what the queue holds, unless it has one. */
+  #reconnect(): void {
+    if (this.#closed) return;
+    void this.#append(
+      async () => {
+        if (this.#connection || this.#closed) return;
+        const agentId = this.#state.next.agent;
+        const agent = this.options.agent(agentId);
+        if (agent) await this.#connect(agentId, agent);
+      },
+      { counted: false },
+    ).catch(() => undefined);
+  }
+
+  /**
+   * The answer to a key sent before the chat opened, or undefined when it's new. Its turn ended,
+   * or ends behind what the queue holds now.
+   */
+  #sentEarlier(key: string): Promise<SentMessage> | undefined {
+    const answer = this.#state.sent.find((sent) => sent.key === key);
+    if (!answer) return undefined;
+    const ended = this.#queue.then(() => {
+      const turn = this.parts.file.transcript.turns.find(
+        ({ record }) => record.id === answer.turnId,
+      );
+      if (!turn) throw new Error(`The chat has no turn ${answer.turnId}.`);
+      return { ...turn.record, checkpointBefore: null, checkpointAfter: null, agentFiles: [] };
+    });
+    ended.catch(() => undefined);
+    const sent = Promise.resolve({ ...answer, ended });
+    this.#remember(key, sent);
+    return sent;
+  }
+
+  /**
+   * Queues again the messages a stopped engine stored but never started, with their first turn
+   * IDs. A message whose turn is in the transcript already started, and leaves the queue.
+   */
+  async restoreQueue(): Promise<void> {
+    const started = new Set(this.parts.file.transcript.turns.map(({ record }) => record.id));
+    const waiting = this.#state.queue.filter(({ turnId }) => !started.has(turnId));
+    if (waiting.length < this.#state.queue.length) {
+      await this.#updateState((state) => ({ ...state, queue: waiting }));
+    }
+    for (const message of waiting) {
+      const answer = this.#state.sent.find(({ key }) => key === message.key) ?? {
+        key: message.key,
+        turnId: message.turnId,
+        queued: true,
+      };
+      const ended = this.#enqueue(message, Promise.resolve());
+      this.#remember(message.key, Promise.resolve({ ...answer, ended }));
+    }
+  }
+
+  /** Answers a request the running turn waits on. */
+  answer(requestId: string, answer: RequestAnswer): void {
+    this.#keepWarm.touch();
+    const prompted = this.#turn?.prompted;
+    if (!prompted) throw new Error(`There's no open request ${requestId}.`);
+    prompted.timeline.answer(requestId, answer, prompted.agent.answers);
+  }
+
+  /**
+   * Stops the running turn, keeping what arrived. The agent is asked to cancel it, and its open
+   * requests are answered "cancelled". An agent that doesn't end the turn within the stop wait is
+   * stopped. A turn that hasn't sent its prompt yet ends without sending it. Does nothing when no
+   * turn runs.
+   */
+  stop(): void {
+    this.#keepWarm.touch();
+    const turn = this.#turn;
+    if (!turn || turn.stopped) return;
+    turn.stopped = true;
+    if (turn.prompted) this.#cancel(turn, turn.prompted.connection);
+  }
+
+  /** What the chat's agent last said still runs apart from a turn. Empty when it isn't running. */
+  get background(): BackgroundWork[] {
+    return this.#connection?.background ?? [];
+  }
+
+  /**
+   * Ends the turn a stopped engine left open as interrupted, keeping what arrived: the transcript's
+   * rows and the rows `saved` holds after them. While the agent's own program still works on the
+   * turn with its adapter gone, the turn stays running, and the chat's next messages wait behind
+   * it. In version 2, the session is resumed first, and a turn that got nothing back sends its
+   * message again with the same key, which the agent inserts only if it never had it. Resolves
+   * once the turn has ended, or once that wait or resume has started.
+   */
+  async recover(saved: readonly ChatsEvent[]): Promise<void> {
+    const turn = this.parts.file.transcript.turns.at(-1);
+    if (!isOpenTurn(turn)) return;
+    const agent = this.options.agent(turn.record.agent);
+    const session = this.#state.sessions.find(({ agent }) => agent === turn.record.agent);
+    const orphan = agent?.orphan && session ? agent.orphan.bind(agent, session.sessionId) : null;
+    const key = this.#state.sent.find(({ turnId }) => turnId === turn.record.id)?.key;
+    const interrupt = () => this.#interrupt(turn, saved, false);
+    // Version 1 never sends a prompt again by itself: it can't know whether the first one arrived.
+    const end =
+      agent && key && session?.protocolVersion === 2
+        ? () => this.#resume(turn, saved, agent, key)
+        : interrupt;
+    if (orphan && (await this.#orphaned(orphan))) {
+      this.#index();
+      this.#publishHead("running");
+      const waited = this.#waitForOrphan(orphan);
+      void this.#append(() => waited.then((closed) => (closed ? null : end()))).catch(
+        () => undefined,
+      );
+      return;
+    }
+    if (end === interrupt) {
+      await interrupt();
+      return;
+    }
+    this.#index();
+    this.#publishHead("running");
+    void this.#append(end).catch(() => undefined);
+  }
+
+  /** Ends the open `turn` as interrupted with what arrived. `prompted` says the agent had it. */
+  #interrupt(
+    turn: TranscriptTurn,
+    saved: readonly ChatsEvent[],
+    prompted: boolean,
+  ): Promise<TurnRecord> {
+    return this.#end(
+      { ...turn.record, checkpointBefore: null, checkpointAfter: null, agentFiles: [] },
+      "interrupted",
+      null,
+      null,
+      arrivedRows(turn, saved),
+      prompted,
+    );
+  }
+
+  /**
+   * Version 2's recovery of the open `turn`: resumes the agent's session with its whole history,
+   * waiting for `replay_complete`. A turn that got something back was in the agent's hands, and
+   * ends interrupted. One that got nothing sends its message again with the same key. The agent
+   * answers a key it knows with the first message's ID and runs nothing, so the turn ends
+   * interrupted; otherwise the message is new to it, and the turn runs now. The key stops a double
+   * send; it doesn't bring back a reply that was lost.
+   */
+  async #resume(
+    turn: TranscriptTurn,
+    saved: readonly ChatsEvent[],
+    agent: EngineAgent,
+    key: string,
+  ): Promise<TurnRecord> {
+    const running: RunningTurn = { id: turn.record.id, stopped: false, prompted: null };
+    this.#turn = running;
+    try {
+      let connection: AgentConnection;
+      try {
+        connection = await this.#connect(turn.record.agent, agent, { replay: true });
+        await connection.apply(this.#choice(agent));
+      } catch {
+        return await this.#interrupt(turn, saved, false);
+      }
+      const message = turn.rows[0];
+      // The hand-off's event line is Chats' own: it doesn't say the agent got the message. It
+      // names the agent as the turn's heading does, which an older name may have written.
+      const handOff = (row: TranscriptRow) => isHandOffRow(row, turn.agentName);
+      const written = turn.rows.slice(1);
+      const later = arrivedRows(turn, saved);
+      const arrived = [...written, ...later].some((row) => !handOff(row));
+      if (!connection.replayed || message?.kind !== "message" || arrived) {
+        return await this.#interrupt(turn, saved, arrived && connection.how !== "new");
+      }
+      // A turn that handed off sends the linked transcript again, though its session is resumed
+      // now. That's decided from the saved session, not the event line, which a stop may have
+      // kept from the transcript and the events log.
+      const session = this.#state.sessions.find(({ agent }) => agent === connection.agentId);
+      const turns = this.parts.file.transcript.turns;
+      const handedOff = handsOff(turns, turn.record.id, "new", session)
+        ? { written: written.some(handOff), agentName: turn.agentName }
+        : null;
+      return await this.#prompt(
+        running,
+        { ...turn.record, checkpointBefore: null, checkpointAfter: null, agentFiles: [] },
+        { agent, connection, checkpoints: null },
+        message.text,
+        key,
+        handedOff,
+      );
+    } finally {
+      this.#turn = null;
+    }
+  }
+
+  /** Whether the agent's own program still runs. A failed look counts as gone. */
+  async #orphaned(find: () => Promise<number | null>): Promise<boolean> {
+    try {
+      return (await find()) !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Looks again until the orphaned agent is gone. Resolves true when the chat closed first. */
+  async #waitForOrphan(find: () => Promise<number | null>): Promise<boolean> {
+    const signal = this.#closing.signal;
+    while (!signal.aborted && (await this.#orphaned(find))) {
+      // A close ends the wait early, which rejects it.
+      await sleep(this.options.orphanCheckMs ?? orphanCheckMs, undefined, { signal }).catch(
+        () => {},
+      );
+    }
+    return signal.aborted;
+  }
+
+  /**
+   * Waits for the queue to empty, then stops the chat's agent. A wait for an orphaned agent with no
+   * message behind it ends at once, and its turn stays open for the next start.
+   */
+  async close(): Promise<void> {
+    this.#closed = true;
+    if (this.#waiting === 0) this.#closing.abort();
+    await this.#queue;
+    this.#keepWarm.stop();
+    await this.#connection?.close();
+    this.#connection = null;
+  }
+
+  async #run(turnId: string, message: string, key: string): Promise<TurnRecord> {
+    // Only a chat that closed while an orphaned agent held its last turn gets here with it open.
+    if (isOpenTurn(this.parts.file.transcript.turns.at(-1))) {
+      throw new Error("The chat's last turn hasn't ended.");
+    }
+    const running: RunningTurn = { id: turnId, stopped: false, prompted: null };
+    this.#turn = running;
+    const agentId = this.#state.next.agent;
+    const agent = this.options.agent(agentId);
+    const transcript = this.parts.file.transcript;
+    let record: TurnRecord = {
+      id: turnId,
+      parent: transcript.turns.at(-1)?.record.id ?? null,
+      agent: agentId,
+      adapterVersion: null,
+      model: null,
+      effort: null,
+      mode: null,
+      status: "running",
+      startedAt: now(),
+      endedAt: null,
+      stopReason: null,
+      context: null,
+      cost: null,
+      checkpointBefore: null,
+      checkpointAfter: null,
+      files: [],
+      agentFiles: [],
+      editOf: null,
+    };
+
+    // Steps 2 to 4. A failure here still keeps the message: the turn ends as failed, with why.
+    let checkpoints: FolderCheckpoints | null = null;
+    let connection: AgentConnection | null = null;
+    let notStarted: string | null = null;
+    let starting = false;
+    try {
+      if (!agent) throw new Error(`Chats has no agent "${agentId}".`);
+      checkpoints = await openFolderCheckpoints(this.options.host.stateFolder, {
+        path: this.#state.folder,
+        itemId: this.parts.folderItemId,
+      });
+      record.checkpointBefore = (await checkpoints.take(this.id)).id;
+      starting = true;
+      connection = await this.#connect(agentId, agent);
+      await connection.apply(this.#choice(agent));
+      record = {
+        ...record,
+        adapterVersion: label(connection.driver.agent?.version),
+        ...connection.choice,
+      };
+    } catch (error) {
+      this.options.log({ event: "chats.engine.turn_not_started", thread: this.id, turn: turnId });
+      connection = null;
+      if (agent && starting) notStarted = startFailure(agent, error);
+      else notStarted = error instanceof Error ? error.message : null;
+    }
+
+    // Step 5.
+    const agentName = agent?.name ?? agentId;
+    await this.#written(
+      turnId,
+      this.parts.file.begin({ record: indexedTurn(record), agentName, message }),
+    );
+    // The transcript holds the message now. A failed write leaves it queued too, and a restart
+    // finds its turn in the transcript and drops it then.
+    await this.#updateState((state) => ({
+      ...state,
+      queue: state.queue.filter((queued) => queued.turnId !== turnId),
+    })).catch(() => undefined);
+    this.#index();
+    this.events.publish({ type: "turn", turn: record });
+    this.events.publish({
+      type: "item",
+      item: {
+        id: rowId(turnId, 0),
+        turnId,
+        kind: "message",
+        text: message,
+        sentAt: record.startedAt,
+      },
+    });
+    this.#publishHead("running");
+    if (!agent || !connection) {
+      const timeline = new TurnTimeline(
+        turnId,
+        this.events,
+        this.#places,
+        this.parts.file,
+        this.options.log,
+        () => {},
+      );
+      if (notStarted) timeline.notice("error", notStarted);
+      return this.#end(record, "failed", null, null, timeline.finish(), false);
+    }
+    return this.#prompt(running, record, { agent, connection, checkpoints }, message, key);
+  }
+
+  /**
+   * Steps 6 to 8 of the `running` turn: the prompt with its events and requests, then the end.
+   * Version 2 sends the message's `key` with it. `handedOff` is set when a restart sends a turn
+   * that handed off again; `written` says the transcript has its event line already, and
+   * `agentName` is the turn's heading, which its event line names, though the agent has a newer
+   * name now.
+   */
+  async #prompt(
+    running: RunningTurn,
+    started: TurnRecord,
+    {
+      agent,
+      connection,
+      checkpoints,
+    }: { agent: EngineAgent; connection: AgentConnection; checkpoints: FolderCheckpoints | null },
+    message: string,
+    key: string,
+    handedOff: { written: boolean; agentName: string } | null = null,
+  ): Promise<TurnRecord> {
+    const turnId = running.id;
+    let record = started;
+    // Steps 6 and 7.
+    const timeline = new TurnTimeline(
+      turnId,
+      this.events,
+      this.#places,
+      this.parts.file,
+      this.options.log,
+      (waiting) => {
+        record = { ...record, status: waiting ? "waiting" : "running" };
+        this.events.publish({ type: "turn", turn: record });
+        this.#publishHead(waiting ? "waiting" : "running");
+      },
+    );
+    const handOff = await this.#handOff(turnId, connection, message, handedOff !== null);
+    // A turn stopped before this point ends without its prompt.
+    let status: TurnStatus = "stopped";
+    let stopReason: string | null = null;
+    const prompted = !running.stopped;
+    if (prompted) {
+      running.prompted = { timeline, agent, connection };
+      const named = handedOff?.agentName ?? agent.name;
+      if (handedOff?.written) timeline.event(handOffEvent(named), true);
+      else if (handOff) timeline.event(handOffEvent(named));
+      connection.handlers = {
+        onEvent: (event) => timeline.onEvent(event),
+        onPermission: (request, signal) =>
+          timeline.onPermission(request, signal, agent, (step) => this.#allowedByRule(step)),
+      };
+      try {
+        const prompt: PromptPart[] = handOff ?? [{ type: "text", text: message }];
+        const end = await connection.driver.prompt(connection.sessionId, prompt, key);
+        status = endStatus(end);
+        if (end.outcome === "ended") stopReason = end.stopReason;
+        if (end.outcome === "failed") {
+          // The reason goes in the chat, not the log, which never holds an error's text.
+          timeline.notice("error", failureReason(agent, end));
+          this.options.log({
+            event: "chats.engine.turn_failed",
+            thread: this.id,
+            turn: turnId,
+            agent: record.agent,
+            code: end.code,
+          });
+        }
+      } catch {
+        // The connection closed mid-turn: the agent died, or a Stop stopped it or closed the
+        // session. The next turn starts it again. A shared process keeps its other chats.
+        status = running.stopped ? "stopped" : "interrupted";
+        if (connection.process.shared) connection.leave();
+        else await connection.close();
+        if (this.#connection === connection) this.#connection = null;
+      } finally {
+        clearTimeout(running.stopTimer);
+        connection.handlers = null;
+        running.prompted = null;
+      }
+    }
+
+    // Step 8.
+    record = {
+      ...record,
+      context: timeline.context,
+      cost: timeline.cost,
+      agentFiles: timeline.agentFiles,
+    };
+    const rows = timeline.finish();
+    await timeline.saved();
+    return this.#end(record, status, stopReason, checkpoints, rows, prompted);
+  }
+
+  /**
+   * The hand-off's prompt for `message`, or null when the turn needs none: a session new to a chat
+   * with earlier turns gets the transcript linked first. When the transcript can't be
+   * found, the message goes alone. `again` sends it for a turn that handed off before a restart.
+   */
+  async #handOff(
+    turnId: string,
+    connection: AgentConnection,
+    message: string,
+    again = false,
+  ): Promise<PromptPart[] | null> {
+    const session = this.#state.sessions.find(({ agent }) => agent === connection.agentId);
+    const turns = this.parts.file.transcript.turns;
+    if (!again && !handsOff(turns, turnId, connection.how, session)) return null;
+    try {
+      return handOffPrompt(message, await this.#transcript());
+    } catch {
+      this.options.log({ event: "chats.engine.hand_off_not_sent", thread: this.id, turn: turnId });
+      return null;
+    }
+  }
+
+  /** The transcript's full path, from its Nest's folder. A failed look is tried again next time. */
+  #transcript(): Promise<string> {
+    if (!this.#transcriptPath) {
+      const found = this.options.host
+        .nestFolder(this.parts.nestId)
+        .then((nest) => path.join(nest, ...this.parts.file.path.split("/")));
+      found.catch(() => {
+        if (this.#transcriptPath === found) this.#transcriptPath = null;
+      });
+      this.#transcriptPath = found;
+    }
+    return this.#transcriptPath;
+  }
+
+  /**
+   * Whether a rule answers `step` "allow once" without the dock: an edit inside the chat's folder
+   * that touches no sensitive file, or a read of the transcript's folder.
+   */
+  async #allowedByRule(step: AgentStep): Promise<boolean> {
+    return (await editsOnlyInside(step, this.#state.folder)) || this.#readsTranscriptFolder(step);
+  }
+
+  /**
+   * Whether `step` only reads files in the transcript's folder, which counts as a "Read only"
+   * folder of the chat: Chats allows those reads without the dock.
+   */
+  async #readsTranscriptFolder(step: AgentStep): Promise<boolean> {
+    try {
+      return await readsOnlyInside(step, path.dirname(await this.#transcript()));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Asks the agent to cancel the turn. If the turn doesn't end in time, a shared process that can
+   * close a session closes this chat's and picks it up again, and keeps running for its other
+   * chats; any other process stops.
+   */
+  #cancel(turn: RunningTurn, connection: AgentConnection): void {
+    // A connection that already closed fails the prompt by itself.
+    connection.driver.cancel(connection.sessionId).catch(() => {});
+    const wait = this.options.stopWaitMs ?? stopWaitMs;
+    turn.stopTimer = setTimeout(() => {
+      const recover = connection.process.shared && connection.driver.sessions.close;
+      this.options.log({
+        event: recover ? "chats.engine.stuck_session_closed" : "chats.engine.stuck_agent_stopped",
+        thread: this.id,
+        turn: turn.id,
+      });
+      if (recover) void this.#closeStuck(connection, wait);
+      else void connection.close();
+    }, wait);
+  }
+
+  /**
+   * Closes the session of a turn the agent didn't stop, which ends the turn, then picks the
+   * session up again behind it.
+   */
+  async #closeStuck(connection: AgentConnection, wait: number): Promise<void> {
+    if (this.#connection === connection) this.#connection = null;
+    await connection.closeSession(wait);
+    this.#reconnect();
+  }
+
+  /**
+   * The chat's process closed. A shared one that crashed or restarted gives each chat in use its
+   * session back at once, on one new process; the others pick theirs up when next used.
+   */
+  #dropped(connection: AgentConnection): void {
+    if (this.#connection === connection) this.#connection = null;
+    void connection.close();
+    if (connection.process.shared && connection.process.resumesChats && !this.#keepWarm.idle) {
+      this.#reconnect();
+    }
+  }
+
+  /** The model, effort and mode the chat chose, with `agent`'s start mode when it chose none. */
+  #choice(agent: EngineAgent): SessionChoice {
+    const { model, effort, mode } = this.#state.next;
+    return { model, effort, mode: mode ?? agent.startMode ?? null };
+  }
+
+  /**
+   * The chat's agent, started when it isn't running. It picks up the agent's saved session, with
+   * the chat's model, effort and mode, or opens a new one. With `replay`, a version 2 agent sends
+   * the session's history first.
+   */
+  async #connect(
+    agentId: string,
+    agent: EngineAgent,
+    { replay = false } = {},
+  ): Promise<AgentConnection> {
+    const current = this.#connection;
+    // A process a planned restart retired takes no more turns: the session moves to the new one.
+    if (current?.agentId === agentId && !current.process.retiring) return current;
+    await current?.close();
+    this.#connection = null;
+    const saved = this.#state.sessions.find((session) => session.agent === agentId);
+    const process = await this.parts.processes.process(agentId, agent, this.id, this.#state.folder);
+    const connection = await AgentConnection.open(
+      agentId,
+      process,
+      this.#state.folder,
+      { session: saved, choice: this.#choice(agent), replay },
+      { idle: () => this.#keepWarm.idle, changed: () => this.#keepWarm.check() },
+    );
+    // An agent that dies between turns is started again by the next one.
+    void process.driver.closed.then(() => this.#dropped(connection));
+    // A picked-up session has seen what it saw before; a new one has seen nothing.
+    const session = {
+      agent: agentId,
+      sessionId: connection.sessionId,
+      protocolVersion: connection.driver.protocolVersion,
+      syncedThrough: connection.how === "new" ? null : (saved?.syncedThrough ?? null),
+    };
+    await this.#updateState((state) => ({
+      ...state,
+      sessions: [...state.sessions.filter((saved) => saved.agent !== agentId), session],
+    }));
+    this.#connection = connection;
+    this.#keepWarm.check();
+    return connection;
+  }
+
+  /** Step 8: the "after" checkpoint, the changed lines, the end marker; then step 9 follows. */
+  async #end(
+    started: TurnRecord,
+    status: TurnStatus,
+    stopReason: string | null,
+    checkpoints: FolderCheckpoints | null,
+    rows: ReturnType<TurnTimeline["finish"]>,
+    /** Whether the agent got the prompt, so its session has seen this turn. */
+    prompted: boolean,
+  ): Promise<TurnRecord> {
+    let record = { ...started };
+    if (checkpoints && record.checkpointBefore) {
+      try {
+        const after = (await checkpoints.take(this.id)).id;
+        const changes = await checkpoints.changes(record.checkpointBefore, after);
+        record = {
+          ...record,
+          checkpointAfter: after,
+          files: changes.slice(0, ChatsLimits.filesPerTurn),
+        };
+      } catch {
+        // The turn still ends; it has no "after" checkpoint and no counted files.
+      }
+    }
+    record = { ...record, status, stopReason: label(stopReason), endedAt: now() };
+    await this.#written(record.id, this.parts.file.end(record.id, indexedTurn(record), rows));
+    this.#index();
+    if (prompted) {
+      await this.#updateState((state) => ({
+        ...state,
+        sessions: state.sessions.map((session) =>
+          session.agent === record.agent ? { ...session, syncedThrough: record.id } : session,
+        ),
+      }));
+    }
+    this.events.publish({ type: "turn", turn: record });
+    this.#publishHead(
+      status === "failed" ? "failed" : status === "interrupted" ? "interrupted" : "idle",
+    );
+    // A turn's end counts as use: the keep-warm time starts from it.
+    this.#keepWarm.touch();
+    await this.events.endTurn();
+    return record;
+  }
+
+  /**
+   * Waits for a transcript write. A failed one is logged and the turn goes on: the transcript file
+   * already holds the change, and its next write writes the whole file again.
+   */
+  async #written(turnId: string, write: Promise<void>): Promise<void> {
+    try {
+      await write;
+    } catch {
+      this.options.log({
+        event: "chats.engine.transcript_not_written",
+        thread: this.id,
+        turn: turnId,
+      });
+    }
+  }
+
+  #index(): void {
+    this.parts.index.indexTranscript(indexedTranscript(this.parts.file.transcript));
+  }
+
+  /** Writes the state that `change` makes from the latest one, after every earlier write. */
+  #updateState(change: (state: ThreadStateFile) => ThreadStateFile): Promise<void> {
+    const write = this.#stateWrites.then(async () => {
+      const state = change(this.#state);
+      await writeThreadState(this.#places, state);
+      this.#state = state;
+    });
+    this.#stateWrites = write.catch(() => undefined);
+    return write;
+  }
+
+  #publishHead(state: ThreadState): void {
+    const { lastStatus: _, ...entry } = listEntry(indexedTranscript(this.parts.file.transcript));
+    this.events.publish({
+      type: "thread",
+      head: { ...entry, state, next: this.#state.next, branch: null },
+    });
+  }
+}
+
+/** The turn as the transcript's markers carry it. */
+function indexedTurn({
+  checkpointBefore: _before,
+  checkpointAfter: _after,
+  agentFiles: _files,
+  ...turn
+}: TurnRecord) {
+  return turn;
+}

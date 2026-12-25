@@ -1,0 +1,140 @@
+import {
+  findItemsByName,
+  ITEM_TYPES,
+  itemTypeNamed,
+  listPagesByFolder,
+  listProjects,
+  nestDisplayName,
+  type ItemType,
+  type PageHeadCache,
+} from "@nido/core";
+import type { FastifyInstance } from "fastify";
+import type { KeptCatalogs } from "./kept-catalogs.js";
+import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
+import { readWebListSettings, showHiddenProperty, type ShowHiddenQuery } from "./web-settings.js";
+
+type CatalogRoutesOptions = {
+  homePath: string;
+  headCache: PageHeadCache;
+  catalogs: KeptCatalogs;
+};
+
+/**
+ * `pagesOnly`: only the Nido Pages (Pages in folder form) and the folders with one somewhere
+ * below, as Core's `pageFolders()` decides from the Nest's catalog.
+ */
+export const pagesOnlyProperty = { pagesOnly: { type: "boolean" } } as const;
+
+export type PagesOnlyQuery = { pagesOnly?: boolean };
+
+type ListQuery = ShowHiddenQuery & PagesOnlyQuery;
+
+type SearchQuery = ListQuery & {
+  name: string;
+  /** Comma-separated item types, as `nido search --type` takes them: only items of these. */
+  type?: string;
+};
+
+// The words `--type` takes, `directory` among them, comma-separated.
+const TYPE_WORD = `(?:${[...ITEM_TYPES, "directory"].join("|")})`;
+
+const showHiddenQuerySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: showHiddenProperty,
+} as const;
+
+const pagesQuerySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: { ...showHiddenProperty, ...pagesOnlyProperty },
+} as const;
+
+const searchQuerySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["name"],
+  properties: {
+    // A name of only spaces counts as empty.
+    name: { type: "string", pattern: "\\S" },
+    type: { type: "string", pattern: `^${TYPE_WORD}(,${TYPE_WORD})*$` },
+    ...showHiddenProperty,
+    ...pagesOnlyProperty,
+  },
+} as const;
+
+/** The types a search's `type` names; none when it names none. */
+function searchTypes(type: string | undefined): ItemType[] {
+  if (type === undefined) return [];
+  return [...new Set(type.split(",").flatMap((word) => itemTypeNamed(word) ?? []))];
+}
+
+/**
+ * The Nest-wide lists the Web sidebar shows, from a walk of the Nest (never the catalog index) with
+ * the Web app's hidden-file rules:
+ * `GET /v1/nests/:nestId/projects`, `GET /v1/nests/:nestId/pages` and
+ * `GET /v1/nests/:nestId/items/search?name=`, where `type=page` (or several types, comma-separated,
+ * as `nido search --type` takes them) finds only items of those types, so other items don't use up
+ * the search's limit. `pagesOnly` on `pages` and `items/search` keeps only the Nido Pages (and, in
+ * a search, the folders with one below), from the kept catalog's set.
+ */
+export async function registerCatalogRoutes(
+  app: FastifyInstance,
+  options: CatalogRoutesOptions,
+): Promise<void> {
+  const { homePath, headCache, catalogs } = options;
+
+  app.get<{ Params: NestParams; Querystring: ShowHiddenQuery }>(
+    "/v1/nests/:nestId/projects",
+    { schema: { params: nestParamsSchema, querystring: showHiddenQuerySchema } },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        const { hidden } = await readWebListSettings(homePath, request.query.showHidden ?? false);
+        return listProjects(nest.rootPath, {
+          hidden,
+          headCache,
+          catalog: await catalogs.get(nest),
+        });
+      }),
+  );
+
+  app.get<{ Params: NestParams; Querystring: ListQuery }>(
+    "/v1/nests/:nestId/pages",
+    { schema: { params: nestParamsSchema, querystring: pagesQuerySchema } },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        const [settings, nestName] = await Promise.all([
+          readWebListSettings(homePath, request.query.showHidden ?? false),
+          nestDisplayName(nest),
+        ]);
+        const catalog = await catalogs.get(nest);
+        const groups = await listPagesByFolder(nest.rootPath, {
+          hidden: settings.hidden,
+          sortOrder: settings.pagesSortOrder,
+          nestName,
+          headCache,
+          catalog,
+          pagesOnly: request.query.pagesOnly ? catalogs.pageFolders(catalog) : undefined,
+        });
+        return { groups };
+      }),
+  );
+
+  app.get<{ Params: NestParams; Querystring: SearchQuery }>(
+    "/v1/nests/:nestId/items/search",
+    { schema: { params: nestParamsSchema, querystring: searchQuerySchema } },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        const settings = await readWebListSettings(homePath, request.query.showHidden ?? false);
+        const catalog = await catalogs.get(nest);
+        return findItemsByName(nest.rootPath, request.query.name, {
+          hidden: settings.hidden,
+          sortOrder: settings.explorerSortOrder,
+          types: searchTypes(request.query.type),
+          headCache,
+          catalog,
+          pagesOnly: request.query.pagesOnly ? catalogs.pageFolders(catalog) : undefined,
+        });
+      }),
+  );
+}

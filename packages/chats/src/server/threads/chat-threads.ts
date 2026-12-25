@@ -1,0 +1,348 @@
+import { randomBytes } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
+import { chatsStatePlaces, type ChatsStatePlaces } from "@nido/core";
+import {
+  ChatsLimits,
+  type ChatsEvent,
+  type ChatsEventsQuery,
+  type FolderCheckAnswer,
+  type FolderCheckBody,
+  type NewThreadAnswer,
+  type NewThreadBody,
+  type RequestAnswer,
+  type RequestAnswered,
+  type SendMessageAnswer,
+  type SendMessageBody,
+  type StopAnswer,
+  type ThreadHead,
+  type ThreadState,
+  type TimelineQuery,
+  type TimelineWindow,
+  type TurnStatus,
+} from "../../contract";
+import type { Chat } from "../engine/chat";
+import type { ChatsEngine } from "../engine/engine";
+import { isOpenTurn } from "../engine/recover";
+import type { ChatsHost } from "../host";
+import type { ChatIndex } from "../index/chat-index";
+import { openChatIndex } from "../index/open";
+import type { ChatListEntry, IndexedTranscript } from "../index/records";
+import { readThreadState, writeThreadState } from "../thread-state/state";
+import { readSteps } from "../thread-state/steps";
+import type { Transcript } from "../transcript/format";
+import { oneLine } from "../transcript/markers";
+import { expandHome, transcriptFolder, transcriptPath } from "../transcript/place";
+import { indexedTranscript, readTranscript } from "../transcript/read";
+import { ChatsRequestError } from "./request-error";
+import { openRequests, timelineWindow, type ChatMoment } from "./timeline-window";
+
+export type ChatThreadsOptions = {
+  engine: ChatsEngine;
+  host: Pick<ChatsHost, "nestFolder" | "stateFolder">;
+  /** Whether Chats has an agent with this ID. */
+  hasAgent(agentId: string): boolean;
+};
+
+/** Where every transcript of a Nest is, from its top folder: `transcriptPath()` with a pattern. */
+const transcriptPattern = new Bun.Glob("sources/conversations/nido-chats/*/CONV-*/transcript.md");
+
+/** The list's mark for a chat that isn't open, from its last turn. */
+function stateOf(status: TurnStatus | null): ThreadState {
+  return status === "running" ||
+    status === "waiting" ||
+    status === "interrupted" ||
+    status === "failed"
+    ? status
+    : "idle";
+}
+
+/** The ID of the turn that runs now, or null. */
+function runningTurn({ transcript, events }: ChatMoment): string | null {
+  const live = events.findLast((event) => event.type === "turn");
+  if (live)
+    return live.turn.status === "running" || live.turn.status === "waiting" ? live.turn.id : null;
+  const last = transcript.turns.at(-1);
+  return isOpenTurn(last) ? last.record.id : null;
+}
+
+/** The full path of a folder that's there, from a full or `~` path, else a `folder-not-found`. */
+async function folderAt(folder: string): Promise<string> {
+  const full = expandHome(folder);
+  const isFolder =
+    path.isAbsolute(full) &&
+    (await stat(full).then(
+      (found) => found.isDirectory(),
+      () => false,
+    ));
+  if (!isFolder) throw new ChatsRequestError("folder-not-found", "There's no folder at that path.");
+  return path.resolve(full);
+}
+
+/** A chat's title: its first message's first line, cut to fit. */
+function titleOf(text: string): string {
+  const line = text.split(/\r?\n/).find((each) => each.trim()) ?? "";
+  return oneLine(line).slice(0, ChatsLimits.titleChars);
+}
+
+/**
+ * The chats of every Nest as the routes see them: each Nest's list from its chat index, and each
+ * chat opened in the engine on first use, which starts its agent again and picks up its session.
+ */
+export class ChatThreads {
+  readonly #places: ChatsStatePlaces;
+  #indexes = new Map<string, Promise<ChatIndex>>();
+  #chats = new Map<string, Promise<Chat>>();
+
+  constructor(private readonly options: ChatThreadsOptions) {
+    this.#places = chatsStatePlaces(options.host.stateFolder);
+  }
+
+  /** The Nest's chats, the latest activity first. Archived chats are left out. */
+  async list(nestId: string): Promise<ThreadHead[]> {
+    const index = await this.#index(nestId);
+    return Promise.all(
+      index
+        .listChats()
+        .map(async (entry) => this.#head(nestId, entry, await this.#opened(nestId, entry.id))),
+    );
+  }
+
+  /** Makes a chat in `folder` and sends its first message, which makes its transcript. */
+  async create(nestId: string, body: NewThreadBody): Promise<NewThreadAnswer> {
+    const index = await this.#index(nestId);
+    if (!this.options.hasAgent(body.choice.agent)) {
+      throw new ChatsRequestError("agent-not-found", `Chats has no agent "${body.choice.agent}".`);
+    }
+    if (!body.message.text.trim()) {
+      throw new ChatsRequestError("invalid-request", "A message needs some text.");
+    }
+    const folder = await folderAt(body.folder);
+    const transcript: Transcript = {
+      head: {
+        id: `CONV-${randomBytes(12).toString("hex")}`,
+        title: titleOf(body.message.text),
+        // Item addresses for folders in a Nest arrive with the host's `itemAddress`.
+        folder: await transcriptFolder({ itemAddress: async () => null }, folder),
+        createdAt: new Date().toISOString(),
+        archived: false,
+      },
+      turns: [],
+    };
+    const id = transcript.head.id;
+    await writeThreadState(this.#places.thread(nestId, id), {
+      version: 1,
+      sessions: [],
+      folder,
+      next: body.choice,
+    });
+    index.indexTranscript(indexedTranscript(transcript));
+    const opened = this.options.engine.open({ nestId, transcript, index });
+    this.#chats.set(this.#key(nestId, id), opened);
+    const chat = await opened;
+    const { ended: _, ...message } = await chat.send(body.message);
+    return { thread: await this.#head(nestId, this.#entry(index, id), chat), message };
+  }
+
+  /**
+   * A folder a new chat could work in, named as `create()` takes it and a chat's head shows it. A
+   * Nest path is a folder in the Nest, which it never leaves.
+   */
+  async checkFolder(nestId: string, body: FolderCheckBody): Promise<FolderCheckAnswer> {
+    let typed = body.path.trim();
+    if (body.in === "nest") {
+      const root = await this.options.host.nestFolder(nestId).catch(() => {
+        throw new ChatsRequestError("nest-not-found", "There's no Nest with that ID.");
+      });
+      const inside = path.resolve(root, typed);
+      const relative = path.relative(root, inside);
+      if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new ChatsRequestError("folder-not-found", "There's no folder at that path.");
+      }
+      typed = inside;
+    }
+    const folder = await folderAt(typed);
+    return { folder: await transcriptFolder({ itemAddress: async () => null }, folder) };
+  }
+
+  /** One chat's head. */
+  async head(nestId: string, id: string): Promise<ThreadHead> {
+    const index = await this.#index(nestId);
+    return this.#head(nestId, this.#entry(index, id), await this.#opened(nestId, id));
+  }
+
+  /** A window of the chat's timeline, newest first, which opens the chat. */
+  async timeline(nestId: string, id: string, query: TimelineQuery): Promise<TimelineWindow> {
+    const chat = await this.#open(nestId, id);
+    chat.wake();
+    const moment = chat.live();
+    const steps = await readSteps(this.#places.thread(nestId, id));
+    return timelineWindow(moment, steps, query);
+  }
+
+  /** Sends or queues a message. A key sent again gets its first answer. */
+  async send(nestId: string, id: string, body: SendMessageBody): Promise<SendMessageAnswer> {
+    if (!body.text.trim())
+      throw new ChatsRequestError("invalid-request", "A message needs some text.");
+    const chat = await this.#open(nestId, id);
+    const { ended: _, ...answer } = await chat.send(body);
+    return answer;
+  }
+
+  /** Stops the running turn. */
+  async stop(nestId: string, id: string): Promise<StopAnswer> {
+    const chat = await this.#open(nestId, id);
+    const turnId = runningTurn(chat.live());
+    chat.stop();
+    return { turnId };
+  }
+
+  /** Answers a request the running turn waits on. */
+  async answer(
+    nestId: string,
+    id: string,
+    requestId: string,
+    answer: RequestAnswer,
+  ): Promise<RequestAnswered> {
+    const chat = await this.#open(nestId, id);
+    if (!openRequests(chat.live().events).some((request) => request.id === requestId)) {
+      throw new ChatsRequestError("request-not-found", "That request isn't open.");
+    }
+    try {
+      chat.answer(requestId, answer);
+    } catch {
+      throw new ChatsRequestError("answer-not-offered", "The agent didn't offer that answer.");
+    }
+    return { requestId, answer };
+  }
+
+  /**
+   * Sends the chats' events to `send`: first each chat's events after its number in `after` (the
+   * whole running turn for a chat not in it), then each new one, until the returned function is
+   * called. A number past the chat's last one gets a `resync`: the chat's numbers started again.
+   */
+  async follow(
+    nestId: string,
+    { threads, after }: ChatsEventsQuery,
+    send: (event: ChatsEvent) => void,
+  ): Promise<() => void> {
+    const chats = await Promise.all(threads.map((id) => this.#open(nestId, id)));
+    // Each backlog and its subscription happen in one step, so no event falls between them.
+    const stops = chats.map((chat) => {
+      chat.wake();
+      const seen = after[chat.id];
+      const { seq } = chat.events;
+      const backlog: ChatsEvent[] =
+        seen !== undefined && seen > seq
+          ? [{ thread: chat.id, seq: Math.max(seq, 1), type: "resync" }]
+          : chat.events.since(seen);
+      for (const event of backlog) send(event);
+      return chat.events.subscribe(send);
+    });
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }
+
+  /** Closes every Nest's index. The engine closes its chats itself. */
+  async close(): Promise<void> {
+    const indexes = await Promise.allSettled(this.#indexes.values());
+    this.#indexes.clear();
+    this.#chats.clear();
+    for (const index of indexes) if (index.status === "fulfilled") index.value.close();
+  }
+
+  #key(nestId: string, id: string): string {
+    return `${nestId}/${id}`;
+  }
+
+  /** The Nest's chat index, opened on first use and rebuilt from its transcripts when needed. */
+  #index(nestId: string): Promise<ChatIndex> {
+    let index = this.#indexes.get(nestId);
+    if (!index) {
+      index = this.#openIndex(nestId);
+      this.#indexes.set(nestId, index);
+      index.catch(() => this.#indexes.delete(nestId));
+    }
+    return index;
+  }
+
+  async #openIndex(nestId: string): Promise<ChatIndex> {
+    const root = await this.options.host.nestFolder(nestId).catch(() => {
+      throw new ChatsRequestError("nest-not-found", "There's no Nest with that ID.");
+    });
+    const { index } = await openChatIndex(this.#places, nestId, () => readTranscripts(root));
+    return index;
+  }
+
+  #entry(index: ChatIndex, id: string): ChatListEntry {
+    const entry = index.listChats({ archived: true }).find((chat) => chat.id === id);
+    if (!entry) throw new ChatsRequestError("thread-not-found", "There's no chat with that ID.");
+    return entry;
+  }
+
+  /** The chat when it's open in the engine already, so its head can follow its live events. */
+  async #opened(nestId: string, id: string): Promise<Chat | undefined> {
+    return this.#chats.get(this.#key(nestId, id))?.catch(() => undefined);
+  }
+
+  /** The chat, opened in the engine on first use, from its transcript in the Nest. */
+  #open(nestId: string, id: string): Promise<Chat> {
+    const key = this.#key(nestId, id);
+    let chat = this.#chats.get(key);
+    if (!chat) {
+      chat = this.#openChat(nestId, id);
+      this.#chats.set(key, chat);
+      chat.catch(() => this.#chats.delete(key));
+    }
+    return chat;
+  }
+
+  async #openChat(nestId: string, id: string): Promise<Chat> {
+    const index = await this.#index(nestId);
+    const { title, folder, createdAt, archived } = this.#entry(index, id);
+    const root = await this.options.host.nestFolder(nestId);
+    const file = path.join(root, ...transcriptPath(id, createdAt).split("/"));
+    // A chat whose first turn hasn't written its transcript yet has only its head.
+    const text = await readFile(file, "utf8").catch((error: unknown) => {
+      if (Reflect.get(Object(error), "code") === "ENOENT") return null;
+      throw error;
+    });
+    const transcript = text
+      ? readTranscript(text)
+      : { head: { id, title, folder, createdAt, archived }, turns: [] };
+    return this.options.engine.open({ nestId, transcript, index });
+  }
+
+  async #head(nestId: string, entry: ChatListEntry, chat?: Chat): Promise<ThreadHead> {
+    const { lastStatus, ...head } = entry;
+    const saved = await readThreadState(this.#places.thread(nestId, entry.id));
+    const live = chat?.live().events.findLast((event) => event.type === "thread");
+    return {
+      ...head,
+      state: live?.head.state ?? stateOf(lastStatus),
+      next: saved?.next ?? {
+        agent: entry.agents.at(-1) ?? "claude-code",
+        model: null,
+        effort: null,
+        mode: null,
+      },
+      branch: null,
+    };
+  }
+}
+
+/** Every transcript in the Nest at `root` that reads, for a rebuild of its index. */
+async function readTranscripts(root: string): Promise<IndexedTranscript[]> {
+  const transcripts: IndexedTranscript[] = [];
+  for await (const file of transcriptPattern.scan({ cwd: root, onlyFiles: true })) {
+    try {
+      transcripts.push(
+        indexedTranscript(readTranscript(await readFile(path.join(root, file), "utf8"))),
+      );
+    } catch {
+      // A transcript that doesn't read stays out of the list, as the index leaves out a bad one.
+    }
+  }
+  return transcripts;
+}

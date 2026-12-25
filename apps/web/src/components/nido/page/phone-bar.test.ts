@@ -1,0 +1,328 @@
+import type { LinkTarget, PageBlock, PageDocument, PageInline } from "@nido/core/content-contract";
+import { TextSelection } from "@tiptap/pm/state";
+import { Editor } from "@tiptap/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { LinkTint } from "./link-tint";
+import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
+import { pageExtensions } from "./page-schema";
+import { PageTyping } from "./page-typing";
+import { barCenters, phoneBarAt, phoneBarLayout, PHONE_BAR_BASE_GAP } from "./phone-bar";
+
+const links: PageLinks = {
+  item: ({ path }) => ({ href: `/at/${path}`, route: `/at/${path}` }),
+  raw: (path) => `/raw/${path}`,
+};
+
+const range = { start: 0, end: 0 };
+const text = (value: string): PageInline => ({ type: "text", value, range });
+const linkTo = (link: LinkTarget, words: string, href: string, rawTitle: string | null = null) =>
+  ({
+    type: "link",
+    href,
+    title: rawTitle?.startsWith("nido:") ? null : rawTitle,
+    rawTitle,
+    range,
+    link,
+    children: [text(words)],
+  }) satisfies PageInline;
+const block = (key: string, data: PageBlock["data"]): PageBlock => ({
+  key,
+  id: null,
+  range,
+  byteRange: range,
+  contentRange: range,
+  data,
+  children: [],
+});
+const styled = (type: "strong" | "emphasis" | "strike", children: PageInline[]) =>
+  ({ type, range, children }) satisfies PageInline;
+const web = (href: string): LinkTarget => ({ kind: "external", href });
+
+let editor: Editor | null = null;
+afterEach(() => {
+  editor?.destroy();
+  editor = null;
+});
+
+function editorWith(inline: PageInline[]): Editor {
+  const item = (key: string, words: string, checked: boolean | null = null) =>
+    block(key, { type: "list-item", checked, inline: [text(words)] });
+  const list = (key: string, ordered: boolean, child: PageBlock): PageBlock => ({
+    ...block(key, {
+      type: "list",
+      ordered,
+      start: ordered ? 1 : null,
+      marker: ordered ? "." : "-",
+    }),
+    children: [child],
+  });
+  const blocks = [
+    block("p", { type: "paragraph", inline }),
+    block("h", {
+      type: "heading",
+      depth: 2,
+      anchor: "sunday-plans",
+      inline: [text("Sunday plans")],
+    }),
+    list("ul", false, item("b1", "Bulleted item")),
+    list("ol", true, item("n1", "Numbered item")),
+    list("tl", false, item("t1", "To-do item", false)),
+    {
+      ...block("q", { type: "quote" }),
+      children: [block("qp", { type: "paragraph", inline: [text("Quoted words")] })],
+    },
+    block("c", { type: "code", lang: null, text: "let a = 1;" }),
+    {
+      ...block("callout", { type: "callout", kind: "note", title: [text("Callout title")] }),
+      children: [block("cp", { type: "paragraph", inline: [text("Callout body")] })],
+    },
+    block("t", {
+      type: "table",
+      align: [null],
+      rows: [[[text("Header cell")]], [[text("Body cell")]]],
+      editable: true,
+    }),
+    block("lt", {
+      type: "table",
+      align: [null],
+      rows: [[[text("Locked header")]], [[text("Locked cell")]]],
+      editable: false,
+    }),
+    block("o", {
+      type: "opaque",
+      reason: "html",
+      source: "<div>Shown as source</div>",
+      kind: { type: "html" },
+      text: "<div>Shown as source</div>",
+    }),
+    {
+      ...block("named", { type: "colon-fence", name: "details", argument: null }),
+      children: [block("np", { type: "paragraph", inline: [text("Named body")] })],
+    },
+  ];
+  const doc: PageDocument = {
+    schema: "nido.page-document.v1",
+    pageId: "id",
+    revision: "r",
+    text: "",
+    bom: false,
+    writable: true,
+    frontmatter: null,
+    metadata: { role: null, issues: [] },
+    blocks,
+  };
+  editor = new Editor({
+    extensions: [...pageExtensions(), PageTyping, LinkTint],
+    content: pageDocumentToTiptap(doc, links),
+  });
+  return editor;
+}
+
+/** Where `words` start in the first paragraph, and where they end. */
+function find(target: Editor, words: string) {
+  const at = target.state.doc.firstChild?.textContent.indexOf(words) ?? -1;
+  if (at < 0) throw new Error(`no "${words}"`);
+  return { from: at + 1, to: at + 1 + words.length };
+}
+
+/** Where `words` start anywhere in the Page. */
+function findAnywhere(target: Editor, words: string): number {
+  let found = -1;
+  target.state.doc.descendants((node, position) => {
+    const index = node.isText ? (node.text ?? "").indexOf(words) : -1;
+    if (found < 0 && index >= 0) found = position + index;
+    return found < 0;
+  });
+  if (found < 0) throw new Error(`no "${words}"`);
+  return found;
+}
+
+function select(target: Editor, from: number, to = from) {
+  target.view.dispatch(
+    target.state.tr.setSelection(TextSelection.create(target.state.doc, from, to)),
+  );
+}
+
+const none = {
+  bold: false,
+  italic: false,
+  underline: false,
+  strike: false,
+  code: false,
+  link: false,
+};
+
+/** Puts the cursor `offset` letters into `words`, wherever they are in the Page. */
+function cursorIn(page: Editor, words: string, offset = 2) {
+  select(page, findAnywhere(page, words) + offset);
+}
+
+describe("phoneBarAt", () => {
+  it("in a paragraph: Text, no style on, Link can open, nothing to undo or redo", () => {
+    const page = editorWith([text("Saturday is for the old town.")]);
+    cursorIn(page, "Saturday is");
+    expect(phoneBarAt(page.state)).toEqual({
+      type: expect.objectContaining({ id: "text" }),
+      on: none,
+      link: true,
+      table: false,
+      undo: false,
+      redo: false,
+    });
+  });
+
+  it("shows the type of the block with the cursor", () => {
+    const page = editorWith([text("Saturday is for the old town.")]);
+    const cases: [string, string][] = [
+      ["Sunday plans", "heading2"],
+      ["Bulleted item", "bulletedList"],
+      ["Numbered item", "numberedList"],
+      ["To-do item", "toDo"],
+      ["Quoted words", "quote"],
+      ["let a", "codeBlock"],
+      ["Callout body", "text"],
+      ["Named body", "text"],
+    ];
+    for (const [words, id] of cases) {
+      cursorIn(page, words);
+      expect(phoneBarAt(page.state).type?.id, words).toBe(id);
+    }
+  });
+
+  it("turns a style on where the cursor's text has it, or a style is waiting to be typed", () => {
+    const page = editorWith([text("Saturday is for the "), styled("strong", [text("old town")])]);
+    cursorIn(page, "old town", 3);
+    expect(phoneBarAt(page.state).on).toEqual({ ...none, bold: true });
+    cursorIn(page, "Saturday", 3);
+    expect(phoneBarAt(page.state).on).toEqual(none);
+    page.commands.toggleItalic();
+    expect(phoneBarAt(page.state).on).toEqual({ ...none, italic: true });
+  });
+
+  it("for selected text, a style is on when all of it has the style", () => {
+    const page = editorWith([text("Saturday is for the "), styled("strong", [text("old town")])]);
+    const at = findAnywhere(page, "old town");
+    select(page, at, at + 8);
+    expect(phoneBarAt(page.state).on).toEqual({ ...none, bold: true });
+    select(page, at - 4, at + 8);
+    expect(phoneBarAt(page.state).on).toEqual(none);
+  });
+
+  it("Link is on in a link", () => {
+    const page = editorWith([
+      text("Saturday is for the "),
+      linkTo(web("https://example.com/t"), "old town", "https://example.com/t"),
+    ]);
+    cursorIn(page, "old town", 3);
+    expect(phoneBarAt(page.state).on?.link).toBe(true);
+  });
+
+  it("no style where none can go: a code block, a table Core can't save", () => {
+    const page = editorWith([text("Saturday is for the old town.")]);
+    for (const words of ["let a", "Locked cell"]) {
+      cursorIn(page, words);
+      const bar = phoneBarAt(page.state);
+      expect(bar.on, words).toBeNull();
+      expect(bar.link, words).toBe(false);
+    }
+  });
+
+  it('in a cell of a table Core can save: "Table" in the block type\'s place, with words selected too', () => {
+    const page = editorWith([text("Saturday is for the old town.")]);
+    cursorIn(page, "Body cell");
+    expect(phoneBarAt(page.state)).toMatchObject({ type: null, table: true });
+    const at = findAnywhere(page, "Body cell");
+    select(page, at, at + 4);
+    expect(phoneBarAt(page.state).table).toBe(true);
+    cursorIn(page, "Locked cell");
+    expect(phoneBarAt(page.state).table).toBe(false);
+    cursorIn(page, "Saturday is");
+    expect(phoneBarAt(page.state).table).toBe(false);
+  });
+
+  it("no block type where the block can't be typed in: a table Core can't save", () => {
+    const page = editorWith([text("Saturday is for the old town.")]);
+    cursorIn(page, "Locked cell");
+    expect(phoneBarAt(page.state).type).toBeNull();
+  });
+
+  it("in a callout's title: the styles, and no block type, as a title holds one line", () => {
+    const page = editorWith([text("Saturday is for the old town.")]);
+    cursorIn(page, "Callout title");
+    const bar = phoneBarAt(page.state);
+    expect(bar.type).toBeNull();
+    expect(bar.on).toEqual({
+      bold: false,
+      italic: false,
+      underline: false,
+      strike: false,
+      code: false,
+      link: false,
+    });
+    expect(bar.link).toBe(true);
+  });
+
+  it("in a table Core can save: the styles, and no block type, as a cell holds one line", () => {
+    const page = editorWith([text("Saturday is for the old town.")]);
+    cursorIn(page, "Body cell");
+    const bar = phoneBarAt(page.state);
+    expect(bar.type).toBeNull();
+    expect(bar.on).toEqual({
+      bold: false,
+      italic: false,
+      underline: false,
+      strike: false,
+      code: false,
+      link: false,
+    });
+    expect(bar.link).toBe(true);
+  });
+
+  it("Undo once there's something to undo, Redo once something is undone", () => {
+    const page = editorWith([text("Saturday is for the old town.")]);
+    cursorIn(page, "Saturday", 3);
+    page.commands.insertContent("x");
+    expect(phoneBarAt(page.state)).toMatchObject({ undo: true, redo: false });
+    page.commands.undo();
+    expect(phoneBarAt(page.state)).toMatchObject({ undo: false, redo: true });
+  });
+});
+
+describe("phoneBarLayout", () => {
+  /** The bar's buttons' centers at `width`, as laid out to scroll. */
+  const centersAt = (width: number) => {
+    const layout = phoneBarLayout(width);
+    if (!layout.scrolls) throw new Error(`fits at ${width}`);
+    return { gap: layout.gap, centers: barCenters(layout.gap) };
+  };
+
+  it("leaves the gaps as they are where every button fits", () => {
+    expect(phoneBarLayout(390)).toEqual({ scrolls: false });
+    expect(phoneBarLayout(389)).toEqual({ scrolls: false });
+    expect(phoneBarLayout(388).scrolls).toBe(true);
+  });
+
+  it('cuts "Redo" through its middle at 358px, with the closer dividers', () => {
+    const { gap, centers } = centersAt(358);
+    expect(centers.at(-1)).toBeCloseTo(358, 5);
+    expect(gap - PHONE_BAR_BASE_GAP).toBeLessThan(0.1);
+  });
+
+  it('at 375px grows each gap by about 1px so "Redo" is cut again', () => {
+    const { gap, centers } = centersAt(375);
+    expect(centers.at(-1)).toBeCloseTo(375, 5);
+    expect(gap - PHONE_BAR_BASE_GAP).toBeCloseTo(1, 0);
+  });
+
+  it("cuts a button through its middle at every width the bar scrolls at", () => {
+    for (let width = 320; width <= 388; width += 0.5) {
+      const { gap, centers } = centersAt(width);
+      expect(gap, `${width}`).toBeGreaterThanOrEqual(PHONE_BAR_BASE_GAP);
+      expect(gap - PHONE_BAR_BASE_GAP, `${width}`).toBeLessThan(4);
+      expect(
+        centers.some((center) => Math.abs(center - width) < 1e-6),
+        `${width}`,
+      ).toBe(true);
+    }
+  });
+});

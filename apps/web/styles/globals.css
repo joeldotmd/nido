@@ -1,0 +1,1088 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@nido/ui/tokens.css";
+
+/* Tailwind scans only `apps/web` by default. The components and stories in these packages use
+   its classes too. */
+@source "../../../packages/ui/src";
+@source "../../../packages/chats/src";
+/* streamdown, which draws chat replies, styles its own parts with these classes. */
+@source "../../../packages/chats/node_modules/streamdown/dist";
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/*
+ * The screen's height below the dev build's strip (`DevBuildStrip`), which sets
+ * `--nido-dev-strip-height` to its own height while it shows. Use these instead of `h-dvh` and
+ * `min-h-dvh` for a page that fills the screen.
+ */
+@utility h-app {
+  height: calc(100dvh - var(--nido-dev-strip-height, 0px));
+}
+
+@utility min-h-app {
+  min-height: calc(100dvh - var(--nido-dev-strip-height, 0px));
+}
+
+@layer components {
+  /*
+   * A placeholder for text still loading (`TextSkeleton`): its characters are transparent, and a
+   * band about as tall as their letters is drawn on each line they wrap to. A plain background
+   * would fill the font's whole height, taller than the line for a page title.
+   */
+  .nido-text-skeleton {
+    --text-skeleton-color: color-mix(in oklab, var(--color-muted-foreground) 15%, transparent);
+    color: transparent;
+    background: linear-gradient(var(--text-skeleton-color), var(--text-skeleton-color)) center /
+      100% 0.75em no-repeat;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    overflow-wrap: anywhere;
+    user-select: none;
+  }
+
+  .nido-text-skeleton::before {
+    content: attr(data-text);
+  }
+
+  /*
+   * A file's frame still loading (`FramePlaceholder`): a short loading bar moving along its top
+   * edge. At rest the bar spans the whole edge; only the animation shortens it. The shared
+   * reduced-motion policy runs the animation once, near-instantly, so the bar then stays still
+   * across the edge.
+   */
+  .nido-loading-bar {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: 2px;
+    overflow: hidden;
+  }
+
+  .nido-loading-bar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--primary);
+    transform-origin: left;
+    animation: nido-loading-bar var(--motion-duration-loading) var(--motion-ease-linear) infinite;
+  }
+
+  /* While it moves, the bar is 30% of the edge, from just off its start to just past its end. */
+  @keyframes nido-loading-bar {
+    from {
+      transform: translateX(-30%) scaleX(0.3);
+    }
+    to {
+      transform: translateX(100%) scaleX(0.3);
+    }
+  }
+
+  /*
+   * Preview's viewer area (`PreviewFrame`), on the background `data-background` names. It rounds
+   * only where that background differs from the page's. The keyboard focus ring is drawn over
+   * the file, since a frame (a PDF's or an HTML file's) can cover the whole area.
+   */
+  .nido-preview-area {
+    background: var(--canvas);
+    outline: none;
+  }
+
+  .nido-preview-area[data-background="subtle"] {
+    background: var(--subtle);
+    border-radius: var(--radius-viewer);
+  }
+
+  .nido-preview-area[data-background="dark"] {
+    background: #0b0b0b;
+    border-radius: var(--radius-viewer);
+  }
+
+  .nido-preview-area:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 3px var(--ring);
+    pointer-events: none;
+  }
+
+  /* The file's own square box in the area, or a PDF's pages, with the edge `data-edge` names. */
+  .nido-preview-area[data-edge="shadow"] :is(.nido-preview-file, .nido-pdf .page) {
+    box-shadow:
+      0 1px 3px rgb(0 0 0 / 0.1),
+      0 8px 28px rgb(0 0 0 / 0.16);
+  }
+
+  .dark .nido-preview-area[data-edge="shadow"] :is(.nido-preview-file, .nido-pdf .page) {
+    box-shadow:
+      0 1px 3px rgb(0 0 0 / 0.45),
+      0 8px 28px rgb(0 0 0 / 0.55);
+  }
+
+  .nido-preview-area[data-edge="border"] :is(.nido-preview-file, .nido-pdf .page) {
+    outline: 1px solid var(--divider);
+  }
+
+  .nido-preview-area[data-edge="border"][data-background="dark"]
+    :is(.nido-preview-file, .nido-pdf .page) {
+    outline-color: rgb(255 255 255 / 0.12);
+  }
+
+  /*
+   * A PDF's pages (`PdfViewer`), 16px from the area's edges and each other, centered while
+   * narrower than the area. pdf.js's own styles read these variables.
+   */
+  .nido-pdf {
+    --page-margin: 0 auto 16px;
+    --page-border: none;
+    --pdfViewer-padding-bottom: 0;
+
+    @media (forced-colors: active) {
+      --page-border: 1px solid CanvasText;
+    }
+  }
+
+  .nido-pdf .pdfViewer {
+    box-sizing: border-box;
+    width: max-content;
+    min-width: 100%;
+    padding-inline: 16px;
+    padding-top: 16px;
+  }
+
+  /*
+   * What shows behind an image's transparent parts (`data-transparent`). The checkerboard's tiles
+   * are 16px on screen; Checkerboard itself is light in light themes and dark in dark themes.
+   */
+  .nido-preview-file:is(
+    [data-transparent="checkerboard"],
+    [data-transparent="light-checkerboard"],
+    [data-transparent="dark-checkerboard"]
+  ) {
+    --checker-a: #ffffff;
+    --checker-b: #e6e6e6;
+    background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 32px
+      32px;
+  }
+
+  .dark .nido-preview-file[data-transparent="checkerboard"],
+  .nido-preview-file[data-transparent="dark-checkerboard"] {
+    --checker-a: #0e0e0e;
+    --checker-b: #232323;
+  }
+
+  .nido-preview-file[data-transparent="white"] {
+    background: #ffffff;
+  }
+
+  .nido-preview-file[data-transparent="gray"] {
+    background: #767676;
+  }
+
+  .nido-preview-file[data-transparent="black"] {
+    background: #000000;
+  }
+
+  /*
+   * A surface floating over the page, such as Preview's controls: glass or solid by Appearance →
+   * Surface style, and solid when the system or browser needs it (see the tokens' fallbacks).
+   */
+  .nido-floating-surface {
+    color: var(--foreground);
+    background: var(--surface-floating-bg);
+    border: 1px solid var(--surface-floating-border);
+    box-shadow: var(--elevation-floating);
+    backdrop-filter: blur(var(--surface-floating-blur));
+  }
+
+  .nido-page-title {
+    font-family: var(--font-content-family);
+    font-size: var(--type-page-title);
+    font-weight: 600;
+    line-height: var(--type-heading-large-line);
+    letter-spacing: -0.02em;
+  }
+
+  .nido-markdown {
+    font-family: var(--font-content-family);
+    font-size: var(--type-content-body);
+    font-weight: 400;
+    line-height: var(--type-content-line);
+  }
+
+  .nido-markdown :where(h1, h2, h3, h4, h5, h6) {
+    font-weight: 600;
+  }
+
+  .nido-markdown :where(h1, h2) {
+    line-height: var(--type-heading-large-line);
+    letter-spacing: -0.02em;
+  }
+
+  .nido-markdown :where(h3, h4) {
+    line-height: var(--type-heading-small-line);
+    letter-spacing: -0.01em;
+  }
+
+  .nido-markdown :where(h5, h6) {
+    line-height: var(--type-heading-minor-line);
+    letter-spacing: normal;
+  }
+
+  .nido-markdown h1 {
+    font-size: var(--type-content-h1);
+  }
+  .nido-markdown h2 {
+    font-size: var(--type-content-h2);
+  }
+  .nido-markdown h3 {
+    font-size: var(--type-content-h3);
+  }
+  .nido-markdown h4 {
+    font-size: var(--type-content-h4);
+  }
+  .nido-markdown h5 {
+    font-size: var(--type-content-h5);
+  }
+  .nido-markdown h6 {
+    font-size: var(--type-content-h6);
+  }
+
+  .nido-markdown :where(:is(p, ul, ol) + :is(p, ul, ol)) {
+    margin-block-start: var(--content-paragraph-gap);
+  }
+  .nido-markdown :where(h1, h2):not(:first-child) {
+    margin-block-start: var(--content-heading-large-before);
+  }
+  .nido-markdown :where(h3, h4, h5, h6):not(:first-child) {
+    margin-block-start: var(--content-heading-small-before);
+  }
+  .nido-markdown :where(h1, h2) + :where(p, ul, ol) {
+    margin-block-start: var(--content-heading-large-after);
+  }
+  .nido-markdown :where(h3, h4, h5, h6) + :where(p, ul, ol) {
+    margin-block-start: var(--content-heading-small-after);
+  }
+  .nido-markdown :where(li + li) {
+    margin-block-start: var(--content-list-gap);
+  }
+  .nido-markdown :where(blockquote, pre, table):not(:first-child) {
+    margin-block-start: var(--content-block-gap);
+  }
+  .nido-markdown :where(blockquote, pre, table) + :where(p, ul, ol) {
+    margin-block-start: var(--content-block-gap);
+  }
+
+  .nido-markdown :where(ul, ol) {
+    padding-inline-start: 1.5em;
+  }
+  .nido-markdown :where(ul) {
+    list-style: disc;
+  }
+  .nido-markdown :where(ol) {
+    list-style: decimal;
+  }
+  .nido-markdown :where(li > :is(ul, ol)) {
+    margin-block-start: var(--content-list-gap);
+  }
+  /* A to-do's text and its nested list sit in a box of their own, not in the item itself. */
+  .nido-markdown :where(li[data-type="taskItem"] > div > :is(ul, ol)) {
+    margin-block-start: var(--content-list-gap);
+  }
+  .nido-markdown :where(ul[data-type="taskList"]) {
+    list-style: none;
+    padding-inline-start: 0;
+  }
+  .nido-markdown :where(li[data-type="taskItem"]) {
+    display: flex;
+    gap: 0.5em;
+  }
+  .nido-markdown :where(li[data-type="taskItem"] > label) {
+    display: flex;
+    height: 1lh;
+    align-items: center;
+  }
+  .nido-markdown :where(li[data-type="taskItem"] > div) {
+    min-width: 0;
+    flex: 1;
+  }
+  .nido-markdown :where(blockquote) {
+    border-inline-start: 3px solid var(--color-divider);
+    padding-inline-start: 1em;
+    color: var(--color-muted-foreground);
+  }
+  .nido-markdown :where(hr) {
+    border-color: var(--color-divider);
+    margin-block: var(--content-block-gap);
+  }
+  .nido-markdown :where(a) {
+    color: var(--color-link);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  /* Underlined words: a link's line in the text's own color; only a link's color sets it apart. */
+  .nido-markdown :where(u) {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .nido-markdown :where(.nido-link-broken) {
+    color: var(--color-destructive-text);
+    text-decoration-style: wavy;
+    cursor: help;
+  }
+  /* The link whose popup is open, and the "/" and letters typed while the "/" menu is open: a
+     light tint shows what the popup or the menu belongs to. */
+  .nido-markdown :where(.nido-link-current, .nido-slash-typed, .nido-page-search-typed) {
+    border-radius: 5px;
+    background: color-mix(in oklab, var(--color-link) 16%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-link) 16%, transparent);
+  }
+  /* The text the Link box links: it keeps the selection's look while the focus is in the box. */
+  .nido-markdown :where(.nido-link-box-text) {
+    background: color-mix(in oklab, var(--color-primary) 28%, transparent);
+  }
+  /* A pointer shows the reason as the link's title; keyboard focus shows it here, after the link.
+     In the text, not over it: each block's `content-visibility` clips whatever overflows it. Screen
+     readers already read the title, so they skip this copy. An inline block keeps the link's
+     underline off it. */
+  .nido-markdown :where(.nido-link-broken:focus-visible)::after {
+    content: "(" attr(title) ")" / "";
+    display: inline-block;
+    margin-inline-start: 0.25em;
+    color: var(--color-muted-foreground);
+  }
+  .nido-markdown :where(table) {
+    border-collapse: collapse;
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .nido-markdown :where(th, td) {
+    border: 1px solid var(--color-divider);
+    padding: 0.35em 0.75em;
+    text-align: start;
+    vertical-align: top;
+  }
+  .nido-markdown :where(th) {
+    background-color: var(--color-subtle);
+    font-weight: 600;
+  }
+  /* The cell with the cursor (`table-cell-view.ts`): a ring inside its borders, so the table
+     doesn't move. */
+  .nido-markdown .ProseMirror-focused :where(td, th).nido-cursor-cell {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  /* The row whose handle's menu is open (`TableRowMenus.tsx`): lightly tinted. */
+  .nido-markdown tr.nido-picked-row > td {
+    background-color: color-mix(in oklab, var(--primary) 10%, transparent);
+  }
+  .nido-markdown tr.nido-picked-row > th {
+    background-color: color-mix(in oklab, var(--primary) 10%, var(--color-subtle));
+  }
+  /* Cells selected by a drag: tinted. The text cursor and highlight are hidden meanwhile. */
+  .nido-markdown :where(td, th).selectedCell {
+    background-color: color-mix(in oklab, var(--primary) 18%, transparent);
+  }
+  .nido-markdown th.selectedCell {
+    background-color: color-mix(in oklab, var(--primary) 18%, var(--color-subtle));
+  }
+  /* A table wider than the Page: the sides with more columns fade out over 40px. Not while it's
+     selected as a whole: the fade would cut its ring. */
+  .nido-markdown table {
+    scrollbar-width: thin;
+  }
+  .nido-markdown table:not(.ProseMirror-selectednode)[data-nido-more-left] {
+    mask-image: linear-gradient(to right, transparent, #000 40px);
+  }
+  .nido-markdown table:not(.ProseMirror-selectednode)[data-nido-more-right] {
+    mask-image: linear-gradient(to left, transparent, #000 40px);
+  }
+  .nido-markdown table:not(.ProseMirror-selectednode)[data-nido-more-left][data-nido-more-right] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 40px,
+      #000 calc(100% - 40px),
+      transparent
+    );
+  }
+  .nido-markdown
+    :where(.nido-callout, .nido-opaque, .nido-code-block, [data-nido-code]):not(:first-child) {
+    margin-block-start: var(--content-block-gap);
+  }
+  /* A block selected as a whole, as the first Backspace below it does: a ring and a light tint. */
+  .nido-markdown
+    .ProseMirror-selectednode:where(table, .nido-callout, .nido-opaque, [data-nido-code], hr) {
+    position: relative;
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  /* A table's box is as wide as the Page, for scrolling sideways; selected, it hugs its cells. */
+  .nido-markdown table.ProseMirror-selectednode {
+    width: fit-content;
+  }
+  .nido-markdown
+    .ProseMirror-selectednode:where(table, .nido-callout, .nido-opaque, [data-nido-code])::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    background: color-mix(in oklab, var(--primary) 13%, transparent);
+    pointer-events: none;
+  }
+  /* A divider draws no layer of its own on top, so its tint is a shadow up to the ring. */
+  .nido-markdown hr.ProseMirror-selectednode {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 13%, transparent);
+  }
+  /*
+   * A block changed elsewhere (`outside-changes.ts`): a gray tint behind it, reaching 10px into
+   * the margin, at full strength for half of `--motion-duration-highlight`, then fading. With
+   * reduced motion it doesn't fade: it holds, and goes when its time is up. A list item's starts
+   * where a paragraph's does, the bullet, number or box inside it; so does an item's own line
+   * over items of its own. A block with its own background, a callout or a table, gets the tint
+   * laid over it instead, 3px past its edge, as a tint behind would be covered or clipped; a
+   * table's box hugs its cells meanwhile, as when it's selected.
+   */
+  .nido-markdown .nido-outside-change {
+    position: relative;
+    isolation: isolate;
+  }
+  .nido-markdown .nido-outside-change::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -2px -10px;
+    border-radius: 13px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .nido-markdown .nido-outside-change::after {
+      animation: nido-outside-change var(--motion-duration-highlight) var(--motion-ease-linear)
+        forwards;
+    }
+  }
+  .nido-markdown li.nido-outside-change::after,
+  .nido-markdown li > p:first-child.nido-outside-change::after {
+    /* A bullet's or a number's list is indented by 1.5em for it; a to-do's isn't. */
+    inset: -1px -10px -1px calc(-1.5em - 10px);
+    border-radius: 9px;
+  }
+  .nido-markdown li[data-type="taskItem"].nido-outside-change::after {
+    inset-inline-start: -10px;
+  }
+  .nido-markdown .nido-callout.nido-outside-change::after,
+  .nido-markdown table.nido-outside-change::after {
+    z-index: 1;
+    inset: -3px;
+    border-radius: 24px;
+    background: color-mix(in oklab, var(--muted-foreground) 15%, transparent);
+    /* Over the content, so clicks go through it to the content. */
+    pointer-events: none;
+  }
+  .nido-markdown table.nido-outside-change {
+    width: fit-content;
+  }
+  .nido-markdown table.nido-outside-change::after {
+    /* The table's box clips what's past its edge. */
+    inset: 0;
+    border-radius: 0;
+  }
+  /* A table row that came in: the table's tint over each of its cells, fading the same way. */
+  .nido-markdown tr.nido-outside-change {
+    position: static;
+    isolation: auto;
+  }
+  .nido-markdown tr.nido-outside-change::after {
+    content: none;
+  }
+  .nido-markdown tr.nido-outside-change > :is(td, th) {
+    position: relative;
+  }
+  .nido-markdown tr.nido-outside-change > :is(td, th)::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    background: color-mix(in oklab, var(--muted-foreground) 15%, transparent);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .nido-markdown tr.nido-outside-change > :is(td, th)::after {
+      animation: nido-outside-change var(--motion-duration-highlight) var(--motion-ease-linear)
+        forwards;
+    }
+  }
+  /* A divider draws no layer of its own, so its tint is a shadow around its line. */
+  .nido-markdown hr.nido-outside-change {
+    border-radius: 13px;
+    box-shadow: 0 0 0 10px var(--accent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .nido-markdown hr.nido-outside-change {
+      animation: nido-outside-change-ring var(--motion-duration-highlight) var(--motion-ease-linear)
+        forwards;
+    }
+  }
+  @keyframes nido-outside-change-ring {
+    0%,
+    50% {
+      box-shadow: 0 0 0 10px var(--accent);
+    }
+    100% {
+      box-shadow: 0 0 0 10px transparent;
+    }
+  }
+  @keyframes nido-outside-change {
+    0%,
+    50% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  /*
+   * A block Core refused: a tinted band behind it in the error color, with "Conflict" or "Not saved"
+   * as a tag at its top right (`.nido-not-saved-tag`), and no left edge. The tag's very thin border, its own color at about a
+   * third, keeps its contrast against a tint above it. In a list the band is a little taller, with
+   * 12px more room above the item, and the tag sits on its top corner. A paragraph's band starts
+   * 14px left of its text; an item's starts 14px left of its list's edge, so the bullet, number or
+   * box is inside it, and a top-level item's band starts where a paragraph's does.
+   *
+   * Both versions kept (`kept-pairs.ts`): the same band and tag, "My edit" in blue and "Other
+   * edit" in amber. With two or more pairs, the pair the front toast asks about gets a border
+   * on its two bands, each in its own color. A pair scrolled into view lands clear of the toasts.
+   */
+  .nido-markdown .nido-not-saved,
+  .nido-markdown .nido-kept {
+    --mark-bg: var(--color-status-error);
+    position: relative;
+    isolation: isolate;
+  }
+  .nido-markdown .nido-kept-mine {
+    --mark: var(--color-status-info-foreground);
+    --mark-bg: var(--color-status-info);
+  }
+  .nido-markdown .nido-kept-theirs {
+    --mark: var(--color-status-warning-foreground);
+    --mark-bg: var(--color-status-warning);
+  }
+  .nido-markdown .nido-kept {
+    scroll-margin-block: 24px calc(var(--toast-stack-height, 0px) + 24px);
+  }
+  .nido-markdown .nido-not-saved::before,
+  .nido-markdown .nido-kept::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -5px -14px;
+    border-radius: 13px;
+    background: color-mix(in oklab, var(--mark-bg) 55%, transparent);
+    pointer-events: none;
+  }
+  .nido-markdown .nido-kept-asked::before {
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--mark) 62%, transparent);
+  }
+  .nido-markdown li.nido-not-saved,
+  .nido-markdown li.nido-kept {
+    margin-top: 16px;
+  }
+  .nido-markdown li.nido-not-saved::before,
+  .nido-markdown li.nido-kept::before {
+    /* A bullet's or a number's list is indented by 1.5em for it; a to-do's isn't. */
+    inset: -8px -14px -1px calc(-1.5em - 14px);
+    border-radius: 9px;
+  }
+  .nido-markdown li[data-type="taskItem"].nido-not-saved::before,
+  .nido-markdown li[data-type="taskItem"].nido-kept::before {
+    inset-inline-start: -14px;
+  }
+  /*
+   * A kept table row: its cells tinted in its side's color, with no band around it; its tag sits
+   * on its top border at its end. The asked pair's border goes round each row, inside its cells.
+   */
+  .nido-markdown tr.nido-kept {
+    position: static;
+    isolation: auto;
+  }
+  .nido-markdown tr.nido-kept::before {
+    content: none;
+  }
+  .nido-markdown tr.nido-kept > :is(td, th) {
+    background-color: color-mix(in oklab, var(--mark-bg) 55%, transparent);
+  }
+  .nido-markdown tr.nido-kept-asked > :is(td, th) {
+    --asked: color-mix(in oklab, var(--mark) 62%, transparent);
+    box-shadow:
+      inset 0 1.5px 0 0 var(--asked),
+      inset 0 -1.5px 0 0 var(--asked);
+  }
+  .nido-markdown tr.nido-kept-asked > :is(td, th):first-child {
+    box-shadow:
+      inset 0 1.5px 0 0 var(--asked),
+      inset 0 -1.5px 0 0 var(--asked),
+      inset 1.5px 0 0 0 var(--asked);
+  }
+  .nido-markdown tr.nido-kept-asked > :is(td, th):last-child {
+    box-shadow:
+      inset 0 1.5px 0 0 var(--asked),
+      inset 0 -1.5px 0 0 var(--asked),
+      inset -1.5px 0 0 0 var(--asked);
+  }
+  /* The tag at a refused block's top right, a button drawn over the Page (`NotSavedTags`). */
+  .nido-not-saved-tag {
+    --mark: var(--color-status-error-foreground);
+    --mark-bg: var(--color-status-error);
+    position: absolute;
+    padding: 1px 7px;
+    border: 1px solid color-mix(in oklab, var(--mark) 34%, var(--mark-bg));
+    border-radius: 9999px;
+    background: var(--mark-bg);
+    color: var(--mark);
+    font-family: var(--font-ui-family);
+    font-size: 12px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 14px;
+    white-space: nowrap;
+    outline: none;
+  }
+  .nido-not-saved-tag:focus-visible {
+    box-shadow: 0 0 0 3px var(--ring);
+  }
+  /* A kept pair's tag, a label only. */
+  .nido-not-saved-tag.nido-kept-tag-mine {
+    --mark: var(--color-status-info-foreground);
+    --mark-bg: var(--color-status-info);
+  }
+  .nido-not-saved-tag.nido-kept-tag-theirs {
+    --mark: var(--color-status-warning-foreground);
+    --mark-bg: var(--color-status-warning);
+  }
+  .nido-markdown :where(.nido-callout) {
+    border: 1px solid var(--color-divider);
+    border-inline-start: 3px solid var(--color-status-info);
+    border-radius: var(--radius-nested);
+    background-color: var(--color-subtle);
+    padding: 0.75em 1em;
+  }
+  /* A colon fence whose name isn't a callout kind: the border, without the accent. */
+  .nido-markdown :where(.nido-fence-plain) {
+    border-inline-start-color: var(--color-divider);
+    border-inline-start-width: 1px;
+  }
+  .nido-markdown :where(.nido-callout-kind) {
+    font-family: var(--font-sans);
+    font-size: var(--type-ui-sm);
+    font-weight: 600;
+    color: var(--color-muted-foreground);
+  }
+  .nido-markdown :where(.nido-callout-title) {
+    font-weight: 600;
+  }
+  /* The body starts right under a callout's title, as under a named block's. */
+  .nido-markdown :where(.nido-callout-title + *) {
+    margin-block-start: 0;
+  }
+  /* A callout's label as a button: its padding outside the line, so its name stays in line with
+     the title and body. */
+  .nido-markdown .ProseMirror[contenteditable="true"] :where(.nido-callout-kind > [data-pick]) {
+    margin-inline-start: -6px;
+    padding-inline: 6px;
+  }
+  /* An empty title line says "Title" where the Page can be edited, and is left out where it
+     can't. The editor puts a line break in an empty line to give it height. */
+  .nido-markdown
+    .ProseMirror[contenteditable="true"]
+    :where(.nido-callout-title:has(> br.ProseMirror-trailingBreak:only-child))::before {
+    content: attr(data-placeholder);
+    float: inline-start;
+    height: 0;
+    color: var(--color-muted-foreground);
+    opacity: 0.6;
+    pointer-events: none;
+  }
+  .nido-markdown
+    .ProseMirror:not([contenteditable="true"])
+    :where(.nido-callout-title:has(> br.ProseMirror-trailingBreak:only-child)) {
+    display: none;
+  }
+  /* A colon fence's title sits right under its label, as a callout's title does. */
+  .nido-markdown :where(.nido-callout-kind + .nido-callout-title) {
+    margin-block-start: 0;
+  }
+  /* Code blocks, and blocks shown as their source. */
+  /* Colored code shows a tab two spaces wide, as the colorizer once wrote it. */
+  .nido-markdown :where(.nido-code-colored) {
+    tab-size: 2;
+  }
+  .nido-code-block {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    line-height: 1.6;
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-nested);
+    background-color: var(--color-subtle);
+    padding: 0.75em 1em;
+    overflow-x: auto;
+    white-space: pre;
+  }
+  /* A block shown as source, and a code block on a Page: a small label naming its kind or
+     language inside, at its top left. */
+  .nido-markdown :where(.nido-opaque, [data-nido-code]:has(> .nido-source-kind)) {
+    position: relative;
+  }
+  .nido-markdown :is(.nido-opaque, [data-nido-code]) > .nido-source-kind + .nido-code-block {
+    margin-block-start: 0;
+    padding-block-start: 2.1em;
+  }
+  .nido-markdown :where(.nido-source-kind) {
+    position: absolute;
+    inset-block-start: 0.5em;
+    inset-inline-start: 0.75em;
+    padding-inline: 6px;
+    font-family: var(--font-sans);
+    font-size: var(--type-ui-xs);
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--color-muted-foreground);
+    user-select: none;
+  }
+  /* A label that opens the picker or a callout's kind menu: a chevron after it (the icon PageEditor
+     gives as a mask), and a ghost button's tint under the pointer and while its list is open, and
+     the focus ring. */
+  .nido-markdown
+    .ProseMirror[contenteditable="true"]
+    :where(.nido-source-kind[data-pick], .nido-callout-kind > [data-pick]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 20px;
+    border-radius: 9999px;
+    cursor: pointer;
+    outline: none;
+  }
+  .nido-markdown
+    .ProseMirror[contenteditable="true"]
+    :where(.nido-source-kind[data-pick], .nido-callout-kind > [data-pick])::after {
+    content: "";
+    width: 12px;
+    height: 12px;
+    background-color: currentColor;
+    opacity: 0.7;
+    mask: var(--nido-pick-chevron) center / contain no-repeat;
+  }
+  .nido-markdown
+    .ProseMirror[contenteditable="true"]
+    :where(.nido-source-kind[data-pick], .nido-callout-kind > [data-pick]):focus-visible {
+    box-shadow: 0 0 0 3px var(--ring);
+  }
+  .nido-markdown
+    .ProseMirror[contenteditable="true"]
+    :where(
+      .nido-source-kind[data-pick]:hover,
+      [data-picking] > .nido-source-kind[data-pick],
+      .nido-callout-kind > [data-pick]:hover,
+      .nido-callout-kind > [data-pick][aria-expanded="true"]
+    ) {
+    background-color: var(--color-accent);
+    color: var(--color-accent-foreground);
+  }
+  .dark
+    .nido-markdown
+    .ProseMirror[contenteditable="true"]
+    :where(
+      .nido-source-kind[data-pick]:hover,
+      [data-picking] > .nido-source-kind[data-pick],
+      .nido-callout-kind > [data-pick]:hover,
+      .nido-callout-kind > [data-pick][aria-expanded="true"]
+    ) {
+    background-color: color-mix(in oklab, var(--color-accent) 50%, transparent);
+  }
+  .nido-markdown :where(img[data-nido-image]) {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .nido-markdown :where(.nido-image-box) {
+    display: inline-block;
+    border: 1px dashed var(--color-divider);
+    border-radius: var(--radius-nested);
+    padding: 0.25em 0.75em;
+    font-size: var(--type-ui-sm);
+  }
+  .nido-markdown :where(.nido-image-broken) {
+    color: var(--color-muted-foreground);
+  }
+  /* A large Page lays out only the blocks near the screen. */
+  /* The Page looks as it did before it could be typed in: the caret shows where typing goes. */
+  .nido-page-content > .ProseMirror:focus {
+    outline: none;
+  }
+  .nido-page-content > .ProseMirror > * {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 2.5em;
+  }
+  /* The block with the cursor is laid out at once, even one just made: Chrome types a key that
+     comes before it's laid out in the wrong place (`cursor-block.ts`). A block marked "Not
+     saved", "My edit" or "Other edit", or changed elsewhere, or one holding it, lays out whole,
+     so its band, tag or highlight shows. */
+  .nido-page-content
+    > .ProseMirror
+    > :is(
+      .nido-cursor-block,
+      .nido-not-saved,
+      :has(.nido-not-saved),
+      .nido-kept,
+      :has(.nido-kept),
+      .nido-outside-change,
+      :has(.nido-outside-change)
+    ) {
+    content-visibility: visible;
+  }
+
+  /* Inline code: commands in messages and `code` in Markdown text. The background tints the
+     surrounding text color, so it reads on cards, alerts and pages in both themes. */
+  /*
+   * The keyboard focus ring follows the shape it outlines. A row with several focusable parts
+   * (a sidebar entry's button and arrow) draws one ring around the whole row, with the row's
+   * corners, instead of one on each part.
+   */
+  .nido-focus-row:has(:focus-visible) {
+    box-shadow: 0 0 0 3px var(--ring);
+  }
+
+  .nido-focus-row :focus-visible {
+    outline: none;
+  }
+
+  /*
+   * Where files dragged in from the system would upload: a soft tint of the primary color with a
+   * thin outline, over the folder and what shows inside it.
+   */
+  .nido-drop-target {
+    background-color: color-mix(in oklch, var(--primary) 11%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--primary) 75%, transparent);
+  }
+
+  .dark .nido-drop-target {
+    background-color: color-mix(in oklch, var(--primary) 26%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--ring) 85%, transparent);
+  }
+
+  /* A row just uploaded into: the drop target's tint without its outline, a moment, fading out. */
+  .nido-just-uploaded {
+    background-color: color-mix(in oklch, var(--primary) 11%, transparent);
+  }
+
+  .dark .nido-just-uploaded {
+    background-color: color-mix(in oklch, var(--primary) 26%, transparent);
+  }
+
+  .nido-inline-code,
+  .nido-markdown :where(:not(pre) > code) {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    border-radius: var(--radius-small);
+    background-color: color-mix(in oklab, currentColor 12%, transparent);
+    padding: 0.1em 0.35em;
+  }
+
+  .nido-ui-navigation {
+    font-size: var(--type-ui-sm);
+    font-weight: 500;
+    line-height: var(--type-ui-line);
+  }
+  .nido-ui-control {
+    font-size: var(--type-ui-base);
+    font-weight: 500;
+    line-height: var(--type-ui-line);
+  }
+  .nido-ui-table {
+    font-weight: 400;
+  }
+
+  /* The Settings pages' five type levels; every Settings page uses these, not its own sizes. */
+  .nido-settings-page-title {
+    font-size: var(--type-ui-title);
+    font-weight: 600;
+    line-height: var(--type-ui-line);
+  }
+  .nido-settings-section-heading {
+    font-size: var(--type-ui-heading);
+    font-weight: 600;
+    line-height: var(--type-ui-line);
+  }
+  .nido-settings-row-title {
+    font-size: var(--type-ui-base);
+    font-weight: 500;
+    line-height: var(--type-ui-line);
+  }
+  .nido-settings-description {
+    font-size: var(--type-ui-sm);
+    font-weight: 400;
+    line-height: var(--type-ui-line);
+    color: var(--muted-foreground);
+  }
+  .nido-settings-meta {
+    font-size: var(--type-ui-sm);
+    font-weight: 400;
+    line-height: var(--type-ui-line);
+  }
+}
+
+/*
+ * A chat reply (`ReplyText`): the Page's Markdown look, plus the parts streamdown draws itself,
+ * which carry `data-streamdown` and its own utility classes. These rules sit outside the layers so
+ * they win over those classes.
+ */
+.nido-reply {
+  overflow-wrap: break-word;
+}
+.nido-reply [data-streamdown="link"] {
+  color: var(--color-link);
+  font-weight: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.nido-reply :where([data-streamdown="code-block"], [data-streamdown="table-wrapper"]) {
+  margin-block: 0;
+}
+.nido-reply
+  :where([data-streamdown="code-block"], [data-streamdown="table-wrapper"], .nido-long-code):not(
+    :first-child
+  ),
+.nido-reply
+  :where([data-streamdown="code-block"], [data-streamdown="table-wrapper"], .nido-long-code)
+  + :where(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote) {
+  margin-block-start: var(--content-block-gap);
+}
+
+/* A code block: its language above, Copy on the same line, and long lines scrolling inside it. */
+.nido-reply [data-streamdown="code-block"] {
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--color-divider);
+  border-radius: 21px;
+  background: var(--color-subtle);
+}
+.nido-reply [data-streamdown="code-block-header"] {
+  height: auto;
+  padding: 8px 16px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--color-muted-foreground);
+}
+.nido-reply [data-streamdown="code-block-header"] > span {
+  margin: 0;
+}
+.nido-reply div:has(> [data-streamdown="code-block-actions"]) {
+  top: 3px;
+  right: 10px;
+}
+.nido-reply [data-streamdown="code-block-actions"] {
+  padding: 0;
+  border: 0;
+  background: none;
+  backdrop-filter: none;
+}
+.nido-reply [data-streamdown="code-block-body"] {
+  padding: 4px 16px 14px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+/* A long code block (over 50 KB): its first lines fade out above "Show all N lines"; opened, it
+   ends with "Show fewer lines". The button sits inside the block's border, under its last line. */
+.nido-reply .nido-long-code {
+  position: relative;
+}
+.nido-reply .nido-long-code [data-streamdown="code-block-body"] {
+  padding-bottom: 48px;
+}
+.nido-reply .nido-long-code:not([data-open]) [data-streamdown="code-block-body"] {
+  mask-image: linear-gradient(to bottom, black 50%, transparent calc(100% - 44px));
+}
+.nido-reply .nido-long-code-toggle {
+  position: absolute;
+  inset-inline: 1px;
+  bottom: 10px;
+  display: flex;
+  justify-content: center;
+}
+
+/* A table: lines between its rows in a rounded box, as wide as the chat, scrolling inside itself
+   when it's wider. Copy, Download and Full screen sit above it. */
+.nido-reply [data-streamdown="table-wrapper"] {
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.nido-reply [data-streamdown="table-wrapper"] > div:has(> table) {
+  border: 1px solid var(--color-divider);
+  border-radius: 15px;
+  background: none;
+}
+:is(.nido-reply, [data-streamdown="table-fullscreen"]) [data-streamdown="table"] {
+  display: table;
+  width: 100%;
+  border: 0;
+  border-collapse: collapse;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: var(--type-ui-line);
+}
+:is(.nido-reply, [data-streamdown="table-fullscreen"]) :where(th, td) {
+  padding: 7px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--color-divider);
+  background: none;
+  text-align: start;
+  white-space: nowrap;
+}
+:is(.nido-reply, [data-streamdown="table-fullscreen"]) th {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted-foreground);
+}
+:is(.nido-reply, [data-streamdown="table-fullscreen"]) tbody tr:last-child td {
+  border-bottom: 0;
+}
+:is(.nido-reply, [data-streamdown="table-fullscreen"]) td code {
+  font-size: 12.5px;
+}
+.nido-reply
+  :where([data-streamdown="code-block-actions"], [data-streamdown="table-wrapper"] > div)
+  button {
+  color: var(--color-muted-foreground);
+}
+.nido-reply
+  :where([data-streamdown="code-block-actions"], [data-streamdown="table-wrapper"] > div)
+  button:hover {
+  color: var(--color-foreground);
+}
+
+/* streamdown spaces a reply's blocks with `space-y-4`, a utility, which would win over the Page's
+   spacing in the components layer. This rule, in the same layer and more specific, hands each
+   block's margins back to the Page's rules. */
+@layer utilities {
+  .nido-reply > div > * {
+    margin-block: revert-layer;
+  }
+}

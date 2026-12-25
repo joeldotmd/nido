@@ -1,0 +1,361 @@
+import type { ItemSummary } from "@nido/core/content-contract";
+import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useFolder } from "@/api/content-queries";
+import { parentPath } from "@/lib/nest-path";
+import { cn } from "@/lib/utils";
+import { ItemIcon } from "./ItemIcon";
+import { ancestorPaths, contentKind, hiddenReason, itemTitle } from "./item-labels";
+import { LoadError } from "./LoadError";
+import { NewItemFieldContext } from "./new-item/new-item-field";
+import { ItemSidebarEntry } from "./ItemSidebarEntry";
+import { SidebarItemLabel } from "./SidebarItemLabel";
+import { SidebarRowsSkeleton } from "./SidebarRowsSkeleton";
+import { holdsItems } from "./upload/picked-files";
+import { EmptySpaceMenu } from "./upload/UploadMenus";
+import { useUploadDrop, type DropSpot } from "./upload/use-upload-drop";
+import { useShowHidden } from "./use-show-hidden";
+import { useSidebarRows, type SidebarRow } from "./use-sidebar-rows";
+import { useWorkspace } from "./workspace-context";
+import { useNavRowHeight } from "./use-nav-row-height";
+
+// Placeholder rows line up with the names of `SidebarEntry` rows: the start padding, the arrow's
+// box, then one indent per level.
+const indent = (depth: number) => ({
+  paddingLeft: `calc(var(--tree-row-padding-start) + var(--tree-arrow-box) + var(--tree-indent) * ${depth})`,
+});
+
+/** A row of the tree: an item, a status, or the name field of a new item in the folder at `path`. */
+type TreeRowData = SidebarRow | { type: "new"; path: string; depth: number };
+
+/**
+ * The Explorer: the Nest's folders as a tree, each folder's listing loading when it's opened. Only
+ * the rows on screen are drawn. A new item's name field shows first among its folder's items, in
+ * place of "Nothing inside", and opens that folder and the folders above it. Right-clicking its
+ * empty space offers Upload into the Nest's top. Files dragged in from the system upload into the
+ * folder under the pointer, a file's folder, or, below the rows, the Nest's top; that folder and
+ * the rows inside it are highlighted, and a closed folder opens once the pointer stays on it a
+ * moment. With `pagesOnly` it is the Pages sidebar: only the Nido Pages and the folders with one
+ * somewhere below, and no right-click menu on its empty space.
+ */
+export function SidebarTree({
+  openPaths,
+  onFolderOpenChange,
+  activePath,
+  selectedPaths = NO_PATHS,
+  onSelectedShown,
+  pagesOnly = false,
+}: {
+  openPaths: Set<string>;
+  onFolderOpenChange(path: string, open: boolean): void;
+  /** The shown item's path, marked in the tree. */
+  activePath: string | null;
+  /** Items just uploaded, tinted a moment and not opened. The first scrolls into view. */
+  selectedPaths?: ReadonlySet<string>;
+  /** Called once the first of `selectedPaths` is in the tree, scrolled into view. */
+  onSelectedShown?(): void;
+  /** Lists only the Nido Pages and the folders with one somewhere below: the Pages sidebar. */
+  pagesOnly?: boolean;
+}) {
+  const { nest } = useWorkspace();
+  const listed = useSidebarRows(nest.id, openPaths, { pagesOnly });
+  const newItem = useContext(NewItemFieldContext);
+  const newFolder = newItem?.folder ?? null;
+  const newOpening = newItem?.opening ?? null;
+  // The field's folder and those above it open once for each opening of the field.
+  const [opened, setOpened] = useState<number | null>(null);
+  const newChain = useMemo(
+    () => (newFolder === null || newFolder === "." ? [] : [...ancestorPaths(newFolder), newFolder]),
+    [newFolder],
+  );
+  useEffect(() => {
+    if (newOpening === null || newOpening === opened) return;
+    setOpened(newOpening);
+    for (const path of newChain) if (!openPaths.has(path)) onFolderOpenChange(path, true);
+  }, [newOpening, opened, newChain, openPaths, onFolderOpenChange]);
+  // The field's row goes first in its folder, once the folder shows open.
+  const folderRow =
+    newFolder === null || newFolder === "."
+      ? -1
+      : listed.findIndex((row) => row.type === "item" && row.item.path === newFolder && row.open);
+  const newAt = newFolder === "." ? 0 : folderRow < 0 ? -1 : folderRow + 1;
+  const rows: TreeRowData[] =
+    newFolder === null || newAt < 0
+      ? listed
+      : [
+          ...listed.slice(0, newAt),
+          { type: "new", path: newFolder, depth: (listed[folderRow]?.depth ?? -1) + 1 },
+          ...listed.slice(newAt).filter((row) => !(row.type === "empty" && row.path === newFolder)),
+        ];
+  // Once opened, a folder of the chain closed meanwhile closes the field. A folder that still isn't
+  // in the tree once every listing has loaded, such as one inside a hidden folder, never will be.
+  const placed = newOpening !== null && newOpening === opened;
+  const folderClosed = placed && newChain.some((path) => !openPaths.has(path));
+  const notInTree =
+    placed && !folderClosed && newAt < 0 && !listed.some((row) => row.type === "loading");
+  useEffect(() => {
+    if (folderClosed) newItem?.onFolderClosed();
+    else if (notInTree) newItem?.onNotInTree();
+  }, [folderClosed, notInTree, newItem]);
+  const [showHidden] = useShowHidden();
+  // The Nest's top, from the listing the tree's first level already reads.
+  const top = useFolder(nest.id, ".", { showHidden, pagesOnly }).data?.parent ?? null;
+  const scrollRef = useRef<HTMLElement>(null);
+  // `--nav-row-height` in tokens.css, which the style template sets.
+  const rowHeight = useNavRowHeight();
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => rowHeight,
+    overscan: 10,
+    // The new item's field stays drawn out of view, so it keeps what's typed and its focus.
+    rangeExtractor: (range) => withIndex(range, newAt),
+  });
+  // Another template draws every row at another height.
+  useEffect(() => virtualizer.measure(), [virtualizer, rowHeight]);
+
+  /** The item at `path` in the tree, or the Nest's top, when files can upload into it. */
+  const folderAt = (path: string): ItemSummary | null => {
+    if (path === ".") return top && holdsItems(top) ? top : null;
+    for (const row of rows) {
+      if (row.type === "item" && row.item.path === path) {
+        return holdsItems(row.item) ? row.item : null;
+      }
+    }
+    return null;
+  };
+  const spotAt = (element: Element): DropSpot | null => {
+    const rowElement = element.closest<HTMLElement>("[data-row-index]");
+    const row = rowElement ? rows[Number(rowElement.dataset.rowIndex)] : undefined;
+    const folder = !row
+      ? folderAt(".")
+      : row.type !== "item"
+        ? folderAt(row.path)
+        : holdsItems(row.item)
+          ? row.item
+          : folderAt(parentPath(row.item.path));
+    if (!folder) return null;
+    const opens = row?.type === "item" && row.item === folder && !row.open;
+    return {
+      folder,
+      open: opens
+        ? { path: folder.path, run: () => onFolderOpenChange(folder.path, true) }
+        : undefined,
+    };
+  };
+  const drop = useUploadDrop(spotAt);
+  const dropPath = drop.target?.path ?? null;
+  // The rows a drop now would upload among: the folder's own and those shown inside it.
+  const dropStart =
+    dropPath === null || dropPath === "."
+      ? -1
+      : rows.findIndex((row) => row.type === "item" && row.item.path === dropPath);
+  let dropEnd = dropStart;
+  while (dropStart >= 0 && (rows[dropEnd + 1]?.depth ?? -1) > (rows[dropStart]?.depth ?? 0)) {
+    dropEnd += 1;
+  }
+
+  // The first item selected, such as an upload's, scrolls into view once it's in the tree.
+  const scrolledFor = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    if (selectedPaths.size === 0 || scrolledFor.current === selectedPaths) return;
+    const index = rows.findIndex((row) => row.type === "item" && selectedPaths.has(row.item.path));
+    if (index < 0) return;
+    scrolledFor.current = selectedPaths;
+    virtualizer.scrollToIndex(index, { align: "auto" });
+    onSelectedShown?.();
+  }, [rows, selectedPaths, virtualizer, onSelectedShown]);
+
+  // The new item's field scrolls into view once it's in the tree.
+  const scrolledToNew = useRef<string | null>(null);
+  useEffect(() => {
+    if (newFolder === null) scrolledToNew.current = null;
+    if (newFolder === null || newAt < 0 || scrolledToNew.current === newFolder) return;
+    scrolledToNew.current = newFolder;
+    virtualizer.scrollToIndex(newAt, { align: "auto" });
+  }, [newAt, newFolder, virtualizer]);
+
+  const [first] = listed;
+  if (first?.type === "loading" && first.depth === 0) {
+    return (
+      <SidebarRowsSkeleton
+        label={pagesOnly ? "Loading Pages" : "Loading folders"}
+        className="px-1.5"
+      />
+    );
+  }
+  if (pagesOnly && first?.type === "empty" && first.depth === 0) {
+    return <p className="text-ui-sm text-muted-foreground px-3.5">No Pages yet</p>;
+  }
+
+  const tree = (
+    <nav
+      ref={scrollRef}
+      className={cn(
+        "min-h-0 flex-1 overflow-y-auto px-1.5 pb-3",
+        dropPath === "." && "nido-drop-target rounded-navigation",
+      )}
+      aria-label={pagesOnly ? "Pages" : "Explorer"}
+      {...drop.handlers}
+    >
+      <div
+        role="list"
+        aria-label={pagesOnly ? "Pages" : "Folders"}
+        className="relative"
+        style={{ height: virtualizer.getTotalSize() }}
+      >
+        {dropStart >= 0 ? (
+          <div
+            aria-hidden="true"
+            className="nido-drop-target rounded-navigation pointer-events-none absolute inset-x-0"
+            style={{
+              top: dropStart * rowHeight,
+              height: (dropEnd - dropStart + 1) * rowHeight,
+            }}
+          />
+        ) : null}
+        {virtualizer.getVirtualItems().map((virtualRow) => {
+          const row = rows[virtualRow.index];
+          if (!row) return null;
+          return (
+            <div
+              key={rowKey(row)}
+              role="listitem"
+              data-row-index={virtualRow.index}
+              aria-level={row.depth + 1}
+              aria-setsize={row.type === "item" ? row.setSize : undefined}
+              aria-posinset={row.type === "item" ? row.position : undefined}
+              data-hidden={row.type === "item" && hiddenReason(row.item) !== null ? "" : undefined}
+              // Above the rows after it, so a refused name's reason under Rename's field shows.
+              className="absolute inset-x-0 top-0 has-[[data-rename-field]]:z-10"
+              style={{ height: rowHeight, transform: `translateY(${virtualRow.start}px)` }}
+            >
+              <TreeRow
+                row={row}
+                place={pagesOnly ? "pages" : "explorer"}
+                newEntry={newItem?.entry}
+                active={row.type === "item" && row.item.path === activePath}
+                selected={row.type === "item" && selectedPaths.has(row.item.path)}
+                onFolderOpenChange={onFolderOpenChange}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </nav>
+  );
+  if (pagesOnly) return tree;
+  return (
+    // Its empty space has Upload into the Nest's top level, and View hidden files, in its
+    // right-click menu.
+    <EmptySpaceMenu folder={top} label="Explorer">
+      {tree}
+    </EmptySpaceMenu>
+  );
+}
+
+const NO_PATHS: ReadonlySet<string> = new Set();
+
+/** The rows `range` draws, with the row at `index` too, unless it's -1. */
+export function withIndex(range: Range, index: number): number[] {
+  const indexes = defaultRangeExtractor(range);
+  if (index < 0 || indexes.includes(index)) return indexes;
+  return [...indexes, index].sort((a, b) => a - b);
+}
+
+const rowKey = (row: TreeRowData) =>
+  row.type === "item" ? row.item.path : `${row.type}:${row.path}`;
+
+/** A tree row for an open folder whose listing is loading, failed, or is empty. */
+export function TreeStatusRow({ row }: { row: Exclude<SidebarRow, { type: "item" }> }) {
+  switch (row.type) {
+    case "loading":
+      return (
+        <div style={indent(row.depth)}>
+          <SidebarRowsSkeleton label="Loading folder" rows={1} />
+        </div>
+      );
+    case "empty":
+      return (
+        <p
+          className="text-ui-sm text-muted-foreground flex h-full items-center"
+          style={indent(row.depth)}
+        >
+          Nothing inside
+        </p>
+      );
+    case "error":
+      return (
+        <div style={indent(row.depth)} className="h-full">
+          <LoadError
+            subject="folder"
+            error={row.error}
+            onRetry={row.retry}
+            className="h-full flex-nowrap"
+          />
+        </div>
+      );
+  }
+}
+
+function TreeRow({
+  row,
+  place,
+  newEntry,
+  active,
+  selected,
+  onFolderOpenChange,
+}: {
+  row: TreeRowData;
+  place: "explorer" | "pages";
+  /** Draws the new item's field, for its row. */
+  newEntry?: (depth: number) => ReactNode;
+  active: boolean;
+  /** Just uploaded: tinted a moment, as files dropped there would be, and not opened. */
+  selected: boolean;
+  onFolderOpenChange(path: string, open: boolean): void;
+}) {
+  switch (row.type) {
+    case "new":
+      return newEntry?.(row.depth) ?? null;
+    case "loading":
+    case "empty":
+    case "error":
+      return <TreeStatusRow row={row} />;
+    case "item": {
+      const { item } = row;
+      // The Pages sidebar shows a Nido Page's title; the Explorer shows names.
+      const titles = place === "pages";
+      return (
+        <ItemSidebarEntry
+          item={item}
+          place={place}
+          titled={titles}
+          depth={row.depth}
+          label={<SidebarItemLabel item={item} title={titles} />}
+          icon={
+            <ItemIcon
+              kind={contentKind(item)}
+              name={item.name}
+              expanded={row.open}
+              active={active}
+            />
+          }
+          active={active}
+          rowClassName={selected && !active ? "nido-just-uploaded" : undefined}
+          aria-current={active ? "page" : undefined}
+          expand={
+            item.canContain
+              ? {
+                  open: row.open,
+                  onOpenChange: (open) => onFolderOpenChange(item.path, open),
+                  // A fixed name; aria-expanded says whether it is open.
+                  label: `${titles ? itemTitle(item) : item.name} contents`,
+                }
+              : undefined
+          }
+        />
+      );
+    }
+  }
+}

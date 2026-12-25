@@ -1,0 +1,73 @@
+import { describe, expect, test } from "bun:test";
+import type { ChatsHost } from "./host";
+import { answerRequest, newMessageKey, sendMessage, stopChat } from "./chat-actions";
+import { KeySchema } from "../contract";
+
+const thread = "CONV-000000000000000000000001";
+const turnId = "00000000-0000-7000-8000-000000000001";
+
+/** A host that records each post and answers with `answer`. */
+function postingHost(answer: unknown) {
+  const posted: { path: string; body: object }[] = [];
+  const host: ChatsHost = {
+    get: () => Promise.reject(new Error("Not used here")),
+    follow: () => ({ close() {} }),
+    post: async (path, body, guard) => {
+      posted.push({ path, body });
+      if (!guard(answer)) throw new Error(`Unexpected answer for ${path}`);
+      return answer;
+    },
+  };
+  return { host, posted };
+}
+
+describe("sending and stopping", () => {
+  test("sends the text under its key to the chat's messages", async () => {
+    const { host, posted } = postingHost({ key: "message-1-abc", turnId, queued: false });
+    const answer = await sendMessage(host, thread, "message-1-abc", "Hello");
+    expect(posted).toEqual([
+      { path: `/chats/threads/${thread}/messages`, body: { key: "message-1-abc", text: "Hello" } },
+    ]);
+    expect(answer.turnId).toBe(turnId);
+  });
+
+  test("an answer that isn't a send's fails the send", async () => {
+    const { host } = postingHost({ turnId });
+    await expect(sendMessage(host, thread, "message-1-abc", "Hello")).rejects.toThrow();
+  });
+
+  test("stops the chat's turn", async () => {
+    const { host, posted } = postingHost({ turnId: null });
+    expect(await stopChat(host, thread)).toEqual({ turnId: null });
+    expect(posted).toEqual([{ path: `/chats/threads/${thread}/stop`, body: {} }]);
+  });
+
+  test("answers a request the turn waits on", async () => {
+    const requestId = "00000000-0000-7000-8000-000000000002";
+    const { host, posted } = postingHost({ requestId, answer: "deny" });
+    expect(await answerRequest(host, thread, requestId, "deny")).toEqual({
+      requestId,
+      answer: "deny",
+    });
+    expect(posted).toEqual([
+      { path: `/chats/threads/${thread}/requests/${requestId}`, body: { answer: "deny" } },
+    ]);
+  });
+
+  test("each message gets a new key the server accepts", () => {
+    const key = newMessageKey();
+    expect(KeySchema.safeParse(key).success).toBe(true);
+    expect(newMessageKey()).not.toBe(key);
+  });
+
+  test("makes keys without crypto.randomUUID, which a page over HTTP at a network address lacks", () => {
+    const randomUUID = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+    try {
+      expect(KeySchema.safeParse(newMessageKey()).success).toBe(true);
+    } finally {
+      if (randomUUID) Object.defineProperty(crypto, "randomUUID", randomUUID);
+      else Reflect.deleteProperty(crypto, "randomUUID");
+    }
+  });
+});

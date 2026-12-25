@@ -1,0 +1,428 @@
+import { settingsUsage } from "./commands/settings.js";
+import { CREATE_KIND_ALIASES, CREATE_KINDS } from "./create-kinds.js";
+import { listOf } from "./usage-error.js";
+import { command, heading, secondary } from "./ui/style.js";
+
+const CREATE_SEMANTIC_HELP = [
+  "  page <name>            Create a Nido Page",
+  "    --in <path>          Create it inside an existing Page or folder",
+  "  project <name>         Create a Nido Project",
+  "    --template <type>    Project template: general, software, research, lightweight",
+  "    --in <path>          Create it inside an existing folder",
+].join("\n");
+
+const CREATE_FILESYSTEM_HELP = [
+  "  folder, directory <path>  Create a folder",
+  "  markdown <path>           Create standalone Markdown (.md added when omitted)",
+  "  file <path>               Create an empty ordinary file",
+].join("\n");
+
+const TOP_LEVEL_COMMANDS = [
+  ["setup", "Set up your Nido workspace"],
+  ["home use <path>", "Choose which Nido Home this account uses"],
+  ["nest adopt [folder]", "Make an existing folder a Nest"],
+  ["nest unregister <name>", "Take a Nest off your Home's list"],
+  null,
+  ["list [path]", "List content"],
+  ["tree [path]", "Show content hierarchy"],
+  ["projects", "List the current Nest's Projects"],
+  ["pages", "List the current Nest's Pages by folder"],
+  ["find <name>", "Find items by name across the current Nest"],
+  ["inspect [path]", "Inspect content details"],
+  ["read <path>", "Read content"],
+  ["read --id <id>", "Read the item with this ID"],
+  ["assess [path]", "Check Nido compatibility"],
+  ["catalog refresh", "Refresh the catalog with changes made in your Nests outside Nido's apps"],
+  ["links --broken", "List the current Nest's broken links"],
+  ["history [path]", "Show content history"],
+  ["identify <path>", "Give an item a stable ID"],
+  ["daemon, monitor", "Start Nido's background monitor"],
+  ["web", "Run the API and the Web app here, until Ctrl+C"],
+  ["settings <action> [...args]", "View and change Nido settings"],
+  null,
+  ["create <kind> [...args]", "Create content"],
+  ["convert <target> <type>", "Convert existing content"],
+  ["copy <source> <target>", "Copy content safely"],
+  ["move <source> <target>", "Move content safely"],
+  ["recover [id]", "Finish an interrupted move or copy"],
+  ["trash <action> [path]", "Manage the current Nest's trash"],
+  ["delete <path>", "Delete an item permanently"],
+  null,
+  ["<command> --help", "Print help for a command"],
+] as const;
+
+/**
+ * Every command's name as `nido --help` lists it, without its arguments, plus each `create`
+ * kind, for suggesting the command a mistyped one meant.
+ */
+export const COMMAND_NAMES: readonly string[] = [
+  ...new Set(
+    TOP_LEVEL_COMMANDS.flatMap((row) => {
+      const name = row?.[0]
+        .split(" ")
+        .filter((word) => !/^[<[-]/.test(word))
+        .join(" ");
+      // A row can list several names, such as `daemon, monitor`; each one is a command.
+      return name ? name.split(", ") : [];
+    }),
+  ),
+  ...[...CREATE_KINDS, ...Object.keys(CREATE_KIND_ALIASES)].map((kind) => `create ${kind}`),
+];
+
+const COLOR_OUTPUT_HELP = ["--color <when>", "Color: auto, always, never"] as const;
+const ICON_OUTPUT_HELP = ["--icons <mode>", "Icon mode: auto, unicode, ascii, none"] as const;
+
+const COMMAND_HELP: Record<
+  string,
+  {
+    description: string;
+    usage: string;
+    arguments?: Array<[name: string, description: string]>;
+  }
+> = {
+  setup: {
+    description: "Set up your Nido workspace.",
+    usage: "nido setup [...flags]",
+  },
+  home: {
+    description: "Choose which Nido Home this account uses.",
+    usage: "nido home use <path>",
+    arguments: [["<path>", "An existing Nido Home"]],
+  },
+  nest: {
+    // Each action's own description, in the order of the usage lines.
+    description: [
+      "Make an existing folder a Nest: write its nest.json, create a missing inbox/ and archive/, and add it to your Home's list. Moves, renames and deletes nothing.",
+      "Take a Nest off your Home's list. Deletes nothing: the folder, its nest.json and its .nido stay.",
+    ].join("\n"),
+    usage: ["nido nest adopt [folder] [...flags]", "nido nest unregister <name> [--dry-run]"].join(
+      "\n",
+    ),
+    arguments: [
+      ["<action>", "adopt or unregister"],
+      ["[folder]", "For adopt: a folder in your Home's nests folder (default: current directory)"],
+      ["<name>", "For unregister: the Nest to take off the list"],
+    ],
+  },
+  inspect: {
+    description: "Inspect details for a content node.",
+    usage: "nido inspect [path] [...flags]",
+    arguments: [["[path]", "Content path (default: current directory)"]],
+  },
+  read: {
+    description: "Read content through Nido's normalized content model.",
+    usage: ["nido read <path> [...flags]", "nido read --id <id> [...flags]"].join("\n"),
+    arguments: [["<path>", "Content path to read"]],
+  },
+  list: {
+    description: "List immediate content children.",
+    usage: "nido list [path] [...flags]",
+    arguments: [["[path]", "Content path (default: current directory)"]],
+  },
+  tree: {
+    description: "Show a bounded content hierarchy.",
+    usage: "nido tree [path] [...flags]",
+    arguments: [["[path]", "Content path (default: current directory)"]],
+  },
+  projects: {
+    description: "List the current Nest's Projects.",
+    usage: "nido projects [...flags]",
+  },
+  pages: {
+    description: "List the current Nest's Pages, grouped by the folders above them.",
+    usage: "nido pages [...flags]",
+  },
+  find: {
+    description: "Find items whose names contain the text, across the current Nest.",
+    usage: "nido find <name> [...flags]",
+    arguments: [["<name>", "Text to look for, ignoring case and accents"]],
+  },
+  create: {
+    description: "Create a Nido object or filesystem entry.",
+    usage: "nido create <kind> [...flags] [...args]",
+    arguments: [
+      ["<kind>", `What to create: ${listOf([...CREATE_KINDS], "disjunction")}`],
+      ["[...args]", "Arguments for that kind"],
+    ],
+  },
+  "create page": {
+    description: "Create a Nido Page.",
+    usage: "nido create page <name> [...flags]",
+    arguments: [["<name>", "Page name or target path"]],
+  },
+  "create project": {
+    description: "Create a semantic Nido Project.",
+    usage: "nido create project <name> [...flags]",
+    arguments: [["<name>", "Project name or target path"]],
+  },
+  "create folder": {
+    description: "Create a folder.",
+    usage: "nido create folder <path> [...flags]",
+    arguments: [["<path>", "Target path"]],
+  },
+  "create markdown": {
+    description: "Create standalone Markdown.",
+    usage: "nido create markdown <path> [...flags]",
+    arguments: [["<path>", "Target path (.md is added when omitted)"]],
+  },
+  "create file": {
+    description: "Create an empty ordinary file.",
+    usage: "nido create file <path> [...flags]",
+    arguments: [["<path>", "Target path"]],
+  },
+  convert: {
+    description: "Convert existing content to another Nido type.",
+    usage: "nido convert <target> <type> [...flags]",
+    arguments: [
+      ["<target>", "Existing content path"],
+      ["<type>", "Target Nido type (page or project)"],
+    ],
+  },
+  assess: {
+    description: "Assess Nido compatibility and required changes.",
+    usage: "nido assess [path] [...flags]",
+    arguments: [["[path]", "Content path (default: current directory)"]],
+  },
+  catalog: {
+    description: "Refresh the catalog with changes made in your Nests outside Nido's apps.",
+    usage: "nido catalog refresh [--all | --nest <name>]",
+  },
+  history: {
+    description: "Show recent content history.",
+    usage: "nido history [path] [--limit <n>]",
+    arguments: [["[path]", "Optional content path to filter"]],
+  },
+  identify: {
+    description: "Give an item a stable ID.",
+    usage: "nido identify <path>",
+    arguments: [["<path>", "Item inside the current Nest"]],
+  },
+  daemon: {
+    description: "Start Nido's background monitor (the daemon).",
+    usage: [
+      "nido daemon",
+      "nido daemon <install|status|stop|restart|uninstall>",
+      "nido monitor",
+      "nido monitor <install|status|stop|restart|uninstall>",
+    ].join("\n"),
+    arguments: [["<action>", "Background monitor action"]],
+  },
+  web: {
+    description:
+      "Run the API and the Web app here, until Ctrl+C (in a checkout: a dev build, with this copy's background monitor).",
+    usage: ["nido web [--port <n>]", "nido web <install|status|stop|restart|uninstall>"].join("\n"),
+    arguments: [["<action>", "Web app service action"]],
+  },
+  settings: {
+    description: "View and change Nido settings.",
+    usage: settingsUsage(),
+    arguments: [
+      ["<action>", "Settings action"],
+      ["[...args]", "A setting key, and for set, its value"],
+    ],
+  },
+  copy: {
+    description: "Copy content safely through a reviewed transfer plan.",
+    usage: "nido copy <source> <target> [...flags]",
+    arguments: [
+      ["<source>", "Source file or directory"],
+      ["<target>", "Exact destination path inside the current Nido Nest"],
+    ],
+  },
+  move: {
+    description: "Move a file or folder.",
+    usage: "nido move <source> <target> [...flags]",
+    arguments: [
+      ["<source>", "Source file or directory"],
+      ["<target>", "Exact destination path inside the current Nido Nest"],
+    ],
+  },
+  links: {
+    description: "Check the links in the current Nest's Markdown.",
+    usage: "nido links --broken [--nest <name>]",
+  },
+  recover: {
+    description:
+      "Finish an interrupted move or copy, or list the current Nest's unfinished transfers.",
+    usage: "nido recover [id] [...flags]",
+    arguments: [["[id]", "Transfer ID (default: list the unfinished transfers)"]],
+  },
+  delete: {
+    description: "Delete an item permanently.",
+    usage: ["nido delete <path> [...flags]", "nido delete --trashed <path> [...flags]"].join("\n"),
+  },
+  trash: {
+    description: "Manage the current Nest's trash.",
+    usage: [
+      "nido trash add <path> [...flags]",
+      "nido trash list [...flags]",
+      "nido trash restore <path> [...flags]",
+      "nido trash empty [...flags]",
+    ].join("\n"),
+    arguments: [
+      ["<action>", "add, list, restore, or empty"],
+      ["empty", "Delete all items in the trash permanently"],
+      ["[path]", "For add: the item to move to trash. For restore: where the item was"],
+    ],
+  },
+};
+
+/** The commands with their own help page, such as `settings` or `create page`. */
+export const HELP_PAGES: readonly string[] = Object.keys(COMMAND_HELP);
+
+type HelpSection = {
+  title?: string;
+  body: string;
+};
+
+function styleSignature(signature: string): string {
+  if (signature === "<command> --help") {
+    return `${secondary("<command>")} ${command("--help")}`;
+  }
+  // A row can give one command two names, as in `daemon, monitor`. Both are commands.
+  const match = signature.match(/^((?:\S+, )*\S+)(.*)$/);
+  if (!match) return signature;
+  const names = match[1]!.split(", ").map((name) => command(name));
+  const rest = match[2] ?? "";
+  return `${names.join(", ")}${rest ? secondary(rest) : ""}`;
+}
+
+function formatRows(rows: ReadonlyArray<readonly [string, string] | null>): string {
+  const width = Math.max(...rows.flatMap((row) => (row ? [row[0].length] : [])));
+  return rows
+    .map((row) => {
+      if (!row) return "";
+      const [name, description] = row;
+      const padding = " ".repeat(width - name.length);
+      return `  ${styleSignature(name)}${padding}  ${description}`;
+    })
+    .join("\n");
+}
+
+function formatArgumentRows(arguments_: Array<[name: string, description: string]>): string {
+  const width = Math.max(...arguments_.map(([name]) => name.length));
+  return arguments_
+    .map(
+      ([name, description]) =>
+        `  ${secondary(name)}${" ".repeat(width - name.length)}  ${description}`,
+    )
+    .join("\n");
+}
+
+function formatOutputRows(): string {
+  const rows: Array<readonly [string, string]> = [ICON_OUTPUT_HELP, COLOR_OUTPUT_HELP];
+  const width = Math.max(...rows.map(([name]) => name.length));
+  return rows
+    .map(([name, description]) => `  ${name}${" ".repeat(width - name.length)}  ${description}`)
+    .join("\n");
+}
+
+function stylePlainHelpBody(body: string): string {
+  return body
+    .split("\n")
+    .map((line) =>
+      line.replace(/\bnido\b|--?[a-z][\w-]*|\[[^\]]+\]|<[^>]+>/gi, (token) =>
+        token === "nido" || token.startsWith("-") ? command(token) : secondary(token),
+      ),
+    )
+    .join("\n");
+}
+
+/** cac's help sections, reworded and styled for `nido --help` and each command's `--help`. */
+export function renderHelp(
+  sections: HelpSection[],
+  matchedCommandName: string | undefined,
+  version: string,
+): HelpSection[] {
+  // A copy, so cac's own sections stay as they are.
+  const rendered = sections.map((section) => ({ ...section }));
+
+  const help = COMMAND_HELP[matchedCommandName ?? ""];
+  const intro = rendered[0];
+  if (intro) {
+    intro.body = help
+      ? help.description
+      : `${heading("Nido")} — Human & AI Shared Workspace ${secondary(`(${version})`)}`;
+  }
+
+  const usageSection = rendered.find((section) => section.title === "Usage");
+  if (usageSection) {
+    usageSection.body = (help?.usage ?? "nido <command> [...flags] [...args]")
+      .split("\n")
+      .map((line) => `  ${line}`)
+      .join("\n");
+  }
+
+  if (help?.arguments?.length) {
+    const usageIndex = rendered.findIndex((section) => section.title === "Usage");
+    rendered.splice(usageIndex + 1, 0, {
+      title: "Arguments",
+      body: formatArgumentRows(help.arguments),
+    });
+  }
+
+  if (matchedCommandName === "create") {
+    const usageIndex = rendered.findIndex((section) => section.title === "Usage");
+    const argumentsOffset = help?.arguments?.length ? 1 : 0;
+    rendered.splice(
+      usageIndex + 1 + argumentsOffset,
+      0,
+      { title: "Semantic objects", body: CREATE_SEMANTIC_HELP },
+      { title: "Filesystem", body: CREATE_FILESYSTEM_HELP },
+    );
+  } else if (!matchedCommandName) {
+    const commandsSection = rendered.find((section) => section.title === "Commands");
+    if (commandsSection) {
+      commandsSection.body = formatRows(TOP_LEVEL_COMMANDS);
+    }
+
+    const moreInfoSection = rendered.find((section) =>
+      section.title?.startsWith("For more info, run any command"),
+    );
+    if (moreInfoSection) {
+      rendered.splice(rendered.indexOf(moreInfoSection), 1);
+    }
+  }
+
+  const optionsSection = rendered.find((section) => section.title === "Options");
+  if (optionsSection) {
+    optionsSection.title = "Flags";
+    optionsSection.body = optionsSection.body
+      .split("\n")
+      .filter((line) => {
+        const trimmed = line.trimStart();
+        return !trimmed.startsWith("--icons ") && !trimmed.startsWith("--color ");
+      })
+      .join("\n");
+
+    if (!matchedCommandName) {
+      const flagsIndex = rendered.indexOf(optionsSection);
+      rendered.splice(flagsIndex + 1, 0, {
+        title: "Output",
+        body: formatOutputRows(),
+      });
+    }
+  }
+
+  return rendered.map((section) => {
+    const body =
+      section.title === "Examples"
+        ? section.body
+            .split("\n")
+            .map((line) => (line ? `  ${line}` : line))
+            .join("\n")
+        : section.body;
+    const styleBody =
+      section.title === "Usage" ||
+      section.title === "Flags" ||
+      section.title === "Output" ||
+      section.title === "Examples" ||
+      section.title === "Semantic objects" ||
+      section.title === "Filesystem";
+    return {
+      ...section,
+      ...(section.title ? { title: heading(section.title) } : {}),
+      body: styleBody ? stylePlainHelpBody(body) : body,
+    };
+  });
+}

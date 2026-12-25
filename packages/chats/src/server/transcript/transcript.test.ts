@@ -1,0 +1,329 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { turn, turnId } from "../index/test-transcripts";
+import type { Transcript, TranscriptTurn } from "./format";
+import { expandHome, transcriptFolder, transcriptPath } from "./place";
+import { indexedTranscript, readTranscript, transcriptRows, TranscriptReadError } from "./read";
+import { TranscriptFile } from "./transcript-file";
+import { transcriptText } from "./write";
+import { IndexedTranscriptSchema } from "../index/records";
+
+const head: Transcript["head"] = {
+  id: "CONV-6f1c0a9be4d27c3a5b8e9f10",
+  title: 'Fix the "login" redirect: a loop',
+  folder: "~/code/shop-web",
+  createdAt: "2026-12-01T14:02:11Z",
+  archived: false,
+};
+
+const finished: TranscriptTurn = {
+  record: turn(1, { model: "Opus 5.5", mode: "default", editOf: null }),
+  agentName: "Claude Code",
+  rows: [
+    { kind: "message", text: "Why does the login redirect loop?" },
+    { kind: "reply-text", text: "I'll read the redirect code first.\n\n- a list in the reply" },
+    { kind: "step", title: "Read `src/login.ts`" },
+    { kind: "record", answer: "allow-once", title: "run `bun test`", endedTurn: false },
+    { kind: "step", title: "Ran `bun test tests/login.test.ts` · 12s" },
+    { kind: "step", title: "Edited `src/login.ts` (+4 −1)" },
+    { kind: "event", text: "Files changed outside the chat" },
+    { kind: "reply-text", text: "The loop comes from the cookie check." },
+  ],
+};
+
+const second: TranscriptTurn = {
+  record: turn(2, {
+    agent: "codex",
+    adapterVersion: null,
+    model: "odd --> model",
+    effort: null,
+    status: "stopped",
+    stopReason: "cancelled",
+    context: null,
+    cost: null,
+    files: [],
+    editOf: turnId(1),
+  }),
+  agentName: "Codex",
+  rows: [
+    { kind: "message", text: "Try again" },
+    { kind: "record", answer: "deny", title: "edit `.env`", endedTurn: true },
+  ],
+};
+
+const failed: TranscriptTurn = {
+  record: turn(3, { status: "failed", stopReason: null, context: null, cost: null, files: [] }),
+  agentName: "Claude Code",
+  rows: [
+    { kind: "message", text: "Hi" },
+    {
+      kind: "notice",
+      tone: "error",
+      text: "Failed to authenticate: OAuth session expired and could not be refreshed",
+    },
+  ],
+};
+
+const transcript: Transcript = {
+  head: { ...head, archived: true },
+  turns: [finished, second, failed],
+};
+
+/** Puts a `nido:` block on top of the frontmatter, as Core's writer does. */
+const withNidoBlock = (text: string) =>
+  text.replace(
+    "---\n",
+    "---\nnido:\n  schema: nido.page.v1\n  id: 01a1f775-1bb9-7115-bdc5-781648b990a1\n",
+  );
+
+describe("the transcript's format", () => {
+  test("reads back what it wrote, with Core's `nido:` block on top", () => {
+    const text = withNidoBlock(transcriptText(transcript));
+    expect(readTranscript(text)).toEqual(transcript);
+    expect(IndexedTranscriptSchema.parse(indexedTranscript(readTranscript(text)))).toBeTruthy();
+  });
+
+  test("writes the markers as HTML comments, with the steps as a list", () => {
+    const text = transcriptText({ head, turns: [finished] });
+    expect(text).toContain(
+      [
+        "## User",
+        `<!-- nido:turn id=${turnId(1)} parent=none at=2026-12-01T14:01:00Z -->`,
+        "",
+        "Why does the login redirect loop?",
+        "",
+        "## Claude Code",
+        `<!-- nido:reply turn=${turnId(1)} agent=claude-code adapter=0.112.0 model="Opus 5.5" effort=high mode=default -->`,
+      ].join("\n"),
+    );
+    expect(text).toContain("<!-- nido:steps -->\n- Read `src/login.ts`\n\n");
+    expect(text).toContain(
+      "<!-- nido:record answer=allow-once -->\n- Allowed once: run `bun test`",
+    );
+    expect(text).toContain(
+      `<!-- nido:end turn=${turnId(1)} status=finished at=2026-12-01T14:01:30Z stop=end_turn`,
+    );
+  });
+
+  test("keeps why a reply failed as a notice under its marker, before the end marker", () => {
+    const text = transcriptText({ head, turns: [failed] });
+    expect(text).toContain(
+      [
+        "<!-- nido:notice tone=error -->",
+        "Failed to authenticate: OAuth session expired and could not be refreshed",
+        "",
+        `<!-- nido:end turn=${turnId(3)} status=failed`,
+      ].join("\n"),
+    );
+    expect(readTranscript(text).turns[0]?.rows).toEqual(failed.rows);
+  });
+
+  test("keeps `-->` in a value from ending its marker", () => {
+    const text = transcriptText(transcript);
+    expect(text).toContain('model="odd --\\u003e model"');
+    expect(readTranscript(text).turns[1]?.record.model).toBe("odd --> model");
+  });
+
+  test("a message holding a whole pasted transcript survives", () => {
+    const pasted = [
+      transcriptText(transcript),
+      "<!-- \\nido:turn id=already-escaped -->",
+      "  <!--nido:end turn=x -->",
+      "---",
+      "## User",
+    ].join("\n");
+    const chat: Transcript = {
+      head,
+      turns: [
+        {
+          ...finished,
+          rows: [
+            { kind: "message", text: pasted },
+            { kind: "reply-text", text: `Here it is back:\n\n${pasted}` },
+            { kind: "event", text: "<!-- nido:end turn=x -->" },
+          ],
+        },
+      ],
+    };
+    const read = readTranscript(transcriptText(chat));
+    expect(read).toEqual(chat);
+    expect(read.turns).toHaveLength(1);
+  });
+
+  test("a turn with no end marker reads as interrupted", () => {
+    const running: TranscriptTurn = {
+      ...finished,
+      record: { ...finished.record, status: "running", endedAt: null, stopReason: null },
+    };
+    const text = transcriptText({ head, turns: [running] });
+    expect(text).not.toContain("nido:end");
+    const [read] = readTranscript(text).turns;
+    expect(read?.record).toEqual({
+      ...finished.record,
+      status: "interrupted",
+      endedAt: null,
+      stopReason: null,
+      context: null,
+      cost: null,
+      files: [],
+    });
+    expect(read?.rows).toEqual(finished.rows);
+  });
+
+  test("the reader rebuilds the same row IDs from the turn's ID and each row's place", () => {
+    const read = readTranscript(transcriptText(transcript));
+    expect(read.turns.map(transcriptRows)).toEqual(transcript.turns.map(transcriptRows));
+    const [, retried] = read.turns;
+    if (!retried) throw new Error("The second turn is missing.");
+    expect(transcriptRows(retried)).toEqual([
+      { id: `${turnId(2)}:0`, turnId: turnId(2), kind: "message" },
+      { id: `${turnId(2)}:1`, turnId: turnId(2), kind: "record" },
+    ]);
+  });
+
+  test("refuses a file that isn't a transcript, or a marker out of place", () => {
+    const text = transcriptText(transcript);
+    expect(() => readTranscript("# A Page\n")).toThrow(TranscriptReadError);
+    expect(() => readTranscript(text.replace("nido.chat-transcript.v1", "nido.page.v1"))).toThrow(
+      TranscriptReadError,
+    );
+    expect(() => readTranscript(`${text}\n<!-- nido:steps -->\n- Read \`a.ts\`\n`)).toThrow(
+      "comes after its turn's end",
+    );
+    expect(() =>
+      readTranscript(
+        text.replace(`<!-- nido:reply turn=${turnId(2)}`, `<!-- nido:reply turn=${turnId(1)}`),
+      ),
+    ).toThrow("names another turn");
+  });
+});
+
+describe("where the transcript goes", () => {
+  test("in the year the chat started, in UTC", () => {
+    expect(transcriptPath(head.id, "2027-01-01T00:30:00Z")).toBe(
+      `sources/conversations/nido-chats/2027/${head.id}/transcript.md`,
+    );
+  });
+
+  test("`folder:` is the item address inside a Nest, else a `~` path", async () => {
+    const host = {
+      itemAddress: async (path: string) =>
+        path === "/home/sam/nest/code" ? "nido.local/n/nest-01/d/code-02" : null,
+    };
+    expect(await transcriptFolder(host, "/home/sam/nest/code", "/home/sam")).toBe(
+      "nido.local/n/nest-01/d/code-02",
+    );
+    expect(await transcriptFolder(host, "/home/sam/code/shop-web", "/home/sam")).toBe(
+      "~/code/shop-web",
+    );
+    expect(await transcriptFolder(host, "/home/sam/..notes", "/home/sam")).toBe("~/..notes");
+    expect(await transcriptFolder(host, "/home/sam", "/home/sam")).toBe("~");
+    expect(await transcriptFolder(host, "/srv/app", "/home/sam")).toBe("/srv/app");
+  });
+
+  test("a `~` path starts at the home folder", () => {
+    expect(expandHome("~/code/shop-web", "/home/sam")).toBe(join("/home/sam", "code/shop-web"));
+    expect(expandHome("~", "/home/sam")).toBe("/home/sam");
+    expect(expandHome("/srv/app", "/home/sam")).toBe("/srv/app");
+    expect(expandHome("~sam/app", "/home/sam")).toBe("~sam/app");
+  });
+});
+
+describe("TranscriptFile", () => {
+  const writer = () => {
+    const writes: { nestId: string; path: string; text: string }[] = [];
+    const host = {
+      writeTranscript: async (nestId: string, path: string, text: string) => {
+        writes.push({ nestId, path, text });
+        return { id: "01a1f775-1bb9-7115-bdc5-781648b990a1", created: writes.length === 1 };
+      },
+    };
+    return { writes, file: new TranscriptFile(host, "nest-1", { head, turns: [] }) };
+  };
+  const running = { ...finished.record, status: "running" as const, endedAt: null };
+
+  test("writes when the message is sent, at the end of each step and when the turn ends", async () => {
+    const { writes, file } = writer();
+    await file.begin({ record: running, agentName: "Claude Code", message: "Why?" });
+    await file.step(running.id, [
+      { kind: "reply-text", text: "I'll read " },
+      { kind: "reply-text", text: "the code." },
+      { kind: "step", title: "Read `src/login.ts`" },
+    ]);
+    await file.step(running.id, [
+      { kind: "reply-text", text: "\n\n" },
+      { kind: "step", title: "Ran tests" },
+    ]);
+    await file.end(
+      running.id,
+      {
+        status: "finished",
+        endedAt: "2026-12-01T14:01:30Z",
+        stopReason: "end_turn",
+        context: null,
+        cost: null,
+        files: [],
+      },
+      [{ kind: "reply-text", text: "Done." }],
+    );
+
+    expect(writes).toHaveLength(4);
+    expect(new Set(writes.map(({ nestId, path }) => `${nestId} ${path}`))).toEqual(
+      new Set([`nest-1 sources/conversations/nido-chats/2026/${head.id}/transcript.md`]),
+    );
+    expect(readTranscript(writes[0]?.text ?? "").turns[0]?.record.status).toBe("interrupted");
+    const last = readTranscript(writes.at(-1)?.text ?? "");
+    expect(last).toEqual(file.transcript);
+    expect(last.turns[0]?.rows).toEqual([
+      { kind: "message", text: "Why?" },
+      { kind: "reply-text", text: "I'll read the code." },
+      { kind: "step", title: "Read `src/login.ts`" },
+      { kind: "step", title: "Ran tests" },
+      { kind: "reply-text", text: "Done." },
+    ]);
+  });
+
+  test("leaves out text of only spaces, as the reader does, so row IDs match", async () => {
+    const { writes, file } = writer();
+    await file.begin({ record: running, agentName: "Claude Code", message: "Why?" });
+    await file.step(running.id, [{ kind: "step", title: "Read `a.ts`" }]);
+    await file.step(running.id, [
+      { kind: "reply-text", text: " \t " },
+      { kind: "step", title: "Read `b.ts`" },
+    ]);
+    const read = readTranscript(writes.at(-1)?.text ?? "");
+    expect(read.turns.map(transcriptRows)).toEqual(file.transcript.turns.map(transcriptRows));
+    expect(read.turns[0]?.rows.map(({ kind }) => kind)).toEqual(["message", "step", "step"]);
+  });
+
+  test("refuses a turn with no agent name or no message, so every file reads back", async () => {
+    const { writes, file } = writer();
+    await expect(
+      file.begin({ record: running, agentName: " \n ", message: "Why?" }),
+    ).rejects.toThrow("agent's name");
+    await expect(
+      file.begin({ record: running, agentName: "Codex", message: "  " }),
+    ).rejects.toThrow("needs a message");
+    expect(writes).toHaveLength(0);
+  });
+
+  test("refuses a step or an end for a turn that isn't running", async () => {
+    const { writes, file } = writer();
+    await expect(file.step(running.id, [])).rejects.toThrow("isn't the running turn");
+    await file.begin({ record: running, agentName: "Claude Code", message: "Why?" });
+    await expect(
+      file.begin({ record: running, agentName: "Claude Code", message: "Again" }),
+    ).rejects.toThrow("hasn't ended");
+    await expect(
+      file.end(running.id, {
+        status: "running",
+        endedAt: null,
+        stopReason: null,
+        context: null,
+        cost: null,
+        files: [],
+      }),
+    ).rejects.toThrow("can't end as running");
+    expect(writes).toHaveLength(1);
+  });
+});

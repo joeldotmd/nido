@@ -1,0 +1,112 @@
+import type { ApiErrorBody } from "@nido/core/content-contract";
+import { apiConnection } from "./api-connection";
+import { isApiErrorBody, type Guard } from "./api-guards";
+
+/**
+ * `unreachable` means no answer, which includes the dev and preview proxy's 502–504. `refused` is
+ * any 4xx but 404 and 409, and `server` is an API 5xx or an answer of the wrong shape.
+ */
+export type ApiErrorKind = "unreachable" | "refused" | "not-found" | "conflict" | "server";
+
+/** A request that failed. `message` is the API's own when it sent one. */
+export class ApiError extends Error {
+  override name = "ApiError";
+
+  constructor(
+    readonly kind: ApiErrorKind,
+    /** Null when no answer came back. */
+    readonly status: number | null,
+    /** The API's error answer, with its `code` and any details; null when it sent none. */
+    readonly details: ApiErrorBody["error"] | null,
+    message: string,
+  ) {
+    super(details?.message ?? message);
+  }
+
+  get code(): string | null {
+    return this.details?.code ?? null;
+  }
+}
+
+function errorKind(status: number): ApiErrorKind {
+  if (status === 404) return "not-found";
+  if (status === 409) return "conflict";
+  return status >= 500 ? "server" : "refused";
+}
+
+/**
+ * Statuses whose body is an answer, not an error, when the guard accepts it, such as a save's 409.
+ */
+type Answers = { answers?: readonly number[] };
+
+async function request<T>(
+  path: string,
+  init: RequestInit,
+  guard: Guard<T>,
+  { answers = [] }: Answers = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch (error) {
+    // A canceled query isn't a lost connection.
+    if (init.signal?.aborted) throw error;
+    apiConnection.report("unreachable");
+    throw new ApiError("unreachable", null, null, "Unable to connect to the server.");
+  }
+  const body: unknown = await response.json().catch(() => undefined);
+  const details = isApiErrorBody(body) ? body.error : null;
+  // The dev and preview proxy answers 502–504 without the API's error body when it isn't running.
+  if (!details && response.status >= 502 && response.status <= 504) {
+    apiConnection.report("unreachable");
+    throw new ApiError("unreachable", response.status, null, "Unable to connect to the server.");
+  }
+  apiConnection.report("live");
+  if (!response.ok && !(answers.includes(response.status) && guard(body))) {
+    throw new ApiError(
+      errorKind(response.status),
+      response.status,
+      details,
+      `The Nido API answered HTTP ${response.status}.`,
+    );
+  }
+  if (!guard(body)) {
+    throw new ApiError("server", response.status, null, "The Nido API sent an unexpected answer.");
+  }
+  return body;
+}
+
+/** Reads `path` (starting `/v1/`) through the dev and preview proxy in `vite.config.ts`. */
+export function apiGet<T>(
+  path: string,
+  guard: Guard<T>,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<T> {
+  return request(path, { signal }, guard);
+}
+
+/** The most a `keepalive` request may send: the Fetch standard's limit on its body. */
+export const KEEPALIVE_LIMIT = 64 * 1024;
+
+/**
+ * A status in `answers` is an answer only when its body passes `guard`. `keepalive` lets the
+ * request outlive the page, but a body over 64 KB goes without it because the browser would refuse
+ * it.
+ */
+export function apiSend<T>(
+  method: "POST" | "PATCH" | "DELETE",
+  path: string,
+  body: object,
+  guard: Guard<T>,
+  { keepalive = false, ...options }: Answers & { keepalive?: boolean } = {},
+): Promise<T> {
+  const json = JSON.stringify(body);
+  const init: RequestInit = { method, headers: { "content-type": "application/json" }, body: json };
+  if (keepalive && new TextEncoder().encode(json).length <= KEEPALIVE_LIMIT) init.keepalive = true;
+  return request(path, init, guard, options);
+}
+
+/** Sends `form` as `multipart/form-data`, in the order its fields were added. */
+export function apiSendForm<T>(path: string, form: FormData, guard: Guard<T>): Promise<T> {
+  return request(path, { method: "POST", body: form }, guard);
+}

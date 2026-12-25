@@ -1,0 +1,25 @@
+{
+  "name": "@nido/cli",
+  "version": "0.1.0",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "type": "module",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "dev": "bun src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "bin": {
+    "nido": "./src/index.ts"
+  },
+  "dependencies": {
+    "@clack/core": "^1.5.0",
+    "@clack/prompts": "^1.8.0",
+    "@nido/core": "workspace:*",
+    "@nido/daemon": "workspace:*",
+    "cac": "^7.0.0",
+    "picocolors": "^1.1.1"
+  }
+}

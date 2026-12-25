@@ -1,0 +1,372 @@
+import type { ApiErrorBody, PageSaveAnswer } from "@nido/core/content-contract";
+import {
+  NewThreadBodySchema,
+  type ChatsEvent,
+  type NewThreadBody,
+  type ThreadHead,
+} from "@nido/chats/contract";
+import { replayEvents } from "@nido/chats/testing/replay";
+import { bypass, http, HttpResponse, passthrough, type HttpResponseResolver } from "msw";
+import { demoChatAgents, demoChatStarts, demoChatStreams, demoChatThreads } from "./chats-answers";
+import {
+  followDemoChat,
+  sendDemoMessage,
+  startDemoChat,
+  startedDemoChat,
+  startedDemoChats,
+  stopDemoChat,
+} from "./demo-chat-replies";
+import { demoAnswers, type PerPeek } from "./demo-answers";
+
+/**
+ * The raw files' URLs, by file name. `no-inline` keeps the build from turning small ones into
+ * `data:` URLs, which ignore ranges.
+ */
+const rawFileUrls = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>("./raw/*", {
+      query: "?url&no-inline",
+      import: "default",
+      eager: true,
+    }),
+  ).map(([file, url]) => [file.slice("./raw/".length), url]),
+);
+
+/** The real API's codes: `nest-not-found`, `item-not-found` for an ID, else `not-found`. */
+const notFound = (code = "not-found") =>
+  HttpResponse.json<ApiErrorBody>(
+    { error: { code, message: "The demo has no such item." } },
+    { status: 404 },
+  );
+
+const peek = <T>(answers: PerPeek<T>, url: URL) =>
+  url.searchParams.get("showHidden") === "true" ? answers.withHidden : answers.shown;
+
+/** Answers `answer(url)` for the demo Nest; anything it doesn't know, or another Nest, is 404. */
+function nestAnswer(answer: (url: URL) => object | undefined): HttpResponseResolver {
+  return ({ request, params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const body = answer(new URL(request.url));
+    return body ? HttpResponse.json(body) : notFound();
+  };
+}
+
+const pathOf = (url: URL) => url.searchParams.get("path") ?? ".";
+
+/** The Pages sidebar's answers when the request asks for Pages only, else `all`. */
+const pagesOnlyOr = <T>(url: URL, all: T, pagesOnly: T) =>
+  url.searchParams.get("pagesOnly") === "true" ? pagesOnly : all;
+
+/** The stored file that `files` names for the request's path. */
+async function sendRawFile(
+  request: Request,
+  params: Record<string, unknown>,
+  files: Record<string, string>,
+) {
+  if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+  const file = files[pathOf(new URL(request.url))];
+  const fileUrl = file && rawFileUrls[file];
+  if (!fileUrl) return notFound();
+  // The stored file, asked for with the request's own headers, so a `Range` still applies.
+  const stored = await fetch(
+    bypass(new Request(new URL(fileUrl, request.url), { headers: request.headers })),
+  );
+  // As the real API says, ranges work, which a video needs to seek.
+  const headers = new Headers(stored.headers);
+  headers.set("Accept-Ranges", "bytes");
+  return new Response(stored.body, { status: stored.status, headers });
+}
+
+/** Each chat's last number in `CONV-…:12,CONV-…:4`, as `after` and `Last-Event-ID` give it. */
+function lastSeen(list: string | null): Map<string, number> | null {
+  const seen = new Map<string, number>();
+  for (const pair of list ? list.split(",") : []) {
+    const [, thread, seq] = /^(CONV-[0-9a-f]{24}):(\d{1,15})$/.exec(pair) ?? [];
+    if (thread === undefined || seq === undefined) return null;
+    seen.set(thread, Number(seq));
+  }
+  return seen;
+}
+
+/**
+ * The Chats events route. It plays each chat's recorded stream at the recording's pace, from the
+ * number `Last-Event-ID` or else `after` gives, then what was sent live. As on the real API, each
+ * event's ID holds every chat's last number, and the stream stays open after a recording ends.
+ */
+const replayChats: HttpResponseResolver = ({ request, params }) => {
+  if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+  const url = new URL(request.url);
+  const threads = url.searchParams.get("threads")?.split(",") ?? [];
+  // As on the real API, a `Last-Event-ID` that doesn't read is ignored, and `after` counts instead.
+  const lastEventId = request.headers.get("Last-Event-ID");
+  const seen = (lastEventId && lastSeen(lastEventId)) || lastSeen(url.searchParams.get("after"));
+  if (threads.length === 0 || !seen) {
+    return HttpResponse.json(
+      { error: { code: "invalid-request", message: "Unable to read the request." } },
+      { status: 400 },
+    );
+  }
+  const encoder = new TextEncoder();
+  const position = () => [...seen].map(([thread, seq]) => `${thread}:${seq}`).join(",");
+  const stops: (() => void)[] = [];
+  const stopAll = () => stops.splice(0).forEach((stop) => stop());
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(
+        encoder.encode(`retry: 2000\n${seen.size ? `id: ${position()}\n` : ""}\n`),
+      );
+      const send = (event: ChatsEvent) => {
+        seen.set(event.thread, event.seq);
+        const frame = `id: ${position()}\nevent: chats\ndata: ${JSON.stringify(event)}\n\n`;
+        controller.enqueue(encoder.encode(frame));
+      };
+      for (const thread of threads) {
+        const after = seen.get(thread) ?? 0;
+        const recorded = demoChatStreams[thread] ?? [];
+        const recordedLast = recorded.at(-1)?.seq ?? 0;
+        // What's sent live waits for the recording to reach its end.
+        let following: (() => void) | null = null;
+        const followLive = () => {
+          following ??= followDemoChat(thread, Math.max(after, recordedLast), send);
+        };
+        stops.push(
+          replayEvents(
+            recorded,
+            (event) => {
+              send(event);
+              if (event.seq === recordedLast) followLive();
+            },
+            { after },
+          ),
+          () => following?.(),
+        );
+        if (after >= recordedLast) followLive();
+      }
+      request.signal.addEventListener("abort", stopAll);
+    },
+    cancel: stopAll,
+  });
+  return new HttpResponse(body, {
+    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },
+  });
+};
+
+/** The request's JSON body, or null when it doesn't read. */
+const bodyOf = (request: Request): Promise<unknown> => request.json().catch(() => null);
+
+const folderNotFound = () =>
+  HttpResponse.json<ApiErrorBody>(
+    { error: { code: "folder-not-found", message: "There's no folder at that path." } },
+    { status: 400 },
+  );
+
+const isNewThreadBody = (body: unknown): body is NewThreadBody =>
+  NewThreadBodySchema.safeParse(body).success;
+
+const invalidRequest = () =>
+  HttpResponse.json<ApiErrorBody>(
+    { error: { code: "invalid-request", message: "Unable to read the request." } },
+    { status: 400 },
+  );
+
+/**
+ * A demo chat's head, or its timeline, as the chat was made: no items yet, at number 0, so the
+ * events route plays its whole recorded stream.
+ */
+function demoChat(answer: (head: ThreadHead) => object): HttpResponseResolver {
+  return ({ params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const head =
+      typeof params.id === "string"
+        ? (demoChatStarts[params.id] ?? startedDemoChat(params.id))
+        : undefined;
+    if (!head) return notFound("thread-not-found");
+    return HttpResponse.json(answer(head));
+  };
+}
+
+/**
+ * The API's answers for the demo Nest. Nothing is written: identify answers with the recorded ID,
+ * and a save answers "saved" but keeps nothing, so the Page reads as recorded again. Settings
+ * aren't part of the demo, so their requests go on to the API.
+ */
+export const demoHandlers = [
+  http.all("/v1/settings*", () => passthrough()),
+  http.get("/v1/nests", () => HttpResponse.json(demoAnswers.nests)),
+  http.get(
+    "/v1/nests/:nestId",
+    nestAnswer(() => demoAnswers.nest),
+  ),
+  http.get(
+    "/v1/nests/:nestId/items",
+    nestAnswer(
+      (url) =>
+        peek(pagesOnlyOr(url, demoAnswers.listings, demoAnswers.pageListings), url)[pathOf(url)],
+    ),
+  ),
+  http.get(
+    "/v1/nests/:nestId/items/by-path",
+    // The Nest's top folder isn't in a listing, so it wasn't recorded by path; its listing has it.
+    nestAnswer((url) =>
+      pathOf(url) === "."
+        ? demoAnswers.listings.shown["."]?.parent
+        : demoAnswers.byPath[pathOf(url)],
+    ),
+  ),
+  http.get(
+    "/v1/nests/:nestId/items/search",
+    nestAnswer((url) => {
+      const found = peek(pagesOnlyOr(url, demoAnswers.search, demoAnswers.pageSearch), url)[
+        url.searchParams.get("name") ?? ""
+      ];
+      // As the real API: `type=page` finds only Pages.
+      if (found === undefined || url.searchParams.get("type") !== "page") return found;
+      return { ...found, items: found.items.filter((item) => item.kind === "page") };
+    }),
+  ),
+  // Only the answers without `force` were recorded.
+  http.get(
+    "/v1/nests/:nestId/items/text",
+    nestAnswer((url) =>
+      url.searchParams.has("force") ? undefined : demoAnswers.text[pathOf(url)],
+    ),
+  ),
+  http.get(
+    "/v1/nests/:nestId/items/document",
+    nestAnswer((url) => {
+      const document = demoAnswers.documents[pathOf(url)];
+      // As the real API: the revision the client already has gets "unchanged".
+      if (document && url.searchParams.get("unlessRevision") === document.revision) {
+        return { schema: document.schema, unchanged: true, revision: document.revision };
+      }
+      return document;
+    }),
+  ),
+  http.get(
+    "/v1/nests/:nestId/items/captions",
+    nestAnswer((url) => demoAnswers.captions[pathOf(url)]),
+  ),
+  http.get(
+    "/v1/nests/:nestId/items/audio-details",
+    nestAnswer((url) => demoAnswers.audioDetails[pathOf(url)]),
+  ),
+  http.get("/v1/nests/:nestId/items/audio-cover", ({ request, params }) =>
+    sendRawFile(request, params, demoAnswers.covers),
+  ),
+  http.post("/v1/nests/:nestId/items/identify", async ({ request, params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const body: unknown = await request.json().catch(() => null);
+    const path = typeof body === "object" && body !== null && "path" in body ? body.path : null;
+    const ensured = typeof path === "string" ? demoAnswers.identified[path] : undefined;
+    return ensured ? HttpResponse.json(ensured) : notFound();
+  }),
+  http.post("/v1/nests/:nestId/items/document/edits", async ({ request, params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const body: unknown = await request.json().catch(() => null);
+    const field = (name: string) =>
+      typeof body === "object" && body !== null && name in body
+        ? Reflect.get(body, name)
+        : undefined;
+    const path = field("path");
+    const revision = field("revision");
+    const document = typeof path === "string" ? demoAnswers.documents[path] : undefined;
+    if (!document || typeof revision !== "string") return notFound();
+    // Nothing is stored, so the file keeps its text and its revision.
+    const saved: PageSaveAnswer = {
+      status: "saved",
+      nestId: demoAnswers.nest.id,
+      path,
+      revision,
+      change: { from: 0, to: 0, text: "" },
+      retake: [],
+      report: {
+        fromOutside: false,
+        keptBoth: [],
+        kept: [],
+        keptAgainstDelete: [],
+        tableRows: [],
+        strayCellsDropped: 0,
+      },
+    };
+    return HttpResponse.json(saved);
+  }),
+  http.get(
+    "/v1/nests/:nestId/projects",
+    nestAnswer((url) => peek(demoAnswers.projects, url)),
+  ),
+  http.get(
+    "/v1/nests/:nestId/pages",
+    nestAnswer((url) => peek(demoAnswers.pages, url)),
+  ),
+  http.get(
+    "/v1/nests/:nestId/trash",
+    nestAnswer(() => demoAnswers.trash),
+  ),
+  http.get("/v1/nests/:nestId/raw", ({ request, params }) =>
+    sendRawFile(request, params, demoAnswers.raw),
+  ),
+  http.get(
+    "/v1/nests/:nestId/chats/threads",
+    nestAnswer(() => ({ threads: [...startedDemoChats(), ...demoChatThreads.threads] })),
+  ),
+  // The Nest's folders go under `~/nido/nests/personal`, as the recorded chats' folders say. A
+  // computer path is taken as typed, because the demo has no folders to look in.
+  http.post("/v1/nests/:nestId/chats/folders", async ({ request, params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const body = await bodyOf(request);
+    const path = typeof body === "object" && body !== null ? Reflect.get(body, "path") : undefined;
+    const where = typeof body === "object" && body !== null ? Reflect.get(body, "in") : undefined;
+    if (typeof path !== "string" || path === "") return invalidRequest();
+    if (where === "computer") {
+      return path.startsWith("~") || path.startsWith("/")
+        ? HttpResponse.json({ folder: path.replace(/(.)\/+$/, "$1") })
+        : folderNotFound();
+    }
+    if (where !== "nest") return invalidRequest();
+    const inside = path.split("/").filter((part) => part !== "" && part !== ".");
+    if (inside.includes("..")) return folderNotFound();
+    return HttpResponse.json({ folder: ["~/nido/nests/personal", ...inside].join("/") });
+  }),
+  // A new chat plays the demo's one recorded reply to its first message (`demo-chat-replies.ts`).
+  http.post("/v1/nests/:nestId/chats/threads", async ({ request, params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const body = await bodyOf(request);
+    if (!isNewThreadBody(body)) return invalidRequest();
+    const { folder, choice, message } = body;
+    return HttpResponse.json(startDemoChat(folder, choice, message.key, message.text));
+  }),
+  http.get(
+    "/v1/nests/:nestId/chats/threads/:id",
+    demoChat((thread) => ({ thread })),
+  ),
+  http.get(
+    "/v1/nests/:nestId/chats/threads/:id/timeline",
+    demoChat(() => ({ items: [], turns: [], requests: [], hasMore: false, seq: 0 })),
+  ),
+  http.get("/v1/nests/:nestId/chats/events", replayChats),
+  // Each message gets the demo's one recorded reply (`demo-chat-replies.ts`).
+  http.post("/v1/nests/:nestId/chats/threads/:id/messages", async ({ request, params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const body = await bodyOf(request);
+    const key = typeof body === "object" && body !== null ? Reflect.get(body, "key") : undefined;
+    const text = typeof body === "object" && body !== null ? Reflect.get(body, "text") : undefined;
+    if (typeof key !== "string" || typeof text !== "string" || text === "") return invalidRequest();
+    const answer = typeof params.id === "string" ? sendDemoMessage(params.id, key, text) : null;
+    return answer ? HttpResponse.json(answer) : notFound("thread-not-found");
+  }),
+  http.post("/v1/nests/:nestId/chats/threads/:id/stop", ({ params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const answer = typeof params.id === "string" ? stopDemoChat(params.id) : null;
+    return answer ? HttpResponse.json(answer) : notFound("thread-not-found");
+  }),
+  http.get("/v1/chats/agents", () => HttpResponse.json(demoChatAgents)),
+  http.get("/v1/items", ({ request }) => {
+    const ids = new URL(request.url).searchParams.get("ids")?.split(",") ?? [];
+    const items = Object.fromEntries(ids.map((id) => [id, demoAnswers.byId[id] ?? null]));
+    return HttpResponse.json({ items });
+  }),
+  http.get("/v1/items/:id", ({ params }) => {
+    const details = typeof params.id === "string" ? demoAnswers.byId[params.id] : undefined;
+    return details ? HttpResponse.json(details) : notFound("item-not-found");
+  }),
+];

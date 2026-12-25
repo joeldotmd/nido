@@ -1,0 +1,168 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AgentStartError, claudeCodeOptions, installAdapter } from "@nido/chats/server";
+import {
+  bundledFakeAgent,
+  fakeAdapterPackage,
+  packPackage,
+  startFakeServers,
+} from "@nido/chats/testing";
+import { claudeCodeServiceAgent } from "./claude-code-agent.js";
+
+const folders: string[] = [];
+// A state folder with no adapter installed.
+const noState = join(tmpdir(), "nido-no-chats-state");
+
+afterEach(async () => {
+  await Promise.all(
+    folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
+  );
+});
+
+/** A `claude` that answers `--version` with `answer`. */
+async function fakeClaude(answer: string, code = 0): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), "nido-claude-"));
+  folders.push(folder);
+  const program = join(folder, "claude");
+  await writeFile(program, `#!/bin/sh\necho "${answer}"\nexit ${code}\n`);
+  await chmod(program, 0o755);
+  return program;
+}
+
+describe("Claude Code in the agents list", () => {
+  test("is not installed without a claude", async () => {
+    const agent = claudeCodeServiceAgent({ stateFolder: noState, findProgram: () => null });
+    expect(await agent.summary()).toEqual({
+      id: "claude-code",
+      name: "Claude Agent",
+      programName: "Claude Code",
+      version: null,
+      status: "not-installed",
+    });
+  });
+
+  test.skipIf(process.platform === "win32")("is ready with a checked claude", async () => {
+    const program = await fakeClaude("2.1.346 (Claude Code)");
+    const agent = claudeCodeServiceAgent({ stateFolder: noState, findProgram: () => program });
+    expect(await agent.summary()).toEqual({
+      id: "claude-code",
+      name: "Claude Agent",
+      programName: "Claude Code",
+      version: "2.1.346",
+      status: "ready",
+    });
+  });
+
+  test.skipIf(process.platform === "win32")("is too old with an older claude", async () => {
+    const program = await fakeClaude("2.1.300 (Claude Code)");
+    const agent = claudeCodeServiceAgent({ stateFolder: noState, findProgram: () => program });
+    expect(await agent.summary()).toMatchObject({ version: "2.1.300", status: "too-old" });
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "is ready with no version when claude can't tell it",
+    async () => {
+      const program = await fakeClaude("", 1);
+      const agent = claudeCodeServiceAgent({ stateFolder: noState, findProgram: () => program });
+      expect(await agent.summary()).toMatchObject({ version: null, status: "ready" });
+    },
+  );
+});
+
+describe("Claude Code's start", () => {
+  test("says claude isn't installed when there's none", async () => {
+    const agent = claudeCodeServiceAgent({ stateFolder: noState, findProgram: () => null });
+    const started = agent.agent.start(tmpdir());
+    await expect(started).rejects.toBeInstanceOf(AgentStartError);
+    await expect(started).rejects.toThrow(
+      "Unable to start Claude Agent: `claude` isn't installed on this computer",
+    );
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "doesn't start without an adapter Chats installed",
+    async () => {
+      const program = await fakeClaude("2.1.346 (Claude Code)");
+      const agent = claudeCodeServiceAgent({ stateFolder: noState, findProgram: () => program });
+      const started = agent.agent.start(tmpdir());
+      await expect(started).rejects.toBeInstanceOf(AgentStartError);
+      await expect(started).rejects.toThrow(
+        "Unable to start this reply: Claude Agent isn't installed in Chats",
+      );
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "starts offline from the copies it saved",
+    async () => {
+      const adapterName = "@sample-scope/sample-agent-acp";
+      const programName = "@sample-scope/sample-agent-program";
+      const servers = startFakeServers(
+        [
+          await fakeAdapterPackage(adapterName, "0.119.2", await bundledFakeAgent(), programName),
+          await packPackage({ name: programName, version: "1.0.0" }, { "program.js": "" }),
+        ],
+        {
+          version: "1.0.0",
+          agents: [
+            {
+              id: "claude-acp",
+              name: "Sample Agent",
+              version: "0.119.2",
+              distribution: { npx: { package: `${adapterName}@0.119.2`, args: ["reply"] } },
+            },
+          ],
+        },
+      );
+      const stateFolder = await mkdtemp(join(tmpdir(), "nido-chats-state-"));
+      folders.push(stateFolder);
+      const program = await fakeClaude("2.1.346 (Claude Code)");
+      try {
+        const installed = await installAdapter({
+          stateFolder,
+          agentId: "claude-code",
+          clientInfo: { name: "nido-chats-test", title: "Nido Chats test", version: "0.0.0" },
+          registryUrl: servers.registryUrl,
+          npmRegistry: servers.npmUrl,
+        });
+        expect(installed.ok).toBe(true);
+      } finally {
+        await servers.stop();
+      }
+
+      // The registry and npm are gone, so a start that asked either would fail: the saved
+      // registry copy and the installed adapter are all it needs.
+      const agent = claudeCodeServiceAgent({ stateFolder, findProgram: () => program });
+      const started = await agent.agent.start(tmpdir());
+      // Named as the saved registry copy names it, in the chat and in the list.
+      expect(agent.agent.name).toBe("Sample Agent");
+      expect((await agent.summary()).name).toBe("Sample Agent");
+      try {
+        const writer = started.messages.writable.getWriter();
+        await writer.write({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: { protocolVersion: 1, clientCapabilities: {} },
+        });
+        const { value } = await started.messages.readable.getReader().read();
+        expect(value).toMatchObject({ jsonrpc: "2.0", id: 1, result: { protocolVersion: 1 } });
+      } finally {
+        await started.stop();
+      }
+    },
+    30_000,
+  );
+
+  test("starts a chat with no mode of its own in Manual", () => {
+    expect(claudeCodeServiceAgent({ stateFolder: noState }).agent.startMode).toBe("default");
+  });
+
+  test("answers with Claude Code's own option IDs", () => {
+    const { answers } = claudeCodeServiceAgent({ stateFolder: noState }).agent;
+    expect(claudeCodeOptions[answers["allow-once"]]).toBe("allow-once");
+    expect(claudeCodeOptions[answers.deny]).toBe("deny");
+  });
+});
