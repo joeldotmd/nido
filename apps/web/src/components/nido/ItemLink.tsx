@@ -28,7 +28,11 @@ export function ItemLink({
 }) {
   const { nestParam } = useWorkspace();
   const destination = itemLink(nestParam, item);
-  const { openInNewTab, handlers } = useNewTabLink({ id: item.id, path: item.path }, destination);
+  const { openInNewTab, handlers } = useNewTabLink(
+    { id: item.id, path: item.path },
+    destination,
+    item,
+  );
   const publicLink = useItemPublicLink();
   const renaming = useRenaming(item, "contents");
   const key = useItemTrashKeys(item, "contents", useRenameGestures(item, "contents").key);

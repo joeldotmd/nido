@@ -77,21 +77,30 @@ describe("content queries", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("refreshes only that Nest's answers after identify", async () => {
+  it("refreshes only the item's folder and its own answers after identify", async () => {
     const id = "0199a6c4-0000-7000-8000-000000000001";
     respond({ id, created: true, store: "records" });
     const { queryClient, wrapper } = setup();
-    queryClient.setQueryData(contentKeys.folder("home-1", "inbox"), "listing");
-    queryClient.setQueryData(contentKeys.folder("home-2", "inbox"), "listing");
+    const refreshed = [
+      contentKeys.folder("home-1", "inbox"),
+      contentKeys.folder("home-1", "inbox", { showHidden: true }),
+      contentKeys.itemText("home-1", "inbox/a.md", false),
+      contentKeys.itemByPath("home-1", "inbox/a.md"),
+    ];
+    const kept = [
+      contentKeys.folder("home-2", "inbox"),
+      contentKeys.folder("home-1", "."),
+      contentKeys.folder("home-1", "inbox/sub"),
+      contentKeys.pages("home-1"),
+      contentKeys.itemText("home-1", "inbox/b.md", false),
+    ];
+    for (const key of [...refreshed, ...kept]) queryClient.setQueryData(key, "answer");
     const { result } = renderHook(() => useIdentifyItem(), { wrapper });
 
-    await result.current.mutateAsync({ nestId: "home-1", path: "inbox/a.txt" });
-    expect(queryClient.getQueryState(contentKeys.folder("home-1", "inbox"))?.isInvalidated).toBe(
-      true,
-    );
-    expect(queryClient.getQueryState(contentKeys.folder("home-2", "inbox"))?.isInvalidated).toBe(
-      false,
-    );
+    await result.current.mutateAsync({ nestId: "home-1", path: "inbox/a.md" });
+    const invalidated = (key: readonly unknown[]) => queryClient.getQueryState(key)?.isInvalidated;
+    expect(refreshed.map(invalidated)).toEqual(refreshed.map(() => true));
+    expect(kept.map(invalidated)).toEqual(kept.map(() => false));
   });
 
   describe("a Page's document", () => {
