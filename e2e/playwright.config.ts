@@ -1,10 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Use `NIDO_E2E_WORKERS` (a count or percentage of cores), then `NIDO_TEST_WORKERS` set by CI on
- * self-hosted Linux runners (`.github/actions/check`). Otherwise use 2 workers in CI and
- * Playwright's default of half the cores locally. The 4-core browser runner shares a machine with
- * Linux checks. Three workers doubled journey times and caused timeouts during concurrent checks.
+ * Set NIDO_E2E_WORKERS for journeys alone. It takes precedence over the shared
+ * NIDO_TEST_WORKERS limit. CI sets neither and uses two workers to avoid timeouts.
+ * Locally, Playwright defaults to half the cores.
  */
 function workers(): number | string | undefined {
   const [name, chosen] = process.env.NIDO_E2E_WORKERS
@@ -24,8 +23,8 @@ export default defineConfig({
   globalSetup: "./support/global-setup.ts",
   testMatch: "*.e2e.ts",
   outputDir: "test-results",
-  // Each worker has its own sample Home (support/fixtures.ts), so workers never change each
-  // other's files. A file's journeys stay together in one worker, on one Home.
+  // Each worker has its own sample Home (support/fixtures.ts) to isolate its changes.
+  // Within each screen size, a file's journeys stay together on one worker and one Home.
   workers: workers(),
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),

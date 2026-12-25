@@ -38,8 +38,8 @@ export function recorder(answer: Answer = allowOnce) {
 }
 
 /**
- * Waits for `promise`, or fails within 10s, so a stuck test says so instead of hanging. Below the
- * 15s each test gets on the self-hosted Windows and Mac runners.
+ * Bun's default 5s test timeout also applies in CI. Only tests with a longer
+ * timeout can reach this helper's 10s deadline.
  */
 export async function within<T>(promise: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

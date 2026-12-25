@@ -16,19 +16,32 @@ The GitHub-parity gate is:
 bun run ci
 ```
 
-It supports the three official Nido platforms—Linux, Windows, and macOS—and requires the exact Bun version pinned in `package.json`. It performs `bun install --frozen-lockfile`, then three parts, always in this order:
+Use the exact Bun version pinned in `package.json` on Linux, Windows, or macOS. The command runs `bun install --frozen-lockfile`, then runs four parts in order.
 
 ```text
-checks:   bun run check (with NIDO_SKIP_BROWSER_TESTS=1)
+checks:   bun run check (with NIDO_SKIP_BROWSER_TESTS=1 and NIDO_SKIP_WEB_UNIT_TESTS=1)
           → bun run version:check
           → git diff --check
+web-unit: bun run test:web (with NIDO_SKIP_BROWSER_TESTS=1)
 stories:  bun run test:web:stories
-journeys: bun run test:e2e:all-sizes
+journeys: bun run test:e2e:all-sizes [--shard=<current>/<total>]
 ```
 
-`bun run ci <part>…` runs only the parts you name (still in that order); no names runs all three.
+`bun run ci <part>…` runs only the parts you name, in the order above. Omit the names to run all four. Use `--shard` only with `journeys` alone, for example `bun run ci journeys --shard=1/3`.
 
-GitHub Actions must call this same repo-owned command rather than duplicating the sequence in workflow YAML. The workflow runs the `checks` part on Linux, Windows and macOS (`Check (Linux)`, `Check (Windows)` and `Check (macOS)`) for pushes to `main` (see below). On a pull request, Linux and Windows run on every push, drafts included; `Check (macOS)` runs only once the pull request is ready for review, and a draft shows it as skipped (`tooling.md`, "Current Repository Tooling", says why). `Check (Linux)` then runs the tests that only run as root, as root in a rootless container (`scripts/root-tests.ts`). The workflow runs the `stories` and `journeys` parts in two jobs of their own (`Story tests` and `Journeys`) on Linux only, since the UI doesn't depend on the operating system. `tooling.md` ("CI Runners") says which machines run each job. On a pull request, `scripts/browser-test-changes.ts` skips a group's tests when no file in the whole pull request can affect them (for example, docs only, or the CLI; Core or API changes skip the story tests but run the journeys). For the story tests it runs in a job of its own (`Check what the story tests need`), and `Story tests` then shows as skipped, without waiting for a runner. For the journeys it's the job's first step, and a skipped `Journeys` shows green, with the reason in its summary. A push to `main` never skips its browser tests on that basis. On a push to `main`, `scripts/already-tested.ts` skips the jobs the merged pull request's passing runs (the draft run and the one that took it out of draft) already tested on the same files; everything else runs. It looks those jobs up by name, so the browser jobs' test step must stay named `Run the tests` and the job names must match the script (`already-tested.integration.test.ts` checks this).
+GitHub Actions must use this command. On every pull request, including drafts, it splits the work as follows.
+
+| Jobs                                                    | What they run                                                                                              |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `Check (Linux)`                                         | `checks` and `web-unit`, then the root-only tests in a rootless container (see `tooling.md`, "CI Runners") |
+| `Check (Windows)` and `Check (macOS)`                   | `checks`                                                                                                   |
+| `Web unit tests (Windows)` and `Web unit tests (macOS)` | `web-unit`                                                                                                 |
+| `Story tests`                                           | `stories` on Linux                                                                                         |
+| `Journeys (1/3)` through `Journeys (3/3)`               | One shard of `journeys` per Linux job                                                                      |
+
+On pull requests, `scripts/browser-test-changes.ts` checks the whole diff for changes that could affect each browser suite. For example, changes confined to `apps/api/` run journeys but skip stories. Changes to Core files that Web imports can trigger both suites. If `Check what the story tests need` finds no relevant changes, GitHub skips `Story tests` without allocating a runner. Each journey shard checks for changes after checkout and Bun setup. If it skips the tests, the job passes and explains why in its summary.
+
+On pushes to `main`, the file filter never skips tests. If the pushed tree matches the merged pull request's head tree, `scripts/already-tested.ts` looks at the newest passing CI run for that head commit. It skips a group only if every job in it passed. The five platform jobs count as one group, the story tests as another, and the three journey shards as a third. Each browser job must also have passed its `Run the tests` step. Keep that step name and the job names in sync with the script (`already-tested.integration.test.ts` checks them).
 
 The full repository check, which CI's `checks` part runs, is:
 
@@ -66,11 +79,7 @@ Verify in the branch's worktree (`git-safety.md`, "Worktrees"). Use focused chec
 
 For a docs-only change, `bun run typecheck` and `bun run format:check` are enough.
 
-Don't run the full `bun run check` or `bun run ci` locally. Locally the full run is slow, and its load can make `@nido/web` tests time out, even on a clean `main`. GitHub runs `bun run ci` on every pull request: `checks` on Linux and Windows, and `stories` and `journeys` on Linux only. `checks` on macOS waits until the pull request is out of draft. Its result is the gate, in this order:
-
-1. Review is done, and every job but `Check (macOS)` passes on the draft.
-2. The PR is marked ready for review. That starts a new run, which runs only `Check (macOS)`.
-3. The PR is done only when that run passes too.
+Don't run the full `bun run check` or `bun run ci` locally. The full run is slow, and its load can make `@nido/web` tests time out even on a clean `main`. Every push to a pull request triggers the same CI checks, including on drafts. Wait for all jobs that run to pass.
 
 Report CI only once it has run.
 

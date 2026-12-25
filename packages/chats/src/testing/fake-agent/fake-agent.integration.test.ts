@@ -33,8 +33,8 @@ async function start(script: FakeAgentScript, protocol: FakeAgentProtocol = {}) 
   let exit = "still running";
   void agent.exited.then((result) => (exit = JSON.stringify(result)));
   /**
-   * Waits for `promise`, or fails within 10s with what the agent did, so a test that would hang
-   * says why instead. Below the 15s each test gets on the self-hosted Windows and Mac runners.
+   * After 10s, report what the agent did. Bun's default 5s test timeout fires first
+   * locally and in CI unless the test sets a longer timeout.
    */
   async function within<T>(promise: Promise<T>, seen: () => unknown = () => []): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;

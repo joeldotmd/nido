@@ -241,6 +241,10 @@ test("Ctrl/⌘+K opens nothing where the Page can't write a link: inline code", 
 }) => {
   await openPage(page, nido, "box-code");
   await editor(page).getByText("npm test").click();
+  // The click can finish before the editor updates its selection. Until then, Ctrl/⌘+K
+  // opens the link box at the start of the heading.
+  const line = { text: "Run npm test first.", offset: expect.any(Number) };
+  await expect.poll(() => editorSelection(page)).toEqual({ from: line, to: line });
   await page.keyboard.press("ControlOrMeta+k");
   await expect(editor(page)).toBeFocused();
   await expect(box(page)).toHaveCount(0);

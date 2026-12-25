@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import {
   chatsServicePlaces,
@@ -411,8 +411,10 @@ describe("commands run during a handover win", () => {
         targetPath,
         activate: false,
       });
-      // With activation left out, this test starts what the service manager would.
-      await service.exited;
+      // Like the service manager, wait for install to rewrite the service file before starting
+      // the service. Otherwise it can take over while install still waits for the dev monitor
+      // to stop, leaving install waiting on the new service.
+      await waitFor(async () => (await readFile(targetPath, "utf8")) !== "installed");
       const started = h.startService();
       await installing;
       await bothEnded(h, service, dev);

@@ -104,42 +104,18 @@ GitHub Actions and local CI parity share one repository-owned entrypoint:
 bun run ci
 ```
 
-Do not duplicate the install/check sequence independently in workflow YAML. `scripts/ci.ts` owns the canonical sequence and verifies the exact Bun version plus supported-platform parity before executing it. CI runs its `checks` part on Linux and Windows for every pull request, drafts included, and its browser test parts (`stories`, `journeys`) on Linux only. `Check (macOS)` runs only on a pull request that's ready for review, and on pushes to `main`: a draft skips it, and it shows as skipped, not failed. The only self-hosted Mac is slow (about 25m a job), and running it on every draft push backed its queue up for hours. Taking a pull request out of draft (`ready_for_review`) starts a new run with only `Check (macOS)`.
+Keep the install and check sequence in `scripts/ci.ts`. It checks the platform and exact Bun version before running any commands. On every pull request, including drafts, GitHub runs `checks` and `web-unit` on Linux, Windows, and macOS. Only Linux runs `stories` and `journeys` (see `verification.md` for when they run).
 
 ### CI Runners
 
-While the repository is private, Linux, Windows and macOS jobs run on self-hosted runners, so they cost no GitHub minutes. When it's public, or for a pull request from a fork, they run on GitHub's runners instead, so nobody outside can run code on the self-hosted machines.
+Every job runs on a GitHub-hosted runner. When you add or change a job, follow these rules.
 
-| Jobs                                                                                     | Private repository, own pull requests    | Public repository or fork |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------- |
-| `Check what the pull request tested`, `Check (Linux)`, `Check what the story tests need` | `[self-hosted, linux-ci]`                | `ubuntu-latest`           |
-| `Story tests`, `Journeys`                                                                | `[self-hosted, linux-ci, linux-browser]` | `ubuntu-latest`           |
-| `Check (Windows)`                                                                        | `[self-hosted, windows-ci]`              | `windows-latest`          |
-| `Check (macOS)`                                                                          | `[self-hosted, macos-ci]`                | `macos-latest`            |
-| `Save caches` (pushes to `main` that skip the checks)                                    | Doesn't run                              | All three                 |
-
-A repository variable set to `true` moves one OS's jobs to GitHub's runner in the private repository too, for example while its self-hosted runner is down. Unset or any other value keeps the self-hosted runner. Change the variables in the repository's settings, not in the workflow.
-
-| Variable               | Jobs it moves                                                                                                                          |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `CI_LINUX_ON_GITHUB`   | `Check what the pull request tested`, `Check (Linux)`, `Check what the story tests need`, `Story tests`, `Journeys` to `ubuntu-latest` |
-| `CI_WINDOWS_ON_GITHUB` | `Check (Windows)` to `windows-latest`                                                                                                  |
-| `CI_MACOS_ON_GITHUB`   | `Check (macOS)` to `macos-latest`                                                                                                      |
-
-`Save caches` still doesn't run in the private repository, so a pull request on a moved OS can start without `main`'s caches. Steps meant only for self-hosted machines check `runner.environment == 'self-hosted'`, so they skip on a moved job.
-
-Only one self-hosted Linux runner has the `linux-browser` label, so the browser jobs (`Story tests` and `Journeys`) wait for it and run one at a time: both Linux runners share one machine, and two browser jobs at once starve its CPU and time out. Story tests also fail often beside another job: their waits run out. GitHub never cancels a job that's waiting for a runner. Don't use a `concurrency` group for this: it keeps only one pending job and cancels the older ones. A browser job can still share the machine with a check job, so give its time limit room for that.
-
-Job code must work on both kinds of runner:
-
-- Self-hosted runners keep their state between jobs. `actions/checkout` cleans the workspace, and the runner empties `runner.temp` before each job, so write only to those two. `.github/actions/check` points `TMPDIR`/`TEMP`/`TMP` at `runner.temp`.
-- One exception is the runner cache: on self-hosted runners, Bun's download cache and Playwright's browsers live in `nido-ci` in the runner user's cache folder (`$XDG_CACHE_HOME` or `~/.cache` on Linux, `~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows). Runners on one machine share it. Touch it only through `scripts/runner-cache.ts`, which cleans it. Change its limits in `limits` in that script, nowhere else. Don't delete it manually while a job runs.
-- On GitHub's runners, both caches go in `runner.temp` and are restored with `actions/cache`. Don't run the checks on `main` again to save caches: `Save caches` does that.
-- Several jobs can share one machine. Pick free ports; never assume a fixed one. Browser jobs run one at a time, but a browser job can still share the machine with a check job.
-- On the self-hosted Linux runners, `.github/actions/check` sets `NIDO_TEST_WORKERS`: a CI part that adds a test runner must make it read the variable, as `apps/web/src/test/test-workers.ts` and `e2e/playwright.config.ts` do.
+- Keep the Bun and Playwright caches in `runner.temp` and restore them with `actions/cache`. When `main` skips the checks, the `Save caches` jobs populate its caches for new branches.
+- Pick free ports. Several journey workers start their own servers at the same time.
+- CI leaves `NIDO_TEST_WORKERS` unset. Make new test runners honor this manual limit, as `apps/web/src/test/test-workers.ts` and `e2e/playwright.config.ts` do.
 - `.github/actions/check` installs Bun and Node 24. Vitest needs Node: on Bun, MSW can't intercept requests. The journeys run their Web server on Node too: on Bun 1.4.2, Vite's server dies under load with "write after end" (fixed in Bun 1.4.3).
-- `Check (Linux)` runs the tests that only run as root in a rootless Podman container (`scripts/root-tests.ts`): root inside, the runner's own account outside, so no runner needs sudo. Every Linux runner needs Podman, uidmap, and subuid and subgid ranges for its account. Before relying on GitHub's Ubuntu runners for this step, confirm it passes there. The container uses Bun's image at the `packageManager` version. Podman keeps it in the runner account's storage between jobs, the second exception to writing only to the workspace and `runner.temp`. When a test file gets a root-only test, add it to `rootTestFiles` in that script. Every test in a listed file must run on Linux as root: a skip there, even a `test.todo`, fails the step.
-- Keep each Bun test under Bun's 5s default limit when you run it locally. CI's self-hosted runners get 15s (`BUN_OPTIONS=--timeout=15000` in `Check (Linux)`, `Check (macOS)` and `Check (Windows)`) only because the Mac and the Windows PC are slow and the Linux machine is shared; don't rely on it.
+- `Check (Linux)` runs root-only tests in a rootless Podman container (`scripts/root-tests.ts`). The runner needs Podman, `uidmap`, and subordinate UID and GID ranges for its account. That account maps to root inside the container, which uses the Bun image pinned by `packageManager`. Add files with root-only tests to `rootTestFiles`. Every test in a listed file must run as root on Linux. Even a `test.todo` fails the step.
+- Keep Bun tests within the default 5s per test. CI uses the same default.
 
 ESLint is not currently part of Nido's root tooling.
 
