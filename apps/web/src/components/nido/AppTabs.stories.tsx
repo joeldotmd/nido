@@ -388,7 +388,28 @@ export const InteractiveClose: Story = {
   },
 };
 
-const menuItem = (name: string) => within(document.body).findByRole("menuitem", { name });
+/** The one open menu named `name`, leaving out one still closing after a pick. */
+const openMenu = (name: string, timeout = 1000) =>
+  waitFor(
+    () => {
+      const [menu, ...more] = within(document.body)
+        .getAllByRole("menu", { name })
+        .filter((element) => !element.hasAttribute("data-closed"));
+      if (!menu || more.length > 0) throw new Error(`Expected one open menu named ${name}.`);
+      return menu;
+    },
+    { timeout },
+  );
+
+/** The item `name` in the open menu, leaving out a menu still closing after a pick. */
+const menuItem = (name: string) =>
+  waitFor(() => {
+    const [item, ...more] = within(document.body)
+      .getAllByRole("menuitem", { name })
+      .filter((element) => !element.closest("[data-closed]"));
+    if (!item || more.length > 0) throw new Error(`Expected one open menu item named ${name}.`);
+    return item;
+  });
 
 export const InteractiveMenus: Story = {
   render: () => <StatefulTabs />,
@@ -402,7 +423,7 @@ export const InteractiveMenus: Story = {
     // Projects closes.
     const personal = tab("Personal");
     await userEvent.pointer({ keys: "[MouseRight]", target: tab("Projects") });
-    const menu = await page.findByRole("menu", { name: "Actions for Projects tab" });
+    const menu = await openMenu("Actions for Projects tab");
     await waitFor(() => expect(menu).toBeVisible());
 
     // With it open, the page still takes presses: a right-click where another tab is opens that
@@ -412,7 +433,7 @@ export const InteractiveMenus: Story = {
     const under = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     await expect(under !== null && personal.contains(under)).toBe(true);
     await userEvent.pointer({ keys: "[MouseRight]", target: under ?? personal });
-    const other = await page.findByRole("menu", { name: "Actions for Personal tab" });
+    const other = await openMenu("Actions for Personal tab");
     await waitFor(() => expect(other).toBeVisible());
     await waitFor(() => expect(page.getAllByRole("menu")).toHaveLength(1));
     await userEvent.keyboard("{Escape}");
@@ -420,7 +441,7 @@ export const InteractiveMenus: Story = {
     await waitFor(() => expect(personal).toHaveFocus());
 
     await userEvent.pointer({ keys: "[MouseRight]", target: tab("Projects") });
-    const again = await page.findByRole("menu", { name: "Actions for Projects tab" });
+    const again = await openMenu("Actions for Projects tab");
     await waitFor(() => expect(again).toBeVisible());
     await userEvent.click(await menuItem("Close tabs to the right"));
     await expect(tabNames()).toEqual(["Personal", "general-project", "Projects"]);
@@ -442,11 +463,7 @@ export const InteractiveMenus: Story = {
     tab("Projects").dispatchEvent(
       new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }),
     );
-    const pressed = await page.findByRole(
-      "menu",
-      { name: "Actions for Projects tab" },
-      { timeout: 2000 },
-    );
+    const pressed = await openMenu("Actions for Projects tab", 2000);
     await waitFor(() => expect(pressed).toBeVisible());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
