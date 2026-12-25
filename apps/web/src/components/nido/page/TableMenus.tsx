@@ -410,7 +410,15 @@ function Handle<Place extends { table: number }>({
       onPointerEnter={() => setOnHandle(true)}
       onPointerLeave={() => setOnHandle(false)}
     >
-      <DropdownMenu open={open} onOpenChange={change}>
+      <DropdownMenu
+        open={open}
+        onOpenChange={change}
+        onOpenChangeComplete={(opened) => {
+          if (opened) return;
+          closing.current = false;
+          if (!hovered.shown.isConnected) setHovered(null);
+        }}
+      >
         <DropdownMenuTrigger asChild>
           <button
             type="button"
@@ -439,10 +447,8 @@ function Handle<Place extends { table: number }>({
           align="start"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            closing.current = false;
-            // Unless a right-click menu opened as this one closed and took focus.
+            // Unless the chosen action has already put focus somewhere outside the menu.
             if (document.activeElement === document.body) editor.view.focus();
-            if (!hovered.shown.isConnected) setHovered(null);
           }}
         >
           <kind.Rows parts={DROPDOWN_PARTS} editor={editor} place={place} />

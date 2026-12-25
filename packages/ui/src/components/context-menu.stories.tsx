@@ -117,3 +117,39 @@ export const Nested: Story = {
     await waitFor(() => expect(body.queryByRole("menu")).toBeNull());
   },
 };
+
+/** A right-click menu over a text box, as on a Page: after a pick, focus is back in the box. */
+function NotesWithMenu() {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <textarea aria-label="Notes" className="rounded-inset h-32 w-64 border p-2" />
+      </ContextMenuTrigger>
+      <ContextMenuContent aria-label="Notes menu">
+        <ContextMenuItem>Copy</ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+// Runs with animations on (the "motion" test project): keys typed right after a pick, while the
+// menu is still fading out, land in the text box it opened from.
+export const TypeRightAfterAPick: Story = {
+  tags: ["motion"],
+  render: () => <NotesWithMenu />,
+  play: async ({ canvasElement }) => {
+    const body = within(document.body);
+    const notes = within(canvasElement).getByRole("textbox", { name: "Notes" });
+    await userEvent.click(notes);
+    await userEvent.keyboard("a");
+    const box = notes.getBoundingClientRect();
+    fireEvent.contextMenu(notes, { clientX: box.left + 20, clientY: box.top + 20 });
+    const menu = await body.findByRole("menu", { name: "Notes menu" });
+    await waitFor(() => expect(menu).toBeVisible());
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Copy" }));
+    await userEvent.keyboard("bc");
+    await waitFor(() => expect(body.queryByRole("menu")).toBeNull(), { timeout: 5000 });
+    await expect(notes).toHaveValue("abc");
+    await expect(notes).toHaveFocus();
+  },
+};

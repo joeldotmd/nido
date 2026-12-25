@@ -28,14 +28,13 @@ function DropdownMenu({
 }: Omit<DropdownMenuPrimitive.Root.Props, "onOpenChange" | "actionsRef"> & {
   onOpenChange?(open: boolean): void;
 }) {
-  const { state, changeOpen, changeComplete } = useMenuRoot("dropdown", modal, onOpenChange);
+  const { state, changeOpen } = useMenuRoot("dropdown", modal, onOpenChange);
   return (
     <MenuContext value={state}>
       <DropdownMenuPrimitive.Root
         modal={modal}
         actionsRef={state.actionsRef}
         onOpenChange={(open, details) => changeOpen(open, details)}
-        onOpenChangeComplete={changeComplete}
         {...props}
       />
     </MenuContext>

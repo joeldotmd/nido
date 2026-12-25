@@ -20,8 +20,6 @@ type MenuState = {
   triggerRef: React.RefObject<HTMLElement | null>;
   /** What had focus as the menu opened, where a context menu gives it back. */
   beforeRef: React.RefObject<Element | null>;
-  /** Whether the menu closed from a press or focus outside it, which keeps focus where it went. */
-  outsideRef: React.RefObject<boolean>;
   /** The open popup, and its `onCloseAutoFocus`. */
   popupRef: React.RefObject<HTMLElement | null>;
   closeFocusRef: React.RefObject<((event: Event) => void) | undefined>;
@@ -65,30 +63,17 @@ function useMenuRoot(
     actionsRef: { current: null },
     triggerRef: { current: null },
     beforeRef: { current: null },
-    outsideRef: { current: false },
     popupRef: { current: null },
     closeFocusRef: { current: undefined },
   }));
   state.modal = modal;
-  const changeOpen = (open: boolean, details: ChangeDetails) => {
-    if (open) {
-      state.outsideRef.current = false;
-      state.beforeRef.current = document.activeElement;
-    } else if (details.reason === "outside-press" || details.reason === "focus-out") {
-      state.outsideRef.current = kind === "context" || !modal || isRightClick(details.event);
-    }
-    onOpenChange?.(open);
-  };
-  // Once the menu has finished closing, focus goes back as before: to a dropdown's trigger, or to
-  // what had it before a context menu opened, unless a press or focus outside moved it, or
-  // `onCloseAutoFocus` was cancelled.
-  const changeComplete = (open: boolean) => {
-    if (open) return;
-    const outside = state.outsideRef.current;
-    state.outsideRef.current = false;
+  // As the menu starts to close, focus goes back as before: to a dropdown's trigger, or to what had
+  // it before a context menu opened, unless a press or focus outside moved it, or
+  // `onCloseAutoFocus` was cancelled. Keys typed while the menu fades out then land there.
+  const giveFocusBack = (outside: boolean) => {
     const popup = state.popupRef.current;
     const handler = state.closeFocusRef.current;
-    // The menu leaves the page right after this: focus in it goes now, as it would then.
+    // Focus in the closing menu goes now, as it would once the menu is gone.
     const focused = document.activeElement;
     if (popup && focused instanceof HTMLElement && popup.contains(focused)) focused.blur();
     if (popup && cancelableAt(popup, "menu.focusOnClose", handler).defaultPrevented) return;
@@ -96,7 +81,19 @@ function useMenuRoot(
     const back = kind === "dropdown" ? state.triggerRef.current : state.beforeRef.current;
     if (back instanceof HTMLElement) back.focus();
   };
-  return { state, changeOpen, changeComplete };
+  const changeOpen = (open: boolean, details: ChangeDetails) => {
+    if (open) {
+      state.beforeRef.current = document.activeElement;
+    } else {
+      const outside =
+        (details.reason === "outside-press" || details.reason === "focus-out") &&
+        (kind === "context" || !modal || isRightClick(details.event));
+      // After the event that closes it: a picked item's click focuses the item.
+      queueMicrotask(() => giveFocusBack(outside));
+    }
+    onOpenChange?.(open);
+  };
+  return { state, changeOpen };
 }
 
 type AsChildProps<Props> = Omit<Props, "ref" | "render"> & {
@@ -125,7 +122,7 @@ type Placement = Pick<
 
 type PopupProps = Omit<MenuPrimitive.Popup.Props, "finalFocus" | "initialFocus"> &
   Placement & {
-    /** Runs once the menu is gone; cancel it to choose where focus goes back to. */
+    /** Runs as the menu starts to close; cancel it to choose where focus goes back to. */
     onCloseAutoFocus?: (event: Event) => void;
     /** The context menu's positioner, which places it at the pointer. */
     Positioner?: React.ComponentType<MenuPrimitive.Positioner.Props>;

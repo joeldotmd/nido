@@ -27,13 +27,12 @@ function ContextMenu({
   modal?: false;
   onOpenChange?(open: boolean): void;
 }) {
-  const { state, changeOpen, changeComplete } = useMenuRoot("context", false, onOpenChange);
+  const { state, changeOpen } = useMenuRoot("context", false, onOpenChange);
   return (
     <MenuContext value={state}>
       <ContextMenuPrimitive.Root
         actionsRef={state.actionsRef}
         onOpenChange={(open, details) => changeOpen(open, details)}
-        onOpenChangeComplete={changeComplete}
         {...props}
       />
     </MenuContext>
