@@ -30,6 +30,11 @@ function setShowHidden(showHidden: boolean) {
   for (const listener of listeners) listener();
 }
 
+/** The peek as this browser has it now, for reads started outside React. */
+export function showsHidden(): boolean {
+  return current;
+}
+
 /**
  * The "Show hidden files" peek: whether listings, Projects, Pages and search include hidden items.
  * Off by default, remembered by this browser and shared by its tabs.

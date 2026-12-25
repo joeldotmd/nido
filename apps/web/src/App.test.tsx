@@ -77,13 +77,37 @@ describe("App", () => {
 
   it("opens an item from its address and shows it in a tab", async () => {
     openAt(`${nestAddress}/open?path=resources`);
-    expect(await screen.findByRole("heading", { name: "resources" })).toBeInTheDocument();
+    // Found again each time: the path's page gives way to the item's own as soon as its ID is in.
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "resources" })).toBeInTheDocument(),
+    );
     // The path form moves to the item's own address.
     await waitFor(() => expect(window.location.pathname).toMatch(/\/d\/resources-[0-9a-f]{32}$/));
     // The name shows at once, from the path; the tab follows once the item is in.
     expect(
       await screen.findByRole("tab", { name: "resources", selected: true }),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the Nest's top folder", "", "/items?path=."],
+    ["an item by its path", "/open?path=resources", "/items/by-path?path=resources"],
+  ])("reads the Nest and %s before the settings arrive", async (_, page, read) => {
+    const started: string[] = [];
+    const record = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      started.push(url.pathname + decodeURIComponent(url.search));
+    };
+    server.events.on("request:start", record);
+    try {
+      openAt(`${nestAddress}${page}`, null);
+      const nest = `/v1/nests/${demoAnswers.nest.id}`;
+      await waitFor(() => expect(started).toEqual(expect.arrayContaining([nest, nest + read])));
+      // Only the reads start: nothing draws until the settings answer, so the theme can't flash.
+      expect(document.body.textContent).toBe("");
+    } finally {
+      server.events.removeListener("request:start", record);
+    }
   });
 
   it("says Not found for an address that names nothing", async () => {
