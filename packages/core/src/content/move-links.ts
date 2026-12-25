@@ -144,7 +144,7 @@ export function linksIn(
  * Whether Nido may rewrite the file at `path`: the account can write it, and it isn't marked
  * read-only. Root can write any file, so the mode decides.
  */
-async function canWrite(fs: NonNullable<PlanMoveLinksOptions["fs"]>, path: string) {
+export async function canWrite(fs: NonNullable<PlanMoveLinksOptions["fs"]>, path: string) {
   return !isReadOnlyMode((await fs.describe(path))?.mode) && (await fs.isWritable(path));
 }
 

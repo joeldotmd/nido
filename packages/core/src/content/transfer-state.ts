@@ -156,7 +156,7 @@ export async function saveTransferTransaction(
   }
   const path = await writeJsonAtomic(fs, tx.nestRootPath, relativePath, {
     ...tx,
-    schema: "nido.transfer-transaction.v3",
+    schema: "nido.transfer-transaction.v4",
   });
   // A crash before this leaves steps that are in the record too. Replaying them changes nothing.
   await removeTransferProgress(fs, tx.nestRootPath, tx.id);

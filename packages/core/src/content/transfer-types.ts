@@ -24,7 +24,10 @@ export type ContentTransferConflictCode =
   | "source-tree-unsafe"
   | "source-identity-conflict"
   | "source-target-overlap"
+  /** A copy would copy a Page whose `nido:` block can't be read, with whatever ID it holds. */
   | "copy-would-duplicate-identity"
+  /** A copy would copy a chat's transcript, whose folder is named after the chat. */
+  | "copy-would-duplicate-chat"
   | "target-identity-conflict"
   | "target-not-in-nest"
   | "stale-source"
@@ -57,6 +60,8 @@ export type ContentTransferPlan = {
   conflicts: ContentTransferConflict[];
   /** For a move that's ready: the link edits it needs. A copy changes no link. */
   links?: MoveLinkPlan | null;
+  /** For a copy: the copied Pages that get a new ID or title. */
+  copiedPages?: CopiedPage[];
   /** The item at the target goes to trash when the transfer runs, before anything is copied. */
   replacesTarget?: boolean;
   requiresConfirmation: true;
@@ -203,6 +208,23 @@ const ContentIdentityMigrationSchema = z.object({
   targetPath: z.string(),
 });
 
+const ChangeSchema = z.object({ from: z.string(), to: z.string() });
+
+/**
+ * A copied Page file the copy changes, by its path in the snapshot: its frontmatter's ID, and the
+ * saved title of a Page folder that Keep both numbered. `record`: the record a copy Nido may not
+ * edit keeps its new ID in, the Page's place in its Nest and that ID; its file is left as copied.
+ * That's a copy in a Git repository below the Nest's top, a read-only one, or one whose ID can't
+ * be swapped safely.
+ */
+export const CopiedPageSchema = z.object({
+  path: z.string(),
+  id: ChangeSchema.nullable(),
+  title: ChangeSchema.nullable(),
+  record: z.object({ nestRootPath: z.string(), path: z.string(), id: z.string() }).optional(),
+});
+export type CopiedPage = z.infer<typeof CopiedPageSchema>;
+
 const LinkEditFileSchema = z.object({
   nestRootPath: z.string(),
   path: z.string(),
@@ -257,11 +279,13 @@ export type LinkFileOutcome = z.infer<typeof LinkFileOutcomeSchema>;
 export const TransferTransactionSchema = z.object({
   // v2 keeps its per-entry progress in a separate log (`transfer-state.ts`). v1 has none, so its
   // record alone is the whole state. An older Nido refuses v2 rather than miss the log. v3 adds a
-  // move's link step, which an older Nido would skip.
+  // move's link step, which an older Nido would skip. v4 adds a copy's new Page IDs, which an
+  // older Nido would skip too, leaving the copy with the original's IDs.
   schema: z.enum([
     "nido.transfer-transaction.v1",
     "nido.transfer-transaction.v2",
     "nido.transfer-transaction.v3",
+    "nido.transfer-transaction.v4",
   ]),
   id: z.string(),
   operation: z.enum(["copy", "move"]),
@@ -293,6 +317,8 @@ export const TransferTransactionSchema = z.object({
   pendingSourcePath: z.string().nullable(),
   /** The files whose links the move updates, as the reviewed plan has them. */
   linkFiles: z.array(LinkEditFileSchema).default([]),
+  /** The copied Pages that get a new ID or title, written once the copy is verified. */
+  copiedPages: z.array(CopiedPageSchema).default([]),
   /** What the link step did, file by file. */
   linkOutcomes: z.array(LinkFileOutcomeSchema).default([]),
   /** A file being written, with the sha256 it has once written, so recovery knows it's done. */
