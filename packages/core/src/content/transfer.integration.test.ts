@@ -765,26 +765,6 @@ describe("safe content transfer", () => {
     }
   });
 
-  test("blocks generic copy of UUID-bearing Page content instead of duplicating identity", async () => {
-    const root = await tempNest("nido-transfer-page-copy-");
-    try {
-      await mkdir(join(root, "page"));
-      await writeFile(
-        join(root, "page", "page.md"),
-        createNidoPageDocument(createId(), "# Page\n"),
-      );
-
-      const plan = await planContentTransfer("copy", root, "page", root, "page-copy");
-      expect(plan.status).toBe("conflict");
-      expect(plan.conflicts).toContainEqual(
-        expect.objectContaining({ code: "copy-would-duplicate-identity" }),
-      );
-      await expect(stat(join(root, "page-copy"))).rejects.toThrow();
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   // `local-api`: approved through the API. `local-cli`: `nido move`, which asks no question.
   test.each(["local-api", "local-cli"] as const)(
     "records a move approved as %s, through its recovery",

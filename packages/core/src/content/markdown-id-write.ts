@@ -76,6 +76,15 @@ function keepsEverythingElse(before: string, after: string, id: string): boolean
 }
 
 /**
+ * `text` with its `nido:` ID swapped for `id`, every other character kept, or null when that
+ * can't be done safely. `text` has no BOM.
+ */
+export function withReplacedMarkdownId(text: string, id: string): string | null {
+  const next = withMarkdownId(text, id);
+  return next !== null && keepsEverythingElse(text, next, id) ? next : null;
+}
+
+/**
  * Writes `id` into a Markdown file's `nido:` frontmatter, changing nothing else: the body, the
  * other keys, the line endings, a leading BOM, the file's mode and its owner and group stay as they
  * were (`replaceFileText`). Returns false, having written nothing, when the file isn't UTF-8, its
@@ -104,8 +113,8 @@ export async function writeMarkdownId(
   } catch {
     return false;
   }
-  const next = withMarkdownId(text, id);
-  if (next === null || !keepsEverythingElse(text, next, id)) return false;
+  const next = withReplacedMarkdownId(text, id);
+  if (next === null) return false;
 
   try {
     await replaceFileText(fs, filePath, next, bytes);

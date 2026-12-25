@@ -1,4 +1,4 @@
-import { dirname, extname, join, posix, relative, resolve, sep } from "node:path";
+import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isGitPath } from "../filesystem/nest-exclusions.js";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
@@ -7,14 +7,14 @@ import { planContentImport } from "./adoption.js";
 import { assertWritable, hashFile, requireTransferFs } from "./transfer-filesystem.js";
 import { resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { planMoveLinks, type MoveLinkPlan } from "./move-links.js";
-import { readNidoPageMetadata } from "./page-metadata.js";
+import { planCopiedPages, type TitleNumber } from "./copied-pages.js";
 import type { CatalogStateFileSystem } from "./catalog-state.js";
 import { loadIdentityRecords } from "./item-identity-records.js";
 import { entryKindForFile } from "./catalog-scan.js";
 import type { CatalogEntryKind, ItemIdentityRecord } from "./catalog-types.js";
 import { findNestStateRoot, isPathInside } from "./transfer-path.js";
 import { freeCopyName, UploadError } from "./upload-names.js";
-import { absoluteFromSnapshot, scanTransferSnapshot, snapshotsEqual } from "./transfer-snapshot.js";
+import { scanTransferSnapshot, snapshotsEqual } from "./transfer-snapshot.js";
 import {
   TransferredRecordKindSchema,
   type ContentTransferConflict,
@@ -22,7 +22,9 @@ import {
   type ContentTransferOperation,
   type ContentTransferPlan,
   type ContentTransferPlanOptions,
+  type ContentTransferSnapshot,
   type ContentIdentityMigration,
+  type CopiedPage,
   type TransferFileSystem,
   type TransferredRecordKind,
 } from "./transfer-types.js";
@@ -207,23 +209,36 @@ async function planIdentityMigrations(
   return conflicts.length === 0 ? migrations : [];
 }
 
-async function identityBearingMarkdownPath(
-  fs: TransferFileSystem,
-  sourceAbsolute: string,
-  snapshot: NonNullable<ContentTransferPlan["snapshot"]>,
-): Promise<string | null> {
-  for (const entry of snapshot.entries) {
-    if (entry.kind !== "file") continue;
-    const absolute = absoluteFromSnapshot(sourceAbsolute, entry.path);
-    if (extname(absolute).toLowerCase() !== ".md") continue;
-    const raw = await fs.readText(absolute);
-    try {
-      if (readNidoPageMetadata(raw)?.id) return entry.path;
-    } catch {
-      if (raw.includes("nido.page.v1")) return entry.path;
-    }
+const COPY_NUMBER = / \((\d+)\)$/u;
+
+/** Whether the source and the target name the same place. A path Core can't resolve doesn't. */
+function sameResolvedPath(
+  sourceRoot: string,
+  sourcePath: string,
+  targetRoot: string,
+  targetPath: string,
+): boolean {
+  try {
+    return (
+      resolvePathWithinRoot(sourceRoot, sourcePath).absolutePath ===
+      resolvePathWithinRoot(targetRoot, targetPath).absolutePath
+    );
+  } catch {
+    return false;
   }
-  return null;
+}
+
+/** Where a chat's transcript lives, from the Nest's top: its folder is named after the chat's ID. */
+const CHAT_TRANSCRIPTS = "sources/conversations/nido-chats";
+
+/** Whether a copy of the snapshot at `sourcePath`, from the Nest's top, would copy a chat's files. */
+function copiesChats(sourcePath: string, snapshot: ContentTransferSnapshot): boolean {
+  return snapshot.entries.some((entry) =>
+    isDomainPathWithin(
+      CHAT_TRANSCRIPTS,
+      entry.path === "." ? sourcePath : posix.join(sourcePath, entry.path),
+    ),
+  );
 }
 
 /** Whether `path`, from the target Nest's top, is the item a Replace sends to trash, or in it. */
@@ -278,10 +293,22 @@ export async function planContentTransfer(
   const id = (options.idFactory ?? createId)();
   const sourceRoot = resolve(sourceRootPath);
   const targetRoot = resolve(targetRootPath);
-  const { ifTaken } = options;
+  // A copy onto its own path always takes Keep both's name: Replace would replace the original
+  // with its own copy, so there's nothing to ask.
+  const ontoItself =
+    operation === "copy" && sameResolvedPath(sourceRoot, sourcePath, targetRoot, targetPath);
+  const ifTaken = ontoItself ? "keep-both" : options.ifTaken;
+  // The number Keep both gave a copy's name, for a copied Page folder's title.
+  let titleNumber: TitleNumber | null = null;
   if (ifTaken === "keep-both") {
     const sourceAbsolute = resolvePathWithinRoot(sourceRoot, sourcePath).absolutePath;
+    const asked = targetPath;
     targetPath = await keepBothTarget(fs, sourceAbsolute, targetRoot, targetPath);
+    const number = COPY_NUMBER.exec(posix.basename(targetPath));
+    if (operation === "copy" && targetPath !== asked && number) {
+      const before = COPY_NUMBER.exec(posix.basename(asked));
+      titleNumber = { number: Number(number[1]), replaces: before ? Number(before[1]) : null };
+    }
   }
   const base = await planContentImport(sourceRoot, sourcePath, targetRoot, targetPath, { fs });
   // Replace takes the target's place once the item there is in the trash, so its name being taken
@@ -296,6 +323,7 @@ export async function planContentTransfer(
   let nestRootPath: string | null = null;
   let sourceNestRootPath: string | null = null;
   let identityMigrations: ContentIdentityMigration[] = [];
+  let copiedPages: CopiedPage[] = [];
   let snapshot = null;
   let links: MoveLinkPlan | null = null;
 
@@ -336,22 +364,6 @@ export async function planContentTransfer(
     } else {
       try {
         snapshot = await scanTransferSnapshot(fs, sourceResolved.absolutePath);
-        if (operation === "copy") {
-          const identityPath = await identityBearingMarkdownPath(
-            fs,
-            sourceResolved.absolutePath,
-            snapshot,
-          );
-          if (identityPath) {
-            conflicts.push(
-              transferConflict(
-                "copy-would-duplicate-identity",
-                "Generic copy cannot duplicate UUID-bearing Nido Page content; semantic duplicate is not implemented yet",
-                identityPath === "." ? normalizedSourcePath : identityPath,
-              ),
-            );
-          }
-        }
         if (
           replacesTarget &&
           (sourceResolved.absolutePath === targetResolved.absolutePath ||
@@ -378,6 +390,17 @@ export async function planContentTransfer(
           );
         }
 
+        const sourceInNest =
+          sourceNestRootPath && domainRelative(sourceNestRootPath, sourceResolved.absolutePath);
+        if (operation === "copy" && sourceInNest && copiesChats(sourceInNest, snapshot)) {
+          conflicts.push(
+            transferConflict(
+              "copy-would-duplicate-chat",
+              "Unable to copy a chat's transcript: its folder is named after the chat, so a copy would be a second record of the same chat",
+              normalizedSourcePath,
+            ),
+          );
+        }
         if (conflicts.length === 0) {
           identityMigrations = await planIdentityMigrations(
             operation,
@@ -391,6 +414,29 @@ export async function planContentTransfer(
             conflicts,
             replacesTarget,
           );
+        }
+        if (conflicts.length === 0 && operation === "copy") {
+          const pages = await planCopiedPages(
+            fs,
+            sourceResolved.absolutePath,
+            sourceInNest,
+            snapshot,
+            identityMigrations,
+            options.idFactory ?? createId,
+            snapshot.kind === "directory" ? titleNumber : null,
+            { nestRootPath, path: targetInNest },
+          );
+          if (pages.status === "ready") copiedPages = pages.pages;
+          else {
+            identityMigrations = [];
+            conflicts.push(
+              transferConflict(
+                "copy-would-duplicate-identity",
+                "Unable to give the copy of this Page its own ID: its `nido:` block can't be read",
+                posix.join(normalizedSourcePath, pages.path),
+              ),
+            );
+          }
         }
       } catch (error) {
         conflicts.push(
@@ -435,6 +481,7 @@ export async function planContentTransfer(
     snapshot,
     conflicts,
     links,
+    ...(copiedPages.length > 0 && { copiedPages }),
     ...(replacesTarget && { replacesTarget: true }),
     requiresConfirmation: true,
   };

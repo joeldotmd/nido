@@ -34,6 +34,7 @@ function transaction(nestRootPath: string): TransferTransaction {
     nestRootPath,
     sourceNestRootPath: null,
     identityMigrations: [],
+    copiedPages: [],
     snapshot: {
       kind: "file",
       entries: [{ path: ".", kind: "file", sha256: "abc", bytes: 3 }],

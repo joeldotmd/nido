@@ -3,6 +3,7 @@ import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { refreshNestCatalog } from "./catalog.js";
+import { writeCopiedPages } from "./copied-pages.js";
 import type { CatalogStateFileSystem } from "./catalog-state.js";
 import {
   loadIdentityRecords,
@@ -477,7 +478,7 @@ async function runPlannedTransfer(
 
   const startedAt = now();
   const tx: TransferTransaction = {
-    schema: "nido.transfer-transaction.v3",
+    schema: "nido.transfer-transaction.v4",
     id: plan.id,
     operation: plan.operation,
     stage: "copying",
@@ -492,6 +493,7 @@ async function runPlannedTransfer(
     nestRootPath: plan.nestRootPath,
     sourceNestRootPath: plan.sourceNestRootPath ?? null,
     identityMigrations: plan.identityMigrations ?? [],
+    copiedPages: plan.copiedPages ?? [],
     snapshot: plan.snapshot,
     createdTargetPaths: [],
     removedSourcePaths: [],
@@ -541,6 +543,7 @@ async function runTransfer(
     if (tx.operation === "copy") {
       tx.stage = "finalizing";
       await checkpointTransfer(fs, tx, now);
+      await writeCopiedPages(fs, tx);
       await finalizeTransferDomainState(fs, tx);
       return await completeTransferTransaction(fs, tx, false, now);
     }

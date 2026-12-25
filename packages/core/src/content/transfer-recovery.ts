@@ -2,6 +2,7 @@ import { relative, resolve, sep } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { isValidUuidv7 } from "../utils/id.js";
+import { copiedPagePaths, writeCopiedPages } from "./copied-pages.js";
 import { requireTransferFs, type ExecutableTransferFileSystem } from "./transfer-filesystem.js";
 import {
   completeTransferTransaction,
@@ -201,10 +202,11 @@ async function recoverTransfer(
       };
     }
 
-    // Once the link step has started, moved files may hold their new links.
+    // Once the link step has started, moved files may hold their new links, and once a copy is
+    // finalizing, its Pages may hold their new IDs.
     const edited =
       tx.stage === "updating-links" || tx.stage === "finalizing"
-        ? linkEditedSnapshotPaths(tx)
+        ? new Set([...linkEditedSnapshotPaths(tx), ...copiedPagePaths(tx)])
         : new Set<string>();
     if (!(await verifySnapshotAt(fs, targetAbsolute, tx.snapshot, edited))) {
       throw new Error("Unable to verify the transfer destination during recovery");
@@ -213,6 +215,7 @@ async function recoverTransfer(
       if (!(await verifySnapshotAt(fs, sourceAbsolute, tx.snapshot))) {
         throw new Error("Recovery found changed copy source");
       }
+      await writeCopiedPages(fs, tx);
       await finalizeTransferDomainState(fs, tx);
       return await completeTransferTransaction(fs, tx, true, now);
     }
