@@ -840,7 +840,7 @@ describe("safe content transfer", () => {
       expect(await stat(auditPath)).toBeTruthy();
       const audit: unknown = JSON.parse(await readFile(auditPath, "utf8"));
       expect(audit).toMatchObject({
-        schema: "nido.transfer-audit.v2",
+        schema: "nido.transfer-audit.v3",
         principal: "local-owner",
         authority: "local-scripted",
         source: { scope: "external", name: "image.bin" },

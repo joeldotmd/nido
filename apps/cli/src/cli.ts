@@ -167,6 +167,7 @@ export type CliDeps = {
     options: TransferCliOptions,
   ): void | boolean | Promise<void | boolean>;
   recover(id: string | undefined, iconMode: CliIconMode): void | boolean | Promise<void | boolean>;
+  undo(id: string): void | boolean | Promise<void | boolean>;
   trashAdd(path: string, iconMode: CliIconMode): void | Promise<void>;
   trashList(iconMode: CliIconMode, show: TrashShow): void | Promise<void>;
   trashRestore(
@@ -813,7 +814,7 @@ export function createCli(deps: CliDeps) {
 
   addIconOption(
     cli
-      .command("recover [id]", "Finish an interrupted move or copy")
+      .command("recover [id]", "Finish an interrupted move, copy or undo")
       .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
       .example("nido recover")
       .example("nido recover 019a4b2e-0000-7000-8000-0000000000a1"),
@@ -822,6 +823,14 @@ export function createCli(deps: CliDeps) {
     if (!iconMode) return;
     await deps.recover(id, iconMode);
   });
+
+  cli
+    .command("undo <id>", "Undo a change by its ID")
+    .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .example("nido undo 019a4b2e-0000-7000-8000-0000000000a1")
+    .action(async (id: unknown) => {
+      await deps.undo(String(id));
+    });
 
   addIconOption(
     cli

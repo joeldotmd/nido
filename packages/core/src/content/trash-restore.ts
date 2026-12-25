@@ -22,10 +22,18 @@ import {
   TRASH_RELATIVE_DIR,
   type TrashFileSystem,
 } from "./trash-state.js";
+import { writeRestoreRecord } from "./trash-restore-record.js";
 import { restoreNameTakenText } from "./trash-text.js";
-import { TrashError, type TrashEntry, type TrashRestoreResult } from "./trash-types.js";
+import { snapshotDigestAt } from "./transfer-snapshot.js";
+import {
+  TrashError,
+  type RecordedTrashRestore,
+  type TrashEntry,
+  type TrashRestoreResult,
+} from "./trash-types.js";
 import type { TransferAuthority } from "./transfer-types.js";
 import { ContentInspectError } from "./types.js";
+import { createId } from "../utils/id.js";
 
 export type RestoreFromTrashOptions = {
   /** How the restore was asked: `local-api` from the API, `local-cli` from the command. */
@@ -47,6 +55,11 @@ export type RestoreFromTrashOptions = {
    * moved to trash: that upload's own places don't count as in use.
    */
   uploadJournal?: string | null;
+  /**
+   * False for an action putting back what it moved to trash itself and couldn't finish: that
+   * isn't a change of its own, so it gets no restore record and no ID.
+   */
+  record?: boolean;
 };
 
 /** Names tried beside a taken one: "(restored)" to "(restored 100)". */
@@ -161,6 +174,16 @@ export async function restoreFromTrash(
   entryId: string,
   options: RestoreFromTrashOptions,
 ): Promise<TrashRestoreResult> {
+  const { path, beside, replaced } = await restoreTrashEntry(nestRoot, entryId, options);
+  return { entryId, path, beside, replaced };
+}
+
+/** Restores the entry as `restoreFromTrash` does, with the restore's own ID, to undo it by. */
+export async function restoreTrashEntry(
+  nestRoot: string,
+  entryId: string,
+  options: RestoreFromTrashOptions,
+): Promise<RecordedTrashRestore> {
   const fs = options.fs ?? nodeFileSystem;
   const now = options.now ?? (() => new Date());
 
@@ -254,7 +277,29 @@ export async function restoreFromTrash(
     intents: restoreIntents(record, place.relativePath),
   }).catch(() => undefined);
 
-  return { entryId, path: place.relativePath, beside: attempt > 0, replaced };
+  // The restore's own record, so it can be undone. One that can't be written doesn't undo the
+  // restore: it only can't be undone by its ID.
+  let changeId: string | null = null;
+  if (options.record !== false) {
+    const id = createId();
+    const digest = await snapshotDigestAt(nodeFileSystem, place.absolutePath);
+    await writeRestoreRecord(fs, nestRoot, {
+      schema: "nido.restore-audit.v1",
+      id,
+      principal: "local-owner",
+      authority: options.authority,
+      entryId,
+      path: place.relativePath,
+      restoredAt: now().toISOString(),
+      digest,
+      replacedTrashEntryId: replaced?.id ?? null,
+    }).then(
+      () => (changeId = id),
+      () => undefined,
+    );
+  }
+
+  return { entryId, path: place.relativePath, beside: attempt > 0, replaced, changeId };
 }
 
 /**
@@ -267,21 +312,22 @@ export function putBackFromTrash(
   entryId: string,
   options: RestoreFromTrashOptions,
 ): Promise<boolean> {
-  return restoreFromTrash(nestRoot, entryId, options).then(
+  return restoreTrashEntry(nestRoot, entryId, { ...options, record: false }).then(
     () => true,
     () => false,
   );
 }
 
 /**
- * Restores the item that was at `path`, as `restoreFromTrash` does. When several came from it, the
- * one trashed last comes back. A path that leaves the Nest is refused with `outside-root`.
+ * Restores the item that was at `path`, as `restoreFromTrash` does, with the restore's own ID.
+ * When several came from it, the one trashed last comes back. A path that leaves the Nest is
+ * refused with `outside-root`.
  */
 export async function restoreFromTrashAt(
   nestRoot: string,
   inputPath: string,
   options: RestoreFromTrashOptions,
-): Promise<TrashRestoreResult> {
+): Promise<RecordedTrashRestore> {
   const fs = options.fs ?? nodeFileSystem;
   let path: string;
   try {
@@ -296,5 +342,5 @@ export async function restoreFromTrashAt(
   if (state === "damaged") throw damagedTrash(path);
   const [row] = await listTrashAt(nestRoot, path, { fs });
   if (!row) throw notInTrash(path);
-  return restoreFromTrash(nestRoot, row.id, options);
+  return restoreTrashEntry(nestRoot, row.id, options);
 }

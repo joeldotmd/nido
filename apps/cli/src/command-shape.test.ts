@@ -69,6 +69,14 @@ describe("CLI command shape", () => {
     }
   });
 
+  it("has `undo` and `recover` as content commands that take a change's ID and --nest", () => {
+    for (const name of ["undo", "recover"]) {
+      const command = commands.find((candidate) => candidate.name === name);
+      expect(command?.args.map((arg) => arg.value)).toEqual(["id"]);
+      expect(Boolean(command?.hasOption("nest"))).toBe(true);
+    }
+  });
+
   it("gives every content command --nest", () => {
     // Bare `create` only prints help or refuses an unknown kind; each kind's command takes --nest.
     for (const command of contentCommands.filter(({ name }) => name !== "create")) {

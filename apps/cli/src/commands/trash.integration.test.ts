@@ -43,6 +43,9 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+/** The line after a restore, with the restore's own ID. */
+const UNDO_LINE = expect.stringMatching(/^Run `nido undo [0-9a-f-]{36}` to undo it\.$/);
+
 async function run(
   command: (deps: Parameters<typeof runTrashList>[0]) => Promise<boolean>,
   cwd = nest.path,
@@ -66,13 +69,17 @@ describe("nido trash add", () => {
   test("moves the item and prints the path as typed", async () => {
     const result = await run((deps) => runTrashAdd("inbox/boarding-pass.pdf", deps));
 
+    const [entry] = await listTrash(nest.path);
     expect(result).toEqual({
       ok: true,
-      out: ["Moved `inbox/boarding-pass.pdf` to trash"],
+      out: [
+        "Moved `inbox/boarding-pass.pdf` to trash",
+        `Run \`nido undo ${entry!.id}\` to undo it.`,
+      ],
       err: [],
     });
     expect(await readdir(join(nest.path, "inbox"))).not.toContain("boarding-pass.pdf");
-    expect((await listTrash(nest.path))[0]).toMatchObject({ path: "inbox/boarding-pass.pdf" });
+    expect(entry).toMatchObject({ path: "inbox/boarding-pass.pdf" });
   });
 
   test("prints Core's sentence in red for a missing item", async () => {
@@ -281,7 +288,7 @@ describe("nido trash restore", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      out: ["Restored `inbox/boarding-pass.pdf`"],
+      out: ["Restored `inbox/boarding-pass.pdf`", UNDO_LINE],
       err: [],
       asked: [],
     });
@@ -291,7 +298,7 @@ describe("nido trash restore", () => {
   test("with --keep-both, prints where it came back", async () => {
     await trashDraft();
     const result = await restore("inbox/draft-letter", "keep-both");
-    expect(result.out).toEqual(["Restored as `inbox/draft-letter (restored)`"]);
+    expect(result.out).toEqual(["Restored as `inbox/draft-letter (restored)`", UNDO_LINE]);
     expect(await draft()).toBe("another draft");
   });
 
@@ -301,6 +308,7 @@ describe("nido trash restore", () => {
     expect(result.out).toEqual([
       "Moved `inbox/draft-letter` to trash",
       "Restored `inbox/draft-letter`",
+      UNDO_LINE,
     ]);
     expect(await draft()).toBe("draft");
   });
@@ -309,13 +317,14 @@ describe("nido trash restore", () => {
     await trashDraft();
     const kept = await restore("inbox/draft-letter", undefined, "keep-both");
     expect(kept.asked).toEqual(["“draft-letter” already exists in `inbox`."]);
-    expect(kept.out).toEqual(["Restored as `inbox/draft-letter (restored)`"]);
+    expect(kept.out).toEqual(["Restored as `inbox/draft-letter (restored)`", UNDO_LINE]);
 
     await trashDraft();
     const replaced = await restore("inbox/draft-letter", undefined, "replace");
     expect(replaced.out).toEqual([
       "Moved `inbox/draft-letter` to trash",
       "Restored `inbox/draft-letter`",
+      UNDO_LINE,
     ]);
     expect(await draft()).toBe("draft");
   });
@@ -326,7 +335,7 @@ describe("nido trash restore", () => {
     const inTerminal = await restore("inbox/draft-letter", undefined, null);
     expect(inTerminal).toMatchObject({
       ok: true,
-      out: ["Restored as `inbox/draft-letter (restored)`"],
+      out: ["Restored as `inbox/draft-letter (restored)`", UNDO_LINE],
       asked: [],
     });
 
@@ -337,7 +346,10 @@ describe("nido trash restore", () => {
       stdio: ["ignore", "pipe", "pipe"],
       encoding: "utf8",
     });
-    expect(child.stdout.trim()).toBe("Restored as `inbox/draft-letter (restored 2)`");
+    expect(child.stdout.trim().split("\n")).toEqual([
+      "Restored as `inbox/draft-letter (restored 2)`",
+      UNDO_LINE,
+    ]);
     expect(child.status).toBe(0);
     expect(await draft()).toBe("another draft");
   });
@@ -348,7 +360,7 @@ describe("nido trash restore", () => {
     const inTerminal = await restore("inbox/draft-letter", undefined, null);
     expect(inTerminal).toMatchObject({
       ok: true,
-      out: ["Moved `inbox/draft-letter` to trash", "Restored `inbox/draft-letter`"],
+      out: ["Moved `inbox/draft-letter` to trash", "Restored `inbox/draft-letter`", UNDO_LINE],
       asked: [],
     });
     expect(await draft()).toBe("draft");
@@ -363,6 +375,7 @@ describe("nido trash restore", () => {
     expect(child.stdout.trim().split("\n")).toEqual([
       "Moved `inbox/draft-letter` to trash",
       "Restored `inbox/draft-letter`",
+      UNDO_LINE,
     ]);
     expect(child.status).toBe(0);
     expect(await draft()).toBe("draft");
@@ -375,6 +388,7 @@ describe("nido trash restore", () => {
     expect(result.out).toEqual([
       "Moved `inbox/draft-letter` to trash",
       "Restored `inbox/draft-letter`",
+      UNDO_LINE,
     ]);
   });
 

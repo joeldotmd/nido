@@ -109,7 +109,7 @@ const UNFIXED = [
 function complete(
   operation: "copy" | "move",
   links: TransferLinkResult | null = null,
-): ContentTransferExecutionResult {
+): Extract<ContentTransferExecutionResult, { status: "complete" }> {
   return {
     status: "complete",
     id: "transfer-1",
@@ -118,6 +118,7 @@ function complete(
     targetPath: operation === "move" ? "personal/nido" : "inbox/notes.txt",
     auditPath: "/nest/.nido/audit/transfers/transfer-1.json",
     recovered: false,
+    undo: { nestRootPath: "/nest", fromOtherNest: false },
     links,
   };
 }
@@ -357,7 +358,41 @@ describe("a move's link updates", () => {
     ]);
   });
 
-  test("a move prints only one line when it's done, even when links were left", async () => {
+  test("a move from another Nest prints no undo line, since it can't be undone", async () => {
+    const output: string[] = [];
+    const success = await runContentTransferCommand("move", "projects/nido", "personal/nido", {
+      rootPath: "/nest",
+      sourceCwd: "/other",
+      print: (line) => output.push(line),
+      printError: (line) => output.push(line),
+      iconMode: "none",
+      plan: async () => movePlanWithLinks(),
+      execute: async () => ({ ...complete("move"), undo: null }),
+    });
+    expect(success).toBe(true);
+    expect(output).toEqual(["Moved `projects/nido` to `personal/nido`"]);
+  });
+
+  test("a copy from another Nest says to undo it with `--nest` and the Nest it went into", async () => {
+    const output: string[] = [];
+    const roots: string[] = [];
+    await printExecutionResult(
+      { ...complete("copy"), undo: { nestRootPath: "/work", fromOtherNest: true } },
+      {
+        print: (line) => output.push(line),
+        printError: (line) => output.push(line),
+        iconMode: "none",
+        nestName: async (rootPath) => {
+          roots.push(rootPath);
+          return "work";
+        },
+      },
+    );
+    expect(roots).toEqual(["/work"]);
+    expect(output.at(-1)).toBe("Run `nido undo transfer-1 --nest work` to undo it.");
+  });
+
+  test("a move prints one line and how to undo it when it's done, even when links were left", async () => {
     const output: string[] = [];
     const success = await runContentTransferCommand("move", "projects/nido", "personal/nido", {
       rootPath: "/nest",
@@ -392,7 +427,10 @@ describe("a move's link updates", () => {
         }),
     });
     expect(success).toBe(true);
-    expect(output).toEqual(["Moved `projects/nido` to `personal/nido`"]);
+    expect(output).toEqual([
+      "Moved `projects/nido` to `personal/nido`",
+      "Run `nido undo transfer-1` to undo it.",
+    ]);
   });
 
   test("the result counts in thousands, says when none were updated, and is quiet when nothing was touched", async () => {
@@ -422,6 +460,7 @@ describe("a move's link updates", () => {
           auditPath: "/nest/.nido/audit/transfers/transfer-1.json",
           recovered: false,
           links,
+          undo: { nestRootPath: "/nest", fromOtherNest: false },
         },
         {
           print: (line) => output.push(line),
@@ -429,7 +468,9 @@ describe("a move's link updates", () => {
           iconMode: "none",
         },
       );
-      return output.slice(2);
+      // After the result and its Transfer ID, before the line saying how to undo it.
+      expect(output.at(-1)).toBe("Run `nido undo transfer-1` to undo it.");
+      return output.slice(2, -1);
     };
     expect(
       await resultLines({ edited: [edited("a.md", 1000), edited("b.md", 234)], skipped: [] }),
@@ -495,7 +536,10 @@ describe("content transfer CLI", () => {
     expect(success).toBe(true);
     expect(asked).toEqual([]);
     expect(approvals).toEqual([{ confirmed: true, planId: "plan-1", authority: "local-cli" }]);
-    expect(output).toEqual(["Moved `projects/nido` to `personal/nido`"]);
+    expect(output).toEqual([
+      "Moved `projects/nido` to `personal/nido`",
+      "Run `nido undo transfer-1` to undo it.",
+    ]);
   });
 
   test("a move with a conflict is refused before anything moves", async () => {
@@ -645,7 +689,10 @@ describe("content transfer CLI", () => {
         expect(success).toBe(true);
         expect(asked).toEqual([]);
         expect(choices).toEqual(["keep-both"]);
-        expect(output).toEqual(["Moved `projects/nido` to `personal/nido (2)`"]);
+        expect(output).toEqual([
+          "Moved `projects/nido` to `personal/nido (2)`",
+          "Run `nido undo transfer-1` to undo it.",
+        ]);
       }
     });
 
@@ -673,6 +720,7 @@ describe("content transfer CLI", () => {
         expect(output).toEqual([
           "Moved `personal/nido` to trash",
           "Moved `projects/nido` to `personal/nido`",
+          "Run `nido undo transfer-1` to undo it.",
         ]);
       }
     });
@@ -714,7 +762,10 @@ describe("content transfer CLI", () => {
       expect(success).toBe(true);
       expect(asked).toEqual(["“nido” already exists in `personal`."]);
       expect(choices).toEqual([undefined, "keep-both"]);
-      expect(output).toEqual(["Moved `projects/nido` to `personal/nido (2)`"]);
+      expect(output).toEqual([
+        "Moved `projects/nido` to `personal/nido (2)`",
+        "Run `nido undo transfer-1` to undo it.",
+      ]);
     });
 
     test("in a terminal, Cancel moves nothing", async () => {
@@ -731,6 +782,7 @@ describe("content transfer CLI", () => {
       expect(output).toEqual([
         "Moved `personal/nido` to trash",
         "Moved `projects/nido` to `personal/nido`",
+        "Run `nido undo transfer-1` to undo it.",
       ]);
     });
 
@@ -866,6 +918,7 @@ describe("content transfer CLI", () => {
       "",
       "Copied: notes.txt inbox/notes.txt",
       "Transfer ID: transfer-1",
+      "Run `nido undo transfer-1` to undo it.",
     ]);
   });
 
@@ -945,6 +998,7 @@ describe("content transfer CLI", () => {
           auditPath: join(top, ".nido/audit/transfers/plan-1.json"),
           recovered: false,
           links: null,
+          undo: { nestRootPath: top, fromOtherNest: false },
         }),
       },
       { yes: true },
@@ -1048,6 +1102,67 @@ describe("nido recover", () => {
     expect(output[10]).toBe("");
   });
 
+  test("with an undo's ID finishes that undo, saying each step and how to redo it", async () => {
+    const output: string[] = [];
+    const calls: string[] = [];
+    const success = await runRecoverCommand(
+      "undo-1",
+      recoverDeps(output, {
+        recoverUndo: async (nestRootPath, id) => {
+          calls.push(`${nestRootPath}:${id}`);
+          return {
+            id,
+            undid: "move-1",
+            steps: [
+              { action: "move", id: "move-2", from: "archive/notes.md", to: "inbox/notes.md" },
+              { action: "restore", id: "restore-1", path: "archive/notes.md" },
+            ],
+          };
+        },
+        recover: async () => {
+          throw new Error("not a transfer");
+        },
+      }),
+    );
+    expect(success).toBe(true);
+    expect(calls).toEqual(["/nest:undo-1"]);
+    expect(output).toEqual([
+      "Moved `archive/notes.md` to `inbox/notes.md`",
+      "Restored `archive/notes.md`",
+      "Run `nido undo undo-1` to redo it.",
+    ]);
+  });
+
+  test("lists the undos that stopped partway after the transfers", async () => {
+    const output: string[] = [];
+    await runRecoverCommand(
+      undefined,
+      recoverDeps(output, {
+        list: async () => ({ transfers: [], unreadable: [] }),
+        listUndos: async () => [
+          {
+            id: "undo-1",
+            undoes: "move-1",
+            startedAt: "2026-11-21T22:53:00.000Z",
+            done: 1,
+            total: 2,
+          },
+        ],
+      }),
+    );
+    expect(output).toEqual([
+      "No unfinished transfers in this Nest.",
+      "",
+      "Unfinished undos: 1",
+      "",
+      "Undo  of move-1",
+      "  Undo ID:      undo-1",
+      "  Started:      Nov 21, 2026, 10:53:00 PM UTC",
+      "  Done:         1 of 2 steps",
+      "  Run `nido recover undo-1` to finish it.",
+    ]);
+  });
+
   test("says when the Nest has none", async () => {
     const output: string[] = [];
     expect(
@@ -1100,6 +1215,8 @@ describe("nido recover", () => {
             auditPath: "/nest/.nido/audit/transfers/plan-1.json",
             recovered: true,
             links: null,
+            // A transfer finished by recovery can't be undone.
+            undo: null,
           };
         },
       }),
@@ -1107,6 +1224,7 @@ describe("nido recover", () => {
     expect(success).toBe(true);
     expect(calls).toEqual(["/nest:plan-1"]);
     expect(output[0]).toContain("Moved: notes -> archive/notes");
+    expect(output.join("\n")).not.toContain("nido undo");
   });
 
   test("reports a copy rolled back as done", async () => {
