@@ -6,13 +6,14 @@
  * and event streams in `apps/web/src/demo/chats-answers.json` (`demo-chats.ts`). `--check` writes
  * into a temporary folder instead and fails when the committed copy differs.
  *
- * IDs and times are the same on every run. In the Nest's answers, the only field rewritten is
- * `createdAt`, set to `modifiedAt`, as a file's creation time can't be set. In the Chats answers,
+ * IDs and times are the same on every run. In the Nest's answers, the only fields rewritten are
+ * `createdAt`, set to `modifiedAt`, as a file's creation time can't be set, and a Nest's
+ * `rootPath`, its temporary folder, set to `DEMO_ROOT` with the same folders under it. In the Chats answers,
  * the IDs the service makes at random are numbered by where they first appear (`stable-ids.ts`).
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import {
   type AudioDetails,
   buildIdMap,
@@ -34,6 +35,8 @@ const SEARCH_NAMES = ["notes", "sample", "project", "health", "readme"];
 /** Previews that load the file itself. */
 const RAW_PREVIEWS = new Set(["image", "svg", "pdf", "audio", "video"]);
 const PEEKS = { shown: false, withHidden: true } as const;
+/** Where the demo's Home seems to be on disk, the same on every system. */
+const DEMO_ROOT = "/home/demo";
 
 /** A cover's file extension, by its media type. */
 const COVER_EXTENSIONS: Record<string, string> = {
@@ -108,7 +111,19 @@ function fixCreatedAt(value: unknown): unknown {
   return fixed;
 }
 
-async function record(app: FastifyInstance, nestId: string): Promise<Omit<Recorded, "chats">> {
+/** `nest` with its `rootPath` under `DEMO_ROOT` in place of `dir`, written with `/`. */
+function demoRootPath(nest: unknown, dir: string): unknown {
+  if (typeof nest !== "object" || nest === null || !("rootPath" in nest)) return nest;
+  if (typeof nest.rootPath !== "string") return nest;
+  const inside = relative(dir, nest.rootPath).split(sep).join("/");
+  return { ...nest, rootPath: `${DEMO_ROOT}/${inside}` };
+}
+
+async function record(
+  app: FastifyInstance,
+  nestId: string,
+  dir: string,
+): Promise<Omit<Recorded, "chats">> {
   const nestUrl = `/v1/nests/${nestId}`;
   const get = async (url: string) => (await answer(app, "GET", url)).json<unknown>();
   const perPeek = async <T>(read: (showHidden: boolean) => Promise<T>) => ({
@@ -195,9 +210,18 @@ async function record(app: FastifyInstance, nestId: string): Promise<Omit<Record
     });
   const search = await searchAll(false);
   const pageSearch = await searchAll(true);
+  const listed = await get("/v1/nests");
+  if (
+    typeof listed !== "object" ||
+    listed === null ||
+    !("nests" in listed) ||
+    !Array.isArray(listed.nests)
+  ) {
+    throw new Error("The Nests answer has no list of Nests.");
+  }
   const answers = {
-    nests: await get("/v1/nests"),
-    nest: await get(nestUrl),
+    nests: { nests: listed.nests.map((nest: unknown) => demoRootPath(nest, dir)) },
+    nest: demoRootPath(await get(nestUrl), dir),
     listings,
     pageListings,
     byPath,
@@ -236,7 +260,7 @@ async function generate(): Promise<Recorded> {
     await setSampleTimes(home.homePath);
 
     const app = await createApiApp({ homePath: home.homePath });
-    const recorded = await record(app, nest.id).finally(() => app.close());
+    const recorded = await record(app, nest.id, dir).finally(() => app.close());
     if (JSON.stringify(recorded.answers).includes(dir)) {
       throw new Error("An answer names the temporary folder.");
     }

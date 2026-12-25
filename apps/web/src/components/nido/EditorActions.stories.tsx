@@ -198,6 +198,9 @@ function fakeClipboard() {
 /** The bar's buttons, as the bar shows them. */
 const BAR_BUTTONS = ["Favorite", "Share", "Copy link"];
 
+/** Copy path and Copy full path, which follow Copy link in More actions, in its group. */
+const COPY_ROWS = ["Copy path", "Copy full path"];
+
 /** More actions' own rows, after the bar's buttons when they're in it. */
 const MENU_ROWS = ["Rename", "Move", "Download", "—", "History", "View details"];
 
@@ -215,7 +218,8 @@ async function openMoreActions(canvasElement: HTMLElement) {
 
 /**
  * A bar under 768px wide: Favorite, Share and Copy link leave it and head More actions, in the
- * bar's order, over a separator, then what the menu holds anyway. Share stays unavailable, and
+ * bar's order, with Copy path and Copy full path, over a separator, then what the menu holds
+ * anyway. Share stays unavailable, and
  * View details, Rename and Download still work from the menu.
  */
 export const NarrowBar: Story = {
@@ -237,7 +241,7 @@ export const NarrowBar: Story = {
     await expect(bar.getByRole("combobox", { name: "Mode" })).toBeVisible();
 
     const { menu, rows } = await openMoreActions(canvasElement);
-    await expect(rows).toEqual([...BAR_BUTTONS, "—", ...MENU_ROWS]);
+    await expect(rows).toEqual([...BAR_BUTTONS, ...COPY_ROWS, "—", ...MENU_ROWS]);
     await expect(menu.getByRole("menuitem", { name: "Share" })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -259,7 +263,10 @@ export const NarrowBar: Story = {
   },
 };
 
-/** A bar 768px wide or wider keeps its buttons, and More actions holds only the item's own. */
+/**
+ * A bar 768px wide or wider keeps its buttons, and More actions holds only the item's own, Copy
+ * path and Copy full path first.
+ */
 export const WideBar: Story = {
   ...NarrowBar,
   parameters: { barWidth: 768 },
@@ -272,7 +279,7 @@ export const WideBar: Story = {
       "More actions",
     ]);
     const { rows } = await openMoreActions(canvasElement);
-    await expect(rows).toEqual(MENU_ROWS);
+    await expect(rows).toEqual([...COPY_ROWS, "—", ...MENU_ROWS]);
   },
 };
 
@@ -299,7 +306,7 @@ export const FolderNarrowBar: Story = {
   ],
   play: async ({ canvasElement }) => {
     const { rows } = await openMoreActions(canvasElement);
-    await expect(rows.slice(0, 9)).toEqual([...NEW_ROWS, "—", ...BAR_BUTTONS, "—"]);
+    await expect(rows.slice(0, 11)).toEqual([...NEW_ROWS, "—", ...BAR_BUTTONS, ...COPY_ROWS, "—"]);
   },
 };
 
@@ -340,7 +347,7 @@ export const PageBar: Story = {
     await expect(pageBar?.getBoundingClientRect().width).toBe(790);
     for (const name of BAR_BUTTONS) await expect(bar.getByRole("button", { name })).toBeVisible();
     const { rows } = await openMoreActions(canvasElement);
-    await expect(rows).toEqual(MENU_ROWS);
+    await expect(rows).toEqual([...COPY_ROWS, "—", ...MENU_ROWS]);
   },
 };
 

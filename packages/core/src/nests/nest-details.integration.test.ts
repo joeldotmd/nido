@@ -20,13 +20,14 @@ afterEach(async () => {
 const nestJson = (index: number) => join(home.nests[index]!.path, ".nido", "nest.json");
 
 describe("Nest details", () => {
-  test("lists every registered Nest with its name, purpose and icon", async () => {
+  test("lists every registered Nest with its name, folder, purpose and icon", async () => {
     const [personal, work] = home.nests;
     expect(await listNestSummaries(home.homePath)).toEqual([
       {
         id: personal!.id,
         slug: "personal",
         displayName: "Personal",
+        rootPath: personal!.path,
         icon: null,
         purpose: "personal",
         status: "ok",
@@ -35,6 +36,7 @@ describe("Nest details", () => {
         id: work!.id,
         slug: "work",
         displayName: "Work",
+        rootPath: work!.path,
         icon: null,
         purpose: "work",
         status: "ok",

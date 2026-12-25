@@ -14,6 +14,7 @@ import {
   ItemActionRows,
   type ItemActions,
   newItemActions,
+  useCopyPathActions,
   useDownloadAddress,
   useUploadActions,
 } from "./item-actions";
@@ -58,7 +59,8 @@ export function openKeyboardMenuUnder(event: MouseEvent<HTMLElement>, item: HTML
  *   (`useNewItemActions`).
  * - Favorite and Share, as on the Page bar (Share isn't available yet).
  * - Copy link, given `link`, its public address; left out where the browser has no clipboard, as
- *   on an address that isn't secure.
+ *   on an address that isn't secure. Then, in a Nest, Copy path and Copy full path
+ *   (`useCopyPathActions`), with the same rule.
  * - Rename, given the `place` it's shown, which turns its name there into a field, and Move, which
  *   opens the dialog to pick its folder. Neither shows for the Nest's top or where items can't be
  *   moved. In a Nest, Download: a file as it is, anything that holds items as a zip. Upload files
@@ -105,12 +107,14 @@ export function ItemContextMenu({
   const movable = moves && item && canRename(item) ? { moves, item } : null;
   const all = item ?? null;
   const copyLink = copyLinkHandler(link);
+  const copyPaths = useCopyPathActions(item);
   const actions: ItemActions = {
     ...newItemActions(news),
     // Favorite does nothing yet, as on the Page bar.
     favorite: all ? {} : undefined,
     share: all ? {} : undefined,
     "copy-link": copyLink ? { onSelect: copyLink } : undefined,
+    ...copyPaths,
     rename:
       movable && place
         ? {

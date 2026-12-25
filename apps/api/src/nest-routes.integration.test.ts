@@ -26,7 +26,7 @@ const get = (url: string, headers: Record<string, string> = {}) =>
   app.inject({ method: "GET", url, headers });
 
 describe("GET /v1/nests", () => {
-  test("lists every Nest with its name, icon and purpose, never an absolute path", async () => {
+  test("lists every Nest with its name, icon, purpose and folder, no other absolute path", async () => {
     const response = await get("/v1/nests");
     expect(response.statusCode).toBe(200);
     const { nests }: { nests: NestSummary[] } = response.json();
@@ -36,7 +36,9 @@ describe("GET /v1/nests", () => {
         { slug: "work", displayName: "Work", purpose: "work" },
       ],
     );
-    expect(response.body).not.toContain(dir);
+    expect(nests.map((nest) => nest.rootPath)).toEqual(home.nests.map((nest) => nest.path));
+    const withoutFolders = nests.map(({ rootPath: _, ...rest }) => rest);
+    expect(JSON.stringify(withoutFolders)).not.toContain(dir);
   });
 
   test("gives one Nest's details, and 404 for a Nest that isn't registered", async () => {
@@ -48,6 +50,7 @@ describe("GET /v1/nests", () => {
       id: work.id,
       slug: "work",
       displayName: "Work",
+      rootPath: work.path,
       icon: null,
       purpose: "work",
       status: "ok",

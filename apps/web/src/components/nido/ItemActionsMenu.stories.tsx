@@ -17,7 +17,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "An item's More actions menu, on the editor's toolbar and on each Contents card and row. In the one order of an item's actions, in groups over separators: with `barActions` (Contents cards and rows, and the Page bar while it's too narrow for its buttons), Favorite, Share and Copy link; then Rename and Move where items can be moved, and Download for a file when it's given the item; then History and View details, always; last, in red, Move to trash where items can be moved, never for the Nest's top. Share isn't available yet; Favorite, Copy link and History do nothing yet here.",
+          "An item's More actions menu, on the editor's toolbar and on each Contents card and row. In the one order of an item's actions, in groups over separators: with `barActions` (Contents cards and rows, and the Page bar while it's too narrow for its buttons), Favorite, Share and Copy link; then, in a Nest, Copy path and Copy full path, in the same group, which copy the item's path inside the Nest and its full path on disk; then Rename and Move where items can be moved, and Download for a file when it's given the item; then History and View details, always; last, in red, Move to trash where items can be moved, never for the Nest's top. Share isn't available yet; Favorite, Copy link and History do nothing yet here.",
       },
     },
   },
@@ -60,8 +60,8 @@ export const ShowDetails: Story = {
 };
 
 /**
- * A file where items can't be moved: Download saves it through the browser, and is a group of its
- * own.
+ * A file where items can't be moved: Copy path and Copy full path head the menu, and Download
+ * saves it through the browser, in a group of its own.
  */
 export const Download: Story = {
   args: { item: demoItem("resources/samples/sample.pdf") },
@@ -70,7 +70,15 @@ export const Download: Story = {
       within(canvasElement).getByRole("button", { name: "More actions for sample.pdf" }),
     );
     await within(document.body).findByRole("menu");
-    await expect(await menuRows()).toEqual(["Download", "—", "History", "View details"]);
+    await expect(await menuRows()).toEqual([
+      "Copy path",
+      "Copy full path",
+      "—",
+      "Download",
+      "—",
+      "History",
+      "View details",
+    ]);
     const download = within(document.body).getByRole("menuitem", { name: "Download" });
     await expect(download).toHaveAttribute("download");
     await expect(download.getAttribute("href")).toContain("download=1");
@@ -96,8 +104,8 @@ const pdf = demoItem("resources/samples/sample.pdf");
 
 /**
  * Where items can be moved, Rename turns the item's name into a field where `renamePlace` says.
- * The menu reads Rename, Move and Download, a separator, then History and View details, each with
- * its icon.
+ * The menu reads Copy path and Copy full path, a separator, Rename, Move and Download, a
+ * separator, then History and View details, each with its icon.
  */
 export const Rename: Story = {
   args: { item: pdf, renamePlace: "contents" },
@@ -116,6 +124,9 @@ export const Rename: Story = {
     await userEvent.click(button);
     const items = await within(document.body).findAllByRole("menuitem");
     await expect(await menuRows()).toEqual([
+      "Copy path",
+      "Copy full path",
+      "—",
       "Rename",
       "Move",
       "Download",
@@ -145,7 +156,8 @@ export const Move: Story = {
 
 /**
  * With `barActions`, as on a Contents card or row or a narrow Page bar: Favorite, Share and Copy
- * link head the menu, in the bar's order, then the item's own groups. Share isn't available yet.
+ * link head the menu, in the bar's order, with Copy path and Copy full path after Copy link, then
+ * the item's own groups. Share isn't available yet.
  */
 export const BarActions: Story = {
   ...Rename,
@@ -164,6 +176,8 @@ export const BarActions: Story = {
       "Favorite",
       "Share",
       "Copy link",
+      "Copy path",
+      "Copy full path",
       "—",
       "Rename",
       "Move",
@@ -177,6 +191,46 @@ export const BarActions: Story = {
       "true",
     );
   },
+};
+
+// A clipboard that keeps what's written, so the stories don't depend on the browser's permission.
+const writeText = fn((_text: string) => Promise.resolve());
+
+function fakeClipboard() {
+  writeText.mockClear();
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  // The real clipboard is a getter on Navigator's prototype, so removing ours brings it back.
+  return () => {
+    Reflect.deleteProperty(navigator, "clipboard");
+  };
+}
+
+/**
+ * Copy path copies the item's path inside the Nest, as Details does, and Copy full path its path
+ * on disk: the Nest's folder, then that path.
+ */
+export const CopyPath: Story = {
+  ...BarActions,
+  beforeEach: fakeClipboard,
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole("button", {
+      name: "More actions for sample.pdf",
+    });
+    await userEvent.click(button);
+    await userEvent.click(
+      await within(document.body).findByRole("menuitem", { name: "Copy path" }),
+    );
+    await expect(writeText).toHaveBeenLastCalledWith(pdf.path);
+    await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
+    await userEvent.click(button);
+    // Left open, for its picture.
+    await within(document.body).findByRole("menuitem", { name: "Copy full path" });
+  },
+};
+
+export const CopyPathDark: Story = {
+  ...CopyPath,
+  globals: { theme: "dark" },
 };
 
 const moveToTrash = fn();
@@ -209,6 +263,9 @@ export const MoveToTrash: Story = {
     );
     await within(document.body).findByRole("menu");
     await expect(await menuRows()).toEqual([
+      "Copy path",
+      "Copy full path",
+      "—",
       "Rename",
       "Move",
       "Download",

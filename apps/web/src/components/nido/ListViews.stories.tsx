@@ -435,6 +435,8 @@ const fileMenu = [
   "Favorite",
   "Share",
   "Copy link",
+  "Copy path",
+  "Copy full path",
   "—",
   "Rename",
   "Move",
@@ -454,6 +456,11 @@ export const ExplorerRightClick: Story = {
     const pdf = await canvas.findByRole("button", { name: "sample.pdf" });
     await expect(await rightClickRows(pdf)).toEqual(fileMenu);
   },
+};
+
+export const ExplorerRightClickDark: Story = {
+  ...ExplorerRightClick,
+  globals: { theme: "dark" },
 };
 
 /** A Page's right-click menu in Pages: a folder, so no Download. */

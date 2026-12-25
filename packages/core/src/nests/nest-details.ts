@@ -37,7 +37,7 @@ export async function nestDisplayName(
 }
 
 /**
- * Every Nest registered in the Home, with its name, icon and purpose. A Nest whose `nest.json`
+ * Every Nest registered in the Home, with its name, folder on disk, icon and purpose. A Nest whose `nest.json`
  * can't be read is listed by its slug, as `invalid`. Never writes.
  */
 export async function listNestSummaries(
@@ -51,6 +51,7 @@ export async function listNestSummaries(
       id: nest.id,
       slug: nest.slug,
       displayName: shownName(metadata, nest.slug),
+      rootPath: nest.rootPath,
       icon: metadata?.icon ?? null,
       purpose: metadata?.purpose ?? null,
       status: metadata ? "ok" : "invalid",

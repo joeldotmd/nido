@@ -5,6 +5,7 @@ import { demoItem } from "../../../.storybook/demo-items";
 import { demoNestParam, withWorkspace } from "../../../.storybook/story-router";
 import type { ItemSummary } from "@nido/core/content-contract";
 import { SIDE_PANEL_WIDTH, SidePanel } from "@nido/ui";
+import { demoAnswers } from "@/demo/demo-answers";
 import { DetailsView, DetailsViewHeader } from "./DetailsView";
 import { PanelToggle } from "./PanelToggle";
 
@@ -59,7 +60,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The Details view, here in the right panel: its header is the item's icon and name, in the panel's top row before Maximize and the panel's toggle. It shows an item's details: its type, its path, its size and dates, its ID, a Page's role, and any problem Nido found with it. Each label sits above its value, and a long path wraps after a slash. Clicking the path or the ID copies it, and its right-click menu copies the ID, the path or the link.",
+          "The Details view, here in the right panel: its header is the item's icon and name, in the panel's top row before Maximize and the panel's toggle. It shows an item's details: its type, its path, its size and dates, its ID, a Page's role, and any problem Nido found with it. Each label sits above its value, and a long path wraps after a slash. Clicking the path or the ID copies it, and its right-click menu copies the ID, the path, the full path on disk or the link.",
       },
       story: { inline: false, height: "36rem" },
     },
@@ -122,6 +123,9 @@ export const CopyMenu: Story = {
     };
     await userEvent.click((await openMenu()).getByRole("menuitem", { name: "Copy path" }));
     await expect(writeText).toHaveBeenLastCalledWith(item.path);
+    await userEvent.click((await openMenu()).getByRole("menuitem", { name: "Copy full path" }));
+    await expect(writeText).toHaveBeenLastCalledWith(`${demoAnswers.nest.rootPath}/${item.path}`);
+    await expect(panel.getByRole("status")).toHaveTextContent("Full path copied.");
     await userEvent.click((await openMenu()).getByRole("menuitem", { name: "Copy ID" }));
     await expect(writeText).toHaveBeenLastCalledWith(item.id);
     await userEvent.click((await openMenu()).getByRole("menuitem", { name: "Copy link" }));
@@ -130,6 +134,25 @@ export const CopyMenu: Story = {
     );
     await expect(panel.getByRole("status")).toHaveTextContent("Link copied.");
   },
+};
+
+/** Its copy menu open, with Copy full path after Copy path. */
+export const CopyMenuOpen: Story = {
+  beforeEach: fakeClipboard,
+  play: async () => {
+    const body = within(document.body);
+    const panel = within(await body.findByRole("complementary", { name: "Right panel" }));
+    await userEvent.pointer({ keys: "[MouseRight]", target: panel.getByText("Modified") });
+    const menu = await body.findByRole("menu", { name: "Copy from general-project" });
+    await expect(
+      [...menu.querySelectorAll('[role="menuitem"]')].map((row) => row.textContent),
+    ).toEqual(["Copy ID", "Copy path", "Copy full path", "Copy link"]);
+  },
+};
+
+export const CopyMenuOpenDark: Story = {
+  ...CopyMenuOpen,
+  globals: { theme: "dark" },
 };
 
 const pdfWithoutId = { ...demoItem("resources/samples/sample.pdf"), id: null };
@@ -278,5 +301,8 @@ export const NestTop: Story = {
     // The top's path is ".", which says nothing on its own.
     await expect(menu.queryByRole("menuitem", { name: "Copy path" })).toBeNull();
     await expect(menu.getByRole("menuitem", { name: "Copy link" })).toBeInTheDocument();
+    // Its full path is the Nest's folder.
+    await userEvent.click(menu.getByRole("menuitem", { name: "Copy full path" }));
+    await expect(writeText).toHaveBeenLastCalledWith(demoAnswers.nest.rootPath);
   },
 };

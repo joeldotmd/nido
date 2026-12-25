@@ -5,6 +5,7 @@ import { UiIcon } from "@nido/ui";
 import { useDataSource } from "@/api/data-source";
 import { archiveUrl, rawUrl } from "@/api/raw-url";
 import { useAppWindow } from "./app-window";
+import { itemFullPath } from "./item-full-path";
 import {
   ariaShortcut,
   isCommandShortcut,
@@ -42,6 +43,8 @@ export const ITEM_ACTIONS = {
     icon: "ui.action.copy-link",
     disabled: false,
   },
+  "copy-path": { label: "Copy path", icon: "ui.action.copy", disabled: false },
+  "copy-full-path": { label: "Copy full path", icon: "ui.action.copy", disabled: false },
   rename: { label: "Rename", icon: "ui.action.rename", disabled: false },
   move: { label: "Move", icon: "ui.action.move", disabled: false },
   download: { label: "Download", icon: "ui.action.download", disabled: false },
@@ -85,7 +88,7 @@ export type ItemActionId = keyof typeof ITEM_ACTIONS;
  */
 export const ITEM_ACTION_GROUPS = [
   ["new-page", "new-folder", "new-file", "new-project"],
-  ["favorite", "share", "copy-link"],
+  ["favorite", "share", "copy-link", "copy-path", "copy-full-path"],
   ["rename", "move", "download", "upload-files", "upload-folder"],
   ["history", "details"],
   ["move-to-trash", "delete"],
@@ -145,14 +148,40 @@ export function useUploadActions(item: ItemSummary | null | undefined): ItemActi
 }
 
 /**
+ * Copies the text `text` gives to the clipboard; undefined where there's no `text` or the browser
+ * has no clipboard (as on an address that isn't secure).
+ */
+function copyTextHandler(text: (() => string) | undefined) {
+  if (text === undefined || !("clipboard" in navigator)) return undefined;
+  return () => {
+    // A refused copy changes nothing, so there's nothing to undo or say.
+    navigator.clipboard.writeText(text()).catch(() => undefined);
+  };
+}
+
+/**
  * Copies the address `link` gives, as a full URL, to the clipboard; undefined where there's no
  * `link` or the browser has no clipboard (as on an address that isn't secure).
  */
 export function copyLinkHandler(link: (() => string) | undefined) {
-  if (link === undefined || !("clipboard" in navigator)) return undefined;
-  return () => {
-    // A refused copy changes nothing, so there's nothing to undo or say.
-    navigator.clipboard.writeText(new URL(link(), location.href).href).catch(() => undefined);
+  return copyTextHandler(link && (() => new URL(link(), location.href).href));
+}
+
+/**
+ * Copy path, `item`'s path inside the Nest, except for the Nest's top, and Copy full path, its
+ * path on disk (`itemFullPath`), as Details copies them. Left out outside a Nest, for a trashed
+ * item, which isn't at its path, and where the browser has no clipboard.
+ */
+export function useCopyPathActions(item: ItemSummary | null | undefined): ItemActions {
+  const workspace = useContext(WorkspaceContext);
+  const trashed = useTrashedPlace();
+  if (!item || !workspace || trashed) return {};
+  const { path } = item;
+  const copyPath = copyTextHandler(path === "." ? undefined : () => path);
+  const copyFullPath = copyTextHandler(() => itemFullPath(workspace.nest.rootPath, path));
+  return {
+    "copy-path": copyPath && { onSelect: copyPath },
+    "copy-full-path": copyFullPath && { onSelect: copyFullPath },
   };
 }
 
