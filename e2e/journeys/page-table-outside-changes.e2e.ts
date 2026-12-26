@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { editorSelection, endOf, openPage, saved } from "../support/page-typing.js";
+import { editorSelection, endOf, openPage, saved, selectBlock } from "../support/page-typing.js";
 import { expect, layout, test } from "../support/fixtures.js";
 
 const TABLE = [
@@ -41,8 +41,7 @@ async function bothChange(
   });
   let text = opened;
   for (const { words, mine, theirs } of changes) {
-    await endOf(page, words);
-    await page.keyboard.press("Shift+Home");
+    await selectBlock(page, words);
     await page.keyboard.type(mine);
     text = text.replace(new RegExp(`\\|\\s*${words}\\s*\\|`), `| ${theirs} |`);
   }
@@ -163,18 +162,6 @@ test("the same header cell changed here and on disk: both tables show, with no r
   // At once: a glow would fade by itself.
   expect(await page.locator(".nido-page-content .nido-outside-change").count()).toBe(0);
 });
-
-// An editor update can undo Shift+Home. Check the editor’s selection before replacing the text.
-async function selectBlock(page: Page, words: string) {
-  await expect(async () => {
-    await endOf(page, words);
-    await page.keyboard.press("Shift+Home");
-    expect(await editorSelection(page)).toEqual({
-      from: { text: words, offset: 0 },
-      to: { text: words, offset: words.length },
-    });
-  }).toPass({ timeout: 10_000 });
-}
 
 // Edit Tram while the Dinner save waits. Keeping both Dinner rows shifts Tram down one row.
 test("keeps both edits in the right table rows when the first save merges outside changes", async ({
