@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { posix, relative, sep } from "node:path";
 import type { FileSystem } from "../filesystem/filesystem.js";
 import { isGitName, isNidoName } from "../filesystem/nest-exclusions.js";
 import {
@@ -24,6 +24,18 @@ export class ProtectedContentPathError extends Error {
   ) {
     super(`Unable to write in \`${folder}\`: \`${path}\``);
     this.name = "ProtectedContentPathError";
+  }
+}
+
+/** A path under a file: the file, at `ancestor`, is where a folder above it should be. */
+export class NonDirectoryAncestorError extends Error {
+  constructor(
+    readonly path: string,
+    /** The file's path from the root. */
+    readonly ancestor: string,
+  ) {
+    super(`Content mutation path has a non-directory ancestor: "${path}"`);
+    this.name = "NonDirectoryAncestorError";
   }
 }
 
@@ -64,7 +76,8 @@ export async function resolveSafeContentPath(
   if (issue.kind === "symlink") {
     throw new Error(`Content mutation path traverses a symlink ancestor: "${inputPath}"`);
   }
-  throw new Error(`Content mutation path has a non-directory ancestor: "${inputPath}"`);
+  const ancestor = relative(resolved.rootPath, issue.path).split(sep).join("/");
+  throw new NonDirectoryAncestorError(inputPath, ancestor);
 }
 
 /**

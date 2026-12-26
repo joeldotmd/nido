@@ -1,5 +1,5 @@
 import { dirname, join, resolve } from "node:path";
-import type { FileSystem } from "../../filesystem/filesystem.js";
+import type { FileSystem, FileSystemEntry } from "../../filesystem/filesystem.js";
 import { HomeMetadataSchema, type HomeMetadata } from "../execution/metadata.js";
 
 export type HomeTargetStatus =
@@ -15,6 +15,21 @@ export interface HomeTargetFacts {
   homeMarkerState?: "missing" | "valid" | "invalid";
 }
 
+/** Whether something can be made inside `path`: it's a folder, or a link to one. */
+async function leadsToFolder(
+  fs: FileSystem,
+  path: string,
+  found: FileSystemEntry,
+): Promise<boolean> {
+  if (found.kind !== "symlink" || !fs.realpath) return found.kind !== "file";
+  try {
+    return (await fs.stat(await fs.realpath(path)))?.kind === "directory";
+  } catch {
+    // A broken link leads nowhere.
+    return false;
+  }
+}
+
 export async function inspectHomeTarget(
   fs: FileSystem,
   homePath: string,
@@ -27,6 +42,7 @@ export async function inspectHomeTarget(
   // 2. Writability rule:
   // For an existing Home, call isWritable(homePath).
   // For a missing Home, walk upward to the nearest existing parent and call isWritable(parent).
+  // Nothing can be made under a file or a link to one, even a writable one.
   let writable = false;
   if (targetStat) {
     writable = await fs.isWritable(normHome);
@@ -35,7 +51,7 @@ export async function inspectHomeTarget(
     while (true) {
       const parentStat = await fs.stat(current);
       if (parentStat) {
-        writable = await fs.isWritable(current);
+        writable = (await leadsToFolder(fs, current, parentStat)) && (await fs.isWritable(current));
         break;
       }
       const nextParent = dirname(current);

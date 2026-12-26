@@ -125,6 +125,13 @@ describe("content adoption/import planning", () => {
         status: "conflict",
         conflicts: [{ code: "target-parent-missing" }],
       });
+      // Under a file, one or more levels down, on every system.
+      for (const target of ["existing.md/notes.md", "existing.md/a/b/notes.md"]) {
+        expect(await planContentImport(sourceRoot, "notes.md", targetRoot, target)).toMatchObject({
+          status: "conflict",
+          conflicts: [{ code: "target-parent-not-directory", path: "existing.md" }],
+        });
+      }
       expect(
         await planContentImport(sourceRoot, "notes.md", targetRoot, ".nido/notes.md"),
       ).toMatchObject({

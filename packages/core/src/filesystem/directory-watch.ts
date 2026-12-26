@@ -2,7 +2,7 @@ import { lstat, readdir } from "node:fs/promises";
 import { watch, type FSWatcher } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { createChangeStamps } from "./change-stamps.js";
-import { fileErrorCode } from "./file-errors.js";
+import { isMissingPathError } from "./file-errors.js";
 import { isGitName, isInsideGit, isNidoName, isNidoTempName } from "./nest-exclusions.js";
 
 export type DirectoryWatchSet = {
@@ -29,7 +29,7 @@ async function collectDirectories(rootPath: string): Promise<Map<string, string 
       if (isNidoName(entry.name) || isGitName(entry.name)) continue;
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
       await walk(join(path, entry.name)).catch((error: unknown) => {
-        if (!isMissing(error)) throw error;
+        if (!isMissingPathError(error)) throw error;
       });
     }
   }
@@ -80,17 +80,12 @@ async function collectBelow(bases: readonly string[]): Promise<Map<string, strin
   const directories = new Map<string, string | null>();
   for (const base of bases) {
     const below = await collectDirectories(base).catch((error: unknown) => {
-      if (isMissing(error)) return new Map<string, string | null>();
+      if (isMissingPathError(error)) return new Map<string, string | null>();
       throw error;
     });
     for (const [path, identity] of below) directories.set(path, identity);
   }
   return directories;
-}
-
-function isMissing(error: unknown): boolean {
-  const code = fileErrorCode(error);
-  return code === "ENOENT" || code === "ENOTDIR";
 }
 
 /** Whether a folder at the same path is another folder now. Without identities, it never is. */

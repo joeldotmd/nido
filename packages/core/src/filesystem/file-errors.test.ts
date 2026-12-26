@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fileErrorCode, plainFileErrorReason } from "./file-errors.js";
+import { fileErrorCode, isMissingPathError, plainFileErrorReason } from "./file-errors.js";
 
 function systemError(code: unknown): Error {
   return Object.assign(new Error("EACCES: permission denied, open '/home/someone/x'"), { code });
@@ -12,6 +12,15 @@ describe("fileErrorCode", () => {
     expect(fileErrorCode(new Error("no code"))).toBeUndefined();
     expect(fileErrorCode("EACCES")).toBeUndefined();
     expect(fileErrorCode(null)).toBeUndefined();
+  });
+});
+
+describe("isMissingPathError", () => {
+  test("is true when nothing can be at the path, a path under a file included", () => {
+    expect(isMissingPathError(systemError("ENOENT"))).toBe(true);
+    expect(isMissingPathError(systemError("ENOTDIR"))).toBe(true);
+    expect(isMissingPathError(systemError("EACCES"))).toBe(false);
+    expect(isMissingPathError(new Error("no code"))).toBe(false);
   });
 });
 

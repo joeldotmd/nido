@@ -219,6 +219,12 @@ describe("POST /v1/nests/:nestId/moves", () => {
     const cases: [object, string, string][] = [
       [{ from: "trip", to: "inbox" }, "target-exists", "inbox"],
       [{ from: "trip", to: "nowhere/trip" }, "target-parent-missing", "nowhere"],
+      [{ from: "trip", to: "inbox/kept.md/trip" }, "target-parent-not-directory", "inbox/kept.md"],
+      [
+        { from: "trip", to: "inbox/kept.md/a/trip" },
+        "target-parent-not-directory",
+        "inbox/kept.md",
+      ],
       [{ from: "nothing", to: "archive/nothing" }, "source-not-found", "nothing"],
       [{ from: "trip", to: "trip/inner" }, "source-target-overlap", "trip/inner"],
       [{ from: "trip", to: ".nido/trip" }, "target-protected", ".nido/trip"],

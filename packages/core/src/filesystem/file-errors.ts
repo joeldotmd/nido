@@ -5,6 +5,15 @@ export function fileErrorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+/**
+ * Whether nothing can be at the path. A path under a file gives ENOTDIR on Linux and macOS, and
+ * ENOENT on Windows.
+ */
+export function isMissingPathError(error: unknown): boolean {
+  const code = fileErrorCode(error);
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 /** Codes for making a hard link on a file system without them, such as FAT or exFAT. */
 export const NO_HARD_LINKS: ReadonlySet<string | undefined> = new Set([
   "EPERM",

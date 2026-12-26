@@ -18,7 +18,7 @@ import {
 } from "node:fs/promises";
 import { constants, createReadStream } from "node:fs";
 import { join } from "node:path";
-import { fileErrorCode } from "./file-errors.js";
+import { fileErrorCode, isMissingPathError } from "./file-errors.js";
 import { appendRegularFile, readRegularFile } from "./regular-file.js";
 
 export type FileSystemEntry = {
@@ -83,7 +83,7 @@ export const nodeFileSystem = {
       if (value.isFile()) return { kind: "file", owner };
       return { kind: "other", owner };
     } catch (error) {
-      if (fileErrorCode(error) === "ENOENT") return null;
+      if (isMissingPathError(error)) return null;
       throw error;
     }
   },
@@ -111,7 +111,7 @@ export const nodeFileSystem = {
         objectKey: `${value.dev.toString()}:${value.ino.toString()}:${value.birthtimeNs.toString()}`,
       };
     } catch (error) {
-      if (fileErrorCode(error) === "ENOENT") return null;
+      if (isMissingPathError(error)) return null;
       throw error;
     }
   },

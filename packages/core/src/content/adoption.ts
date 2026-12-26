@@ -4,11 +4,14 @@ import { isGitPath } from "../filesystem/nest-exclusions.js";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { inspectContent, type InspectContentOptions } from "./inspect.js";
 import {
+  NonDirectoryAncestorError,
   ProtectedContentPathError,
   resolveSafeContentMutationTarget,
   type ProtectedName,
 } from "./mutation-safety.js";
 import type { DiscoveryEntry } from "./types.js";
+
+const PARENT_NOT_DIRECTORY = "Import destination parent is not a directory";
 
 export type AdoptionConflictCode =
   | "source-not-found"
@@ -220,7 +223,13 @@ export async function planContentImport(
               path: targetPath,
               protectedName: error.protectedName,
             }
-          : { code: "target-unsafe", message, path: targetPath },
+          : error instanceof NonDirectoryAncestorError
+            ? {
+                code: "target-parent-not-directory",
+                message: PARENT_NOT_DIRECTORY,
+                path: error.ancestor,
+              }
+            : { code: "target-unsafe", message, path: targetPath },
       ],
     );
   }
@@ -268,7 +277,7 @@ export async function planContentImport(
       [
         {
           code: "target-parent-not-directory",
-          message: "Import destination parent is not a directory",
+          message: PARENT_NOT_DIRECTORY,
           path: parentRelative,
         },
       ],

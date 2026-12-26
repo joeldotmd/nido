@@ -176,9 +176,8 @@ async function findTarget(
   if (path === ".") {
     throw new TrashError("nest-top", "Unable to move a Nest to trash. Delete the Nest instead.");
   }
-  // A file where a folder above the item should be: there's nothing at the path.
+  // A file where a folder above the item should be counts as nothing at the path.
   const found = await fs.stat(absolutePath).catch((error: unknown) => {
-    if (fileErrorCode(error) === "ENOTDIR") return null;
     throw removalFailure(path, error, false);
   });
   if (!found) throw notFound(path);

@@ -9,6 +9,8 @@ import type {
   UnfinishedTransfer,
 } from "@nido/core";
 import { TrashError } from "@nido/core";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, parse, resolve } from "node:path";
 import { printExecutionResult, runContentTransferCommand } from "./content-transfer.js";
 import { runRecoverCommand } from "./transfer-recover.js";
@@ -572,6 +574,40 @@ describe("content transfer CLI", () => {
     expect(output).toEqual([
       "Conflict: target-parent-missing: Import destination parent does not exist [personal]",
     ]);
+  });
+
+  test("a move to a place under a file says why and changes nothing", async () => {
+    const nest = await mkdtemp(join(tmpdir(), "nido-cli-move-under-file-"));
+    try {
+      await mkdir(join(nest, ".nido"));
+      await writeFile(join(nest, "plan.md"), "# Plan\n");
+      await writeFile(join(nest, "notes.md"), "# Notes\n");
+      for (const target of ["notes.md/plan.md", "notes.md/a/b/plan.md"]) {
+        const output: string[] = [];
+        let executed = false;
+        const success = await runContentTransferCommand("move", "plan.md", target, {
+          rootPath: nest,
+          sourceCwd: nest,
+          print: (line) => output.push(line),
+          printError: (line) => output.push(line),
+          iconMode: "none",
+          nestName: async () => null,
+          execute: async () => {
+            executed = true;
+            return complete("move");
+          },
+        });
+        expect(success).toBe(false);
+        expect(executed).toBe(false);
+        expect(output).toEqual([
+          "Conflict: target-parent-not-directory: Import destination parent is not a directory [notes.md]",
+        ]);
+      }
+      expect((await readdir(nest)).sort()).toEqual([".nido", "notes.md", "plan.md"]);
+      expect(await readFile(join(nest, "notes.md"), "utf8")).toBe("# Notes\n");
+    } finally {
+      await rm(nest, { recursive: true, force: true });
+    }
   });
 
   describe("when the target's name is taken", () => {
