@@ -1,6 +1,8 @@
 import {
   answerRequest,
+  chatStatus,
   newMessageKey,
+  repliedWords,
   sendMessage,
   stopChat,
   type ChatsHost,
@@ -17,6 +19,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
 import { installableAgents, isChatsNotRunning, useChatAgents } from "@/api/chats-queries";
 import { WithoutTab } from "@/routes/WithoutTab";
+import { useSettings } from "@/settings/settings-context";
 import { useCommandShortcuts, useShortcutHint } from "../nido/keyboard-shortcuts";
 import { LoadError } from "../nido/LoadError";
 import { chatTabKey, useWorkspace } from "../nido/workspace-context";
@@ -26,10 +29,10 @@ import { useBottomStaysPut } from "./use-bottom-stays-put";
 
 /**
  * A chat in its own tab, named after the chat and kept live while it shows (`useChatStream`), with
- * the box to write to its agent at the bottom. A request the agent waits on shows in a card above
- * the box, the oldest first, until it's answered. When it can't load, why, with Try again; when it
- * can't load again after the server lost its events, the same above the chat, which stops there
- * until Try again.
+ * a message box at the bottom. The status line above it shows the agent's activity with the
+ * indicator chosen in Settings. Pending requests appear above the box, oldest first.
+ * A failed load offers Try again. If the event history is lost and reloading fails, the error
+ * appears above the chat and updates pause until the user retries.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -63,6 +66,10 @@ export function ChatPage({ chatId }: { chatId: string }) {
       (each) =>
         each.id === agent && (!agentInstalled(each) || progress(each.id).kind === "running"),
     ) ?? null;
+  const status = timeline === null ? null : chatStatus(timeline, turnAgentName);
+  const replied = repliedWords(timeline?.turns.at(-1), turnAgentName);
+  const indicator =
+    useSettings().snapshot?.values["chats.conversation.activityIndicator"] ?? "morphing-mark";
 
   const stop = () => {
     // A stop that fails leaves Stop showing, to press again.
@@ -131,7 +138,14 @@ export function ChatPage({ chatId }: { chatId: string }) {
         <>
           {/* A held chat keeps its tab, so this error isn't in `WithoutTab`. */}
           {error !== null ? <ChatLoadError error={error} onRetry={retry} /> : null}
-          <ChatView items={timeline?.items ?? null} agentName={turnAgentName} working={working} />
+          <ChatView
+            items={timeline?.items ?? null}
+            agentName={turnAgentName}
+            working={working}
+            status={status}
+            replied={replied}
+            indicator={indicator}
+          />
         </>
       )}
     </WorkspacePage>

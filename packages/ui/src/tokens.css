@@ -206,6 +206,10 @@
   /* How long a highlight shows before it's gone, as a change made elsewhere's on a Page: at
      full strength for half of it, then fading. Reduced motion keeps it: the highlight holds. */
   --motion-duration-highlight: 4s;
+  /* One loop of a chat's working mark: a full turn, and a morph through each of its four shapes. */
+  --motion-duration-status-mark: 6s;
+  /* One pulse of the dot a chat's status line shows in place of the mark. */
+  --motion-duration-status-pulse: 1.5s;
   --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   /* A repeating loading animation's steady pace. */
   --motion-ease-linear: linear;

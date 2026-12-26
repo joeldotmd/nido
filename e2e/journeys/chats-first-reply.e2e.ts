@@ -46,11 +46,16 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
     .getByRole("listitem")
     .filter({ has: page.getByRole("img", { name: "Done" }) });
   await expect(doneSteps).toHaveText([/^Read\s*answer\.ts/, /^Ran\s*bun test/]);
+  // The visible status ends and the live region announces the reply.
+  const statusRegion = (words: RegExp) => page.getByRole("status").filter({ hasText: words });
+  await expect(statusRegion(/^Fake agent replied$/)).toHaveCount(1);
 
-  // A reply that works for a minute, stopped.
+  // Stop a minute-long reply while the status line says Writing.
   await box.fill("slow");
   await box.press("Enter");
   await expect(page.getByText("Working on it", { exact: true })).toBeVisible();
+  await expect(statusRegion(/^Writing$/)).toHaveCount(1);
+  await expect(page.getByText(/^Writing· \d+s$/)).toBeVisible();
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();

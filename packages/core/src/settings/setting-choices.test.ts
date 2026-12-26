@@ -308,6 +308,17 @@ describe("setting choices", () => {
     });
   });
 
+  test("lists Morphing mark before Dot in the Activity indicator setting", () => {
+    expect(SETTING_TEXT["chats.conversation.activityIndicator"]).toEqual({
+      title: "Activity indicator",
+      description: "Choose how agent activity is displayed.",
+    });
+    expect(SETTING_CHOICES["chats.conversation.activityIndicator"]).toEqual([
+      { value: "morphing-mark", label: "Morphing mark" },
+      { value: "dot", label: "Dot" },
+    ]);
+  });
+
   test("words the Maximize setting as the owner wrote it", () => {
     expect(SETTING_TEXT["maximize.hide"]).toEqual({
       title: "Elements to hide when maximizing",

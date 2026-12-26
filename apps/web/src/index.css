@@ -91,6 +91,8 @@
     --motion-duration-standard: 1ms;
     --motion-duration-panel: 1ms;
     --motion-duration-loading: 1ms;
+    --motion-duration-status-mark: 1ms;
+    --motion-duration-status-pulse: 1ms;
   }
 
   *,

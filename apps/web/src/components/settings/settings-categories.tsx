@@ -19,7 +19,7 @@ import { IconRoleSettings } from "./IconRoleSettings";
 import { ResetFolderLayouts } from "./ResetFolderLayouts";
 
 export type SettingsCategoryId =
-  "general" | "appearance" | "editor" | "files" | "explorer" | "pages" | "about";
+  "general" | "appearance" | "editor" | "files" | "explorer" | "pages" | "chats" | "about";
 export type SettingsSectionId =
   | "appearance.theme"
   | "appearance.style"
@@ -38,6 +38,7 @@ export type SettingsSectionId =
   | "explorer.sorting"
   | "pages.list"
   | "pages.mode"
+  | "chats.conversation"
   | "about.credits";
 
 type KeysWithValue<Value> = {
@@ -385,6 +386,18 @@ export const settingsGroups: readonly SettingsGroup[] = [
               { kind: "switch", setting: "pages.checkSpelling" },
               { kind: "switch", setting: "editor.tableColumnPadding" },
             ],
+          },
+        ],
+      },
+      {
+        id: "chats",
+        label: "Chats",
+        icon: "ui.settings.chats",
+        sections: [
+          {
+            id: "chats.conversation",
+            label: "Conversation",
+            blocks: [{ kind: "setting", setting: "chats.conversation.activityIndicator" }],
           },
         ],
       },

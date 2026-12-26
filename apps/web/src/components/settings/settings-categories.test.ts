@@ -87,7 +87,7 @@ describe("settingsGroups", () => {
       ["App", ["General"]],
       ["Workspace", ["Appearance", "Editor"]],
       ["Content", ["Files"]],
-      ["Features", ["Explorer", "Pages"]],
+      ["Features", ["Explorer", "Pages", "Chats"]],
       ["Help", ["About"]],
     ]);
   });
@@ -203,7 +203,7 @@ describe("the Files category", () => {
 });
 
 describe("the Features categories", () => {
-  const sections = (id: "explorer" | "pages") =>
+  const sections = (id: "explorer" | "pages" | "chats") =>
     settingsCategory(id).sections.map((section) => [section.label, section.blocks]);
 
   it("puts each sort order, the Page limit, spell check and column padding in their sections", () => {
@@ -220,6 +220,11 @@ describe("the Features categories", () => {
           { kind: "switch", setting: "editor.tableColumnPadding" },
         ],
       ],
+    ]);
+  });
+  it("puts the chat's Activity indicator in Conversation", () => {
+    expect(sections("chats")).toEqual([
+      ["Conversation", [{ kind: "setting", setting: "chats.conversation.activityIndicator" }]],
     ]);
   });
 });

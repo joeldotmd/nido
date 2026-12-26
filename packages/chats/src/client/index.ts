@@ -15,6 +15,13 @@ export {
   timelineFromWindow,
   type ChatTimeline,
 } from "./timeline";
+export {
+  chatStatus,
+  repliedWords,
+  stepStatusWords,
+  waitingStatusWords,
+  type ChatStatus,
+} from "./status-words";
 export { keyboardOverlay, overlayKeyboard, type OverlayKeyboard } from "./keyboard-overlay";
 export {
   agentInstalled,

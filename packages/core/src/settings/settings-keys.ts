@@ -9,6 +9,7 @@ import {
 } from "../icons/icon-roles.js";
 import {
   ACTIVITY_CONTEXT_IDS,
+  ACTIVITY_INDICATOR_VALUES,
   AUDIO_ARTWORK_VALUES,
   AUDIO_CONTROL_IDS,
   AUDIO_CONTROLS_DEFAULT,
@@ -224,6 +225,12 @@ const settingsShape = {
   "activityBar.order": ActivityBarOrderSchema.default([...ACTIVITY_CONTEXT_IDS]).describe(
     `The activity bar's contexts from the top, each listed once: ${ACTIVITY_CONTEXT_IDS.join(", ")}. Contexts left out follow in that default order.`,
   ),
+  "chats.conversation.activityIndicator": z
+    .enum(ACTIVITY_INDICATOR_VALUES)
+    .default("morphing-mark")
+    .describe(
+      "What a chat's status line shows while the agent works, before its words: a shape that turns and changes shape (morphing-mark), or a pulsing dot (dot). Both hold still with reduced motion.",
+    ),
   "maximize.hide": z
     .enum(MAXIMIZE_HIDE_VALUES)
     .default("other-panels")

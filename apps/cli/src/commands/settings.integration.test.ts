@@ -2,10 +2,14 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readSettings } from "@nido/core";
+import { readSettings, SETTING_KEYS } from "@nido/core";
 import { temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
 import { configureCliColor } from "../ui/style.js";
 import { parseCliValue, runSettingsCommand, type SettingsAction } from "./settings.js";
+
+/** One setting's row in `nido settings list`: keys padded to the longest one, then the value and its source. */
+const row = (key: string, value: string, source: string) =>
+  `${key.padEnd(Math.max(...SETTING_KEYS.map((each) => each.length)))}  ${value}  (${source})`;
 
 let root = "";
 let homePath = "";
@@ -82,7 +86,7 @@ describe("nido settings", () => {
 
     expect((await run("get", ["files.hideDotfiles"])).out).toEqual(["false"]);
     const list = await run("list", []);
-    expect(list.out).toContain("files.hideDotfiles             false  (client)");
+    expect(list.out).toContain(row("files.hideDotfiles", "false", "client"));
 
     expect((await run("unset", ["files.hideDotfiles"])).out).toEqual([
       "Removed files.hideDotfiles. It now uses the default, true.",
@@ -126,7 +130,7 @@ describe("nido settings", () => {
   test("list shows each value, where it came from, its description and its choices", async () => {
     await run("set", ["appearance.theme", "nido-dark"]);
     const { out } = await run("list", []);
-    expect(out[0]).toBe('appearance.theme               "nido-dark"  (file)');
+    expect(out[0]).toBe(row("appearance.theme", '"nido-dark"', "file"));
     expect(out[1]?.trim()).toBe(
       "Color theme ID, or system to follow the system's light or dark mode. Nido ships nido-light and nido-dark.",
     );
@@ -135,7 +139,7 @@ describe("nido settings", () => {
     // Icon overrides have no fixed list of values, so the next setting follows its description.
     const overrides = out.findIndex((line) => line.startsWith("appearance.iconOverrides"));
     expect(out[overrides + 2]).toStartWith("files.hideDotfiles ");
-    expect(out).toContain('appearance.fileIconTheme       "modern-file-icons"  (default)');
+    expect(out).toContain(row("appearance.fileIconTheme", '"modern-file-icons"', "default"));
   });
 
   test("refuses bad input with exit code 1 and leaves the disk alone", async () => {
@@ -194,7 +198,7 @@ describe("nido settings", () => {
     expect(list.err[0]).toBe(
       "settings.json has errors, so settings marked (default) use their defaults until it's fixed. Run `nido settings validate` to see them.",
     );
-    expect(list.out[0]).toBe('appearance.theme               "nido-light"  (default)');
+    expect(list.out[0]).toBe(row("appearance.theme", '"nido-light"', "default"));
   });
 
   test("get still prints a value that came from the file when another setting is broken", async () => {

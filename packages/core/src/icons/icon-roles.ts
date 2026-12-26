@@ -144,6 +144,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "navigation",
   },
+  "ui.settings.chats": {
+    title: "Chats settings",
+    keywords: ["chats", "conversations", "agents", "activity"],
+    default: { library: "hugeicons", name: "BubbleChatIcon" },
+    hasActiveState: false,
+    group: "navigation",
+  },
   "ui.settings.about": {
     title: "About Nido",
     keywords: ["about", "info", "information", "help", "credits"],

@@ -86,6 +86,86 @@
   }
 
   /*
+   * A chat's working mark (`StatusLine`): one blue shape that turns once a loop and morphs from a
+   * circle to a soft star, a rounded square and a clover, holding each one a little before the
+   * next. The shapes are polygons with the same number of points, set on the element as
+   * `--status-mark-*`, so each one morphs into the next. The shared reduced-motion policy runs
+   * both animations once, near-instantly, so the mark then holds still as a circle.
+   */
+  .nido-status-mark {
+    width: 100%;
+    height: 100%;
+    background: var(--primary);
+    clip-path: var(--status-mark-circle);
+    animation:
+      nido-status-mark-morph var(--motion-duration-status-mark) ease-in-out infinite,
+      nido-status-mark-turn var(--motion-duration-status-mark) var(--motion-ease-linear) infinite;
+  }
+
+  /* Each shape holds for 55% of its quarter, then morphs into the next. */
+  @keyframes nido-status-mark-morph {
+    0%,
+    13.75% {
+      clip-path: var(--status-mark-circle);
+    }
+    25%,
+    38.75% {
+      clip-path: var(--status-mark-star);
+    }
+    50%,
+    63.75% {
+      clip-path: var(--status-mark-square);
+    }
+    75%,
+    88.75% {
+      clip-path: var(--status-mark-clover);
+    }
+    100% {
+      clip-path: var(--status-mark-circle);
+    }
+  }
+
+  @keyframes nido-status-mark-turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+
+  /*
+   * The dot a chat's status line shows with Activity indicator at Dot: a ring grows from it and
+   * fades, once a pulse. With reduced motion the ring runs once and is gone, so the dot holds still.
+   */
+  .nido-status-dot {
+    position: relative;
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: var(--primary);
+  }
+
+  .nido-status-dot::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: inherit;
+    opacity: 0;
+    animation: nido-status-dot-ring var(--motion-duration-status-pulse) var(--motion-ease-linear)
+      infinite;
+  }
+
+  @keyframes nido-status-dot-ring {
+    from {
+      opacity: 0.35;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(2.5);
+    }
+  }
+
+  /*
    * Preview's viewer area (`PreviewFrame`), on the background `data-background` names. It rounds
    * only where that background differs from the page's. The keyboard focus ring is drawn over
    * the file, since a frame (a PDF's or an HTML file's) can cover the whole area.

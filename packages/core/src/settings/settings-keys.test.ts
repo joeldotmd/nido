@@ -41,6 +41,7 @@ describe("createSettingsJsonSchema", () => {
       "appearance.surfaceStyle",
       "appearance.theme",
       "appearance.toastPosition",
+      "chats.conversation.activityIndicator",
       "contents.folderLayouts",
       "contents.layout",
       "editor.openInNewTab",
@@ -124,6 +125,17 @@ describe("createSettingsJsonSchema", () => {
             "top-left",
           ],
           default: "bottom-right",
+        },
+      },
+    });
+  });
+
+  test("shows the morphing mark in a chat's status line by default", () => {
+    expect(createSettingsJsonSchema()).toMatchObject({
+      properties: {
+        "chats.conversation.activityIndicator": {
+          enum: ["morphing-mark", "dot"],
+          default: "morphing-mark",
         },
       },
     });

@@ -1,6 +1,8 @@
 import { Skeleton, UiIcon } from "@nido/ui";
+import type { ChatStatus } from "../client/status-words";
 import type { TimelineItem } from "../contract";
 import { ReplyText } from "./ReplyText";
+import { type ActivityIndicator, StatusLine } from "./StatusLine";
 import { StepRow } from "./StepRow";
 
 const column = "mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
@@ -25,7 +27,8 @@ const recordIcons = { "allow-once": "ui.chats.allowed", deny: "ui.chats.denied" 
  * command that signs in. A reason that is already an "Unable to …" sentence, such as why the agent
  * didn't start, shows alone, so the row never says "Unable to" twice. A command or name in
  * backticks shows as code. It wraps onto more lines when it's long. The other rows (thinking, other
- * notices and the rest) come with the changes that draw them. `items` null: still loading, so a
+ * notices and the rest) come with the changes that draw them. While the agent works, the status
+ * line (`StatusLine`) ends the chat: "Running tests · 12s". `items` null: still loading, so a
  * bubble and a few lines of reply in outline, in the same places. While the chat is `working`, a
  * reply that is the last row is still coming in.
  */
@@ -33,12 +36,21 @@ export function ChatView({
   items,
   agentName,
   working = false,
+  status = null,
+  replied = null,
+  indicator = "morphing-mark",
 }: {
   items: readonly TimelineItem[] | null;
   /** Whether the agent is still answering. */
   working?: boolean;
   /** The name of the agent that answered a turn. */
   agentName: (turnId: string | null) => string;
+  /** What the agent is doing, for the status line; null when it isn't working. */
+  status?: ChatStatus | null;
+  /** What a screen reader hears once the agent is done: "Claude Code replied". */
+  replied?: string | null;
+  /** What the status line shows before its words. */
+  indicator?: ActivityIndicator;
 }) {
   if (items === null) {
     return (
@@ -130,6 +142,7 @@ export function ChatView({
         }
         return null;
       })}
+      <StatusLine status={status} replied={replied} indicator={indicator} />
     </div>
   );
 }

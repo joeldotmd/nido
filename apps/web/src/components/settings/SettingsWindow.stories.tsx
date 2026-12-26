@@ -303,6 +303,24 @@ export const Features: Story = {
   },
 };
 
+/** Features → Chats: Conversation's Activity indicator, with the morphing mark chosen. */
+export const Chats: Story = {
+  decorators: Features.decorators,
+  play: async () => {
+    const dialog = within(document.body).getByRole("dialog", { name: "Settings" });
+    const nav = within(dialog).getByRole("navigation", { name: "Settings categories" });
+    await waitFor(() => expect(within(nav).getByRole("list", { name: "Features" })).toBeVisible());
+    await userEvent.click(within(nav).getByRole("button", { name: "Chats" }));
+    const conversation = await within(dialog).findByRole("region", { name: "Conversation" });
+    const indicator = within(conversation).getByRole("radiogroup", { name: "Activity indicator" });
+    await expect(within(indicator).getByRole("radio", { name: "Morphing mark" })).toBeChecked();
+    await expect(within(indicator).getByRole("radio", { name: "Dot" })).not.toBeChecked();
+    await expect(
+      within(conversation).getByText("Choose how agent activity is displayed."),
+    ).toBeVisible();
+  },
+};
+
 /**
  * One About page under Help: the Nido lockup, its version and what Nido is at the top, then
  * Credits, listed in the sidebar, with Icons, then Agent logos, then PDF reader, then Video and
