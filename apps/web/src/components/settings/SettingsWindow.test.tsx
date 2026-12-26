@@ -69,9 +69,6 @@ describe("SettingsWindow", () => {
     fireEvent.click(within(nav).getByRole("button", { name: "About" }));
     expect(screen.getByRole("region", { name: "About" })).toBeInTheDocument();
     expect(screen.queryByText(saveNote)).toBeNull();
-    fireEvent.click(within(nav).getByRole("button", { name: "General" }));
-    expect(screen.getByRole("region", { name: "General" })).toBeInTheDocument();
-    expect(screen.queryByText(saveNote)).toBeNull();
   });
 
   it("lists the groups in order as plain labels, App first", () => {

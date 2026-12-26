@@ -38,6 +38,11 @@ export type SidebarEntryProps = Omit<ComponentProps<"button">, "children" | "ref
   buttonRef?: RefCallback<HTMLButtonElement>;
   /** At the row's end, inside the main button, after the label: a chat's time. */
   end?: ReactNode;
+  /**
+   * After the main button, at the row's end: buttons of their own, such as an item row's "⋯" and
+   * "+" (`RowButtons`). Hidden while `field` shows.
+   */
+  action?: ReactNode;
   children?: ReactNode;
 };
 
@@ -47,9 +52,9 @@ export type SidebarEntryProps = Omit<ComponentProps<"button">, "children" | "ref
  * first. Hover, selection and the keyboard focus ring (`nido-focus-row`) cover the whole row as one
  * element. The whole row is one pointer target: a click on its padding or leading icon acts as the
  * main button, and the pointer cursor covers it. Middle and right clicks on the row reach the main
- * button too. Explorer rows set `depth`; navigation entries
- * (workspace Projects and Settings, Settings categories and sections) leave it unset. Extra button
- * props go to the main button.
+ * button too, as do right-clicks on the arrow and on `action`. Explorer rows set `depth`;
+ * navigation entries (workspace Projects and Settings, Settings categories and sections) leave it
+ * unset. Extra button props go to the main button.
  */
 export function SidebarEntry({
   label,
@@ -64,6 +69,7 @@ export function SidebarEntry({
   field,
   buttonRef,
   end,
+  action,
   className,
   children,
   ...buttonProps
@@ -103,11 +109,9 @@ export function SidebarEntry({
     // The field's clicks are its own, such as placing the caret or the browser's menu.
     if (event.target instanceof Element && event.target.closest("[data-rename-field]")) return;
     const control = event.target instanceof Element ? event.target.closest("button") : null;
-    // A right-click on the arrow is about the entry too; its other clicks are the arrow's own.
-    const own =
-      control === mainButton.current ||
-      event.type !== "contextmenu" ||
-      !control?.hasAttribute("data-entry-arrow");
+    // A right-click on the arrow or the action is about the entry too; their other clicks are
+    // their own.
+    const own = control === mainButton.current || event.type !== "contextmenu";
     if (control && event.currentTarget.contains(control) && own) return;
     const { button, ctrlKey, metaKey, shiftKey, altKey, clientX, clientY } = event;
     const init = { bubbles: true, cancelable: true, button, ctrlKey, metaKey, shiftKey, altKey };
@@ -187,7 +191,9 @@ export function SidebarEntry({
           {icon}
           {field}
         </div>
-      ) : null}
+      ) : (
+        action
+      )}
     </div>
   );
   // A tree row keeps the Collapsible even without an arrow, so the row isn't replaced, and its

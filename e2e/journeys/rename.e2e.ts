@@ -12,7 +12,7 @@ test("renames a Page from its menu, and a link to it still opens it", async ({ p
   await openInExplorer(page, "resources", "rename-target.md");
   await expect(page.getByRole("heading", { name: "Rename target", exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Rename" }).click();
   // The name in the breadcrumb turns into a field.
   const field = page.getByRole("textbox", { name: "Name" });

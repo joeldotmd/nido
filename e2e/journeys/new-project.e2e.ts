@@ -45,11 +45,14 @@ test("makes a Project from the Projects list, in the folder picked", async ({ pa
         .getByRole("button", { name: title, exact: true }),
     ).toBeVisible();
 
-    // The search narrows the list to it.
+    // The search narrows the list to it. Rows' own buttons, + and ⋯, have no text.
     await page.getByRole("textbox", { name: "Search projects" }).fill("journey kitchen");
-    await expect(page.getByRole("navigation", { name: "Projects" }).getByRole("button")).toHaveText(
-      [title],
-    );
+    await expect(
+      page
+        .getByRole("navigation", { name: "Projects" })
+        .getByRole("button")
+        .filter({ hasText: /\S/ }),
+    ).toHaveText([title]);
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

@@ -11,7 +11,7 @@ test(
       await page.goto(`${nido.nestPath}/open?path=resources/bar-actions.md`);
       await expect(page.getByRole("heading", { name: "Bar actions", exact: true })).toBeVisible();
 
-      const moreActions = page.getByRole("button", { name: "More actions" });
+      const moreActions = page.getByRole("button", { name: "More actions", exact: true });
       // The bar's own width decides, not the window's: the left panel can take some of it.
       const barWidth = await moreActions.evaluate((button) => {
         let element = button.parentElement;

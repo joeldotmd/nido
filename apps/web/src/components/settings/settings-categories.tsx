@@ -17,10 +17,16 @@ import {
 } from "./AboutSettings";
 import { IconRoleSettings } from "./IconRoleSettings";
 import { ResetFolderLayouts } from "./ResetFolderLayouts";
+import {
+  SETTINGS_PER_LIST,
+  SETTINGS_PER_LIST_HELP,
+  SETTINGS_SECTION,
+} from "../nido/row-buttons/row-buttons-text";
 
 export type SettingsCategoryId =
   "general" | "appearance" | "editor" | "files" | "explorer" | "pages" | "about";
 export type SettingsSectionId =
+  | "general.sidebarRows"
   | "appearance.theme"
   | "appearance.style"
   | "appearance.surfaces"
@@ -127,10 +133,6 @@ export type SettingsGroup = {
   categories: readonly SettingsCategory[];
 };
 
-function NoGeneralSettings() {
-  return <p className="nido-settings-description">No general settings yet.</p>;
-}
-
 // "Icon overrides" is the name inside each icon pack.
 const overrides = SETTING_TEXT["appearance.iconOverrides"];
 
@@ -144,8 +146,25 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "general",
         label: "General",
         icon: "ui.settings.general",
-        Body: NoGeneralSettings,
-        sections: [],
+        sections: [
+          {
+            id: "general.sidebarRows",
+            label: SETTINGS_SECTION,
+            blocks: [
+              { kind: "setting", setting: "sidebars.plusClick" },
+              {
+                kind: "subsection",
+                heading: SETTINGS_PER_LIST,
+                description: SETTINGS_PER_LIST_HELP,
+                blocks: [
+                  { kind: "setting", setting: "pages.plusClick" },
+                  { kind: "setting", setting: "explorer.plusClick" },
+                  { kind: "setting", setting: "projects.plusClick" },
+                ],
+              },
+            ],
+          },
+        ],
       },
     ],
   },

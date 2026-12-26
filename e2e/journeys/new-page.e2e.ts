@@ -24,12 +24,12 @@ test("opens a new Page made where a trashed Page of the same name was", async ({
       .getByRole("button", { name: new RegExp(`^${seed.replace(".", "\\.")}`) })
       .click();
     await expect(page.getByRole("heading", { name: "Seed", exact: true })).toBeVisible();
-    const newPage = page.getByRole("button", { name: "New page" });
+    const newPage = page.getByRole("button", { name: "New page", exact: true });
     const bar = page.getByRole("status", { name: "Trash" });
 
     await newPage.click();
     await expect(page.getByRole("tab", { name: /Untitled/ })).toBeVisible();
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Move to trash" }).click();
     await expect(bar).toContainText("This item is in the trash.");
 
@@ -42,7 +42,7 @@ test("opens a new Page made where a trashed Page of the same name was", async ({
     await expect
       .poll(async () => (await readdir(nido.at(folder))).sort())
       .toEqual(["Untitled", seed]);
-    await expect(page.getByRole("button", { name: "More actions" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "More actions", exact: true })).toBeVisible();
     await expect(bar).toHaveCount(0);
   } finally {
     const listed = await page.request.get(trashUrl);

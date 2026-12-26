@@ -92,7 +92,7 @@ test(
   async ({ page, nido }) => {
     const width = page.viewportSize()!.width;
     const showDetails = async () => {
-      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("button", { name: "More actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "View details" }).click();
     };
     await page.goto(nido.nestPath);
@@ -125,7 +125,7 @@ test(
     const before = (await panel.boundingBox())!.width;
     // The menu gives focus back to its button once it has finished closing, so the edge takes it
     // after that.
-    await expect(page.getByRole("button", { name: "More actions" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "More actions", exact: true })).toBeFocused();
     await panel.getByRole("separator", { name: "Right panel width" }).focus();
     await page.keyboard.press("ArrowLeft");
     await expect.poll(async () => (await panel.boundingBox())!.width).toBe(before + 16);

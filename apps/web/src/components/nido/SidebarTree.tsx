@@ -9,6 +9,7 @@ import { ancestorPaths, contentKind, hiddenReason, itemTitle } from "./item-labe
 import { LoadError } from "./LoadError";
 import { NewItemFieldContext } from "./new-item/new-item-field";
 import { ItemSidebarEntry } from "./ItemSidebarEntry";
+import { RowButtons, useRowButtonsShown } from "./row-buttons/RowButtons";
 import { SidebarItemLabel } from "./SidebarItemLabel";
 import { SidebarRowsSkeleton } from "./SidebarRowsSkeleton";
 import { holdsItems } from "./upload/picked-files";
@@ -35,8 +36,9 @@ type TreeRowData = SidebarRow | { type: "new"; path: string; depth: number };
  * empty space offers Upload into the Nest's top. Files dragged in from the system upload into the
  * folder under the pointer, a file's folder, or, below the rows, the Nest's top; that folder and
  * the rows inside it are highlighted, and a closed folder opens once the pointer stays on it a
- * moment. With `pagesOnly` it is the Pages sidebar: only the Nido Pages and the folders with one
- * somewhere below, and no right-click menu on its empty space.
+ * moment. On a computer each row has its buttons (`RowButtons`): "+" on a folder or a Nido Page,
+ * whose items open the row, and "⋯". With `pagesOnly` it is the Pages sidebar: only the Nido Pages and
+ * the folders with one somewhere below, and no right-click menu on its empty space.
  */
 export function SidebarTree({
   openPaths,
@@ -98,6 +100,7 @@ export function SidebarTree({
     else if (notInTree) newItem?.onNotInTree();
   }, [folderClosed, notInTree, newItem]);
   const [showHidden] = useShowHidden();
+  const rowButtons = useRowButtonsShown();
   // The Nest's top, from the listing the tree's first level already reads.
   const top = useFolder(nest.id, ".", { showHidden, pagesOnly }).data?.parent ?? null;
   const scrollRef = useRef<HTMLElement>(null);
@@ -233,6 +236,7 @@ export function SidebarTree({
               <TreeRow
                 row={row}
                 place={pagesOnly ? "pages" : "explorer"}
+                rowButtons={rowButtons}
                 newEntry={newItem?.entry}
                 active={row.type === "item" && row.item.path === activePath}
                 selected={row.type === "item" && selectedPaths.has(row.item.path)}
@@ -301,6 +305,7 @@ export function TreeStatusRow({ row }: { row: Exclude<SidebarRow, { type: "item"
 function TreeRow({
   row,
   place,
+  rowButtons,
   newEntry,
   active,
   selected,
@@ -308,6 +313,8 @@ function TreeRow({
 }: {
   row: TreeRowData;
   place: "explorer" | "pages";
+  /** Whether item rows have their buttons ("+" and "⋯"). */
+  rowButtons: boolean;
   /** Draws the new item's field, for its row. */
   newEntry?: (depth: number) => ReactNode;
   active: boolean;
@@ -344,6 +351,17 @@ function TreeRow({
           active={active}
           rowClassName={selected && !active ? "nido-just-uploaded" : undefined}
           aria-current={active ? "page" : undefined}
+          action={
+            rowButtons ? (
+              <RowButtons
+                item={item}
+                list={place}
+                onOpenRow={() => {
+                  if (item.canContain && !row.open) onFolderOpenChange(item.path, true);
+                }}
+              />
+            ) : undefined
+          }
           expand={
             item.canContain
               ? {

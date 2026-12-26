@@ -84,7 +84,10 @@ test("makes a folder from a row's menu in the Explorer, and a file from a card's
 
     // On a card in Contents, More actions starts with the New group; New file asks in a dialog.
     await openInExplorer(page, "new-from-menus");
-    await page.getByRole("button", { name: "More actions for inner" }).click();
+    await page
+      .locator("#workspace-tabpanel")
+      .getByRole("button", { name: "More actions for inner" })
+      .click();
     await expect(page.getByRole("menuitem").first()).toHaveText("New page");
     await page.getByRole("menuitem", { name: "New file" }).click();
     const dialog = page.getByRole("dialog", { name: "New file" });

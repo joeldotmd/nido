@@ -122,7 +122,7 @@ test(
     await page.evaluate(() => document.getSelection()?.removeAllRanges());
 
     // In the rename field, and anywhere while it's open for typing.
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Rename" }).click();
     const field = page.getByRole("textbox", { name: "Name" });
     await expect(field).toBeFocused();
