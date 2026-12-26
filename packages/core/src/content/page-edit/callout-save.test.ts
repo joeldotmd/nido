@@ -148,6 +148,54 @@ describe("a callout's body", () => {
   });
 });
 
+describe("a numbered list that doesn't start at 1 first in a quoted callout's body", () => {
+  const numbered = (start: number, ...items: EditBlock[]) =>
+    block({ type: "list", ordered: true, start }, null, items);
+  const item = (value: string) =>
+    block({ type: "list-item", checked: null, inline: [text(value)] });
+  const note: EditBlockData = { type: "callout", kind: "note", title: [] };
+  /** The first top-level block of `text` as read: its type and the types in its body. */
+  function readBack(text: string) {
+    const callout = readDocument(text, mdastParser).blocks[0]!;
+    return { type: callout.data.type, body: callout.children.map((c) => c.data.type) };
+  }
+
+  test("goes on its own after a blank line, so it isn't read as more of the first line", () => {
+    // A list turned into a note, its items kept.
+    const turned = written(
+      "3. Three\n4. Four\n",
+      edit(null, 0, 1, block(note, "b0", [numbered(3, keep("b0.0"), keep("b0.1"))])),
+    );
+    expect(turned).toBe("> [!NOTE]\n>\n> 3. Three\n> 4. Four\n");
+    expect(readBack(turned)).toEqual({ type: "callout", body: ["list"] });
+    // Added above the first paragraph, and in an empty callout.
+    const above = written(
+      "> [!NOTE] Title\n> first\n",
+      edit("b0", 0, 0, numbered(3, item("Three"))),
+    );
+    expect(above).toBe("> [!NOTE] Title\n>\n> 3. Three\n>\n> first\n");
+    expect(readBack(above)).toEqual({ type: "callout", body: ["list", "paragraph"] });
+    const empty = written("> [!TIP]\n\nAfter.\n", edit("b0", 0, 0, numbered(3, item("Three"))));
+    expect(empty).toBe("> [!TIP]\n>\n> 3. Three\n\nAfter.\n");
+    expect(readBack(empty)).toEqual({ type: "callout", body: ["list"] });
+  });
+
+  test("a list that starts at 1, and a paragraph that starts with a number, stay right under the first line", () => {
+    const turned = written(
+      "1. One\n2. Two\n",
+      edit(null, 0, 1, block(note, "b0", [numbered(1, keep("b0.0"), keep("b0.1"))])),
+    );
+    expect(turned).toBe("> [!NOTE]\n> 1. One\n> 2. Two\n");
+    expect(readBack(turned)).toEqual({ type: "callout", body: ["list"] });
+    const number = written(
+      "3.14 is close enough.\n",
+      edit(null, 0, 1, block(note, "b0", [paragraph("3.14 is close enough.")])),
+    );
+    expect(number).toBe("> [!NOTE]\n> 3.14 is close enough.\n");
+    expect(readBack(number)).toEqual({ type: "callout", body: ["paragraph"] });
+  });
+});
+
 describe("a divider first in a quoted callout's body", () => {
   const divider = block({ type: "thematic-break" });
   /** The first top-level block of `text` as read: its type, title and the types in its body. */

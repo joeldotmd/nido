@@ -22,7 +22,7 @@ import {
   closingLineStart,
   keepsOptionsRunIn,
   namedBlockOpening,
-  underlinesFirstLine,
+  joinsFirstLine,
 } from "./callout-text.js";
 import { readsAsOptions } from "../page-blocks.js";
 import { contentIndent, markerOf, markerStart } from "./list-items.js";
@@ -155,8 +155,8 @@ function emptyBodyRegion(block: PageBlock, written: string, text: string): TextR
       text.slice(lineStart(text, opening.markStart), opening.markStart),
     );
     // In place of the empty `>` lines a body emptied by a save left; a blank line first when the
-    // body would underline the first line (`underlinesFirstLine`).
-    const gap = underlinesFirstLine(written) ? `\n${prefix.trimEnd()}` : "";
+    // body would join the first line (`joinsFirstLine`).
+    const gap = joinsFirstLine(written) ? `\n${prefix.trimEnd()}` : "";
     return {
       start: opening.lineEnd,
       end,
@@ -475,7 +475,7 @@ function joins(
   optionsRunIn = false,
 ): boolean {
   if (above === null) return false;
-  if (above === "first-line") return !isList && underlinesFirstLine(markdown);
+  if (above === "first-line") return joinsFirstLine(markdown);
   if (above === "fence-line") {
     return readsAsOptions(markdown) && !keepsOptionsRunIn(optionsRunIn, markdown);
   }

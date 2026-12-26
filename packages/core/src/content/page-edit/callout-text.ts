@@ -9,6 +9,7 @@ import type { EditBlockData, PageBlock } from "../content-contract.js";
 import { optionsText, readsAsOptions } from "../page-blocks.js";
 import { pastContainers, textWithoutContainers } from "../container-text.js";
 import { continuationOf, frontAt } from "./block-place.js";
+import { markerOf } from "./list-items.js";
 
 export type CalloutData = Extract<EditBlockData, { type: "callout" }>;
 
@@ -337,13 +338,19 @@ export function calloutMark(kind: string, title: string, opening: CalloutOpening
 }
 
 /**
- * Whether the first line of a quoted callout's body would underline its first line: Markdown reads
- * a line of `-` right under a line of text as a heading's underline, so a divider first in the
- * body needs a blank `>` line before it, or the callout loses its first line to a heading.
+ * Whether the first line of a quoted callout's body would join its first line: Markdown reads a
+ * line of `-` right under a line of text as a heading's underline, and a numbered list that
+ * doesn't start at 1, or an empty first item, as more of that text. Such a body needs a blank `>`
+ * line first, or the callout loses its first line to a heading, or its list to the first line.
  */
-export function underlinesFirstLine(body: string): boolean {
+export function joinsFirstLine(body: string): boolean {
   const line = body.split("\n", 1)[0]!.replace(/\r$/u, "");
-  return /^(?:-[ \t]*){3,}$/u.test(line);
+  if (/^(?:-[ \t]*){3,}$/u.test(line)) return true;
+  const marker = markerOf(line);
+  const words = marker === null ? "" : line.slice(marker.text.length);
+  // Only a list item: `3.14` starts a paragraph.
+  if (marker === null || !/^(?:[ \t]|$)/u.test(words)) return false;
+  return (marker.number !== null && marker.number !== 1) || words.trim() === "";
 }
 
 /**
@@ -370,5 +377,5 @@ export function calloutText(
     .split("\n")
     .map((line) => (line === "" ? ">" : `> ${line}`))
     .join("\n");
-  return `> ${mark}\n${underlinesFirstLine(inside) ? ">\n" : ""}${quoted}`;
+  return `> ${mark}\n${joinsFirstLine(inside) ? ">\n" : ""}${quoted}`;
 }

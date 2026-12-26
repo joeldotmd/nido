@@ -5,7 +5,7 @@ import { pageExtensions } from "./page-schema";
 import { PageKeys } from "./page-keys";
 import { PageTyping } from "./page-typing";
 import { HEADING_ROWS, SLASH_ROWS, slashMatches, type SlashBlockRow } from "./slash-menu-items";
-import { inCallout, pickSlashRow, SlashMenu, slashMenuOf } from "./slash-menu";
+import { inCallout, openBlockTypes, pickSlashRow, SlashMenu, slashMenuOf } from "./slash-menu";
 
 const text = (value: string): JSONContent => ({ type: "text", text: value });
 const paragraph = (words = "", attrs: Record<string, unknown> = {}): JSONContent => ({
@@ -269,6 +269,21 @@ describe('the "/" menu in a Page', () => {
     expect(shown.state.doc.textContent).toBe("Above.Below.");
     const { $from } = shown.state.selection;
     expect([$from.parent.type.name, $from.node(-1).type.name]).toEqual(["paragraph", "callout"]);
+  });
+
+  it("Callout picked from the phone bar's block-type list makes the paragraph a note, its text the body", () => {
+    const shown = editing([paragraph("Above."), paragraph("Leave by eight.")], 1);
+    openBlockTypes(shown, row("Text"));
+    const { state } = slashMenuOf(shown);
+    if (!state) throw new Error("The list isn't open");
+    expect(pickSlashRow(shown, state.range, row("Callout"))).toBe(true);
+    const callout = shown.state.doc.child(1);
+    expect(callout.attrs.kind).toBe("note");
+    expect(
+      callout.content.content.map((child) => `${child.type.name}:${child.textContent}`),
+    ).toEqual(["calloutTitle:", "paragraph:Leave by eight."]);
+    expect(shown.state.doc.childCount).toBe(2);
+    expect(shown.state.selection.$from.parentOffset).toBe("Leave by eight.".length);
   });
 
   it('the Callout row "/warning" finds adds a warning', () => {

@@ -149,3 +149,19 @@ for (const { name, file: named, callout: written, toTitle, after } of [
     await expect.poll(() => saved(page, file)).toBe(opened);
   });
 }
+
+test('"> [!warning] " typed in an empty line makes a warning, and what\'s typed next goes in its body in the file', async ({
+  page,
+  nido,
+}) => {
+  const { file } = await openPage(page, nido, "callout-typed", "Trail notes\n");
+  await endOf(page, "Trail notes");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("> [!Warning] ", { delay: 30 });
+  await expect(callout(page).locator(".nido-callout-kind")).toHaveText("Warning");
+  await expect(callout(page).locator("[data-callout-title]")).toHaveText("");
+  await page.keyboard.type("The bridge is out.", { delay: 30 });
+  await expect
+    .poll(() => body(page, file))
+    .toBe("Trail notes\n\n> [!WARNING]\n> The bridge is out.\n");
+});
