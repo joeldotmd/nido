@@ -8,6 +8,7 @@ import type { ActivityContext } from "./workspace-types";
 import { SIDE_PANEL_WIDTH, SidePanel } from "@nido/ui";
 import { ListViews, ListViewsBar, ListViewsHeader } from "./ListViews";
 import { PanelToggle } from "./PanelToggle";
+import { resetShowHiddenForTests } from "./use-show-hidden";
 
 /** The left panel with its views, its own view and open folders, as the shell keeps them. */
 function SidebarStory({
@@ -212,10 +213,17 @@ export const NoChats: Story = {
 };
 
 export const HiddenFilesShown: Story = {
+  // Start with hidden files off even if an earlier story left them on.
+  beforeEach: () => {
+    localStorage.removeItem("nido.showHidden");
+    resetShowHiddenForTests();
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // View hidden files, from the right-click menu of the Explorer's empty space.
     const peek = async () => {
+      // Wait for the previous menu to disappear so we click the new View hidden files row.
+      await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
       const explorer = await canvas.findByRole("navigation", { name: "Explorer" });
       await userEvent.pointer({ keys: "[MouseRight]", target: explorer });
       await userEvent.click(

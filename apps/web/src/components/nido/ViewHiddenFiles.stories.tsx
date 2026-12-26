@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import {
   Button,
   DropdownMenu,
@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@nido/ui";
 import { ViewHiddenFilesItem } from "./ViewHiddenFiles";
+import { resetShowHiddenForTests } from "./use-show-hidden";
 
 /** The row in a menu of its own, as it ends More actions and the empty space's right-click menu. */
 function InAMenu() {
@@ -40,9 +41,10 @@ const meta = {
       },
     },
   },
-  // The choice is kept in this browser: each story starts with hidden files not shown.
+  // Reset both the stored choice and the in-memory value so each story starts unchecked.
   beforeEach: () => {
     localStorage.removeItem("nido.showHidden");
+    resetShowHiddenForTests();
   },
 } satisfies Meta<typeof InAMenu>;
 
@@ -52,8 +54,13 @@ type Story = StoryObj<typeof meta>;
 /** Unchecked, then checked once chosen. */
 export const Default: Story = {
   play: async ({ canvasElement }) => {
-    const open = async () =>
-      userEvent.click(await within(canvasElement).findByRole("button", { name: "Open menu" }));
+    const open = async () => {
+      // The closing menu still matches the query, but its rows no longer accept clicks.
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await userEvent.click(
+        await within(canvasElement).findByRole("button", { name: "Open menu" }),
+      );
+    };
     const row = () =>
       within(document.body).findByRole("menuitemcheckbox", { name: /^View hidden files/ });
     await open();

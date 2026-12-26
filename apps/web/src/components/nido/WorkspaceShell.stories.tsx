@@ -1110,7 +1110,9 @@ export const CloseAllTabs: Story = {
     await waitFor(() => expect(personal).toHaveFocus());
     await expect(canvas.getByText("Closed 2 tabs")).toHaveAttribute("role", "status");
 
-    // Close all tabs, from the button after the row, shows the empty panel.
+    // Both menus offer Close all tabs. Wait for the tab's menu to disappear before
+    // choosing it from Tab actions and checking the empty panel.
+    await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
     await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
     await userEvent.click(await page.findByRole("menuitem", { name: "Close all tabs" }));
     const title = await canvas.findByRole("heading", { name: "No open tabs" }, loaded);
@@ -1176,6 +1178,8 @@ export const ReopenFromTabMenu: Story = {
     await waitFor(() => expect(canvas.getByRole("tab", { name: "resources" })).toHaveFocus());
     await expect(canvas.getByText("Reopened resources")).toHaveAttribute("role", "status");
 
+    // Focus can return while the old menu still shows Reopen closed tab.
+    await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
     await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
     await expect(await page.findByRole("menuitem", { name: "Reopen closed tab" })).toHaveAttribute(
       "aria-disabled",
