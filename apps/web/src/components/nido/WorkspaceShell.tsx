@@ -5,7 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { contentKeys } from "@/api/content-queries";
 import { NewChatShortcut } from "@/components/chats/use-new-chat";
 import { useDataSource } from "@/api/data-source";
-import { ActivityBar, SidePanel, sidePanelWidth, type SidePanelPosition } from "@nido/ui";
+import {
+  ActivityBar,
+  PANEL_MIN_WIDTH,
+  SidePanel,
+  sidePanelWidth,
+  type SidePanelPosition,
+} from "@nido/ui";
 import { useAgentInstallEvents } from "@/api/agent-installs";
 import { useNestChanges, useSettingsChanges } from "@/api/nest-changes";
 import { readStored, writeStored } from "@/lib/browser-storage";
@@ -664,11 +670,12 @@ export function WorkspaceShell({
             </SidebarOverlayContext>
           </SidePanel>
 
-          {/* Beside the side panels, it keeps its room and they give way. */}
+          {/* Beside the side panels, it keeps as much room as they do, and they give way. */}
           <section
             data-panel="main"
             hidden={maximized === "left" || maximized === "right"}
-            className="bg-canvas relative flex min-w-0 flex-1 flex-col lg:min-w-(--main-panel-min-width)"
+            style={sidebarBeside ? { minWidth: PANEL_MIN_WIDTH } : undefined}
+            className="bg-canvas relative flex min-w-0 flex-1 flex-col"
           >
             <PanelTabs
               position="main"

@@ -29,6 +29,14 @@ export type Breadcrumb = { label: string; path?: string } | { length: number };
 const ROOM = "min-w-0 flex-[0_1_24ch] @min-[512px]/bar:flex-[0_1_40ch]";
 
 /**
+ * Above phone widths, let the breadcrumbs use the full first line when the bar wraps.
+ */
+const OWN_LINE = "sm:flex-[1_1_100%]!";
+
+/** Limit the space reserved for the Page name to a few words, measured in em. */
+const FEW_WORDS_EM = 12;
+
+/**
  * Where the shown page is: the Nest, with its icon, then each folder above it, each opening it,
  * then the page. Given the page's `item`, the page's crumb has its right-click menu, with Open in
  * new tab and the item's actions, as in the left panel; where items can be moved, a double-click
@@ -39,18 +47,26 @@ const ROOM = "min-w-0 flex-[0_1_24ch] @min-[512px]/bar:flex-[0_1_40ch]";
  * name gives way last: when it doesn't fit beside "…" it ends in "…" itself. While the page's name
  * is a Rename field, every folder folds, so the field takes the crumbs' whole room. The bar holding
  * the crumbs is the `bar` container that sets their room.
+ *
+ * `onNeedChange` gets the width they need: "…", then the page's name, up to a few words. A bar
+ * that can't give them that beside its buttons wraps (`useBarWraps`), and gives them a line of
+ * their own (`wrapped`), except on a phone.
  */
 export function Breadcrumbs({
   items,
   item: page,
+  wrapped = false,
+  onNeedChange,
 }: {
   items: Breadcrumb[];
   item?: ItemSummary | null;
+  wrapped?: boolean;
+  onNeedChange?(width: number): void;
 }) {
   const navRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const renaming = useRenaming(page, "breadcrumb") !== null;
-  const fits = useFoldedCrumbs(navRef, listRef, items);
+  const fits = useFoldedCrumbs(navRef, listRef, items, onNeedChange);
   const folded = renaming ? items.length - 1 : fits;
   const folders = items
     .slice(0, -1)
@@ -58,7 +74,11 @@ export function Breadcrumbs({
       "path" in crumb && crumb.path !== undefined ? [{ label: crumb.label, path: crumb.path }] : [],
     );
   return (
-    <nav ref={navRef} aria-label="Breadcrumb" className={cn("nido-ui-navigation", ROOM)}>
+    <nav
+      ref={navRef}
+      aria-label="Breadcrumb"
+      className={cn("nido-ui-navigation", ROOM, wrapped && OWN_LINE)}
+    >
       <ol ref={listRef} className="relative flex min-w-0 items-center gap-(--crumb-gap)">
         <li {...outOfView(folded === 0)} className={cn("flex shrink-0", folded === 0 && OUT)}>
           <PathMenu folders={folders} />
@@ -94,13 +114,17 @@ function outOfView(out: boolean) {
 /**
  * How many crumbs fold into "…", measured again whenever the crumbs or their room change size.
  * The list's first child is "…", then each crumb; every one but the page's keeps its whole width.
+ * `onNeedChange` gets the width "…" and the page's name need, the name up to `FEW_WORDS_EM`.
  */
 function useFoldedCrumbs(
   navRef: RefObject<HTMLElement | null>,
   listRef: RefObject<HTMLOListElement | null>,
   items: Breadcrumb[],
+  onNeedChange?: (width: number) => void,
 ): number {
   const [folded, setFolded] = useState(0);
+  const needChanged = useRef(onNeedChange);
+  needChanged.current = onNeedChange;
   // The crumbs' names, so a path of new names is measured again.
   const path = items
     .map((crumb) => ("length" in crumb ? `#${crumb.length}` : crumb.label))
@@ -121,8 +145,15 @@ function useFoldedCrumbs(
           width,
         );
       });
-      const gap = Number.parseFloat(getComputedStyle(list).columnGap) || 0;
-      setFolded(foldedCrumbs(widths, fold.getBoundingClientRect().width, gap, nav.clientWidth));
+      const style = getComputedStyle(list);
+      const gap = Number.parseFloat(style.columnGap) || 0;
+      const foldWidth = fold.getBoundingClientRect().width;
+      setFolded(foldedCrumbs(widths, foldWidth, gap, nav.clientWidth));
+      const name = Math.min(
+        widths.at(-1) ?? 0,
+        FEW_WORDS_EM * (Number.parseFloat(style.fontSize) || 16),
+      );
+      needChanged.current?.(Math.ceil(crumbs.length > 1 ? foldWidth + gap + name : name));
     };
     measure();
     // Without ResizeObserver the first measurement stands.

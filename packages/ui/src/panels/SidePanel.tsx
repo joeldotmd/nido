@@ -12,19 +12,24 @@ import { cn } from "../cn";
 /** The edge of the window a side panel sits on. */
 export type SidePanelPosition = "left" | "right";
 
+/**
+ * Minimum width in CSS pixels for panels shown side by side. A side panel can grow until
+ * the main panel reaches this width.
+ */
+export const PANEL_MIN_WIDTH = 240;
+
 /** Each side panel's widths beside the main panel, in CSS pixels. */
 export const SIDE_PANEL_WIDTH = {
-  left: { min: 240, initial: 296, max: 480 },
-  right: { min: 280, initial: 384, max: 720 },
-} as const satisfies Record<SidePanelPosition, { min: number; initial: number; max: number }>;
+  left: { min: PANEL_MIN_WIDTH, initial: 296 },
+  right: { min: PANEL_MIN_WIDTH, initial: 384 },
+} as const satisfies Record<SidePanelPosition, { min: number; initial: number }>;
 
 // How far each arrow key moves the panel's edge.
 const KEY_STEP = 16;
 
-/** `width` kept between the side panel's smallest and largest widths, in whole pixels. */
+/** `width` kept at the side panel's smallest width or more, in whole pixels. */
 export function sidePanelWidth(position: SidePanelPosition, width: number): number {
-  const { min, max } = SIDE_PANEL_WIDTH[position];
-  return Math.round(Math.min(max, Math.max(min, width)));
+  return Math.round(Math.max(SIDE_PANEL_WIDTH[position].min, width));
 }
 
 /**
@@ -114,7 +119,7 @@ export type SidePanelProps = {
   /**
    * Called as a drag or a key press on its edge starts, with the width it's drawn at: gives back
    * the most it may take then, so it never pushes into the room the main panel keeps. Without it,
-   * its largest width.
+   * the room beside it less one panel's smallest width (`PANEL_MIN_WIDTH`).
    */
   onResizeStart?(drawn: number): number;
 };
@@ -122,9 +127,8 @@ export type SidePanelProps = {
 /**
  * A panel at the left or right edge of the window, beside the main panel. Beside it, its inner
  * edge drags to resize it, or takes the arrow keys, Home and End once focused, and the browser
- * keeps the width it's given. It never takes more than half the window, and narrows toward its
- * smallest width where the main panel needs the room (`--main-panel-min-width`). Maximized, it
- * fills the window. Over the page, on narrow screens, it slides in from its own edge as a dialog,
+ * remembers the chosen width. The side panel shrinks when the main panel needs room.
+ * Both keep at least `PANEL_MIN_WIDTH` pixels. A maximized panel fills the window. Over the page, on narrow screens, it slides in from its own edge as a dialog,
  * fills the screen on a phone, and closes with Escape or a tap on the dimmed page too. Its top row
  * holds its toggle and the shown view's header; below it, its activity bar sits at its outer edge
  * beside the view. Screen readers call it "Left panel" or "Right panel" either way.
@@ -245,7 +249,7 @@ export function SidePanel({
       }
       className={cn(
         "bg-canvas border-divider relative flex h-full flex-col",
-        maximized ? "min-w-0 flex-1" : ["max-w-[50vw]", border],
+        maximized ? "min-w-0 flex-1" : border,
         className,
       )}
     >
@@ -282,7 +286,9 @@ function ResizeEdge({
   onResizeStart?(drawn: number): number;
 }) {
   const { name, edge: place, widens } = POSITIONS[position];
-  const { min, max } = SIDE_PANEL_WIDTH[position];
+  const { min } = SIDE_PANEL_WIDTH[position];
+  // Report the available width to screen readers once a drag or key press measures it.
+  const [largest, setLargest] = useState<number | undefined>(undefined);
   // Keys pressed faster than the page draws each step still add up.
   const latest = useRef(width);
   latest.current = width;
@@ -294,14 +300,14 @@ function ResizeEdge({
   const begin = (edge: HTMLElement) => {
     const box = edge.parentElement?.getBoundingClientRect().width;
     const drawn = box === undefined ? latest.current : sidePanelWidth(position, box);
-    const most = onResizeStart?.(drawn) ?? max;
+    const room = edge.parentElement?.parentElement?.clientWidth;
+    const most = onResizeStart?.(drawn) ?? (room === undefined ? drawn : room - PANEL_MIN_WIDTH);
     // Squeezed only while the main panel has no room to spare: otherwise what's drawn can still be
     // catching up with the last key press.
     const squeezed = most <= drawn + 1 && width > drawn + 1;
-    return {
-      from: squeezed ? drawn : latest.current,
-      most: Math.max(min, Math.min(max, most)),
-    };
+    const largestNow = Math.max(min, Math.round(most));
+    setLargest(largestNow);
+    return { from: squeezed ? drawn : latest.current, most: largestNow };
   };
   const fit = (to: number, most: number) => Math.min(most, sidePanelWidth(position, to));
   // Ends a drag still going when the edge goes, such as on Maximize, so its listeners go too.
@@ -313,7 +319,7 @@ function ResizeEdge({
       aria-orientation="vertical"
       aria-label={`${name} width`}
       aria-valuemin={min}
-      aria-valuemax={max}
+      aria-valuemax={largest}
       aria-valuenow={width}
       tabIndex={0}
       className={cn(

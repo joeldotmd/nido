@@ -49,3 +49,43 @@ test(
     }
   },
 );
+
+test(
+  "wraps the Page buttons below the breadcrumbs in a narrow panel except on phones",
+  layout,
+  async ({ page, nido }) => {
+    const folder = "crumb-narrow/garden-club/meeting-notes";
+    await mkdir(nido.at(folder), { recursive: true });
+    await writeFile(nido.at(folder, "weekly-plan.md"), "# Weekly plan\n");
+    // Both side panels as wide as they go: beside the page, the main panel is left its smallest
+    // width.
+    await page.addInitScript(() => {
+      localStorage.setItem("nido.leftPanel.width", "3000");
+      localStorage.setItem("nido.rightPanel.width", "3000");
+      localStorage.setItem("nido.rightPanel.open", "true");
+    });
+    try {
+      await page.goto(`${nido.nestPath}/open?path=${folder}/weekly-plan.md`);
+      const main = page.locator("#workspace-tabpanel");
+      await expect(main.getByRole("heading", { name: "Weekly plan", exact: true })).toBeVisible();
+      const crumbs = main.getByRole("navigation", { name: "Breadcrumb" });
+      const name = crumbs.getByText("weekly-plan.md");
+      const mode = main.getByRole("combobox", { name: "Mode" });
+      const beside = (page.viewportSize()?.width ?? 0) >= 1024;
+      // The page's name shows whole, never cut down to "…".
+      await expect
+        .poll(() => name.evaluate((element) => element.scrollWidth <= element.clientWidth))
+        .toBe(true);
+      const crumbsBox = (await crumbs.boundingBox())!;
+      const modeBox = (await mode.boundingBox())!;
+      if (beside) {
+        expect(crumbsBox.y + crumbsBox.height).toBeLessThanOrEqual(modeBox.y);
+      } else {
+        // Wide enough on a tablet, and kept on one line on a phone.
+        expect(modeBox.y).toBeLessThan(crumbsBox.y + crumbsBox.height);
+      }
+    } finally {
+      await rm(nido.at("crumb-narrow"), { recursive: true, force: true });
+    }
+  },
+);
