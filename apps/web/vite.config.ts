@@ -268,7 +268,9 @@ export default defineConfig({
           environment: "happy-dom",
           // The HTML preview's <iframe> would otherwise fetch a real port, past the test server.
           environmentOptions: { happyDOM: { settings: { disableIframePageLoading: true } } },
-          testTimeout: 15_000,
+          // A test that draws the whole app took up to 14s on a busy shared machine, against
+          // about 1s on an idle one, and some ran past 15s. 30s, as a story gets off CI.
+          testTimeout: 30_000,
           setupFiles: ["./src/test/setup.ts"],
           // Code colors come from `@lezer/highlight`'s tags. Left to Node, a grammar loaded later
           // could get a second copy of them that `@nido/ui/syntax` doesn't match, and code would

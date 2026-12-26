@@ -49,7 +49,7 @@ describe("Source", () => {
     openSource("resources/samples/script.ts");
     // The first render draws the whole app between four requests made one after another. It's all
     // CPU work: 0.6s on a core of its own, but 6.2s with nine processes sharing one core, where the
-    // default 4s failed. 10s covers that and keeps the test under its 15s limit.
+    // default 4s failed. 10s covers that and keeps the test under its 30s limit.
     expect(
       await screen.findByText(
         "This file is over the warning limit (5 MB). Opening it may be slow.",
@@ -104,6 +104,8 @@ describe("Source", () => {
     expect(
       await screen.findByText(
         "Unable to open this file in Nido: it's 60 MB, over the Download-only limit (50 MB).",
+        {},
+        { timeout: 10_000 },
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
@@ -113,7 +115,9 @@ describe("Source", () => {
   it("reads a Page folder's page.md", async () => {
     const asked = answerText(() => ({ kind: "binary", size: 3 }));
     openSource("projects/general-project");
-    expect(await screen.findByText("This file isn't text.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("This file isn't text.", {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
     expect(asked).toEqual([{ path: "projects/general-project/page.md", force: false }]);
   });
 
@@ -130,7 +134,7 @@ describe("Source", () => {
       }),
     );
     openSource("resources/samples/script.ts");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
       "Unable to load this file. It isn't there anymore.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));

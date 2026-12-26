@@ -11,7 +11,7 @@ import type { SettingsStreamState } from "@/settings/settings-stream";
 // Allow extra time only for the first page because loading the whole app can exceed 10s on busy
 // runners.
 export const firstPage = { timeout: 20_000 };
-// A test that waits for `firstPage` needs room beyond the 15s default, more so with several.
+// A test that waits for `firstPage` needs room beyond the 30s default, more so with several.
 export const firstPageTest = { timeout: 45_000 };
 
 /**

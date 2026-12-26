@@ -133,7 +133,7 @@ export const ArrowKeys: Story = {
 export const NoMatches: Story = {
   play: async ({ args }) => {
     await userEvent.type(await field(), "zzz");
-    expect(await screen.findByText("No matches")).toBeVisible();
+    await waitFor(() => expect(screen.getByText("No matches")).toBeVisible());
     expect(screen.queryAllByRole("option")).toEqual([]);
     await userEvent.keyboard("{Enter}");
     expect(args.onPick).not.toHaveBeenCalled();

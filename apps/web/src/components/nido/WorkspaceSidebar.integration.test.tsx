@@ -520,8 +520,7 @@ describe("the activity bar", () => {
     });
     // Not once a minute: the next second shows.
     await waitFor(() => expect(seconds()).toBeGreaterThan(first), { timeout: 2500 });
-    // It waits for the clock itself, so it gets more time than the default on a slow machine.
-  }, 10_000);
+  });
 
   it("says when the Nest has no chats yet", async () => {
     server.use(

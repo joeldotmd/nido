@@ -337,7 +337,7 @@ describe("Unfinished moves", firstPageTest, () => {
     const field = await screen.findByRole("textbox", { name: "Name" });
     fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    await screen.findByText("Copying: 1,200 of 6,000", {}, { timeout: 4000 });
+    await screen.findByText("Copying: 1,200 of 6,000", {}, { timeout: 10_000 });
     expect(document.body).not.toHaveTextContent("Renaming");
 
     // Done, while the list read before the end still says it's running.
@@ -346,5 +346,5 @@ describe("Unfinished moves", firstPageTest, () => {
     expect(answers.list.transfers).toHaveLength(1);
     expect(document.body).not.toHaveTextContent("Renaming");
     expect(toasts()).toHaveLength(1);
-  }, 15000);
+  });
 });
