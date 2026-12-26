@@ -9,6 +9,10 @@ const CREATE_SEMANTIC_HELP = [
   "  project <name>         Create a Nido Project",
   "    --template <type>    Project template: general, software, research, lightweight",
   "    --in <path>          Create it inside an existing folder",
+  "  field <path> <name> <type> [...choices]",
+  "                         Create a field on a page or in a Collection",
+  "  view <path> <name> <layout>",
+  "                         Create a view of the Collection at a folder's path",
 ].join("\n");
 
 const CREATE_FILESYSTEM_HELP = [
@@ -49,10 +53,12 @@ const TOP_LEVEL_COMMANDS = [
   ["copy <source> <target>", "Copy content safely"],
   ["move <source> <target>", "Move content safely"],
   ["rename <page> <title>", "Change a page title and rename its folder if needed"],
+  ["rename <kind> [...args]", "Rename a field or a view"],
   ["recover [id]", "Finish an interrupted move, copy or undo"],
   ["undo <id>", "Undo a change by its ID"],
   ["trash <action> [path]", "Manage the current Nest's trash"],
   ["delete <path>", "Delete an item permanently"],
+  ["delete <kind> <path> <name>", "Delete a field or a view"],
   null,
   ["<command> --help", "Print help for a command"],
 ] as const;
@@ -165,6 +171,29 @@ const COMMAND_HELP: Record<
     description: "Create a semantic Nido Project.",
     usage: "nido create project <name> [...flags]",
     arguments: [["<name>", "Project name or target path"]],
+  },
+  "create field": {
+    description:
+      "Use a folder path to add a field to a Collection or a file path to add a field to one page.",
+    usage: "nido create field <path> <name> <type> [...choices] [...flags]",
+    arguments: [
+      ["<path>", "Collection's folder, or a page's file, in the current Nest"],
+      ["<name>", "Field name"],
+      [
+        "<type>",
+        "text, number, checkbox, date, date-time, date-range, single-choice, multi-choice, status, url, email, or phone",
+      ],
+      ["[...choices]", "For a choice field: its choices. For a status: the ones in To do"],
+    ],
+  },
+  "create view": {
+    description: "Create a view of a Collection. A page with pages inside it becomes a Collection.",
+    usage: "nido create view <path> <name> <layout> [...flags]",
+    arguments: [
+      ["<path>", "Collection's folder, or a page folder with pages inside it"],
+      ["<name>", "View name. If the name is taken, (2) is added."],
+      ["<layout>", "list, table, board, calendar, or timeline"],
+    ],
   },
   "create folder": {
     description: "Create a folder.",
@@ -288,11 +317,18 @@ const COMMAND_HELP: Record<
   },
   rename: {
     description:
-      "Change a page title and rename its folder if needed. For a standalone Markdown file, use `nido move`.",
-    usage: "nido rename <page> <title> [...flags]",
+      "Change a page title and rename its folder if needed, or rename a field or a view. For a standalone Markdown file, use `nido move`. If renaming a field changes Collection items, run the command again with `--yes` to confirm.",
+    usage: [
+      "nido rename <page> <title> [...flags]",
+      "nido rename <kind> <path> <name> <to> [...flags]",
+    ].join("\n"),
     arguments: [
       ["<page>", "Path to the page's folder"],
       ["<title>", "New title. Put it in quotes if it contains spaces."],
+      ["<kind>", "field or view"],
+      ["<path>", "Collection's folder, or a page's file for its own field"],
+      ["<name>", "Current field or view name"],
+      ["<to>", "Its new name"],
     ],
   },
   undo: {
@@ -302,8 +338,17 @@ const COMMAND_HELP: Record<
     arguments: [["<id>", "Change ID from the undo or redo command Nido printed"]],
   },
   delete: {
-    description: "Delete an item permanently.",
-    usage: ["nido delete <path> [...flags]", "nido delete --trashed <path> [...flags]"].join("\n"),
+    description:
+      "Delete an item permanently, or a field or a view. If deleting a field changes Collection items, run the command again with `--yes` to confirm.",
+    usage: [
+      "nido delete <path> [...flags]",
+      "nido delete --trashed <path> [...flags]",
+      "nido delete <kind> <path> <name> [...flags]",
+    ].join("\n"),
+    arguments: [
+      ["<kind>", "field or view"],
+      ["<name>", "Field or view name"],
+    ],
   },
   trash: {
     description: "Manage the current Nest's trash.",

@@ -1,7 +1,15 @@
 import { listOf } from "./usage-error.js";
 
 /** What `nido create` makes, in the order its help lists them. */
-export const CREATE_KINDS = ["page", "project", "folder", "markdown", "file"] as const;
+export const CREATE_KINDS = [
+  "page",
+  "project",
+  "field",
+  "view",
+  "folder",
+  "markdown",
+  "file",
+] as const;
 
 export type CreateKind = (typeof CREATE_KINDS)[number];
 

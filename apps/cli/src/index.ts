@@ -13,6 +13,13 @@ import { projects } from "./commands/projects";
 import { pages } from "./commands/pages";
 import { contentFields, contentSet, contentUnset } from "./commands/fields";
 import { contentItems } from "./commands/items";
+import {
+  inTerminal,
+  runCreateField,
+  runCreateView,
+  runDeleteSetting,
+  runRenameSetting,
+} from "./commands/collection-setup";
 import { find } from "./commands/find";
 import { contentRead, contentReadById } from "./commands/content-read";
 import { contentCreateChildPage, contentCreatePage, contentConvert } from "./commands/content-page";
@@ -174,6 +181,22 @@ const cli = createCli({
   items: async (...args) => {
     await refreshCatalogForReadFallback();
     await contentItems(...args);
+  },
+  createField: async (...args) => {
+    await inTerminal((deps) => runCreateField(...args, deps));
+    await refreshCatalogAfterLocalMutationFallback();
+  },
+  createView: async (...args) => {
+    await inTerminal((deps) => runCreateView(...args, deps));
+    await refreshCatalogAfterLocalMutationFallback();
+  },
+  renameSetting: async (...args) => {
+    await inTerminal((deps) => runRenameSetting(...args, deps));
+    await refreshCatalogAfterLocalMutationFallback();
+  },
+  deleteSetting: async (...args) => {
+    await inTerminal((deps) => runDeleteSetting(...args, deps));
+    await refreshCatalogAfterLocalMutationFallback();
   },
   daemon: daemonControl,
   web: (options) => runWeb(options, pkg.version),

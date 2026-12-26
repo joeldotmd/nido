@@ -2,10 +2,13 @@ import matter from "@11ty/gray-matter";
 
 /**
  * Pass options to disable gray-matter's cache. After a YAML error, a cached partial parse could
- * silently return empty data on retry.
+ * silently return empty data on retry. For an empty text, gray-matter leaves out `matter`, so it's
+ * set here.
  */
 export function parseFrontmatter(text: string): matter.GrayMatterFile<string> {
-  return matter(text, {});
+  const file = matter(text, {});
+  file.matter ??= "";
+  return file;
 }
 
 /**

@@ -687,6 +687,54 @@ hidden-file settings show, read for the `cli` client as `list` reads them.
   there but can't be used, or the frontmatter can't be read, a yellow line says so. A path that
   isn't a page with pages inside is refused with "it isn't a page with pages inside it.". All exit 1.
 
+## Field and view setup output
+
+```text
+nido create field <path> <name> <type> [choice]... [--in-progress <status>]... [--done <status>]...
+nido create view <path> <name> <layout> [--group <field>] [--sort <field>] [--descending] [--show <field>]...
+nido rename field|view <path> <name> <to> [--yes]
+nido delete field|view <path> <name> [--yes]
+```
+
+Use Core's `changeCollection` for a folder path. Adding the first field or view to a page with child
+pages makes it a Collection. If `page.md` lacks a `nido:` block, validate the change before adding
+the block and page ID. If the file is read-only or in a Git repository, explain why the block can't
+be added.
+
+For a file path, use `changePageField` to edit the page's own fields. The file must already have a
+`nido:` block. Only Collections have views.
+
+- `create field` takes the type as Core names it (`single-choice`), then a choice field's choices. A
+  status's choices go in To do, beside the ones given with `--in-progress` and `--done`; with none
+  it starts with one in each group. It prints "Created the field `points` (Number) in `<path>`.".
+- `create view` takes `list`, `table`, `board`, `calendar` or `timeline`, and prints "Created the
+  view `Board (2)` (Board) in `<path>`." with the name as saved, since a taken name gets " (2)".
+  If `--descending` appears without `--sort`, print "`--descending` needs `--sort`." as the reason.
+- `rename` prints "Renamed the field `status` to `stage` in `<path>`.", and `delete` "Deleted the
+  view `Board` from `<path>`.". When a Collection's field is renamed in or taken from items, the
+  line ends "and 2 items".
+- A field's rename or removal that rewrites items first counts them. Without `--yes` it's refused
+  with the count, "this change affects 2 items. Run the command again with `--yes` to confirm.", and
+  writes nothing. If Core rejects the field change, print the reason without asking for
+  `--yes`. Read-only items are refused even with `--yes`: "these items are read-only:", then
+  one indented line per item, its path from the folder the command runs in.
+- An item that still couldn't be rewritten after the change prints in yellow, with its path and why,
+  then how to finish: the same rename again, or `nido unset` for a removal, with each argument
+  quoted when a shell needs it. It exits 1.
+- An item whose frontmatter can't be read may not have the field, so it prints in yellow: "The
+  frontmatter in `<path>` couldn't be read. Fix the frontmatter, then run the same command again."
+  The change saved, so it exits 0.
+- A view's rename or removal then changes the Collection blocks in other pages that list it, as the
+  Web app's save does, and the line ends "and in 1 page that shows it" ("and from" for a removal). A
+  page that couldn't be written prints in yellow, "still lists the view `Board`", with why and how
+  to fix it: "Replace `Board` with `Cards` in the Collection block." It exits 1. When the Nest's
+  pages can't be read to check, a yellow line says so, and it exits 0.
+- The success verb is bold green, and the type in parentheses is secondary text.
+- What the change leaves wrong, such as a value that doesn't fit a field's new type, prints in
+  yellow on stderr.
+- A refusal prints one red line, "Unable to create the field `<name>` in `<path>`: <reason>", and
+  exits 1 with nothing written. A type or layout Nido doesn't have lists the ones it has.
+
 ## Create, assess, and convert commands
 
 Use the same vocabulary everywhere.

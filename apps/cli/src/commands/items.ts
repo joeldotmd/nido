@@ -30,7 +30,7 @@ export type ItemsCommandDeps = {
 
 export type ItemsCommandOptions = { view?: string };
 
-const LAYOUT_LABELS: Readonly<Record<ViewLayout, string>> = {
+export const LAYOUT_LABELS: Readonly<Record<ViewLayout, string>> = {
   list: "List",
   table: "Table",
   board: "Board",
@@ -40,9 +40,9 @@ const LAYOUT_LABELS: Readonly<Record<ViewLayout, string>> = {
 
 const CURRENT_PATH = "(Current path)";
 
-const listedPath = (path: string) => (path === "." ? `. ${secondary(CURRENT_PATH)}` : path);
+export const listedPath = (path: string) => (path === "." ? `. ${secondary(CURRENT_PATH)}` : path);
 
-const messagePath = (path: string) =>
+export const messagePath = (path: string) =>
   `\`${pathStyle(path)}\`${path === "." ? ` ${CURRENT_PATH}` : ""}`;
 
 /** Print the title and path, then indent each visible field that has a value. */
