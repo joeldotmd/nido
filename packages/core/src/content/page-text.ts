@@ -1,0 +1,25 @@
+/**
+ * Core's Page writer for the browser, as `@nido/core/page-text`: a Page's text with edits written
+ * into it, as a save writes them, for copying what's shown before it has saved. Everything it
+ * reaches reads only the text it's given, never a file; `browser-entries.test.ts` keeps it that way.
+ */
+
+import type { PageEdit } from "./content-contract.js";
+import { frontmatterBounds } from "./frontmatter-bounds.js";
+import { mdastParser } from "./markdown/mdast-parser.js";
+import { applyPageEdits } from "./page-edit/apply-page-edits.js";
+
+/**
+ * `text`, a Page's file after any BOM, with `edits` written in as a save would write them; null
+ * when an edit can't be written. Keys and positions are those of the document read from `text`.
+ */
+export function textWithEdits(text: string, edits: PageEdit[]): string | null {
+  const result = applyPageEdits(text, edits, { parser: mdastParser });
+  return result.ok ? result.text : null;
+}
+
+/** A Page's text without its properties: what follows the frontmatter and the blank lines after it. */
+export function pageBody(text: string): string {
+  const bounds = frontmatterBounds(text);
+  return bounds === null ? text : text.slice(bounds.bodyStart).replace(/^(?:[ \t]*\r?\n)+/u, "");
+}

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { demoItem } from "../../../.storybook/demo-items";
 import { withWorkspace } from "../../../.storybook/story-router";
 import { ItemActionsMenu } from "./ItemActionsMenu";
@@ -17,7 +17,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "An item's More actions menu, on the editor's toolbar and on each Contents card and row. In the one order of an item's actions, in groups over separators: with `barActions` (Contents cards and rows, and the Page bar while it's too narrow for its buttons), Favorite, Share and Copy link; then, in a Nest, Copy path and Copy full path, in the same group, which copy the item's path inside the Nest and its full path on disk; then Rename and Move where items can be moved, and Download for a file when it's given the item; then History and View details, always; last, in red, Move to trash where items can be moved, never for the Nest's top. Share isn't available yet; Favorite, Copy link and History do nothing yet here.",
+          "An item's More actions menu, on the editor's toolbar and on each Contents card and row. In the one order of an item's actions, in groups over separators: with `barActions` (Contents cards and rows, and the Page bar while it's too narrow for its buttons), Favorite, Share and Copy link; then, in a Nest, Copy path and Copy full path, in the same group, which copy the item's path inside the Nest and its full path on disk; then, for Pages, Copy Page contents and Copy as plain text in their own group; then Rename and Move where items can be moved, and Download for a file when it's given the item; then History and View details, always; last, in red, Move to trash where items can be moved, never for the Nest's top. Share isn't available yet; Favorite, Copy link and History do nothing yet here.",
       },
     },
   },
@@ -384,5 +384,80 @@ export const DeleteKey: Story = {
     await waitFor(() => expect(deleteItem).toHaveBeenCalledWith(pdf, button));
     await expect(moveToTrash).not.toHaveBeenCalled();
     await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
+  },
+};
+
+const note = demoItem("inbox/quick-note.md");
+
+/** What the clipboard got from one pick of `row`, by type. */
+async function copiedBy(row: string): Promise<Record<string, string>> {
+  const write = spyOn(navigator.clipboard, "write").mockResolvedValue(undefined);
+  try {
+    await userEvent.click(await within(document.body).findByRole("menuitem", { name: row }));
+    await waitFor(() => expect(write).toHaveBeenCalledOnce());
+    const [items] = write.mock.calls[0] ?? [[]];
+    const [item] = items;
+    if (!item) throw new Error("Nothing was copied.");
+    const texts = item.types.map(async (type) => [type, await (await item.getType(type)).text()]);
+    return Object.fromEntries(await Promise.all(texts));
+  } finally {
+    write.mockRestore();
+  }
+}
+
+/**
+ * A Page has Copy Page contents and Copy as plain text, a separate group after Copy full path. The
+ * first copies the Page's formatting, as HTML and as Markdown without its properties; the second,
+ * its words only.
+ */
+export const CopyAPage: Story = {
+  args: { label: "More actions for quick-note.md", item: note, barActions: true, link: () => "/n" },
+  play: async ({ canvasElement }) => {
+    const open = () =>
+      userEvent.click(
+        within(canvasElement).getByRole("button", { name: "More actions for quick-note.md" }),
+      );
+    await open();
+    await within(document.body).findByRole("menu");
+    await expect(await menuRows()).toEqual([
+      "Favorite",
+      "Share",
+      "Copy link",
+      "Copy path",
+      "Copy full path",
+      "—",
+      "Copy Page contents",
+      "Copy as plain text",
+      "—",
+      "Download",
+      "—",
+      "History",
+      "View details",
+    ]);
+    const contents = await copiedBy("Copy Page contents");
+    await expect(contents["text/plain"]).toBe("A note without frontmatter.\n");
+    await expect(contents["text/html"]).toContain("<p>A note without frontmatter.</p>");
+    await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
+    await open();
+    await expect(await copiedBy("Copy as plain text")).toEqual({
+      "text/plain": "A note without frontmatter.",
+    });
+  },
+};
+
+/** Anything but a Page has neither. */
+export const NoCopyForOtherItems: Story = {
+  args: { item: pdf, barActions: true, link: () => "/n" },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "More actions for sample.pdf" }),
+    );
+    await within(document.body).findByRole("menuitem", { name: "Copy link" });
+    await expect(
+      within(document.body).queryByRole("menuitem", { name: "Copy Page contents" }),
+    ).toBeNull();
+    await expect(
+      within(document.body).queryByRole("menuitem", { name: "Copy as plain text" }),
+    ).toBeNull();
   },
 };

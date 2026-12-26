@@ -45,6 +45,16 @@ export const ITEM_ACTIONS = {
   },
   "copy-path": { label: "Copy path", icon: "ui.action.copy", disabled: false },
   "copy-full-path": { label: "Copy full path", icon: "ui.action.copy", disabled: false },
+  "copy-contents": {
+    label: "Copy Page contents",
+    icon: "ui.action.copy-contents",
+    disabled: false,
+  },
+  "copy-plain-text": {
+    label: "Copy as plain text",
+    icon: "ui.action.copy-plain-text",
+    disabled: false,
+  },
   rename: { label: "Rename", icon: "ui.action.rename", disabled: false },
   move: { label: "Move", icon: "ui.action.move", disabled: false },
   download: { label: "Download", icon: "ui.action.download", disabled: false },
@@ -89,6 +99,7 @@ export type ItemActionId = keyof typeof ITEM_ACTIONS;
 export const ITEM_ACTION_GROUPS = [
   ["new-page", "new-folder", "new-file", "new-project"],
   ["favorite", "share", "copy-link", "copy-path", "copy-full-path"],
+  ["copy-contents", "copy-plain-text"],
   ["rename", "move", "download", "upload-files", "upload-folder"],
   ["history", "details"],
   ["move-to-trash", "delete"],

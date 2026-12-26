@@ -24,6 +24,7 @@ import {
 } from "./item-actions";
 import { canRename, isNestTop, type RenamePlace, useMoveActions } from "./move/move-actions";
 import { useNewItemActions } from "./new-item/new-item-rows";
+import { usePageCopyActions } from "./page/use-page-copy";
 import { useDeleteActions } from "./trash/DeleteProvider";
 import { useTrashActions } from "./trash/MoveToTrashProvider";
 
@@ -36,7 +37,8 @@ import { useTrashActions } from "./trash/MoveToTrashProvider";
  * Contents cards and rows always, and on the Page bar while it's too narrow for its buttons.
  * Copy link copies the address `link` gives; it's left out without one or where the browser has no
  * clipboard. Then, given its `item` in a Nest, Copy path and Copy full path, everywhere, with the
- * same clipboard rule (`useCopyPathActions`). Then, given its `item`: Rename, which turns its name
+ * same clipboard rule (`useCopyPathActions`). For a Page, Copy Page contents and Copy as plain text
+ * (`usePageCopyActions`). Then, given its `item`: Rename, which turns its name
  * in `renamePlace` into a field, and Move, which opens the dialog to pick its folder, except for
  * the Nest's top and where items can't be moved; Download, a file as it is and anything that
  * holds items as a zip; and Upload files and Upload folder into anything that holds items, where
@@ -81,6 +83,7 @@ export function ItemActionsMenu({
   });
   const download = useDownloadAddress(item);
   const upload = useUploadActions(item);
+  const copies = usePageCopyActions(item);
   const movable = moves && item && canRename(item) ? { moves, item } : null;
   const copyLink = copyLinkHandler(link);
   const copyPaths = useCopyPathActions(item);
@@ -93,6 +96,7 @@ export function ItemActionsMenu({
     "copy-link": barActions && copyLink ? { onSelect: copyLink } : undefined,
     // On the Page bar too, which has no buttons for them.
     ...copyPaths,
+    ...copies,
     rename:
       movable && renamePlace
         ? {

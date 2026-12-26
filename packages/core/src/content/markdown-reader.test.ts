@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { readMarkdownBlocks, schemeLinkTarget } from "./markdown-reader.js";
 
 describe("readMarkdownBlocks", () => {
@@ -40,42 +39,4 @@ describe("schemeLinkTarget", () => {
     expect(schemeLinkTarget("notes/plan.md")).toBeNull();
     expect(schemeLinkTarget("#goals")).toBeNull();
   });
-});
-
-/** The packages the browser entry may reach: the Markdown parser's, and the ID library. */
-const ALLOWED_PACKAGES = new Set([
-  "mdast-util-from-markdown",
-  "mdast-util-gfm",
-  "micromark-extension-gfm",
-  "micromark-util-character",
-  "uuidv7",
-]);
-
-const TYPE_IMPORT = /^import type \{[^}]*\} from "[^"]+";$/gmu;
-const EXPORT_TYPE = /^export type \{[^}]*\} from "[^"]+";$/gmu;
-const SPECIFIER = /\b(?:from|import)\s*\(?\s*"([^"]+)"|\brequire\s*\(\s*"([^"]+)"/gu;
-
-/** Every module `entry` reaches through imports that stay in the bundle, files and packages. */
-function reachedModules(entry: URL): { files: string[]; packages: Set<string> } {
-  const files: string[] = [];
-  const packages = new Set<string>();
-  const walk = (url: URL) => {
-    if (files.includes(url.pathname)) return;
-    files.push(url.pathname);
-    const code = readFileSync(url, "utf8").replace(TYPE_IMPORT, "").replace(EXPORT_TYPE, "");
-    for (const match of code.matchAll(SPECIFIER)) {
-      const specifier = (match[1] ?? match[2])!;
-      if (specifier.startsWith(".")) walk(new URL(specifier.replace(/\.js$/u, ".ts"), url));
-      else packages.add(specifier);
-    }
-  };
-  walk(entry);
-  return { files, packages };
-}
-
-// The Web bundles this entry, so nothing it reaches may touch files or Node.
-test("reaches only the parser's packages, and no Node built-in", () => {
-  const { files, packages } = reachedModules(new URL("./markdown-reader.ts", import.meta.url));
-  expect(files.some((file) => file.endsWith("/markdown/mdast-parser.ts"))).toBe(true);
-  expect([...packages].filter((name) => !ALLOWED_PACKAGES.has(name))).toEqual([]);
 });

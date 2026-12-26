@@ -20,6 +20,7 @@ import {
 } from "./item-actions";
 import { canRename, isNestTop, type RenamePlace, useMoveActions } from "./move/move-actions";
 import { useNewItemActions } from "./new-item/new-item-rows";
+import { usePageCopyActions } from "./page/use-page-copy";
 import { useDeleteActions } from "./trash/DeleteProvider";
 import { useTrashActions } from "./trash/MoveToTrashProvider";
 import { WorkspaceContext } from "./workspace-context";
@@ -61,6 +62,7 @@ export function openKeyboardMenuUnder(event: MouseEvent<HTMLElement>, item: HTML
  * - Copy link, given `link`, its public address; left out where the browser has no clipboard, as
  *   on an address that isn't secure. Then, in a Nest, Copy path and Copy full path
  *   (`useCopyPathActions`), with the same rule.
+ * - For a Page, Copy Page contents and Copy as plain text (`usePageCopyActions`).
  * - Rename, given the `place` it's shown, which turns its name there into a field, and Move, which
  *   opens the dialog to pick its folder. Neither shows for the Nest's top or where items can't be
  *   moved. In a Nest, Download: a file as it is, anything that holds items as a zip. Upload files
@@ -104,6 +106,7 @@ export function ItemContextMenu({
   const workspace = useContext(WorkspaceContext);
   const download = useDownloadAddress(item);
   const upload = useUploadActions(item);
+  const copies = usePageCopyActions(item);
   const movable = moves && item && canRename(item) ? { moves, item } : null;
   const all = item ?? null;
   const copyLink = copyLinkHandler(link);
@@ -115,6 +118,7 @@ export function ItemContextMenu({
     share: all ? {} : undefined,
     "copy-link": copyLink ? { onSelect: copyLink } : undefined,
     ...copyPaths,
+    ...copies,
     rename:
       movable && place
         ? {

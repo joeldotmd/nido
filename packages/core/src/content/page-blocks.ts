@@ -11,7 +11,7 @@ import type {
   TableAlign,
 } from "./content-contract.js";
 import { pastContainers, textWithoutContainers } from "./container-text.js";
-import { nidoTitleId, type LinkReference } from "./link-resolution.js";
+import { nidoTitleId, type LinkReference } from "./link-reference.js";
 import type { ParsedBlock, ParsedInline } from "./markdown/markdown-parser.js";
 import { columnCount, tableLock } from "./tables/table-source.js";
 

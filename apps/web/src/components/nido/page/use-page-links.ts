@@ -18,26 +18,35 @@ function guessKind(path: string): ItemKind {
 }
 
 /**
- * Where the open Nest's Page links and images go. A trashed Page's own pictures come from the
- * trash; anything else from the Nest.
+ * Where a Nest's Page links and images go, given the router and the Nest. A trashed Page's own
+ * pictures come from the trash (`entryFor`); anything else from the Nest.
  */
+export function pageLinksOf(
+  router: ReturnType<typeof useRouter>,
+  nest: { id: string; param: string },
+  entryFor: (path: string) => string | undefined,
+): PageLinks {
+  return {
+    item(target: ItemLinkTarget) {
+      const { path, id, fragment } = target;
+      const link = itemLink(nest.param, { kind: guessKind(path), name: baseName(path), path, id });
+      const location = router.buildLocation({
+        ...link,
+        hash: fragment ? fragmentId(fragment) : undefined,
+      });
+      return { href: location.publicHref, route: location.href };
+    },
+    raw: (path: string) => rawUrl(nest.id, path, { entry: entryFor(path) }),
+  };
+}
+
+/** Where the open Nest's Page links and images go (`pageLinksOf`). */
 export function usePageLinks(): PageLinks {
   const router = useRouter();
   const { nest, nestParam } = useWorkspace();
   const entryFor = useEntryFor();
   return useMemo(
-    () => ({
-      item(target: ItemLinkTarget) {
-        const { path, id, fragment } = target;
-        const link = itemLink(nestParam, { kind: guessKind(path), name: baseName(path), path, id });
-        const location = router.buildLocation({
-          ...link,
-          hash: fragment ? fragmentId(fragment) : undefined,
-        });
-        return { href: location.publicHref, route: location.href };
-      },
-      raw: (path: string) => rawUrl(nest.id, path, { entry: entryFor(path) }),
-    }),
+    () => pageLinksOf(router, { id: nest.id, param: nestParam }, entryFor),
     [router, nest.id, nestParam, entryFor],
   );
 }
