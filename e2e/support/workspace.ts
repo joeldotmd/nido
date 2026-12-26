@@ -142,3 +142,19 @@ export const editorScroller = (page: Page) =>
 
 export const editorScroll = (page: Page) =>
   editorScroller(page).evaluate((element) => element.scrollTop);
+
+/**
+ * Presses and holds one finger on `locator`'s middle for longer than a long press takes, then
+ * lifts it: on a touch screen, that opens the element's menu.
+ */
+export async function pressAndHold(page: Page, locator: Locator): Promise<void> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("The element has no box.");
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  // A long press opens the menu after 700 ms (`ContextMenuTrigger`).
+  await page.waitForTimeout(1000);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}

@@ -143,6 +143,8 @@ function keepTab<T extends React.KeyboardEvent & { preventBaseUIHandler(): void 
 }
 
 const COLLISION_AVOIDANCE = { side: "flip", align: "shift", fallbackAxisSide: "none" } as const;
+/** A context menu that fits on neither side of the pointer, as on a phone, opens below it. */
+const CONTEXT_COLLISION_AVOIDANCE = { ...COLLISION_AVOIDANCE, fallbackAxisSide: "end" } as const;
 
 /** A menu's portal, positioner and popup, placed as before. */
 function MenuPopup({
@@ -188,7 +190,7 @@ function MenuPopup({
         // Where it doesn't fit, a menu flips to the other side and slides along its trigger or the
         // pointer, as before. Base UI's would line a dropdown up with the trigger's other edge,
         // and slide a context menu sideways instead of flipping it.
-        collisionAvoidance={COLLISION_AVOIDANCE}
+        collisionAvoidance={kind === "context" ? CONTEXT_COLLISION_AVOIDANCE : COLLISION_AVOIDANCE}
         positionMethod="fixed"
         className="z-50 min-w-max"
       >

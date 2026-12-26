@@ -8,18 +8,20 @@ import { SIDE_PANEL_WIDTH, SidePanel, type SidePanelPosition } from "./SidePanel
 
 /**
  * A side panel beside a main panel, with a button that opens it again once it's closed: its top
- * row has its toggle and a view's name, and its bar holds one icon.
+ * row has a view's name, and its bar holds its toggle, then one icon.
  */
 function SidePanelExample({
   position,
   beside,
   initialWidth,
   maximized = false,
+  rowSlidesAway = false,
 }: {
   position: SidePanelPosition;
   beside: boolean;
   initialWidth?: number;
   maximized?: boolean;
+  rowSlidesAway?: boolean;
 }) {
   const [open, setOpen] = useState(true);
   const [width, setWidth] = useState(initialWidth ?? SIDE_PANEL_WIDTH[position].initial);
@@ -32,6 +34,11 @@ function SidePanelExample({
       width={width}
       onWidthChange={setWidth}
       maximized={maximized}
+      topRow={
+        rowSlidesAway
+          ? { "data-maximize-row": true, className: "absolute inset-x-0 top-0 -translate-y-full" }
+          : undefined
+      }
       header={<h2 className="text-ui-base truncate px-2 font-semibold">notes.md</h2>}
       toggle={(close) => (
         <Button
@@ -81,7 +88,7 @@ const meta = {
       story: { inline: false, height: "28rem" },
       description: {
         component:
-          "A panel at the left or right edge of the window (`position`), beside the main panel, such as the Explorer on the left and an item's details on the right. Its top row holds its toggle at the panel's outer end and the shown view's header; below it, its activity bar sits at its outer edge beside the view. Maximized, it fills the window, with no resize edge and no toggle. Beside the main panel it keeps the width it's given; dragging its inner edge resizes it, as do the arrow keys, Home and End once the edge has focus. It never takes more than half the window. On narrow screens (`beside` off) it slides in from its own edge over a dimmed page, as a dialog, and on a phone it fills the screen: Escape, its toggle or a tap on the dimmed page closes it. Screen readers call it \"Left panel\" or \"Right panel\" either way.",
+          "A panel at the left or right edge of the window (`position`), beside the main panel, such as the Explorer on the left and an item's details on the right. Its top row holds the shown view's header; its activity bar runs down its outer edge beside the view, with its toggle at the top, in the panel's outer corner, level with the top row. Maximized, it fills the window, with no resize edge and no toggle. Beside the main panel it keeps the width it's given; dragging its inner edge resizes it, as do the arrow keys, Home and End once the edge has focus. It never takes more than half the window. On narrow screens (`beside` off) it slides in from its own edge over a dimmed page, as a dialog, and on a phone it fills the screen: Escape, its toggle or a tap on the dimmed page closes it. Screen readers call it \"Left panel\" or \"Right panel\" either way.",
       },
     },
   },
@@ -254,34 +261,56 @@ export const Maximized: Story = {
   },
 };
 
-/** The left panel's toggle comes first in its top row, and its bar sits at its left edge. */
-export const LeftTopRow: Story = {
-  args: { position: "left" },
+/** Maximized with its top row slid away, its bar runs up to the panel's top. */
+export const MaximizedRowSlidAway: Story = {
+  args: { maximized: true, rowSlidesAway: true },
   play: async ({ canvasElement }) => {
-    const panel = panelOf(canvasElement, "left");
-    const toggle = within(panel).getByRole("button", { name: "Close left panel" });
-    const name = within(panel).getByRole("heading", { name: "notes.md" });
-    await expect(toggle.getBoundingClientRect().right).toBeLessThanOrEqual(
-      name.getBoundingClientRect().left,
-    );
-    // One row: the toggle and the name share it.
-    await expect(
-      Math.abs(toggle.getBoundingClientRect().top - panel.getBoundingClientRect().top),
-    ).toBeLessThan(10);
+    const panel = panelOf(canvasElement, "right");
+    const bar = panel.querySelector("svg:not(button svg)")!.parentElement!;
+    await expect(bar.getBoundingClientRect().top).toBe(panel.getBoundingClientRect().top);
   },
 };
 
-/** The right panel's toggle is last in its top row, at the window's right edge. */
+/**
+ * Where `position`'s toggle sits: at the top of the bar, above its icon, in the panel's outer
+ * corner, and level with the name in the top row.
+ */
+async function toggleAtTopOfBar(canvasElement: HTMLElement, position: SidePanelPosition) {
+  const panel = panelOf(canvasElement, position);
+  const toggle = within(panel)
+    .getByRole("button", { name: `Close ${position} panel` })
+    .getBoundingClientRect();
+  const heading = within(panel).getByRole("heading", { name: "notes.md" });
+  const name = heading.getBoundingClientRect();
+  const row = heading
+    .closest<HTMLElement>("[class*='panel-header-height']")!
+    .getBoundingClientRect();
+  const iconElement = panel.querySelector("svg:not(button svg)")!;
+  const icon = iconElement.getBoundingClientRect();
+  const bar = iconElement.parentElement!.getBoundingClientRect();
+  const box = panel.getBoundingClientRect();
+  await expect(toggle.bottom).toBeLessThanOrEqual(icon.top);
+  await expect(
+    Math.abs(toggle.top + toggle.height / 2 - (name.top + name.height / 2)),
+  ).toBeLessThan(1);
+  if (position === "left") {
+    await expect(toggle.left - box.left).toBeLessThan(12);
+    // The bar runs up to the top, so the top row starts where it ends.
+    await expect(row.left).toBeGreaterThanOrEqual(bar.right - 0.5);
+  } else {
+    await expect(box.right - toggle.right).toBeLessThan(12);
+    // The bar runs up to the top, so the top row stops where it starts.
+    await expect(row.right).toBeLessThanOrEqual(bar.left + 0.5);
+  }
+}
+
+/** The left panel's toggle is at the top of its bar, in the top left corner. */
+export const LeftTopRow: Story = {
+  args: { position: "left" },
+  play: ({ canvasElement }) => toggleAtTopOfBar(canvasElement, "left"),
+};
+
+/** The right panel's toggle is at the top of its bar, in the top right corner. */
 export const RightTopRow: Story = {
-  play: async ({ canvasElement }) => {
-    const panel = panelOf(canvasElement, "right");
-    const toggle = within(panel).getByRole("button", { name: "Close right panel" });
-    const name = within(panel).getByRole("heading", { name: "notes.md" });
-    await expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
-      toggle.getBoundingClientRect().left,
-    );
-    await expect(
-      panel.getBoundingClientRect().right - toggle.getBoundingClientRect().right,
-    ).toBeLessThan(12);
-  },
+  play: ({ canvasElement }) => toggleAtTopOfBar(canvasElement, "right"),
 };

@@ -2,6 +2,7 @@ import type { ItemSummary } from "@nido/core/content-contract";
 import { useRef, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { type Breadcrumb, Breadcrumbs } from "./Breadcrumbs";
+import { PanelMaximizeButton } from "./panel-maximize";
 import { hiddenRowClasses, useMaximizedLayout } from "./use-maximize";
 import { useTabScroll } from "./use-tab-scroll";
 
@@ -14,7 +15,8 @@ import { useTabScroll } from "./use-tab-scroll";
  * once known, and is scrolled back there when the tab shows again. The bar is the `bar` container
  * whose width sets the breadcrumbs' room. `notice`, a trashed or deleted item's red bar, sits
  * under the bar across the page, and doesn't scroll with the content. `footer`, such as a chat's
- * message box, sits under the content and doesn't scroll with it either.
+ * message box, sits under the content and doesn't scroll with it either. A bar with no `actions`
+ * ends with its panel's Maximize; `actions` that have More actions put Maximize just before it.
  */
 export function WorkspacePage({
   crumbs,
@@ -54,7 +56,7 @@ export function WorkspacePage({
       >
         <div className="flex h-10 items-center justify-between gap-4 px-5">
           <Breadcrumbs items={crumbs} item={item} />
-          {actions}
+          {actions ?? <PanelMaximizeButton />}
         </div>
       </div>
       {notice}

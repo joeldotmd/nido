@@ -57,7 +57,10 @@ type TouchHandlers = Pick<
   "onTouchStart" | "onTouchMove" | "onTouchEnd" | "onTouchCancel"
 >;
 
-/** The top row's own class names and data attributes, such as a row Maximize slides away. */
+/**
+ * The top row's own class names and data attributes. `data-maximize-row` marks a row Maximize
+ * slides away: the bar then runs up to the panel's top.
+ */
 export type SidePanelTopRowProps = { className?: string } & {
   [data: `data-${string}`]: string | boolean | undefined;
 };
@@ -79,18 +82,18 @@ export type SidePanelProps = {
    */
   maximized?: boolean;
   /**
-   * The shown view's header and its buttons, ending with Maximize, in the panel's top row. The row
-   * is one line: `toggle` at the panel's outer end, the header filling the rest.
+   * The shown view's header and its buttons, ending with Maximize, in the panel's top row, beside
+   * the activity bar. The row is one line, the header filling it.
    */
   header?: ReactNode;
   /**
-   * The button that closes the panel, given `close`, at the top row's outer end: first on the
-   * left, last on the right. Beside the main panel, `close` gives focus to `returnFocus` when it
-   * had been in the panel.
+   * The button that closes the panel, given `close`, at the top of the activity bar, in the panel's
+   * outer corner, level with the top row. Without a bar, it's at the top row's outer end. Beside
+   * the main panel, `close` gives focus to `returnFocus` when it had been in the panel.
    */
   toggle?(close: () => void): ReactNode;
   topRow?: SidePanelTopRowProps;
-  /** The panel's activity bar, below the top row at the panel's outer edge. */
+  /** The panel's activity bar, at its outer edge from top to bottom, under `toggle`. */
   bar?: ReactNode;
   children: ReactNode;
   /** Its colors and border color, where they differ from the page's. */
@@ -126,8 +129,8 @@ export type SidePanelProps = {
  * smallest width where the main panel needs the room (`--main-panel-min-width`). Maximized, it
  * fills the window. Over the page, on narrow screens, it slides in from its own edge as a dialog,
  * fills the screen on a phone, and closes with Escape or a tap on the dimmed page too. Its top row
- * holds its toggle and the shown view's header; below it, its activity bar sits at its outer edge
- * beside the view. Screen readers call it "Left panel" or "Right panel" either way.
+ * holds the shown view's header; its activity bar runs down its outer edge beside the view, with its
+ * toggle at the top. Screen readers call it "Left panel" or "Right panel" either way.
  */
 export function SidePanel({
   position,
@@ -163,28 +166,52 @@ export function SidePanel({
     if (focusIn) returnFocus?.();
   };
   const shownToggle = maximized ? null : toggle?.(beside ? close : onClose);
-  const contents = (
-    <>
-      {header === undefined && shownToggle == null ? null : (
+  // The toggle goes at the top of the bar where there is one, otherwise in the top row.
+  const rowToggle = bar === undefined ? shownToggle : null;
+  const rowSlidesAway = maximized && topRow?.["data-maximize-row"] === true;
+  const barColumn =
+    bar === undefined ? null : rowSlidesAway ? (
+      bar
+    ) : (
+      // The cell above the bar stays while the toggle doesn't show, so the bar never moves.
+      <div className="grid shrink-0 grid-rows-[auto_minmax(0,1fr)]">
+        {/* Set in from the outer edge as the main panel's opener is, so it lands where that was. */}
         <div
-          {...topRow}
           className={cn(
-            "flex h-(--panel-header-height) shrink-0 items-center gap-(--bar-gap) border-b-(length:--panel-edge-width) px-(--bar-padding-x)",
-            rowBorder,
-            topRow?.className,
+            // The top row's bottom border, unseen, so the toggle sits level with the row's buttons.
+            "border-divider flex h-(--panel-header-height) items-center border-b-(length:--panel-edge-width) border-b-transparent",
+            position === "left"
+              ? "justify-start border-r-(length:--activity-bar-edge-width) pl-(--bar-padding-x)"
+              : "justify-end border-l-(length:--activity-bar-edge-width) pr-(--bar-padding-x)",
           )}
         >
-          {position === "left" ? shownToggle : null}
-          <div className="flex min-w-0 flex-1 items-center gap-(--bar-gap)">{header}</div>
-          {position === "right" ? shownToggle : null}
+          {shownToggle}
         </div>
-      )}
-      <div className="flex min-h-0 flex-1">
-        {position === "left" ? bar : null}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-        {position === "right" ? bar : null}
+        {bar}
       </div>
-    </>
+    );
+  const contents = (
+    <div className="flex min-h-0 flex-1">
+      {position === "left" ? barColumn : null}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {header === undefined && rowToggle == null ? null : (
+          <div
+            {...topRow}
+            className={cn(
+              "flex h-(--panel-header-height) shrink-0 items-center gap-(--bar-gap) border-b-(length:--panel-edge-width) px-(--bar-padding-x)",
+              rowBorder,
+              topRow?.className,
+            )}
+          >
+            {position === "left" ? rowToggle : null}
+            <div className="flex min-w-0 flex-1 items-center gap-(--bar-gap)">{header}</div>
+            {position === "right" ? rowToggle : null}
+          </div>
+        )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      </div>
+      {position === "right" ? barColumn : null}
+    </div>
   );
 
   if (!beside) {
