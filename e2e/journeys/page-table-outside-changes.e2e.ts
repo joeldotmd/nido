@@ -163,3 +163,54 @@ test("the same header cell changed here and on disk: both tables show, with no r
   // At once: a glow would fade by itself.
   expect(await page.locator(".nido-page-content .nido-outside-change").count()).toBe(0);
 });
+
+// An editor update can undo Shift+Home. Check the editor’s selection before replacing the text.
+async function selectBlock(page: Page, words: string) {
+  await expect(async () => {
+    await endOf(page, words);
+    await page.keyboard.press("Shift+Home");
+    expect(await editorSelection(page)).toEqual({
+      from: { text: words, offset: 0 },
+      to: { text: words, offset: words.length },
+    });
+  }).toPass({ timeout: 10_000 });
+}
+
+// Edit Tram while the Dinner save waits. Keeping both Dinner rows shifts Tram down one row.
+test("keeps both edits in the right table rows when the first save merges outside changes", async ({
+  page,
+  nido,
+}) => {
+  const { file, opened } = await openPage(page, nido, "table-outside-while-saving", PAGE);
+  let release = () => {};
+  const written = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = () => {};
+  const onItsWay = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const saves = "**/items/document/edits";
+  await page.route(saves, async (route) => {
+    started();
+    await written;
+    await route.fallback();
+  });
+  await selectBlock(page, "60");
+  await page.keyboard.insertText("45");
+  await onItsWay;
+  await selectBlock(page, "24");
+  await page.keyboard.insertText("20");
+  await writeFile(file, opened.replace(/\|\s*60\s*\|/, "| 70 |").replace(/\|\s*24\s*\|/, "| 30 |"));
+  release();
+  await page.unroute(saves);
+
+  await expect
+    .poll(() => saved(page, file))
+    .toMatch(
+      /\| Dinner\s*\| Ana \|\s*70 \|\n\| Dinner\s*\| Ana \|\s*45 \|\n\| Lunch\s*\| Sam \|\s*15 \|\n\| Tram\s*\| Sam \|\s*30 \|\n\| Tram\s*\| Sam \|\s*20 \|\n/,
+    );
+  // Each insertion gets its own save. Both Dinner rows (70 and 45) remain in the file,
+  // but only the Tram conflict gets a notification.
+  await expect(pairToasts(page)).toHaveCount(1, { timeout: 15_000 });
+});

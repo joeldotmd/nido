@@ -13,7 +13,12 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPageHeadCache, refreshNestCatalog, type PageDocument } from "@nido/core";
+import {
+  createPageHeadCache,
+  refreshNestCatalog,
+  savePageFile,
+  type PageDocument,
+} from "@nido/core";
 import type {
   EnsuredItemId,
   ItemDetails,
@@ -227,6 +232,89 @@ describe("POST /v1/nests/:nestId/items/document/edits", () => {
       report: { fromOutside: true },
     });
     expect(await fileText("inbox/plan.md")).toEndWith("one\n\nTWO\n\nadded elsewhere\n");
+  });
+
+  // The second edit uses the block positions the editor saw before the outside insertion.
+  test("returns the editor’s version so the next edit stays in the intended paragraph", async () => {
+    const { id, document } = await page("inbox/plan.md", "one\n\ntwo\n\nthree\n");
+    const outside = (await fileText("inbox/plan.md")).replace("one\n", "top\n\none\n");
+    await writeFile(join(nest.path, "inbox/plan.md"), outside);
+    const first = (
+      await save({
+        path: "inbox/plan.md",
+        id,
+        revision: document.revision,
+        startText: document.text,
+        startBom: document.bom,
+        edits: [retype(1, "TWO")],
+      })
+    ).json<PageSaveAnswer>();
+    if (first.status !== "saved" || first.own === undefined) throw new Error("no own edits");
+    const { revision, change, retake } = first.own;
+    expect(first.own.document).toBeUndefined();
+    expect(retake).toEqual([]);
+    const own = document.text.slice(0, change.from) + change.text + document.text.slice(change.to);
+    expect(own).toEndWith("one\n\nTWO\n\nthree\n");
+
+    const second = await save({
+      path: "inbox/plan.md",
+      id,
+      revision,
+      startText: own,
+      startBom: document.bom,
+      edits: [retype(2, "THREE")],
+    });
+    expect(second.json<PageSaveAnswer>()).toMatchObject({ status: "saved" });
+    expect(await fileText("inbox/plan.md")).toEndWith("top\n\none\n\nTWO\n\nTHREE\n");
+  });
+
+  test("returns the parsed document when Core interprets the editor’s changes differently", async () => {
+    const { id, document } = await page("inbox/plan.md", "one\n\ntwo\n\nthree\n");
+    const outside = (await fileText("inbox/plan.md")).replace("one\n", "top\n\none\n");
+    await writeFile(join(nest.path, "inbox/plan.md"), outside);
+    const html: PageEdit = {
+      parent: null,
+      from: 1,
+      to: 2,
+      blocks: [
+        {
+          kind: "new",
+          data: {
+            type: "paragraph",
+            inline: [
+              { type: "html", source: "<div>" },
+              { type: "text", value: " x" },
+            ],
+          },
+          continues: "b1",
+          children: [],
+        },
+      ],
+    };
+    const answer = (
+      await save({
+        path: "inbox/plan.md",
+        id,
+        revision: document.revision,
+        startText: document.text,
+        startBom: document.bom,
+        edits: [html],
+      })
+    ).json<PageSaveAnswer>();
+    if (answer.status !== "saved" || answer.own === undefined) throw new Error("no own edits");
+    expect(answer.own.retake).toEqual([{ parent: null, from: 1, to: 2, sent: 1 }]);
+    const own = answer.own.document;
+    if (own === undefined) throw new Error("no document");
+    const { change } = answer.own;
+    expect(own.text).toBe(
+      document.text.slice(0, change.from) + change.text + document.text.slice(change.to),
+    );
+    expect(own.revision).toBe(answer.own.revision);
+    expect(own.blocks.map((block) => block.data.type)).toEqual([
+      "paragraph",
+      "opaque",
+      "paragraph",
+    ]);
   });
 
   test("refuses a start text that doesn't give the start revision", async () => {
@@ -1003,6 +1091,48 @@ describe("POST /v1/nests/:nestId/items/document/edits", () => {
       });
       expect(response.statusCode).toBe(201);
       expect(await fileText(path)).toBe(document.text);
+    });
+
+    // Delete the Page after writing it to make the optional document unavailable.
+    test("reports a successful save without own if the optional document can’t be built", async () => {
+      const path = "inbox/plan.md";
+      const { id, document } = await page(path, "one\n\ntwo\n\nthree\n");
+      const outside = (await fileText(path)).replace("one\n", "top\n\none\n");
+      await writeFile(join(nest.path, path), outside);
+      let written = "";
+      await app.close();
+      app = Fastify();
+      const headCache = createPageHeadCache();
+      const hub = createNestChangeHub();
+      app.addHook("preClose", async () => hub.close());
+      const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache));
+      await registerPageSaveRoutes(app, {
+        homePath,
+        headCache,
+        idMaps,
+        save: async (...args) => {
+          const outcome = await savePageFile(...args);
+          if (outcome.status !== "saved" || outcome.own === undefined) return outcome;
+          written = await fileText(path);
+          await rm(join(nest.path, path));
+          // Request a replacement block so the route has to build the document after the file is gone.
+          const retake = [{ parent: null, from: 0, to: 1, sent: 0 }];
+          return { ...outcome, own: { ...outcome.own, retake } };
+        },
+      });
+      const response = await save({
+        path,
+        id,
+        revision: document.revision,
+        startText: document.text,
+        startBom: document.bom,
+        edits: [retype(1, "TWO")],
+      });
+      expect(response.statusCode).toBe(200);
+      const answer = response.json<PageSaveAnswer>();
+      expect(answer).toMatchObject({ status: "saved", report: { fromOutside: true } });
+      expect(answer).not.toHaveProperty("own");
+      expect(written).toEndWith("top\n\none\n\nTWO\n\nthree\n");
     });
 
     for (const [status, code] of [

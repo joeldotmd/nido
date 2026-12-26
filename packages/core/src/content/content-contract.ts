@@ -698,6 +698,18 @@ export type PageSaveAnswer =
       change: TextChange;
       retake: RetakeStretch[];
       report: MergeReport;
+      /**
+       * After a merge, `own` describes the starting text with only the editor’s edits applied.
+       * Its revision includes the original byte order mark. The editor uses this version for
+       * queued edits until it reads the merged file. The document is needed only when Core
+       * parses some blocks differently. Older servers omit `own`.
+       */
+      own?: {
+        revision: string;
+        change: TextChange;
+        retake: RetakeStretch[];
+        document?: PageDocument;
+      };
     }
   /** The file changed since the start revision: send the same save again with the start text. */
   | { status: "send-start-text" }

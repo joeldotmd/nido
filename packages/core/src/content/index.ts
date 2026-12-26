@@ -123,6 +123,7 @@ export { mediaInfoFor } from "./media-types.js";
 export {
   readPageDocument,
   readPageDocumentUnless,
+  pageDocumentOfText,
   readPageLinks,
   type PageLinkResolver,
   type ReadPageDocumentOptions,
