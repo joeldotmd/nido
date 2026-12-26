@@ -43,14 +43,19 @@ export function timelineWindow(
   const start = before === undefined ? 0 : newestFirst.findIndex(({ id }) => id === before) + 1;
   // An unknown `before` gives an empty window: the browser holds items this chat no longer has.
   const items = before !== undefined && start === 0 ? [] : newestFirst.slice(start, start + limit);
+  const older = newestFirst.slice(start + items.length);
+  // Only the oldest reply can extend past the limit. Its list keeps the row where the agent
+  // first sent it, so append the list if that row falls outside the window.
+  const cutTurn = items.at(-1)?.turnId;
+  const cutList = older.find(({ kind, turnId }) => kind === "plan" && turnId === cutTurn);
   const shown = new Set(items.map(({ turnId }) => turnId));
   return {
-    items,
+    items: cutList ? [...items, cutList] : items,
     turns: turns
       .filter(({ record }) => shown.has(record.id))
       .map(({ record }) => turnRecord(record)),
     requests: openRequests(events),
-    hasMore: items.length > 0 && start + items.length < newestFirst.length,
+    hasMore: items.length > 0 && older.length > 0,
     seq: live ? live.seq - 1 : seq,
   };
 }

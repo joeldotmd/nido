@@ -80,7 +80,10 @@ export type ThreadAnswer = z.infer<typeof ThreadAnswerSchema>;
 
 /** `GET threads/:id/timeline?before=&limit=`, as the query string has it. */
 export const TimelineQuerySchema = z.strictObject({
-  /** The oldest item the browser has; the window ends just before it. */
+  /**
+   * Send the ID of the oldest item that isn't a to-do list. Using an appended list would
+   * skip the rows between it and the window. The next window may include the same list.
+   */
   before: ItemIdSchema.optional(),
   limit: z.coerce.number().pipe(z.int().min(1).max(ChatsLimits.windowItems)).default(50),
 });
@@ -88,7 +91,8 @@ export type TimelineQuery = z.output<typeof TimelineQuerySchema>;
 
 /** A window of the timeline, newest first, with the turns its items belong to. */
 export const TimelineWindowSchema = z.strictObject({
-  items: z.array(TimelineItemSchema).max(ChatsLimits.windowItems),
+  /** The oldest reply may have its to-do list appended as one extra item. */
+  items: z.array(TimelineItemSchema).max(ChatsLimits.windowItems + 1),
   turns: z.array(TurnRecordSchema).max(ChatsLimits.windowItems),
   /** Requests waiting in the dock, so a reload shows them again. */
   requests: z.array(PendingRequestSchema).max(ChatsLimits.windowItems),

@@ -485,7 +485,7 @@ describe("the Chats contract", () => {
           seq: 0,
         }),
         TimelineWindowSchema,
-        ChatsLimits.windowItems,
+        ChatsLimits.windowItems + 1,
       ],
     ] as const)("%s holds at its limit and is refused past it", (_name, make, schema, limit) => {
       expect(schema.safeParse(make(limit)).success).toBe(true);
