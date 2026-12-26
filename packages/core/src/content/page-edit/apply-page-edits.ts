@@ -398,12 +398,33 @@ function clashes(edit: PageEdit, other: PageEdit, document: StartDocument): bool
 
 /**
  * At the same offset, an insert goes before a range that starts there. Inserts at one offset keep
- * the deepest-first order `groupEdits` gave them.
+ * the order set by `inWritingOrder`.
  */
 function inTextOrder(regions: TextRegion[]): TextRegion[] {
   return [...regions].sort(
     (left, right) => left.start - right.start || left.end - left.start - (right.end - right.start),
   );
+}
+
+/**
+ * When inserts share an offset at the start of a list or quote, write the outermost one first.
+ * Otherwise a paragraph above a list can become part of its first item. At the end, write the
+ * innermost insert first so the last item stays ahead of the paragraph below.
+ */
+function inWritingOrder(
+  regions: TextRegion[],
+  groups: EditGroup[],
+  document: StartDocument,
+): TextRegion[] {
+  const rank = (index: number) => {
+    const group = groups[index]!;
+    const depth = depthOf(group.parent);
+    return group.from < childrenOf(document, group.parent).length ? depth : -depth;
+  };
+  return regions
+    .map((region, index) => ({ region, rank: rank(index) }))
+    .sort((left, right) => left.rank - right.rank)
+    .map(({ region }) => region);
 }
 
 /** Whether `after` is `before` with only the regions replaced, every other byte the same. */
@@ -656,8 +677,9 @@ export function applyPageEdits(
       ),
     );
   }
-  let after = splice(text, regions);
-  if (!checkBytes(text, after, regions)) return changesOtherText();
+  const ordered = inWritingOrder(regions, groups, document);
+  let after = splice(text, ordered);
+  if (!checkBytes(text, after, ordered)) return changesOtherText();
   // `***` is as long as `---`, so the numbering points below still hold.
   after = dividerOffFirstLine(document, after);
   let written = readDocument(after, options.parser);
