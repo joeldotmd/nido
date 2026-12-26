@@ -4,6 +4,7 @@ import {
   type AtomicWriteFileSystem,
   type AtomicWriteOptions,
 } from "./atomic-write.js";
+import { takeFileLock } from "./file-lock.js";
 import type { FileSystem } from "./filesystem.js";
 
 export type ReplaceFileSystem = AtomicWriteFileSystem &
@@ -100,7 +101,8 @@ function keptMode(mode: number, kept: Kept): number {
  * `text` is written as given, so they stay only when it's an edit of the text read. The temp file
  * is private and flushed before the swap. Throws `not-a-file` for anything but a regular file,
  * `read-only` unless `writeAnyway`, and `changed` when the file is gone or no longer holds those
- * bytes at a swap.
+ * bytes at a swap. A short lock beside the file covers the check and the swap, so another
+ * process's swap can't fall in between; one that still holds it after a few seconds is `changed`.
  */
 export async function replaceFileText(
   fs: ReplaceFileSystem,
@@ -123,6 +125,10 @@ export async function replaceFileText(
   // Windows refuses to rename over a read-only file, so writing anyway lifts the mark first.
   const lift = writeAnyway && (options.platform ?? process.platform) === "win32";
   let lifted: number | undefined;
+  const wait =
+    options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  // Held from the check to the rename, so another process's swap can't fall in between.
+  let letGo: (() => Promise<void>) | undefined;
 
   try {
     await writeTextAtomic(fs, path, leadingBom(read) + text, {
@@ -137,6 +143,11 @@ export async function replaceFileText(
         if (before.mode !== undefined) await fs.chmod(tempPath, keptMode(before.mode, kept));
       },
       beforeRename: async () => {
+        if (!letGo) {
+          const taken = await takeFileLock(fs, path, wait, options.platform);
+          if (!taken) throw new ReplaceFileError("changed", "Another write to the file is running");
+          letGo = taken;
+        }
         const now = await fs.describe(path);
         if (now?.kind !== "file" || (await fileSha256(fs, path)) !== expected) {
           throw new ReplaceFileError("changed", "The file changed while it was written");
@@ -152,5 +163,7 @@ export async function replaceFileText(
     // The file wasn't replaced: put its read-only mark back.
     if (lifted !== undefined) await fs.chmod(path, lifted).catch(() => undefined);
     throw error;
+  } finally {
+    await letGo?.();
   }
 }
