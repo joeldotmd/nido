@@ -30,8 +30,9 @@ import { ariaShortcut, useShortcutHint, type ShortcutCommand } from "./keyboard-
 import { isMacPlatform } from "./use-show-hidden";
 import { tabPanel, type PanelPosition, type WorkspaceTab } from "./workspace-context";
 
-/** The panels "Move to…" lists, in order. The left panel joins them with FL 8. */
+/** The panels "Move to…" lists, in their order on screen. */
 export const MOVE_TO_PANELS = [
+  { position: "left", label: "Left panel" },
   { position: "main", label: "Main panel" },
   { position: "right", label: "Right panel" },
 ] as const satisfies readonly { position: PanelPosition; label: string }[];

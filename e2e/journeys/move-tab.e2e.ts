@@ -28,6 +28,19 @@ const heldTabs = (page: Page) =>
 const rightBar = (page: Page) =>
   rightPanel(page).getByRole("tablist", { name: "Right panel views" });
 
+/** The left panel: beside the page, or over it in a narrow window. */
+const leftPanel = (page: Page) =>
+  sidebarOverlays(page)
+    ? page.getByRole("dialog", { name: "Left panel" })
+    : page.getByRole("complementary", { name: "Left panel" });
+
+/** The left panel's own tab row, while it shows a tab it holds. */
+const leftHeldTabs = (page: Page) =>
+  leftPanel(page).getByRole("tablist", { name: "Open tabs in the left panel" }).getByRole("tab");
+
+/** The left panel's activity bar: its views, then the tabs it holds. */
+const leftBar = (page: Page) => leftPanel(page).getByRole("tablist", { name: "Contexts" });
+
 /** Opens `name` from the resources folder in a new tab after the one shown. */
 async function openResourceInNewTab(page: Page, name: string) {
   await expandInExplorer(page, "resources");
@@ -130,7 +143,9 @@ test("moves the main panel's last tab with the keys, which leaves its empty pane
     await page.keyboard.type("M");
     await expect(page.getByRole("menuitem", { name: "Move to…" })).toBeFocused();
     await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("menuitemcheckbox", { name: "Main panel" })).toBeFocused();
+    // The panels are in their order on screen: Left, Main, Right.
+    await expect(page.getByRole("menuitemcheckbox", { name: "Left panel" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     if (panel === "Right panel") await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
   };
@@ -345,11 +360,13 @@ test("never draws an item in both panels when the right panel reaches it in anot
   const panel = rightPanel(page);
   const back = panel.getByRole("button", { name: "Go back" });
 
-  // The right panel holds Alpha, and has a step ahead to Beta in Source.
+  // The right panel holds Alpha, and has a step ahead to Beta in Source. A link's Open follows it
+  // in the panel's tab.
   await page.goto(nido.nestPath);
   await openInExplorer(page, "one-mode", "alpha.md");
   await moveTo(page, page.getByRole("button", { name: "Tab actions" }), "Right panel");
-  await panel.getByRole("link", { name: "Beta" }).click({ modifiers: ["ControlOrMeta"] });
+  await panel.getByRole("link", { name: "Beta" }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Open", exact: true }).click();
   await expect(heldTabs(page)).toHaveText(["beta.md"]);
   await panel.getByRole("combobox", { name: "Mode" }).click();
   await page.getByRole("option", { name: "Source", exact: true }).click();
@@ -370,4 +387,219 @@ test("never draws an item in both panels when the right panel reaches it in anot
   await page.reload();
   await expect(heldTabs(page)).toHaveText(["alpha.md"]);
   await expect(panel.getByRole("heading", { name: "Alpha", exact: true })).toBeVisible();
+});
+
+test("moves a tab to the left panel, then to the right one and back, with a tab in each side panel at once", async ({
+  page,
+  nido,
+}) => {
+  // It moves tabs around, closes, reopens and reloads, which takes a while.
+  test.setTimeout(120_000);
+  const left = leftPanel(page);
+  const tourHeading = left.getByRole("heading", { name: "Syntax Tour", exact: true });
+  const held = leftBar(page).getByRole("tab", { name: "Syntax Tour" });
+  await page.goto(nido.nestPath);
+  await openResourceInNewTab(page, "syntax-tour");
+  await openResourceInNewTab(page, "manual-page");
+  await expect(mainTabs(page)).toHaveText(["Personal", "Syntax Tour", "Manual Page"]);
+  const explorerSearch = left.getByRole("textbox", { name: "Search files" });
+  const pagesSearch = left.getByRole("textbox", { name: "Search pages" });
+  await explorerSearch.fill("syn");
+
+  // It shows in the left panel, with the main panel's tab row in place of the Nest picker and
+  // Search, and an icon under the views.
+  await moveTo(page, mainTabs(page).nth(1), "Left panel", "right");
+  await expect(tourHeading).toBeVisible();
+  await expect(leftHeldTabs(page)).toHaveText(["Syntax Tour"]);
+  await expect(held).toHaveAttribute("aria-selected", "true");
+  await expect(left.getByRole("button", { name: /^Choose Nest/ })).toHaveCount(0);
+  await expect(left.getByRole("button", { name: "Search" })).toHaveCount(0);
+  await expect(mainTabs(page)).toHaveText(["Personal", "Manual Page"]);
+
+  // A tab in each side panel at once.
+  await moveTo(page, page.getByRole("button", { name: "Tab actions" }).last(), "Right panel");
+  await expect(heldTabs(page)).toHaveText(["Manual Page"]);
+  await expect(leftHeldTabs(page)).toHaveText(["Syntax Tour"]);
+  await expect(mainTabs(page)).toHaveText(["Personal"]);
+
+  // Picking a view only brings its list back: the main panel stays on its tab. The list works
+  // beside the held tab, which waits behind its icon.
+  await leftBar(page).getByRole("tab", { name: "Pages" }).click();
+  await expect(pagesSearch).toBeVisible();
+  await expect(left.getByRole("button", { name: /^Choose Nest/ })).toBeVisible();
+  await expect(held).toHaveAttribute("aria-selected", "false");
+  // Each list keeps its filter while the held tab shows in its place.
+  await pagesSearch.fill("man");
+  await held.click();
+  await expect(tourHeading).toBeVisible();
+  await leftBar(page).getByRole("tab", { name: "Pages" }).click();
+  await expect(pagesSearch).toHaveValue("man");
+  await leftBar(page).getByRole("tab", { name: "Explorer" }).click();
+  await expect(explorerSearch).toHaveValue("syn");
+  await explorerSearch.fill("");
+  await expect(mainTabs(page)).toHaveText(["Personal"]);
+  await expect(
+    page.locator("#workspace-tabpanel").getByRole("heading", { name: "Personal" }),
+  ).toBeVisible();
+  await expandInExplorer(page, "areas");
+  await expect(leftHeldTabs(page)).toHaveCount(0);
+
+  // Closed, the panel goes back to the view it showed last; reopened, the tab is back there, and
+  // after a reload too.
+  await held.click();
+  await leftBar(page).getByRole("tab", { name: "Pages" }).click();
+  await held.click();
+  await expect(tourHeading).toBeVisible();
+  await left.getByRole("button", { name: "Tab actions" }).click();
+  await page.getByRole("menuitem", { name: "Close tab", exact: true }).click();
+  await expect(held).toHaveCount(0);
+  await expect(leftBar(page).getByRole("tab", { name: "Pages" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await left.getByRole("button", { name: /^Choose Nest/ }).focus();
+  await page.keyboard.press("Alt+Shift+T");
+  await expect(tourHeading).toBeVisible();
+  await page.reload();
+  await expect(leftHeldTabs(page)).toHaveText(["Syntax Tour"]);
+  await expect(tourHeading).toBeVisible();
+
+  // Moving the tab to the right restores Pages on the left. Then move the tab back to the main panel.
+  await leftBar(page).getByRole("tab", { name: "Pages" }).click();
+  await held.click();
+  await moveTo(page, left.getByRole("button", { name: "Tab actions" }), "Right panel");
+  await expect(heldTabs(page)).toHaveText(["Syntax Tour", "Manual Page"]);
+  await expect(held).toHaveCount(0);
+  await expect(leftBar(page).getByRole("tab", { name: "Pages" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await moveTo(
+    page,
+    rightBar(page).getByRole("tab", { name: "Syntax Tour" }),
+    "Main panel",
+    "right",
+  );
+  await expect(mainTabs(page)).toHaveText(["Personal", "Syntax Tour"]);
+  await expect(
+    page.locator("#workspace-tabpanel").getByRole("heading", { name: "Syntax Tour", exact: true }),
+  ).toBeVisible();
+});
+
+/** Opens the left panel on its Explorer, which a tab it holds may be showing in place of. */
+async function showExplorer(page: Page) {
+  await openSidebar(page);
+  const explorer = leftBar(page).getByRole("tab", { name: "Explorer" });
+  if ((await explorer.getAttribute("aria-selected")) !== "true") await explorer.click();
+  await expect(leftPanel(page).getByRole("navigation", { name: "Explorer" })).toBeVisible();
+}
+
+test(
+  "opens a new tab in the main panel from a tab in either side panel, and a panel over the page closes for it",
+  layout,
+  async ({ page, nido }) => {
+    if ((page.viewportSize()?.width ?? 0) < 640) return;
+    test.setTimeout(90_000);
+    await mkdir(nido.at("new-tab-from-side"));
+    for (const side of ["left", "right"] as const) {
+      await writeFile(
+        nido.at("new-tab-from-side", `${side}-source.md`),
+        `# ${side} source\n\n[${side} target](${side}-target.md)\n`,
+      );
+      await writeFile(nido.at("new-tab-from-side", `${side}-target.md`), `# ${side} target\n`);
+    }
+    await page.goto(nido.nestPath);
+    const main = page.locator("#workspace-tabpanel");
+
+    for (const side of ["left", "right"] as const) {
+      const panel = side === "left" ? leftPanel(page) : rightPanel(page);
+      await showExplorer(page);
+      await openInExplorer(page, "new-tab-from-side", `${side}-source.md`);
+      await moveTo(
+        page,
+        page.getByRole("button", { name: "Tab actions" }).last(),
+        side === "left" ? "Left panel" : "Right panel",
+      );
+      await expect(panel.getByRole("heading", { name: `${side} source` })).toBeVisible();
+
+      // Ctrl+click opens the link in a new tab in the main panel; the held tab stays as it is.
+      await panel
+        .getByRole("link", { name: `${side} target` })
+        .click({ modifiers: ["ControlOrMeta"] });
+      await expect(mainTabs(page).last()).toHaveText(`${side}-target.md`);
+      await expect(main.getByRole("heading", { name: `${side} target` })).toBeVisible();
+      if (sidebarOverlays(page)) {
+        // Over the page, the panel closes, so the page that opened shows.
+        await expect(panel).toBeHidden();
+      } else {
+        await expect(panel.getByRole("heading", { name: `${side} source` })).toBeVisible();
+      }
+    }
+  },
+);
+
+test("shows the details View details picks from a tab in any panel, until the main panel shows another tab", async ({
+  page,
+  nido,
+}) => {
+  const right = rightPanel(page);
+  const detailsOf = (name: string) => right.getByRole("heading", { name, exact: true });
+  const viewDetails = async (within: Locator) => {
+    await within.getByRole("button", { name: "More actions" }).first().click();
+    await page.getByRole("menuitem", { name: "View details" }).click();
+  };
+  await page.goto(nido.nestPath);
+  await openResourceInNewTab(page, "syntax-tour");
+  await openResourceInNewTab(page, "manual-page");
+  await moveTo(page, mainTabs(page).nth(1), "Left panel", "right");
+  await moveTo(page, page.getByRole("button", { name: "Tab actions" }).last(), "Right panel");
+  await expect(mainTabs(page)).toHaveText(["Personal"]);
+  await expect(heldTabs(page)).toHaveText(["Manual Page"]);
+
+  // From the left panel's tab: Details shows it in place of the right panel's tab.
+  await viewDetails(leftPanel(page));
+  await expect(detailsOf("syntax-tour")).toBeVisible();
+  await expect(heldTabs(page)).toHaveCount(0);
+
+  // From the right panel's tab, picked again on its bar.
+  await rightBar(page).getByRole("tab", { name: "Manual Page" }).click();
+  await viewDetails(right);
+  await expect(detailsOf("manual-page")).toBeVisible();
+  await expect(heldTabs(page)).toHaveCount(0);
+
+  // Details follows the main panel again once another of its tabs shows.
+  await showExplorer(page);
+  await openInExplorer(page, "areas");
+  await expect(detailsOf("areas")).toBeVisible();
+});
+
+test("opens the left panel on a phone on what it showed last: a tab it holds, or its list", async ({
+  page,
+  nido,
+}) => {
+  const tourHeading = (within: Locator) =>
+    within.getByRole("heading", { name: "Syntax Tour", exact: true });
+  await page.goto(nido.nestPath);
+  await openResourceInNewTab(page, "syntax-tour");
+  await moveTo(page, page.getByRole("button", { name: "Tab actions" }), "Left panel");
+  await expect(tourHeading(leftPanel(page))).toBeVisible();
+
+  // The tab moved here in a wide window; on a phone the panel opens over the page, on that tab.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overlay = page.getByRole("dialog", { name: "Left panel" });
+  await page.getByRole("button", { name: "Open left panel" }).click();
+  await expect(tourHeading(overlay)).toBeVisible();
+  await expect(overlay.getByRole("button", { name: "Tab actions" })).toBeVisible();
+
+  // Its list, picked there, is what it opens on next.
+  await overlay
+    .getByRole("tablist", { name: "Contexts" })
+    .getByRole("tab", { name: "Explorer" })
+    .click();
+  await expect(overlay.getByRole("navigation", { name: "Explorer" })).toBeVisible();
+  await overlay.getByRole("button", { name: "Close left panel" }).click();
+  await expect(overlay).toBeHidden();
+  await page.getByRole("button", { name: "Open left panel" }).click();
+  await expect(overlay.getByRole("navigation", { name: "Explorer" })).toBeVisible();
+  await expect(tourHeading(overlay)).toHaveCount(0);
 });

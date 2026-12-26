@@ -6,7 +6,8 @@ import { withWorkspace } from "../../../.storybook/story-router";
 import { MoveActionsContext } from "./move/move-actions";
 import type { ActivityContext } from "./workspace-types";
 import { SIDE_PANEL_WIDTH, SidePanel } from "@nido/ui";
-import { ListViews, ListViewsBar, ListViewsHeader } from "./ListViews";
+import { ItemIcon } from "./ItemIcon";
+import { ListViews, ListViewsBar, ListViewsHeader, useListFilters } from "./ListViews";
 import { PanelToggle } from "./PanelToggle";
 
 /** The left panel with its views, its own view and open folders, as the shell keeps them. */
@@ -14,12 +15,17 @@ function SidebarStory({
   activePath = null,
   initialContext = "explorer",
   newItemFolder = ".",
+  heldTab = false,
 }: {
   activePath?: string | null;
   initialContext?: ActivityContext;
   newItemFolder?: string;
+  /** Whether the panel holds a tab, a Page, shown in place of the list. */
+  heldTab?: boolean;
 }) {
   const [context, setContext] = useState(initialContext);
+  const [heldShown, setHeldShown] = useState(heldTab);
+  const [filters, setFilter] = useListFilters();
   const [openPaths, setOpenPaths] = useState(() => new Set<string>());
   const [pageOpenPaths, setPageOpenPaths] = useState(() => new Set<string>());
   return (
@@ -34,20 +40,49 @@ function SidebarStory({
         className="nido-ui-navigation bg-sidebar text-sidebar-foreground border-sidebar-border"
         header={<ListViewsHeader />}
         toggle={(close) => <PanelToggle position="left" action="close" onClick={close} />}
-        bar={<ListViewsBar context={context} onContextChange={setContext} />}
+        bar={
+          <ListViewsBar
+            context={context}
+            onContextChange={setContext}
+            tabs={
+              heldTab
+                ? [
+                    {
+                      id: "held",
+                      label: "syntax-tour",
+                      icon: <ItemIcon kind="page" name="syntax-tour" size="default" />,
+                    },
+                  ]
+                : undefined
+            }
+            currentTab={heldShown ? "held" : null}
+            onChooseTab={() => setHeldShown(true)}
+            onShowList={() => setHeldShown(false)}
+          />
+        }
       >
-        <ListViews
-          context={context}
-          openPaths={openPaths}
-          selectedPaths={new Set()}
-          onFolderOpenChange={(path, open) => setOpenPaths((paths) => withPath(paths, path, open))}
-          pageOpenPaths={pageOpenPaths}
-          onPageFolderOpenChange={(path, open) =>
-            setPageOpenPaths((paths) => withPath(paths, path, open))
-          }
-          activePath={activePath}
-          newItemFolder={newItemFolder}
-        />
+        {heldShown ? (
+          <p role="tabpanel" aria-label="syntax-tour" className="p-4">
+            The held tab&apos;s page
+          </p>
+        ) : (
+          <ListViews
+            context={context}
+            openPaths={openPaths}
+            selectedPaths={new Set()}
+            onFolderOpenChange={(path, open) =>
+              setOpenPaths((paths) => withPath(paths, path, open))
+            }
+            pageOpenPaths={pageOpenPaths}
+            onPageFolderOpenChange={(path, open) =>
+              setPageOpenPaths((paths) => withPath(paths, path, open))
+            }
+            activePath={activePath}
+            newItemFolder={newItemFolder}
+            filters={filters}
+            onFilterChange={setFilter}
+          />
+        )}
       </SidePanel>
     </div>
   );
@@ -97,6 +132,32 @@ export const SettingsOnTheBar: Story = {
     await expect(canvas.getByRole("tabpanel", { name: "Explorer" })).not.toContainElement(settings);
     const bar = canvas.getByRole("tablist", { name: "Contexts" }).parentElement!;
     await expect(bar).toContainElement(settings);
+  },
+};
+
+/**
+ * A tab the left panel holds has an icon under the views, after a short line, above Settings.
+ * While it shows, no view is selected; picking one brings its list back, and the tab waits behind
+ * its icon.
+ */
+export const HeldTab: Story = {
+  args: { heldTab: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const bar = canvas.getByRole("tablist", { name: "Contexts" });
+    const held = within(bar).getByRole("tab", { name: "syntax-tour" });
+    await expect(held).toHaveAttribute("aria-selected", "true");
+    await expect(within(bar).getByRole("tab", { name: "Explorer" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    await expect(canvas.getByRole("tabpanel", { name: "syntax-tour" })).toBeVisible();
+
+    await userEvent.click(within(bar).getByRole("tab", { name: "Pages" }));
+    await expect(await canvas.findByRole("tabpanel", { name: "Pages" })).toBeVisible();
+    await expect(held).toHaveAttribute("aria-selected", "false");
+    await userEvent.click(held);
+    await expect(canvas.getByRole("tabpanel", { name: "syntax-tour" })).toBeVisible();
   },
 };
 
