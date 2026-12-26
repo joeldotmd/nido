@@ -252,7 +252,6 @@
     "rehype-harden": "1.1.9",
     "seroval": "1.6.12",
     "seroval-plugins": "1.6.12",
-    "shiki": "4.6.0",
     "signal-polyfill": "0.2.2",
     "streamdown": {
       "marked": "18.4.0",
