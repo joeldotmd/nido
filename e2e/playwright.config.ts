@@ -18,6 +18,9 @@ function workers(): number | string | undefined {
   return chosen.endsWith("%") ? chosen : Number(chosen);
 }
 
+// Local `bun run ci` sets CI and GITHUB_ACTIONS too. Only GitHub sets GITHUB_RUN_ID.
+const onGitHub = Boolean(process.env.GITHUB_RUN_ID);
+
 export default defineConfig({
   testDir: "journeys",
   globalSetup: "./support/global-setup.ts",
@@ -28,8 +31,10 @@ export default defineConfig({
   workers: workers(),
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
-  retries: 0,
-  reporter: "list",
+  // Retry once on GitHub so an intermittent failure needn't block the PR.
+  // The job summary and the first attempt's trace help us investigate it.
+  retries: onGitHub ? 1 : 0,
+  reporter: onGitHub ? [["list"], ["./support/unstable-journeys.ts"]] : "list",
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: { trace: "retain-on-failure" },

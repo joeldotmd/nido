@@ -21,10 +21,11 @@ export function gitIgnoreLookup(
   return async (path) => {
     const root = await canonicalRoot;
     const inner = innermostFirst.find((repository) => path.startsWith(`${repository}/`));
-    outer ??= git.findRepositoryRoot(root);
     let repositoryRoot: string | null;
-    if (inner === undefined) repositoryRoot = await outer;
-    else {
+    if (inner === undefined) {
+      outer ??= git.findRepositoryRoot(root);
+      repositoryRoot = await outer;
+    } else {
       let innerRoot = found.get(inner);
       if (!innerRoot) {
         innerRoot = git.findRepositoryRoot(join(root, inner));

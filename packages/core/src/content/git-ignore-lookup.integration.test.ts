@@ -45,8 +45,18 @@ describe("Git-ignored paths across a Nest", () => {
     try {
       await mkdir(join(alone, "drafts", ".git"), { recursive: true });
       await writeFile(join(alone, "drafts", "trip.md"), "");
-      const isIgnored = gitIgnoreLookup(alone, ["drafts"], nodeGitRepositoryService);
+      // An extra Git lookup at the Nest root can still be running during cleanup.
+      // Windows then refuses to remove the folder with EBUSY.
+      const asked: string[] = [];
+      const isIgnored = gitIgnoreLookup(alone, ["drafts"], {
+        ...nodeGitRepositoryService,
+        findRepositoryRoot: (path) => {
+          asked.push(path);
+          return nodeGitRepositoryService.findRepositoryRoot(path);
+        },
+      });
       expect(await isIgnored("drafts/trip.md")).toBe(false);
+      expect(asked).toEqual([join(await nodeGitRepositoryService.canonicalPath(alone), "drafts")]);
     } finally {
       await rm(alone, { recursive: true, force: true });
     }

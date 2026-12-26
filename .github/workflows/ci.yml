@@ -216,8 +216,9 @@ jobs:
       # Keep traces, error reports, and any screenshots for 7 days. Use the zero-based
       # job index because shard names contain a slash. Include the attempt so a rerun
       # can upload its own artifact.
+      # Upload even when the job passes so we keep the first attempt's trace after a retry.
       - name: Keep the failed journeys' traces
-        if: ${{ failure() && steps.changes.outputs.run == 'true' }}
+        if: ${{ !cancelled() && steps.changes.outputs.run == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: journeys-failures-shard-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
