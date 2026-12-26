@@ -168,6 +168,7 @@ export type CliDeps = {
   ): void | boolean | Promise<void | boolean>;
   recover(id: string | undefined, iconMode: CliIconMode): void | boolean | Promise<void | boolean>;
   undo(id: string): void | boolean | Promise<void | boolean>;
+  rename(path: string, title: string): void | Promise<void>;
   trashAdd(path: string, iconMode: CliIconMode): void | Promise<void>;
   trashList(iconMode: CliIconMode, show: TrashShow): void | Promise<void>;
   trashRestore(
@@ -820,6 +821,14 @@ export function createCli(deps: CliDeps) {
     if (!iconMode) return;
     await deps.recover(id, iconMode);
   });
+
+  cli
+    .command("rename <page> <title>", "Change a page title and rename its folder if needed")
+    .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .example('nido rename untitled "Trip plan"')
+    .action(async (path: string, title: string) => {
+      await deps.rename(String(path), String(title));
+    });
 
   cli
     .command("undo <id>", "Undo a change by its ID")

@@ -44,6 +44,7 @@ const TOP_LEVEL_COMMANDS = [
   ["convert <target> <type>", "Convert existing content"],
   ["copy <source> <target>", "Copy content safely"],
   ["move <source> <target>", "Move content safely"],
+  ["rename <page> <title>", "Change a page title and rename its folder if needed"],
   ["recover [id]", "Finish an interrupted move, copy or undo"],
   ["undo <id>", "Undo a change by its ID"],
   ["trash <action> [path]", "Manage the current Nest's trash"],
@@ -253,6 +254,15 @@ const COMMAND_HELP: Record<
       "Finish an interrupted move, copy or undo, or list the current Nest's unfinished transfers and undos.",
     usage: "nido recover [id] [...flags]",
     arguments: [["[id]", "Transfer or undo ID (default: list the unfinished transfers and undos)"]],
+  },
+  rename: {
+    description:
+      "Change a page title and rename its folder if needed. For a standalone Markdown file, use `nido move`.",
+    usage: "nido rename <page> <title> [...flags]",
+    arguments: [
+      ["<page>", "Path to the page's folder"],
+      ["<title>", "New title. Put it in quotes if it contains spaces."],
+    ],
   },
   undo: {
     description:

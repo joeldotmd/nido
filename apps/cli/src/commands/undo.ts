@@ -28,6 +28,7 @@ export function recoverLine(id: string): string {
 export function stepLine(step: UndoStep): string {
   if (step.action === "move") return `Moved \`${step.from}\` to \`${step.to}\``;
   if (step.action === "trash") return `Moved \`${step.path}\` to trash`;
+  if (step.action === "retitle") return `Restored the title of \`${step.path}\``;
   return `Restored \`${step.path}\``;
 }
 

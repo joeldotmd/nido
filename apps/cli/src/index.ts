@@ -27,6 +27,7 @@ import { contentTree } from "./commands/content-tree";
 import { contentCopy, contentMove } from "./commands/content-transfer";
 import { transferRecover } from "./commands/transfer-recover";
 import { undoCommand } from "./commands/undo";
+import { renameCommand } from "./commands/rename";
 import { deleteCommand } from "./commands/delete";
 import { trashAdd, trashEmpty, trashList, trashRestore } from "./commands/trash";
 import { linksBroken } from "./commands/links";
@@ -137,6 +138,10 @@ const cli = createCli({
   move: contentMove,
   recover: transferRecover,
   undo: undoCommand,
+  rename: async (...args) => {
+    await renameCommand(...args);
+    await refreshCatalogAfterLocalMutationFallback();
+  },
   trashAdd,
   trashList,
   trashRestore,
