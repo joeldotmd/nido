@@ -18,6 +18,7 @@ import { NewChat } from "@/components/chats/NewChat";
 import { ItemPage } from "@/components/nido/ItemPage";
 import { FolderPath } from "@/components/nido/FolderPath";
 import { LoadError } from "@/components/nido/LoadError";
+import { PageWithoutRow } from "@/components/nido/panel-maximize";
 import { useMoveActions } from "@/components/nido/move/move-actions";
 import { InlineCodeText } from "@/components/nido/InlineCodeText";
 import { wasLoaded } from "@/components/nido/page/kept-page";
@@ -46,6 +47,15 @@ function useChangeMode() {
     void navigate({ to: ".", search: (previous) => ({ ...previous, mode }), replace: true });
 }
 
+/** If the item never opened, show the error without keeping a tab for it. */
+function UnopenedPage({ children }: { children: ReactNode }) {
+  return (
+    <WithoutTab>
+      <PageWithoutRow>{children}</PageWithoutRow>
+    </WithoutTab>
+  );
+}
+
 /** `/n/<nest>`: the Nest's top folder, the listing's `parent`. */
 export function NestTopRoute() {
   const { nest } = useWorkspace();
@@ -55,9 +65,9 @@ export function NestTopRoute() {
   const top = useFolder(nest.id, ".", { showHidden });
   if (top.isError) {
     return (
-      <WithoutTab>
+      <UnopenedPage>
         <LoadError subject="folder" error={top.error} onRetry={() => void top.refetch()} />
-      </WithoutTab>
+      </UnopenedPage>
     );
   }
   return (
@@ -137,20 +147,20 @@ function PathForm({ path }: { path: string }) {
   }
   if (inTrash) {
     return (
-      <WithoutTab>
+      <UnopenedPage>
         <InsideTrashedView message={insideTrashedText(path, inTrash.insideTrashed.path)} />
-      </WithoutTab>
+      </UnopenedPage>
     );
   }
   if (item.isError) {
     return (
-      <WithoutTab>
+      <UnopenedPage>
         {item.error instanceof ApiError && item.error.kind === "not-found" ? (
           <NotFoundView />
         ) : (
           <LoadError subject="item" error={item.error} onRetry={() => void item.refetch()} />
         )}
-      </WithoutTab>
+      </UnopenedPage>
     );
   }
   // It shows loading until it moves to its address, unless it can't have an ID.
@@ -214,9 +224,9 @@ export function ItemRoute() {
   const parsed = parseTitleAndId(titleId);
   if (!parsed) {
     return (
-      <WithoutTab>
+      <UnopenedPage>
         <NotFoundView />
-      </WithoutTab>
+      </UnopenedPage>
     );
   }
   // Another item starts again, so a move or delete is only ever told about the item it happened to.
@@ -312,7 +322,11 @@ function ItemById({ id }: { id: string }) {
         <InsideTrashedView message={insideTrashedText(path, inTrash.insideTrashed.path)} />
       );
       // It was shown here until its folder was trashed: its tab stays, and shows it once it's back.
-      return found ? shown(view) : <WithoutTab>{view}</WithoutTab>;
+      return found ? (
+        shown(<PageWithoutRow>{view}</PageWithoutRow>)
+      ) : (
+        <UnopenedPage>{view}</UnopenedPage>
+      );
     }
     if (error instanceof ApiError && error.code === "item-not-found") {
       const lastSeen = error.details;
@@ -333,9 +347,9 @@ function ItemById({ id }: { id: string }) {
             : null;
       if (!where) {
         return (
-          <WithoutTab>
+          <UnopenedPage>
             <NotFoundView />
-          </WithoutTab>
+          </UnopenedPage>
         );
       }
       const { nestId, path, nearest } = where;
@@ -362,12 +376,16 @@ function ItemById({ id }: { id: string }) {
         <DeletedItemView item={{ nestId, nest: nestOf(nestId), path }} nearest={nearest} />
       );
       // It was shown here until a change on disk: its tab stays current, for the next page.
-      return found ? shown(view, true) : <WithoutTab>{view}</WithoutTab>;
+      return found ? (
+        shown(<PageWithoutRow>{view}</PageWithoutRow>, true)
+      ) : (
+        <UnopenedPage>{view}</UnopenedPage>
+      );
     }
     return (
-      <WithoutTab>
+      <UnopenedPage>
         <LoadError subject="item" error={error} onRetry={() => void details.refetch()} />
-      </WithoutTab>
+      </UnopenedPage>
     );
   }
   return shown(

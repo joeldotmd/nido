@@ -62,6 +62,59 @@ describe("starting addresses", () => {
   );
 });
 
+/** Limit queries to the main panel because side panels have their own Maximize buttons. */
+const mainPanel = () => within(document.querySelector<HTMLElement>('section[data-panel="main"]')!);
+
+/** Opens the sample PDF, maximizes the main panel, then opens `address` in it. */
+async function openMaximized(address: string) {
+  const router = renderNido(`${nest}/f/sample-pdf-${idOf("resources/samples/sample.pdf")}`);
+  await waitFor(
+    () => expect(screen.getByRole("heading", { name: "sample.pdf" })).toBeInTheDocument(),
+    firstPage,
+  );
+  fireEvent.click(await mainPanel().findByRole("button", { name: "Maximize" }));
+  expect(screen.queryByRole("button", { name: "Close left panel" })).toBeNull();
+  void router.navigate({ href: address });
+}
+
+async function restoreWithTheButton() {
+  const restore = mainPanel().getByRole("button", { name: "Maximize", pressed: true });
+  restore.focus();
+  fireEvent.click(restore);
+  expect(await screen.findByRole("button", { name: "Close left panel" })).toBeInTheDocument();
+  // Removing the Restore button should leave focus on the page.
+  expect(mainPanel().queryByRole("button", { name: "Maximize" })).toBeNull();
+  expect(document.activeElement).not.toBe(document.body);
+}
+
+describe("restoring the main panel", () => {
+  it(
+    "shows Restore on the “Not found” page",
+    async () => {
+      await openMaximized(`${nest}/f/sample-pdf`);
+      expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
+      await restoreWithTheButton();
+    },
+    firstPageTest.timeout,
+  );
+
+  it(
+    "shows Restore when an item fails to load",
+    async () => {
+      const failing = "01900000-0000-7000-8000-00000000fffd";
+      server.use(
+        http.get(`/v1/items/${failing}`, () =>
+          HttpResponse.json<ApiErrorBody>({ error: { code: "internal" } }, { status: 500 }),
+        ),
+      );
+      await openMaximized(`${nest}/f/broken-txt-${compactId(failing)}`);
+      expect(await screen.findByText(/^Unable to load this item\./)).toBeInTheDocument();
+      await restoreWithTheButton();
+    },
+    firstPageTest.timeout,
+  );
+});
+
 describe("item addresses", () => {
   it("opens an item by its ID alone and corrects the rest of the address in place", async () => {
     const router = renderNido(

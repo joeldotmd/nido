@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
 import { largePageBody } from "@nido/core/testing";
 import {
@@ -638,4 +638,24 @@ test("opens the left panel on a phone on what it showed last: a tab it holds, or
   await page.getByRole("button", { name: "Open left panel" }).click();
   await expect(overlay.getByRole("navigation", { name: "Explorer" })).toBeVisible();
   await expect(tourHeading(overlay)).toHaveCount(0);
+});
+
+test("restores the layout after deleting a folder on disk in the maximized right panel", async ({
+  page,
+  nido,
+}) => {
+  await mkdir(nido.at("short-lived"), { recursive: true });
+  await page.goto(nido.nestPath);
+  await openInExplorer(page, "short-lived");
+  await moveTo(page, shownTab(mainTabs(page)), "Right panel", "right");
+  const panel = rightPanel(page);
+  await expect(panel.getByRole("heading", { name: "short-lived" })).toBeVisible();
+  await panel.getByRole("button", { name: "Maximize" }).click();
+  await expect(page.locator("#workspace-tabpanel")).toBeHidden();
+
+  await rm(nido.at("short-lived"), { recursive: true });
+  await expect(panel.getByRole("heading", { name: "Not found" })).toBeVisible();
+  await panel.getByRole("button", { name: "Maximize", pressed: true }).click();
+  await expect(page.locator("#workspace-tabpanel")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Maximize" })).toHaveCount(0);
 });
