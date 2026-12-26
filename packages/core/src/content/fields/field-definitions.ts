@@ -14,18 +14,33 @@ import { isPlainObject } from "../../settings/settings-evaluate.js";
 import type { ReadLimit } from "./read-limit.js";
 import type { Spelling } from "./spelling.js";
 
-/** The types Nido reads now. Date and time, email, phone, person and the rest come later. */
+/** Field types Core can read. */
 export type FieldType =
-  "text" | "number" | "checkbox" | "date" | "single-choice" | "multi-choice" | "status" | "url";
+  | "text"
+  | "number"
+  | "checkbox"
+  | "date"
+  | "date-time"
+  | "date-range"
+  | "single-choice"
+  | "multi-choice"
+  | "status"
+  | "url"
+  | "email"
+  | "phone";
 export const FIELD_TYPES: readonly FieldType[] = [
   "text",
   "number",
   "checkbox",
   "date",
+  "date-time",
+  "date-range",
   "single-choice",
   "multi-choice",
   "status",
   "url",
+  "email",
+  "phone",
 ];
 
 /** Each status is in one of these, so Nido knows which items are finished. */
@@ -270,3 +285,103 @@ export function readFieldDefinitions(
   }
   return { fields, issues };
 }
+
+// Accept dates and times such as `2027-01-15T14:30`. Seconds, fractional seconds and a time zone
+// are optional. A space can replace `T`.
+const DATE_TIME =
+  /^(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/u;
+
+/** Check both the time format and whether the calendar date exists. */
+export function isDateTime(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const day = DATE_TIME.exec(value)?.[1];
+  return day !== undefined && isCalendarDate(day);
+}
+
+/** Return the calendar day as written, without converting time zones. */
+export const calendarDay = (value: string) => value.slice(0, 10);
+
+/**
+ * Build a sort key from the written date and time, ignoring the time zone.
+ * A date sorts before times on that day. Missing seconds count as zero,
+ * and zeros at the end of a fraction don't count.
+ */
+export function momentOf(value: string): string {
+  const time = /^.{10}[T ](\d{2}:\d{2})(:\d{2})?(\.\d+)?/u.exec(value);
+  if (time === null) return calendarDay(value);
+  const [, minute, second = ":00", fraction = ""] = time;
+  return `${calendarDay(value)}T${minute}${second}${fraction.replace(/\.?0+$/u, "")}`;
+}
+
+// Capture the date, time and UTC offset separately.
+const ZONED =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?(?:Z|([+-])(\d{2}):(\d{2}))$/u;
+
+/** Return milliseconds since the Unix epoch, or null if the time has no zone. */
+function instantOf(value: string): number | null {
+  const parts = ZONED.exec(value);
+  if (parts === null) return null;
+  const [
+    ,
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    second = "0",
+    fraction = "0",
+    sign,
+    zoneHour,
+    zoneMinute,
+  ] = parts;
+  const offset = (Number(zoneHour ?? 0) * 60 + Number(zoneMinute ?? 0)) * (sign === "-" ? -1 : 1);
+  const local = Date.UTC(
+    Number(year),
+    Number(month) - 1,
+    Number(day),
+    Number(hour),
+    Number(minute),
+  );
+  return local + (Number(second) + Number(fraction)) * 1000 - offset * 60_000;
+}
+
+/**
+ * Compare instants when both ends specify a time zone.
+ * Otherwise compare the dates and times as written.
+ */
+function endsFirst(start: string, end: string): boolean {
+  const [from, to] = [instantOf(start), instantOf(end)];
+  return from !== null && to !== null ? to < from : momentOf(end) < momentOf(start);
+}
+
+/**
+ * Read a start alone or a range such as `2027-01-15/2027-01-20`.
+ * Both ends must include times or both must omit them.
+ * Return `ends-first` for a reversed range and null for invalid input.
+ */
+export function readDateRange(
+  value: unknown,
+): { start: string; end: string | null } | "ends-first" | null {
+  if (typeof value !== "string") return null;
+  const parts = value.split("/");
+  const [start = "", end] = parts;
+  const date = isCalendarDate(start);
+  if (parts.length > 2 || !(date || isDateTime(start))) return null;
+  if (end === undefined) return { start, end: null };
+  if (date ? !isCalendarDate(end) : !isDateTime(end)) return null;
+  return endsFirst(start, end) ? "ends-first" : { start, end };
+}
+
+// Reject oversized email addresses and phone numbers before checking their format.
+const EMAIL_LENGTH = 254;
+const PHONE_LENGTH = 64;
+
+/** Check the email address format, for example `name@example.com`. */
+export const isEmail = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.length <= EMAIL_LENGTH &&
+  /^[^\s@]+@[^\s@]+\.[^\s@.][^\s@]*$/u.test(value);
+
+/** Accept common phone number formatting and optional extensions such as `x 12` or `ext. 12`. */
+export const isPhone = (value: string) =>
+  value.length <= PHONE_LENGTH && /^\+?[\d ().-]*\d[\d ().-]*(?:(?:x|ext\.?) *\d+)?$/iu.test(value);

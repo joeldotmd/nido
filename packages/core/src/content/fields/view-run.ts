@@ -17,7 +17,9 @@
 
 import type { CollectionView, FilterCondition, FilterGroup } from "./collection-views.js";
 import {
+  calendarDay,
   isCalendarDate,
+  momentOf,
   STATUS_GROUPS,
   type FieldChoice,
   type FieldDefinition,
@@ -115,12 +117,22 @@ function isValue(value: FieldValue, wanted: FilterCondition["value"], options: R
       return value.text === wanted;
     case "url":
       return value.url === wanted;
+    case "email":
+      return value.email === wanted;
+    case "phone":
+      return value.phone === wanted;
     case "number":
       return value.number === wanted;
     case "checkbox":
       return value.checked === wanted;
     case "date":
       return typeof wanted === "string" && matchesDate(value.date, wanted, options);
+    case "date-time":
+      return (
+        typeof wanted === "string" && matchesDate(calendarDay(value.dateTime), wanted, options)
+      );
+    case "date-range":
+      return typeof wanted === "string" && matchesDate(calendarDay(value.start), wanted, options);
     case "choice":
       return value.choice === wanted;
     case "empty":
@@ -162,6 +174,12 @@ function matches(
     case "not-in-group":
       return statusGroup(field, value) !== part.value;
   }
+}
+
+/** Compare dates and times as written, ignoring time zones. */
+function byMoment(a: string, b: string): number {
+  const [left, right] = [momentOf(a), momentOf(b)];
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 /** Text in order, numbers read as numbers, case ignored. */
@@ -216,6 +234,16 @@ function compareValues(field: FieldDefinition | undefined, a: FieldValue, b: Fie
   if (a.kind === "number" && b.kind === "number") return a.number - b.number;
   if (a.kind === "checkbox" && b.kind === "checkbox") return Number(a.checked) - Number(b.checked);
   if (a.kind === "date" && b.kind === "date") return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+  if (a.kind === "date-time" && b.kind === "date-time") {
+    return byMoment(a.dateTime, b.dateTime);
+  }
+  if (a.kind === "date-range" && b.kind === "date-range") {
+    // Sort by start, then end. When starts match, a range with no end comes first.
+    return (
+      byMoment(a.start, b.start) ||
+      (a.end === null ? (b.end === null ? 0 : -1) : b.end === null ? 1 : byMoment(a.end, b.end))
+    );
+  }
   if (a.kind === "choice" && b.kind === "choice") {
     return choiceRank(field, a.choice) - choiceRank(field, b.choice);
   }
@@ -247,12 +275,20 @@ function textOf(value: FieldValue): string {
       return value.text;
     case "url":
       return value.url;
+    case "email":
+      return value.email;
+    case "phone":
+      return value.phone;
     case "number":
       return String(value.number);
     case "checkbox":
       return String(value.checked);
     case "date":
       return value.date;
+    case "date-time":
+      return value.dateTime;
+    case "date-range":
+      return value.end === null ? value.start : `${value.start}/${value.end}`;
     case "choice":
       return value.choice;
     case "choices":

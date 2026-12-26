@@ -9,7 +9,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isPlainObject } from "../settings/settings-evaluate.js";
 import { frontmatterLines, parseFrontmatter } from "../utils/frontmatter.js";
-import { isCalendarDate } from "./fields/field-definitions.js";
+import { isCalendarDate, isDateTime } from "./fields/field-definitions.js";
 import { frontmatterBounds } from "./frontmatter-bounds.js";
 import {
   editFlow,
@@ -19,7 +19,10 @@ import {
   type FlowValue,
 } from "./frontmatter-flow.js";
 
-/** A top-level value: text, a number, `true` or `false`, a date, or a list of words. */
+/**
+ * A top-level field can hold text, a number, a boolean, a date, a date and time, or a list of
+ * strings. Write dates and times given as `{ date }` without quotes.
+ */
 export type FrontmatterValue = string | number | boolean | { date: string } | readonly string[];
 
 /**
@@ -246,7 +249,9 @@ function writtenValue(value: FrontmatterValue): string | null {
   if (Array.isArray(value)) {
     return `[${value.map((item: string) => textValue(item, true)).join(", ")}]`;
   }
-  return "date" in value && isCalendarDate(value.date) ? value.date : null;
+  return "date" in value && (isCalendarDate(value.date) || isDateTime(value.date))
+    ? value.date
+    : null;
 }
 
 /** A key as it's written: plain when YAML reads it back as the same key, else in double quotes. */
