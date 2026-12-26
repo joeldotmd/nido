@@ -56,6 +56,13 @@ export const FINISHED_REPLIES_VALUES = ["answer-only", "answer-and-notes"] as co
 // Which tabs show a close button. The default comes first.
 export const TAB_CLOSE_BUTTONS_VALUES = ["all", "current-and-hover"] as const;
 
+// What clicking the + on a sidebar row makes, in each list. The default comes first.
+export const ROW_PLUS_VALUES = ["page", "folder", "file", "project"] as const;
+
+/** The lists whose rows have a +, each with its own `<list>.plusClick` setting. */
+export const ROW_PLUS_LISTS = ["pages", "explorer", "projects"] as const;
+export type RowPlusList = (typeof ROW_PLUS_LISTS)[number];
+
 // The order of tabs for showing one after a close, and for switching tabs. The default comes first.
 export const TAB_ORDER_VALUES = ["most-recent", "row-order"] as const;
 
@@ -175,6 +182,9 @@ function choices<T extends string>(
   return [choice(first), ...rest.map(choice)];
 }
 
+// The row +'s choices, the same in each list.
+const ROW_PLUS_LABELS = { page: "Page", folder: "Folder", file: "File", project: "Project" };
+
 /** Each simple setting's allowed values and display names, in display order. */
 export const SETTING_CHOICES = {
   "appearance.theme": choices(COLOR_THEME_CHOICES, {
@@ -249,6 +259,9 @@ export const SETTING_CHOICES = {
     "answer-only": "Answer only",
     "answer-and-notes": "Answer and notes",
   }),
+  "pages.plusClick": choices(ROW_PLUS_VALUES, ROW_PLUS_LABELS),
+  "explorer.plusClick": choices(ROW_PLUS_VALUES, ROW_PLUS_LABELS),
+  "projects.plusClick": choices(ROW_PLUS_VALUES, ROW_PLUS_LABELS),
   "maximize.hide": choices(MAXIMIZE_HIDE_VALUES, {
     "other-panels": "Other panels",
     "panels-and-tabs": "Other panels and tabs",
@@ -525,10 +538,10 @@ export const PREVIEW_CONTROLS_CHECKLISTS = {
 >;
 
 /**
- * What the Settings window calls a setting, the short line under that name, and an optional note
- * shown under the line.
+ * Each setting has a title and may have a description and a note. The three menus
+ * in "New items" share the section description instead of repeating it on each menu.
  */
-export type SettingText = { title: string; description: string; note?: string };
+export type SettingText = { title: string; description?: string; note?: string };
 
 /** User-facing titles and descriptions; the schema's `.describe()` texts are for developers. */
 export const SETTING_TEXT = {
@@ -648,6 +661,10 @@ export const SETTING_TEXT = {
     title: "Sort order",
     description: "How pages are ordered in the pages list.",
   },
+  // These menus share the description under "New items".
+  "pages.plusClick": { title: "Pages" },
+  "explorer.plusClick": { title: "Explorer" },
+  "projects.plusClick": { title: "Projects" },
   "source.warnAboveMB": {
     title: "Warning limit",
     description: "Ask before opening a file larger than this in Source mode.",

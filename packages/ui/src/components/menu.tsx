@@ -121,8 +121,13 @@ type Placement = Pick<
   "side" | "sideOffset" | "align" | "alignOffset" | "collisionPadding" | "anchor"
 >;
 
-type PopupProps = Omit<MenuPrimitive.Popup.Props, "finalFocus" | "initialFocus"> &
+type PopupProps = Omit<MenuPrimitive.Popup.Props, "finalFocus"> &
   Placement & {
+    /**
+     * `false` leaves focus where it was, for a menu opened by resting the pointer on its trigger.
+     * Base UI's popup reads it, though its types leave it out.
+     */
+    initialFocus?: boolean | undefined;
     /** Runs as the menu starts to close; cancel it to choose where focus goes back to. */
     onCloseAutoFocus?: (event: Event) => void;
     /** The context menu's positioner, which places it at the pointer. */

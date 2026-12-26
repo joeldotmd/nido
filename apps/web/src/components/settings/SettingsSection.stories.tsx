@@ -72,6 +72,16 @@ const withRows: Section = {
   ],
 };
 
+const described: Section = {
+  id: "general.sidebarRows",
+  label: "New items",
+  description: 'What the "+" button on a page, folder, or project creates.',
+  blocks: [
+    { kind: "setting", setting: "pages.plusClick" },
+    { kind: "setting", setting: "preview.background" },
+  ],
+};
+
 const snapshot: SettingsSnapshot = {
   status: "ok",
   revision: "0".repeat(64),
@@ -90,7 +100,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "One section of a Settings category page: its heading with a divider under it, then its blocks from `settings-categories.tsx`: setting rows, switch rows, pattern lists, groups (such as one icon pack, headed by its first row, with its subsections indented under it), and subsections with a smaller heading, a description, and setting rows indented under the heading. A collapsible subsection starts collapsed: it is a shadcn Collapsible whose heading is the trigger, with `aria-expanded`, and its content unmounts while closed. A subsection without content is a placeholder.",
+          "One section of a Settings category page: its heading with a divider under it, an optional description, then its blocks from `settings-categories.tsx`: setting rows, switch rows, pattern lists, groups (such as one icon pack, headed by its first row, with its subsections indented under it), and subsections with a smaller heading, a description, and setting rows indented under the heading. A collapsible subsection starts collapsed: it is a shadcn Collapsible whose heading is the trigger, with `aria-expanded`, and its content unmounts while closed. A subsection without content is a placeholder. A row with no description of its own is described by the section's description.",
       },
     },
   },
@@ -139,5 +149,21 @@ export const WithSettingRows: Story = {
       within(media).getByRole("spinbutton", { name: "Audio details limit" }),
     ).toHaveValue(16);
     await expect(within(media).getByRole("spinbutton", { name: "Cover art limit" })).toHaveValue(5);
+  },
+};
+
+/** A section's description, which also describes each row that has none of its own. */
+export const WithDescription: Story = {
+  args: { section: described },
+  decorators: [withSettings({ connection: "live", snapshot, ready: true })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const line = 'What the "+" button on a page, folder, or project creates.';
+    await expect(canvas.getByText(line)).toBeVisible();
+    await expect(canvas.getByRole("combobox", { name: "Pages" })).toHaveAccessibleDescription(line);
+    // A row with its own description keeps it.
+    await expect(
+      canvas.getByRole("radiogroup", { name: "Preview background" }),
+    ).not.toHaveAccessibleDescription(line);
   },
 };

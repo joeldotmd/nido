@@ -38,6 +38,7 @@ import {
   PREVIEW_CONTROLS_LAYOUT_VALUES,
   PREVIEW_CONTROLS_POSITIONS,
   PREVIEW_EDGE_VALUES,
+  ROW_PLUS_VALUES,
   SIZE_VALUES,
   SORT_BY_VALUES,
   SORT_DIRECTION_VALUES,
@@ -279,6 +280,18 @@ const settingsShape = {
   "pages.sortOrder": PageSortOrderSchema.default(DEFAULT_PAGE_SORT_ORDER).describe(
     "How the pages list orders its folder groups and the pages in each: by name, modified, created, kind, or size; ascending or descending.",
   ),
+  "pages.plusClick": z
+    .enum(ROW_PLUS_VALUES)
+    .default("page")
+    .describe('What the "+" button on a page, folder, or project creates in the Pages list.'),
+  "explorer.plusClick": z
+    .enum(ROW_PLUS_VALUES)
+    .default("page")
+    .describe('What the "+" button on a page, folder, or project creates in Explorer.'),
+  "projects.plusClick": z
+    .enum(ROW_PLUS_VALUES)
+    .default("page")
+    .describe('What the "+" button on a project creates in the Projects list.'),
   "editor.openInNewTab": z
     .boolean()
     .default(false)

@@ -94,6 +94,12 @@ async function actInExplorer(
   }).toPass();
 }
 
+/** Rests the pointer on `name`'s row in the Explorer, scrolling until the row is drawn. */
+export async function hoverInExplorer(page: Page, name: string): Promise<void> {
+  const row = explorerItem(page, name);
+  await actInExplorer(page, row, (timeout) => row.hover(timeout));
+}
+
 /** Expands each folder in turn in the Explorer, opening the sidebar first when it's closed. */
 export async function expandInExplorer(page: Page, ...folders: string[]): Promise<void> {
   await openSidebar(page);

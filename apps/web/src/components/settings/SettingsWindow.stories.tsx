@@ -53,7 +53,30 @@ function fontSize(element: Element) {
   return Number.parseFloat(getComputedStyle(element).fontSize);
 }
 
+/**
+ * Under General, the three menus in New items share one description.
+ */
 export const General: Story = {
+  decorators: [
+    (Story) => (
+      <SettingsContext.Provider
+        value={{
+          connection: "live",
+          ready: true,
+          snapshot: {
+            status: "ok",
+            revision: "0".repeat(64),
+            client: "web",
+            values: { ...DEFAULT_SETTING_VALUES },
+            sources: { ...DEFAULT_SETTING_SOURCES },
+            issues: [],
+          },
+        }}
+      >
+        <Story />
+      </SettingsContext.Provider>
+    ),
+  ],
   play: async ({ canvasElement }) => {
     const dialog = within(document.body).getByRole("dialog", { name: "Settings" });
     // Modal: the app behind is hidden from assistive technology.
@@ -62,8 +85,18 @@ export const General: Story = {
       expect(within(dialog).getByRole("heading", { name: "General" })).toBeVisible(),
     );
     await expect(within(dialog).getByRole("button", { name: "General" })).toHaveFocus();
-    // General has no settings yet, so it has no save note.
-    await expect(within(dialog).queryByText(saveNote)).toBeNull();
+    await expect(within(dialog).getByRole("heading", { name: "New items" })).toBeVisible();
+    await expect(
+      within(dialog).getByText('What the "+" button on a page, folder, or project creates.'),
+    ).toBeVisible();
+    for (const name of ["Pages", "Explorer", "Projects"]) {
+      const list = within(dialog).getByRole("combobox", { name });
+      await expect(list).toHaveTextContent("Page");
+      await expect(list).toHaveAccessibleDescription(
+        'What the "+" button on a page, folder, or project creates.',
+      );
+    }
+    await expect(within(dialog).getAllByText(saveNote)).toHaveLength(1);
   },
 };
 

@@ -35,6 +35,7 @@ import {
   trashRetentionMs,
   trashRetentionText,
   type TitledSettingKey,
+  type SettingText,
 } from "./setting-choices.js";
 import {
   createSettingsJsonSchema,
@@ -57,21 +58,26 @@ describe("setting choices", () => {
     }
   });
 
+  // Only the three menus in "New items" use the section description instead of their own.
+  const UNDER_A_DESCRIBED_HEADING = ["pages.plusClick", "explorer.plusClick", "projects.plusClick"];
+
   test("gives every simple setting, and icon overrides, a title and a description", () => {
     for (const key of [...Object.keys(SETTING_CHOICES), "appearance.iconOverrides"]) {
       expect(isSettingKey(key)).toBe(true);
       expect(SETTING_TEXT).toHaveProperty([key, "title"]);
-      expect(SETTING_TEXT).toHaveProperty([key, "description"]);
+      if (!UNDER_A_DESCRIBED_HEADING.includes(key)) {
+        expect(SETTING_TEXT).toHaveProperty([key, "description"]);
+      }
     }
   });
 
   test("titles every setting, by its setting key", () => {
     const titledKeysAreSettings: Same<TitledSettingKey, SettingKey> = true;
     expect(titledKeysAreSettings).toBe(true);
-    for (const [key, text] of Object.entries(SETTING_TEXT)) {
+    for (const [key, text] of Object.entries<SettingText>(SETTING_TEXT)) {
       expect(isSettingKey(key)).toBe(true);
       expect(text.title).not.toBe("");
-      expect(text.description).not.toBe("");
+      if (!UNDER_A_DESCRIBED_HEADING.includes(key)) expect(text.description).toBeTruthy();
     }
   });
 
@@ -136,9 +142,9 @@ describe("setting choices", () => {
     expect(SETTING_TEXT["pages.sortOrder"].description).toBe(
       "How pages are ordered in the pages list.",
     );
-    for (const { title, description } of Object.values(SETTING_TEXT)) {
+    for (const { title, description } of Object.values<SettingText>(SETTING_TEXT)) {
       expect(title).not.toMatch(/[.?!:]$/);
-      expect(description).toEndWith(".");
+      if (description !== undefined) expect(description).toEndWith(".");
       expect(description).not.toStartWith("This setting");
     }
   });
