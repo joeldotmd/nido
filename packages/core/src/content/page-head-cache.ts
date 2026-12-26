@@ -43,7 +43,7 @@ const OPENING = /^\uFEFF?---[ \t]*\r?\n/;
 const CLOSING = /\r?\n---[ \t]*\r?\n/;
 
 /** The file's first bytes, stopping once it's clear where the frontmatter ends. */
-async function readStart(
+export async function readStart(
   path: string,
   fs: PageHeadFileSystem,
 ): Promise<{ text: string; complete: boolean }> {

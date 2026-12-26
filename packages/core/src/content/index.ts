@@ -327,6 +327,23 @@ export {
 } from "./fields/field-definitions.js";
 export { readPageFields, type FieldValue, type PageField } from "./fields/page-fields.js";
 export {
+  CollectionRunError,
+  runCollectionView,
+  type CollectionItem,
+  type CollectionRunErrorCode,
+  type CollectionViewRun,
+  type RunCollectionViewOptions,
+} from "./fields/collection-run.js";
+export {
+  runView,
+  WEEK_STARTS_ON,
+  weekOf,
+  type RunViewOptions,
+  type ViewGroup,
+  type ViewItem,
+  type ViewRun,
+} from "./fields/view-run.js";
+export {
   createNidoPageDocument,
   readNidoPageMetadata,
   NidoPageMetadataSchema,
