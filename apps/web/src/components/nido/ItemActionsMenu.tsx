@@ -18,6 +18,7 @@ import {
   ItemActionRows,
   type ItemActions,
   newItemActions,
+  useCopyPathActions,
   useDownloadAddress,
   useUploadActions,
 } from "./item-actions";
@@ -34,13 +35,14 @@ import { useTrashActions } from "./trash/MoveToTrashProvider";
  * With `barActions`, Favorite, Share and Copy link follow: on
  * Contents cards and rows always, and on the Page bar while it's too narrow for its buttons.
  * Copy link copies the address `link` gives; it's left out without one or where the browser has no
- * clipboard. Then, given its `item`: Rename, which turns its name in `renamePlace` into a
- * field, and Move, which opens the dialog to pick its folder, except for the Nest's top and where
- * items can't be moved; Download, a file as it is and anything that holds items as a zip; and
- * Upload files and Upload folder into anything that holds items, where uploads are on. Then,
- * always: History and View details. Last, in red, Move to trash and Delete, which asks first,
- * except for the Nest's top and where items can't be moved. With `viewHiddenFiles`, as for the
- * folder Contents shows, View hidden files comes last.
+ * clipboard. Then, given its `item` in a Nest, Copy path and Copy full path, everywhere, with the
+ * same clipboard rule (`useCopyPathActions`). Then, given its `item`: Rename, which turns its name
+ * in `renamePlace` into a field, and Move, which opens the dialog to pick its folder, except for
+ * the Nest's top and where items can't be moved; Download, a file as it is and anything that
+ * holds items as a zip; and Upload files and Upload folder into anything that holds items, where
+ * uploads are on. Then, always: History and View details. Last, in red, Move to trash and Delete,
+ * which asks first, except for the Nest's top and where items can't be moved. With
+ * `viewHiddenFiles`, as for the folder Contents shows, View hidden files comes last.
  */
 export function ItemActionsMenu({
   label,
@@ -81,6 +83,7 @@ export function ItemActionsMenu({
   const upload = useUploadActions(item);
   const movable = moves && item && canRename(item) ? { moves, item } : null;
   const copyLink = copyLinkHandler(link);
+  const copyPaths = useCopyPathActions(item);
   const actions: ItemActions = {
     ...newItemActions(news),
     // Favorite does nothing yet, as on the bar.
@@ -88,6 +91,8 @@ export function ItemActionsMenu({
     share: barActions ? {} : undefined,
     // Left out where it can't copy, as in the right-click menu.
     "copy-link": barActions && copyLink ? { onSelect: copyLink } : undefined,
+    // On the Page bar too, which has no buttons for them.
+    ...copyPaths,
     rename:
       movable && renamePlace
         ? {

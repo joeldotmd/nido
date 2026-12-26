@@ -356,6 +356,8 @@ export const RightClickActions: Story = {
       "Favorite",
       "Share",
       "Copy link",
+      "Copy path",
+      "Copy full path",
       "—",
       "Rename",
       "Move",
@@ -369,7 +371,7 @@ export const RightClickActions: Story = {
 
 /**
  * The Nest's top crumb's right-click menu, when it's the open page: the actions that apply to the
- * Nest's top, so no Rename or Move, and no Download for a folder.
+ * Nest's top, so no Rename or Move, no Copy path, and no Download for a folder.
  */
 export const NestTopRightClick: Story = {
   args: { items: [{ label: "Personal" }], item: demoItem(".") },
@@ -389,6 +391,7 @@ export const NestTopRightClick: Story = {
       "Favorite",
       "Share",
       "Copy link",
+      "Copy full path",
       "—",
       "History",
       "View details",

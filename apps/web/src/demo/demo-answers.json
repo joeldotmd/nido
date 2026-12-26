@@ -5,6 +5,7 @@
         "id": "01900000-0000-7000-8000-000000000001",
         "slug": "personal",
         "displayName": "Personal",
+        "rootPath": "/home/demo/nido/nests/personal",
         "icon": null,
         "purpose": "personal",
         "status": "ok"
@@ -15,6 +16,7 @@
     "id": "01900000-0000-7000-8000-000000000001",
     "slug": "personal",
     "displayName": "Personal",
+    "rootPath": "/home/demo/nido/nests/personal",
     "icon": null,
     "purpose": "personal",
     "status": "ok"

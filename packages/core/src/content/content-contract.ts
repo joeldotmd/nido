@@ -79,6 +79,8 @@ export type NestSummary = {
   id: string;
   slug: string;
   displayName: string;
+  /** The Nest's folder on disk, as this machine writes it, for an item's full path. */
+  rootPath: string;
   /** `nest.json`'s `icon`, or null for the `nido.nest` role icon. */
   icon: SettingsIconSource | null;
   purpose: "personal" | "work" | "personal-work" | null;

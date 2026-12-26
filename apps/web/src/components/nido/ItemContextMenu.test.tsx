@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ItemSummary } from "@nido/core/content-contract";
 import { demoItem } from "../../../.storybook/demo-items";
 import { storyWorkspace } from "../../../.storybook/story-router";
@@ -291,6 +291,8 @@ describe("ItemContextMenu", () => {
       expect(rows).toEqual([
         "Favorite",
         "Share",
+        "Copy path",
+        "Copy full path",
         "—",
         "Download",
         "Upload files",
@@ -301,6 +303,72 @@ describe("ItemContextMenu", () => {
       ]);
       fireEvent.click(screen.getByRole("menuitem", { name: "Upload folder" }));
       expect(pickFolder).toHaveBeenCalledWith(samples);
+    });
+
+    it("copies the path inside the Nest and the full path on disk, after Copy link", async () => {
+      const writeText = vi.fn(() => Promise.resolve());
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      const note = demoItem("inbox/quick-note.md");
+      render(
+        <WorkspaceContext value={storyWorkspace}>
+          <ItemContextMenu label="Actions for quick-note.md" item={note} link={() => "/n/note"}>
+            <button type="button">quick-note.md</button>
+          </ItemContextMenu>
+        </WorkspaceContext>,
+      );
+      const open = () => {
+        fireEvent.contextMenu(screen.getByRole("button", { name: "quick-note.md" }), {
+          clientX: 10,
+          clientY: 10,
+        });
+        return screen.findByRole("menu");
+      };
+      const rows = [...(await open()).querySelectorAll('[role="menuitem"]')].map(
+        (row) => row.textContent,
+      );
+      expect(rows.slice(0, 5)).toEqual([
+        "Favorite",
+        "Share",
+        "Copy link",
+        "Copy path",
+        "Copy full path",
+      ]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Copy path" }));
+      expect(writeText).toHaveBeenLastCalledWith("inbox/quick-note.md");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await open();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Copy full path" }));
+      expect(writeText).toHaveBeenLastCalledWith(
+        `${storyWorkspace.nest.rootPath}/inbox/quick-note.md`,
+      );
+    });
+
+    it("offers only Copy full path for the Nest's top, which copies the Nest's folder", async () => {
+      const writeText = vi.fn(() => Promise.resolve());
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      await openFor(demoItem("."));
+      expect(screen.queryByRole("menuitem", { name: "Copy path" })).toBeNull();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Copy full path" }));
+      expect(writeText).toHaveBeenLastCalledWith(storyWorkspace.nest.rootPath);
+    });
+
+    describe("with no clipboard, as on an address that isn't secure", () => {
+      // The clipboard is a getter on Navigator's prototype.
+      const prototype: object = Object.getPrototypeOf(navigator);
+      const clipboard = Object.getOwnPropertyDescriptor(prototype, "clipboard");
+      beforeEach(() => {
+        Reflect.deleteProperty(prototype, "clipboard");
+      });
+      afterEach(() => {
+        if (clipboard) Object.defineProperty(prototype, "clipboard", clipboard);
+      });
+
+      it("leaves out Copy path and Copy full path", async () => {
+        expect("clipboard" in navigator).toBe(false);
+        await openFor(demoItem("inbox/quick-note.md"));
+        expect(screen.queryByRole("menuitem", { name: "Copy path" })).toBeNull();
+        expect(screen.queryByRole("menuitem", { name: "Copy full path" })).toBeNull();
+      });
     });
 
     it("leaves out folder zips and Upload where the API can't change files", async () => {

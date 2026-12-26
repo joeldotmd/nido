@@ -1,5 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fireEvent, fn, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
+import { demoItem } from "../../../.storybook/demo-items";
+import { withWorkspace } from "../../../.storybook/story-router";
+import { demoAnswers } from "@/demo/demo-answers";
 import { ItemContextMenu } from "./ItemContextMenu";
 
 const meta = {
@@ -19,7 +22,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "An item's right-click menu. It opens at the pointer, or under the item when the Menu key or Shift+F10 gives no pointer position.",
+          "An item's right-click menu. It opens at the pointer, or under the item when the Menu key or Shift+F10 gives no pointer position. In a Nest, Copy path and Copy full path follow Copy link: the item's path inside the Nest, and its full path on disk.",
       },
     },
   },
@@ -62,4 +65,79 @@ export const OpensUnderTheItemFromTheKeyboard: Story = {
       y: Math.round(box.bottom),
     });
   },
+};
+
+// A clipboard that keeps what's written, so the stories don't depend on the browser's permission.
+const writeText = fn((_text: string) => Promise.resolve());
+
+function fakeClipboard() {
+  writeText.mockClear();
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  // The real clipboard is a getter on Navigator's prototype, so removing ours brings it back.
+  return () => {
+    Reflect.deleteProperty(navigator, "clipboard");
+  };
+}
+
+const note = demoItem("inbox/quick-note.md");
+
+/**
+ * In a Nest, Copy path and Copy full path come right after Copy link. Copy path copies the path
+ * inside the Nest, as Details does; Copy full path adds the Nest's folder on disk before it.
+ */
+export const CopyPath: Story = {
+  decorators: [withWorkspace],
+  beforeEach: fakeClipboard,
+  args: {
+    label: "Actions for quick-note.md",
+    item: note,
+    link: () => "/n/demo/inbox/quick-note.md",
+    children: (
+      <button type="button" className="rounded border px-3 py-1">
+        quick-note.md
+      </button>
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const item = within(canvasElement).getByRole("button", { name: "quick-note.md" });
+    const open = () => {
+      fireEvent.contextMenu(item, { clientX: 10, clientY: 10 });
+      return body.findByRole("menu", { name: "Actions for quick-note.md" });
+    };
+    const rows = [...(await open()).querySelectorAll('[role="menuitem"]')].map(
+      (row) => row.textContent,
+    );
+    await expect(rows.slice(0, 6)).toEqual([
+      "Open in new tab",
+      "Favorite",
+      "Share",
+      "Copy link",
+      "Copy path",
+      "Copy full path",
+    ]);
+    await userEvent.click(body.getByRole("menuitem", { name: "Copy full path" }));
+    await expect(writeText).toHaveBeenLastCalledWith(
+      `${demoAnswers.nest.rootPath}/inbox/quick-note.md`,
+    );
+    await waitFor(() => expect(body.queryByRole("menu")).toBeNull());
+    // Left open, for its picture.
+    await open();
+  },
+};
+
+export const CopyPathDark: Story = {
+  ...CopyPath,
+  globals: { theme: "dark" },
+};
+
+/** On a phone, the same rows show in the menu a long press opens. */
+export const CopyPathPhone: Story = {
+  ...CopyPath,
+  globals: { viewport: { value: "phone" } },
+};
+
+export const CopyPathPhoneDark: Story = {
+  ...CopyPath,
+  globals: { viewport: { value: "phone" }, theme: "dark" },
 };

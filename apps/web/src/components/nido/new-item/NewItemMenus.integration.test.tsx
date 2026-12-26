@@ -104,7 +104,14 @@ describe("the New group in the menus", () => {
     fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
     const rows = rowsOf(await screen.findByRole("menu"));
     // The bar is wide enough for Favorite, Share and Copy link, so the menu leaves them out.
-    expect(rows.slice(0, 6)).toEqual([...NEW_GROUP, "—", "Rename"]);
+    expect(rows.slice(0, 9)).toEqual([
+      ...NEW_GROUP,
+      "—",
+      "Copy path",
+      "Copy full path",
+      "—",
+      "Rename",
+    ]);
     expect(rows).not.toContain("Favorite");
   });
 

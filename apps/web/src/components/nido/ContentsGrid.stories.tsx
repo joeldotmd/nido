@@ -129,9 +129,9 @@ export const SizeChangedWhileOpen: Story = {
 };
 
 /**
- * A card's More actions, with the same actions as its right-click menu: Favorite, Share and Copy
- * link, then Rename, Move and Download, then History and View details, which shows the card's
- * details.
+ * A card's More actions, with the same actions as its right-click menu: Favorite, Share, Copy
+ * link, Copy path and Copy full path, then Rename, Move and Download, then History and View
+ * details, which shows the card's details.
  */
 export const MoreActions: Story = {
   decorators: [
@@ -154,6 +154,8 @@ export const MoreActions: Story = {
       "Favorite",
       "Share",
       "Copy link",
+      "Copy path",
+      "Copy full path",
       "—",
       "Rename",
       "Move",
@@ -198,6 +200,8 @@ export const RightClickActions: Story = {
       "Favorite",
       "Share",
       "Copy link",
+      "Copy path",
+      "Copy full path",
       "—",
       "Rename",
       "Move",
@@ -211,6 +215,11 @@ export const RightClickActions: Story = {
       "true",
     );
   },
+};
+
+export const RightClickActionsDark: Story = {
+  ...RightClickActions,
+  globals: { theme: "dark" },
 };
 
 // A clipboard that keeps what's written, so the stories don't depend on the browser's permission.

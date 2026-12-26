@@ -37,6 +37,8 @@ test(
           "Favorite",
           "Share",
           "Copy link",
+          "Copy path",
+          "Copy full path",
           "Rename",
           "Move",
           "Download",
@@ -47,6 +49,8 @@ test(
         ]);
       } else {
         await expect(items).toHaveText([
+          "Copy path",
+          "Copy full path",
           "Rename",
           "Move",
           "Download",

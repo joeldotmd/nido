@@ -92,6 +92,7 @@ export function isNestSummary(value: unknown): value is NestSummary {
     isString(value.id) &&
     isString(value.slug) &&
     isString(value.displayName) &&
+    isString(value.rootPath) &&
     (value.status === "ok" || value.status === "invalid")
   );
 }

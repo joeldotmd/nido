@@ -157,8 +157,8 @@ export const GrowsAbove: Story = {
 
 /**
  * A row's More actions, with the same actions as its right-click menu. A folder has nothing to
- * download: Favorite, Share and Copy link, then Rename and Move, then History and View details,
- * which shows the row's details.
+ * download: Favorite, Share, Copy link, Copy path and Copy full path, then Rename and Move, then
+ * History and View details, which shows the row's details.
  */
 export const MoreActions: Story = {
   decorators: [
@@ -181,6 +181,8 @@ export const MoreActions: Story = {
       "Favorite",
       "Share",
       "Copy link",
+      "Copy path",
+      "Copy full path",
       "—",
       "Rename",
       "Move",
@@ -224,6 +226,8 @@ export const RightClickActions: Story = {
       "Favorite",
       "Share",
       "Copy link",
+      "Copy path",
+      "Copy full path",
       "—",
       "Rename",
       "Move",
