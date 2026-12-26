@@ -39,7 +39,9 @@ GitHub Actions must use this command. On every pull request, including drafts, i
 | `Story tests`                                           | `stories` on Linux                                                                                         |
 | `Journeys (1/3)` through `Journeys (3/3)`               | One shard of `journeys` per Linux job                                                                      |
 
-On pull requests, `scripts/browser-test-changes.ts` checks the whole diff for changes that could affect each browser suite. For example, changes confined to `apps/api/` run journeys but skip stories. Changes to Core files that Web imports can trigger both suites. If `Check what the story tests need` finds no relevant changes, GitHub skips `Story tests` without allocating a runner. Each journey shard checks for changes after checkout and Bun setup. If it skips the tests, the job passes and explains why in its summary.
+On pull requests, the `Check what the browser tests need` job runs `scripts/browser-test-changes.ts` for stories and journeys separately. Each check covers the entire diff. Changes confined to `apps/api/` can run journeys while skipping stories. Changes to Core files that Web imports can trigger both suites.
+
+Changes confined to `docs/`, `.agents/`, or files named `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` or `README.md` anywhere in the repository skip both suites. When no changed file can affect a suite, GitHub skips its jobs (Story tests or all three journey shards) without assigning runners. The filter job explains each decision in its summary.
 
 On pushes to `main`, the file filter never skips tests. If the pushed tree matches the merged pull request's head tree, `scripts/already-tested.ts` looks at the newest passing CI run for that head commit. It skips a group only if every job in it passed. The five platform jobs count as one group, the story tests as another, and the three journey shards as a third. Each browser job must also have passed its `Run the tests` step. Keep that step name and the job names in sync with the script (`already-tested.integration.test.ts` checks them).
 

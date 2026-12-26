@@ -60,20 +60,20 @@ export const storyCoreFiles = [
 
 // Nothing in Web, the API, Core or e2e/ imports these, so they reach neither group.
 const skipBothPrefixes = ["apps/cli/", "apps/daemon/", "apps/mcp/", "docs/", ".agents/", ".kody/"];
-const skipBothFiles = new Set([
-  "AGENTS.md",
-  "CLAUDE.md",
-  "GEMINI.md",
-  "README.md",
-  ".github/pull_request_template.md",
-]);
+const skipBothFiles = new Set([".github/pull_request_template.md"]);
+// Agent rules and readmes, in any folder: no code or test reads them.
+const skipBothNames = new Set(["AGENTS.md", "CLAUDE.md", "GEMINI.md", "README.md"]);
 
 // The journeys run the real API over a sample Home that Core builds; the story tests don't.
 const skipStoriesPrefixes = ["apps/api/", "packages/core/src/", "e2e/"];
 const storyCoreFileSet = new Set<string>(storyCoreFiles);
 
 function canAffect(group: BrowserTestGroup, file: string): boolean {
-  if (skipBothFiles.has(file) || skipBothPrefixes.some((prefix) => file.startsWith(prefix))) {
+  if (
+    skipBothFiles.has(file) ||
+    skipBothNames.has(file.slice(file.lastIndexOf("/") + 1)) ||
+    skipBothPrefixes.some((prefix) => file.startsWith(prefix))
+  ) {
     return false;
   }
   if (group === "stories" && !storyCoreFileSet.has(file)) {

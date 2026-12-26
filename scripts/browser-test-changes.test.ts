@@ -39,7 +39,12 @@ describe("which browser test groups a changed path can affect", () => {
     ["packages/core/package.json", ["stories", "journeys"]],
     ["packages/core/tsconfig.json", ["stories", "journeys"]],
     ["apps/web/src/App.tsx", ["stories", "journeys"]],
-    ["apps/web/AGENTS.md", ["stories", "journeys"]],
+    ["apps/web/AGENTS.md", []],
+    ["apps/web/src/components/nido/page/README.md", []],
+    ["packages/ui/src/style-templates/README.md", []],
+    ["packages/chats/src/testing/fixtures/claude-code/README.md", []],
+    ["apps/web/src/notes.md", ["stories", "journeys"]],
+    ["apps/web/README.md.ts", ["stories", "journeys"]],
     ["package.json", ["stories", "journeys"]],
     ["bun.lock", ["stories", "journeys"]],
     ["tsconfig.json", ["stories", "journeys"]],
@@ -244,26 +249,35 @@ function objectIn(value: unknown, name: string): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value));
 }
 
-// Filtering separately lets GitHub skip Story tests without allocating a runner for it.
-describe("how ci.yml runs the story tests", () => {
+// Filtering separately lets GitHub skip Story tests or the journey shards without allocating
+// runners for them.
+describe("how ci.yml runs the browser tests", () => {
   const workflow: unknown = Bun.YAML.parse(
     readFileSync(path.join(root, ".github", "workflows", "ci.yml"), "utf8"),
   );
   const jobs = objectIn(objectIn(workflow, "The workflow").jobs, "jobs");
   const job = (id: string) => objectIn(jobs[id], `jobs.${id}`);
 
-  test("a separate Ubuntu job checks whether the pull request can affect stories", () => {
-    const changes = job("story-changes");
-    expect(JSON.stringify(changes.steps)).toContain("bun scripts/browser-test-changes.ts stories");
-    expect(changes.outputs).toEqual({ run: "${{ steps.changes.outputs.run }}" });
+  test("a separate Ubuntu job checks whether the pull request can affect each group", () => {
+    const changes = job("browser-changes");
+    const steps = JSON.stringify(changes.steps);
+    expect(steps).toContain("bun scripts/browser-test-changes.ts stories");
+    expect(steps).toContain("bun scripts/browser-test-changes.ts journeys");
+    expect(changes.outputs).toEqual({
+      stories: "${{ steps.stories.outputs.run }}",
+      journeys: "${{ steps.journeys.outputs.run }}",
+    });
     expect(changes["runs-on"]).toBe("ubuntu-latest");
     expect(String(changes.if)).toContain("github.event_name == 'pull_request'");
   });
 
-  test("GitHub skips the Story tests job when the filter returns false", () => {
-    const stories = job("stories");
-    expect(stories.needs).toEqual(["tested", "story-changes"]);
-    expect(String(stories.if)).toContain("needs.story-changes.outputs.run != 'false'");
-    expect(JSON.stringify(stories.steps)).not.toContain("browser-test-changes");
-  });
+  test.each(["stories", "journeys"])(
+    "GitHub skips the %s job when the filter returns false",
+    (group) => {
+      const browserJob = job(group);
+      expect(browserJob.needs).toEqual(["tested", "browser-changes"]);
+      expect(String(browserJob.if)).toContain(`needs.browser-changes.outputs.${group} != 'false'`);
+      expect(JSON.stringify(browserJob.steps)).not.toContain("browser-test-changes");
+    },
+  );
 });
