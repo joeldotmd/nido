@@ -7,7 +7,7 @@ import { Toaster, toast } from "./toast";
 function ChoiceToast({ onChoose }: { onChoose: (label: string) => void }) {
   useEffect(() => {
     const id = toast.add({
-      title: "Both versions kept",
+      title: "Both versions saved",
       description: "Another device, an agent or someone else edited this block at the same time.",
       type: "choice",
       timeout: 0,

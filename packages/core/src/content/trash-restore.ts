@@ -89,7 +89,7 @@ const notAFolder = (path: string) =>
   new TrashError("not-permitted", cannot(path, "part of the path isn't a folder"));
 
 const noPermission = (path: string) =>
-  new TrashError("not-permitted", cannot(path, "you don't have the necessary permissions"));
+  new TrashError("not-permitted", cannot(path, "you don't have permission"));
 
 const nameTaken = (path: string) =>
   new TrashError(

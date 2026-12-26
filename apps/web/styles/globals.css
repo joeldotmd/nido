@@ -647,7 +647,7 @@
    * 14px left of its text; an item's starts 14px left of its list's edge, so the bullet, number or
    * box is inside it, and a top-level item's band starts where a paragraph's does.
    *
-   * Both versions kept (`kept-pairs.ts`): the same band and tag, "My edit" in blue and "Other
+   * Both versions saved (`kept-pairs.ts`): the same band and tag, "My edit" in blue and "Other
    * edit" in amber. With two or more pairs, the pair the front toast asks about gets a border
    * on its two bands, each in its own color. A pair scrolled into view lands clear of the toasts.
    */

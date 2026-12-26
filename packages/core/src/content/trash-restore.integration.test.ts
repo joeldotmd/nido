@@ -578,7 +578,7 @@ describe("restoreFromTrash, stops and stale state", () => {
 
     expect(error.code).toBe("not-permitted");
     expect(error.message).toBe(
-      "Unable to restore `inbox/receipts/scan.pdf`: you don't have the necessary permissions.",
+      "Unable to restore `inbox/receipts/scan.pdf`: you don't have permission.",
     );
     expect(await listedIds()).toEqual([entry.id]);
   });
@@ -597,7 +597,7 @@ describe("restoreFromTrash, stops and stale state", () => {
     );
     expect(refused.code).toBe("not-permitted");
     expect(refused.message).toBe(
-      "Unable to restore `inbox/budget.xlsx`: you don't have the necessary permissions.",
+      "Unable to restore `inbox/budget.xlsx`: you don't have permission.",
     );
     const busy = await trashError(
       restoreFromTrash(nest, entry.id, { ...restoreByCli, fs: failingRestoreRename("EBUSY") }),

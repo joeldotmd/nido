@@ -95,7 +95,7 @@ export async function restoreKeptPage(
       edits: [],
     };
   } else {
-    throw new Error(`Nothing was loaded of ${target.path}.`);
+    throw new Error(`Nothing was loaded from ${target.path}.`);
   }
 
   const answer = await restorePage(target.nestId, body);
@@ -120,7 +120,7 @@ export async function restoreKeptPage(
     case "not-permitted":
       return {
         status: "failed",
-        message: unableToRestore(body.path, "you don't have the necessary permissions."),
+        message: unableToRestore(body.path, "you don't have permission."),
       };
     case "refused":
       return {

@@ -17,6 +17,7 @@ import {
   type RegisteredNest,
 } from "@nido/core";
 import type {
+  KeptBeforeLimits,
   PageRestoreAnswer,
   PageRestoreBody,
   PageSaveAnswer,
@@ -51,6 +52,56 @@ export const MAX_FORMATTING_DEPTH = 32;
 export const MAX_BLOCK_DEPTH = 32;
 
 const nullableString = { type: ["string", "null"] } as const;
+
+/** Request limits for pairs the editor hasn't shown yet. */
+const keptBeforeLimits: KeptBeforeLimits = { pairs: 100, keys: 100, keyLength: 64 };
+const keptKey = {
+  type: "string",
+  maxLength: keptBeforeLimits.keyLength,
+  pattern: "^b[0-9]+(\\.[0-9]+)*$",
+} as const;
+const keptKeys = { type: "array", maxItems: keptBeforeLimits.keys, items: keptKey } as const;
+const rowNumber = { type: "integer", minimum: 0 } as const;
+const keptBeforeSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["revision", "keptBoth", "tableRows"],
+  properties: {
+    revision: { type: "string", minLength: 1, maxLength: 128 },
+    keptBoth: {
+      type: "array",
+      maxItems: keptBeforeLimits.pairs,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["theirs", "mine"],
+        properties: { theirs: keptKeys, mine: keptKeys },
+      },
+    },
+    tableRows: {
+      type: "array",
+      maxItems: keptBeforeLimits.pairs,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["table", "rows"],
+        properties: {
+          table: keptKey,
+          rows: {
+            type: "array",
+            maxItems: keptBeforeLimits.keys,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["kind", "theirs", "mine"],
+              properties: { kind: { const: "kept-both" }, theirs: rowNumber, mine: rowNumber },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;
 
 /** How deep a save or restore body nests, as far as `bodyNesting` read it. */
 export type BodyNesting = { formatting: number; blocks: number };
@@ -139,6 +190,7 @@ const saveBodySchema = {
     startBom: { type: "boolean" },
     saveAnyway: { type: "boolean" },
     edits: { type: "array", items: { $ref: "#/definitions/edit" } },
+    keptBefore: keptBeforeSchema,
   },
   definitions: {
     edit: {
@@ -521,7 +573,12 @@ export async function registerPageSaveRoutes(
   async function save(nest: RegisteredNest, body: PageSaveBody): Promise<PageSaveAnswer> {
     const place = await locate(nest, body.path, body.id);
     if (!place) return { status: "not-found" };
-    const request = { revision: body.revision, edits: body.edits, writeAnyway: body.saveAnyway };
+    const request = {
+      revision: body.revision,
+      edits: body.edits,
+      writeAnyway: body.saveAnyway,
+      keptBefore: body.keptBefore,
+    };
     return saveAt(
       place,
       body.startText === undefined

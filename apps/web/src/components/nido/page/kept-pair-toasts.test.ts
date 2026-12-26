@@ -7,7 +7,7 @@ import { blocksWithKeys, rowsReported } from "./outside-changes";
 import { pageExtensions } from "./page-schema";
 import { FROM_CORE } from "./page-typing";
 import {
-  BOTH_VERSIONS_KEPT,
+  BOTH_VERSIONS_SAVED,
   EDITED_ELSEWHERE,
   KEEP_MY_EDIT,
   KEEP_OTHER_EDIT,
@@ -103,7 +103,7 @@ describe("a kept pair's toast", () => {
     expect(toasts.open()).toHaveLength(1);
     const [shown] = toasts.open();
     expect(shown).toMatchObject({
-      title: BOTH_VERSIONS_KEPT,
+      title: BOTH_VERSIONS_SAVED,
       description: EDITED_ELSEWHERE,
       type: "choice",
       timeout: 0,
@@ -214,7 +214,7 @@ describe("a kept pair of table rows' toast", () => {
     view.dispatch(markPairs(view.state.tr, pairs).setMeta(FROM_CORE, true));
     const [shown] = toasts.open();
     expect(shown).toMatchObject({
-      title: BOTH_VERSIONS_KEPT,
+      title: BOTH_VERSIONS_SAVED,
       description: "Another device, an agent or someone else edited this row at the same time.",
     });
     button(shown!, KEEP_OTHER_EDIT).onClick();

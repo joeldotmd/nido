@@ -8,7 +8,7 @@
  * never drop an edit, mine or theirs. Reads and writes no file.
  */
 
-import type { MergeReport, PageEdit } from "../content-contract.js";
+import type { EditBlock, MergeReport, PageBlock, PageEdit } from "../content-contract.js";
 import {
   applyPageEdits,
   type ApplyPageEditsOptions,
@@ -16,10 +16,13 @@ import {
   type RetakeStretch,
   withoutFilledTableCells,
 } from "../page-edit/apply-page-edits.js";
-import { readDocument } from "../page-edit/start-document.js";
+import { isOrdered } from "../page-edit/block-writer.js";
+import { NIDO_MARKDOWN_STYLE } from "../page-edit/markdown-style.js";
+import { readDocument, type StartDocument } from "../page-edit/start-document.js";
 import type { TableRowReport } from "../tables/table-merge.js";
 import { Placer, type Group, type Placed } from "./edit-placer.js";
 import { KeepBoth, KeepBothError } from "./keep-both.js";
+import type { WrittenEdit } from "./kept-before.js";
 import { lineUpPage, type LineUpOptions } from "./line-up.js";
 import { indexOf, MergePlaces, parentKeyOf } from "./merge-places.js";
 
@@ -32,6 +35,8 @@ export type PageMergeResult =
       retake: RetakeStretch[];
       strayCellsDropped: number;
       report: MergeReport;
+      /** Edits applied to the current file, used to locate earlier pairs. */
+      written: WrittenEdit[];
       /**
        * Present only when the file changed outside the editor. Includes the editor’s version
        * and the ranges where Core parsed its edits differently.
@@ -61,7 +66,16 @@ export function mergePageEdits(
     strayCellsDropped: 0,
   };
   if (startText === currentText) {
-    return { ...mine, report: { ...noReport, strayCellsDropped: mine.strayCellsDropped } };
+    // An exact block may be read as more than one, so how many it writes isn't known.
+    const written = edits.map((edit) => ({
+      edit,
+      writes: edit.blocks.some((block) => block.kind === "exact") ? null : edit.blocks.length,
+    }));
+    return {
+      ...mine,
+      report: { ...noReport, strayCellsDropped: mine.strayCellsDropped },
+      written,
+    };
   }
 
   const start = readDocument(startText, options.parser);
@@ -93,9 +107,30 @@ export function mergePageEdits(
         .filter((group) => !kept.has(group))
         .flatMap((group) => placer.keptAgainstDelete.get(group) ?? []);
       const strayCellsDropped = result.strayCellsDropped;
+      const layouts = layoutsOf(combined, current, options);
       return {
         ...result,
-        report: { ...noReport, ...reportOf(combined, theirsKept), strayCellsDropped },
+        report: {
+          ...noReport,
+          ...reportOf(
+            combined,
+            layouts,
+            theirsKept,
+            current,
+            readDocument(result.text, options.parser),
+          ),
+          strayCellsDropped,
+        },
+        // An exact block the editor sent may be read as more than one, as when nothing merges.
+        written: combined.map((placed) => ({
+          edit: placed.edit,
+          writes:
+            layouts.get(placed)?.top ??
+            placed.writes ??
+            (placed.edit.blocks.some((block) => block.kind === "exact")
+              ? null
+              : placed.edit.blocks.length),
+        })),
         own: { text: mine.text, retake: mine.retake },
       };
     }
@@ -138,6 +173,25 @@ function groupsOf(edits: PageEdit[]): Group[] {
     group.edits.push({ index, edit });
   });
   return groups;
+}
+
+/** Whether block `from` of `before` and block `to` of `after` hold the same words, by kind. */
+export function sameContent(
+  before: StartDocument,
+  from: string,
+  after: StartDocument,
+  to: string,
+): boolean {
+  const was = before.byKey.get(from);
+  const now = after.byKey.get(to);
+  if (was === undefined || now === undefined || was.data.type !== now.data.type) return false;
+  // A wider list marker adds indentation to later lines. Ignore that spacing when comparing the
+  // two blocks, for example when item 9 becomes item 10.
+  const words = (document: StartDocument, block: typeof was) =>
+    document.text
+      .slice(block.contentRange.start, block.contentRange.end)
+      .replace(/\n[ \t]+/gu, "\n");
+  return words(before, was) === words(after, now);
 }
 
 /** How many blocks a placed edit writes. */
@@ -189,19 +243,146 @@ function combine(placed: (Placed & { group: Group })[]): Combined[] {
  * The report's keys are the merged text's. `theirsKept` comes in as current keys of blocks kept
  * against my delete.
  */
+/**
+ * Markdown joins adjacent lists with the same marker unless an ID comment separates them. Track
+ * where each written block ends up so a joined list contributes items to its neighbor instead of
+ * shifting later block keys. Count exact text as the blocks it parses into. If an edit joins the
+ * lists on both sides, skip its layout and let the final check verify each pair.
+ */
+type Slot =
+  | { at: "top"; index: number }
+  | { at: "before" | "after"; item: number }
+  | { at: "mine"; top: number; item: number };
+type Layout = {
+  /** Where each block the edit writes lands; a list joined to another lands as its items. */
+  slots: Slot[][];
+  /** How many blocks it adds where it is. */
+  top: number;
+  before: PageBlock | null;
+  /** The list of the current text after the edit that takes the edit's last list. */
+  after: { list: PageBlock; items: number } | null;
+};
+/** A block an edit writes: its list marker and items when it's a list, and whether it has an ID. */
+type Unit = { marker: string | null; items: number; id: boolean };
+
+function unitsOf(block: EditBlock, current: StartDocument, options: MergePageEditsOptions): Unit[] {
+  const style = options.style ?? NIDO_MARKDOWN_STYLE;
+  const ofBlock = (page: PageBlock): Unit => ({
+    marker: page.data.type === "list" ? page.data.marker : null,
+    items: page.children.length,
+    id: page.id !== null,
+  });
+  switch (block.kind) {
+    case "keep": {
+      const kept = current.byKey.get(block.key);
+      return kept === undefined ? [] : [ofBlock(kept)];
+    }
+    case "exact":
+      return readDocument(block.text, options.parser).blocks.map(ofBlock);
+    case "new": {
+      const continued = block.continues === null ? undefined : current.byKey.get(block.continues);
+      if (block.data.type !== "list") return [{ marker: null, items: 0, id: false }];
+      const own =
+        continued?.data.type === "list" && isOrdered(continued.data.marker) === block.data.ordered
+          ? continued.data.marker
+          : block.data.ordered
+            ? style.ordered
+            : style.bullet;
+      return [{ marker: own, items: block.children.length, id: (continued?.id ?? null) !== null }];
+    }
+  }
+}
+
+function layoutsOf(
+  combined: Combined[],
+  current: StartDocument,
+  options: MergePageEditsOptions,
+): Map<Combined, Layout> {
+  const layouts = new Map<Combined, Layout>();
+  for (const placed of combined) {
+    const { parent, from, to, blocks } = placed.edit;
+    const siblings = parent === null ? current.blocks : current.byKey.get(parent)?.children;
+    if (siblings === undefined) continue;
+    const units = blocks.flatMap((block) => unitsOf(block, current, options));
+    const before = siblings[from - 1];
+    const after = siblings[to];
+    const slots: Slot[][] = [];
+    let top = 0;
+    let joined = false;
+    // The list the next unit with its marker joins, and how many items it has by then.
+    let open: { target: "before" | number; marker: string; items: number } | null =
+      before?.data.type === "list"
+        ? { target: "before", marker: before.data.marker, items: before.children.length }
+        : null;
+    for (const unit of units) {
+      if (unit.marker !== null && !unit.id && open !== null && open.marker === unit.marker) {
+        const { target, items } = open;
+        slots.push(
+          Array.from({ length: unit.items }, (_, item): Slot =>
+            target === "before"
+              ? { at: "before", item: items + item }
+              : { at: "mine", top: target, item: items + item },
+          ),
+        );
+        open.items += unit.items;
+        joined = true;
+        continue;
+      }
+      slots.push([{ at: "top", index: top }]);
+      open = unit.marker === null ? null : { target: top, marker: unit.marker, items: unit.items };
+      top++;
+    }
+    let taken: Layout["after"] = null;
+    if (
+      open !== null &&
+      units.length > 0 &&
+      after?.data.type === "list" &&
+      after.id === null &&
+      after.data.marker === open.marker
+    ) {
+      if (open.target === "before") continue;
+      // My last list, with the lists joined to it, goes in at the start of the list after.
+      const mine = open.target;
+      for (const unitSlots of slots) {
+        unitSlots.forEach((slot, index) => {
+          if (slot.at === "top" && slot.index === mine) unitSlots[index] = { at: "after", item: 0 };
+          else if (slot.at === "mine" && slot.top === mine) {
+            unitSlots[index] = { at: "after", item: slot.item };
+          }
+        });
+      }
+      top--;
+      taken = { list: after, items: open.items };
+    }
+    if (!joined && taken === null) continue;
+    layouts.set(placed, { slots, top, before: before ?? null, after: taken });
+  }
+  return layouts;
+}
+
 function reportOf(
   combined: Combined[],
+  layouts: Map<Combined, Layout>,
   theirsKept: string[],
+  current: StartDocument,
+  written: StartDocument,
 ): Omit<MergeReport, "fromOutside" | "strayCellsDropped"> {
   const keptBoth: MergeReport["keptBoth"] = [];
   const kept: string[] = [];
   const tableRows: MergeReport["tableRows"] = [];
+  let unmarked = 0;
+  /** How many blocks an edit adds where it is: a list that joins another adds none there. */
+  const writesHere = (placed: Combined) => layouts.get(placed)?.top ?? writesOf(placed);
   /** Where a current block's index under `parent` lands once the edits before it are written. */
   const shifted = (parent: string | null, index: number, self?: Combined) =>
     index +
     combined
       .filter((other) => other !== self && other.edit.parent === parent && other.edit.to <= index)
-      .reduce((sum, other) => sum + writesOf(other) - (other.edit.to - other.edit.from), 0);
+      .reduce((sum, other) => sum + writesHere(other) - (other.edit.to - other.edit.from), 0) +
+    // Items put in at the start of a list push its own items down.
+    [...layouts.values()]
+      .filter((layout) => layout.after?.list.key === parent)
+      .reduce((sum, layout) => sum + layout.after!.items, 0);
   const keyIn = (parent: string | null, index: number): string =>
     parent === null ? `b${index}` : `${resultKey(parent)}.${index}`;
   const resultKey = (key: string): string => {
@@ -210,19 +391,52 @@ function reportOf(
   };
   for (const placed of combined) {
     const { edit, reports, tables } = placed;
-    for (const { offset, rows } of tables) {
-      tableRows.push({
-        table: keyIn(edit.parent, shifted(edit.parent, edit.from, placed) + offset),
-        rows,
+    const layout = layouts.get(placed);
+    const start = shifted(edit.parent, edit.from, placed);
+    /** The keys of the edit's block at `index` once written: a joined list's are its items. */
+    const keysOf = (index: number): string[] => {
+      if (layout === undefined) return [keyIn(edit.parent, start + index)];
+      return (layout.slots[index] ?? []).map((slot) => {
+        switch (slot.at) {
+          case "top":
+            return keyIn(edit.parent, start + slot.index);
+          case "mine":
+            return `${keyIn(edit.parent, start + slot.top)}.${slot.item}`;
+          case "before":
+            return `${resultKey(layout.before!.key)}.${slot.item}`;
+          case "after":
+            return `${resultKey(layout.after!.list.key)}.${slot.item}`;
+        }
       });
+    };
+    for (const { offset, rows } of tables) {
+      tableRows.push({ table: keysOf(offset)[0]!, rows });
     }
     for (const report of reports) {
-      const at = shifted(edit.parent, edit.from, placed) + report.offset + report.at;
-      const mine = Array.from({ length: report.count }, (_, more) => keyIn(edit.parent, at + more));
+      const at = report.offset + report.at;
+      const mine = Array.from({ length: report.count }, (_, more) => keysOf(at + more)).flat();
       if (report.kind === "kept-both" && report.theirs !== null) {
-        keptBoth.push({ theirs: [resultKey(report.theirs)], mine });
+        const theirs = resultKey(report.theirs);
+        // Before offering a choice, check that the other version still has the expected content
+        // and that every block in the editor's version exists at its reported key.
+        if (
+          sameContent(current, report.theirs, written, theirs) &&
+          mine.every((key) => written.byKey.has(key))
+        ) {
+          keptBoth.push({ theirs: [theirs], mine });
+        } else {
+          // Include this pair in the message without marking blocks at unreliable positions.
+          unmarked++;
+        }
       } else kept.push(...mine);
     }
   }
-  return { keptBoth, kept, keptAgainstDelete: theirsKept.map(resultKey), tableRows };
+  const report: Omit<MergeReport, "fromOutside" | "strayCellsDropped"> = {
+    keptBoth,
+    kept,
+    keptAgainstDelete: theirsKept.map(resultKey),
+    tableRows,
+  };
+  if (unmarked > 0) report.keptBothUnmarked = unmarked;
+  return report;
 }

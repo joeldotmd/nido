@@ -9,7 +9,7 @@ import { NotSavedTags } from "./NotSavedTags";
 import { highlight, outsideChanges, outsideChangesKey } from "./outside-changes";
 import { pageExtensions } from "./page-schema";
 import {
-  BOTH_VERSIONS_KEPT,
+  BOTH_VERSIONS_SAVED,
   EDITED_ELSEWHERE,
   KEEP_MY_EDIT,
   KEEP_OTHER_EDIT,
@@ -120,7 +120,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'Both versions kept: where the same words changed here and elsewhere at once, the other version stays where it was and mine right below it. Each gets the tinted band of a refused block, with its tag at the top right: "Other edit" in amber and "My edit" in blue. A toast for each pair says "Both versions kept" and offers "Keep my edit" and "Keep other edit", both outlined; each removes the other block as a normal edit. The marks go when a button is pressed, the toast is closed, or either block is edited. With two pairs or more, the toasts stack like cards, the pair with the cursor in front, then the rest from the top down, and the pair the front toast asks about gets a border on its two bands. In a list, an item\'s band starts where a paragraph\'s does, with its bullet inside.',
+          'Both versions saved: where the same words changed here and elsewhere at once, the other version stays where it was and mine right below it. Each gets the tinted band of a refused block, with its tag at the top right: "Other edit" in amber and "My edit" in blue. A toast for each pair says "Both versions saved" and offers "Keep my edit" and "Keep other edit", both outlined; each removes the other block as a normal edit. The marks go when a button is pressed, the toast is closed, or either block is edited. With two pairs or more, the toasts stack like cards, the pair with the cursor in front, then the rest from the top down, and the pair the front toast asks about gets a border on its two bands. In a list, an item\'s band starts where a paragraph\'s does, with its bullet inside.',
       },
     },
   },
@@ -142,7 +142,7 @@ export const OnePair: Story = {
     await expect(canvas.getByText(MINE)).toHaveClass("nido-kept-mine");
     await expect(canvas.getByText(OTHER_EDIT)).toBeVisible();
     await expect(canvas.getByText(MY_EDIT)).toBeVisible();
-    const shown = await screen.findByText(BOTH_VERSIONS_KEPT);
+    const shown = await screen.findByText(BOTH_VERSIONS_SAVED);
     const card = shown.closest<HTMLElement>("[data-slot=toast]");
     if (card === null) throw new Error("The toast isn't shown");
     await expect(card).toHaveTextContent(EDITED_ELSEWHERE);
@@ -193,7 +193,7 @@ export const TwoPairs: Story = {
     await expect(await canvas.findByText(THEIRS)).toHaveClass("nido-kept-asked");
     await expect(canvas.getByText(MINE)).toHaveClass("nido-kept-asked");
     await expect(canvas.getByText(TICKETS_MINE)).not.toHaveClass("nido-kept-asked");
-    await waitFor(() => expect(screen.getAllByText(BOTH_VERSIONS_KEPT)).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText(BOTH_VERSIONS_SAVED)).toHaveLength(2));
   },
 };
 export const TwoPairsDark: Story = { ...TwoPairs, ...dark };

@@ -6,7 +6,7 @@ import { expect, layout, test } from "../support/fixtures.js";
 
 /** The toasts asking about a kept pair, the front one first. */
 const pairToasts = (page: Page) =>
-  page.locator("[data-slot=toast]", { hasText: "Both versions kept" });
+  page.locator("[data-slot=toast]", { hasText: "Both versions saved" });
 
 /**
  * Rewrites the block reading `words` as `mine`, and before the save goes, a second after the last
@@ -213,9 +213,10 @@ test("keeps both edits in the right paragraphs when the first save merges outsid
     .toContain(
       [one.theirs, one.mine, "Between.", two.theirs, two.mine, "End."].join("\n\n") + "\n",
     );
-  // Each insertion gets its own save. Both versions of the first paragraph (six and seven)
-  // remain in the file, but only the second conflict gets a notification.
-  await expect(pairToasts(page)).toHaveCount(1, { timeout: 15_000 });
+  // Each insertion triggers a save. The second save carries the first pair of paragraphs forward,
+  // so both pairs get markers and separate prompts.
+  await expect(pairToasts(page)).toHaveCount(2, { timeout: 15_000 });
+  await expect(page.locator(".nido-page-content .nido-kept")).toHaveCount(4);
 });
 
 // Closing the tab leaves no time for a second request to supply the starting text.
