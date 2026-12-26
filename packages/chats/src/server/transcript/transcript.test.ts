@@ -181,6 +181,37 @@ describe("the transcript's format", () => {
     ]);
   });
 
+  test("skips a field set on the chat that it can't read, and reads the rest", () => {
+    const text = transcriptText(transcript);
+    for (const field of [
+      "Due date: 2027-01-15",
+      "café: 3",
+      "a.b: 1",
+      '"quoted key": x',
+      "tags:\n- web\n- ios",
+      'status: "Done" # note',
+      'note: "One\n  two"',
+      'note: "a \\q"',
+      "? place\n: Lisbon",
+      "start: &d 2027-01-15\ndue: *d",
+      "# A comment\nstatus: Done",
+    ]) {
+      const withField = text.replace(/\n---\n/u, `\n${field}\n---\n`);
+      expect(withField).not.toBe(text);
+      expect(readTranscript(withField)).toEqual(readTranscript(text));
+    }
+  });
+
+  test("still refuses its own field when it can't read it", () => {
+    const text = transcriptText(transcript);
+    expect(() => readTranscript(text.replace(/\ntitle: .*\n/u, '\ntitle: "unclosed\n'))).toThrow(
+      TranscriptReadError,
+    );
+    expect(() => readTranscript(text.replace(/\n---\n/u, '\narchived: "tru\n---\n'))).toThrow(
+      TranscriptReadError,
+    );
+  });
+
   test("refuses a file that isn't a transcript, or a marker out of place", () => {
     const text = transcriptText(transcript);
     expect(() => readTranscript("# A Page\n")).toThrow(TranscriptReadError);

@@ -17,20 +17,45 @@ export function headLines(head: TranscriptHead): string[] {
   ];
 }
 
+/** The fields Chats writes, as `headLines` gives them. */
+const ownFields: ReadonlySet<string> = new Set([
+  "type",
+  "schema",
+  "conversation_id",
+  "provider",
+  "title",
+  "created",
+  "folder",
+  "archived",
+]);
+
 /**
  * Read top-level `key: value` fields as JSON strings, single-quoted strings or plain text. Skip
- * indented lines because they belong to the preceding key, such as `nido:`. Throw on unreadable
- * lines.
+ * indented lines because they belong to the preceding key, such as `nido:`. A field set on the chat
+ * that this can't read, such as `Due date:` or a list, is skipped, so the chat still reads; one of
+ * Chats' own throws.
  */
 export function parseHeadLines(lines: readonly string[]): Map<string, string> {
   const fields = new Map<string, string>();
   for (const line of lines) {
     if (line.trim() === "" || line.trimStart().startsWith("#") || /^\s/.test(line)) continue;
     const match = /^([A-Za-z_][\w-]*):(?:\s+(.*))?$/.exec(line);
-    if (!match?.[1]) throw new Error(`The frontmatter line "${line}" can't be read.`);
-    fields.set(match[1], scalar((match[2] ?? "").trim()));
+    const key = match?.[1];
+    if (key === undefined) continue;
+    const value = readScalar((match?.[2] ?? "").trim());
+    if (value !== null) fields.set(key, value);
+    else if (ownFields.has(key)) throw new Error(`The frontmatter line "${line}" can't be read.`);
   }
   return fields;
+}
+
+/** The value's text, or null when it can't be read. */
+function readScalar(value: string): string | null {
+  try {
+    return scalar(value);
+  } catch {
+    return null;
+  }
 }
 
 function scalar(value: string): string {
