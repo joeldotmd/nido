@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { registerCatalogRoutes } from "./catalog-routes.js";
 import { registerChatsRoutes } from "./chats-routes.js";
 import { chatsServiceSocket, createChatsServiceClient } from "./chats-service-client.js";
+import { registerCollectionRoutes } from "./collection-routes.js";
 import { compressJsonAnswer } from "./compressed-answers.js";
 import { registerContentRoutes } from "./content-routes.js";
 import { registerCreateRoutes } from "./create-routes.js";
@@ -86,6 +87,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   });
   await registerFileRoutes(app, { homePath: options.homePath, audioDetailsCache });
   await registerPageDocumentRoutes(app, { homePath: options.homePath, idMaps });
+  await registerCollectionRoutes(app, { homePath: options.homePath, idMaps });
   await registerUploadRoutes(app, { homePath: options.homePath });
   await registerTrashRoutes(app, { homePath: options.homePath, idMaps });
   await registerCreateRoutes(app, { homePath: options.homePath });
