@@ -15,6 +15,8 @@ type PageLifecycleFileSystem = Pick<
 export type PageLifecycleOptions = {
   body?: string;
   metadata?: NidoPageMetadataInput;
+  /** The `title:` saved beside the `nido:` block; none when left out. */
+  title?: string;
   fs?: PageLifecycleFileSystem;
   idFactory?: () => string;
 };
@@ -87,7 +89,7 @@ export async function createPage(
   }
 
   const id = (options.idFactory ?? createId)();
-  const document = createNidoPageDocument(id, options.body ?? "", options.metadata);
+  const document = createNidoPageDocument(id, options.body ?? "", options.metadata, options.title);
   await resolveSafeContentMutationTarget(fs, rootPath, inputPath);
   await makeNewDirectory(fs, resolved.absolutePath);
 

@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { createNidoPageDocument } from "../../content/page-metadata.js";
 import type { NestTopFolders } from "../../nests/nest-top-folders.js";
 import { loadBuiltinTemplates } from "../../templates/loader.js";
+import { readTemplatePageBody } from "../../templates/materialize.js";
 import type { NidoTemplate } from "../../templates/types.js";
 import type { BlueprintEntry, NestPurpose, PersonalWorkLayout } from "../types.js";
 import type { ResolvedSetupSelection } from "./selection.js";
@@ -197,17 +198,20 @@ export function resolveBlueprintEntries(options: {
         }
 
         for (const file of projTemplate.frontmatter.files ?? []) {
-          const fullSource = resolve(projTemplate.templateDir, file.source);
-          const starterContent = readFileSync(fullSource, "utf-8");
+          // An example Project saves no title, so its title is made from its name.
           const content =
             file.path === "page.md"
-              ? createNidoPageDocument(projectId, starterContent, {
-                  role: "project",
-                  capabilities: projTemplate.frontmatter.capabilities,
-                  tags: projTemplate.frontmatter.tags,
-                  properties: projTemplate.frontmatter.properties,
-                })
-              : starterContent;
+              ? createNidoPageDocument(
+                  projectId,
+                  readTemplatePageBody(projTemplate, file.path) ?? "",
+                  {
+                    role: "project",
+                    capabilities: projTemplate.frontmatter.capabilities,
+                    tags: projTemplate.frontmatter.tags,
+                    properties: projTemplate.frontmatter.properties,
+                  },
+                )
+              : readFileSync(resolve(projTemplate.templateDir, file.source), "utf-8");
           addEntry({
             kind: "file",
             path: `${projPrefix}/${file.path}`,

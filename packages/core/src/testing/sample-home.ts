@@ -75,7 +75,11 @@ export async function buildSampleHome(
   const nests = [personal];
   if (options.variant === "full") {
     const work = await setUpNest(dir, "Work", "work", idFactory);
-    const project = await createProject(work.path, "projects/client-project", { idFactory });
+    // Sample Projects save no title, so theirs is made from their names.
+    const project = await createProject(work.path, "projects/client-project", {
+      idFactory,
+      title: null,
+    });
     work.pageIds["projects/client-project"] = project.id;
     nests.push(work);
   }
@@ -119,7 +123,7 @@ async function fillPersonalNest(
     return id;
   };
   const addProject = async (path: string, subtype: "general" | "software") => {
-    nest.pageIds[path] = (await createProject(root, path, { subtype, idFactory })).id;
+    nest.pageIds[path] = (await createProject(root, path, { subtype, idFactory, title: null })).id;
   };
 
   await addProject("projects/general-project", "general");

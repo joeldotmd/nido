@@ -22,17 +22,19 @@ export type NidoPageRole = z.infer<typeof NidoPageRoleSchema>;
 
 export type NidoPageMetadataInput = Omit<NidoPageMetadata, "schema" | "id">;
 
+/** A new Page's file: its `nido:` block, with `title` beside it when given, then `body`. */
 export function createNidoPageDocument(
   id: string,
   body = "",
   metadata: NidoPageMetadataInput = {},
+  title?: string,
 ): string {
   const nido = NidoPageMetadataSchema.parse({
     schema: "nido.page.v1",
     id,
     ...metadata,
   });
-  return matter.stringify(body, { nido });
+  return matter.stringify(body, title === undefined ? { nido } : { title, nido });
 }
 
 /**

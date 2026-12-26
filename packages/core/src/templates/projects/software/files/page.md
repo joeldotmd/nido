@@ -1,4 +1,6 @@
-# Project Name
+---
+title: Project Name
+---
 
 ## Overview
 
