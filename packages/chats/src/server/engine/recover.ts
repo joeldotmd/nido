@@ -27,8 +27,8 @@ export function withOpenTurn(transcript: Transcript): Transcript {
 
 /**
  * The reply's rows that a stopped engine saved only as live events, after the rows the transcript
- * already has. Rows keep their places, so the transcript gives them the IDs the events had.
- * Thinking and the plan aren't transcript rows, so they're left out.
+ * already has. Rows keep their places, so the transcript gives them the IDs the events had. Keep only
+ * the latest version of the list. Omit thoughts because they have no transcript rows.
  */
 export function arrivedRows(turn: TranscriptTurn, events: readonly ChatsEvent[]): ReplyRow[] {
   const items = new Map<string, TimelineItem>();
@@ -53,7 +53,26 @@ export function arrivedRows(turn: TranscriptTurn, events: readonly ChatsEvent[])
     } else if (item?.kind === "event") rows.push({ kind: "event", text: item.text });
     else if (item?.kind === "notice")
       rows.push({ kind: "notice", tone: item.tone, text: item.text });
+    else if (item?.kind === "plan") rows.push({ kind: "plan", entries: item.entries });
     else break;
   }
   return rows;
+}
+
+/**
+ * The engine can stop between a list update and the next transcript write. Return the
+ * last update for an existing list row. `arrivedRows` handles lists with no saved row.
+ */
+export function newerList(
+  turn: TranscriptTurn,
+  events: readonly ChatsEvent[],
+): Extract<TranscriptRow, { kind: "plan" }>["entries"] | null {
+  let entries: Extract<TranscriptRow, { kind: "plan" }>["entries"] | null = null;
+  for (const event of events) {
+    if (event.type !== "item" || event.item.kind !== "plan") continue;
+    if (event.item.turnId !== turn.record.id) continue;
+    const place = turn.rows.findIndex((_, at) => rowId(turn.record.id, at) === event.item.id);
+    if (turn.rows[place]?.kind === "plan") entries = event.item.entries;
+  }
+  return entries;
 }

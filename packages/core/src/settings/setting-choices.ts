@@ -53,6 +53,16 @@ export const ACTIVITY_INDICATOR_VALUES = ["morphing-mark", "dot"] as const;
 // Whether notes stay visible when a reply’s steps fold. The default comes first.
 export const FINISHED_REPLIES_VALUES = ["answer-only", "answer-and-notes"] as const;
 
+// Where a reply's to-do list shows while the agent works. The default comes first.
+export const TODO_LIST_PLACEMENT_VALUES = [
+  "in-reply",
+  "above-message-box",
+  "reply-and-strip",
+] as const;
+
+// How much of a long to-do list shows. The default comes first.
+export const TODO_LIST_LENGTH_VALUES = ["around-current", "full", "one-line"] as const;
+
 // Which tabs show a close button. The default comes first.
 export const TAB_CLOSE_BUTTONS_VALUES = ["all", "current-and-hover"] as const;
 
@@ -258,6 +268,16 @@ export const SETTING_CHOICES = {
   "chats.conversation.finishedReplies": choices(FINISHED_REPLIES_VALUES, {
     "answer-only": "Answer only",
     "answer-and-notes": "Answer and notes",
+  }),
+  "chats.conversation.todoListPlacement": choices(TODO_LIST_PLACEMENT_VALUES, {
+    "in-reply": "In the reply",
+    "above-message-box": "Above the message box",
+    "reply-and-strip": "In the reply, with a strip above the message box",
+  }),
+  "chats.conversation.todoListLength": choices(TODO_LIST_LENGTH_VALUES, {
+    "around-current": "5 steps around the current one",
+    full: "Full list",
+    "one-line": "One line",
   }),
   "pages.plusClick": choices(ROW_PLUS_VALUES, ROW_PLUS_LABELS),
   "explorer.plusClick": choices(ROW_PLUS_VALUES, ROW_PLUS_LABELS),
@@ -573,6 +593,14 @@ export const SETTING_TEXT = {
   "chats.conversation.finishedReplies": {
     title: "Finished replies",
     description: "Choose which sections stay expanded after an agent finishes.",
+  },
+  "chats.conversation.todoListPlacement": {
+    title: "To-do list placement",
+    description: "Where the agent's to-do list shows while it works.",
+  },
+  "chats.conversation.todoListLength": {
+    title: "To-do list length",
+    description: "How much of a long to-do list shows.",
   },
   "maximize.hide": {
     title: "Elements to hide when maximizing",

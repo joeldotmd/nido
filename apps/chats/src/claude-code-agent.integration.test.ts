@@ -6,6 +6,7 @@ import {
   AgentStartError,
   claudeCodeOptions,
   claudeCodeThinkingDisplay,
+  claudeCodeTodoTools,
   installAdapter,
   type AgentProcessOptions,
 } from "@nido/chats/server";
@@ -182,7 +183,10 @@ describe("Claude Code's start", () => {
   });
 });
 
-describe("Claude Code's thinking display at its start", () => {
+describe.each([
+  { what: "thinking display", variable: claudeCodeThinkingDisplay, asked: "summarized" },
+  { what: "task tools", variable: claudeCodeTodoTools, asked: "1" },
+])("Claude Code's $what at launch", ({ variable, asked }) => {
   let stateFolder = noState;
   beforeAll(async () => {
     stateFolder = await installedState();
@@ -201,10 +205,7 @@ describe("Claude Code's thinking display at its start", () => {
   /** Writes `{ env: { <variable>: "0" } }` to `file` under `folder`. */
   async function writeUserSetting(folder: string, file: string): Promise<void> {
     await mkdir(join(folder, ".claude"), { recursive: true });
-    await writeFile(
-      join(folder, ".claude", file),
-      JSON.stringify({ env: { [claudeCodeThinkingDisplay]: "0" } }),
-    );
+    await writeFile(join(folder, ".claude", file), JSON.stringify({ env: { [variable]: "0" } }));
   }
 
   /** Starts Claude Code in `cwd` and returns the environment Chats adds to its launch. */
@@ -234,40 +235,40 @@ describe("Claude Code's thinking display at its start", () => {
     return launched[0]?.env;
   }
 
-  test.skipIf(process.platform === "win32")("asks for it when the user set nothing", async () => {
+  test.skipIf(process.platform === "win32")("sets the default when unset", async () => {
     const env = await launchEnv({ home: await emptyFolder(), cwd: await emptyFolder() });
-    expect(env?.[claudeCodeThinkingDisplay]).toBe("summarized");
+    expect(env?.[variable]).toBe(asked);
   });
 
   test.skipIf(process.platform === "win32")(
-    "respects the thinking display mode in the environment",
+    "respects the user's value in the environment",
     async () => {
       const env = await launchEnv({
-        env: { [claudeCodeThinkingDisplay]: "0" },
+        env: { [variable]: "0" },
         home: await emptyFolder(),
         cwd: await emptyFolder(),
       });
-      expect(env).not.toHaveProperty(claudeCodeThinkingDisplay);
+      expect(env).not.toHaveProperty(variable);
     },
   );
 
   test.skipIf(process.platform === "win32")(
-    "respects the thinking display mode in the user's Claude Code settings",
+    "respects the user's value in their Claude Code settings",
     async () => {
       const home = await emptyFolder();
       await writeUserSetting(home, "settings.json");
       const env = await launchEnv({ home, cwd: await emptyFolder() });
-      expect(env).not.toHaveProperty(claudeCodeThinkingDisplay);
+      expect(env).not.toHaveProperty(variable);
     },
   );
 
   test.skipIf(process.platform === "win32")(
-    "respects the thinking display mode in the chat folder's settings",
+    "respects the user's value in the chat folder's settings",
     async () => {
       const cwd = await emptyFolder();
       await writeUserSetting(cwd, "settings.local.json");
       const env = await launchEnv({ home: await emptyFolder(), cwd });
-      expect(env).not.toHaveProperty(claudeCodeThinkingDisplay);
+      expect(env).not.toHaveProperty(variable);
     },
   );
 });

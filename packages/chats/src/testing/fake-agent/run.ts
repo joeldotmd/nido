@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { FakeTool, ScriptStep } from "./scripts";
+import type { FakeTodo, FakeTool, ScriptStep } from "./scripts";
 
 /** A tool call with its ID, and its file as an absolute path in the session's folder. */
 export type ToolCall = FakeTool & { id: string };
@@ -69,7 +69,8 @@ export type TurnWire = {
     question: Extract<ScriptStep, { type: "question" }>,
     toolCallId: string,
   ): Promise<string | undefined>;
-  plan(entries: readonly string[]): Promise<void>;
+  /** The agent's to-do list, whole. */
+  plan(entries: readonly FakeTodo[]): Promise<void>;
 };
 
 export type TurnOptions = {
@@ -199,7 +200,7 @@ export async function runTurn({
         break;
       }
       case "plan": {
-        await wire.plan(step.entries);
+        await wire.plan(step.entries.map((text) => ({ text, status: "pending" })));
         const tool = toolCall(planTool(step.entries));
         await wire.startTool(tool);
         const answer = await unlessCancelled(
@@ -212,6 +213,9 @@ export async function runTurn({
         if (!approved) return cancelled;
         break;
       }
+      case "todo":
+        await wire.plan(step.entries);
+        break;
       case "wait":
         await sleep(step.ms, signal);
         break;

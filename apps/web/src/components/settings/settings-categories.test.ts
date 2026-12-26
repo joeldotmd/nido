@@ -222,13 +222,15 @@ describe("the Features categories", () => {
       ],
     ]);
   });
-  it("lists Activity indicator and Finished replies under Chats → Conversation", () => {
+  it("lists Activity indicator, Finished replies and the to-do list under Chats → Conversation", () => {
     expect(sections("chats")).toEqual([
       [
         "Conversation",
         [
           { kind: "setting", setting: "chats.conversation.activityIndicator" },
           { kind: "setting", setting: "chats.conversation.finishedReplies" },
+          { kind: "setting", setting: "chats.conversation.todoListPlacement" },
+          { kind: "setting", setting: "chats.conversation.todoListLength" },
         ],
       ],
     ]);

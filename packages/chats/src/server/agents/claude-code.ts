@@ -56,20 +56,27 @@ export async function readClaudeProgram(programPath: string): Promise<ClaudeProg
 export const claudeCodeThinkingDisplay = "CLAUDE_CODE_THINKING_DISPLAY";
 
 /**
+ * Request Claude Code's to-do tools so the adapter can send list updates to Chats.
+ */
+export const claudeCodeTodoTools = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
+
+/**
  * How to start the installed `adapter` for one chat, one adapter per chat. `CLAUDE_CODE_EXECUTABLE`
  * makes it run the machine's `claude`, never a copy of its own. `CLAUDE_CODE_ENTRYPOINT` marks its
  * agent's live-session file as an adapter's, even when Nido was started from a Claude Code
  * terminal, which passes its own value down. `askForThinking` adds
- * `CLAUDE_CODE_THINKING_DISPLAY=summarized`, unless the user set it themselves
- * (`userSetsClaudeVariable`).
+ * `CLAUDE_CODE_THINKING_DISPLAY=summarized` and `askForTodoTools` adds
+ * `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, when requested. The caller checks each variable separately
+ * for overrides in the environment and Claude Code settings.
  */
 export function claudeCodeCommand(
   program: ClaudeProgram,
   adapter: AdapterCommand,
-  { askForThinking }: { askForThinking: boolean },
+  { askForThinking, askForTodoTools }: { askForThinking: boolean; askForTodoTools: boolean },
 ): AdapterCommand {
   const env = { ...adapter.env, ...claudeProgramEnv(program.path) };
   if (askForThinking) env[claudeCodeThinkingDisplay] = "summarized";
+  if (askForTodoTools) env[claudeCodeTodoTools] = "1";
   return { ...adapter, env };
 }
 

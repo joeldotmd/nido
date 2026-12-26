@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ChatsEvent, TimelineItem } from "../../contract";
 import type { TranscriptTurn } from "../transcript/format";
-import { arrivedRows, withOpenTurn } from "./recover";
+import { arrivedRows, newerList, withOpenTurn } from "./recover";
 
 const turnId = "019af000-0000-7000-8000-000000000001";
 const thread = "CONV-0123456789abcdef01234567";
@@ -87,6 +87,38 @@ test("the rows only the live events hold come after the transcript's, in their p
     { kind: "record", answer: "allow-once", title: "Edit answer.ts", endedTurn: false },
     { kind: "reply-text", text: "The tests pass." },
   ]);
+});
+
+test("recovers the latest unsaved list and the rows that follow it", () => {
+  const list = (status: "in-progress" | "completed") =>
+    item({ id: `${turnId}:2`, turnId, kind: "plan", entries: [{ text: "Run the tests", status }] });
+  const events = [list("in-progress"), step(3, "bun test", "finished"), list("completed")];
+
+  expect(arrivedRows(turn, events)).toEqual([
+    { kind: "plan", entries: [{ text: "Run the tests", status: "completed" }] },
+    { kind: "step", title: "Ran bun test" },
+  ]);
+  // The list needs a new row, so there is no existing row to update.
+  expect(newerList(turn, events)).toBeNull();
+});
+
+test("updates an existing list from events without adding a duplicate row", () => {
+  const written: TranscriptTurn = {
+    ...turn,
+    rows: [
+      ...turn.rows,
+      { kind: "plan", entries: [{ text: "Run the tests", status: "in-progress" }] },
+    ],
+  };
+  const done = item({
+    id: `${turnId}:2`,
+    turnId,
+    kind: "plan",
+    entries: [{ text: "Run the tests", status: "completed" }],
+  });
+
+  expect(newerList(written, [done])).toEqual([{ text: "Run the tests", status: "completed" }]);
+  expect(arrivedRows(written, [done])).toEqual([]);
 });
 
 test("no live events add no rows", () => {

@@ -79,6 +79,8 @@ function turnItems(
         return { ...base, kind: "event", text: row.text };
       case "notice":
         return { ...base, kind: "notice", tone: row.tone, text: row.text };
+      case "plan":
+        return { ...base, kind: "plan", entries: row.entries };
       case "step": {
         const step = steps.get(base.id);
         return {

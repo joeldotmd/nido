@@ -17,7 +17,11 @@ export type TranscriptRow =
   | { kind: "step"; title: string }
   | { kind: "record"; answer: RequestAnswer; title: string; endedTurn: boolean }
   | { kind: "event"; text: string }
-  | { kind: "notice"; tone: NoticeTone; text: string };
+  | { kind: "notice"; tone: NoticeTone; text: string }
+  | { kind: "plan"; entries: PlanRowEntry[] };
+
+/** An entry of the agent's to-do list, as the turn left it. */
+export type PlanRowEntry = { text: string; status: "pending" | "in-progress" | "completed" };
 
 /** A notice row's tone. An `error` notice says why a reply ended early, in the agent's words. */
 export type NoticeTone = "info" | "warning" | "error";

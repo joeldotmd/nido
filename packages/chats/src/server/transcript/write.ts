@@ -1,4 +1,4 @@
-import type { TranscriptRow, Transcript, TranscriptTurn } from "./format";
+import type { PlanRowEntry, TranscriptRow, Transcript, TranscriptTurn } from "./format";
 import { headLines } from "./head";
 import { escapeText, markerLine, oneLine } from "./markers";
 
@@ -83,7 +83,23 @@ function rowBlock(row: Exclude<TranscriptRow, { kind: "step" }>, turnId: string)
       return oneLine(row.text)
         ? `${markerLine("notice", { tone: row.tone })}\n${escapeText(oneLine(row.text))}`
         : null;
+    case "plan":
+      return planBlock(row.entries);
   }
+}
+
+/**
+ * Markdown checkboxes only distinguish done from unchecked. Store the one-based positions
+ * of steps in progress in the marker’s `doing` field.
+ */
+function planBlock(entries: readonly PlanRowEntry[]): string {
+  const doing = entries.flatMap(({ status }, place) =>
+    status === "in-progress" ? [place + 1] : [],
+  );
+  const lines = entries.map(
+    ({ text, status }) => `- [${status === "completed" ? "x" : " "}] ${oneLine(text)}`,
+  );
+  return [markerLine("plan", { doing: doing.length > 0 ? doing : null }), ...lines].join("\n");
 }
 
 /**

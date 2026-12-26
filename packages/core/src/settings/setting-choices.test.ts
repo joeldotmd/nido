@@ -336,6 +336,27 @@ describe("setting choices", () => {
     ]);
   });
 
+  test("lists the to-do placement and length choices with their defaults first", () => {
+    expect(SETTING_TEXT["chats.conversation.todoListPlacement"]).toEqual({
+      title: "To-do list placement",
+      description: "Where the agent's to-do list shows while it works.",
+    });
+    expect(SETTING_CHOICES["chats.conversation.todoListPlacement"]).toEqual([
+      { value: "in-reply", label: "In the reply" },
+      { value: "above-message-box", label: "Above the message box" },
+      { value: "reply-and-strip", label: "In the reply, with a strip above the message box" },
+    ]);
+    expect(SETTING_TEXT["chats.conversation.todoListLength"]).toEqual({
+      title: "To-do list length",
+      description: "How much of a long to-do list shows.",
+    });
+    expect(SETTING_CHOICES["chats.conversation.todoListLength"]).toEqual([
+      { value: "around-current", label: "5 steps around the current one" },
+      { value: "full", label: "Full list" },
+      { value: "one-line", label: "One line" },
+    ]);
+  });
+
   test("words the Maximize setting as the owner wrote it", () => {
     expect(SETTING_TEXT["maximize.hide"]).toEqual({
       title: "Elements to hide when maximizing",

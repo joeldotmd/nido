@@ -778,6 +778,27 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.chats.todo.done": {
+    title: "Chat to-do done",
+    keywords: ["to-do", "todo", "plan", "done", "completed", "check", "tick"],
+    default: { library: "hugeicons", name: "Tick02Icon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.chats.todo.pending": {
+    title: "Chat to-do still to do",
+    keywords: ["to-do", "todo", "plan", "pending", "next", "circle"],
+    default: { library: "hugeicons", name: "CircleIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.chats.todo.open": {
+    title: "Open chat to-do list",
+    keywords: ["to-do", "todo", "plan", "open", "fold", "chevron", "expand"],
+    default: { library: "hugeicons", name: "ChevronDownIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.chats.step.open": {
     title: "Open chat step",
     keywords: ["step", "open", "details", "chevron", "expand"],

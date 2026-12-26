@@ -22,7 +22,7 @@ const inRun = (item: TimelineItem) =>
  * Only finished replies with steps get summaries. Text before the last step counts as notes.
  * With `answer-only`, one summary includes those notes. With `answer-and-notes`, notes stay
  * visible and separate groups of steps. Thoughts and permission decisions fold with the steps
- * but never count as steps.
+ * but never count as steps. The to-do list stays outside every summary.
  */
 export function replyFolds(
   items: readonly TimelineItem[],
@@ -43,7 +43,7 @@ export function replyFolds(
     if (keep === "answer-only") {
       // Include thoughts and permission records immediately after the last step.
       let end = lastStep + 1;
-      while (reply[end]?.kind === "record" || reply[end]?.kind === "thinking") end += 1;
+      while (["record", "thinking", "plan"].includes(reply[end]?.kind ?? "")) end += 1;
       // `inRun` excludes the denial that stopped the reply.
       const work = reply.slice(0, end).filter((item) => inRun(item) || item.kind === "reply-text");
       const worked = Date.parse(turn.endedAt) - Date.parse(turn.startedAt);
@@ -52,6 +52,8 @@ export function replyFolds(
     const runs: TimelineItem[][] = [];
     let previous: TimelineItem | undefined;
     for (const item of reply) {
+      // The to-do list is drawn on its own, so it doesn't split a run.
+      if (item.kind === "plan") continue;
       if (inRun(item)) {
         if (previous && inRun(previous)) runs.at(-1)?.push(item);
         else runs.push([item]);

@@ -91,7 +91,7 @@ function wire(client: acp.AgentContext, sessionId: string, signal: AbortSignal):
     plan: (entries) =>
       update({
         sessionUpdate: "plan",
-        entries: entries.map((content) => ({ content, priority: "medium", status: "pending" })),
+        entries: entries.map(({ text, status }) => ({ content: text, priority: "medium", status })),
       }),
   };
 }

@@ -13,6 +13,7 @@ export {
   claudeCodeStartNotice,
   claudeProgramEnv,
   claudeCodeThinkingDisplay,
+  claudeCodeTodoTools,
   claudeIsTooOld,
   claudeSignInCommand,
   findClaudeProgram,

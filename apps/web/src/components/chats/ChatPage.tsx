@@ -1,6 +1,7 @@
 import {
   answerRequest,
   chatStatus,
+  liveTodoList,
   loadStep,
   newMessageKey,
   repliedWords,
@@ -14,6 +15,8 @@ import {
   AgentInstallCard,
   MessageBox,
   PermissionCard,
+  TodoList,
+  TodoStrip,
   useChatStream,
 } from "@nido/chats/screens";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
@@ -37,6 +40,8 @@ import { useBottomStaysPut } from "./use-bottom-stays-put";
  * appears above the chat and updates pause until the user retries.
  * A step opens its details from the steps route: under its row, or on a phone in a sheet.
  * The Finished replies setting determines whether notes stay visible when steps fold.
+ * While the agent works, the page can show the list above the message box or show
+ * a strip there and keep the list in the reply.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -80,6 +85,12 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const settings = useSettings().snapshot?.values;
   const indicator = settings?.["chats.conversation.activityIndicator"] ?? "morphing-mark";
   const finishedReplies = settings?.["chats.conversation.finishedReplies"] ?? "answer-only";
+  const todoListPlacement = settings?.["chats.conversation.todoListPlacement"] ?? "in-reply";
+  const todoListLength = settings?.["chats.conversation.todoListLength"] ?? "around-current";
+  const liveList =
+    timeline !== null && todoListPlacement !== "in-reply"
+      ? liveTodoList(timeline.items, timeline.turns)
+      : null;
 
   const stop = () => {
     // A stop that fails leaves Stop showing, to press again.
@@ -111,6 +122,22 @@ export function ChatPage({ chatId }: { chatId: string }) {
           // The same gutter as the chat above, so the box lines up with its column.
           <div ref={footerRef} className="[scrollbar-gutter:stable] overflow-hidden">
             <div className="mx-auto w-full max-w-[768px] px-5 pt-1 pb-4 max-sm:px-4">
+              {liveList !== null ? (
+                <div className="mb-2">
+                  {todoListPlacement === "above-message-box" ? (
+                    <TodoList
+                      key={liveList.id}
+                      entries={liveList.entries}
+                      length={todoListLength}
+                      working={working}
+                      indicator={indicator}
+                      foldable
+                    />
+                  ) : (
+                    <TodoStrip entries={liveList.entries} indicator={indicator} />
+                  )}
+                </div>
+              ) : null}
               {request !== null ? (
                 <PermissionCard
                   key={request.id}
@@ -162,6 +189,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
             )}
             turns={timeline?.turns}
             finishedReplies={finishedReplies}
+            todoListPlacement={todoListPlacement}
+            todoListLength={todoListLength}
           />
         </>
       )}

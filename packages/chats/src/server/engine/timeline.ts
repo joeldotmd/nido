@@ -31,7 +31,7 @@ type ThinkingItem = Extract<TimelineItem, { kind: "thinking" }>;
 type Row =
   | { kind: "reply-text"; text: string }
   | { kind: "step"; stepId: string }
-  | Extract<ReplyRow, { kind: "record" | "event" | "notice" }>;
+  | Extract<ReplyRow, { kind: "record" | "event" | "notice" | "plan" }>;
 
 /**
  * A step as the agent sent it, and its row. `waiting` counts its open permission requests, and
@@ -82,6 +82,8 @@ export class TurnTimeline {
   #rows: Row[] = [];
   /** How many of `#rows` the transcript has. */
   #written = 0;
+  /** Where in `#rows` the to-do list is, once the agent has sent one. */
+  #planPlace: number | null = null;
   #steps = new Map<string, Step>();
   /** Text that is only blank so far: it gets a row once it holds more. */
   #blankText = "";
@@ -432,19 +434,35 @@ export class TurnTimeline {
     });
   }
 
-  /** The plan's row. A cancelled entry is left out: the row shows what is still planned or done. */
+  /**
+   * Skip blank and canceled steps. The first nonempty list reserves a row. Later updates
+   * replace its contents, even if the agent clears the list.
+   */
   #plan(entries: PlanEntry[]): void {
-    const shown = entries.flatMap(({ text, status }) => {
-      const line = oneLine(text).slice(0, ChatsLimits.stepTitleChars);
-      return line && status !== "cancelled" ? [{ text: line, status }] : [];
-    });
+    const shown = entries
+      .flatMap(({ text, status }) => {
+        const line = oneLine(text).slice(0, ChatsLimits.stepTitleChars);
+        return line && status !== "cancelled" ? [{ text: line, status }] : [];
+      })
+      .slice(0, ChatsLimits.windowItems);
+    let place = this.#planPlace;
+    if (place === null) {
+      if (shown.length === 0) return;
+      this.#addRow({ kind: "plan", entries: shown });
+      place = this.#rows.length - 1;
+      this.#planPlace = place;
+    } else {
+      this.#rows[place] = { kind: "plan", entries: shown };
+      if (place < this.#written) this.file.plan(this.turnId, shown);
+    }
     this.events.publish({
       type: "item",
+      // The message is row 0, so the reply's rows count from 1.
       item: {
-        id: `${this.turnId}:plan`,
+        id: rowId(this.turnId, place + 1),
         turnId: this.turnId,
         kind: "plan",
-        entries: shown.slice(0, ChatsLimits.windowItems),
+        entries: shown,
       },
     });
   }

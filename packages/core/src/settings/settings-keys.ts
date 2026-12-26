@@ -11,6 +11,8 @@ import {
   ACTIVITY_CONTEXT_IDS,
   ACTIVITY_INDICATOR_VALUES,
   FINISHED_REPLIES_VALUES,
+  TODO_LIST_LENGTH_VALUES,
+  TODO_LIST_PLACEMENT_VALUES,
   AUDIO_ARTWORK_VALUES,
   AUDIO_CONTROL_IDS,
   AUDIO_CONTROLS_DEFAULT,
@@ -238,6 +240,18 @@ const settingsShape = {
     .default("answer-only")
     .describe(
       "For finished replies with steps, fold the notes, thoughts, steps, and permission decisions into one summary (answer-only), or keep notes visible and fold each group of steps separately (answer-and-notes). The final answer, errors, and any denial that stopped the reply stay visible.",
+    ),
+  "chats.conversation.todoListPlacement": z
+    .enum(TODO_LIST_PLACEMENT_VALUES)
+    .default("in-reply")
+    .describe(
+      "Where a chat's to-do list shows while the agent works: at the end of the reply, just above the status line (in-reply); above the message box (above-message-box); or where the agent first wrote it in the reply, with a one-line strip above the message box showing the current step (reply-and-strip). Once the reply ends, the list stays in the reply.",
+    ),
+  "chats.conversation.todoListLength": z
+    .enum(TODO_LIST_LENGTH_VALUES)
+    .default("around-current")
+    .describe(
+      "How much of a chat's to-do list longer than 5 steps shows: 5 steps around the current one, with a button to show all (around-current); every step (full); or one line with the current step, which opens to the full list (one-line).",
     ),
   "maximize.hide": z
     .enum(MAXIMIZE_HIDE_VALUES)

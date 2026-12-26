@@ -111,6 +111,22 @@ describe("reply summaries", () => {
     ]);
   });
 
+  test("never fold the to-do list, nor let it split a run of steps", () => {
+    const list: TimelineItem = {
+      id: `${turnId}:plan`,
+      turnId,
+      kind: "plan",
+      entries: [{ text: "Read the sign-in code", status: "completed" }],
+    };
+    const withList = [message, step(1, 0, 1), list, step(2, 1, 2), note(10, "Done.")];
+    const [fold] = replyFolds(withList, [turn(at(5))], "answer-only");
+    expect(fold?.items.map((item) => item.id)).toEqual([`${turnId}:1`, `${turnId}:2`]);
+    const runs = replyFolds(withList, [turn(at(5))], "answer-and-notes");
+    expect(runs.map((run) => run.items.map((item) => item.id))).toEqual([
+      [`${turnId}:1`, `${turnId}:2`],
+    ]);
+  });
+
   test("skip replies without an end time or steps", () => {
     expect(replyFolds(reply, [turn(null)], "answer-only")).toEqual([]);
     expect(replyFolds([message, note(1, "Hello.")], [turn(at(2))], "answer-only")).toEqual([]);

@@ -108,7 +108,7 @@ function watch<Update extends { sessionUpdate: string }>(script: FakeAgentScript
 }
 
 /** The scripts a test cancels once they are under way. */
-const cancelledScripts: readonly FakeAgentScript[] = ["slow", "left-running"];
+const cancelledScripts: readonly FakeAgentScript[] = ["slow", "left-running", "todo-slow"];
 
 /** The fake agent lists only tool calls as background work. */
 const IdleBackgroundSchema = z.object({
@@ -256,6 +256,8 @@ describe.each([
     ["code", yes, "end_turn", [...fakeAgentScripts.code[0].chunks]],
     ["other-code", yes, "end_turn", [...fakeAgentScripts["other-code"][0].chunks]],
     ["slow", yes, "cancelled", ["Working on it"]],
+    ["todo", yes, "end_turn", ["All seven steps are done."]],
+    ["todo-slow", yes, "cancelled", ["Running the tests now."]],
     ["left-running", yes, "cancelled", []],
     ["permission", cancelThenError, "cancelled", []],
     ["question", cancelThenError, "cancelled", []],
@@ -293,6 +295,12 @@ describe.each([
     expect(kinds.some((kind) => kind === "plan" || kind === "plan_update")).toBe(true);
   });
 
+  test("the todo script sends five list updates", async () => {
+    const { kinds } = await run("todo", yes);
+    const lists = kinds.filter((kind) => kind === "plan" || kind === "plan_update");
+    expect(lists).toHaveLength(5);
+  });
+
   test("the left-running script leaves its command without an end status after a cancel", async () => {
     const { kinds, statuses, background } = await run("left-running", yes);
     expect(statuses.filter((status) => status === "completed" || status === "failed")).toEqual([]);
@@ -323,6 +331,8 @@ describe.each([
         "slow",
         "steps",
         "stuck",
+        "todo",
+        "todo-slow",
         "write-outside",
       ].sort(),
     );
