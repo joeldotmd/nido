@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, screen, userEvent, within } from "storybook/test";
 import { withWorkspace } from "../../../../.storybook/story-router";
+import type { PanelPosition } from "../workspace-context";
 import { LinkPopup, type LinkPlace } from "./LinkPopup";
 
 /** A line of a Page with one link, and its popup open under it. */
@@ -18,7 +19,7 @@ function LinkInText({
   removable?: boolean;
   onOpen: () => void;
   onOpenNewTab?: () => void;
-  onOpenIn?: (panel: "main" | "right") => void;
+  onOpenIn?: (panel: PanelPosition) => void;
   onEdit: () => void;
   onRemove: () => void;
 }) {
@@ -59,7 +60,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Right-click or long-press a link, press the Menu key inside it, select some of its text or click a broken link to see the popup. The first line shows the destination. For an item, Open in new tab creates a tab in the main panel from any panel, or selects an existing tab where it is. On larger screens, Open in… lets you choose Main panel or Right panel. Edit opens the Link box. Remove keeps the text. Both actions require an editable link. A broken link shows the reason and disables Open. Links handled by another app, such as `tel:`, have no popup.",
+          "Right-click or long-press a link, press the Menu key inside it, select some of its text or click a broken link to see the popup. The first line shows the destination. For an item, Open in new tab creates a tab in the main panel from any panel, or selects an existing tab where it is. On larger screens, Open in… lets you choose Left panel, Main panel, or Right panel. Edit opens the Link box. Remove keeps the text. Both actions require an editable link. A broken link shows the reason and disables Open. Links handled by another app, such as `tel:`, have no popup.",
       },
       story: { inline: false, height: "20rem" },
     },

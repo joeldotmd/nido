@@ -5,8 +5,9 @@ import { itemLink } from "@/routes/item-address";
 import { showsNoTabs } from "@/routes/no-tabs-address";
 import { useSettings } from "@/settings/settings-context";
 import { useCloseSidebarOverlay } from "./sidebar-overlay";
+import type { NidoRouter } from "@/routes/router";
 import { useStartItemReads } from "./start-item-reads";
-import { useWorkspace, type TabTarget } from "./workspace-context";
+import { useWorkspace, type TabTarget, type WorkspaceContextValue } from "./workspace-context";
 
 /** The parts of a click that decide where it opens. */
 export type OpenGesture = Pick<MouseEvent, "ctrlKey" | "metaKey" | "button">;
@@ -43,16 +44,42 @@ export function useOpensNewTab(): (options: OpenOptions) => boolean {
 }
 
 /**
- * Opens a page of the workspace: in the current tab, or in a new tab when `opensNewTab` says so.
- * `target` is the item the page shows. When a tab already shows it, that tab comes up at the
- * address it was at, mode included, as a browser switches to an open tab; a tab a side panel holds
- * shows there. An open from the empty
- * panel takes the panel's step in history, so Back doesn't return to it. An open from the sidebar's
- * overlay closes it, unless `keepOverlay` says not to.
+ * Opens `destination`, which shows `target`, through `router` in `workspace`'s panel: in a new tab
+ * when `newTab` says so, else in the current one. When a tab already shows it, that tab comes up
+ * at the address it was at, mode included, as a browser switches to an open tab; a tab a side
+ * panel holds shows there. An open from the empty panel takes the panel's step in history, so Back
+ * doesn't return to it.
+ */
+export function openInPanel(
+  router: NidoRouter,
+  workspace: Pick<WorkspaceContextValue, "beginOpen" | "tabAddress" | "showHeldTab">,
+  target: TabTarget,
+  destination: NavigateOptions,
+  newTab: boolean,
+): boolean {
+  if (workspace.showHeldTab?.(target)) return false;
+  const existing = workspace.tabAddress(target);
+  if (existing !== null) {
+    // That tab's page places nothing new, so no open waits for it.
+    // The tab's own address, with the place in it the link asks for, if any.
+    const hash = destinationHash(destination);
+    void router.navigate({ href: hash ? `${existing.split("#")[0]}#${hash}` : existing });
+    return false;
+  }
+  workspace.beginOpen(target, newTab);
+  void router.navigate(showsNoTabs(router) ? { ...destination, replace: true } : destination);
+  return true;
+}
+
+/**
+ * Opens a page of the workspace with `openInPanel`: in the current tab, or in a new tab when
+ * `opensNewTab` says so. In a side panel's page, a new tab opens in the main panel
+ * (`openInMain`), as Ctrl+click, a middle-click or "Open in new tab" asks; other opens stay in the
+ * panel's tab. An open from the sidebar's overlay closes it, unless `keepOverlay` says not to.
  */
 export function useOpenInWorkspace() {
   const router = useRouter();
-  const { beginOpen, tabAddress, showHeldTab } = useWorkspace();
+  const { beginOpen, tabAddress, showHeldTab, openInMain } = useWorkspace();
   const newTabFor = useOpensNewTab();
   const closeOverlay = useCloseSidebarOverlay();
   const startReads = useStartItemReads();
@@ -63,21 +90,22 @@ export function useOpenInWorkspace() {
       options: OpenOptions = {},
       item?: ItemSummary,
     ) => {
-      if (!options.keepOverlay) closeOverlay();
-      if (showHeldTab?.(target)) return;
-      const existing = tabAddress(target);
-      if (existing !== null) {
-        // That tab's page places nothing new, so no open waits for it.
-        // The tab's own address, with the place in it the link asks for, if any.
-        const hash = destinationHash(destination);
-        void router.navigate({ href: hash ? `${existing.split("#")[0]}#${hash}` : existing });
+      // `editor.openInNewTab` doesn't count here: a side panel's links keep working in its tab.
+      if (openInMain && opensNewTab(options, false)) {
+        openInMain(target, destination);
         return;
       }
-      beginOpen(target, newTabFor(options));
-      if (item) startReads(item);
-      void router.navigate(showsNoTabs(router) ? { ...destination, replace: true } : destination);
+      if (!options.keepOverlay) closeOverlay();
+      const began = openInPanel(
+        router,
+        { beginOpen, tabAddress, showHeldTab },
+        target,
+        destination,
+        newTabFor(options),
+      );
+      if (began && item) startReads(item);
     },
-    [beginOpen, closeOverlay, newTabFor, router, showHeldTab, startReads, tabAddress],
+    [beginOpen, closeOverlay, newTabFor, openInMain, router, showHeldTab, startReads, tabAddress],
   );
 }
 

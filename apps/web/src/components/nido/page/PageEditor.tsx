@@ -8,7 +8,7 @@ import { baseName } from "@/lib/nest-path";
 import { useSettings } from "@/settings/settings-context";
 import { openButtonHandlers, useOpenInWorkspace } from "../open-item";
 import { tabPart, useTabPart } from "../tab-places";
-import { useWorkspace, type TabTarget } from "../workspace-context";
+import { useWorkspace, type PanelPosition, type TabTarget } from "../workspace-context";
 import { CalloutKindMenu } from "./CalloutKindMenu";
 import { CodeView } from "./code-view";
 import { CursorBlock } from "./cursor-block";
@@ -100,7 +100,7 @@ type OpenPopup = {
   /** Opens a link to an item in a new tab; null for other links. */
   openNewTab: (() => void) | null;
   /** Opens a link to an item in a panel; null for other links, and on phones. */
-  openIn: ((panel: "main" | "right") => void) | null;
+  openIn: ((panel: PanelPosition) => void) | null;
   /** Null when the Page can't change the link, such as a read-only Page or a quote. */
   remove: (() => void) | null;
   /** Opens the Link box on the link; null where `remove` is. */
