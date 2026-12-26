@@ -477,14 +477,24 @@ describe("quotes in a Page", () => {
 });
 
 describe("code colors", () => {
-  it("colorRuns reads the colorizer's classes by offset in the code", () => {
-    const html = '<div><span class="mtk1">let</span> <span class="mtk6 mtki">a</span>\n</div>';
-    expect(colorRuns(html, "let a\n")).toEqual([
-      { from: 0, to: 3, className: "mtk1" },
-      { from: 4, to: 5, className: "mtk6 mtki" },
+  /** The colored words in the Page, each as its text and its class. */
+  const coloredWords = (shown: ReturnType<typeof editing>) =>
+    [...shown.editor.view.dom.querySelectorAll("span[class^='nido-syntax-']")].map((span) => [
+      span.textContent,
+      span.className,
     ]);
-    // Text that isn't the code gives no colors, rather than colors in the wrong place.
-    expect(colorRuns(html, "let ab\n")).toEqual([]);
+
+  it("colorRuns maps tokens to classes by offset and rejects a length mismatch", () => {
+    const lines = [
+      [{ content: "let", color: "var(--syntax-keyword)" }, { content: " a" }],
+      [{ content: "\t" }, { content: "'b'", color: "var(--syntax-string)" }],
+    ];
+    expect(colorRuns(lines, "let a\n\t'b'")).toEqual([
+      { from: 0, to: 3, className: "nido-syntax-keyword" },
+      { from: 7, to: 10, className: "nido-syntax-string" },
+    ]);
+    // The extra character makes the code longer than the tokenized lines.
+    expect(colorRuns(lines, "let ab\n\t'b'")).toEqual([]);
   });
 
   it("caretUnread tells a cursor the browser moved, before the editor reads it, from the editor's own", () => {
@@ -510,67 +520,90 @@ describe("code colors", () => {
   it("color code blocks next to each other, each keeping its own colors", async () => {
     const shown = editing([code("b0", "const a = 1;"), code("b1", "let b = 2;")], true);
     document.body.append(shown.editor.view.dom);
-    const colored = () => shown.editor.view.dom.querySelectorAll(".nido-code-colored").length;
-    await expect.poll(colored, { timeout: 10_000 }).toBe(2);
+    const blocksColored = () =>
+      [...shown.editor.view.dom.querySelectorAll("pre.nido-code-block")].filter(
+        (pre) => pre.querySelector("span[class^='nido-syntax-']") !== null,
+      ).length;
+    await expect.poll(blocksColored, { timeout: 10_000 }).toBe(2);
     shown.press("Enter", shown.at("2;"));
     shown.type("let c = 'z';");
     await expect
-      .poll(
-        () =>
-          [...shown.editor.view.dom.querySelectorAll("span[class^='mtk']")].map(
-            (s) => s.textContent,
-          ),
-        { timeout: 10_000 },
-      )
-      .toContain("'z'");
-    expect(colored()).toBe(2);
+      .poll(() => coloredWords(shown), { timeout: 10_000 })
+      .toContainEqual(["'z'", "nido-syntax-string"]);
+    expect(coloredWords(shown)).toContainEqual(["const", "nido-syntax-keyword"]);
+    expect(blocksColored()).toBe(2);
   });
 
-  it("take the colors off at once on a change between light and dark, and color the code again in the new theme", async () => {
+  it("keeps the same syntax classes when switching to dark mode without dispatching a transaction", async () => {
     const shown = editing([code("b0", "const a = 1;")], true);
     document.body.append(shown.editor.view.dom);
-    const spans = () => shown.editor.view.dom.querySelectorAll("span[class^='mtk']").length;
-    await expect.poll(spans, { timeout: 10_000 }).toBeGreaterThan(0);
-    const light = [...shown.editor.view.dom.querySelectorAll("span[class^='mtk']")].map(
-      (s) => s.className,
-    );
+    await expect
+      .poll(() => coloredWords(shown), { timeout: 10_000 })
+      .toContainEqual(["const", "nido-syntax-keyword"]);
+    const light = coloredWords(shown);
+    const dispatch = vi.spyOn(shown.editor.view, "dispatch");
     document.documentElement.classList.add("dark");
     try {
-      // The observer runs before the next frame: the code shows in the text's color.
-      await Promise.resolve();
-      expect(spans()).toBe(0);
-      expect(shown.editor.view.dom.querySelector(".nido-code-colored")).toBeNull();
-      await expect.poll(spans, { timeout: 10_000 }).toBeGreaterThan(0);
-      const dark = [...shown.editor.view.dom.querySelectorAll("span[class^='mtk']")].map(
-        (s) => s.className,
-      );
-      // The dark theme numbers its colors differently.
-      expect(dark).not.toEqual(light);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      // The classes read `--syntax-*` variables, which the theme sets.
+      expect(coloredWords(shown)).toEqual(light);
+      expect(dispatch).not.toHaveBeenCalled();
     } finally {
       document.documentElement.classList.remove("dark");
     }
   });
 
-  it("color the code as it was read, and again once it's typed in, with its text as typed", async () => {
+  it("color the code as it was read, and again once it's typed in, keeping a tab as typed", async () => {
     const shown = editing([code("b0", "const a = 1;")], true);
     document.body.append(shown.editor.view.dom);
     const pre = () => shown.editor.view.dom.querySelector("pre.nido-code-block");
-    // Monaco loads first, which takes a while on a busy machine.
     await expect
-      .poll(() => pre()?.querySelector("span[class^='mtk']"), { timeout: 10_000 })
+      .poll(() => pre()?.querySelector("span[class^='nido-syntax-']"), { timeout: 10_000 })
       .not.toBeNull();
     expect(pre()?.textContent).toBe("const a = 1;");
     expect(pre()?.getAttribute("spellcheck")).toBe("false");
-    // A tab in colored code is two spaces wide, as the colorizer drew it.
-    expect(pre()?.closest("[data-nido-code]")?.classList.contains("nido-code-colored")).toBe(true);
     shown.press("Enter", shown.at("1;"));
     shown.type("\tlet b = 'x';");
     expect(pre()?.textContent).toBe("const a = 1;\n\tlet b = 'x';");
+    // The tab stays one character, so the colors after it land on the right words.
     await expect
-      .poll(
-        () => [...(pre()?.querySelectorAll("span[class^='mtk']") ?? [])].map((s) => s.textContent),
-        { timeout: 10_000 },
-      )
-      .toContain("'x'");
+      .poll(() => coloredWords(shown), { timeout: 10_000 })
+      .toContainEqual(["'x'", "nido-syntax-string"]);
+    expect(coloredWords(shown)).toContainEqual(["let", "nido-syntax-keyword"]);
+    expect(pre()?.textContent).toBe("const a = 1;\n\tlet b = 'x';");
+  });
+
+  it("color a language only Shiki has once Shiki loads, with the same classes", async () => {
+    const shown = editing([code("b0", "model User {\n  id Int @id\n}", "prisma")], true);
+    document.body.append(shown.editor.view.dom);
+    await expect
+      .poll(() => coloredWords(shown), { timeout: 30_000 })
+      .toContainEqual(["model", "nido-syntax-keyword"]);
+  });
+
+  it("leave a language neither CodeMirror nor Shiki knows plain, under its own label", async () => {
+    const shown = editing([code("b0", "x = 1", "klingon"), code("b1", "const a = 1;")], true);
+    document.body.append(shown.editor.view.dom);
+    // The TypeScript block shows coloring has run.
+    await expect
+      .poll(() => coloredWords(shown), { timeout: 10_000 })
+      .toContainEqual(["const", "nido-syntax-keyword"]);
+    const klingon = shown.editor.view.dom.querySelector("[data-nido-code]");
+    expect(klingon?.querySelector("span[class^='nido-syntax-']")).toBeNull();
+    expect(klingon?.querySelector("pre")?.textContent).toBe("x = 1");
+    expect(klingon?.querySelector(".nido-source-kind")?.textContent).toBe("klingon");
+  });
+
+  it("color every one of many blocks in a language only Shiki has", async () => {
+    const blocks = Array.from({ length: 200 }, (_, index) =>
+      code(`b${index}`, `model M${index} {\n  id Int @id\n}`, "prisma"),
+    );
+    const shown = editing(blocks, true);
+    document.body.append(shown.editor.view.dom);
+    const coloredBlocks = () =>
+      [...shown.editor.view.dom.querySelectorAll("pre.nido-code-block")].filter(
+        (pre) => pre.querySelector(".nido-syntax-keyword") !== null,
+      ).length;
+    await expect.poll(coloredBlocks, { timeout: 30_000 }).toBe(200);
   });
 });
