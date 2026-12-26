@@ -161,7 +161,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Opened-content tabs use the Hybrid Soft full-pill tab radius, with selected tabs floating within the chrome instead of joining the page seam. Each tab returns to the address it was opened at. The Nest's top folder shows the Nest's icon, as the Nest picker does, not a folder icon for its name, and keeps it an outline when selected. Uses roving tabindex and Left/Right/Home/End keyboard selection. Every tab has a close button, and closes on a middle-click or Delete while it has focus (also ⌫ on a Mac), the only tab too; the shell then shows the empty panel. A tab list may hold only tabs, so the close button is for pointers only: hidden from screen readers and out of the tab order. Closing the shown tab shows the tab used last (`usedAt`) and gives it focus; closing another changes nothing else. Each tab's right-click menu (a long press on touch screens) and the Tab actions button after the row, for the tab shown, close that tab, the other tabs, the tabs to its right, or all tabs. When the shown tab closes, the menu's tab shows if it stays open, and the tab that's current then gets focus. With `onTabMove`, both menus then have Move to…, in a group of its own, listing Main panel and Right panel with a check on the tab's panel; phones leave it out. Both menus end with Reopen closed tab, disabled while nothing closed can come back. It brings back the tabs closed last at their old places, a group closed together all at once, and shows the one that was current, else the one used last, with focus on its tab. The shown tab's close button and Close tab, in the menus that close the tab shown, name the shortcut that closes it, and Reopen closed tab names its own; screen readers get them from `aria-keyshortcuts`. In an app window they name its keys, Ctrl+W and Ctrl+Shift+T (⌘ on a Mac).",
+          "Opened-content tabs use the Hybrid Soft full-pill tab radius, with selected tabs floating within the chrome instead of joining the page seam. Each tab returns to the address it was opened at. The Nest's top folder shows the Nest's icon, as the Nest picker does, not a folder icon for its name, and keeps it an outline when selected. Uses roving tabindex and Left/Right/Home/End keyboard selection. Every tab has a close button, and closes on a middle-click or Delete while it has focus (also ⌫ on a Mac), the only tab too; the shell then shows the empty panel. A tab list may hold only tabs, so the close button is for pointers only: hidden from screen readers and out of the tab order. Closing the shown tab shows the tab used last (`usedAt`) and gives it focus; closing another changes nothing else. Each tab's right-click menu (a long press on touch screens) and the Tab actions button after the row, for the tab shown, close that tab, the other tabs, the tabs to its right, or all tabs. When the shown tab closes, the menu's tab shows if it stays open, and the tab that's current then gets focus. With `onTabMove`, both menus then have Move to…, in a group of its own, listing Left panel, Main panel, and Right panel with a check on the tab's panel; phones leave it out. Both menus end with Reopen closed tab, disabled while nothing closed can come back. It brings back the tabs closed last at their old places, a group closed together all at once, and shows the one that was current, else the one used last, with focus on its tab. The shown tab's close button and Close tab, in the menus that close the tab shown, name the shortcut that closes it, and Reopen closed tab names its own; screen readers get them from `aria-keyshortcuts`. In an app window they name its keys, Ctrl+W and Ctrl+Shift+T (⌘ on a Mac).",
       },
     },
   },
@@ -317,7 +317,8 @@ function shownWhole(canvasElement: HTMLElement, name: string) {
 
 /**
  * Too many tabs for the row: it scrolls sideways, and the tab shown is always scrolled whole into
- * view, never cut at the row's edge or out of sight, also when the row gets narrower.
+ * view, never cut at the row's edge or out of sight, also when the row gets narrower. A row
+ * narrower than the tab, as in a narrow side panel, shows it from its start, so its name reads.
  */
 export const NarrowKeepsShownTabInView: Story = {
   render: () => <StatefulTabs narrow showFromOutside />,
@@ -334,6 +335,17 @@ export const NarrowKeepsShownTabInView: Story = {
     const row = canvas.getByRole("tablist", { name: "Open tabs" }).parentElement;
     row?.style.setProperty("width", "240px");
     await waitFor(() => shownWhole(canvasElement, "samples"));
+    row?.style.setProperty("width", "100px");
+    // Reached from either side.
+    for (const name of ["Personal", "samples", "Personal"]) {
+      await userEvent.click(canvas.getByRole("button", { name: `Show ${name}` }));
+      await waitFor(() => {
+        const list = canvas.getByRole("tablist", { name: "Open tabs" }).getBoundingClientRect();
+        const tab = canvas.getByRole("tab", { name }).parentElement!.getBoundingClientRect();
+        expect(tab.width).toBeGreaterThan(list.width);
+        expect(Math.abs(tab.left - list.left)).toBeLessThan(1);
+      });
+    }
   },
 };
 
@@ -478,8 +490,8 @@ export const InteractiveMenus: Story = {
 };
 
 /**
- * With `onTabMove`, both menus have "Move to…" after the close items, listing the panels with a
- * check on the tab's own; without it, as on a phone, they don't.
+ * With `onTabMove`, both menus have "Move to…" after the close items, listing the panels in their
+ * order on screen, with a check on the tab's own; without it, as on a phone, they don't.
  */
 export const MoveTo: Story = {
   args: { onTabMove: fn() },
@@ -497,6 +509,11 @@ export const MoveTo: Story = {
     await userEvent.click(moveTo);
     const main = await page.findByRole("menuitemcheckbox", { name: "Main panel" });
     await expect(main).toHaveAttribute("aria-checked", "true");
+    await expect(page.getAllByRole("menuitemcheckbox").map((item) => item.textContent)).toEqual([
+      "Left panel",
+      "Main panel",
+      "Right panel",
+    ]);
     await expect(page.getByRole("menuitemcheckbox", { name: "Right panel" })).toHaveAttribute(
       "aria-checked",
       "false",
@@ -511,10 +528,10 @@ export const MoveTo: Story = {
     // Tab actions moves the tab shown.
     await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
     await userEvent.click(await menuItem("Move to…"));
-    await userEvent.click(await page.findByRole("menuitemcheckbox", { name: "Right panel" }));
+    await userEvent.click(await page.findByRole("menuitemcheckbox", { name: "Left panel" }));
     await expect(args.onTabMove).toHaveBeenLastCalledWith(
       expect.objectContaining({ key: "general" }),
-      "right",
+      "left",
     );
   },
 };
