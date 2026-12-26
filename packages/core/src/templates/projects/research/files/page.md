@@ -1,4 +1,6 @@
-# Research Project
+---
+title: Research Project
+---
 
 ## Research Objective
 

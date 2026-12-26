@@ -106,6 +106,9 @@ describe("resolveBlueprintEntries and assertEntryWithinHome", () => {
     expect(softwarePage?.kind).toBe("file");
     if (softwarePage?.kind === "file") {
       expect(softwarePage.content).toContain("software project");
+      // An example Project's title is made from its name: neither the template's nor a heading.
+      expect(softwarePage.content).not.toContain("title:");
+      expect(softwarePage.content).not.toContain("# Project Name");
       expect(readNidoPageMetadata(softwarePage.content)).toMatchObject({
         role: "project",
         capabilities: ["planning", "repositories"],

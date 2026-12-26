@@ -119,7 +119,9 @@ describe("@nido/core templates", () => {
 
       expect(result.skippedFiles).not.toContain("README.md");
       expect(readFileSync(userReadme, "utf-8")).toBe("User custom README");
-      expect(readFileSync(join(tempDir, "page.md"), "utf-8")).toContain("# Project Name");
+      expect(readFileSync(join(tempDir, "page.md"), "utf-8")).toStartWith(
+        "---\ntitle: Project Name\n---\n\n## Overview\n",
+      );
 
       // Verify other files were created
       expect(existsSync(join(tempDir, "product", "vision.md"))).toBe(true);

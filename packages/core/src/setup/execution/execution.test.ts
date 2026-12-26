@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createNidoPageDocument, readNidoPageMetadata } from "../../content/page-metadata.js";
 import { loadBuiltinTemplates } from "../../templates/loader.js";
+import { readTemplatePageBody } from "../../templates/materialize.js";
 import { createId } from "../../utils/id.js";
 import { getSetupFileDiff } from "../diff.js";
 import { normalizeHomeBasePath } from "../path.js";
@@ -1394,7 +1394,7 @@ describe("executeSetupBlueprint with fake filesystem", () => {
         template.frontmatter.type === "project" && template.frontmatter.subtype === "software",
     );
     if (!softwareTemplate) throw new Error("Missing Software Project template");
-    const starter = readFileSync(join(softwareTemplate.templateDir, "files", "page.md"), "utf8");
+    const starter = readTemplatePageBody(softwareTemplate, "page.md") ?? "";
     const exactProjectPage = createNidoPageDocument(projId, starter, {
       role: "project",
       capabilities: softwareTemplate.frontmatter.capabilities,

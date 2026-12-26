@@ -96,7 +96,7 @@ describe("nido read --id", () => {
 
     const found = await read(PROJECT_ID);
     expect(found.ok).toBe(true);
-    expect(found.written).toStartWith("# Project Name\n");
+    expect(found.written).toStartWith("## Overview\n");
   });
 
   // A miss walks every Nest again before it answers, so these get their own test.

@@ -3,6 +3,8 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createId } from "../utils/id.js";
+import { parseFrontmatter } from "../utils/frontmatter.js";
+import { NEW_PROJECT_TEMPLATES } from "./create-item.js";
 import { createNidoPageDocument, readNidoPageMetadata } from "./page-metadata.js";
 import { createProject, promoteProjectRoot } from "./project-lifecycle.js";
 
@@ -18,9 +20,40 @@ describe("Project lifecycle", () => {
         id: created.id,
         role: "project",
       });
-      expect(pageRaw).toContain("# Project Name");
+      expect(parseFrontmatter(pageRaw).data.title).toBe("demo");
+      expect(pageRaw).not.toContain("Project Name");
+      expect(pageRaw).toContain("## Overview");
       expect(await readdir(join(root, "demo"))).toContain("planning");
       await expect(readFile(join(root, "demo", "README.md"), "utf8")).rejects.toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test.each([...NEW_PROJECT_TEMPLATES])(
+    "starts a %s Project with its name as its title and no heading of the template's",
+    async (subtype) => {
+      const root = await mkdtemp(join(tmpdir(), "nido-project-title-"));
+      try {
+        await createProject(root, "Garden", { subtype });
+        const raw = await readFile(join(root, "Garden", "page.md"), "utf8");
+        const { data, content } = parseFrontmatter(raw);
+        expect(data.title).toBe("Garden");
+        expect(content).toStartWith("## ");
+        expect(raw).not.toMatch(/Project Name|Research Project/u);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test("saves no title when told to, so the Project's title is made from its name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-project-untitled-"));
+    try {
+      await createProject(root, "general-project", { title: null });
+      const raw = await readFile(join(root, "general-project", "page.md"), "utf8");
+      expect(parseFrontmatter(raw).data).not.toHaveProperty("title");
+      expect(raw).not.toContain("Project Name");
     } finally {
       await rm(root, { recursive: true, force: true });
     }

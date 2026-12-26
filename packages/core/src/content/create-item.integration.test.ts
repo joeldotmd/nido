@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { loadBuiltinTemplates } from "../templates/loader.js";
-import { readTemplateFileContent } from "../templates/materialize.js";
+import { readTemplatePageBody } from "../templates/materialize.js";
+import { parseFrontmatter } from "../utils/frontmatter.js";
 import { createItem, CreateItemError, NEW_PROJECT_TEMPLATES } from "./create-item.js";
 import { ProtectedContentPathError } from "./mutation-safety.js";
 import { readNidoPageMetadata } from "./page-metadata.js";
@@ -231,7 +232,10 @@ describe("createItem", () => {
         (candidate) =>
           candidate.frontmatter.type === "project" && candidate.frontmatter.subtype === template,
       )!;
-      expect(page).toContain(readTemplateFileContent(built, "page.md")!.trim());
+      // Its text is the template's, under the name typed as its title, not the template's own.
+      expect(parseFrontmatter(page).data.title).toBe("Trip");
+      expect(page).toContain(readTemplatePageBody(built, "page.md")!.trim());
+      expect(page).not.toMatch(/^# /mu);
     },
   );
 

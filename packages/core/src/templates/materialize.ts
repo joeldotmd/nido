@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { parseFrontmatter } from "../utils/frontmatter.js";
 import type { NidoTemplate, MaterializeOptions, MaterializeResult } from "./types.js";
 import { previewTemplate } from "./preview.js";
 import { validatePath } from "./validation.js";
@@ -68,6 +69,17 @@ export function readTemplateFileContent(template: NidoTemplate, path: string): s
   const item = template.frontmatter.files.find((file) => file.path === path);
   if (!item) return null;
   return readFileSync(resolve(template.templateDir, item.source), "utf8");
+}
+
+/**
+ * A template's starter Page text without its frontmatter, whose `title:` is the template's own,
+ * such as "Project Name". A Page made from it gets its own head. Null when the template has no
+ * such file.
+ */
+export function readTemplatePageBody(template: NidoTemplate, path: string): string | null {
+  const content = readTemplateFileContent(template, path);
+  if (content === null) return null;
+  return parseFrontmatter(content).content.replace(/^(?:\r?\n)+/u, "");
 }
 
 export async function materializeTemplateWithFileSystem(

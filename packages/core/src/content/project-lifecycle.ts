@@ -1,9 +1,9 @@
-import { join, posix } from "node:path";
+import { basename, join, posix } from "node:path";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { loadBuiltinTemplates } from "../templates/loader.js";
 import {
   materializeTemplateWithFileSystem,
-  readTemplateFileContent,
+  readTemplatePageBody,
 } from "../templates/materialize.js";
 import type { NidoTemplate, ProjectSubtype } from "../templates/types.js";
 import { createId } from "../utils/id.js";
@@ -23,6 +23,11 @@ export type ProjectLifecycleOptions = {
   idFactory?: () => string;
   templates?: NidoTemplate[];
   subtype?: ProjectSubtype;
+  /**
+   * The new Project's `title:`: its name as given when left out, such as "Garden" for
+   * `projects/Garden`. Null saves none, so its title is made from its name.
+   */
+  title?: string | null;
 };
 
 export type ProjectCreationResult = PageCreationResult & {
@@ -60,12 +65,15 @@ export async function createProject(
   const fs = options.fs ?? nodeFileSystem;
   const subtype = options.subtype ?? "general";
   const template = requireProjectTemplate(options.templates ?? loadBuiltinTemplates(), subtype);
-  const starterBody = readTemplateFileContent(template, "page.md") ?? "";
+  // The template's own title, such as "Project Name", stays with the template.
+  const starterBody = readTemplatePageBody(template, "page.md") ?? "";
+  const title = options.title === undefined ? basename(inputPath) : options.title;
   const created = await createPage(rootPath, inputPath, {
     fs,
     idFactory: options.idFactory,
     body: starterBody,
     metadata: projectMetadata(template),
+    title: title ?? undefined,
   });
 
   const resolved = await resolveSafeContentMutationTarget(fs, rootPath, created.page.path);
