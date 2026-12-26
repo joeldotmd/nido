@@ -51,6 +51,7 @@ describe("createSettingsJsonSchema", () => {
       "editor.tabLimit",
       "editor.tabSwitchOrder",
       "editor.tableColumnPadding",
+      "explorer.plusClick",
       "explorer.sortOrder",
       "files.duplicateNames",
       "files.hide",
@@ -58,6 +59,7 @@ describe("createSettingsJsonSchema", () => {
       "files.hideGitIgnored",
       "maximize.hide",
       "pages.checkSpelling",
+      "pages.plusClick",
       "pages.sortOrder",
       "pages.warnAboveBlocks",
       "preview.animateZoom",
@@ -83,6 +85,8 @@ describe("createSettingsJsonSchema", () => {
       "preview.transparentImages",
       "preview.waveformLimitMinutes",
       "preview.zoomSteps",
+      "projects.plusClick",
+      "sidebars.plusClick",
       "source.downloadOnlyAboveMB",
       "source.warnAboveMB",
       "trash.retention",
@@ -149,6 +153,18 @@ describe("createSettingsJsonSchema", () => {
           enum: ["answer-only", "answer-and-notes"],
           default: "answer-only",
         },
+      },
+    });
+  });
+
+  test("makes a Page from a row's + by default, in every list", () => {
+    const own = { enum: ["default", "page", "folder", "file", "project"], default: "default" };
+    expect(createSettingsJsonSchema()).toMatchObject({
+      properties: {
+        "sidebars.plusClick": { enum: ["page", "folder", "file", "project"], default: "page" },
+        "pages.plusClick": own,
+        "explorer.plusClick": own,
+        "projects.plusClick": own,
       },
     });
   });

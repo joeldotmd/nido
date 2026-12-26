@@ -271,7 +271,12 @@ async function openQuickNoteDetails(canvasElement: HTMLElement) {
   const canvas = within(canvasElement);
   await userEvent.click(await canvas.findByRole("link", { name: "inbox" }, loaded));
   await userEvent.click(
-    await canvas.findByRole("button", { name: "More actions for quick-note.md" }, loaded),
+    // The card's, in the main panel: the Explorer's row has one too.
+    await within(mainPanel(canvasElement)).findByRole(
+      "button",
+      { name: "More actions for quick-note.md" },
+      loaded,
+    ),
   );
   await userEvent.click(
     await within(document.body).findByRole("menuitem", { name: "View details" }),
@@ -299,7 +304,11 @@ export const ItemDetails: Story = {
     // The menu gives focus back to its button a moment after it's gone. Focused before then, the
     // edge loses focus to the button, and the arrow keys with it.
     await waitFor(() =>
-      expect(canvas.getByRole("button", { name: "More actions for quick-note.md" })).toHaveFocus(),
+      expect(
+        within(mainPanel(canvasElement)).getByRole("button", {
+          name: "More actions for quick-note.md",
+        }),
+      ).toHaveFocus(),
     );
     const edge = within(details).getByRole("separator", { name: "Right panel width" });
     edge.focus();

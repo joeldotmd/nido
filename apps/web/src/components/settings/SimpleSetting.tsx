@@ -45,15 +45,16 @@ export function SimpleSetting({
   const fileValue = snapshot?.values[settingKey];
   const current = choices.find((choice) => choice.value === fileValue)?.value ?? choices[0].value;
   const { shown, choose, block, error } = useSettingChoice<SimpleSettingKey>(settingKey, current);
+  const text: SettingText = SETTING_TEXT[settingKey];
+  const { title, description, note } = text;
   const { id, titleId, descriptionId, errorId, shownError, describedBy } = useSettingRow(
     block,
     error,
+    description !== undefined,
   );
-  const text: SettingText = SETTING_TEXT[settingKey];
-  const { title, description, note } = text;
   const noteId = `${id}-note`;
   const disabled = block !== null;
-  const describedByAll = note ? `${describedBy} ${noteId}` : describedBy;
+  const describedByAll = [describedBy, note ? noteId : ""].filter(Boolean).join(" ") || undefined;
 
   function chooseValue(value: string) {
     const choice = choices.find((candidate) => candidate.value === value);
