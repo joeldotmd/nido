@@ -172,6 +172,165 @@ describe("applyPageEdits: each action at the top level", () => {
   });
 });
 
+describe("applyPageEdits: line breaks between blocks already there", () => {
+  const MARKER = '<!-- nido:collection views="This week, Board" -->';
+  const BLOCK = `# Home\n\n${MARKER}\n[Tasks](Tasks/page.md)\n\nAfter.\n`;
+  const source = (value: string, continues: string): EditBlock =>
+    block({ type: "source", text: value, name: null }, [], continues);
+  const link = (continues: string): EditBlock =>
+    block(
+      {
+        type: "paragraph",
+        inline: [
+          {
+            type: "link",
+            href: "Tasks/page.md",
+            title: null,
+            children: [text("Tasks")],
+          },
+        ],
+      },
+      [],
+      continues,
+    );
+  const heading = (value: string, continues: string | null = null): EditBlock =>
+    block({ type: "heading", depth: 1, inline: [text(value)] }, [], continues);
+
+  test("a collection block sent back as it was read keeps its link right under the marker", () => {
+    expect(written(BLOCK, edit(null, 1, 3, source(MARKER, "b1"), link("b2")))).toBe(BLOCK);
+  });
+
+  test("a collection block inside a quote keeps its two lines together", () => {
+    const quoted = `> ${MARKER}\n> [Tasks](Tasks/page.md)\n`;
+    expect(written(quoted, edit("b0", 0, 2, source(MARKER, "b0.0"), link("b0.1")))).toBe(quoted);
+  });
+
+  test("a heading right above its text stays right above it when either changes", () => {
+    const page = "# Title\nText under.\n\nAfter.\n";
+    expect(
+      written(page, edit(null, 0, 2, heading("Renamed", "b0"), paragraph("Text under.", "b1"))),
+    ).toBe("# Renamed\nText under.\n\nAfter.\n");
+    expect(written(page, edit(null, 0, 2, keep("b0"), paragraph("More text.", "b1")))).toBe(
+      "# Title\nMore text.\n\nAfter.\n",
+    );
+  });
+
+  test("blank lines between them stay as many as they were", () => {
+    const page = "one\n\n\ntwo\n";
+    expect(written(page, edit(null, 0, 2, paragraph("ONE", "b0"), paragraph("TWO", "b1")))).toBe(
+      "ONE\n\n\nTWO\n",
+    );
+  });
+
+  test("a new block between them gets a blank line on each side", () => {
+    const page = "# Title\nText under.\n";
+    expect(written(page, edit(null, 0, 2, keep("b0"), paragraph("New."), keep("b1")))).toBe(
+      "# Title\n\nNew.\n\nText under.\n",
+    );
+  });
+
+  test("blocks moved apart or out of order are written with a blank line", () => {
+    const page = "# Title\nText under.\n";
+    expect(written(page, edit(null, 0, 2, keep("b1"), keep("b0")))).toBe(
+      "Text under.\n\n# Title\n",
+    );
+  });
+
+  test("a block that would run into the one above it now gets a blank line", () => {
+    // The heading is now text, which the line under it would continue.
+    const page = "# Title\nText under.\n";
+    expect(written(page, edit(null, 0, 2, paragraph("Title", "b0"), keep("b1")))).toBe(
+      "Title\n\nText under.\n",
+    );
+  });
+
+  test("a comment that becomes HTML or text gets a blank line, so the text under it stays apart", () => {
+    const page = "<!-- draft -->\nText under.\n";
+    for (const typed of ["<div>draft</div>", "draft", "<!-- draft", "<!-- a -->\ndraft"]) {
+      for (const [below, end] of [
+        [paragraph("More text.", "b1"), "More text.\n"],
+        [keep("b1"), "Text under.\n"],
+      ] satisfies [EditBlock, string][]) {
+        expect(written(page, edit(null, 0, 2, source(typed, "b0"), below))).toBe(
+          `${typed}\n\n${end}`,
+        );
+      }
+      expect(written(page, edit(null, 0, 1, source(typed, "b0")))).toBe(
+        `${typed}\n\nText under.\n`,
+      );
+    }
+    expect(written(page, edit(null, 0, 2, source("<!-- final -->", "b0"), keep("b1")))).toBe(
+      "<!-- final -->\nText under.\n",
+    );
+    const quoted = "> <!-- draft -->\n> Text under.\n";
+    expect(written(quoted, edit("b0", 0, 2, source("draft", "b0.0"), keep("b0.1")))).toBe(
+      "> draft\n>\n> Text under.\n",
+    );
+  });
+
+  test("no kind of block right under a comment becomes part of the source typed over it", () => {
+    const id = `<!-- nido:block-id=${ID} -->`;
+    for (const typed of [
+      "<div>",
+      "<div>draft</div>",
+      "<br>",
+      "> draft",
+      "[todo]: call them back",
+      "text\n\n<div>",
+    ]) {
+      for (const below of [
+        "Text",
+        "# Title",
+        "- a\n- b",
+        "3. a",
+        "- [ ] a",
+        "> a",
+        "> [!note]\n> a",
+        "```sh\na\n```",
+        "<!-- a -->",
+        "***",
+        "| a |\n| - |\n| b |",
+        "[a]: https://a.example",
+        `${id}\n# Title`,
+        "<!-- nido:collection -->\n[Tasks](./Tasks/index.md)",
+      ]) {
+        const page = `<!-- draft -->\n${below}\n`;
+        const expected = `${typed}\n\n${below}\n`;
+        expect(written(page, edit(null, 0, 1, source(typed, "b0")))).toBe(expected);
+        expect(written(page, edit(null, 0, 2, source(typed, "b0"), keep("b1")))).toBe(expected);
+      }
+    }
+    const quoted = "> <!-- draft -->\n> # Title\n";
+    expect(written(quoted, edit("b0", 0, 1, source("<div>", "b0.0")))).toBe(
+      "> <div>\n>\n> # Title\n",
+    );
+  });
+
+  test("HTML kept as it was gets a blank line above a block it didn't stand on", () => {
+    const page = "<div>\n\n***\n# Title\n";
+    expect(written(page, edit(null, 0, 2, keep("b0")))).toBe("<div>\n\n# Title\n");
+    expect(written(page, edit(null, 0, 2, keep("b1"), keep("b0")))).toBe(
+      "***\n\n<div>\n\n# Title\n",
+    );
+    const indented = "  <div>\n\n***\n# Title\n";
+    expect(written(indented, edit(null, 0, 2, keep("b0")))).toBe("  <div>\n\n# Title\n");
+    const quoted = ">  <div>\n>\n> ***\n> # Title\n";
+    expect(written(quoted, edit("b0", 0, 2, keep("b0.0")))).toBe(">  <div>\n>\n> # Title\n");
+    const closed = "<pre>a</pre>\n# Title\n";
+    expect(written(closed, edit(null, 0, 1, keep("b0")))).toBe(closed);
+    expect(written(closed, edit(null, 0, 2, keep("b0"), keep("b1")))).toBe(closed);
+  });
+
+  test("link definitions right under each other stay so, unless one becomes text", () => {
+    const page = "[a]: https://a.example\n[b]: https://b.example\n";
+    const b = "[b]: https://b.example";
+    expect(
+      written(page, edit(null, 0, 2, source("[a]: https://c.example", "b0"), source(b, "b1"))),
+    ).toBe(`[a]: https://c.example\n${b}\n`);
+    expect(written(page, edit(null, 0, 2, source("a", "b0"), source(b, "b1")))).toBe(`a\n\n${b}\n`);
+  });
+});
+
 describe("applyPageEdits: inside a quote", () => {
   const QUOTE = "> a\n>\n> b\n";
 

@@ -260,7 +260,14 @@ function blockRegion(
   const { text } = document;
   const siblings = childrenOf(document, group.parent);
   const { from, to, blocks } = group;
-  const written = blocks.map((block) => writeBlock(block, writer)).join("\n\n");
+  const written = blocks
+    .map((block) => writeBlock(block, writer))
+    .map((each, index) =>
+      index === 0
+        ? each
+        : lineBreaks(blocks[index - 1]!, blocks[index]!, each, siblings, document, writer) + each,
+    )
+    .join("");
   const startsWithList =
     blocks[0] !== undefined &&
     editShape(blocks[0], document, writer) !== null &&
@@ -370,7 +377,12 @@ function blockRegion(
         : lastBlock.kind === "new" &&
           lastBlock.data.type === "paragraph" &&
           stood.data.type === "paragraph";
-    const last = writtenKind(lastBlock, document, writer);
+    const kept = lastBlock.kind === "keep" ? document.byKey.get(lastBlock.key)!.data : null;
+    // HTML that stood above a blank line can still be open.
+    const last =
+      kept?.type === "opaque" && kept.source.trimStart().startsWith("<")
+        ? sourceContinuedAs(kept.source)
+        : writtenKind(lastBlock, document, writer);
     if (
       below !== null &&
       !asItStood &&
@@ -383,6 +395,35 @@ function blockRegion(
   if (leftJoin?.ordered) points.push({ old: null, base: null });
   if (rightJoin?.ordered) points.push(rightPoint());
   return { start, end, text: lead + fitted + tail, points };
+}
+
+/** The key of the start block an edit keeps or writes in its place, or null for an exact block. */
+function startKey(block: EditBlock): string | null {
+  return block.kind === "keep" ? block.key : block.kind === "new" ? block.continues : null;
+}
+
+/**
+ * The line breaks written between two blocks: as many as stood between them on disk when both
+ * were there, side by side in this order, so a heading right above its text, or a collection
+ * block's link right under its marker, stays there. Otherwise, or when the block written below
+ * would now continue the one above, a blank line.
+ */
+function lineBreaks(
+  above: EditBlock,
+  below: EditBlock,
+  belowText: string,
+  siblings: PageBlock[],
+  document: StartDocument,
+  writer: BlockWriterContext,
+): string {
+  const at = siblings.findIndex((sibling) => sibling.key === startKey(above));
+  const next = siblings[at + 1];
+  if (at < 0 || next === undefined || next.key !== startKey(below)) return "\n\n";
+  const gap = document.text.slice(blockEnd(document.text, siblings[at]!), next.range.start);
+  const count = gap.split("\n").length - 1;
+  if (count > 1) return "\n".repeat(count);
+  const isList = editShape(below, document, writer) !== null;
+  return joins(writtenKind(above, document, writer), belowText, isList) ? "\n\n" : "\n";
 }
 
 /**
@@ -412,6 +453,7 @@ function fenceOptionsRunIn(text: string, parent: PageBlock | null): boolean {
 
 /**
  * What a line right under a block does to it.
+ * - `open`: source as typed, which can be HTML that only a blank line ends. Any line can be more of it.
  * - `text`: a paragraph or an item's text line, which a line of text continues, and a `---` line
  *   makes a heading.
  * - `lazy`: a table, list or footnote, which a line of text continues as a new row, or as more of
@@ -419,13 +461,12 @@ function fenceOptionsRunIn(text: string, parent: PageBlock | null): boolean {
  * - `quote`: a quote or callout, which a line of text or a `>` line continues.
  * - `list-only`: a link definition. Under one, Core's parser reads a list that couldn't interrupt
  *   a paragraph as text.
+ * - `first-line`: a quoted callout's first line, which only a line of `-` continues, as a heading's
+ *   underline.
+ * - `fence-line`: a fence's first line or an option line, under which lines that read as options
+ *   join the options.
  */
-/**
- * What a line right under a block does to it. `first-line` is a quoted callout's first line, which
- * only a line of `-` continues, as a heading's underline. `fence-line` is a fence's first line or
- * an option line, under which lines that read as options join the options.
- */
-type Continued = "text" | "lazy" | "quote" | "list-only" | "first-line" | "fence-line";
+type Continued = "open" | "text" | "lazy" | "quote" | "list-only" | "first-line" | "fence-line";
 
 /** What a line right under a block of this kind does to it, or null when it stands apart. */
 function continuedAs(data: BlockData | EditBlockData): Continued | null {
@@ -446,6 +487,16 @@ function continuedAs(data: BlockData | EditBlockData): Continued | null {
   }
 }
 
+/**
+ * What a line right under a block's source as typed does to it. Only one closed comment is known
+ * to stand apart, and a link definition on one line to be one; anything else may still be open.
+ */
+function sourceContinuedAs(source: string): Continued | null {
+  const typed = source.trim();
+  if (/^<!--(?:(?!-->)[^])*-->$/u.test(typed)) return null;
+  return /^\[[^\]^][^\]]*\]:[ \t]*\S+$/u.test(typed) ? "list-only" : "open";
+}
+
 /** What a line right under a block an edit writes or keeps would do to it. */
 function writtenKind(
   block: EditBlock,
@@ -456,7 +507,9 @@ function writtenKind(
     case "keep":
       return continuedAs(document.byKey.get(block.key)!.data);
     case "new":
-      return continuedAs(block.data);
+      return block.data.type === "source"
+        ? sourceContinuedAs(block.data.text)
+        : continuedAs(block.data);
     case "exact":
       return writeBlock(block, writer).startsWith(">") ? "quote" : "text";
   }
@@ -475,6 +528,7 @@ function joins(
   optionsRunIn = false,
 ): boolean {
   if (above === null) return false;
+  if (above === "open") return true;
   if (above === "first-line") return joinsFirstLine(markdown);
   if (above === "fence-line") {
     return readsAsOptions(markdown) && !keepsOptionsRunIn(optionsRunIn, markdown);
@@ -620,6 +674,6 @@ function editShape(
 
 /** The block ID a block an edit writes or keeps carries. */
 export function editId(block: EditBlock, document: StartDocument): string | null {
-  const key = block.kind === "keep" ? block.key : block.kind === "new" ? block.continues : null;
+  const key = startKey(block);
   return key === null ? null : (document.byKey.get(key)?.id ?? null);
 }
