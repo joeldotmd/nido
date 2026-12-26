@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { useBarWraps } from "./bar-wrap";
 import { type Breadcrumb, Breadcrumbs } from "./Breadcrumbs";
+import { PanelMaximizeButton } from "./panel-maximize";
 import { hiddenRowClasses, useMaximizedLayout } from "./use-maximize";
 import { useTabScroll } from "./use-tab-scroll";
 
@@ -17,7 +18,8 @@ import { useTabScroll } from "./use-tab-scroll";
  * a few words of the page's name beside the actions, it wraps: the breadcrumbs on a line of their
  * own, the actions on a second line, except on a phone. `notice`, a trashed or deleted item's red bar, sits
  * under the bar across the page, and doesn't scroll with the content. `footer`, such as a chat's
- * message box, sits under the content and doesn't scroll with it either.
+ * message box, sits under the content and doesn't scroll with it either. A bar with no `actions`
+ * ends with its panel's Maximize; `actions` that have More actions put Maximize just before it.
  */
 export function WorkspacePage({
   crumbs,
@@ -62,16 +64,14 @@ export function WorkspacePage({
         <div
           ref={rowRef}
           className={cn(
-            "flex h-10 items-center justify-between gap-4 px-5",
+            "flex h-10 items-center justify-between gap-4 px-5 max-sm:gap-2",
             wrapped && "sm:h-auto sm:flex-wrap sm:gap-y-0 sm:py-1",
           )}
         >
           <Breadcrumbs items={crumbs} item={item} wrapped={wrapped} onNeedChange={setCrumbsNeed} />
-          {actions ? (
-            <div ref={actionsRef} className={cn("flex shrink-0", wrapped && "sm:ml-auto")}>
-              {actions}
-            </div>
-          ) : null}
+          <div ref={actionsRef} className={cn("flex shrink-0", wrapped && "sm:ml-auto")}>
+            {actions ?? <PanelMaximizeButton />}
+          </div>
         </div>
       </div>
       {notice}

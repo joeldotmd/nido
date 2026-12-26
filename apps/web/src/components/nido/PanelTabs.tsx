@@ -4,32 +4,26 @@ import { Button, UiIcon } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import { AppTabs } from "./AppTabs";
 import { InfoTooltip } from "./InfoTooltip";
-import { MaximizeButton } from "./MaximizeButton";
 
 type PanelTabsProps = ComponentProps<typeof AppTabs> &
   Omit<ComponentProps<"header">, "children"> & {
     /** The router whose history the panel's Back and Forward move through. */
     router: AnyRouter;
-    /** Whether the panel is maximized, for Maximize's pressed state and tooltip. */
-    maximized: boolean;
-    /** Maximize's action; without one there's no Maximize, as where a panel opens over the page. */
-    onToggleMaximize?(): void;
     /**
-     * The side panels' open/close buttons, each at its own panel's end of the row: the left
-     * panel's first, the right panel's last, after Maximize.
+     * The side panels' open buttons, each at its own panel's end of the row: the left panel's
+     * first, the right panel's last.
      */
     toggles?: { left?: ReactNode; right?: ReactNode };
   };
 
 /**
  * A panel's tab row, the same for any panel: Back and Forward through the panel's own history,
- * its tabs, Tab actions, then Maximize, with a side panel's open/close button at that panel's end.
- * `position` names the panel, so two rows' tabs never share an element ID.
+ * then its tabs, with a side panel's open button at that panel's end. A tab's menu comes from the
+ * tab itself, and Maximize sits in the page's own row. `position` names the panel, so two rows'
+ * tabs never share an element ID.
  */
 export function PanelTabs({
   router,
-  maximized,
-  onToggleMaximize,
   toggles,
   position,
   tabs,
@@ -68,12 +62,11 @@ export function PanelTabs({
         panelId={panelId}
         onTabMove={onTabMove}
       />
-      <div className="flex items-center gap-(--bar-gap) px-(--bar-padding-x)">
-        {onToggleMaximize ? (
-          <MaximizeButton maximized={maximized} onToggle={onToggleMaximize} />
-        ) : null}
-        {toggles?.right}
-      </div>
+      {toggles?.right ? (
+        <div className="flex items-center gap-(--bar-gap) px-(--bar-padding-x)">
+          {toggles.right}
+        </div>
+      ) : null}
     </header>
   );
 }

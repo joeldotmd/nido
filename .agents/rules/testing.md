@@ -138,6 +138,8 @@ Pass `layout` when **what the journey checks** changes with the screen's width, 
 
 Getting there through the sidebar doesn't count on its own: `openSidebar()`, `openInExplorer()` and `closeSidebarOverlay()` (`e2e/support/workspace.ts`) already handle both layouts. Ask: "would this fail only at a narrow size?" If yes, pass it `layout`.
 
+One-time tips start as already seen in every journey, so none covers what a journey checks. A journey about a tip turns that off with `test.use({ tipsSeen: false })`.
+
 Journeys run on several Playwright workers at once, each with its own sample Home (`NIDO_E2E_WORKERS`, or else `NIDO_TEST_WORKERS`, `e2e/playwright.config.ts`). A worker keeps its Home for every file it runs, so journeys in different files can share one Home: each journey changes only items no other journey uses, in any file.
 
 ## Filesystem Tests

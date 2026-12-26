@@ -119,11 +119,15 @@ export const Nested: Story = {
   play: async ({ canvasElement }) => {
     const body = within(document.body);
     // A long press on the item opens its menu only, not the space's as well.
-    within(canvasElement)
-      .getByText("Item")
-      .dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }));
+    const item = within(canvasElement).getByText("Item");
+    item.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }));
     const menu = await body.findByRole("menu", { name: "Item menu" }, { timeout: 2000 });
     await waitFor(() => expect(menu).toBeVisible());
+    // Lifting the finger sends no mouse events after it, so the menu stays open.
+    const lift = new TouchEvent("touchend", { bubbles: true, cancelable: true });
+    item.dispatchEvent(lift);
+    await expect(lift.defaultPrevented).toBe(true);
+    await expect(menu).toBeVisible();
     // The space's timer, had it started with the item's, would have run out by now.
     await new Promise((done) => setTimeout(done, 500));
     await expect(body.queryByRole("menu", { name: "Space menu" })).toBeNull();
