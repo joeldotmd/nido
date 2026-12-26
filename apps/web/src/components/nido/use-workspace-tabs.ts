@@ -521,6 +521,37 @@ export function useWorkspaceTabs(nestId: string, limit = 0) {
     [],
   );
 
+  /**
+   * A new tab for `tab` in the side panel at `panel`, at the end of the row, used now; returns its
+   * ID and, past the limit, the tabs used longest ago, which close, never the current tab.
+   */
+  const holdTab = useCallback(
+    (
+      tab: Omit<WorkspaceTab, "id" | "panel" | "usedAt">,
+      panel: Exclude<PanelPosition, "main">,
+    ): { id: string; closed: WorkspaceTab[] } => {
+      const time = Date.now();
+      const held = { ...tab, id: newTabId(), panel, usedAt: time };
+      const placed = [...openTabs.current, held];
+      const kept = new Set([tab.key, ...(activeKey.current === null ? [] : [activeKey.current])]);
+      const over = tabsOverLimit(placed, tabLimit.current, kept);
+      const closing = new Set(over.map((closed) => closed.key));
+      openTabs.current = without(placed, closing);
+      if (over.length > 0) {
+        forget(closing);
+        const remembered = rememberClosed(
+          closedTabs.current,
+          closedEntry(placed, closing, null, time),
+        );
+        closedTabs.current = remembered;
+        setClosed(remembered);
+      }
+      setTabs((tabs) => without([...tabs, held], closing));
+      return { id: held.id, closed: over };
+    },
+    [forget],
+  );
+
   /** Moves the tab keyed `key` to the panel at `panel`, keeping its place in the list. */
   const moveTab = useCallback((key: string, panel: PanelPosition) => {
     const move = (tabs: WorkspaceTab[]) =>
@@ -552,6 +583,7 @@ export function useWorkspaceTabs(nestId: string, limit = 0) {
   return {
     tabs,
     moveTab,
+    holdTab,
     updateTab,
     canReopen: canReopen(closed, tabs),
     showTab,

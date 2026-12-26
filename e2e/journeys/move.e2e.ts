@@ -45,7 +45,6 @@ test("moves a Page to another folder from its menu, and a link to it still opens
 
     await openInExplorer(page, "resources", "move-linker.md");
     await page.getByRole("link", { name: "the target" }).click();
-    await page.getByRole("menu").getByRole("menuitem", { name: "Open" }).click();
     await expect(page.getByRole("heading", { name: "Move target", exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "move-archive" })).toBeVisible();
   } finally {

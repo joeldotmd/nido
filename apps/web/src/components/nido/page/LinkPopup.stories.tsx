@@ -9,12 +9,16 @@ function LinkInText({
   place,
   removable = true,
   onOpen,
+  onOpenNewTab,
+  onOpenIn,
   onEdit,
   onRemove,
 }: {
   place: LinkPlace;
   removable?: boolean;
   onOpen: () => void;
+  onOpenNewTab?: () => void;
+  onOpenIn?: (panel: "main" | "right") => void;
   onEdit: () => void;
   onRemove: () => void;
 }) {
@@ -34,6 +38,8 @@ function LinkInText({
           place={place}
           anchor={link}
           onOpen={onOpen}
+          onOpenNewTab={onOpenNewTab}
+          onOpenIn={onOpenIn}
           onEdit={removable ? onEdit : undefined}
           onRemove={removable ? onRemove : undefined}
           onClose={() => {}}
@@ -53,7 +59,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The popup a click or tap on a Page's link shows, under the link and lined up with its start, while the link has a light tint (`nido-link-current`). Its top line says where the link goes and isn't a button: the web address, the item's name with its icon, or the heading. A line under it, then Open, Edit and Remove; Edit opens the Link box, and Remove takes the link away and keeps its text. Neither is offered where the Page can't change the link. On a broken link Open is dimmed and the top line gives the reason, in the error color. A link another app opens, such as `tel:`, gets no popup.",
+          "Right-click or long-press a link, press the Menu key inside it, select some of its text or click a broken link to see the popup. The first line shows the destination. For an item, Open in new tab creates a tab in the main panel from any panel, or selects an existing tab where it is. On larger screens, Open in… lets you choose Main panel or Right panel. Edit opens the Link box. Remove keeps the text. Both actions require an editable link. A broken link shows the reason and disables Open. Links handled by another app, such as `tel:`, have no popup.",
       },
       story: { inline: false, height: "20rem" },
     },
@@ -87,11 +93,49 @@ export const WebLink: Story = {
   },
 };
 
-/** A link to a Page: its name and icon, as the sidebar shows them. */
+/**
+ * A link to a Page: its name and icon, as the sidebar shows them; Open with an arrow, Open in new
+ * tab, and "Open in…" with the panels.
+ */
 export const PageLink: Story = {
-  args: { place: { kind: "item", path: "areas/health" } },
-  play: async () => {
-    await expect(await menu()).toHaveAccessibleName("health");
+  args: { place: { kind: "item", path: "areas/health" }, onOpenNewTab: fn(), onOpenIn: fn() },
+  play: async ({ args }) => {
+    const popup = await menu();
+    await expect(popup).toHaveAccessibleName("health");
+    await expect(
+      within(popup)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Open", "Open in new tab", "Open in…", "Edit", "Remove"]);
+    await expect(within(popup).getAllByRole("separator")).toHaveLength(2);
+  },
+};
+
+/** "Open in…" open: the panels a tab's "Move to…" lists. */
+export const PageLinkOpenIn: Story = {
+  args: PageLink.args,
+  play: async ({ args }) => {
+    const popup = await menu();
+    await userEvent.click(within(popup).getByRole("menuitem", { name: "Open in…" }));
+    const panels = await screen.findByRole("menuitem", { name: "Right panel" });
+    await expect(screen.getByRole("menuitem", { name: "Main panel" })).toBeInTheDocument();
+    await userEvent.click(panels);
+    await expect(args.onOpenIn).toHaveBeenCalledWith("right");
+  },
+};
+
+/** A link to a Page on a phone: Open in new tab, but no other panel to open it in. */
+export const PageLinkOnPhone: Story = {
+  args: { place: { kind: "item", path: "areas/health" }, onOpenNewTab: fn() },
+  play: async ({ args }) => {
+    const popup = await menu();
+    await expect(
+      within(popup)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Open", "Open in new tab", "Edit", "Remove"]);
+    await userEvent.click(within(popup).getByRole("menuitem", { name: "Open in new tab" }));
+    await expect(args.onOpenNewTab).toHaveBeenCalledOnce();
   },
 };
 

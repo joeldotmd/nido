@@ -33,6 +33,24 @@ export function linkPlace(link: HTMLAnchorElement, root: HTMLElement): LinkPlace
   }
 }
 
+/** The link around the cursor, as the Menu key finds it, if the Page has one there. */
+export function linkAtCursor(view: EditorView): HTMLAnchorElement | null {
+  // The browser's selection first: the editor takes in a move made with the keys a moment later.
+  const focus = view.dom.ownerDocument.getSelection()?.focusNode;
+  const node =
+    focus && view.dom.contains(focus) ? focus : view.domAtPos(view.state.selection.head).node;
+  const element = node instanceof Element ? node : node.parentElement;
+  const link = element?.closest("a[data-link]");
+  return link instanceof HTMLAnchorElement && view.dom.contains(link) ? link : null;
+}
+
+/** Whether text is selected inside `link`, as a drag or a long press within it leaves it. */
+export function selectedIn(link: HTMLElement): boolean {
+  const selection = link.ownerDocument.getSelection();
+  if (selection === null || selection.isCollapsed) return false;
+  return link.contains(selection.anchorNode) && link.contains(selection.focusNode);
+}
+
 /** Under `link`'s first line, so a link that wraps gets its popup under where it starts. */
 export function linkAnchor(link: HTMLElement): LinkAnchor {
   return {

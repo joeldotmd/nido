@@ -10,7 +10,10 @@ import { useAgentInstallEvents } from "@/api/agent-installs";
 import { useNestChanges, useSettingsChanges } from "@/api/nest-changes";
 import { readStored, writeStored } from "@/lib/browser-storage";
 import { cn } from "@/lib/utils";
-import { ancestorPaths } from "./item-labels";
+import { isItemSummary } from "@/api/api-guards";
+import { baseName } from "@/lib/nest-path";
+import { ancestorPaths, contentKind } from "./item-labels";
+import { opensNewTab } from "./open-item";
 import { NO_TABS_ROUTE, noTabsLink, showsNoTabs } from "@/routes/no-tabs-address";
 import { useSettings } from "@/settings/settings-context";
 import type { NidoRouter } from "@/routes/router";
@@ -99,6 +102,7 @@ export function WorkspaceShell({
   const {
     tabs,
     moveTab,
+    holdTab,
     updateTab,
     canReopen,
     showTab: showStoredTab,
@@ -335,6 +339,17 @@ export function WorkspaceShell({
   );
   // Set once `closeTabs` exists, below: a close from the context uses the tabs open then.
   const closeMatchingRef = useRef<WorkspaceContextValue["closeTabsWhere"]>(() => undefined);
+  // The router of the held tab the right panel shows, for a link that goes to a place in it.
+  const rightRouter = useRef<NidoRouter | null>(null);
+  const setRightRouter = useCallback((router: NidoRouter | null) => {
+    rightRouter.current = router;
+  }, []);
+  type OpenInPanel = NonNullable<WorkspaceContextValue["openInPanel"]>;
+  const openInPanelRef = useRef<OpenInPanel>(() => undefined);
+  const openInPanel = useCallback<OpenInPanel>(
+    (target, href, panel, newTab) => openInPanelRef.current(target, href, panel, newTab),
+    [],
+  );
   const closeTabsWhere = useCallback<WorkspaceContextValue["closeTabsWhere"]>(
     (match) => closeMatchingRef.current(match),
     [],
@@ -381,6 +396,7 @@ export function WorkspaceShell({
       beginOpen,
       tabAddress,
       showHeldTab,
+      openInPanel: phone ? undefined : openInPanel,
       tabFor,
       canReopenTabs: canReopen,
       reopenTabs: reopenFromPanel,
@@ -399,6 +415,8 @@ export function WorkspaceShell({
       beginOpen,
       tabAddress,
       showHeldTab,
+      phone,
+      openInPanel,
       tabFor,
       canReopen,
       reopenFromPanel,
@@ -540,6 +558,55 @@ export function WorkspaceShell({
     void router.navigate({ href: tab.href, replace: showsNoTabs(router) });
   };
   const onTabMove = phone ? undefined : moveTabTo;
+  openInPanelRef.current = (target, href, panel, newTab) => {
+    // The item as the Nest last said, if it has: a link may name it only by its path, while its
+    // tab is keyed by its ID. A new tab's page corrects the name as it shows.
+    const cached =
+      target.path === undefined
+        ? undefined
+        : queryClient.getQueryData(contentKeys.itemByPath(nest.id, target.path));
+    const item = isItemSummary(cached) ? cached : null;
+    const known = { id: target.id ?? item?.id, path: target.path };
+    const existing = tabs.find((tab) => showsTarget(tab, known));
+    if (existing) {
+      // At the place in it the link asks for, if any, as an open keeps it (`useOpenInWorkspace`).
+      const hash = href.split("#")[1] ?? "";
+      const shown = hash
+        ? { ...existing, href: `${existing.href.split("#")[0]}#${hash}` }
+        : existing;
+      if (shown !== existing) updateTab(existing.key, shown);
+      // A new tab is never a second one for the item: its tab shows where it is, as a Ctrl+click
+      // shows it. "Open in…" moves it, as "Move to…" does.
+      const to = newTab ? tabPanel(existing) : panel;
+      if (tabPanel(existing) !== to) moveTabTo(shown, to);
+      else if (to === "right" && rightTabId === existing.id && rightRouter.current) {
+        void rightRouter.current.navigate({ href: shown.href });
+        setRightOpen(true);
+      } else showTabWhereItIs(shown);
+      return;
+    }
+    if (panel === "main") {
+      // Over the page, the right panel gets out of the way, as after a move to the main panel.
+      if (!sidebarBeside) closeRight();
+      beginOpen(target, opensNewTab({ newTab }, snapshot?.values["editor.openInNewTab"] ?? false));
+      void router.navigate({ href, replace: showsNoTabs(router) });
+      return;
+    }
+    const path = item?.path ?? target.path ?? null;
+    const held = holdTab(
+      {
+        key: known.id ?? path ?? href,
+        label: item?.name ?? (path === null ? href : baseName(path)),
+        kind: item ? contentKind(item) : "page",
+        path,
+        href,
+      },
+      panel,
+    );
+    if (held.closed.length > 0) setTabStatus(closedStatus(held.closed));
+    setRightTabId(held.id);
+    setRightOpen(true);
+  };
   closeMatchingRef.current = (match) => {
     const closing = tabs.filter(match);
     if (closing.length > 0) closeTabs(closing);
@@ -725,7 +792,7 @@ export function WorkspaceShell({
             </div>
           </section>
           {details === null && shownHeld === null ? null : (
-            <RightPanelRouter tab={shownHeld}>
+            <RightPanelRouter tab={shownHeld} onRouter={setRightRouter}>
               {(router) => (
                 <SidePanel
                   position="right"
@@ -886,18 +953,41 @@ const isTabId = (value: unknown): value is string => typeof value === "string";
 /** The right panel's router for the held tab it shows, or null while it shows a view. */
 function RightPanelRouter({
   tab,
+  onRouter,
   children,
 }: {
   tab: WorkspaceTab | null;
+  /** Gets the router while it's shown, and null once it isn't. */
+  onRouter(router: NidoRouter | null): void;
   children(router: NidoRouter | null): ReactNode;
 }) {
   return tab ? (
     <WithPanelRouter key={tab.id} position="right" tab={tab}>
-      {children}
+      {(router) => (
+        <>
+          <PassRouter router={router} onRouter={onRouter} />
+          {children(router)}
+        </>
+      )}
     </WithPanelRouter>
   ) : (
     children(null)
   );
+}
+
+/** Hands `router` to `onRouter` while it's shown. */
+function PassRouter({
+  router,
+  onRouter,
+}: {
+  router: NidoRouter;
+  onRouter(router: NidoRouter | null): void;
+}) {
+  useEffect(() => {
+    onRouter(router);
+    return () => onRouter(null);
+  }, [router, onRouter]);
+  return null;
 }
 
 const RIGHT_VIEW_ID = "workspace-right-panel-view";

@@ -47,7 +47,6 @@ test("[[ and letters find a Page; Enter links to it with its path and ID, and th
   expect(await readFile(file, "utf8")).toContain(`"nido:${id}"`);
 
   await link.click();
-  await page.getByRole("menuitem", { name: "Open" }).click();
   await expect(page.getByRole("tab", { name: "Quokka packing list.md" })).toBeVisible();
 });
 
