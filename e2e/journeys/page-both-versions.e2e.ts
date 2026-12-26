@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { endOf, openPage, saved } from "../support/page-typing.js";
+import { editorSelection, endOf, openPage, saved } from "../support/page-typing.js";
 import { openSidebar } from "../support/workspace.js";
 import { expect, layout, test } from "../support/fixtures.js";
 
@@ -176,6 +176,108 @@ test("two pairs: one toast each, the pair with the cursor in front and bordered"
   await expect(content.locator(".nido-kept")).toHaveCount(0);
   const text = await saved(page, file);
   expect(text).toContain("One is at six.\n\nBetween.\n\nTwo is at ten.\n\nEnd.\n");
+});
+
+// An editor update can undo Shift+Home. Check the editor’s selection before replacing the text.
+async function selectBlock(page: Page, words: string) {
+  await expect(async () => {
+    await endOf(page, words);
+    await page.keyboard.press("Shift+Home");
+    expect(await editorSelection(page)).toEqual({
+      from: { text: words, offset: 0 },
+      to: { text: words, offset: words.length },
+    });
+  }).toPass({ timeout: 10_000 });
+}
+
+// Type the second edit while the first save waits. Keeping both versions of the first
+// paragraph shifts the remaining paragraphs down one position.
+test("keeps both edits in the right paragraphs when the first save merges outside changes", async ({
+  page,
+  nido,
+}) => {
+  const { file, opened } = await openPage(page, nido, "both-while-saving", twoPairs);
+  let release = () => {};
+  const written = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = () => {};
+  const onItsWay = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const saves = "**/items/document/edits";
+  await page.route(saves, async (route) => {
+    started();
+    await written;
+    await route.fallback();
+  });
+  const [one, two] = [bothPairs[0]!, bothPairs[1]!];
+  await selectBlock(page, one.words);
+  await page.keyboard.insertText(one.mine);
+  await onItsWay;
+  await selectBlock(page, two.words);
+  await page.keyboard.insertText(two.mine);
+  await writeFile(file, opened.replace(one.words, one.theirs).replace(two.words, two.theirs));
+  release();
+  await page.unroute(saves);
+
+  await expect
+    .poll(() => saved(page, file))
+    .toContain(
+      [one.theirs, one.mine, "Between.", two.theirs, two.mine, "End."].join("\n\n") + "\n",
+    );
+  // Each insertion gets its own save. Both versions of the first paragraph (six and seven)
+  // remain in the file, but only the second conflict gets a notification.
+  await expect(pairToasts(page)).toHaveCount(1, { timeout: 15_000 });
+});
+
+// Closing the tab leaves no time for a second request to supply the starting text.
+test("saves the second edit when the tab closes before the merged Page loads", async ({
+  page,
+  nido,
+}) => {
+  const { file, opened } = await openPage(
+    page,
+    nido,
+    "leave-while-merging",
+    "One.\n\nTwo.\n\nThree.\n",
+  );
+  let release = () => {};
+  const written = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = () => {};
+  const onItsWay = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const saves = "**/items/document/edits";
+  await page.route(saves, async (route) => {
+    started();
+    await written;
+    await route.fallback();
+  });
+  await endOf(page, "One.");
+  await page.keyboard.insertText(" first");
+  await onItsWay;
+  await endOf(page, "Two.");
+  await page.keyboard.insertText(" second");
+  await writeFile(file, opened + "\nFrom outside.\n");
+  // Hold the read so the tab closes before the editor receives the merged file.
+  await page.route(
+    (url) => url.pathname.endsWith("/items/document"),
+    () => {},
+  );
+  const firstSaved = page.waitForResponse(
+    (response) => response.url().includes("/items/document/edits") && response.status() === 200,
+  );
+  release();
+  await page.unroute(saves);
+  await firstSaved;
+  await page.close();
+
+  await expect
+    .poll(() => readFile(file, "utf8"))
+    .toContain("One. first\n\nTwo. second\n\nThree.\n\nFrom outside.\n");
 });
 
 test("pointing at the toast behind moves the border to its pair, and back", async ({

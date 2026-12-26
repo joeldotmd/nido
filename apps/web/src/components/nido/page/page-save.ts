@@ -87,7 +87,7 @@ export type PageStart = SaveStart & {
   path: string;
   /** The Page's ID, which finds the file after a rename. */
   id: string;
-  /** The file's text and BOM at `revision`, for a save that has to merge. */
+  /** The starting text and byte order mark used to merge the next edit. */
   text: string;
   bom: boolean;
   /** The editor's document at `revision`, its keys counted in `generation`. */
@@ -97,6 +97,11 @@ export type PageStart = SaveStart & {
   renames: Renamed[];
   /** What this start's save brought that the editor shows from Core: none for a start as read. */
   answer: {
+    /**
+     * The revision written to disk. After a merge, the next save can start from a different
+     * revision that includes only the editor’s changes.
+     */
+    revision: string;
     fromOutside: boolean;
     /** Blocks the merge kept against an edit elsewhere, by key in the saved file: shown highlighted. */
     kept: string[];
@@ -756,6 +761,11 @@ export async function savePage(
   }
   let body: PageSaveBody = { path: from.path, id: from.id, revision: from.revision, edits };
   if (saveAnyway) body = { ...body, saveAnyway: true };
+  // Core can’t read the editor’s revision from the merged file. Send its text now because
+  // a closing tab may not be able to answer a second request for it.
+  if (from.answer !== null && from.answer.revision !== from.revision) {
+    body = { ...body, startText: from.text, startBom: from.bom };
+  }
   const refused: RefusedBlock[] = [];
   let changedAgain = 0;
   let refusals = 0;
@@ -818,12 +828,20 @@ async function afterSave(
   answer: Extract<PageSaveAnswer, { status: "saved" }>,
   io: PageSaveIo,
 ): Promise<PageStart> {
+  // Keep the next edit relative to the blocks the editor sent until the queue drains and
+  // we read the merged file. Fall back to the file if the server omits `own` or a required document.
+  const own =
+    answer.own !== undefined &&
+    (answer.own.retake.length === 0 || answer.own.document !== undefined)
+      ? answer.own
+      : undefined;
+  const retake = own?.retake ?? answer.retake;
   const core =
-    answer.retake.length === 0
+    retake.length === 0
       ? null
-      : io.toEditor(await io.read(answer.nestId, answer.path), sent.type.schema);
+      : io.toEditor(own?.document ?? (await io.read(answer.nestId, answer.path)), sent.type.schema);
   // Edits from an older start count anew past the newest generation, so no key repeats one.
-  const renamed = renameKeys(sent, from, answer.retake, core, {
+  const renamed = renameKeys(sent, from, retake, core, {
     to: latest.generation + 1,
     always: from !== latest && from.generation !== latest.generation,
   });
@@ -837,13 +855,14 @@ async function afterSave(
     nestId: answer.nestId,
     path: answer.path,
     id: from.id,
-    revision: answer.revision,
-    text: withChange(from.text, answer.change),
+    revision: own?.revision ?? answer.revision,
+    text: withChange(from.text, own?.change ?? answer.change),
     bom: from.bom,
     doc,
     generation: renamed?.to ?? latest.generation,
     renames: renamed === null ? latest.renames : [...latest.renames, renamed].slice(-KEPT_RENAMES),
     answer: {
+      revision: answer.revision,
       fromOutside: answer.report.fromOutside,
       kept: [...answer.report.kept, ...answer.report.keptAgainstDelete],
       keptBoth: answer.report.keptBoth,

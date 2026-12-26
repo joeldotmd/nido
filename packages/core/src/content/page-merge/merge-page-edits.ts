@@ -32,6 +32,11 @@ export type PageMergeResult =
       retake: RetakeStretch[];
       strayCellsDropped: number;
       report: MergeReport;
+      /**
+       * Present only when the file changed outside the editor. Includes the editor’s version
+       * and the ranges where Core parsed its edits differently.
+       */
+      own?: { text: string; retake: RetakeStretch[] };
     }
   /** Nothing is written. Each edit that can't be saved is named by its position in the save. */
   | { ok: false; refused: EditRefusal[] };
@@ -91,6 +96,7 @@ export function mergePageEdits(
       return {
         ...result,
         report: { ...noReport, ...reportOf(combined, theirsKept), strayCellsDropped },
+        own: { text: mine.text, retake: mine.retake },
       };
     }
     // An edit that doesn't fit the text now keeps both instead; if that fails too, it's refused.

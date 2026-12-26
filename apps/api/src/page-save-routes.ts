@@ -5,8 +5,10 @@ import {
   findTrashedForId,
   loadRegisteredNests,
   mdastParser,
+  pageDocumentOfText,
   refreshNestCatalog,
   restoreFromTrash,
+  resolveLink,
   restorePageFile,
   savePageFile,
   textRevision,
@@ -475,8 +477,8 @@ export async function registerPageSaveRoutes(
       tableColumnPadding: await readWebTableColumnPadding(homePath),
     });
     if (outcome.status !== "saved") return outcome;
-    const { revision, change, retake, report } = outcome;
-    return {
+    const { revision, change, retake, report, own } = outcome;
+    const saved: Extract<PageSaveAnswer, { status: "saved" }> = {
       status: "saved",
       nestId: place.nest.id,
       path: place.path,
@@ -485,6 +487,35 @@ export async function registerPageSaveRoutes(
       retake,
       report,
     };
+    if (own === undefined) return saved;
+    const answered = { revision: own.revision, change: own.change, retake: own.retake };
+    if (own.retake.length === 0) return { ...saved, own: answered };
+    // The file already includes outside edits. Parse the editor’s version separately
+    // and resolve its links just as a normal Page read would.
+    try {
+      const document = await pageDocumentOfText(
+        place.nest.rootPath,
+        place.path,
+        own.text,
+        own.bom,
+        {
+          parser: mdastParser,
+          resolveLink: async (pagePath, link) =>
+            resolveLink(place.nest.rootPath, pagePath, link, {
+              nestId: place.nest.id,
+              idMap: await idMaps.get(place.nest),
+            }),
+        },
+      );
+      return { ...saved, own: { ...answered, document } };
+    } catch (error) {
+      // The write succeeded. Without `own`, the editor falls back to the merged file.
+      app.log.warn(
+        { err: error, path: place.path },
+        "Saved the Page but couldn’t build the editor’s document. The response omits own.",
+      );
+      return saved;
+    }
   }
 
   async function save(nest: RegisteredNest, body: PageSaveBody): Promise<PageSaveAnswer> {
