@@ -56,7 +56,12 @@ export {
 } from "./item-lookup.js";
 export { listProjects } from "./projects.js";
 export { listPagesByFolder, type ListPagesOptions } from "./pages.js";
-export { isNidoPage, pageFolders, type PageFolders } from "./page-folders.js";
+export {
+  isNidoPage,
+  pageFolders,
+  type PageFolders,
+  type PageFoldersOptions,
+} from "./page-folders.js";
 export { findItemsByName, type NameSearchOptions } from "./name-search.js";
 export {
   ITEM_TYPES,

@@ -59,7 +59,7 @@ export async function registerItemRoutes(
           });
         }
         const pagesOnly = request.query.pagesOnly
-          ? options.catalogs.pageFolders(await options.catalogs.get(nest))
+          ? await options.catalogs.pageFolders(nest, await options.catalogs.get(nest))
           : undefined;
         return listItems(nest.rootPath, request.query.path ?? ".", {
           hidden: settings.hidden,

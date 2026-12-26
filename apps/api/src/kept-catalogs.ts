@@ -12,10 +12,10 @@ export type KeptCatalogs = {
   /** The Nest's items, read fresh: shared while the Nest is watched and its files haven't changed. */
   get(nest: RegisteredNest): Promise<NestCatalog>;
   /**
-   * What a Pages-only list keeps, from `catalog`: made once per catalog and kept with it, so it's
-   * replaced when the catalog is.
+   * What a pages-only list keeps, from `catalog` and the heads of the Nest's page folders: made once
+   * per catalog and kept with it, so it's replaced when the catalog is.
    */
-  pageFolders(catalog: NestCatalog): PageFolders;
+  pageFolders(nest: RegisteredNest, catalog: NestCatalog): Promise<PageFolders>;
   /** Drops the Nest's kept read, after a write the watcher hasn't told yet. */
   forget(nestId: string): void;
 };
@@ -30,13 +30,13 @@ export type KeptCatalogs = {
  * includes watcher startup, when a read could miss a change that no later event reports.
  *
  * Use the lists' shared `headCache` for Page IDs so each Page is read only once until its file
- * changes. Derive the Pages-only folder set once per catalog and keep it for that catalog's
- * lifetime.
+ * changes. Derive the pages-only set once per catalog, with the page heads that say which folders
+ * are Collections, and keep it for that catalog's lifetime.
  */
 export function createKeptCatalogs(hub: NestChangeHub, headCache: PageHeadCache): KeptCatalogs {
   const kept = new Map<string, { filesGeneration: number; catalog: Promise<NestCatalog> }>();
   // Keyed by the catalog itself, so a set goes when nothing holds its catalog any more.
-  const folders = new WeakMap<NestCatalog, PageFolders>();
+  const folders = new WeakMap<NestCatalog, Promise<PageFolders>>();
   return {
     get(nest) {
       const read = () => readNestCatalog(nest.rootPath, undefined, { fresh: true, headCache });
@@ -56,10 +56,15 @@ export function createKeptCatalogs(hub: NestChangeHub, headCache: PageHeadCache)
       });
       return next.catalog;
     },
-    pageFolders(catalog) {
+    pageFolders(nest, catalog) {
       let set = folders.get(catalog);
       if (!set) {
-        set = pageFolders(catalog);
+        const made = pageFolders(nest.rootPath, catalog, { headCache });
+        // A failed read isn't kept, so the next request tries again.
+        made.catch(() => {
+          if (folders.get(catalog) === made) folders.delete(catalog);
+        });
+        set = made;
         folders.set(catalog, set);
       }
       return set;

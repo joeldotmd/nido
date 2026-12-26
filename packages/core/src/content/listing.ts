@@ -61,7 +61,7 @@ export type CollectionFolders = Map<string, Promise<boolean>>;
  * with `collection:` under `nido:`. Return false on read errors so one unreadable
  * `page.md` never prevents searching, listing, or opening files beside it.
  */
-function isCollectionFolder(
+export function isCollectionFolder(
   root: string,
   folder: string,
   fs: ListItemsFileSystem,

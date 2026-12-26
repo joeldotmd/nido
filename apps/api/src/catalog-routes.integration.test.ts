@@ -93,6 +93,35 @@ describe("GET /v1/nests/:nestId/pages", () => {
   });
 });
 
+/** A Collection with a one-file item, and a folder page beside it that isn't a Collection. */
+async function writeCollection() {
+  await mkdir(join(nestPath, "areas", "tasks"));
+  await writeFile(
+    join(nestPath, "areas", "tasks", "page.md"),
+    "---\ntitle: Tasks\nnido:\n  schema: nido.page.v1\n  collection:\n    fields: {}\n---\n",
+  );
+  await writeFile(join(nestPath, "areas", "tasks", "fix-login.md"), "---\ntitle: Fix login\n---\n");
+  await mkdir(join(nestPath, "areas", "trip"));
+  await writeFile(join(nestPath, "areas", "trip", "page.md"), "---\ntitle: Trip\n---\n");
+  await writeFile(join(nestPath, "areas", "trip", "packing-list.md"), "Socks.\n");
+}
+
+describe("a one-file item of a Collection, with pagesOnly", () => {
+  test("is in the pages list and the page search; other Markdown files aren't", async () => {
+    await writeCollection();
+    const { groups }: { groups: PageGroup[] } = (await get("pages?pagesOnly=true")).json();
+    const listed = groups.flatMap((group) => paths(group.pages));
+    expect(listed).toContain("areas/tasks/fix-login.md");
+    expect(listed).not.toContain("areas/trip/packing-list.md");
+    const found = async (name: string) =>
+      paths(
+        ((await get(`items/search?name=${name}&pagesOnly=true`)).json() as NameSearchResult).items,
+      );
+    expect(await found("fix%20login")).toEqual(["areas/tasks/fix-login.md"]);
+    expect(await found("packing")).toEqual([]);
+  });
+});
+
 describe("GET /v1/nests/:nestId/items/search", () => {
   test("finds items by name with the Web app's hidden-file rules, and the peek reveals", async () => {
     const response = await get("items/search?name=note");

@@ -90,15 +90,15 @@ describe("createKeptCatalogs", () => {
 
   test("keeps one Pages-only set per catalog, and a new catalog gets a new one", async () => {
     // Unwatched: each request reads the Nest, and its set comes from that read.
-    const first = catalogs.pageFolders(await catalogs.get(nest));
+    const first = await catalogs.pageFolders(nest, await catalogs.get(nest));
     expect(first.has("areas/health")).toBe(true);
     expect(first.has("inbox")).toBe(false);
-    expect(catalogs.pageFolders(await catalogs.get(nest))).not.toBe(first);
+    expect(await catalogs.pageFolders(nest, await catalogs.get(nest))).not.toBe(first);
 
     const stream = await watch();
     const kept = await catalogs.get(nest);
-    const set = catalogs.pageFolders(kept);
-    expect(catalogs.pageFolders(await catalogs.get(nest))).toBe(set);
+    const set = await catalogs.pageFolders(nest, kept);
+    expect(await catalogs.pageFolders(nest, await catalogs.get(nest))).toBe(set);
 
     await mkdir(join(nest.rootPath, "inbox/plan"));
     await writeFile(join(nest.rootPath, "inbox/plan/page.md"), "# Plan\n");
@@ -107,7 +107,7 @@ describe("createKeptCatalogs", () => {
     await Bun.sleep(300);
     const walked = await catalogs.get(nest);
     expect(walked).not.toBe(kept);
-    const next = catalogs.pageFolders(walked);
+    const next = await catalogs.pageFolders(nest, walked);
     expect(next).not.toBe(set);
     expect([...next].filter((path) => path.startsWith("inbox"))).toEqual(["inbox", "inbox/plan"]);
     expect(set.has("inbox")).toBe(false);

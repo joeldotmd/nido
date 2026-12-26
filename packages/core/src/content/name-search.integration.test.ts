@@ -107,7 +107,7 @@ describe("finding items by name", () => {
 
   test("finds only Nido Pages and the folders with one below when asked", async () => {
     const catalog = await readNestCatalog(nest.path, undefined, { fresh: true });
-    const options = { catalog, pagesOnly: pageFolders(catalog) };
+    const options = { catalog, pagesOnly: await pageFolders(nest.path, catalog) };
     // Not `inbox/notes.log`, `resources/samples/notes.txt`, nor the plain `projects/…/notes` folder.
     expect(paths((await findItemsByName(nest.path, "notes", options)).items)).toEqual([
       "areas/notes",
@@ -129,7 +129,7 @@ describe("finding items by name", () => {
     await writeFile(join(lisbon, "page.md"), "---\ntitle: Trip Plan\n---\n\nDays out.\n");
     try {
       const catalog = await readNestCatalog(nest.path, undefined, { fresh: true });
-      const options = { catalog, pagesOnly: pageFolders(catalog) };
+      const options = { catalog, pagesOnly: await pageFolders(nest.path, catalog) };
       const found = async (query: string) =>
         paths((await findItemsByName(nest.path, query, options)).items);
       // The title written in its head, and the one made from a name, as the Pages list shows them.
@@ -181,5 +181,31 @@ describe("finding items by name", () => {
       ["tasks/fix-logout.md", "Fix Logout"],
     ]);
     expect(collectionReads).toBe(1);
+  });
+
+  test("reads a page folder named like a file in a Collection by its page.md", async () => {
+    const root = join(dir, "collection-folder-named-md");
+    await mkdir(join(root, "tasks", "named.md"), { recursive: true });
+    await mkdir(join(root, ".nido"));
+    await writeFile(
+      join(root, "tasks", "page.md"),
+      `---\nnido:\n  schema: nido.page.v1\n  id: ${createId()}\n  collection: {}\n---\n`,
+    );
+    await writeFile(
+      join(root, "tasks", "named.md", "page.md"),
+      `---\nnido:\n  schema: nido.page.v1\n  id: ${createId()}\ntitle: Named folder\n---\n`,
+    );
+    await writeFile(join(root, "tasks", "named-file.md"), "Text\n");
+    await refreshNestCatalog(root, { source: "startup" });
+    const catalog = await readNestCatalog(root);
+    const options = { catalog, pagesOnly: await pageFolders(root, catalog) };
+    const { items } = await findItemsByName(root, "named", options);
+    expect(items.map((item) => [item.path, item.title])).toEqual([
+      ["tasks/named.md", "Named folder"],
+      ["tasks/named-file.md", "Named File"],
+    ]);
+    // Only its title has this word.
+    const byTitle = await findItemsByName(root, "folder", options);
+    expect(byTitle.items.map((item) => item.path)).toEqual(["tasks/named.md"]);
   });
 });
