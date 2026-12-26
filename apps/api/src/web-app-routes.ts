@@ -26,7 +26,8 @@ function sendRouteNotFound(request: FastifyRequest, reply: FastifyReply) {
  * Serves the built Web app in `webAppPath` (`bun run build:web` writes `apps/web/dist`). Any other
  * `GET` outside `/v1` and `/assets` gets `index.html`, so a reload on an item's address opens the
  * app there. A missing file in `/assets` gets a 404, so a tab on an old build sees its hashed file
- * is gone instead of getting HTML for a script.
+ * is gone instead of getting HTML for a script. Scripts and styles go as their compressed copies
+ * when the build wrote them.
  * The loopback guard runs before these routes too, since it's an `onRequest` hook on the app.
  */
 export async function registerWebAppRoutes(
@@ -48,6 +49,8 @@ export async function registerWebAppRoutes(
     // A folder without a trailing slash (`/assets`) otherwise gets an empty 200 from this version.
     // Redirected to `/assets/`, it gets the 404 below like any other missing file there.
     redirect: true,
+    // Serve a .br or .gz copy when the build produced one and the browser accepts it.
+    preCompressed: true,
     setHeaders(reply, filePath) {
       const path = relative(root, filePath);
       if (path === "index.html") reply.header("cache-control", INDEX_CACHE);
