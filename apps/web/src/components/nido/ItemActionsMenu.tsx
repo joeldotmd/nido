@@ -77,7 +77,7 @@ export function ItemActionsMenu({
   const renamed = useRef(false);
   const news = useNewItemActions(item, {
     returnFocus: () => trigger.current,
-    onNaming: () => (renamed.current = true),
+    onNaming: (naming = true) => (renamed.current = naming),
   });
   const download = useDownloadAddress(item);
   const upload = useUploadActions(item);

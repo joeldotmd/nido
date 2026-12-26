@@ -135,7 +135,7 @@ export function EmptySpaceMenu({
     ...newItemActions(
       useNewItemActions(folder, {
         returnFocus,
-        onNaming: () => (named.current = true),
+        onNaming: (naming = true) => (named.current = naming),
       }),
     ),
     ...useUploadActions(folder),

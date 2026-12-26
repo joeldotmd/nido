@@ -154,6 +154,7 @@ export function RenameProvider({ children }: { children: ReactNode }) {
   // it stops; the others are a few strings each, kept until the page reloads.
   const moved = useRef<Moved[]>([]);
   const [follow, setFollow] = useState<RenameState["follow"]>(null);
+  const [waiting, setWaiting] = useState<RenameState["waiting"]>(null);
   // The element to focus once the field has gone and it's shown again.
   const focusAfter = useRef<HTMLElement | null>(null);
   // Moves whose new name is taken, waiting in turn for their answer.
@@ -187,8 +188,10 @@ export function RenameProvider({ children }: { children: ReactNode }) {
         attempt.current++;
         setMoveId(null);
         setFollow(null);
+        setWaiting(null);
         setEditing({ item, place, returnFocus, error: null, busy: false });
       },
+      renameWhenShown: (path, place) => setWaiting({ path, place }),
       move: (item, returnFocus) =>
         setMoving({ key: nextRun.current++, item, returnFocus, open: true }),
       movedHere: (from, to) => {
@@ -320,7 +323,7 @@ export function RenameProvider({ children }: { children: ReactNode }) {
       if (current.current?.error) update({ error: null });
     },
   };
-  const context: RenameState = { editing: renaming, follow };
+  const context: RenameState = { editing: renaming, follow, waiting };
 
   return (
     <MoveActionsContext value={actions}>

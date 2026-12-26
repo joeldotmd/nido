@@ -11,6 +11,7 @@ import {
   useFocusAfterRename,
   useMoveActions,
   useRenameGestures,
+  useRenameWhenShown,
   useRenaming,
 } from "./move/move-actions";
 import { RenameField } from "./move/RenameField";
@@ -259,7 +260,10 @@ function PathMenu({ folders }: { folders: { label: string; path: string }[] }) {
   );
 }
 
-/** The page's crumb, with its right-click menu, which Rename turns into a field. */
+/**
+ * The page's crumb, with its right-click menu, which Rename turns into a field. A new Page's crumb
+ * opens as that field (`renameWhenShown`).
+ */
 function CurrentCrumb({
   item,
   className,
@@ -276,10 +280,15 @@ function CurrentCrumb({
   const { key: renameKey, pointer } = useRenameGestures(item, "breadcrumb");
   const key = useItemTrashKeys(item, "breadcrumb", renameKey);
   const focusRef = useFocusAfterRename(item.path, "breadcrumb");
+  const crumbRef = useRef<HTMLSpanElement>(null);
+  useRenameWhenShown(item, "breadcrumb", crumbRef);
   const renamable = moves !== null && canRename(item);
   const crumb = (
     <span
-      ref={focusRef}
+      ref={(element) => {
+        crumbRef.current = element;
+        focusRef(element);
+      }}
       // Focus comes back to it once its field closes.
       tabIndex={renamable ? -1 : undefined}
       {...key}

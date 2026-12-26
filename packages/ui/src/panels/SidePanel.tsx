@@ -102,7 +102,8 @@ export type SidePanelProps = {
   /**
    * The button that opens it. Over the page, focus goes back to it when the panel closes, even
    * where a click doesn't focus it, as in Safari. Without one, focus goes back to whatever had it,
-   * unless a tab outside the panel took it as the panel closed.
+   * unless a tab outside the panel took it as the panel closed. Either way, a text field outside
+   * the panel that took focus meanwhile, such as a new Page's name, keeps it.
    */
   opener?: RefObject<HTMLElement | null>;
   /**
@@ -207,16 +208,23 @@ export function SidePanel({
             sheetRef.current?.focus();
           }}
           onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const now = document.activeElement;
+            const outside =
+              now instanceof HTMLElement && now.isConnected && !sheetRef.current?.contains(now);
+            // A text field the panel opened has taken focus since, such as a new Page's name: it
+            // keeps it.
+            const field =
+              now instanceof HTMLInputElement ||
+              now instanceof HTMLTextAreaElement ||
+              (now instanceof HTMLElement && now.isContentEditable);
+            if (outside && field) return;
             if (opener) {
-              event.preventDefault();
               opener.current?.focus();
               return;
             }
-            event.preventDefault();
             // A tab outside the panel took focus as it closed, such as one moved out of it.
-            const now = document.activeElement;
-            const tab = now instanceof HTMLElement && now.getAttribute("role") === "tab";
-            if (tab && !sheetRef.current?.contains(now)) return;
+            if (outside && now.getAttribute("role") === "tab") return;
             const before = focusedBefore.current;
             if (before instanceof HTMLElement && before.isConnected && before !== document.body) {
               before.focus();

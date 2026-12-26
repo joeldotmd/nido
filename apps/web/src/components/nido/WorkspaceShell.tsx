@@ -917,25 +917,23 @@ function closedStatus(tabs: WorkspaceTab[]): string {
 /**
  * The New group's rows and their dialog for the items shown in the sidebar and on the page. Then
  * Rename, Move to trash, Delete and Upload for them, and the Nest's unfinished moves, where the API
- * can change files.
+ * can change files. The New group sits inside Rename, so a new Page opens with its name ready to
+ * type over.
  */
 function MaybeMoves({ moves, children }: { moves: boolean; children: ReactNode }) {
+  if (!moves) return <NewItemProvider>{children}</NewItemProvider>;
   return (
-    <NewItemProvider>
-      {moves ? (
-        <>
-          <RenameProvider>
-            <MoveToTrashProvider>
-              <DeleteProvider>
-                <UploadProvider>{children}</UploadProvider>
-              </DeleteProvider>
-            </MoveToTrashProvider>
-          </RenameProvider>
-          <UnfinishedMoveToasts />
-        </>
-      ) : (
-        children
-      )}
-    </NewItemProvider>
+    <>
+      <RenameProvider>
+        <NewItemProvider>
+          <MoveToTrashProvider>
+            <DeleteProvider>
+              <UploadProvider>{children}</UploadProvider>
+            </DeleteProvider>
+          </MoveToTrashProvider>
+        </NewItemProvider>
+      </RenameProvider>
+      <UnfinishedMoveToasts />
+    </>
   );
 }
