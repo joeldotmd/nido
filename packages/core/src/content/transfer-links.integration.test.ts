@@ -174,20 +174,44 @@ describe("a move updates links", () => {
     expect(after["projects/nido/plan.md"]).toContain("[[projects/nido/journal]]");
   });
 
-  test("a copy changes no link", async () => {
+  test("copying projects/nido edits only the copied plan.md and records its path in the audit", async () => {
     const root = await nestWith(NEST);
     const copy = await planContentTransfer("copy", root, "projects/nido", root, "personal/nido");
-    expect(copy.links).toBeNull();
+    expect(copy.links!.files.every((file) => file.movesWithSource)).toBe(true);
     const result = await executeContentTransfer(copy, {
       confirmed: true,
       planId: copy.id,
       authority: "local-scripted",
     });
     if (result.status !== "complete") throw new Error(result.status);
-    expect(result.links).toBeNull();
-    expect(JSON.parse(await readFile(result.auditPath, "utf8")).links).toBeNull();
+    expect(result.links!.edited.map((file) => file.editPath)).toEqual(["personal/nido/plan.md"]);
+    expect(JSON.parse(await readFile(result.auditPath, "utf8")).links).toMatchObject({
+      edited: [{ path: "personal/nido/plan.md" }],
+    });
     const after = await texts(root);
     for (const [path, text] of Object.entries(NEST)) expect(after[path]).toBe(text);
+    expect(after["personal/nido/plan.md"]).toContain("[[personal/nido/notes]]");
+  });
+});
+
+describe("a copied file that changes", () => {
+  test("a copied file edited after the preview stops the copy, naming the copy", async () => {
+    const root = await nestWith(NEST);
+    const copy = await planContentTransfer("copy", root, "projects/nido", root, "personal/nido");
+    await writeFile(join(root, "projects/nido/plan.md"), "[a](../../concepts/a.md) changed\n");
+    const result = await run(copy);
+    expect(result).toMatchObject({
+      status: "blocked",
+      conflicts: expect.arrayContaining([
+        {
+          code: "stale-links",
+          message:
+            "A file that has links pending updates changed after the preview. Run the copy again to see the new changes.",
+          path: "projects/nido/plan.md",
+        },
+      ]),
+    });
+    expect((await texts(root))["personal/nido/plan.md"]).toBeUndefined();
   });
 });
 

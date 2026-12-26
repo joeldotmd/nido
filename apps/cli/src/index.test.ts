@@ -937,29 +937,36 @@ describe("@nido/cli", () => {
     ]);
   });
 
-  it("routes a move's link flags, with --leave-links-in repeatable", async () => {
+  it("routes a move's and a copy's link flags, with --leave-links-in repeatable", async () => {
     const seen: unknown[] = [];
-    const cli = createCli(
-      testDeps({
-        move: (_source, _target, _icons, options) => {
-          seen.push({ leaveLinks: options.leaveLinks, leaveLinksIn: options.leaveLinksIn });
-        },
-      }),
-    );
-    for (const argv of [
-      ["move", "a", "b"],
-      ["move", "a", "b", "--leave-links"],
-      ["move", "a", "b", "--leave-links-in", "sealed.md", "--leave-links-in", "2026"],
-    ]) {
-      cli.unsetMatchedCommand();
-      cli.parse(["bun", "nido", ...argv], { run: false });
-      await cli.runMatchedCommand();
+    const record =
+      (operation: string) =>
+      (...[, , , options]: Parameters<CliDeps["move"]>) => {
+        seen.push({
+          operation,
+          leaveLinks: options.leaveLinks,
+          leaveLinksIn: options.leaveLinksIn,
+        });
+      };
+    const cli = createCli(testDeps({ move: record("move"), copy: record("copy") }));
+    for (const operation of ["move", "copy"]) {
+      for (const argv of [
+        [operation, "a", "b"],
+        [operation, "a", "b", "--leave-links"],
+        [operation, "a", "b", "--leave-links-in", "sealed.md", "--leave-links-in", "2026"],
+      ]) {
+        cli.unsetMatchedCommand();
+        cli.parse(["bun", "nido", ...argv], { run: false });
+        await cli.runMatchedCommand();
+      }
     }
-    expect(seen).toEqual([
-      { leaveLinks: false, leaveLinksIn: [] },
-      { leaveLinks: true, leaveLinksIn: [] },
-      { leaveLinks: false, leaveLinksIn: ["sealed.md", "2026"] },
-    ]);
+    expect(seen).toEqual(
+      ["move", "copy"].flatMap((operation) => [
+        { operation, leaveLinks: false, leaveLinksIn: [] },
+        { operation, leaveLinks: true, leaveLinksIn: [] },
+        { operation, leaveLinks: false, leaveLinksIn: ["sealed.md", "2026"] },
+      ]),
+    );
   });
 
   it("routes --keep-both and --replace for move and copy, refusing both at once", async () => {
