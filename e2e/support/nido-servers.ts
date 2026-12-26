@@ -169,9 +169,9 @@ export async function startNido(
   const webUrl = `http://127.0.0.1:${webPort}`;
   const startApi = () => start(["src/index.ts"], `${REPO}apps/api`, env);
   let api = startApi();
-  // On Node, not Bun: under load, Bun 1.4.2's HTTP server dies with "write after end" when a
-  // browser asks for a second file on a connection before the first has finished, taking the
-  // worker's Web app down mid-journey (fixed in Bun 1.4.3).
+  // On Node, not Bun: under load, Bun's HTTP server before 1.4.3 died with "write after end" when
+  // a browser asked for a second file on a connection before the first had finished, taking the
+  // worker's Web app down mid-journey.
   const web = start(
     [
       VITE,
