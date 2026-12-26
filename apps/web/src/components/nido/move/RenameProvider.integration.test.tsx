@@ -3,7 +3,7 @@ import type { MovePreview } from "@nido/core/move-review";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { moveKeys } from "@/api/move-queries";
+import { MOVE_POLL_MS, moveKeys } from "@/api/move-queries";
 import { toast } from "@nido/ui";
 import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
@@ -84,6 +84,36 @@ async function rename() {
 
 const renamedToast = () => screen.findByText(/^Renamed/, {}, { timeout: 4000 });
 
+/**
+ * Moves the fake clock on one poll of the move at a time until `check` passes, so a test doesn't
+ * wait out real seconds of polling. An answer still takes real time to arrive, longer on a busy
+ * machine, so it gives up after 10 real seconds, not after a number of polls.
+ */
+async function afterPolls(check: () => void) {
+  await vi.waitFor(
+    async () => {
+      try {
+        check();
+      } catch {
+        await act(() => vi.advanceTimersByTimeAsync(MOVE_POLL_MS));
+        check();
+      }
+    },
+    { timeout: 10_000, interval: 20 },
+  );
+}
+
+/** Waits until every request of `page` has its answer, however long that really takes. */
+async function allAnswered({ queryClient }: ReturnType<typeof renderNido>) {
+  await vi.waitFor(
+    async () => {
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0);
+    },
+    { timeout: 10_000, interval: 20 },
+  );
+}
+
 beforeEach(() => stubElementSize());
 
 afterEach(() => {
@@ -116,17 +146,16 @@ describe("Rename", () => {
     );
     const runs = answerRuns();
     const { button, field } = await openRename();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
     fireEvent.keyDown(field, { key: "Enter" });
     fireEvent.keyDown(field, { key: "Enter" });
     expect(field).toHaveAttribute("readonly");
 
     // Ready, the field closes and focus goes back to the menu's button.
-    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull(), {
-      timeout: 3000,
-    });
+    await afterPolls(() => expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull());
     expect(button).toHaveFocus();
-    expect(await screen.findByText("Copying: 1,200 of 6,000", {}, { timeout: 4000 })).toBeDefined();
+    await afterPolls(() => expect(screen.getByText("Copying: 1,200 of 6,000")).toBeDefined());
     expect(screen.getByRole("progressbar", { name: "Rename" })).toBeDefined();
     expect(screen.queryByText(/safe to close/)).toBeNull();
     expect(started).toEqual([
@@ -134,9 +163,13 @@ describe("Rename", () => {
     ]);
     expect(runs).toEqual([{ confirmed: true }]);
 
-    expect(await renamedToast()).toHaveTextContent("Renamed notes.txt to meeting-notes.txt");
+    await afterPolls(() =>
+      expect(screen.getByText(/^Renamed/)).toHaveTextContent(
+        "Renamed notes.txt to meeting-notes.txt",
+      ),
+    );
     expect(screen.queryByRole("progressbar")).toBeNull();
-  }, 15000);
+  });
 
   it("says it's done when some links had to be left", async () => {
     answerMoves(readyPreview, {
@@ -227,10 +260,19 @@ describe("Rename", () => {
   it("doesn't run a rename cancelled while Core checks it", async () => {
     answerMoves(planningPreview, readyPreview);
     const runs = answerRuns();
-    const { field } = await rename();
+    const { page, field } = await openRename();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
+    fireEvent.keyDown(field, { key: "Enter" });
     fireEvent.keyDown(field, { key: "Escape" });
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    // Past the read that says it's ready, when an uncancelled rename would run. The next poll is
+    // planned only once the last one is answered.
+    for (let poll = 0; poll < 3; poll++) {
+      await allAnswered(page);
+      await act(() => vi.advanceTimersByTimeAsync(MOVE_POLL_MS));
+    }
+    await allAnswered(page);
     expect(runs).toEqual([]);
   });
 
@@ -302,16 +344,19 @@ describe("Rename", () => {
       }),
     );
     answerRuns();
-    const { page } = await rename();
-    expect(await screen.findByText("Copying: 1,200 of 6,000", {}, { timeout: 4000 })).toBeDefined();
+    const { page, field } = await openRename();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await afterPolls(() => expect(screen.getByText("Copying: 1,200 of 6,000")).toBeDefined());
 
-    await waitFor(() => expect(read).toBe(6), { timeout: 8000 });
+    await afterPolls(() => expect(read).toBe(6));
     expect(screen.getByText("Copying: 1,200 of 6,000")).toBeDefined();
 
     // Once the API is back, the page's connection notice loads every query on screen again.
     await act(() => page.queryClient.refetchQueries({ type: "active" }));
     expect(await renamedToast()).toHaveTextContent("Renamed notes.txt to meeting-notes.txt");
-  }, 20000);
+  });
 
   it("says in a toast when the rename stopped after the field closed", async () => {
     answerMoves(readyPreview, runningPreview(null), {
@@ -322,16 +367,15 @@ describe("Rename", () => {
       message: "the disk is full.",
     });
     answerRuns();
-    await rename();
-    expect(
-      await screen.findByText(
-        "Unable to rename: the disk is full. Nothing was changed.",
-        {},
-        {
-          timeout: 4000,
-        },
-      ),
-    ).toBeDefined();
+    const { field } = await openRename();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await afterPolls(() =>
+      expect(
+        screen.getByText("Unable to rename: the disk is full. Nothing was changed."),
+      ).toBeDefined(),
+    );
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
   });
 
@@ -354,15 +398,20 @@ describe("Rename", () => {
       }),
     );
     answerRuns();
-    const { page } = await rename();
-    expect(await screen.findByText(/^Unable to rename/, {}, { timeout: 8000 })).toHaveTextContent(
-      "Unable to rename resources/samples/notes.txt: The move's record can't be read.",
+    const { page, field } = await openRename();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await afterPolls(() =>
+      expect(screen.getByText(/^Unable to rename/)).toHaveTextContent(
+        "Unable to rename resources/samples/notes.txt: The move's record can't be read.",
+      ),
     );
     const move = page.queryClient
       .getQueryCache()
       .find({ queryKey: moveKeys.move(demoAnswers.nest.id, moveId) });
     expect(move?.getObserversCount() ?? 0).toBe(0);
-  }, 15000);
+  });
 
   it("says in a toast when another move is running", async () => {
     answerMoves(readyPreview);
