@@ -69,6 +69,13 @@ export async function cursorBlock(page: Page): Promise<string | null> {
   return typeof text === "string" ? text : null;
 }
 
+/**
+ * ProseMirror checks the selection 20 ms after focus and can restore an older selection
+ * if the test has already pressed keys. Queue a second 20 ms timer so that check runs first.
+ */
+const focusChecked = (page: Page) =>
+  page.evaluate("new Promise((resolve) => setTimeout(resolve, 20))");
+
 /** Puts the cursor at the end of the block saying `words`, as the editor has it. */
 export async function endOf(page: Page, words: string) {
   await expect(async () => {
@@ -77,6 +84,7 @@ export async function endOf(page: Page, words: string) {
     const end = { text: words, offset: words.length };
     expect(await editorSelection(page)).toEqual({ from: end, to: end });
   }).toPass({ timeout: 10_000 });
+  await focusChecked(page);
 }
 
 /** Puts the cursor at the start of the block saying `words`, as the editor has it. */
