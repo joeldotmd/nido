@@ -170,6 +170,8 @@ export const shotList: Shot[] = [
   { story: "nido-contentstable--default", size: "desktop" },
   { story: "nido-contentsgrid--default", size: "desktop" },
   { story: "nido-pagemode--syntax-tour", size: "desktop" },
+  { story: "nido-pagemode--code-blocks", size: "desktop" },
+  { story: "nido-pagemode--code-blocks", size: "phone" },
   { story: "nido-detailsview--with-problem", size: "desktop" },
   { story: "nido-emptytabspanel--default", size: "desktop" },
 

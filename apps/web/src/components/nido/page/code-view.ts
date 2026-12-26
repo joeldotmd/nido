@@ -1,35 +1,34 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import { loadColorize } from "../code/colorize-loader";
+import { codeLines, type CodeLines } from "@nido/ui/syntax";
 import { NidoCode, pickLabel } from "./page-schema";
 import { languageLabel, languagesLoaded, loadLanguages } from "./source-kinds";
 
-/** A stretch of code and the colorizer's class for it, by offset in the code. */
+/** A stretch of code and the class that colors it, by offset in the code. */
 type Run = { from: number; to: number; className: string };
 
 /**
- * The colorizer's classes over `code`, read from its HTML. Empty when the HTML's text isn't the
- * code, so nothing lands in the wrong place.
+ * Map token offsets to `nido-syntax-*` classes. Discard the runs if the total length,
+ * including line breaks, differs from `code.length`. Equal lengths pass even if the text differs.
  */
-export function colorRuns(html: string, code: string): Run[] {
-  const holder = document.createElement("div");
-  holder.innerHTML = html;
+export function colorRuns(lines: CodeLines, code: string): Run[] {
   const runs: Run[] = [];
   let offset = 0;
-  const walker = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT);
-  for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
-    const length = text.textContent?.length ?? 0;
-    const className = text.parentElement?.className ?? "";
-    if (length > 0 && className.startsWith("mtk")) {
-      runs.push({ from: offset, to: offset + length, className });
+  lines.forEach((line, index) => {
+    if (index > 0) offset += 1;
+    for (const { content, color } of line) {
+      const name = color?.match(/^var\(--syntax-([a-z]+)\)$/)?.[1];
+      if (content.length > 0 && name !== undefined) {
+        runs.push({ from: offset, to: offset + content.length, className: `nido-syntax-${name}` });
+      }
+      offset += content.length;
     }
-    offset += length;
-  }
+  });
   return offset === code.length ? runs : [];
 }
 
-/** How long typing stops, in milliseconds, before the code typed in is colorized. */
+/** How long typing stops, in milliseconds, before the code typed in is colored. */
 const TYPING_PAUSE = 150;
 
 const colorsKey = new PluginKey<DecorationSet>("nidoCodeColors");
@@ -87,25 +86,20 @@ function changedRange(before: ProseMirrorNode, after: ProseMirrorNode) {
   return { from, to: Math.max(from, end?.a ?? from) };
 }
 
-/** Whether the app shows its dark theme, as the page's styles read it. */
-const isDark = () => document.documentElement.classList.contains("dark");
-
 /**
- * Colors for code as the Page shows it. The colorizer runs off the editor's path and its classes
- * land as decorations, so the code stays text that can be typed in and looks as it did when it
- * could only be read. Code typed in keeps its old colors, moved with the text, until the new ones
- * arrive. The colorizer's classes hold one theme's colors, so a change between light and dark
- * takes them off at once, leaving the code in the text's color, and colorizes it again.
+ * Colors for code as the Page shows it, as a chat reply colors it (`codeLines` in
+ * `@nido/ui/syntax`). Coloring runs off the editor's path and its classes land as decorations, so
+ * the code stays text that can be typed in. Code typed in keeps its old colors, moved with the
+ * text, until the new ones arrive. The classes read the theme's `--syntax-*` variables, so switching
+ * themes changes the colors without highlighting the code again.
  */
 function codeColors() {
-  /** The runs for each language and code, in the theme of the latest colorizing. */
-  let colored = new Map<string, Run[]>();
-  /** Whether `colored` holds the dark theme's colors. */
-  let coloredDark = isDark();
-  let asked = new Set<string>();
+  /** The runs for each language and code. */
+  const colored = new Map<string, Run[]>();
+  const asked = new Set<string>();
   let shownView: EditorView | null = null;
   let flushing = false;
-  /** Code typed in, colorized once typing pauses. */
+  /** Code typed in, colored once typing pauses. */
   let typed = new Map<string, ProseMirrorNode>();
   let typing: ReturnType<typeof setTimeout> | undefined;
 
@@ -122,12 +116,6 @@ function codeColors() {
       const decorations = runs.map((run) =>
         Decoration.inline(start + run.from, start + run.to, { class: run.className }),
       );
-      // The colorizer drew a tab two spaces wide, so colored code keeps that width.
-      if (runs.length > 0) {
-        decorations.push(
-          Decoration.node(position, position + node.nodeSize, { class: "nido-code-colored" }),
-        );
-      }
       // `find` also gives the decorations that only touch the block, such as the next code's.
       const end = position + node.nodeSize;
       const stale = next
@@ -155,35 +143,34 @@ function codeColors() {
     view.dispatch(view.state.tr.setMeta(colorsKey, true).setMeta("addToHistory", false));
   }
 
+  /** Keeps the colors that arrived for `key` and draws them soon, with any others. */
+  function arrived(key: string, code: string, lines: CodeLines) {
+    if (!asked.has(key)) return;
+    colored.set(key, colorRuns(lines, code));
+    if (flushing) return;
+    flushing = true;
+    setTimeout(() => flush(), 0);
+  }
+
   function ask(node: ProseMirrorNode) {
     const { language } = node.attrs;
     const code = node.textContent;
     const key = keyOf(node);
     if (typeof language !== "string" || code === "" || colored.has(key) || asked.has(key)) return;
     asked.add(key);
-    const asking = colored;
-    loadColorize()
-      // A tab would come back as spaces, so it goes as one space and the offsets hold.
-      .then((loaded) => loaded.colorize(code.replaceAll("\t", " "), language))
-      .then(
-        (html) => {
-          // Colors for a theme since left behind.
-          if (asking !== colored) return;
-          colored.set(key, html === null ? [] : colorRuns(html, code));
-          if (flushing) return;
-          flushing = true;
-          setTimeout(() => flush(), 0);
-        },
-        // Without the colorizer the code stays plain.
-        () => undefined,
-      );
+    // Plain lines at once when the grammar or Shiki still has to load; the colors come later. A
+    // language neither knows stays plain.
+    const lines = codeLines(code, language, {}, (later) => arrived(key, code, later));
+    if (lines.some((line) => line.some((token) => token.color !== undefined))) {
+      arrived(key, code, lines);
+    }
   }
 
   const askFor = (nodes: Found[]) => nodes.forEach(({ node }) => ask(node));
 
   /**
    * Once typing pauses: colors for the code typed in that's still in the Page, and none kept for
-   * code that's gone, so each keystroke neither colorizes the block nor keeps its colors.
+   * code that's gone, so each keystroke neither colors the block nor keeps its colors.
    */
   function afterTyping() {
     typing = undefined;
@@ -196,22 +183,11 @@ function codeColors() {
     typed = new Map();
   }
 
-  /** After a change between light and dark: no colors at once, then the new theme's. */
-  function colorizeAgain(view: EditorView) {
-    if (isDark() === coloredDark || view.isDestroyed) return;
-    coloredDark = isDark();
-    colored = new Map();
-    asked = new Set();
-    view.dispatch(view.state.tr.setMeta(colorsKey, "off").setMeta("addToHistory", false));
-    askFor(allCode(view.state.doc));
-  }
-
   return new Plugin<DecorationSet>({
     key: colorsKey,
     state: {
       init: () => DecorationSet.empty,
       apply(transaction: Transaction, set, before: EditorState, after: EditorState) {
-        if (transaction.getMeta(colorsKey) === "off") return DecorationSet.empty;
         const next = set.map(transaction.mapping, transaction.doc);
         if (transaction.getMeta(colorsKey) === true) {
           return withColors(next, after.doc, allCode(after.doc));
@@ -226,11 +202,6 @@ function codeColors() {
     },
     view(view) {
       shownView = view;
-      // Colors that arrive while the theme changes are dropped, so this also covers a change
-      // before the first ones arrive.
-      const theme = new MutationObserver(() => colorizeAgain(view));
-      theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-      coloredDark = isDark();
       askFor(allCode(view.state.doc));
       return {
         update(updated, before) {
@@ -243,7 +214,6 @@ function codeColors() {
           typing = setTimeout(afterTyping, TYPING_PAUSE);
         },
         destroy() {
-          theme.disconnect();
           clearTimeout(typing);
           shownView = null;
         },

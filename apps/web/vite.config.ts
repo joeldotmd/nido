@@ -264,6 +264,10 @@ export default defineConfig({
           environmentOptions: { happyDOM: { settings: { disableIframePageLoading: true } } },
           testTimeout: 15_000,
           setupFiles: ["./src/test/setup.ts"],
+          // Code colors come from `@lezer/highlight`'s tags. Left to Node, a grammar loaded later
+          // could get a second copy of them that `@nido/ui/syntax` doesn't match, and code would
+          // stay plain. Through Vite, every grammar shares the one copy.
+          server: { deps: { inline: [/[\\/]@lezer[\\/]/, /[\\/]@codemirror[\\/]/] } },
           // Monaco is about 650 files. Without this, each test file that reaches it imports them
           // one by one, which took over 60s on a busy machine. Pre-bundled, Node imports one file.
           // Vite then prints a deprecation line about `optimizeDeps.rollupOptions` once per run:

@@ -543,7 +543,9 @@ test("a code block: typing, Enter and Tab save to the file with its language; th
     "Above.\n\n```ts\nconst a = 1;\n```\n\nBelow.\n\n```\nlast\n```\n",
   );
   // The code shows colored, as it did before it could be typed in.
-  await expect(page.locator(".nido-page-content pre span[class^='mtk']").first()).toBeVisible();
+  await expect(
+    page.locator(".nido-page-content pre span[class*='nido-syntax-']").first(),
+  ).toBeVisible();
   await endOf(page, "const a = 1;");
   await page.keyboard.press("Enter");
   await page.keyboard.type("if (a) {");
