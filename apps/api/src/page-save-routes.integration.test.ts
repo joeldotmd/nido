@@ -1009,6 +1009,85 @@ describe("POST /v1/nests/:nestId/items/document/edits", () => {
     });
   });
 
+  // The second save returns the first save's pairs with their keys in the newly written file.
+  test("answers the pairs an earlier save kept by key in the file this save wrote", async () => {
+    const { id, document } = await page("inbox/plan.md", "one\n\ntwo\n\nthree\n");
+    const path = "inbox/plan.md";
+    await writeFile(
+      join(nest.path, path),
+      (await fileText(path)).replace("two\n", "two outside\n"),
+    );
+    const first = (
+      await save({
+        path,
+        id,
+        revision: document.revision,
+        startText: document.text,
+        startBom: document.bom,
+        edits: [retype(1, "two here")],
+      })
+    ).json<PageSaveAnswer>();
+    if (first.status !== "saved" || first.own === undefined) throw new Error("no own edits");
+    expect(first.report.keptBoth).toEqual([{ theirs: ["b1"], mine: ["b2"] }]);
+    const { change } = first.own;
+    const own = document.text.slice(0, change.from) + change.text + document.text.slice(change.to);
+    const keptBefore = {
+      revision: first.revision,
+      keptBoth: first.report.keptBoth,
+      tableRows: first.report.tableRows,
+    };
+    const second = (
+      await save({
+        path,
+        id,
+        revision: first.own.revision,
+        startText: own,
+        startBom: document.bom,
+        edits: [
+          {
+            parent: null,
+            from: 0,
+            to: 1,
+            blocks: [
+              {
+                kind: "new",
+                data: { type: "paragraph", inline: [{ type: "text", value: "top" }] },
+                continues: null,
+                children: [],
+              },
+              retype(0, "ONE").blocks[0]!,
+            ],
+          },
+        ],
+        keptBefore,
+      })
+    ).json<PageSaveAnswer>();
+    expect(await fileText(path)).toEndWith("top\n\nONE\n\ntwo outside\n\ntwo here\n\nthree\n");
+    expect(second).toMatchObject({
+      status: "saved",
+      report: { keptBoth: [{ theirs: ["b2"], mine: ["b3"] }], keptBeforeUnplaced: 0 },
+    });
+  });
+
+  test("answers 400 for pairs carried past their bounds or with keys that aren't keys", async () => {
+    const { id, document } = await page("inbox/plan.md", "one\n\ntwo\n");
+    const body = { path: "inbox/plan.md", id, revision: document.revision, edits: [] };
+    const pair = { theirs: ["b0"], mine: ["b1"] };
+    const keptBefore = { revision: document.revision, keptBoth: [pair], tableRows: [] };
+    for (const wrong of [
+      { ...keptBefore, keptBoth: Array.from({ length: 101 }, () => pair) },
+      { ...keptBefore, keptBoth: [{ theirs: ["b0"], mine: ["../b1"] }] },
+      { ...keptBefore, keptBoth: [{ theirs: [`b${"1".repeat(64)}`], mine: ["b1"] }] },
+      { ...keptBefore, tableRows: [{ table: "b0", rows: [{ kind: "kept-both", theirs: 1 }] }] },
+      { ...keptBefore, revision: "" },
+      { keptBoth: [pair], tableRows: [] },
+    ]) {
+      const response = await save({ ...body, keptBefore: wrong });
+      expect(response.statusCode, JSON.stringify(wrong).slice(0, 200)).toBe(400);
+    }
+    expect((await save({ ...body, keptBefore })).statusCode).toBe(200);
+  });
+
   test("answers 400 for a malformed save and 404 for another Nest", async () => {
     const { id, document } = await page("inbox/plan.md", "one\n\ntwo\n");
     const body = { path: "inbox/plan.md", id, revision: document.revision };

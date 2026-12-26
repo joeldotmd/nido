@@ -1,5 +1,6 @@
 import type {
   EditBlock,
+  MergeReport,
   PageBlock,
   PageDocument,
   PageInline,
@@ -1703,6 +1704,149 @@ describe("saving further edits after a merge", () => {
     const again = scripted([saved("f2")]);
     await savePage(state.doc, next, next, again.io);
     expect(again.sent[0]).toMatchObject({ revision: "own1", edits: [retyped(1, "two")] });
+  });
+
+  // Until the editor shows the saved Page, each save sends the previous pairs. Core returns their
+  // new keys and counts the pairs it can't locate.
+  describe("pairs kept by earlier saves of the chain", () => {
+    const pair = { theirs: ["b1"], mine: ["b2"] };
+    const rows: MergeReport["tableRows"] = [
+      { table: "b3", rows: [{ kind: "kept-both", theirs: 1, mine: 2 }] },
+    ];
+    /** A merging save's answer with `report` added. */
+    const keeping = (
+      file: string,
+      own: { revision: string; text: string },
+      report: Partial<MergeReport>,
+      start = pageText,
+    ): PageSaveAnswer => {
+      const answer = merged(file, "top\n\n" + own.text, own, start);
+      return { ...answer, report: { ...answer.report, ...report } };
+    };
+    /** The first save of a chain, which kept `report`'s pairs. */
+    const firstSave = async (report: Partial<MergeReport>) => {
+      const start = read();
+      const doc = typedIn(start.doc, 1, "!");
+      const first = await savePage(
+        doc,
+        start,
+        start,
+        scripted([keeping("f1", { revision: "own1", text: ownText }, report)]).io,
+      );
+      return { doc, first };
+    };
+
+    // The message includes pairs Core couldn't mark in this save as well as any from earlier
+    // saves.
+    it("pairs Core couldn't name in this save are counted for the message", async () => {
+      const { first } = await firstSave({ keptBoth: [pair], keptBothUnmarked: 2 });
+      expect(first.answer).toMatchObject({ keptBoth: [pair], keptBeforeUnplaced: 2 });
+    });
+
+    it("the second save carries the first's pairs and keeps what Core answers for them", async () => {
+      const { doc, first } = await firstSave({ keptBoth: [pair], tableRows: rows });
+      const secondText = "one\n\ntwo!\n\nthree?\n";
+      const second = scripted([
+        keeping(
+          "f2",
+          { revision: "own2", text: secondText },
+          { keptBoth: [{ theirs: ["b2"], mine: ["b3"] }], keptBeforeUnplaced: 0 },
+          ownText,
+        ),
+      ]);
+      const next = await savePage(typedIn(doc, 2, "?"), first, first, second.io);
+      expect(second.sent[0]?.keptBefore).toEqual({
+        revision: "f1",
+        keptBoth: [pair],
+        tableRows: rows,
+      });
+      expect(next.answer).toMatchObject({
+        revision: "f2",
+        keptBoth: [{ theirs: ["b2"], mine: ["b3"] }],
+        keptBeforeUnplaced: 0,
+      });
+    });
+
+    it("three saves: the third carries what Core answered the second, and the count adds up", async () => {
+      const { doc, first } = await firstSave({ keptBoth: [pair, pair] });
+      const secondText = "one\n\ntwo!\n\nthree?\n";
+      const secondDoc = typedIn(doc, 2, "?");
+      const afterSecond = await savePage(
+        secondDoc,
+        first,
+        first,
+        scripted([
+          keeping(
+            "f2",
+            { revision: "own2", text: secondText },
+            { keptBoth: [{ theirs: ["b2"], mine: ["b3"] }], keptBeforeUnplaced: 1 },
+            ownText,
+          ),
+        ]).io,
+      );
+      expect(afterSecond.answer?.keptBeforeUnplaced).toBe(1);
+      const third = scripted([
+        { ...saved("f3"), report: { ...saved("f3").report, keptBeforeUnplaced: 0 } },
+      ]);
+      const afterThird = await savePage(
+        typedIn(secondDoc, 0, "+"),
+        afterSecond,
+        afterSecond,
+        third.io,
+      );
+      expect(third.sent[0]?.keptBefore).toEqual({
+        revision: "f2",
+        keptBoth: [{ theirs: ["b2"], mine: ["b3"] }],
+        tableRows: [],
+      });
+      expect(afterThird.answer?.keptBeforeUnplaced).toBe(1);
+    });
+
+    it("a start as read, whose pairs were shown and maybe resolved, carries none", async () => {
+      const start = read();
+      const again = scripted([saved("f2")]);
+      await savePage(typedIn(start.doc, 2, "?"), start, start, again.io);
+      expect(again.sent[0]).not.toHaveProperty("keptBefore");
+    });
+
+    it("a failed save leaves them with the start: the save sent again carries them again", async () => {
+      const { doc, first } = await firstSave({ keptBoth: [pair] });
+      const editor = typedIn(doc, 2, "?");
+      const failing = scripted([{ status: "not-permitted" }]);
+      await expect(savePage(editor, first, first, failing.io)).rejects.toBeInstanceOf(
+        PageSaveError,
+      );
+      expect(first.answer?.keptBoth).toEqual([pair]);
+      // Sent again after an answer that was lost: Core counts them, as its file changed meanwhile.
+      const again = scripted([
+        { ...saved("f2"), report: { ...saved("f2").report, keptBeforeUnplaced: 1 } },
+      ]);
+      const next = await savePage(editor, first, first, again.io);
+      for (const body of [...failing.sent, ...again.sent]) {
+        expect(body.keptBefore).toEqual({ revision: "f1", keptBoth: [pair], tableRows: [] });
+      }
+      expect(next.answer?.keptBeforeUnplaced).toBe(1);
+    });
+
+    it("a Core that doesn't answer the count carried none: every pair sent counts", async () => {
+      const { doc, first } = await firstSave({ keptBoth: [pair], tableRows: rows });
+      const next = await savePage(typedIn(doc, 2, "?"), first, first, scripted([saved("f2")]).io);
+      expect(next.answer).toMatchObject({ keptBoth: [], keptBeforeUnplaced: 2 });
+    });
+
+    it("sends no more than the API takes, and counts the pairs left out", async () => {
+      const tooLong = { theirs: Array.from({ length: 101 }, (_, at) => `b${at}`), mine: ["b0"] };
+      const { doc, first } = await firstSave({
+        keptBoth: [tooLong, ...Array.from({ length: 120 }, () => pair)],
+      });
+      const second = scripted([
+        { ...saved("f2"), report: { ...saved("f2").report, keptBeforeUnplaced: 0 } },
+      ]);
+      const next = await savePage(typedIn(doc, 2, "?"), first, first, second.io);
+      expect(second.sent[0]?.keptBefore?.keptBoth).toHaveLength(100);
+      expect(second.sent[0]?.keptBefore?.keptBoth).not.toContainEqual(tooLong);
+      expect(next.answer?.keptBeforeUnplaced).toBe(21);
+    });
   });
 
   it("uses the merged file when an older server omits own", async () => {

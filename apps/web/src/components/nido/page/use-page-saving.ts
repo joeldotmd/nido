@@ -2,6 +2,7 @@ import type { PageDocument } from "@nido/core/content-contract";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { Editor, JSONContent } from "@tiptap/react";
+import { toast } from "@nido/ui";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { readPageDocument, savePageEdits } from "@/api/content-queries";
 import {
@@ -21,6 +22,7 @@ import {
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
 import {
   PageRefusal,
+  pairsNotMarkable,
   relabel,
   savePage,
   startOf,
@@ -41,7 +43,7 @@ import {
 } from "./outside-changes";
 import { relink } from "./page-relink";
 import { FROM_CORE } from "./page-typing";
-import { retryWhen } from "./save-sentences";
+import { keptNotShown, retryWhen } from "./save-sentences";
 import { keyOf } from "./tiptap-to-page-blocks";
 
 /** How long typing pauses before a save's answer counts the keys again. */
@@ -273,6 +275,8 @@ export function usePageSaving(
   const toTake = useRef(false);
   /** Whether the view asked to read the Page again since it opened. */
   const askedAgain = useRef(false);
+  /** Track every message about unmarked edits so they all close when the user leaves this Page. */
+  const notShownToasts = useRef(new Set<string>());
   /** The revisions the Page's own saves wrote, and the one it was read at: a read at one is no change. */
   const ownRevisions = useRef(new Set<string>());
   /** A read that came while something waited to save, whose revision may be a save's on its way. */
@@ -407,10 +411,33 @@ export function usePageSaving(
         keptBoth: ofThatSave ? answer?.keptBoth : undefined,
         tableRows: ofThatSave ? answer?.tableRows : undefined,
       });
+      // If the file changed again, the saved keys belong to an older revision. Include every pair
+      // in the message and leave the newer text unmarked.
+      const unplaced =
+        answer === null ? 0 : ofThatSave ? answer.keptBeforeUnplaced : pairsNotMarkable(answer);
+      if (unplaced > 0) {
+        const onPage = ofThatSave && unplaced === answer?.keptBothUnmarked;
+        const toastId = toast.add({
+          id: `kept-not-shown-${saving.document.revision}`,
+          ...keptNotShown(unplaced, onPage),
+          timeout: 0,
+        });
+        notShownToasts.current.add(toastId);
+      }
     }
     startFromShown(saving, id);
     setReady(true);
   }, [editor, content, readAt, read, queueKey]);
+
+  // The message doesn't name the Page. Close it on leaving so it can't be mistaken for a message
+  // about the next Page.
+  useEffect(
+    () => () => {
+      for (const shownId of notShownToasts.current) toast.close(shownId);
+      notShownToasts.current.clear();
+    },
+    [queueKey],
+  );
 
   // The toast names the Page as its title does now.
   const name = saving?.name;

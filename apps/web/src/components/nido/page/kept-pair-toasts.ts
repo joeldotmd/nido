@@ -3,7 +3,7 @@ import type { Editor } from "@tiptap/react";
 import { useEffect } from "react";
 import { askPair, dropPair, keepEdit, keptPairsKey, pairsOf } from "./kept-pairs";
 import {
-  BOTH_VERSIONS_KEPT,
+  BOTH_VERSIONS_SAVED,
   EDITED_ELSEWHERE,
   EDITED_ROW_ELSEWHERE,
   KEEP_MY_EDIT,
@@ -61,7 +61,7 @@ export function watchPairToasts(editor: Editor, toasts: PairToastManager): () =>
 
   const optionsFor = (id: number): PairToastOptions => ({
     id: `kept-pair-${page}-${id}`,
-    title: BOTH_VERSIONS_KEPT,
+    title: BOTH_VERSIONS_SAVED,
     description: rowsOnly(id) ? EDITED_ROW_ELSEWHERE : EDITED_ELSEWHERE,
     type: "choice",
     timeout: 0,

@@ -6,7 +6,7 @@ import type {
 } from "@nido/core/content-contract";
 import { renderHook, waitFor } from "@testing-library/react";
 import { Editor } from "@tiptap/react";
-import { isRecord } from "@nido/ui";
+import { isRecord, toast } from "@nido/ui";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { server } from "@/test/msw-server";
@@ -317,6 +317,154 @@ describe("reading a merged Page after a save", () => {
     expect(shown.state.doc.textContent).toBe("Words.From outside.More");
     expect(pairsOf(shown.state)).toHaveLength(1);
     expect(queue.start.revision).toBe("r1");
+  });
+});
+
+describe("pairs the editor can't mark", () => {
+  it("keeps both descriptions while typing and closes both messages on leaving", async () => {
+    const add = vi.spyOn(toast, "add");
+    const update = vi.spyOn(toast, "update");
+    const close = vi.spyOn(toast, "close");
+    try {
+      const { shown, save, saving, hook } = await openForTyping({
+        answerWith: (count, path) => ({
+          ...saved(`r${count}`, true, path),
+          report: { ...saved("", true).report, keptBothUnmarked: count },
+          own: { revision: `own${count}`, change: { from: 0, to: 0, text: "" }, retake: [] },
+        }),
+      });
+      for (const { word, revision } of [
+        { word: "More", revision: "r1" },
+        { word: "Again", revision: "r2" },
+      ]) {
+        addParagraph(shown, word);
+        await save();
+        await vi.advanceTimersByTimeAsync(TYPING_PAUSE_MS);
+        hook.rerender({
+          shownSaving: {
+            ...saving,
+            document: { ...document_, revision, blocks: [...document_.blocks] },
+            readAt: revision === "r1" ? 1 : 2,
+          },
+        });
+        await waitFor(() =>
+          expect(add).toHaveBeenCalledWith(
+            expect.objectContaining({
+              id: `kept-not-shown-${revision}`,
+              title: revision === "r1" ? "Both versions saved" : "Both versions saved for 2 edits",
+              description:
+                revision === "r1"
+                  ? "Both edits are on the page. You can delete either one."
+                  : "The page includes both versions of each edit. You can delete the ones you don’t want.",
+            }),
+          ),
+        );
+      }
+      expect(update).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalledWith("kept-not-shown-r1");
+      hook.unmount();
+      expect(close).toHaveBeenCalledWith("kept-not-shown-r1");
+      expect(close).toHaveBeenCalledWith("kept-not-shown-r2");
+    } finally {
+      add.mockRestore();
+      update.mockRestore();
+      close.mockRestore();
+    }
+  });
+
+  it.each([0, 1])(
+    "shows only the title when an earlier edit is uncertain and %i new edits lack labels",
+    async (current) => {
+      const add = vi.spyOn(toast, "add");
+      try {
+        const { shown, sent, save, saving, hook } = await openForTyping({
+          answerWith: (count, path) => ({
+            ...saved(`r${count}`, true, path),
+            report: {
+              ...saved("", true).report,
+              keptBoth: count === 1 ? [{ theirs: ["b1"], mine: ["b2"] }] : [],
+              keptBeforeUnplaced: count === 1 ? undefined : 1,
+              keptBothUnmarked: count === 1 ? 0 : current,
+            },
+            own:
+              count === 1
+                ? { revision: "own1", change: { from: 7, to: 7, text: "\nMore\n" }, retake: [] }
+                : { revision: "own2", change: { from: 13, to: 13, text: "\nAgain\n" }, retake: [] },
+          }),
+        });
+        addParagraph(shown, "More");
+        await save();
+        addParagraph(shown, "Again");
+        await save();
+        await vi.advanceTimersByTimeAsync(TYPING_PAUSE_MS);
+        expect(sent[1]).toMatchObject({
+          keptBefore: { revision: "r1", keptBoth: [{ theirs: ["b1"], mine: ["b2"] }] },
+        });
+        expect(add).not.toHaveBeenCalledWith(expect.objectContaining({ id: "kept-not-shown-r2" }));
+
+        const merged = {
+          ...document_,
+          revision: "r2",
+          blocks: [...document_.blocks, p("b1", "Elsewhere."), p("b2", "More"), p("b3", "Again")],
+        };
+        hook.rerender({ shownSaving: { ...saving, document: merged, readAt: 1 } });
+        await waitFor(() =>
+          expect(add).toHaveBeenCalledWith(
+            expect.objectContaining({
+              title: current ? "Both versions saved for 2 edits" : "Both versions saved",
+              description: undefined,
+            }),
+          ),
+        );
+        expect(pairsOf(shown.state)).toHaveLength(0);
+
+        // Leaving the Page should dismiss its message.
+        const close = vi.spyOn(toast, "close");
+        try {
+          hook.unmount();
+          expect(close).toHaveBeenCalledWith("kept-not-shown-r2");
+        } finally {
+          close.mockRestore();
+        }
+      } finally {
+        add.mockRestore();
+      }
+    },
+  );
+
+  it("counts the pair without marking it when the file changes again after the save", async () => {
+    const add = vi.spyOn(toast, "add");
+    try {
+      const { shown, save, saving, hook } = await openForTyping({
+        answerWith: (count, path) => ({
+          ...saved(`r${count}`, true, path),
+          report: { ...saved("", true).report, keptBoth: [{ theirs: ["b1"], mine: ["b2"] }] },
+          own: {
+            revision: `own${count}`,
+            change: { from: 7, to: 7, text: "\nMore\n" },
+            retake: [],
+          },
+        }),
+      });
+      addParagraph(shown, "More");
+      await save();
+      await vi.advanceTimersByTimeAsync(TYPING_PAUSE_MS);
+
+      const later = {
+        ...document_,
+        revision: "r5",
+        blocks: [...document_.blocks, p("b1", "From outside."), p("b2", "More"), p("b3", "Later.")],
+      };
+      hook.rerender({ shownSaving: { ...saving, document: later, readAt: 1 } });
+      await waitFor(() =>
+        expect(add).toHaveBeenCalledWith(
+          expect.objectContaining({ title: "Both versions saved", description: undefined }),
+        ),
+      );
+      expect(pairsOf(shown.state)).toHaveLength(0);
+    } finally {
+      add.mockRestore();
+    }
   });
 });
 

@@ -33,9 +33,18 @@ export const NOT_SAVED = "Not saved";
 /** The tag on a block whose edit no longer fits the file. */
 export const CONFLICT = "Conflict";
 
-/** Both versions kept: the toast's title, its buttons, and the tags on the two blocks. */
-export const BOTH_VERSIONS_KEPT = "Both versions kept";
+/** Both versions saved: the toast's title, its buttons, and the tags on the two blocks. */
+export const BOTH_VERSIONS_SAVED = "Both versions saved";
 export const KEEP_MY_EDIT = "Keep my edit";
+/** Only the latest save can tell us whether both edits are still on the page. */
+export function keptNotShown(count: number, onPage: boolean) {
+  const title = count === 1 ? BOTH_VERSIONS_SAVED : `Both versions saved for ${count} edits`;
+  const description =
+    count === 1
+      ? "Both edits are on the page. You can delete either one."
+      : "The page includes both versions of each edit. You can delete the ones you don’t want.";
+  return { title, description: onPage ? description : undefined };
+}
 export const KEEP_OTHER_EDIT = "Keep other edit";
 export const MY_EDIT = "My edit";
 export const OTHER_EDIT = "Other edit";

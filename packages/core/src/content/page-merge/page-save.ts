@@ -3,9 +3,11 @@
  * out: `savePageFile` reads and writes the file.
  */
 
-import type { PageEdit, TextChange } from "../content-contract.js";
+import type { KeptBefore, PageEdit, TextChange } from "../content-contract.js";
 import type { EditRefusal, RetakeStretch } from "../page-edit/apply-page-edits.js";
+import { readDocument } from "../page-edit/start-document.js";
 import { textRevision } from "../page-edit/text-revision.js";
+import { carryKeptBefore, pairsIn } from "./kept-before.js";
 import {
   mergePageEdits,
   type MergePageEditsOptions,
@@ -23,6 +25,8 @@ export type PageSaveRequest = {
   /** Whether the file started with a BOM at that revision. */
   startBom?: boolean;
   edits: PageEdit[];
+  /** Pairs from earlier saves still waiting for review in the editor. */
+  keptBefore?: KeptBefore;
 };
 
 export type PageTextOutcome =
@@ -67,7 +71,11 @@ export function savePageText(
   }
   const result = mergePageEdits(startText, file.text, request.edits, options);
   if (!result.ok) return { status: "refused", refused: result.refused };
-  const { text, retake, report, own } = result;
+  const { text, retake, own } = result;
+  let { report } = result;
+  if (request.keptBefore !== undefined) {
+    report = withKeptBefore(report, request.keptBefore, file, text, result.written, options);
+  }
   const saved: Extract<PageTextOutcome, { status: "saved" }> = {
     status: "saved",
     text,
@@ -86,6 +94,35 @@ export function savePageText(
       bom: startBom,
       retake: own.retake,
     },
+  };
+}
+
+/**
+ * List earlier pairs before this save's own pairs. If the file changed again, the earlier keys
+ * refer to a different revision, so count all those pairs as unplaced.
+ */
+function withKeptBefore(
+  report: MergeReport,
+  before: KeptBefore,
+  file: PageSaveFile,
+  text: string,
+  written: Parameters<typeof carryKeptBefore>[3],
+  options: MergePageEditsOptions,
+): MergeReport {
+  if (textRevision(file.text, file.bom) !== before.revision) {
+    return { ...report, keptBeforeUnplaced: pairsIn(before) };
+  }
+  const carried = carryKeptBefore(
+    before,
+    readDocument(file.text, options.parser),
+    readDocument(text, options.parser),
+    written,
+  );
+  return {
+    ...report,
+    keptBoth: [...carried.keptBoth, ...report.keptBoth],
+    tableRows: [...carried.tableRows, ...report.tableRows],
+    keptBeforeUnplaced: carried.unplaced,
   };
 }
 

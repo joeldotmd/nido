@@ -654,6 +654,41 @@ export type MergeReport = {
   tableRows: { table: string; rows: TableRowReport[] }[];
   /** Stray empty cells left out of the tables the save rewrote, for the toast. */
   strayCellsDropped: number;
+  /**
+   * Number of earlier pairs Core couldn't locate. Present only for requests with `keptBefore`.
+   * Located pairs appear in `keptBoth` and `tableRows`. If Core finds the other version but the
+   * user has changed or deleted theirs, Core leaves the pair out of both the report and the count.
+   */
+  keptBeforeUnplaced?: number;
+  /**
+   * Number of pairs this save kept but couldn't reliably locate in the merged text. The editor
+   * includes them in the message without marking either version. Omitted when zero.
+   */
+  keptBothUnmarked?: number;
+};
+
+/**
+ * Pairs the editor hasn't shown yet, with keys from `revision`. Core follows them through the
+ * next save only if the file still matches that revision and the text of each version survives
+ * unchanged.
+ */
+export type KeptBefore = {
+  revision: string;
+  keptBoth: MergeReport["keptBoth"];
+  tableRows: MergeReport["tableRows"];
+};
+
+/**
+ * The API checks these limits. Literal types keep Web and the API in sync
+ * without adding runtime code to this file.
+ */
+export type KeptBeforeLimits = {
+  /** Pairs in `keptBoth`, and tables in `tableRows`. */
+  pairs: 100;
+  /** Keys on one side of a pair, and rows reported for one table. */
+  keys: 100;
+  /** The length of a key. */
+  keyLength: 64;
 };
 
 /** What a row-by-row table merge did to one row of the merged table, the header being row 0. */
@@ -683,6 +718,8 @@ export type PageSaveBody = {
   edits: PageEdit[];
   /** Save a read-only file too. It stays read-only. */
   saveAnyway?: boolean;
+  /** Pairs from earlier saves that the editor hasn't shown yet. */
+  keptBefore?: KeptBefore;
 };
 
 /** The answer to a save. Each status but `saved` writes nothing. */

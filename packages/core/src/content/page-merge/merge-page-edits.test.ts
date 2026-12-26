@@ -233,7 +233,8 @@ describe("mergePageEdits: the same block changed on both sides", () => {
       );
       expect(result.text).toBe(`- ${box}Call Ben soon on Tuesday\n${current}`);
       expect(result.report.keptBoth).toEqual([]);
-      expect(result.report.kept).toHaveLength(1);
+      // My item now comes first in the existing list, so its key is the first child's.
+      expect(result.report.kept).toEqual(["b0.0"]);
     }
   });
 
@@ -569,5 +570,179 @@ describe("KeepBoth", () => {
     const keeper = new KeepBoth(places, start, options);
     const group = { edits: [{ index: 0, edit: edit(null, 1, 2) }], top: null };
     expect(() => keeper.keepBoth(group)).toThrow(KeepBothError);
+  });
+});
+
+// Markdown reads adjacent lists with the same marker as one list. Counting them separately
+// shifted the conflict markers into the next list, where a choice could delete an unrelated item.
+describe("mergePageEdits: the report names the blocks the file holds", () => {
+  const start =
+    "Intro.\n\n- A stays.\n- B stays.\n- C stays.\n\n1. X0.\n2. X1.\n3. X2.\n4. X3.\n5. X4.\n6. X5.\n";
+  // Both replacements share only “A” with the original, so either could be the edit.
+  // The merge puts my version in a separate list just above them. Markdown joins the lists.
+  const current = start.replace("- A stays.", "- A new1.\n- A out1.").replace("C stays", "C out2");
+  // Only “A out1.” shares a word with the original, so my version follows it in the same list.
+  const besideAdded = start.replace("- A stays.", "- New.\n- A out1.").replace("C stays", "C out2");
+  const item = (value: string, continues: string): EditBlock => ({
+    kind: "new",
+    data: { type: "list-item", checked: null, inline: [{ type: "text", value }] },
+    continues,
+    children: [],
+  });
+
+  test("an item that would join the list beside it goes into that list", () => {
+    const result = merged(
+      start,
+      current,
+      { parent: "b1", from: 0, to: 1, blocks: [item("A mine1.", "b1.0")] },
+      { parent: "b1", from: 2, to: 3, blocks: [item("C mine2.", "b1.2")] },
+    );
+    if (!result.ok) throw new Error("refused");
+    const document = readDocument(result.text, mdastParser);
+    const textOf = (key: string) => {
+      const block = document.byKey.get(key);
+      return block ? result.text.slice(block.contentRange.start, block.contentRange.end) : null;
+    };
+    expect(result.text).toBe(
+      current
+        .replace("- A new1.", "- A mine1.\n- A new1.")
+        .replace("- C out2.", "- C out2.\n- C mine2."),
+    );
+    expect(
+      result.report.keptBoth.map(({ theirs, mine }) => [theirs.map(textOf), mine.map(textOf)]),
+    ).toEqual([[["C out2."], ["C mine2."]]]);
+    expect(result.report.kept.map(textOf)).toEqual(["A mine1."]);
+  });
+
+  test("the same inside a quote", () => {
+    const quoted = "> Intro.\n>\n> - A stays.\n> - B stays.\n> - C stays.\n>\n> 1. X0.\n> 2. X1.\n";
+    const outside = quoted
+      .replace("> - A stays.", "> - A new1.\n> - A out1.")
+      .replace("C stays", "C out2");
+    const result = merged(
+      quoted,
+      outside,
+      { parent: "b0.1", from: 0, to: 1, blocks: [item("A mine1.", "b0.1.0")] },
+      { parent: "b0.1", from: 2, to: 3, blocks: [item("C mine2.", "b0.1.2")] },
+    );
+    const document = readDocument(result.text, mdastParser);
+    const textOf = (key: string) => {
+      const block = document.byKey.get(key);
+      return block ? result.text.slice(block.contentRange.start, block.contentRange.end) : null;
+    };
+    expect(
+      result.report.keptBoth.map(({ theirs, mine }) => [theirs.map(textOf), mine.map(textOf)]),
+    ).toEqual([[["C out2."], ["C mine2."]]]);
+  });
+
+  // Account for the joined list when assigning keys. Moving the item in the text instead would
+  // put it above the paragraph that belongs before the list.
+  test("an item kept beside a paragraph of mine before the list: the text as written before", () => {
+    const result = merged(
+      start,
+      current,
+      { parent: null, from: 1, to: 1, blocks: [paragraph("Put in by me.")] },
+      { parent: "b1", from: 0, to: 1, blocks: [item("A mine1.", "b1.0")] },
+      { parent: "b1", from: 2, to: 3, blocks: [item("C mine2.", "b1.2")] },
+    );
+    if (!result.ok) throw new Error("refused");
+    const document = readDocument(result.text, mdastParser);
+    const textOf = (key: string) => {
+      const block = document.byKey.get(key);
+      return block ? result.text.slice(block.contentRange.start, block.contentRange.end) : null;
+    };
+    expect(result.text).toBe(
+      current
+        .replace("- A new1.", "Put in by me.\n\n- A mine1.\n- A new1.")
+        .replace("- C out2.", "- C out2.\n- C mine2."),
+    );
+    expect(document.blocks.map((block) => block.data.type)).toEqual([
+      "paragraph",
+      "paragraph",
+      "list",
+      "list",
+    ]);
+    expect(
+      result.report.keptBoth.map(({ theirs, mine }) => [theirs.map(textOf), mine.map(textOf)]),
+    ).toEqual([[["C out2."], ["C mine2."]]]);
+    expect(result.report.kept.map(textOf)).toEqual(["A mine1."]);
+  });
+
+  // Adding a paragraph before the list changes its block key. The report should still
+  // point to both versions of A and both versions of C.
+  test("an item whose other version is clear beside an added one: both pairs named", () => {
+    const edits = [
+      { parent: "b1", from: 0, to: 1, blocks: [item("A mine1.", "b1.0")] },
+      { parent: "b1", from: 2, to: 3, blocks: [item("C mine2.", "b1.2")] },
+    ];
+    const written = besideAdded
+      .replace("- A out1.", "- A out1.\n- A mine1.")
+      .replace("- C out2.", "- C out2.\n- C mine2.");
+    const before = { parent: null, from: 1, to: 1, blocks: [paragraph("Put in by me.")] };
+    for (const [result, text] of [
+      [merged(start, besideAdded, ...edits), written],
+      [
+        merged(start, besideAdded, before, ...edits),
+        written.replace("- New.", "Put in by me.\n\n- New."),
+      ],
+    ] as const) {
+      const document = readDocument(result.text, mdastParser);
+      const textOf = (key: string) => {
+        const block = document.byKey.get(key);
+        return block ? result.text.slice(block.contentRange.start, block.contentRange.end) : null;
+      };
+      expect(result.text).toBe(text);
+      expect(
+        result.report.keptBoth.map(({ theirs, mine }) => [theirs.map(textOf), mine.map(textOf)]),
+      ).toEqual([
+        [["A out1."], ["A mine1."]],
+        [["C out2."], ["C mine2."]],
+      ]);
+      expect(result.report.kept).toEqual([]);
+      expect(result.report.keptBothUnmarked).toBeUndefined();
+    }
+  });
+
+  // When item 9 becomes item 10, its second line gains a space to align with the wider number.
+  // The words still match.
+  test("a pair whose item moves from 9. to 10. and holds a second line is still answered", () => {
+    const start =
+      Array.from({ length: 9 }, (_, at) => `${at + 1}. I${at}`).join("\n") + "\n   second line\n";
+    const result = merged(
+      start,
+      start.replace("I0", "I0 out").replace("I8", "I8 out"),
+      { parent: "b0", from: 0, to: 1, blocks: [item("I0 mine", "b0.0")] },
+      { parent: "b0", from: 8, to: 9, blocks: [item("I8 mine", "b0.8")] },
+    );
+    if (!result.ok) throw new Error("refused");
+    expect(result.report.keptBoth).toEqual([
+      { theirs: ["b0.0"], mine: ["b0.1"] },
+      { theirs: ["b0.9"], mine: ["b0.10"] },
+    ]);
+    expect(result.report.keptBothUnmarked).toBeUndefined();
+  });
+
+  // The neighboring lists already use both numbered list markers. Markdown joins my list to the
+  // first one, so count the pair without pointing at the unrelated list below.
+  test("a pair the written text can't hold apart is counted, not named or left out", () => {
+    const start = "1. A one.\n2. B two.\n\n1) C three.\n";
+    const result = merged(start, start.replace("A one", "A out"), {
+      parent: "b0",
+      from: 0,
+      to: 2,
+      blocks: [
+        item("B two mine.", "b0.1"),
+        {
+          kind: "new",
+          data: { type: "list-item", checked: null, inline: [{ type: "text", value: "New." }] },
+          continues: null,
+          children: [],
+        },
+      ],
+    });
+    if (!result.ok) throw new Error("refused");
+    expect(result.text).toBe("1. A out.\n2. B two.\n\n1. B two mine.\n2. New.\n\n1) C three.\n");
+    expect(result.report.keptBoth).toEqual([]);
+    expect(result.report.keptBothUnmarked).toBe(1);
   });
 });

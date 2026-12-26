@@ -5,7 +5,7 @@ import { LIST_TYPES } from "./page-schema";
 import { bringPairIntoView, clearRoom } from "./pair-scroll";
 
 /**
- * Both versions kept: where the same words changed here and elsewhere, Core keeps theirs, and mine
+ * Both versions saved: where the same words changed here and elsewhere, Core keeps theirs, and mine
  * right after it (`MergeReport.keptBoth`). Each side gets a band and a tag, and the pair a toast
  * (`kept-pair-toasts.ts`) whose buttons remove one side through a normal edit. Editing or removing
  * either side, or closing the toast, drops the pair. The cursor's pair comes first, then from the

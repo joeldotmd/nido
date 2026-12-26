@@ -14,7 +14,7 @@ const PAGE = `Costs:\n\n${TABLE}\n\nEnd.\n`;
 
 /** The toasts asking about a kept pair. */
 const pairToasts = (page: Page) =>
-  page.locator("[data-slot=toast]", { hasText: "Both versions kept" });
+  page.locator("[data-slot=toast]", { hasText: "Both versions saved" });
 
 const row = (page: Page, words: string) =>
   page.locator(".nido-page-content tr", { hasText: words });
@@ -197,7 +197,8 @@ test("keeps both edits in the right table rows when the first save merges outsid
     .toMatch(
       /\| Dinner\s*\| Ana \|\s*70 \|\n\| Dinner\s*\| Ana \|\s*45 \|\n\| Lunch\s*\| Sam \|\s*15 \|\n\| Tram\s*\| Sam \|\s*30 \|\n\| Tram\s*\| Sam \|\s*20 \|\n/,
     );
-  // Each insertion gets its own save. Both Dinner rows (70 and 45) remain in the file,
-  // but only the Tram conflict gets a notification.
-  await expect(pairToasts(page)).toHaveCount(1, { timeout: 15_000 });
+  // Each insertion triggers a save. The second save carries the Dinner rows forward, so both
+  // pairs get markers and separate prompts.
+  await expect(pairToasts(page)).toHaveCount(2, { timeout: 15_000 });
+  await expect(page.locator(".nido-page-content tr.nido-kept")).toHaveCount(4);
 });

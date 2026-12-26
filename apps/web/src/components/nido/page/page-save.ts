@@ -1,6 +1,8 @@
 import type {
   EditBlock,
   EditRefusalReason,
+  KeptBefore,
+  KeptBeforeLimits,
   MergeReport,
   PageDocument,
   PageEdit,
@@ -109,6 +111,12 @@ export type PageStart = SaveStart & {
     keptBoth: { theirs: string[]; mine: string[] }[];
     /** Tables merged row by row, by key in the saved file, with what happened to their rows. */
     tableRows: MergeReport["tableRows"];
+    /**
+     * Total pairs we couldn't locate across these saves. One message reports them together.
+     */
+    keptBeforeUnplaced: number;
+    /** Of that total, only these pairs are known to be in this revision. */
+    keptBothUnmarked: number;
   } | null;
   /**
    * The text each block was read from, kept from every read, so a block undo brings back after its
@@ -766,6 +774,8 @@ export async function savePage(
   if (from.answer !== null && from.answer.revision !== from.revision) {
     body = { ...body, startText: from.text, startBom: from.bom };
   }
+  const carried = keptBeforeOf(from.answer);
+  if (carried !== null) body = { ...body, keptBefore: carried.keptBefore };
   const refused: RefusedBlock[] = [];
   let changedAgain = 0;
   let refusals = 0;
@@ -773,7 +783,7 @@ export async function savePage(
   for (;;) {
     const answer = await io.send(from.nestId, body);
     if (answer.status === "saved") {
-      const next = await afterSave(sent, from, latest, answer, io);
+      const next = await afterSave(sent, from, latest, answer, io, carried);
       const notSaved = [...refused, ...leftOut];
       if (notSaved.length > 0) throw new PartialSave(next, new PageRefusal(notSaved));
       return next;
@@ -821,12 +831,90 @@ export async function savePage(
   }
 }
 
+/** The bounds of what a save carries, as Core's API checks them. */
+const KEPT_BEFORE_LIMITS: KeptBeforeLimits = { pairs: 100, keys: 100, keyLength: 64 };
+
+/** What a save carries of its start's pairs, and how many it left out past the bounds. */
+type Carried = { keptBefore: KeptBefore; pairs: number; leftOut: number };
+
+const keptBothRows = (rows: MergeReport["tableRows"][number]["rows"]) =>
+  rows.filter((row) => row.kind === "kept-both").length;
+
+/**
+ * If the editor reads a newer revision, none of the saved positions are reliable. Count the block
+ * and row pairs along with any pairs we already couldn't locate.
+ */
+export function pairsNotMarkable(answer: NonNullable<PageStart["answer"]>): number {
+  return (
+    answer.keptBoth.length +
+    answer.tableRows.reduce((sum, { rows }) => sum + keptBothRows(rows), 0) +
+    answer.keptBeforeUnplaced
+  );
+}
+
+/**
+ * Send pairs the editor hasn't shown yet, using the keys from the last saved revision. Core maps
+ * those keys to the next revision. Count pairs beyond the request limits as unplaced.
+ */
+function keptBeforeOf(answer: PageStart["answer"]): Carried | null {
+  if (answer === null || (answer.keptBoth.length === 0 && answer.tableRows.length === 0)) {
+    return null;
+  }
+  const fits = (keys: readonly string[]) =>
+    keys.length <= KEPT_BEFORE_LIMITS.keys &&
+    keys.every((key) => key.length <= KEPT_BEFORE_LIMITS.keyLength);
+  const keptBoth = answer.keptBoth
+    .filter(({ theirs, mine }) => fits(theirs) && fits(mine))
+    .slice(0, KEPT_BEFORE_LIMITS.pairs);
+  // Only rows with both versions still need a decision on the next save.
+  const tableRows = answer.tableRows
+    .map(({ table, rows }) => ({ table, rows: rows.filter((row) => row.kind === "kept-both") }))
+    .filter(
+      ({ table, rows }) =>
+        rows.length > 0 && fits([table]) && rows.length <= KEPT_BEFORE_LIMITS.keys,
+    )
+    .slice(0, KEPT_BEFORE_LIMITS.pairs);
+  const count = (pairs: typeof keptBoth, tables: MergeReport["tableRows"]) =>
+    pairs.length + tables.reduce((sum, { rows }) => sum + keptBothRows(rows), 0);
+  const pairs = count(keptBoth, tableRows);
+  const leftOut = count(answer.keptBoth, answer.tableRows) - pairs;
+  if (pairs === 0 && leftOut === 0) return null;
+  return {
+    keptBefore: { revision: answer.revision, keptBoth, tableRows },
+    pairs,
+    leftOut,
+  };
+}
+
+/** Treat a missing or invalid count from the server as zero. */
+const countOf = (counted: unknown): number =>
+  typeof counted === "number" && Number.isSafeInteger(counted) && counted > 0 ? counted : 0;
+
+/**
+ * The pairs not placed after a save: the start's, those left out, and those Core counted. A Core
+ * that doesn't answer the count didn't carry them, so all it was sent count.
+ */
+function unplacedAfter(
+  before: PageStart["answer"],
+  carried: Carried | null,
+  counted: unknown,
+): number {
+  const earlier = before?.keptBeforeUnplaced ?? 0;
+  if (carried === null) return earlier;
+  const core =
+    typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0
+      ? Math.min(counted, carried.pairs)
+      : carried.pairs;
+  return earlier + carried.leftOut + core;
+}
+
 async function afterSave(
   sent: ProseMirrorNode,
   from: PageStart,
   latest: PageStart,
   answer: Extract<PageSaveAnswer, { status: "saved" }>,
   io: PageSaveIo,
+  carried: Carried | null,
 ): Promise<PageStart> {
   // Keep the next edit relative to the blocks the editor sent until the queue drains and
   // we read the merged file. Fall back to the file if the server omits `own` or a required document.
@@ -851,6 +939,7 @@ async function afterSave(
     relabel(transform, renamed, latest.written, latest.held);
     doc = transform.doc;
   }
+  const keptBothUnmarked = countOf(answer.report.keptBothUnmarked);
   return {
     nestId: answer.nestId,
     path: answer.path,
@@ -867,6 +956,9 @@ async function afterSave(
       kept: [...answer.report.kept, ...answer.report.keptAgainstDelete],
       keptBoth: answer.report.keptBoth,
       tableRows: answer.report.tableRows,
+      keptBothUnmarked,
+      keptBeforeUnplaced:
+        unplacedAfter(from.answer, carried, answer.report.keptBeforeUnplaced) + keptBothUnmarked,
     },
     written: latest.written,
     held: latest.held,
