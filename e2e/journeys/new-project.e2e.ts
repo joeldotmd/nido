@@ -6,8 +6,8 @@ test("makes a Project from the Projects list, in the folder picked", async ({ pa
   // Its own folder: the worker's Home is shared with the other journeys.
   const folder = "new-project-journey";
   const name = "new-project-journey-kitchen";
-  // The Projects list shows its title, made from its name.
-  const title = "New Project Journey Kitchen";
+  // The Projects list shows its title: the name typed.
+  const title = name;
   await mkdir(nido.at(folder), { recursive: true });
   try {
     await page.goto(nido.nestPath);
@@ -46,7 +46,7 @@ test("makes a Project from the Projects list, in the folder picked", async ({ pa
     ).toBeVisible();
 
     // The search narrows the list to it.
-    await page.getByRole("textbox", { name: "Search projects" }).fill("journey kitchen");
+    await page.getByRole("textbox", { name: "Search projects" }).fill("journey-kitchen");
     await expect(page.getByRole("navigation", { name: "Projects" }).getByRole("button")).toHaveText(
       [title],
     );
@@ -76,7 +76,13 @@ test("makes a Project inside the folder shown, from Contents' +", async ({ page,
     await expect(dialog).toHaveCount(0);
 
     await expect(page).toHaveURL(new RegExp(name));
-    expect(await readFile(nido.at(folder, name, "page.md"), "utf8")).toMatch(/role: project/);
+    const saved = await readFile(nido.at(folder, name, "page.md"), "utf8");
+    expect(saved).toMatch(/role: project/);
+    // Its title is the name typed, and its text starts without the template's heading.
+    expect(saved).toMatch(/^title: garden$/mu);
+    await expect(page.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Project Name" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

@@ -534,7 +534,7 @@
           }
         ],
         "hiddenCount": 0,
-        "revision": "bde1a0c2e93a452d0f6ed408bbbfb49a32853d933674fcb6b850cfe715d42349"
+        "revision": "63acee0d4bbd88a415d89ab1c776efa624b04e04e5b19bfcdd7aad5368b2029a"
       },
       "resources": {
         "parent": {
@@ -1101,7 +1101,7 @@
           }
         ],
         "hiddenCount": 1,
-        "revision": "ffefb901873d52705ff7101a39c002078be2ce01c820e98160cb4bcfa6941675"
+        "revision": "9e90b46583f8f404e21227d650c9c41ec56007df2d690f54b4016e20fdf7fabc"
       },
       "projects/software-project": {
         "parent": {
@@ -1271,7 +1271,7 @@
           }
         ],
         "hiddenCount": 1,
-        "revision": "d696ef639f3eb1e4a9c86a8ff5dec8dc3708ca53bf25b1e61a9010435850cdef"
+        "revision": "a7ecc1051b3496a2ef8ae8d509a52aece6988584a992345030c24d1e16cf0b5e"
       },
       "resources/broken-metadata": {
         "parent": {
@@ -2936,7 +2936,7 @@
           }
         ],
         "hiddenCount": 0,
-        "revision": "5d4c84d1ffc4855dceeb5b16b63247c08e2aa3355b92ac8a68312f595315caea"
+        "revision": "23bc84411652d3df4e6850baf0f679e112899179adbbe0ad845b78f7884c5714"
       },
       ".stfolder": {
         "parent": {
@@ -3310,7 +3310,7 @@
           }
         ],
         "hiddenCount": 0,
-        "revision": "bde1a0c2e93a452d0f6ed408bbbfb49a32853d933674fcb6b850cfe715d42349"
+        "revision": "63acee0d4bbd88a415d89ab1c776efa624b04e04e5b19bfcdd7aad5368b2029a"
       },
       "resources": {
         "parent": {
@@ -3719,7 +3719,7 @@
             "id": null,
             "pageRepresentation": "standalone-markdown",
             "role": "project",
-            "size": 618,
+            "size": 602,
             "modifiedAt": "2026-01-01T00:00:00.000Z",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "mediaType": "text/markdown",
@@ -3743,7 +3743,7 @@
           }
         ],
         "hiddenCount": 0,
-        "revision": "1cb309c8a7a5b5c82bd6986e6f1781fe377de1de516a9d8628bceeafe7746c1b"
+        "revision": "17ad31e17968d7470e25d2f24eeda57fdb7998a7b117913f4bf66507860dbdef"
       },
       "areas/health": {
         "parent": {
@@ -4191,7 +4191,7 @@
             "id": null,
             "pageRepresentation": "standalone-markdown",
             "role": "project",
-            "size": 618,
+            "size": 602,
             "modifiedAt": "2026-01-01T00:00:00.000Z",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "mediaType": "text/markdown",
@@ -4215,7 +4215,7 @@
           }
         ],
         "hiddenCount": 0,
-        "revision": "428dba9dcaf4fb5886fb1ef8e2664211c55a813b44f51e1db2c35e627bfd7ad1"
+        "revision": "b7a9faa29ae559216610aa8a83780fe76db20ef9edd753a563734fcebd081745"
       },
       "projects/software-project": {
         "parent": {
@@ -4391,7 +4391,7 @@
             "id": null,
             "pageRepresentation": "standalone-markdown",
             "role": "project",
-            "size": 730,
+            "size": 714,
             "modifiedAt": "2026-01-01T00:00:00.000Z",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "mediaType": "text/markdown",
@@ -4415,7 +4415,7 @@
           }
         ],
         "hiddenCount": 0,
-        "revision": "c3d76435e6a077e3793dbdc7f79f22ca6cdceba441a23f79e127dc80d0177db8"
+        "revision": "30df3fd42c7dd50ed917cf5262819d72f5cada99e1de1c44946add674ebc806e"
       },
       "resources/broken-metadata": {
         "parent": {
@@ -6553,7 +6553,7 @@
           }
         ],
         "hiddenCount": 0,
-        "revision": "bde1a0c2e93a452d0f6ed408bbbfb49a32853d933674fcb6b850cfe715d42349"
+        "revision": "63acee0d4bbd88a415d89ab1c776efa624b04e04e5b19bfcdd7aad5368b2029a"
       },
       "resources": {
         "parent": {
@@ -6810,7 +6810,7 @@
         },
         "items": [],
         "hiddenCount": 0,
-        "revision": "4c7a6a989068331b98cb3922a9ca0debf0a0cfeb587a5fa9a14c99f17ae241f9"
+        "revision": "d21317e6d88a8f0342b73de8e90b7f599ee69961e240967d74fddf726f760c88"
       },
       "projects/software-project": {
         "parent": {
@@ -6841,7 +6841,7 @@
         },
         "items": [],
         "hiddenCount": 0,
-        "revision": "87ca8e32259bf9d61e9beb72828c2adf911ad48f2c083722482bfe86fbdd057b"
+        "revision": "43d8449370b164a9af5fa99fad47739a1a9a196063e477ec583110a53f8fdc94"
       },
       "resources/broken-metadata": {
         "parent": {
@@ -7179,7 +7179,7 @@
           }
         ],
         "hiddenCount": 0,
-        "revision": "5d4c84d1ffc4855dceeb5b16b63247c08e2aa3355b92ac8a68312f595315caea"
+        "revision": "23bc84411652d3df4e6850baf0f679e112899179adbbe0ad845b78f7884c5714"
       },
       "areas": {
         "parent": {
@@ -7341,7 +7341,7 @@
           }
         ],
         "hiddenCount": 0,
-        "revision": "bde1a0c2e93a452d0f6ed408bbbfb49a32853d933674fcb6b850cfe715d42349"
+        "revision": "63acee0d4bbd88a415d89ab1c776efa624b04e04e5b19bfcdd7aad5368b2029a"
       },
       "resources": {
         "parent": {
@@ -7536,7 +7536,7 @@
         },
         "items": [],
         "hiddenCount": 0,
-        "revision": "d4e352f06412473f74a0feca30e779aeb68a1f53002372ddbb093fb178094512"
+        "revision": "450f71b4727e3508af470cf4d8a0e3fd9bbcfbacf554dccfb62becc9cbf2a014"
       },
       "areas/health": {
         "parent": {
@@ -7629,7 +7629,7 @@
         },
         "items": [],
         "hiddenCount": 0,
-        "revision": "4c7a6a989068331b98cb3922a9ca0debf0a0cfeb587a5fa9a14c99f17ae241f9"
+        "revision": "d21317e6d88a8f0342b73de8e90b7f599ee69961e240967d74fddf726f760c88"
       },
       "projects/software-project": {
         "parent": {
@@ -7660,7 +7660,7 @@
         },
         "items": [],
         "hiddenCount": 0,
-        "revision": "87ca8e32259bf9d61e9beb72828c2adf911ad48f2c083722482bfe86fbdd057b"
+        "revision": "43d8449370b164a9af5fa99fad47739a1a9a196063e477ec583110a53f8fdc94"
       },
       "resources/broken-metadata": {
         "parent": {
@@ -15855,9 +15855,9 @@
     },
     ".archive/old-project/page.md": {
       "kind": "text",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000004\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n# Project Name\n\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
-      "size": 618,
-      "revision": "618:1767225600000000000"
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000004\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
+      "size": 602,
+      "revision": "602:1767225600000000000"
     },
     "areas/health/page.md": {
       "kind": "text",
@@ -15891,15 +15891,15 @@
     },
     "projects/general-project/page.md": {
       "kind": "text",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000002\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n# Project Name\n\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
-      "size": 618,
-      "revision": "618:1767225600000000000"
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000002\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
+      "size": 602,
+      "revision": "602:1767225600000000000"
     },
     "projects/software-project/page.md": {
       "kind": "text",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000003\n  role: project\n  capabilities:\n    - planning\n    - repositories\n  tags: []\n  properties: {}\n---\n# Project Name\n\n## Overview\n\nBrief description of the software project, purpose, and objectives.\n\n## Structure\n\n- `product/`: Product vision, architecture specifications, and decision records\n- `planning/`: Execution roadmap, kanban board, and feature specifications\n- `research/`: Technical investigations, spikes, and benchmark evaluations\n- `reference/`: Technical documentation, API schemas, and architecture diagrams\n- `repos/`: References and links to associated code repositories\n- `archive/`: Completed, superseded, or historical project artifacts\n",
-      "size": 730,
-      "revision": "730:1767225600000000000"
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000003\n  role: project\n  capabilities:\n    - planning\n    - repositories\n  tags: []\n  properties: {}\n---\n## Overview\n\nBrief description of the software project, purpose, and objectives.\n\n## Structure\n\n- `product/`: Product vision, architecture specifications, and decision records\n- `planning/`: Execution roadmap, kanban board, and feature specifications\n- `research/`: Technical investigations, spikes, and benchmark evaluations\n- `reference/`: Technical documentation, API schemas, and architecture diagrams\n- `repos/`: References and links to associated code repositories\n- `archive/`: Completed, superseded, or historical project artifacts\n",
+      "size": 714,
+      "revision": "714:1767225600000000000"
     },
     "resources/broken-metadata/page.md": {
       "kind": "text",
@@ -16092,8 +16092,8 @@
         "role": "project",
         "issues": []
       },
-      "revision": "e75ba3aa06be38e90da32b4b6989f4976d8f45b108a20cf73f385cf80d0bed87",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000004\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n# Project Name\n\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
+      "revision": "f354364fa15dc35c23e1defc0aa21fbd3d3ba4d4b305a9ecb5ddf2dcb0f0ffad",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000004\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
       "bom": false,
       "writable": true,
       "frontmatter": {
@@ -16106,47 +16106,15 @@
           "id": null,
           "range": {
             "start": 143,
-            "end": 157
+            "end": 154
           },
           "byteRange": {
             "start": 143,
-            "end": 157
+            "end": 154
           },
           "contentRange": {
-            "start": 145,
-            "end": 157
-          },
-          "data": {
-            "type": "heading",
-            "depth": 1,
-            "anchor": "project-name",
-            "inline": [
-              {
-                "type": "text",
-                "value": "Project Name",
-                "range": {
-                  "start": 145,
-                  "end": 157
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b1",
-          "id": null,
-          "range": {
-            "start": 159,
-            "end": 170
-          },
-          "byteRange": {
-            "start": 159,
-            "end": 170
-          },
-          "contentRange": {
-            "start": 162,
-            "end": 170
+            "start": 146,
+            "end": 154
           },
           "data": {
             "type": "heading",
@@ -16157,8 +16125,38 @@
                 "type": "text",
                 "value": "Overview",
                 "range": {
-                  "start": 162,
-                  "end": 170
+                  "start": 146,
+                  "end": 154
+                }
+              }
+            ]
+          },
+          "children": []
+        },
+        {
+          "key": "b1",
+          "id": null,
+          "range": {
+            "start": 156,
+            "end": 235
+          },
+          "byteRange": {
+            "start": 156,
+            "end": 235
+          },
+          "contentRange": {
+            "start": 156,
+            "end": 235
+          },
+          "data": {
+            "type": "paragraph",
+            "inline": [
+              {
+                "type": "text",
+                "value": "A clear summary of the project, its core objectives, and expected deliverables.",
+                "range": {
+                  "start": 156,
+                  "end": 235
                 }
               }
             ]
@@ -16169,46 +16167,16 @@
           "key": "b2",
           "id": null,
           "range": {
-            "start": 172,
-            "end": 251
+            "start": 237,
+            "end": 249
           },
           "byteRange": {
-            "start": 172,
-            "end": 251
+            "start": 237,
+            "end": 249
           },
           "contentRange": {
-            "start": 172,
-            "end": 251
-          },
-          "data": {
-            "type": "paragraph",
-            "inline": [
-              {
-                "type": "text",
-                "value": "A clear summary of the project, its core objectives, and expected deliverables.",
-                "range": {
-                  "start": 172,
-                  "end": 251
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b3",
-          "id": null,
-          "range": {
-            "start": 253,
-            "end": 265
-          },
-          "byteRange": {
-            "start": 253,
-            "end": 265
-          },
-          "contentRange": {
-            "start": 256,
-            "end": 265
+            "start": 240,
+            "end": 249
           },
           "data": {
             "type": "heading",
@@ -16219,8 +16187,8 @@
                 "type": "text",
                 "value": "Structure",
                 "range": {
-                  "start": 256,
-                  "end": 265
+                  "start": 240,
+                  "end": 249
                 }
               }
             ]
@@ -16228,19 +16196,19 @@
           "children": []
         },
         {
-          "key": "b4",
+          "key": "b3",
           "id": null,
           "range": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "byteRange": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "contentRange": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "data": {
             "type": "list",
@@ -16250,19 +16218,19 @@
           },
           "children": [
             {
-              "key": "b4.0",
+              "key": "b3.0",
               "id": null,
               "range": {
-                "start": 267,
-                "end": 341
+                "start": 251,
+                "end": 325
               },
               "byteRange": {
-                "start": 267,
-                "end": 341
+                "start": 251,
+                "end": 325
               },
               "contentRange": {
-                "start": 269,
-                "end": 341
+                "start": 253,
+                "end": 325
               },
               "data": {
                 "type": "list-item",
@@ -16272,16 +16240,16 @@
                     "type": "code",
                     "value": "planning/",
                     "range": {
-                      "start": 269,
-                      "end": 280
+                      "start": 253,
+                      "end": 264
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Action plans, schedules, task lists, and milestone trackers",
                     "range": {
-                      "start": 280,
-                      "end": 341
+                      "start": 264,
+                      "end": 325
                     }
                   }
                 ]
@@ -16289,19 +16257,19 @@
               "children": []
             },
             {
-              "key": "b4.1",
+              "key": "b3.1",
               "id": null,
               "range": {
-                "start": 342,
-                "end": 414
+                "start": 326,
+                "end": 398
               },
               "byteRange": {
-                "start": 342,
-                "end": 414
+                "start": 326,
+                "end": 398
               },
               "contentRange": {
-                "start": 344,
-                "end": 414
+                "start": 328,
+                "end": 398
               },
               "data": {
                 "type": "list-item",
@@ -16311,16 +16279,16 @@
                     "type": "code",
                     "value": "notes/",
                     "range": {
-                      "start": 344,
-                      "end": 352
+                      "start": 328,
+                      "end": 336
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Meeting notes, scratchpad thoughts, and ongoing project logs",
                     "range": {
-                      "start": 352,
-                      "end": 414
+                      "start": 336,
+                      "end": 398
                     }
                   }
                 ]
@@ -16328,19 +16296,19 @@
               "children": []
             },
             {
-              "key": "b4.2",
+              "key": "b3.2",
               "id": null,
               "range": {
-                "start": 415,
-                "end": 485
+                "start": 399,
+                "end": 469
               },
               "byteRange": {
-                "start": 415,
-                "end": 485
+                "start": 399,
+                "end": 469
               },
               "contentRange": {
-                "start": 417,
-                "end": 485
+                "start": 401,
+                "end": 469
               },
               "data": {
                 "type": "list-item",
@@ -16350,16 +16318,16 @@
                     "type": "code",
                     "value": "research/",
                     "range": {
-                      "start": 417,
-                      "end": 428
+                      "start": 401,
+                      "end": 412
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Background analysis, evaluations, and external findings",
                     "range": {
-                      "start": 428,
-                      "end": 485
+                      "start": 412,
+                      "end": 469
                     }
                   }
                 ]
@@ -16367,19 +16335,19 @@
               "children": []
             },
             {
-              "key": "b4.3",
+              "key": "b3.3",
               "id": null,
               "range": {
-                "start": 486,
-                "end": 560
+                "start": 470,
+                "end": 544
               },
               "byteRange": {
-                "start": 486,
-                "end": 560
+                "start": 470,
+                "end": 544
               },
               "contentRange": {
-                "start": 488,
-                "end": 560
+                "start": 472,
+                "end": 544
               },
               "data": {
                 "type": "list-item",
@@ -16389,16 +16357,16 @@
                     "type": "code",
                     "value": "reference/",
                     "range": {
-                      "start": 488,
-                      "end": 500
+                      "start": 472,
+                      "end": 484
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Project reference materials, links, guidelines, and assets",
                     "range": {
-                      "start": 500,
-                      "end": 560
+                      "start": 484,
+                      "end": 544
                     }
                   }
                 ]
@@ -16406,19 +16374,19 @@
               "children": []
             },
             {
-              "key": "b4.4",
+              "key": "b3.4",
               "id": null,
               "range": {
-                "start": 561,
-                "end": 617
+                "start": 545,
+                "end": 601
               },
               "byteRange": {
-                "start": 561,
-                "end": 617
+                "start": 545,
+                "end": 601
               },
               "contentRange": {
-                "start": 563,
-                "end": 617
+                "start": 547,
+                "end": 601
               },
               "data": {
                 "type": "list-item",
@@ -16428,16 +16396,16 @@
                     "type": "code",
                     "value": "archive/",
                     "range": {
-                      "start": 563,
-                      "end": 573
+                      "start": 547,
+                      "end": 557
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Completed, superseded, or historical items",
                     "range": {
-                      "start": 573,
-                      "end": 617
+                      "start": 557,
+                      "end": 601
                     }
                   }
                 ]
@@ -16616,8 +16584,8 @@
         "role": "project",
         "issues": []
       },
-      "revision": "bf88865c43041ed04667686729e760a4738b2a486ec27ef6366c0018cf659f16",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000002\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n# Project Name\n\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
+      "revision": "89eaccd844f7e4cbcbb549584109579ed46ec434b9cd7b6b3bfed3a60fc152fd",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000002\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
       "bom": false,
       "writable": true,
       "frontmatter": {
@@ -16630,47 +16598,15 @@
           "id": null,
           "range": {
             "start": 143,
-            "end": 157
+            "end": 154
           },
           "byteRange": {
             "start": 143,
-            "end": 157
+            "end": 154
           },
           "contentRange": {
-            "start": 145,
-            "end": 157
-          },
-          "data": {
-            "type": "heading",
-            "depth": 1,
-            "anchor": "project-name",
-            "inline": [
-              {
-                "type": "text",
-                "value": "Project Name",
-                "range": {
-                  "start": 145,
-                  "end": 157
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b1",
-          "id": null,
-          "range": {
-            "start": 159,
-            "end": 170
-          },
-          "byteRange": {
-            "start": 159,
-            "end": 170
-          },
-          "contentRange": {
-            "start": 162,
-            "end": 170
+            "start": 146,
+            "end": 154
           },
           "data": {
             "type": "heading",
@@ -16681,8 +16617,38 @@
                 "type": "text",
                 "value": "Overview",
                 "range": {
-                  "start": 162,
-                  "end": 170
+                  "start": 146,
+                  "end": 154
+                }
+              }
+            ]
+          },
+          "children": []
+        },
+        {
+          "key": "b1",
+          "id": null,
+          "range": {
+            "start": 156,
+            "end": 235
+          },
+          "byteRange": {
+            "start": 156,
+            "end": 235
+          },
+          "contentRange": {
+            "start": 156,
+            "end": 235
+          },
+          "data": {
+            "type": "paragraph",
+            "inline": [
+              {
+                "type": "text",
+                "value": "A clear summary of the project, its core objectives, and expected deliverables.",
+                "range": {
+                  "start": 156,
+                  "end": 235
                 }
               }
             ]
@@ -16693,46 +16659,16 @@
           "key": "b2",
           "id": null,
           "range": {
-            "start": 172,
-            "end": 251
+            "start": 237,
+            "end": 249
           },
           "byteRange": {
-            "start": 172,
-            "end": 251
+            "start": 237,
+            "end": 249
           },
           "contentRange": {
-            "start": 172,
-            "end": 251
-          },
-          "data": {
-            "type": "paragraph",
-            "inline": [
-              {
-                "type": "text",
-                "value": "A clear summary of the project, its core objectives, and expected deliverables.",
-                "range": {
-                  "start": 172,
-                  "end": 251
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b3",
-          "id": null,
-          "range": {
-            "start": 253,
-            "end": 265
-          },
-          "byteRange": {
-            "start": 253,
-            "end": 265
-          },
-          "contentRange": {
-            "start": 256,
-            "end": 265
+            "start": 240,
+            "end": 249
           },
           "data": {
             "type": "heading",
@@ -16743,8 +16679,8 @@
                 "type": "text",
                 "value": "Structure",
                 "range": {
-                  "start": 256,
-                  "end": 265
+                  "start": 240,
+                  "end": 249
                 }
               }
             ]
@@ -16752,19 +16688,19 @@
           "children": []
         },
         {
-          "key": "b4",
+          "key": "b3",
           "id": null,
           "range": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "byteRange": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "contentRange": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "data": {
             "type": "list",
@@ -16774,19 +16710,19 @@
           },
           "children": [
             {
-              "key": "b4.0",
+              "key": "b3.0",
               "id": null,
               "range": {
-                "start": 267,
-                "end": 341
+                "start": 251,
+                "end": 325
               },
               "byteRange": {
-                "start": 267,
-                "end": 341
+                "start": 251,
+                "end": 325
               },
               "contentRange": {
-                "start": 269,
-                "end": 341
+                "start": 253,
+                "end": 325
               },
               "data": {
                 "type": "list-item",
@@ -16796,16 +16732,16 @@
                     "type": "code",
                     "value": "planning/",
                     "range": {
-                      "start": 269,
-                      "end": 280
+                      "start": 253,
+                      "end": 264
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Action plans, schedules, task lists, and milestone trackers",
                     "range": {
-                      "start": 280,
-                      "end": 341
+                      "start": 264,
+                      "end": 325
                     }
                   }
                 ]
@@ -16813,19 +16749,19 @@
               "children": []
             },
             {
-              "key": "b4.1",
+              "key": "b3.1",
               "id": null,
               "range": {
-                "start": 342,
-                "end": 414
+                "start": 326,
+                "end": 398
               },
               "byteRange": {
-                "start": 342,
-                "end": 414
+                "start": 326,
+                "end": 398
               },
               "contentRange": {
-                "start": 344,
-                "end": 414
+                "start": 328,
+                "end": 398
               },
               "data": {
                 "type": "list-item",
@@ -16835,16 +16771,16 @@
                     "type": "code",
                     "value": "notes/",
                     "range": {
-                      "start": 344,
-                      "end": 352
+                      "start": 328,
+                      "end": 336
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Meeting notes, scratchpad thoughts, and ongoing project logs",
                     "range": {
-                      "start": 352,
-                      "end": 414
+                      "start": 336,
+                      "end": 398
                     }
                   }
                 ]
@@ -16852,19 +16788,19 @@
               "children": []
             },
             {
-              "key": "b4.2",
+              "key": "b3.2",
               "id": null,
               "range": {
-                "start": 415,
-                "end": 485
+                "start": 399,
+                "end": 469
               },
               "byteRange": {
-                "start": 415,
-                "end": 485
+                "start": 399,
+                "end": 469
               },
               "contentRange": {
-                "start": 417,
-                "end": 485
+                "start": 401,
+                "end": 469
               },
               "data": {
                 "type": "list-item",
@@ -16874,16 +16810,16 @@
                     "type": "code",
                     "value": "research/",
                     "range": {
-                      "start": 417,
-                      "end": 428
+                      "start": 401,
+                      "end": 412
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Background analysis, evaluations, and external findings",
                     "range": {
-                      "start": 428,
-                      "end": 485
+                      "start": 412,
+                      "end": 469
                     }
                   }
                 ]
@@ -16891,19 +16827,19 @@
               "children": []
             },
             {
-              "key": "b4.3",
+              "key": "b3.3",
               "id": null,
               "range": {
-                "start": 486,
-                "end": 560
+                "start": 470,
+                "end": 544
               },
               "byteRange": {
-                "start": 486,
-                "end": 560
+                "start": 470,
+                "end": 544
               },
               "contentRange": {
-                "start": 488,
-                "end": 560
+                "start": 472,
+                "end": 544
               },
               "data": {
                 "type": "list-item",
@@ -16913,16 +16849,16 @@
                     "type": "code",
                     "value": "reference/",
                     "range": {
-                      "start": 488,
-                      "end": 500
+                      "start": 472,
+                      "end": 484
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Project reference materials, links, guidelines, and assets",
                     "range": {
-                      "start": 500,
-                      "end": 560
+                      "start": 484,
+                      "end": 544
                     }
                   }
                 ]
@@ -16930,19 +16866,19 @@
               "children": []
             },
             {
-              "key": "b4.4",
+              "key": "b3.4",
               "id": null,
               "range": {
-                "start": 561,
-                "end": 617
+                "start": 545,
+                "end": 601
               },
               "byteRange": {
-                "start": 561,
-                "end": 617
+                "start": 545,
+                "end": 601
               },
               "contentRange": {
-                "start": 563,
-                "end": 617
+                "start": 547,
+                "end": 601
               },
               "data": {
                 "type": "list-item",
@@ -16952,16 +16888,16 @@
                     "type": "code",
                     "value": "archive/",
                     "range": {
-                      "start": 563,
-                      "end": 573
+                      "start": 547,
+                      "end": 557
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Completed, superseded, or historical items",
                     "range": {
-                      "start": 573,
-                      "end": 617
+                      "start": 557,
+                      "end": 601
                     }
                   }
                 ]
@@ -16979,8 +16915,8 @@
         "role": "project",
         "issues": []
       },
-      "revision": "62f72e133946c94c22c93f7ef334bcbe253d837e918c6fdda6a8c41b7dde607b",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000003\n  role: project\n  capabilities:\n    - planning\n    - repositories\n  tags: []\n  properties: {}\n---\n# Project Name\n\n## Overview\n\nBrief description of the software project, purpose, and objectives.\n\n## Structure\n\n- `product/`: Product vision, architecture specifications, and decision records\n- `planning/`: Execution roadmap, kanban board, and feature specifications\n- `research/`: Technical investigations, spikes, and benchmark evaluations\n- `reference/`: Technical documentation, API schemas, and architecture diagrams\n- `repos/`: References and links to associated code repositories\n- `archive/`: Completed, superseded, or historical project artifacts\n",
+      "revision": "03bfc83fc90a806aab0254a6aee323d36ba7c0679ff0254f280e305ec77f6b90",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000003\n  role: project\n  capabilities:\n    - planning\n    - repositories\n  tags: []\n  properties: {}\n---\n## Overview\n\nBrief description of the software project, purpose, and objectives.\n\n## Structure\n\n- `product/`: Product vision, architecture specifications, and decision records\n- `planning/`: Execution roadmap, kanban board, and feature specifications\n- `research/`: Technical investigations, spikes, and benchmark evaluations\n- `reference/`: Technical documentation, API schemas, and architecture diagrams\n- `repos/`: References and links to associated code repositories\n- `archive/`: Completed, superseded, or historical project artifacts\n",
       "bom": false,
       "writable": true,
       "frontmatter": {
@@ -16993,47 +16929,15 @@
           "id": null,
           "range": {
             "start": 174,
-            "end": 188
+            "end": 185
           },
           "byteRange": {
             "start": 174,
-            "end": 188
+            "end": 185
           },
           "contentRange": {
-            "start": 176,
-            "end": 188
-          },
-          "data": {
-            "type": "heading",
-            "depth": 1,
-            "anchor": "project-name",
-            "inline": [
-              {
-                "type": "text",
-                "value": "Project Name",
-                "range": {
-                  "start": 176,
-                  "end": 188
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b1",
-          "id": null,
-          "range": {
-            "start": 190,
-            "end": 201
-          },
-          "byteRange": {
-            "start": 190,
-            "end": 201
-          },
-          "contentRange": {
-            "start": 193,
-            "end": 201
+            "start": 177,
+            "end": 185
           },
           "data": {
             "type": "heading",
@@ -17044,8 +16948,38 @@
                 "type": "text",
                 "value": "Overview",
                 "range": {
-                  "start": 193,
-                  "end": 201
+                  "start": 177,
+                  "end": 185
+                }
+              }
+            ]
+          },
+          "children": []
+        },
+        {
+          "key": "b1",
+          "id": null,
+          "range": {
+            "start": 187,
+            "end": 254
+          },
+          "byteRange": {
+            "start": 187,
+            "end": 254
+          },
+          "contentRange": {
+            "start": 187,
+            "end": 254
+          },
+          "data": {
+            "type": "paragraph",
+            "inline": [
+              {
+                "type": "text",
+                "value": "Brief description of the software project, purpose, and objectives.",
+                "range": {
+                  "start": 187,
+                  "end": 254
                 }
               }
             ]
@@ -17056,46 +16990,16 @@
           "key": "b2",
           "id": null,
           "range": {
-            "start": 203,
-            "end": 270
+            "start": 256,
+            "end": 268
           },
           "byteRange": {
-            "start": 203,
-            "end": 270
+            "start": 256,
+            "end": 268
           },
           "contentRange": {
-            "start": 203,
-            "end": 270
-          },
-          "data": {
-            "type": "paragraph",
-            "inline": [
-              {
-                "type": "text",
-                "value": "Brief description of the software project, purpose, and objectives.",
-                "range": {
-                  "start": 203,
-                  "end": 270
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b3",
-          "id": null,
-          "range": {
-            "start": 272,
-            "end": 284
-          },
-          "byteRange": {
-            "start": 272,
-            "end": 284
-          },
-          "contentRange": {
-            "start": 275,
-            "end": 284
+            "start": 259,
+            "end": 268
           },
           "data": {
             "type": "heading",
@@ -17106,8 +17010,8 @@
                 "type": "text",
                 "value": "Structure",
                 "range": {
-                  "start": 275,
-                  "end": 284
+                  "start": 259,
+                  "end": 268
                 }
               }
             ]
@@ -17115,19 +17019,19 @@
           "children": []
         },
         {
-          "key": "b4",
+          "key": "b3",
           "id": null,
           "range": {
-            "start": 286,
-            "end": 729
+            "start": 270,
+            "end": 713
           },
           "byteRange": {
-            "start": 286,
-            "end": 729
+            "start": 270,
+            "end": 713
           },
           "contentRange": {
-            "start": 286,
-            "end": 729
+            "start": 270,
+            "end": 713
           },
           "data": {
             "type": "list",
@@ -17137,19 +17041,19 @@
           },
           "children": [
             {
-              "key": "b4.0",
+              "key": "b3.0",
               "id": null,
               "range": {
-                "start": 286,
-                "end": 365
+                "start": 270,
+                "end": 349
               },
               "byteRange": {
-                "start": 286,
-                "end": 365
+                "start": 270,
+                "end": 349
               },
               "contentRange": {
-                "start": 288,
-                "end": 365
+                "start": 272,
+                "end": 349
               },
               "data": {
                 "type": "list-item",
@@ -17159,16 +17063,16 @@
                     "type": "code",
                     "value": "product/",
                     "range": {
-                      "start": 288,
-                      "end": 298
+                      "start": 272,
+                      "end": 282
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Product vision, architecture specifications, and decision records",
                     "range": {
-                      "start": 298,
-                      "end": 365
+                      "start": 282,
+                      "end": 349
                     }
                   }
                 ]
@@ -17176,19 +17080,19 @@
               "children": []
             },
             {
-              "key": "b4.1",
+              "key": "b3.1",
               "id": null,
               "range": {
-                "start": 366,
-                "end": 440
+                "start": 350,
+                "end": 424
               },
               "byteRange": {
-                "start": 366,
-                "end": 440
+                "start": 350,
+                "end": 424
               },
               "contentRange": {
-                "start": 368,
-                "end": 440
+                "start": 352,
+                "end": 424
               },
               "data": {
                 "type": "list-item",
@@ -17198,16 +17102,16 @@
                     "type": "code",
                     "value": "planning/",
                     "range": {
-                      "start": 368,
-                      "end": 379
+                      "start": 352,
+                      "end": 363
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Execution roadmap, kanban board, and feature specifications",
                     "range": {
-                      "start": 379,
-                      "end": 440
+                      "start": 363,
+                      "end": 424
                     }
                   }
                 ]
@@ -17215,19 +17119,19 @@
               "children": []
             },
             {
-              "key": "b4.2",
+              "key": "b3.2",
               "id": null,
               "range": {
-                "start": 441,
-                "end": 515
+                "start": 425,
+                "end": 499
               },
               "byteRange": {
-                "start": 441,
-                "end": 515
+                "start": 425,
+                "end": 499
               },
               "contentRange": {
-                "start": 443,
-                "end": 515
+                "start": 427,
+                "end": 499
               },
               "data": {
                 "type": "list-item",
@@ -17237,16 +17141,16 @@
                     "type": "code",
                     "value": "research/",
                     "range": {
-                      "start": 443,
-                      "end": 454
+                      "start": 427,
+                      "end": 438
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Technical investigations, spikes, and benchmark evaluations",
                     "range": {
-                      "start": 454,
-                      "end": 515
+                      "start": 438,
+                      "end": 499
                     }
                   }
                 ]
@@ -17254,19 +17158,19 @@
               "children": []
             },
             {
-              "key": "b4.3",
+              "key": "b3.3",
               "id": null,
               "range": {
-                "start": 516,
-                "end": 595
+                "start": 500,
+                "end": 579
               },
               "byteRange": {
-                "start": 516,
-                "end": 595
+                "start": 500,
+                "end": 579
               },
               "contentRange": {
-                "start": 518,
-                "end": 595
+                "start": 502,
+                "end": 579
               },
               "data": {
                 "type": "list-item",
@@ -17276,16 +17180,16 @@
                     "type": "code",
                     "value": "reference/",
                     "range": {
-                      "start": 518,
-                      "end": 530
+                      "start": 502,
+                      "end": 514
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Technical documentation, API schemas, and architecture diagrams",
                     "range": {
-                      "start": 530,
-                      "end": 595
+                      "start": 514,
+                      "end": 579
                     }
                   }
                 ]
@@ -17293,19 +17197,19 @@
               "children": []
             },
             {
-              "key": "b4.4",
+              "key": "b3.4",
               "id": null,
               "range": {
-                "start": 596,
-                "end": 660
+                "start": 580,
+                "end": 644
               },
               "byteRange": {
-                "start": 596,
-                "end": 660
+                "start": 580,
+                "end": 644
               },
               "contentRange": {
-                "start": 598,
-                "end": 660
+                "start": 582,
+                "end": 644
               },
               "data": {
                 "type": "list-item",
@@ -17315,16 +17219,16 @@
                     "type": "code",
                     "value": "repos/",
                     "range": {
-                      "start": 598,
-                      "end": 606
+                      "start": 582,
+                      "end": 590
                     }
                   },
                   {
                     "type": "text",
                     "value": ": References and links to associated code repositories",
                     "range": {
-                      "start": 606,
-                      "end": 660
+                      "start": 590,
+                      "end": 644
                     }
                   }
                 ]
@@ -17332,19 +17236,19 @@
               "children": []
             },
             {
-              "key": "b4.5",
+              "key": "b3.5",
               "id": null,
               "range": {
-                "start": 661,
-                "end": 729
+                "start": 645,
+                "end": 713
               },
               "byteRange": {
-                "start": 661,
-                "end": 729
+                "start": 645,
+                "end": 713
               },
               "contentRange": {
-                "start": 663,
-                "end": 729
+                "start": 647,
+                "end": 713
               },
               "data": {
                 "type": "list-item",
@@ -17354,16 +17258,16 @@
                     "type": "code",
                     "value": "archive/",
                     "range": {
-                      "start": 663,
-                      "end": 673
+                      "start": 647,
+                      "end": 657
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Completed, superseded, or historical project artifacts",
                     "range": {
-                      "start": 673,
-                      "end": 729
+                      "start": 657,
+                      "end": 713
                     }
                   }
                 ]
@@ -18672,8 +18576,8 @@
         "role": "project",
         "issues": []
       },
-      "revision": "e75ba3aa06be38e90da32b4b6989f4976d8f45b108a20cf73f385cf80d0bed87",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000004\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n# Project Name\n\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
+      "revision": "f354364fa15dc35c23e1defc0aa21fbd3d3ba4d4b305a9ecb5ddf2dcb0f0ffad",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000004\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
       "bom": false,
       "writable": true,
       "frontmatter": {
@@ -18686,47 +18590,15 @@
           "id": null,
           "range": {
             "start": 143,
-            "end": 157
+            "end": 154
           },
           "byteRange": {
             "start": 143,
-            "end": 157
+            "end": 154
           },
           "contentRange": {
-            "start": 145,
-            "end": 157
-          },
-          "data": {
-            "type": "heading",
-            "depth": 1,
-            "anchor": "project-name",
-            "inline": [
-              {
-                "type": "text",
-                "value": "Project Name",
-                "range": {
-                  "start": 145,
-                  "end": 157
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b1",
-          "id": null,
-          "range": {
-            "start": 159,
-            "end": 170
-          },
-          "byteRange": {
-            "start": 159,
-            "end": 170
-          },
-          "contentRange": {
-            "start": 162,
-            "end": 170
+            "start": 146,
+            "end": 154
           },
           "data": {
             "type": "heading",
@@ -18737,8 +18609,38 @@
                 "type": "text",
                 "value": "Overview",
                 "range": {
-                  "start": 162,
-                  "end": 170
+                  "start": 146,
+                  "end": 154
+                }
+              }
+            ]
+          },
+          "children": []
+        },
+        {
+          "key": "b1",
+          "id": null,
+          "range": {
+            "start": 156,
+            "end": 235
+          },
+          "byteRange": {
+            "start": 156,
+            "end": 235
+          },
+          "contentRange": {
+            "start": 156,
+            "end": 235
+          },
+          "data": {
+            "type": "paragraph",
+            "inline": [
+              {
+                "type": "text",
+                "value": "A clear summary of the project, its core objectives, and expected deliverables.",
+                "range": {
+                  "start": 156,
+                  "end": 235
                 }
               }
             ]
@@ -18749,46 +18651,16 @@
           "key": "b2",
           "id": null,
           "range": {
-            "start": 172,
-            "end": 251
+            "start": 237,
+            "end": 249
           },
           "byteRange": {
-            "start": 172,
-            "end": 251
+            "start": 237,
+            "end": 249
           },
           "contentRange": {
-            "start": 172,
-            "end": 251
-          },
-          "data": {
-            "type": "paragraph",
-            "inline": [
-              {
-                "type": "text",
-                "value": "A clear summary of the project, its core objectives, and expected deliverables.",
-                "range": {
-                  "start": 172,
-                  "end": 251
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b3",
-          "id": null,
-          "range": {
-            "start": 253,
-            "end": 265
-          },
-          "byteRange": {
-            "start": 253,
-            "end": 265
-          },
-          "contentRange": {
-            "start": 256,
-            "end": 265
+            "start": 240,
+            "end": 249
           },
           "data": {
             "type": "heading",
@@ -18799,8 +18671,8 @@
                 "type": "text",
                 "value": "Structure",
                 "range": {
-                  "start": 256,
-                  "end": 265
+                  "start": 240,
+                  "end": 249
                 }
               }
             ]
@@ -18808,19 +18680,19 @@
           "children": []
         },
         {
-          "key": "b4",
+          "key": "b3",
           "id": null,
           "range": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "byteRange": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "contentRange": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "data": {
             "type": "list",
@@ -18830,19 +18702,19 @@
           },
           "children": [
             {
-              "key": "b4.0",
+              "key": "b3.0",
               "id": null,
               "range": {
-                "start": 267,
-                "end": 341
+                "start": 251,
+                "end": 325
               },
               "byteRange": {
-                "start": 267,
-                "end": 341
+                "start": 251,
+                "end": 325
               },
               "contentRange": {
-                "start": 269,
-                "end": 341
+                "start": 253,
+                "end": 325
               },
               "data": {
                 "type": "list-item",
@@ -18852,16 +18724,16 @@
                     "type": "code",
                     "value": "planning/",
                     "range": {
-                      "start": 269,
-                      "end": 280
+                      "start": 253,
+                      "end": 264
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Action plans, schedules, task lists, and milestone trackers",
                     "range": {
-                      "start": 280,
-                      "end": 341
+                      "start": 264,
+                      "end": 325
                     }
                   }
                 ]
@@ -18869,19 +18741,19 @@
               "children": []
             },
             {
-              "key": "b4.1",
+              "key": "b3.1",
               "id": null,
               "range": {
-                "start": 342,
-                "end": 414
+                "start": 326,
+                "end": 398
               },
               "byteRange": {
-                "start": 342,
-                "end": 414
+                "start": 326,
+                "end": 398
               },
               "contentRange": {
-                "start": 344,
-                "end": 414
+                "start": 328,
+                "end": 398
               },
               "data": {
                 "type": "list-item",
@@ -18891,16 +18763,16 @@
                     "type": "code",
                     "value": "notes/",
                     "range": {
-                      "start": 344,
-                      "end": 352
+                      "start": 328,
+                      "end": 336
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Meeting notes, scratchpad thoughts, and ongoing project logs",
                     "range": {
-                      "start": 352,
-                      "end": 414
+                      "start": 336,
+                      "end": 398
                     }
                   }
                 ]
@@ -18908,19 +18780,19 @@
               "children": []
             },
             {
-              "key": "b4.2",
+              "key": "b3.2",
               "id": null,
               "range": {
-                "start": 415,
-                "end": 485
+                "start": 399,
+                "end": 469
               },
               "byteRange": {
-                "start": 415,
-                "end": 485
+                "start": 399,
+                "end": 469
               },
               "contentRange": {
-                "start": 417,
-                "end": 485
+                "start": 401,
+                "end": 469
               },
               "data": {
                 "type": "list-item",
@@ -18930,16 +18802,16 @@
                     "type": "code",
                     "value": "research/",
                     "range": {
-                      "start": 417,
-                      "end": 428
+                      "start": 401,
+                      "end": 412
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Background analysis, evaluations, and external findings",
                     "range": {
-                      "start": 428,
-                      "end": 485
+                      "start": 412,
+                      "end": 469
                     }
                   }
                 ]
@@ -18947,19 +18819,19 @@
               "children": []
             },
             {
-              "key": "b4.3",
+              "key": "b3.3",
               "id": null,
               "range": {
-                "start": 486,
-                "end": 560
+                "start": 470,
+                "end": 544
               },
               "byteRange": {
-                "start": 486,
-                "end": 560
+                "start": 470,
+                "end": 544
               },
               "contentRange": {
-                "start": 488,
-                "end": 560
+                "start": 472,
+                "end": 544
               },
               "data": {
                 "type": "list-item",
@@ -18969,16 +18841,16 @@
                     "type": "code",
                     "value": "reference/",
                     "range": {
-                      "start": 488,
-                      "end": 500
+                      "start": 472,
+                      "end": 484
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Project reference materials, links, guidelines, and assets",
                     "range": {
-                      "start": 500,
-                      "end": 560
+                      "start": 484,
+                      "end": 544
                     }
                   }
                 ]
@@ -18986,19 +18858,19 @@
               "children": []
             },
             {
-              "key": "b4.4",
+              "key": "b3.4",
               "id": null,
               "range": {
-                "start": 561,
-                "end": 617
+                "start": 545,
+                "end": 601
               },
               "byteRange": {
-                "start": 561,
-                "end": 617
+                "start": 545,
+                "end": 601
               },
               "contentRange": {
-                "start": 563,
-                "end": 617
+                "start": 547,
+                "end": 601
               },
               "data": {
                 "type": "list-item",
@@ -19008,16 +18880,16 @@
                     "type": "code",
                     "value": "archive/",
                     "range": {
-                      "start": 563,
-                      "end": 573
+                      "start": 547,
+                      "end": 557
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Completed, superseded, or historical items",
                     "range": {
-                      "start": 573,
-                      "end": 617
+                      "start": 557,
+                      "end": 601
                     }
                   }
                 ]
@@ -19177,8 +19049,8 @@
         "role": "project",
         "issues": []
       },
-      "revision": "bf88865c43041ed04667686729e760a4738b2a486ec27ef6366c0018cf659f16",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000002\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n# Project Name\n\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
+      "revision": "89eaccd844f7e4cbcbb549584109579ed46ec434b9cd7b6b3bfed3a60fc152fd",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000002\n  role: project\n  capabilities: []\n  tags: []\n  properties: {}\n---\n## Overview\n\nA clear summary of the project, its core objectives, and expected deliverables.\n\n## Structure\n\n- `planning/`: Action plans, schedules, task lists, and milestone trackers\n- `notes/`: Meeting notes, scratchpad thoughts, and ongoing project logs\n- `research/`: Background analysis, evaluations, and external findings\n- `reference/`: Project reference materials, links, guidelines, and assets\n- `archive/`: Completed, superseded, or historical items\n",
       "bom": false,
       "writable": true,
       "frontmatter": {
@@ -19191,47 +19063,15 @@
           "id": null,
           "range": {
             "start": 143,
-            "end": 157
+            "end": 154
           },
           "byteRange": {
             "start": 143,
-            "end": 157
+            "end": 154
           },
           "contentRange": {
-            "start": 145,
-            "end": 157
-          },
-          "data": {
-            "type": "heading",
-            "depth": 1,
-            "anchor": "project-name",
-            "inline": [
-              {
-                "type": "text",
-                "value": "Project Name",
-                "range": {
-                  "start": 145,
-                  "end": 157
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b1",
-          "id": null,
-          "range": {
-            "start": 159,
-            "end": 170
-          },
-          "byteRange": {
-            "start": 159,
-            "end": 170
-          },
-          "contentRange": {
-            "start": 162,
-            "end": 170
+            "start": 146,
+            "end": 154
           },
           "data": {
             "type": "heading",
@@ -19242,8 +19082,38 @@
                 "type": "text",
                 "value": "Overview",
                 "range": {
-                  "start": 162,
-                  "end": 170
+                  "start": 146,
+                  "end": 154
+                }
+              }
+            ]
+          },
+          "children": []
+        },
+        {
+          "key": "b1",
+          "id": null,
+          "range": {
+            "start": 156,
+            "end": 235
+          },
+          "byteRange": {
+            "start": 156,
+            "end": 235
+          },
+          "contentRange": {
+            "start": 156,
+            "end": 235
+          },
+          "data": {
+            "type": "paragraph",
+            "inline": [
+              {
+                "type": "text",
+                "value": "A clear summary of the project, its core objectives, and expected deliverables.",
+                "range": {
+                  "start": 156,
+                  "end": 235
                 }
               }
             ]
@@ -19254,46 +19124,16 @@
           "key": "b2",
           "id": null,
           "range": {
-            "start": 172,
-            "end": 251
+            "start": 237,
+            "end": 249
           },
           "byteRange": {
-            "start": 172,
-            "end": 251
+            "start": 237,
+            "end": 249
           },
           "contentRange": {
-            "start": 172,
-            "end": 251
-          },
-          "data": {
-            "type": "paragraph",
-            "inline": [
-              {
-                "type": "text",
-                "value": "A clear summary of the project, its core objectives, and expected deliverables.",
-                "range": {
-                  "start": 172,
-                  "end": 251
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b3",
-          "id": null,
-          "range": {
-            "start": 253,
-            "end": 265
-          },
-          "byteRange": {
-            "start": 253,
-            "end": 265
-          },
-          "contentRange": {
-            "start": 256,
-            "end": 265
+            "start": 240,
+            "end": 249
           },
           "data": {
             "type": "heading",
@@ -19304,8 +19144,8 @@
                 "type": "text",
                 "value": "Structure",
                 "range": {
-                  "start": 256,
-                  "end": 265
+                  "start": 240,
+                  "end": 249
                 }
               }
             ]
@@ -19313,19 +19153,19 @@
           "children": []
         },
         {
-          "key": "b4",
+          "key": "b3",
           "id": null,
           "range": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "byteRange": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "contentRange": {
-            "start": 267,
-            "end": 617
+            "start": 251,
+            "end": 601
           },
           "data": {
             "type": "list",
@@ -19335,19 +19175,19 @@
           },
           "children": [
             {
-              "key": "b4.0",
+              "key": "b3.0",
               "id": null,
               "range": {
-                "start": 267,
-                "end": 341
+                "start": 251,
+                "end": 325
               },
               "byteRange": {
-                "start": 267,
-                "end": 341
+                "start": 251,
+                "end": 325
               },
               "contentRange": {
-                "start": 269,
-                "end": 341
+                "start": 253,
+                "end": 325
               },
               "data": {
                 "type": "list-item",
@@ -19357,16 +19197,16 @@
                     "type": "code",
                     "value": "planning/",
                     "range": {
-                      "start": 269,
-                      "end": 280
+                      "start": 253,
+                      "end": 264
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Action plans, schedules, task lists, and milestone trackers",
                     "range": {
-                      "start": 280,
-                      "end": 341
+                      "start": 264,
+                      "end": 325
                     }
                   }
                 ]
@@ -19374,19 +19214,19 @@
               "children": []
             },
             {
-              "key": "b4.1",
+              "key": "b3.1",
               "id": null,
               "range": {
-                "start": 342,
-                "end": 414
+                "start": 326,
+                "end": 398
               },
               "byteRange": {
-                "start": 342,
-                "end": 414
+                "start": 326,
+                "end": 398
               },
               "contentRange": {
-                "start": 344,
-                "end": 414
+                "start": 328,
+                "end": 398
               },
               "data": {
                 "type": "list-item",
@@ -19396,16 +19236,16 @@
                     "type": "code",
                     "value": "notes/",
                     "range": {
-                      "start": 344,
-                      "end": 352
+                      "start": 328,
+                      "end": 336
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Meeting notes, scratchpad thoughts, and ongoing project logs",
                     "range": {
-                      "start": 352,
-                      "end": 414
+                      "start": 336,
+                      "end": 398
                     }
                   }
                 ]
@@ -19413,19 +19253,19 @@
               "children": []
             },
             {
-              "key": "b4.2",
+              "key": "b3.2",
               "id": null,
               "range": {
-                "start": 415,
-                "end": 485
+                "start": 399,
+                "end": 469
               },
               "byteRange": {
-                "start": 415,
-                "end": 485
+                "start": 399,
+                "end": 469
               },
               "contentRange": {
-                "start": 417,
-                "end": 485
+                "start": 401,
+                "end": 469
               },
               "data": {
                 "type": "list-item",
@@ -19435,16 +19275,16 @@
                     "type": "code",
                     "value": "research/",
                     "range": {
-                      "start": 417,
-                      "end": 428
+                      "start": 401,
+                      "end": 412
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Background analysis, evaluations, and external findings",
                     "range": {
-                      "start": 428,
-                      "end": 485
+                      "start": 412,
+                      "end": 469
                     }
                   }
                 ]
@@ -19452,19 +19292,19 @@
               "children": []
             },
             {
-              "key": "b4.3",
+              "key": "b3.3",
               "id": null,
               "range": {
-                "start": 486,
-                "end": 560
+                "start": 470,
+                "end": 544
               },
               "byteRange": {
-                "start": 486,
-                "end": 560
+                "start": 470,
+                "end": 544
               },
               "contentRange": {
-                "start": 488,
-                "end": 560
+                "start": 472,
+                "end": 544
               },
               "data": {
                 "type": "list-item",
@@ -19474,16 +19314,16 @@
                     "type": "code",
                     "value": "reference/",
                     "range": {
-                      "start": 488,
-                      "end": 500
+                      "start": 472,
+                      "end": 484
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Project reference materials, links, guidelines, and assets",
                     "range": {
-                      "start": 500,
-                      "end": 560
+                      "start": 484,
+                      "end": 544
                     }
                   }
                 ]
@@ -19491,19 +19331,19 @@
               "children": []
             },
             {
-              "key": "b4.4",
+              "key": "b3.4",
               "id": null,
               "range": {
-                "start": 561,
-                "end": 617
+                "start": 545,
+                "end": 601
               },
               "byteRange": {
-                "start": 561,
-                "end": 617
+                "start": 545,
+                "end": 601
               },
               "contentRange": {
-                "start": 563,
-                "end": 617
+                "start": 547,
+                "end": 601
               },
               "data": {
                 "type": "list-item",
@@ -19513,16 +19353,16 @@
                     "type": "code",
                     "value": "archive/",
                     "range": {
-                      "start": 563,
-                      "end": 573
+                      "start": 547,
+                      "end": 557
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Completed, superseded, or historical items",
                     "range": {
-                      "start": 573,
-                      "end": 617
+                      "start": 557,
+                      "end": 601
                     }
                   }
                 ]
@@ -19540,8 +19380,8 @@
         "role": "project",
         "issues": []
       },
-      "revision": "62f72e133946c94c22c93f7ef334bcbe253d837e918c6fdda6a8c41b7dde607b",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000003\n  role: project\n  capabilities:\n    - planning\n    - repositories\n  tags: []\n  properties: {}\n---\n# Project Name\n\n## Overview\n\nBrief description of the software project, purpose, and objectives.\n\n## Structure\n\n- `product/`: Product vision, architecture specifications, and decision records\n- `planning/`: Execution roadmap, kanban board, and feature specifications\n- `research/`: Technical investigations, spikes, and benchmark evaluations\n- `reference/`: Technical documentation, API schemas, and architecture diagrams\n- `repos/`: References and links to associated code repositories\n- `archive/`: Completed, superseded, or historical project artifacts\n",
+      "revision": "03bfc83fc90a806aab0254a6aee323d36ba7c0679ff0254f280e305ec77f6b90",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000003\n  role: project\n  capabilities:\n    - planning\n    - repositories\n  tags: []\n  properties: {}\n---\n## Overview\n\nBrief description of the software project, purpose, and objectives.\n\n## Structure\n\n- `product/`: Product vision, architecture specifications, and decision records\n- `planning/`: Execution roadmap, kanban board, and feature specifications\n- `research/`: Technical investigations, spikes, and benchmark evaluations\n- `reference/`: Technical documentation, API schemas, and architecture diagrams\n- `repos/`: References and links to associated code repositories\n- `archive/`: Completed, superseded, or historical project artifacts\n",
       "bom": false,
       "writable": true,
       "frontmatter": {
@@ -19554,47 +19394,15 @@
           "id": null,
           "range": {
             "start": 174,
-            "end": 188
+            "end": 185
           },
           "byteRange": {
             "start": 174,
-            "end": 188
+            "end": 185
           },
           "contentRange": {
-            "start": 176,
-            "end": 188
-          },
-          "data": {
-            "type": "heading",
-            "depth": 1,
-            "anchor": "project-name",
-            "inline": [
-              {
-                "type": "text",
-                "value": "Project Name",
-                "range": {
-                  "start": 176,
-                  "end": 188
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b1",
-          "id": null,
-          "range": {
-            "start": 190,
-            "end": 201
-          },
-          "byteRange": {
-            "start": 190,
-            "end": 201
-          },
-          "contentRange": {
-            "start": 193,
-            "end": 201
+            "start": 177,
+            "end": 185
           },
           "data": {
             "type": "heading",
@@ -19605,8 +19413,38 @@
                 "type": "text",
                 "value": "Overview",
                 "range": {
-                  "start": 193,
-                  "end": 201
+                  "start": 177,
+                  "end": 185
+                }
+              }
+            ]
+          },
+          "children": []
+        },
+        {
+          "key": "b1",
+          "id": null,
+          "range": {
+            "start": 187,
+            "end": 254
+          },
+          "byteRange": {
+            "start": 187,
+            "end": 254
+          },
+          "contentRange": {
+            "start": 187,
+            "end": 254
+          },
+          "data": {
+            "type": "paragraph",
+            "inline": [
+              {
+                "type": "text",
+                "value": "Brief description of the software project, purpose, and objectives.",
+                "range": {
+                  "start": 187,
+                  "end": 254
                 }
               }
             ]
@@ -19617,46 +19455,16 @@
           "key": "b2",
           "id": null,
           "range": {
-            "start": 203,
-            "end": 270
+            "start": 256,
+            "end": 268
           },
           "byteRange": {
-            "start": 203,
-            "end": 270
+            "start": 256,
+            "end": 268
           },
           "contentRange": {
-            "start": 203,
-            "end": 270
-          },
-          "data": {
-            "type": "paragraph",
-            "inline": [
-              {
-                "type": "text",
-                "value": "Brief description of the software project, purpose, and objectives.",
-                "range": {
-                  "start": 203,
-                  "end": 270
-                }
-              }
-            ]
-          },
-          "children": []
-        },
-        {
-          "key": "b3",
-          "id": null,
-          "range": {
-            "start": 272,
-            "end": 284
-          },
-          "byteRange": {
-            "start": 272,
-            "end": 284
-          },
-          "contentRange": {
-            "start": 275,
-            "end": 284
+            "start": 259,
+            "end": 268
           },
           "data": {
             "type": "heading",
@@ -19667,8 +19475,8 @@
                 "type": "text",
                 "value": "Structure",
                 "range": {
-                  "start": 275,
-                  "end": 284
+                  "start": 259,
+                  "end": 268
                 }
               }
             ]
@@ -19676,19 +19484,19 @@
           "children": []
         },
         {
-          "key": "b4",
+          "key": "b3",
           "id": null,
           "range": {
-            "start": 286,
-            "end": 729
+            "start": 270,
+            "end": 713
           },
           "byteRange": {
-            "start": 286,
-            "end": 729
+            "start": 270,
+            "end": 713
           },
           "contentRange": {
-            "start": 286,
-            "end": 729
+            "start": 270,
+            "end": 713
           },
           "data": {
             "type": "list",
@@ -19698,19 +19506,19 @@
           },
           "children": [
             {
-              "key": "b4.0",
+              "key": "b3.0",
               "id": null,
               "range": {
-                "start": 286,
-                "end": 365
+                "start": 270,
+                "end": 349
               },
               "byteRange": {
-                "start": 286,
-                "end": 365
+                "start": 270,
+                "end": 349
               },
               "contentRange": {
-                "start": 288,
-                "end": 365
+                "start": 272,
+                "end": 349
               },
               "data": {
                 "type": "list-item",
@@ -19720,16 +19528,16 @@
                     "type": "code",
                     "value": "product/",
                     "range": {
-                      "start": 288,
-                      "end": 298
+                      "start": 272,
+                      "end": 282
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Product vision, architecture specifications, and decision records",
                     "range": {
-                      "start": 298,
-                      "end": 365
+                      "start": 282,
+                      "end": 349
                     }
                   }
                 ]
@@ -19737,19 +19545,19 @@
               "children": []
             },
             {
-              "key": "b4.1",
+              "key": "b3.1",
               "id": null,
               "range": {
-                "start": 366,
-                "end": 440
+                "start": 350,
+                "end": 424
               },
               "byteRange": {
-                "start": 366,
-                "end": 440
+                "start": 350,
+                "end": 424
               },
               "contentRange": {
-                "start": 368,
-                "end": 440
+                "start": 352,
+                "end": 424
               },
               "data": {
                 "type": "list-item",
@@ -19759,16 +19567,16 @@
                     "type": "code",
                     "value": "planning/",
                     "range": {
-                      "start": 368,
-                      "end": 379
+                      "start": 352,
+                      "end": 363
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Execution roadmap, kanban board, and feature specifications",
                     "range": {
-                      "start": 379,
-                      "end": 440
+                      "start": 363,
+                      "end": 424
                     }
                   }
                 ]
@@ -19776,19 +19584,19 @@
               "children": []
             },
             {
-              "key": "b4.2",
+              "key": "b3.2",
               "id": null,
               "range": {
-                "start": 441,
-                "end": 515
+                "start": 425,
+                "end": 499
               },
               "byteRange": {
-                "start": 441,
-                "end": 515
+                "start": 425,
+                "end": 499
               },
               "contentRange": {
-                "start": 443,
-                "end": 515
+                "start": 427,
+                "end": 499
               },
               "data": {
                 "type": "list-item",
@@ -19798,16 +19606,16 @@
                     "type": "code",
                     "value": "research/",
                     "range": {
-                      "start": 443,
-                      "end": 454
+                      "start": 427,
+                      "end": 438
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Technical investigations, spikes, and benchmark evaluations",
                     "range": {
-                      "start": 454,
-                      "end": 515
+                      "start": 438,
+                      "end": 499
                     }
                   }
                 ]
@@ -19815,19 +19623,19 @@
               "children": []
             },
             {
-              "key": "b4.3",
+              "key": "b3.3",
               "id": null,
               "range": {
-                "start": 516,
-                "end": 595
+                "start": 500,
+                "end": 579
               },
               "byteRange": {
-                "start": 516,
-                "end": 595
+                "start": 500,
+                "end": 579
               },
               "contentRange": {
-                "start": 518,
-                "end": 595
+                "start": 502,
+                "end": 579
               },
               "data": {
                 "type": "list-item",
@@ -19837,16 +19645,16 @@
                     "type": "code",
                     "value": "reference/",
                     "range": {
-                      "start": 518,
-                      "end": 530
+                      "start": 502,
+                      "end": 514
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Technical documentation, API schemas, and architecture diagrams",
                     "range": {
-                      "start": 530,
-                      "end": 595
+                      "start": 514,
+                      "end": 579
                     }
                   }
                 ]
@@ -19854,19 +19662,19 @@
               "children": []
             },
             {
-              "key": "b4.4",
+              "key": "b3.4",
               "id": null,
               "range": {
-                "start": 596,
-                "end": 660
+                "start": 580,
+                "end": 644
               },
               "byteRange": {
-                "start": 596,
-                "end": 660
+                "start": 580,
+                "end": 644
               },
               "contentRange": {
-                "start": 598,
-                "end": 660
+                "start": 582,
+                "end": 644
               },
               "data": {
                 "type": "list-item",
@@ -19876,16 +19684,16 @@
                     "type": "code",
                     "value": "repos/",
                     "range": {
-                      "start": 598,
-                      "end": 606
+                      "start": 582,
+                      "end": 590
                     }
                   },
                   {
                     "type": "text",
                     "value": ": References and links to associated code repositories",
                     "range": {
-                      "start": 606,
-                      "end": 660
+                      "start": 590,
+                      "end": 644
                     }
                   }
                 ]
@@ -19893,19 +19701,19 @@
               "children": []
             },
             {
-              "key": "b4.5",
+              "key": "b3.5",
               "id": null,
               "range": {
-                "start": 661,
-                "end": 729
+                "start": 645,
+                "end": 713
               },
               "byteRange": {
-                "start": 661,
-                "end": 729
+                "start": 645,
+                "end": 713
               },
               "contentRange": {
-                "start": 663,
-                "end": 729
+                "start": 647,
+                "end": 713
               },
               "data": {
                 "type": "list-item",
@@ -19915,16 +19723,16 @@
                     "type": "code",
                     "value": "archive/",
                     "range": {
-                      "start": 663,
-                      "end": 673
+                      "start": 647,
+                      "end": 657
                     }
                   },
                   {
                     "type": "text",
                     "value": ": Completed, superseded, or historical project artifacts",
                     "range": {
-                      "start": 673,
-                      "end": 729
+                      "start": 657,
+                      "end": 713
                     }
                   }
                 ]
