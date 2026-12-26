@@ -884,20 +884,13 @@ test("undo of a callout typed in and removed puts it back written as it was: its
   await expect.poll(() => saved(page, file)).toBe(typed);
 });
 
-test("keys at a callout's edges never take the block above, nor join two callouts", async ({
-  page,
-  nido,
-}) => {
+test("keys at a callout's edges never join two callouts", async ({ page, nido }) => {
   const { file, opened } = await openPage(
     page,
     nido,
     "callout-edges",
-    "Plain above.\n\n> [!NOTE] Title\n> Body.\n\n> [!NOTE]\n> First.\n\n:::{tip}\nSecond.\n:::\n\nAfter.\n",
+    "Plain above.\n\n> [!NOTE]\n> First.\n\n:::{tip}\nSecond.\n:::\n\nAfter.\n",
   );
-  // Backspace twice at the start of a title: the paragraph above stays.
-  await startOf(page, "Title");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
   // Backspace at the start of a body right below another callout, and Delete at the end of the
   // callout above it: the two stay apart.
   await startOf(page, "Second.");

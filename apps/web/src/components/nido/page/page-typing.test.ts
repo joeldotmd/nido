@@ -467,6 +467,15 @@ function pressAt(shown: Editor, needle: string, before: boolean, ...keys: string
   for (const key of keys) shown.commands.keyboardShortcut(key);
 }
 
+/**
+ * Backspace as a key press reaches the Page: what its keys dispatch goes to the view as it is,
+ * the cursor and the undo steps with it.
+ */
+function backspace(shown: Editor) {
+  const event = new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true });
+  shown.view.dom.dispatchEvent(event);
+}
+
 describe("keys at a callout's edges", () => {
   it("Shift+Enter in a title adds no line break: a title is one line", () => {
     const shown = editing(calloutsPage("Plain above.", ["note", "Title", "Body."]));
@@ -500,11 +509,36 @@ describe("keys at a callout's edges", () => {
     expect(shown.state.doc.child(1).child(0).textContent).toBe("Heads up");
   });
 
-  it("Backspace twice at the start of a title changes nothing, not the paragraph above", () => {
+  it("Backspace at the start of a title turns the callout into its blocks, the title first, the cursor at its start", () => {
     const shown = editing(calloutsPage("Plain above.", ["note", "Title", "Body."]));
-    const before = shown.state.doc;
-    pressAt(shown, "Title", true, "Backspace", "Backspace");
-    expect(shown.state.doc.eq(before)).toBe(true);
+    pressAt(shown, "Title", true);
+    backspace(shown);
+    const found: string[] = [];
+    shown.state.doc.forEach((node) => found.push(`${node.type.name}:${node.textContent}`));
+    expect(found).toEqual(["paragraph:Plain above.", "paragraph:Title", "paragraph:Body."]);
+    const { $from } = shown.state.selection;
+    expect([$from.parent.textContent, $from.parentOffset]).toEqual(["Title", 0]);
+  });
+
+  it("Backspace at the start of an empty title turns the callout into its body alone", () => {
+    const shown = editing(calloutsPage("Plain above.", ["tip", "", "Body."]));
+    shown.commands.setTextSelection(shown.state.doc.child(0).nodeSize + 2);
+    backspace(shown);
+    const found: string[] = [];
+    shown.state.doc.forEach((node) => found.push(`${node.type.name}:${node.textContent}`));
+    expect(found).toEqual(["paragraph:Plain above.", "paragraph:Body."]);
+    expect(shown.state.selection.$from.parent.textContent).toBe("Body.");
+  });
+
+  it("turning a callout back is an undo step of its own, apart from what was typed before", () => {
+    const shown = editing(calloutsPage("Plain above.", ["note", "Title", "Body."]));
+    pressAt(shown, "Body.", false);
+    shown.commands.insertContent("!");
+    const typed = shown.state.doc;
+    pressAt(shown, "Title", true);
+    backspace(shown);
+    undo(shown.state, shown.view.dispatch);
+    expect(shown.state.doc.eq(typed)).toBe(true);
   });
 
   it("Backspace twice at the start of a body with no title changes nothing", () => {
@@ -575,7 +609,9 @@ describe("keys at a callout's edges", () => {
     page.blocks[1] = { ...page.blocks[1]!, children: [p("b1.0", ""), p("b1.1", "Words.")] };
     const shown = editing(page);
     const before = shown.state.doc;
-    shown.commands.setTextSelection(before.child(0).nodeSize + 2);
+    // In the body's empty first line, past the empty title line.
+    shown.commands.setTextSelection(before.child(0).nodeSize + 4);
+    expect(shown.state.selection.$from.parent.type.name).toBe("paragraph");
     expect(shown.state.selection.$from.parent.textContent).toBe("");
     shown.commands.keyboardShortcut("Backspace");
     expect(shown.state.doc.eq(before)).toBe(true);

@@ -1,15 +1,22 @@
+import { ICON_ROLES } from "@nido/core/icon-roles";
 import { describe, expect, it } from "vitest";
-import { BLOCK_TYPE_GROUPS, HEADING_ROWS, SLASH_ROWS, slashMatches } from "./slash-menu-items";
+import {
+  BLOCK_TYPE_GROUPS,
+  HEADING_ROWS,
+  SLASH_ROWS,
+  slashGroups,
+  slashMatches,
+} from "./slash-menu-items";
 
 const names = (rows: { name: string }[]) => rows.map((row) => row.name);
 
 describe('the "/" menu\'s rows', () => {
-  it("has the eight text blocks in three groups, then Table alone in a last group, the six headings behind one row", () => {
+  it("has the eight text blocks in three groups, then Table and Callout in a last group, the six headings behind one row", () => {
     expect(SLASH_ROWS.map((group) => names(group))).toEqual([
       ["Text", "Headings"],
       ["Bulleted list", "Numbered list", "To-do"],
       ["Quote", "Code block", "Divider"],
-      ["Table"],
+      ["Table", "Callout"],
     ]);
     expect(names(HEADING_ROWS)).toEqual([
       "Heading 1",
@@ -21,7 +28,7 @@ describe('the "/" menu\'s rows', () => {
     ]);
   });
 
-  it("leaves Table out of the phone bar's block-type list: it changes no block's type", () => {
+  it("leaves Table and Callout out of the phone bar's block-type list", () => {
     expect(BLOCK_TYPE_GROUPS.map((group) => names(group))).toEqual([
       ["Text", "Headings"],
       ["Bulleted list", "Numbered list", "To-do"],
@@ -29,7 +36,7 @@ describe('the "/" menu\'s rows', () => {
     ]);
   });
 
-  it("gives every row its icon, and each block row the key that makes it; Divider and Table have none", () => {
+  it("gives every row its icon, and each block row the key that makes it; Divider, Table and Callout have none", () => {
     const rows = [...SLASH_ROWS.flat(), ...HEADING_ROWS];
     for (const row of rows) expect(row.icon).toMatch(/^nido\.block\./);
     const commands = Object.fromEntries(
@@ -45,6 +52,7 @@ describe('the "/" menu\'s rows', () => {
       "Code block": "page.codeBlock",
       Divider: null,
       Table: null,
+      Callout: null,
       "Heading 1": "page.heading1",
       "Heading 2": "page.heading2",
       "Heading 3": "page.heading3",
@@ -52,6 +60,18 @@ describe('the "/" menu\'s rows', () => {
       "Heading 5": "page.heading5",
       "Heading 6": "page.heading6",
     });
+  });
+});
+
+describe('the "/" menu\'s Callout row', () => {
+  it("has its own icon, a sticky note, which Settings › Icons can change", () => {
+    const callout = SLASH_ROWS.flat().find((row) => row.name === "Callout");
+    expect(callout?.icon).toBe("nido.block.callout");
+    expect(ICON_ROLES["nido.block.callout"].default).toEqual({
+      library: "hugeicons",
+      name: "StickyNote02Icon",
+    });
+    expect(ICON_ROLES["nido.block.callout"].group).toBe("content");
   });
 });
 
@@ -77,12 +97,58 @@ describe('filtering the "/" menu', () => {
 
   it("keeps the menu's order, with the headings where their row is", () => {
     expect(names(slashMatches("e"))).toEqual([]);
-    expect(names(slashMatches("t"))).toEqual(["Text", "To-do", "Table"]);
+    expect(names(slashMatches("t"))).toEqual(["Text", "To-do", "Table", "Callout"]);
     expect(names(slashMatches("d"))).toEqual(["Divider"]);
   });
 
   it('finds Table by "tab"', () => {
     expect(names(slashMatches("tab"))).toEqual(["Table"]);
+  });
+
+  it('finds Callout by its name, adding a note: "callout", "ca"', () => {
+    expect(slashMatches("callout")).toEqual([
+      expect.objectContaining({ id: "callout", kind: null }),
+    ]);
+    expect(slashMatches("ca").map((row) => [row.name, row.kind])).toEqual([["Callout", null]]);
+  });
+
+  it.each(["note", "tip", "important", "warning", "caution"])(
+    'finds one Callout row by the kind "%s", which adds that kind',
+    (kind) => {
+      expect(slashMatches(kind).map((row) => [row.name, row.kind])).toEqual([["Callout", kind]]);
+      expect(slashMatches(kind.toUpperCase()).map((row) => row.kind)).toEqual([kind]);
+    },
+  );
+
+  it('finds a kind by its start too: "warn", and "t" for a tip after Table', () => {
+    expect(slashMatches("warn").map((row) => [row.name, row.kind])).toEqual([
+      ["Callout", "warning"],
+    ]);
+    expect(slashMatches("t").at(-1)?.kind).toBe("tip");
+    expect(slashMatches("note this")).toEqual([]);
+  });
+
+  it('finds a kind after the row\'s name: "callout warning", "callout w", "ca t"', () => {
+    const found = (query: string) => slashMatches(query).map((row) => [row.name, row.kind]);
+    expect(found("callout warning")).toEqual([["Callout", "warning"]]);
+    expect(found("Callout W")).toEqual([["Callout", "warning"]]);
+    expect(found("ca t")).toEqual([["Callout", "tip"]]);
+    expect(found("callout x")).toEqual([]);
+    expect(found("callout warning now")).toEqual([]);
+    expect(found("table warning")).toEqual([]);
+    expect(slashMatches("callout warning", true)).toEqual([]);
+  });
+
+  it("leaves Callout out inside a callout, where the new one would sit inside it", () => {
+    expect(names(slashMatches("callout", true))).toEqual([]);
+    expect(names(slashMatches("warning", true))).toEqual([]);
+    expect(names(slashMatches("ta", true))).toEqual(["Table"]);
+    expect(
+      slashGroups(true)
+        .map((group) => names(group))
+        .at(-1),
+    ).toEqual(["Table"]);
+    expect(slashGroups(false)).toEqual(SLASH_ROWS);
   });
 
   it("finds nothing for letters no row has", () => {

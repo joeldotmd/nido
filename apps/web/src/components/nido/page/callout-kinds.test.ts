@@ -1,8 +1,15 @@
 import type { BlockData, PageBlock, PageDocument, PageInline } from "@nido/core/content-contract";
-import { undo } from "@tiptap/pm/history";
+import { redo, undo } from "@tiptap/pm/history";
+import { TextSelection } from "@tiptap/pm/state";
 import { Editor } from "@tiptap/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { CALLOUT_KINDS, changeCalloutKind, turnIntoQuote } from "./callout-kinds";
+import {
+  addCallout,
+  CALLOUT_KINDS,
+  changeCalloutKind,
+  turnIntoBlocks,
+  turnIntoQuote,
+} from "./callout-kinds";
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
 import { pageEditsSince } from "./page-edits";
 import { pageExtensions } from "./page-schema";
@@ -47,6 +54,41 @@ function calloutPage(kind = "note", title = "Before you go"): PageDocument {
       ]),
     ],
   };
+}
+
+const CALLOUT_ID = "01900000-0000-7000-8000-000000000abc";
+
+/** `document` with its callout's ID line. */
+function withId(document: PageDocument): PageDocument {
+  return {
+    ...document,
+    blocks: document.blocks.map((found) =>
+      found.data.type === "callout" ? { ...found, id: CALLOUT_ID } : found,
+    ),
+  };
+}
+
+/**
+ * The save of a callout turned into its blocks: a paragraph of `first` in the callout's place, so
+ * its ID line stays, then the body blocks `kept`.
+ */
+function sentInPlace(first: string, kept: string[]) {
+  return [
+    {
+      parent: null,
+      from: 1,
+      to: 2,
+      blocks: [
+        {
+          kind: "new",
+          data: { type: "paragraph", inline: [{ type: "text", value: first }] },
+          continues: "b1",
+          children: [],
+        },
+        ...kept.map((key) => ({ kind: "keep", key })),
+      ],
+    },
+  ];
 }
 
 let editor: Editor | undefined;
@@ -165,5 +207,218 @@ describe("turning a callout into a quote", () => {
         ],
       },
     ]);
+  });
+});
+
+/** The Page's blocks, by type, with their text; a callout as its kind, title and body. */
+function blocks(shown: Editor): string[] {
+  const found: string[] = [];
+  shown.state.doc.forEach((node) => {
+    if (node.type.name !== "callout") found.push(`${node.type.name}:${node.textContent}`);
+    else {
+      const parts: string[] = [];
+      node.forEach((child) => parts.push(`${child.type.name}:${child.textContent}`));
+      found.push(`callout ${String(node.attrs.kind)} [${parts.join(", ")}]`);
+    }
+  });
+  return found;
+}
+
+/** Puts the cursor in a new empty paragraph after the Page's first block. */
+function emptyLineAfterFirst(shown: Editor) {
+  const place = shown.state.doc.child(0).nodeSize;
+  const transaction = shown.state.tr.insert(place, shown.schema.nodes.paragraph!.create());
+  transaction.setSelection(TextSelection.create(transaction.doc, place + 1));
+  shown.view.dispatch(transaction);
+}
+
+/** The block the cursor is in, by type, and its parent's. */
+function cursorIn(shown: Editor) {
+  const { $from } = shown.state.selection;
+  return {
+    block: $from.parent.type.name,
+    in: $from.node(-1).type.name,
+    offset: $from.parentOffset,
+  };
+}
+
+describe("adding a callout", () => {
+  it("puts a note in place of the empty block, with an empty title and an empty body line, the cursor in the body", () => {
+    const shown = editing();
+    emptyLineAfterFirst(shown);
+    expect(addCallout(shown, "note")).toBe(true);
+    expect(blocks(shown).slice(0, 2)).toEqual([
+      "paragraph:Packing.",
+      "callout note [calloutTitle:, paragraph:]",
+    ]);
+    expect(cursorIn(shown)).toEqual({ block: "paragraph", in: "callout", offset: 0 });
+  });
+
+  it.each(CALLOUT_KINDS.map(({ kind }) => kind))("adds a %s", (kind) => {
+    const shown = editing();
+    emptyLineAfterFirst(shown);
+    addCallout(shown, kind);
+    expect(shown.state.doc.child(1).attrs.kind).toBe(kind);
+  });
+
+  it("is sent as a new callout once its body is typed in", () => {
+    const shown = editing();
+    const start = shown.state.doc;
+    emptyLineAfterFirst(shown);
+    addCallout(shown, "warning");
+    shown.commands.insertContent("Bring water.");
+    expect(pageEditsSince(start, shown.state.doc)).toEqual([
+      {
+        parent: null,
+        from: 1,
+        to: 1,
+        blocks: [
+          {
+            kind: "new",
+            data: { type: "callout", kind: "warning", title: [] },
+            continues: null,
+            children: [
+              {
+                kind: "new",
+                data: { type: "paragraph", inline: [{ type: "text", value: "Bring water." }] },
+                continues: null,
+                children: [],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("one undo takes it away and gives back the empty block; redo brings it back", () => {
+    const shown = editing();
+    emptyLineAfterFirst(shown);
+    const before = shown.state.doc;
+    addCallout(shown, "tip");
+    const added = shown.state.doc;
+    expect(undo(shown.state, shown.view.dispatch)).toBe(true);
+    expect(shown.state.doc.eq(before)).toBe(true);
+    expect(redo(shown.state, shown.view.dispatch)).toBe(true);
+    expect(shown.state.doc.eq(added)).toBe(true);
+  });
+
+  it("is an undo step of its own, apart from the words typed in it", () => {
+    const shown = editing();
+    emptyLineAfterFirst(shown);
+    addCallout(shown, "note");
+    const added = shown.state.doc;
+    shown.commands.insertContent("Bring water.");
+    expect(undo(shown.state, shown.view.dispatch)).toBe(true);
+    expect(shown.state.doc.eq(added)).toBe(true);
+  });
+});
+
+describe("turning a callout back into its blocks", () => {
+  it("makes its title the first paragraph, its body after it, the cursor at the start", () => {
+    const shown = editing();
+    shown.view.dispatch(turnIntoBlocks(shown.state, calloutAt(shown)));
+    expect(blocks(shown)).toEqual([
+      "paragraph:Packing.",
+      "paragraph:Before you go",
+      "paragraph:Check the poles.",
+      "paragraph:Pack the stakes.",
+    ]);
+    expect(cursorIn(shown)).toEqual({ block: "paragraph", in: "doc", offset: 0 });
+    expect(shown.state.selection.$from.index(0)).toBe(1);
+  });
+
+  it("with an empty title, the body alone; the save sends its first block in the callout's place", () => {
+    const shown = editing(calloutPage("tip", ""));
+    const start = shown.state.doc;
+    shown.view.dispatch(turnIntoBlocks(shown.state, calloutAt(shown)));
+    expect(blocks(shown)).toEqual([
+      "paragraph:Packing.",
+      "paragraph:Check the poles.",
+      "paragraph:Pack the stakes.",
+    ]);
+    expect(shown.state.selection.$from.index(0)).toBe(1);
+    expect(pageEditsSince(start, shown.state.doc)).toEqual(
+      sentInPlace("Check the poles.", ["b1.1"]),
+    );
+  });
+
+  it("gives the title's paragraph the callout's key and ID, so the save keeps the callout's ID line", () => {
+    const shown = editing(withId(calloutPage("tip")));
+    const start = shown.state.doc;
+    shown.view.dispatch(turnIntoBlocks(shown.state, calloutAt(shown)));
+    const first = shown.state.doc.child(1);
+    expect([first.textContent, first.attrs.key, first.attrs.blockId]).toEqual([
+      "Before you go",
+      "b1",
+      CALLOUT_ID,
+    ]);
+    expect(pageEditsSince(start, shown.state.doc)).toEqual(
+      sentInPlace("Before you go", ["b1.0", "b1.1"]),
+    );
+  });
+
+  it("with an empty title, gives the callout's key and ID to the first block of its body", () => {
+    const shown = editing(withId(calloutPage("tip", "")));
+    const start = shown.state.doc;
+    shown.view.dispatch(turnIntoBlocks(shown.state, calloutAt(shown)));
+    const first = shown.state.doc.child(1);
+    expect([first.textContent, first.attrs.key, first.attrs.blockId]).toEqual([
+      "Check the poles.",
+      "b1",
+      CALLOUT_ID,
+    ]);
+    expect(pageEditsSince(start, shown.state.doc)).toEqual(
+      sentInPlace("Check the poles.", ["b1.1"]),
+    );
+  });
+
+  it("with an empty title and a table first, the table keeps its own key, as a save can't send a table in the callout's place", () => {
+    const table = block("b1.0", {
+      type: "table",
+      align: [null],
+      editable: true,
+      rows: [[[text("A")]], [[text("1")]]],
+    });
+    const page = withId(calloutPage("note", ""));
+    const document = {
+      ...page,
+      blocks: page.blocks.map((found) =>
+        found.data.type === "callout" ? { ...found, children: [table, p("b1.1", "Done.")] } : found,
+      ),
+    };
+    const shown = editing(document);
+    const start = shown.state.doc;
+    shown.view.dispatch(turnIntoBlocks(shown.state, calloutAt(shown)));
+    const first = shown.state.doc.child(1);
+    expect([first.type.name, first.attrs.key]).toEqual(["table", "b1.0"]);
+    expect(pageEditsSince(start, shown.state.doc)).toEqual([
+      {
+        parent: null,
+        from: 1,
+        to: 2,
+        blocks: [
+          { kind: "keep", key: "b1.0" },
+          { kind: "keep", key: "b1.1" },
+        ],
+      },
+    ]);
+  });
+
+  it("a callout with an empty title and an empty line becomes one empty paragraph", () => {
+    const shown = editing();
+    emptyLineAfterFirst(shown);
+    addCallout(shown, "note");
+    shown.view.dispatch(turnIntoBlocks(shown.state, calloutAt(shown)));
+    expect(blocks(shown).slice(0, 2)).toEqual(["paragraph:Packing.", "paragraph:"]);
+    expect(cursorIn(shown)).toEqual({ block: "paragraph", in: "doc", offset: 0 });
+  });
+
+  it("is one undo step, which puts the callout back", () => {
+    const shown = editing();
+    const start = shown.state.doc;
+    shown.view.dispatch(turnIntoBlocks(shown.state, calloutAt(shown)));
+    expect(undo(shown.state, shown.view.dispatch)).toBe(true);
+    expect(shown.state.doc.eq(start)).toBe(true);
   });
 });

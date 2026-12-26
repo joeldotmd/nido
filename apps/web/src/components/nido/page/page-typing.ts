@@ -15,6 +15,7 @@ import { ReplaceAroundStep, ReplaceStep, type Step } from "@tiptap/pm/transform"
 import { addRowAfter, CellSelection, TableMap } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 import { Extension } from "@tiptap/react";
+import { turnIntoBlocks } from "./callout-kinds";
 import { boxedListsAsTasks, joinTouchingLists } from "./list-joins";
 import { LIST_TYPES, LOCKED_TYPES } from "./page-schema";
 import { markdownSlice, pastable, pastedCells, pasteParser } from "./paste-blocks";
@@ -508,8 +509,23 @@ export function removeEmptyCalloutLine(state: EditorState, dispatch: Dispatch): 
 
 /**
  * Backspace at the start of a callout's first line, its title or the first block of a body with
- * none, or at the start of a named block's body, does nothing: the editor kit would select the block above, and a second Backspace would
- * remove it.
+ * none, turns the callout into its blocks (`turnIntoBlocks`), as one undo step.
+ */
+export function calloutToBlocks(view: EditorView): boolean {
+  const { state } = view;
+  if (!atCalloutStart(state)) return false;
+  const { $from } = state.selection;
+  if ($from.node(-1).type.name !== "callout") return false;
+  view.dispatch(turnIntoBlocks(state, $from.before(-1)));
+  // Typing straight after is a step of its own.
+  view.dispatch(closeHistory(view.state.tr));
+  return true;
+}
+
+/**
+ * Backspace at the start of a named block's body does nothing: the editor kit would select the
+ * block above, and a second Backspace would remove it. A callout's first line turns it into its
+ * blocks first (`calloutToBlocks`).
  */
 export function atCalloutStart(state: EditorState): boolean {
   const { selection } = state;
@@ -829,6 +845,7 @@ export const PageTyping = Extension.create({
         return (
           deleteWidened(state, dispatch) ||
           removeEmptyCalloutLine(state, dispatch) ||
+          calloutToBlocks(editor.view) ||
           atCalloutStart(state) ||
           selectBeside(state, dispatch, "before") ||
           besideCode(state, dispatch, "before") ||

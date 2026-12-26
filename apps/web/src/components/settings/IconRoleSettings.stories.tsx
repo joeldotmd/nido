@@ -99,6 +99,8 @@ export const BlockIcons: Story = {
       "Quote",
       "Code block",
       "Divider",
+      "Table",
+      "Callout",
     ]) {
       await expect(content.getByText(title, { exact: true })).toBeVisible();
       await expect(content.getByRole("button", { name: `Change ${title}` })).toBeEnabled();

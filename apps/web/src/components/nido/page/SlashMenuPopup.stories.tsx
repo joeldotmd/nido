@@ -103,7 +103,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The menu "/" opens in an empty block of a Page, other than code, while the "/" and the letters after it have the link\'s tint. Its rows are Text, Headings, the three lists, Quote, Code block and Divider, then after a line Table, each with its icon, its name drawn the way its block looks, and on desktop its key. "Headings" opens the six at its right, or in place under it where there\'s no room. Letters typed after the "/" filter the rows by the start of a word, each heading directly. With an on-screen keyboard the menu lies full width above the bar over the keyboard, in two columns, and "Headings" opens the six in place on a light gray patch.',
+          'The menu "/" opens in an empty block of a Page, other than code, while the "/" and the letters after it have the link\'s tint. Its rows are Text, Headings, the three lists, Quote, Code block and Divider, then after a line Table and Callout, each with its icon, its name drawn the way its block looks, and a desktop shortcut where available. Divider, Table, and Callout have no shortcut. "Headings" opens the six at its right, or in place under it where there\'s no room. Letters typed after the "/" filter the rows by the start of a word, each heading directly, and a callout\'s kind, such as "warning", finds the one Callout row, with the kind after its name in lighter text. With an on-screen keyboard the menu lies full width above the bar over the keyboard, in two columns, and "Headings" opens the six in place on a light gray patch.',
       },
       story: { inline: false, height: "30rem" },
     },
@@ -123,7 +123,7 @@ const names = (menu: HTMLElement) =>
     .map((row) => row.getAttribute("aria-label"));
 const sixHeadings = ["Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5", "Heading 6"];
 
-/** "/" in an empty block: the eight text blocks in three groups, then Table alone, Text marked. */
+/** "/" in an empty block: the eight text blocks in three groups, then Table and Callout, Text marked. */
 export const Open: Story = {
   play: async () => {
     await waitFor(() =>
@@ -137,6 +137,7 @@ export const Open: Story = {
         "Code block",
         "Divider",
         "Table",
+        "Callout",
       ]),
     );
     await expect(within(blocks()).getAllByRole("separator")).toHaveLength(3);
@@ -185,6 +186,33 @@ export const FilteredTable: Story = {
   },
 };
 
+/** "/warning": one Callout row, with the kind it adds after its name, lighter. */
+export const FilteredKind: Story = {
+  args: { typed: "warning" },
+  play: async () => {
+    await waitFor(() => expect(names(blocks())).toEqual(["Callout, Warning"]));
+    const row = within(blocks()).getByRole("option", { name: "Callout, Warning" });
+    await expect(row).toHaveTextContent(/^CalloutWarning$/);
+    const kind = within(row).getByText("Warning");
+    await expect(getComputedStyle(kind).color).not.toBe(
+      getComputedStyle(within(row).getByText("Callout")).color,
+    );
+  },
+};
+export const FilteredKindDark: Story = { ...FilteredKind, ...dark };
+export const FilteredKindOnAPhone: Story = {
+  ...phone,
+  args: { typed: "warning", keyboard: true },
+  play: async () => {
+    await waitFor(() => expect(blocks()).toHaveAttribute("data-shape", "phone"));
+    await waitFor(() => expect(names(blocks())).toEqual(["Callout, Warning"]));
+  },
+};
+export const FilteredKindOnAPhoneDark: Story = {
+  ...FilteredKindOnAPhone,
+  globals: { ...phone.globals, ...dark.globals },
+};
+
 /** Letters no row has. */
 export const NoMatches: Story = {
   args: { typed: "xyz" },
@@ -212,13 +240,16 @@ export const OnAPhone: Story = {
     await waitFor(() =>
       expect(within(blocks()).getByRole("option", { name: "Text" })).toHaveTextContent(/^Text$/),
     );
-    // Table on its own line after the text blocks, under a line across both columns.
+    // Table on its own line after the text blocks, under a line across both columns, and
+    // Callout beside it.
     const option = (name: string) =>
       within(blocks()).getByRole("option", { name }).getBoundingClientRect();
     const line = within(blocks()).getByRole("separator").getBoundingClientRect();
     await expect(line.top).toBeGreaterThanOrEqual(option("Divider").bottom);
     await expect(option("Table").top).toBeGreaterThanOrEqual(line.bottom);
     await expect(Math.round(option("Table").left)).toBe(Math.round(option("Code block").left));
+    await expect(Math.round(option("Callout").top)).toBe(Math.round(option("Table").top));
+    await expect(Math.round(option("Callout").left)).toBe(Math.round(option("Divider").left));
     await expect(line.width).toBeGreaterThan(option("Text").width * 1.5);
   },
 };

@@ -11,7 +11,8 @@ const ITEM_TYPES = new Set(["listItem", "taskItem"]);
 /** Whether `node` can carry a block's key: the nodes a Page's blocks become. */
 const holdsKey = (node: ProseMirrorNode) => "key" in node.attrs;
 
-const hasId = (blockId: unknown) => typeof blockId === "string" && blockId !== "";
+/** Whether `blockId` is a block's ID, so its ID line is in the file. */
+export const hasId = (blockId: unknown) => typeof blockId === "string" && blockId !== "";
 
 function setKey(tr: Transaction, position: number, key: string | null, blockId: unknown) {
   tr.setNodeAttribute(position, "key", key).setNodeAttribute(position, "blockId", blockId);

@@ -1006,6 +1006,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "content",
   },
+  "nido.block.callout": {
+    title: "Callout",
+    keywords: ["callout", "note", "tip", "warning", "sticky note"],
+    default: { library: "hugeicons", name: "StickyNote02Icon" },
+    hasActiveState: false,
+    group: "content",
+  },
   "nido.block.divider": {
     title: "Divider",
     keywords: ["divider", "rule", "line", "separator"],
