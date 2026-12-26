@@ -6,6 +6,7 @@ import {
   isPageDocumentUnchanged,
   isApiErrorBody,
   isMovePreview,
+  isUploadIncomplete,
   isUnfinishedTransfers,
   isItemListing,
   isItemSummary,
@@ -117,6 +118,15 @@ describe("API answer guards", () => {
     expect(isPageDocument(unchanged)).toBe(false);
   });
 
+  it("checks the path of a skipped upload before showing it", () => {
+    const item = { name: "photos", reason: "folder-in-place" };
+    expect(isUploadIncomplete({ items: [], failed: [item] })).toBe(true);
+    expect(isUploadIncomplete({ items: [], failed: [{ ...item, path: "docs/photos/a" }] })).toBe(
+      true,
+    );
+    expect(isUploadIncomplete({ items: [], failed: [{ ...item, path: 5 }] })).toBe(false);
+  });
+
   it("needs a running move's counts and each conflict's fields, which Rename reads", () => {
     const move = { id: "m", from: "notes.md", to: "meeting-notes.md" };
     const progress = {
@@ -135,6 +145,9 @@ describe("API answer guards", () => {
     const conflict = { code: "target-exists", message: "taken", path: "meeting-notes.md" };
     expect(isMovePreview({ ...move, state: "blocked", conflicts: [conflict] })).toBe(true);
     expect(isMovePreview({ ...move, state: "blocked", conflicts: [{ code: "x" }] })).toBe(false);
+    expect(
+      isMovePreview({ ...move, state: "blocked", conflicts: [{ ...conflict, reason: 42 }] }),
+    ).toBe(false);
     // A Replace's item in the trash needs what restores it.
     const links = { links: "", unfixed: [] };
     const replaced = { id: "e", name: "meeting-notes.md", kind: "file", path: "meeting-notes.md" };

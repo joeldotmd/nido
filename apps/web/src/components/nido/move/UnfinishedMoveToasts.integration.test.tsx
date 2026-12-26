@@ -173,7 +173,7 @@ describe("Unfinished moves", firstPageTest, () => {
     renderNido(nest);
     let stopped = await findToast("didn't finish.");
     fireEvent.click(within(stopped).getByRole("button", { name: "Finish move" }));
-    stopped = await findToast("Unable to move: another move is running in this Nest.");
+    stopped = await findToast("Another move is running in this Nest.");
 
     answers.press = () =>
       HttpResponse.json({ error: { code: "transfer-not-found" } }, { status: 404 });

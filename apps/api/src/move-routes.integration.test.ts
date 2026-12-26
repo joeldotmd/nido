@@ -578,7 +578,7 @@ describe("POST /v1/nests/:nestId/moves/:id/run", () => {
     const blocked = await finished(ready.id);
     expect(blocked).toMatchObject({
       state: "blocked",
-      conflicts: [{ code: "stale-links", path: "inbox/kept.md" }],
+      conflicts: [{ code: "stale-links", reason: "links-changed", path: "inbox/kept.md" }],
     });
     expect(JSON.stringify(blocked)).not.toContain(dir);
     expect(await homeState()).toEqual(before);

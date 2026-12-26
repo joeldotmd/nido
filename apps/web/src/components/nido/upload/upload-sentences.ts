@@ -1,3 +1,4 @@
+import { baseName, parentPath } from "@/lib/nest-path";
 import type {
   UploadClash,
   UploadFailedItem,
@@ -18,7 +19,7 @@ const REASONS: Record<UploadFailureReason, string> = {
   "not-allowed": "the system doesn't allow it",
   "name-too-long": "the name is too long",
   "in-use": "something has the file open",
-  "folder-in-place": "a folder has the name of a file in it",
+  "folder-in-place": "a folder already has the same name as a file in this upload",
   other: "something went wrong",
 };
 
@@ -58,7 +59,7 @@ export const uploaded = (names: readonly string[], folderName: string) =>
 /**
  * An upload that stopped partway: "3 of 5 items uploaded.", then a sentence for each reason, in
  * the order they first appear. A name in `sent` that's in neither `landed` nor `failed` never got
- * read. An item with Core's own sentence gets none here: `failureMessages` lists it.
+ * read. Messages that name paths go through `failureMessages` for inline formatting.
  */
 export function incomplete(
   sent: readonly string[],
@@ -72,20 +73,42 @@ export function incomplete(
     if (!names.includes(name)) names.push(name);
     byReason.set(reason, names);
   };
-  for (const item of failed) if (item.message === undefined) add(failureReason(item), item.name);
+  for (const item of failed)
+    if (item.message === undefined && !skippedPath(item)) add(failureReason(item), item.name);
   const reached = new Set([...landed, ...failed.map((item) => item.name)]);
   for (const name of sent) if (!reached.has(name)) add(STOPPED_FIRST, name);
   const sentences = [...byReason].map(([reason, names]) => `${nameList(names)} didn't: ${reason}.`);
   return [`${landed.length} of ${items(sent.length)} uploaded.`, ...sentences].join(" ");
 }
 
-/**
- * Core's own sentences for items that didn't land, once each, such as the one for a Replace that
- * couldn't move the old item to trash. Paths are in backticks.
- */
-export const failureMessages = (failed: readonly UploadFailedItem[]): string[] => [
-  ...new Set(failed.flatMap((item) => (item.message === undefined ? [] : [item.message]))),
-];
+/** A merge reports the top folder as the item and the skipped file by its destination. */
+function skippedPath(item: UploadFailedItem) {
+  return item.reason === "folder-in-place" ? item.path : undefined;
+}
+
+/** Limit the list of skipped files without hiding other errors in the same upload. */
+export function failureMessages(failed: readonly UploadFailedItem[]): string[] {
+  const messages = new Set<string>();
+  const skipped = new Set<string>();
+  for (const item of failed) {
+    if (item.message !== undefined) {
+      messages.add(item.message);
+      continue;
+    }
+    const path = skippedPath(item);
+    if (!path || skipped.has(path)) continue;
+    skipped.add(path);
+    if (skipped.size > LISTED_NAMES) continue;
+    const name = baseName(path);
+    messages.add(`A folder named \`${name}\` already exists in \`${parentPath(path)}\`.`);
+  }
+  const more = skipped.size - LISTED_NAMES;
+  if (more > 0)
+    messages.add(
+      more === 1 ? "1 more file wasn't uploaded." : `${more} more files weren't uploaded.`,
+    );
+  return [...messages];
+}
 
 /** Whether Merge fits `clash`: a folder uploaded where a folder has its name. */
 export const canMerge = (clash: UploadClash, kind: UploadItem["kind"]) =>

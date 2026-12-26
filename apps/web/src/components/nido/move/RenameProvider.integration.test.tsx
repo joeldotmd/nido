@@ -282,7 +282,7 @@ describe("Rename", () => {
     const { field } = await rename();
     await waitFor(() => expect(field).toHaveAttribute("aria-invalid", "true"));
     expect(field).toHaveAccessibleDescription(
-      "Unable to rename: another file with this name (meeting-notes.txt) already exists in this folder.",
+      "A file or folder named meeting-notes.txt already exists at this location. Choose a different name.",
     );
     expect(field).not.toHaveAttribute("readonly");
     expect(field).toHaveFocus();
@@ -299,7 +299,8 @@ describe("Rename", () => {
     fireEvent.change(field, { target: { value: "notes/meeting-notes.txt" } });
     fireEvent.keyDown(field, { key: "Enter" });
     expect(field).toHaveAttribute("aria-invalid", "true");
-    expect(field).toHaveAccessibleDescription("Unable to rename: a name can't have / in it.");
+    expect(screen.getByRole("alert")).toHaveTextContent("A name can't contain /.");
+    expect(field).toHaveAccessibleDescription(/^A name can't contain \/ ?\.$/);
     expect(started).toEqual([]);
   });
 
@@ -315,7 +316,7 @@ describe("Rename", () => {
     );
     const { field } = await rename();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to rename: it took too long to start. Try again.",
+      "The rename took too long to start. Try again.",
     );
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(started).toHaveLength(2));
@@ -372,9 +373,7 @@ describe("Rename", () => {
     fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await afterPolls(() =>
-      expect(
-        screen.getByText("Unable to rename: the disk is full. Nothing was changed."),
-      ).toBeDefined(),
+      expect(screen.getByText("The disk is full. Nothing was changed.")).toBeDefined(),
     );
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
   });
@@ -403,8 +402,8 @@ describe("Rename", () => {
     fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await afterPolls(() =>
-      expect(screen.getByText(/^Unable to rename/)).toHaveTextContent(
-        "Unable to rename resources/samples/notes.txt: The move's record can't be read.",
+      expect(screen.getByText(/^The move's record/)).toHaveTextContent(
+        "The move's record can't be read.",
       ),
     );
     const move = page.queryClient
@@ -427,8 +426,8 @@ describe("Rename", () => {
       ),
     );
     await rename();
-    expect((await screen.findByText(/^Unable to rename/, {}, { timeout: 3000 })).textContent).toBe(
-      "Unable to rename: another move is running in this Nest.",
+    expect((await screen.findByText(/^Another move/, {}, { timeout: 3000 })).textContent).toBe(
+      "Another move is running in this Nest.",
     );
     expect(runs).toHaveLength(1);
   });

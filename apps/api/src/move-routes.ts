@@ -130,7 +130,8 @@ function conflictsAnswer(
   nest: RegisteredNest,
   conflicts: readonly ContentTransferConflict[],
 ): MovePreviewConflict[] {
-  return conflicts.map(({ code, message, path, protectedName }) => ({
+  return conflicts.map(({ code, message, path, protectedName, reason }) => ({
+    ...(reason && { reason }),
     code,
     message: fromNestTop(nest, message),
     path,

@@ -59,12 +59,15 @@ export function snapshotEntry(
   return snapshot.entries.find((entry) => entry.path === path);
 }
 
+/** Distinguish a missing source from a child we couldn't read while scanning it. */
+export class MissingTransferSource extends Error {}
+
 export async function scanTransferSnapshot(
   fs: TransferFileSystem,
   absolutePath: string,
 ): Promise<ContentTransferSnapshot> {
   const root = await fs.stat(absolutePath);
-  if (!root) throw new Error(`Transfer source does not exist: "${absolutePath}"`);
+  if (!root) throw new MissingTransferSource(`Transfer source does not exist: "${absolutePath}"`);
   if (root.kind === "symlink") throw new Error("Transfer source cannot be a filesystem symlink");
   if (root.kind !== "file" && root.kind !== "directory") {
     throw new Error("Transfer source contains an unsupported filesystem entry");

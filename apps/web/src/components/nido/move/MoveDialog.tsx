@@ -2,7 +2,7 @@ import type { ItemSummary } from "@nido/core/content-contract";
 import { useState } from "react";
 import { Dialog } from "@nido/ui";
 import { parentPath } from "@/lib/nest-path";
-import { nameHasSlash } from "./move-sentences";
+import { NAME_HAS_SLASH } from "./move-sentences";
 import { MoveDialogContent } from "./MoveDialogContent";
 
 /**
@@ -39,7 +39,7 @@ export function MoveDialog({
         onNameChange={setName}
         folder={folder}
         onFolderChange={setFolder}
-        fieldError={hasSlash ? nameHasSlash(false) : null}
+        fieldError={hasSlash ? NAME_HAS_SLASH : null}
         canMove={open && name !== "" && to !== item.path && !hasSlash}
         onMove={() => {
           onMove(to);

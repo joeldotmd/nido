@@ -431,6 +431,7 @@ export async function executeContentTransfer(
           "stale-source",
           "Transfer approval does not match the reviewed plan",
           plan.sourcePath,
+          "approval-mismatch",
         ),
       ],
     };
@@ -492,7 +493,14 @@ async function runPlannedTransfer(
   if (!plan.snapshot || !plan.nestRootPath) {
     return {
       status: "blocked",
-      conflicts: [transferConflict("stale-source", "Plan is not executable", plan.sourcePath)],
+      conflicts: [
+        transferConflict(
+          "stale-source",
+          "Plan is not executable",
+          plan.sourcePath,
+          "plan-incomplete",
+        ),
+      ],
     };
   }
 

@@ -3,7 +3,7 @@ import { http } from "msw";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { Dialog } from "@nido/ui";
 import { storyWorkspace, withWorkspace } from "../../../../.storybook/story-router";
-import { nameHasSlash } from "./move-sentences";
+import { NAME_HAS_SLASH } from "./move-sentences";
 import { MoveDialogContent } from "./MoveDialogContent";
 
 const meta = {
@@ -144,11 +144,11 @@ export const NestTop: Story = {
 
 /** A `/` in the name: the field says why, and Move stays off. */
 export const NameHasSlash: Story = {
-  args: { name: "old/notes.txt", fieldError: nameHasSlash(false) },
+  args: { name: "old/notes.txt", fieldError: NAME_HAS_SLASH },
   play: async () => {
     await expect(
       within(document.body).getByRole("textbox", { name: "Name" }),
-    ).toHaveAccessibleDescription("Unable to move: a name can't have / in it.");
+    ).toHaveAccessibleDescription(/^A name can't contain \/ ?\.$/);
     await expect(within(dialog()).getByRole("button", { name: "Move" })).toBeDisabled();
   },
 };

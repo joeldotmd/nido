@@ -116,6 +116,18 @@ export const IncompleteForSeveralReasons: Story = {
   ),
 };
 
+export const FolderInPlace: Story = {
+  args: {
+    shown: {
+      toast: "incomplete",
+      sent: ["photos", "other.txt"],
+      landed: ["other.txt"],
+      failed: [{ name: "photos", reason: "folder-in-place", path: "docs/photos/notes" }],
+    },
+  },
+  play: says("1 of 2 items uploaded. A folder named notes already exists in docs/photos."),
+};
+
 export const Refused: Story = {
   args: {
     shown: {
