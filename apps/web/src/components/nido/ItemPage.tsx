@@ -41,7 +41,7 @@ const modeOf = (modes: readonly ItemMode[], requested: ItemMode | undefined): It
 export const shownMode = (item: ItemSummary, requested: ItemMode | undefined): ItemMode =>
   modeOf(item.modes, requested);
 
-const KIND_NAMES: Record<string, string> = { d: "folder", p: "Page", f: "file" };
+const KIND_NAMES: Record<string, string> = { d: "folder", p: "page", f: "file" };
 
 /** Announce the title when known. Otherwise use the item kind from the address. */
 function loadingStatus(title: string | null, kind: string | undefined): string {

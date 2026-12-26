@@ -501,7 +501,7 @@ describe("live changes", firstPageTest, () => {
     change({ type: "folder-changed", path: "resources" });
     void router.navigate({ href: `${nest}/p/health-${compactId(health.id!)}` });
     expect(
-      await screen.findByText("Unable to load this Page. It isn't there anymore."),
+      await screen.findByText("Unable to load this page. It isn't there anymore."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Goals" })).toBeNull();
   });

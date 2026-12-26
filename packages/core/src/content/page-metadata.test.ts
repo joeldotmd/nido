@@ -13,14 +13,14 @@ function messageFor(frontmatter: string): string {
 
 describe("broken Page metadata in plain words", () => {
   test("an ID that isn't a UUIDv7, or isn't text", () => {
-    const expected = "Unable to read this Page's metadata: its ID isn't valid.";
+    const expected = "Unable to read this page's metadata: its ID isn't valid.";
     expect(messageFor("nido:\n  schema: nido.page.v1\n  id: not-a-uuid")).toBe(expected);
     expect(messageFor("nido:\n  schema: nido.page.v1\n  id: 12")).toBe(expected);
   });
 
   test("several problems, each named once", () => {
     expect(messageFor("nido:\n  schema: other\n  id: x\n  role: boss")).toBe(
-      "Unable to read this Page's metadata: its schema isn't `nido.page.v1`, its ID isn't valid, and its role isn't project, area, resource, or work-item.",
+      "Unable to read this page's metadata: its schema isn't `nido.page.v1`, its ID isn't valid, and its role isn't project, area, resource, or work-item.",
     );
   });
 
@@ -29,7 +29,7 @@ describe("broken Page metadata in plain words", () => {
       "its ID isn't valid and its tags aren't a list of names",
     );
     expect(messageFor("nido: hello")).toBe(
-      "Unable to read this Page's metadata: its `nido:` block isn't a list of fields.",
+      "Unable to read this page's metadata: its `nido:` block isn't a list of fields.",
     );
   });
 
@@ -41,7 +41,7 @@ describe("broken Page metadata in plain words", () => {
 
   test("YAML that can't be read names its line", () => {
     expect(messageFor("title: ok\nnido: [a")).toBe(
-      "Unable to read this Page's metadata: its frontmatter isn't valid YAML (line 3).",
+      "Unable to read this page's metadata: its frontmatter isn't valid YAML (line 3).",
     );
   });
 
@@ -63,22 +63,22 @@ describe("broken Page metadata in plain words", () => {
 
   test("another error keeps its own first line", () => {
     expect(invalidPageMetadataMessage(new Error("Odd failure\nmore detail"))).toBe(
-      "Unable to read this Page's metadata: Odd failure.",
+      "Unable to read this page's metadata: Odd failure.",
     );
   });
 
   test("another error's own period isn't doubled, and an empty one still reads", () => {
     expect(invalidPageMetadataMessage(new Error("Something failed."))).toBe(
-      "Unable to read this Page's metadata: Something failed.",
+      "Unable to read this page's metadata: Something failed.",
     );
     expect(invalidPageMetadataMessage(new Error(""))).toBe(
-      "Unable to read this Page's metadata: it couldn't be read.",
+      "Unable to read this page's metadata: it couldn't be read.",
     );
   });
 
   test("a reason already in words", () => {
     expect(invalidPageMetadataMessage("its frontmatter doesn't end within the first 64 KiB")).toBe(
-      "Unable to read this Page's metadata: its frontmatter doesn't end within the first 64 KiB.",
+      "Unable to read this page's metadata: its frontmatter doesn't end within the first 64 KiB.",
     );
   });
 });

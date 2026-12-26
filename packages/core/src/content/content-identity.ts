@@ -27,12 +27,12 @@ export async function identifyNonPageContent(
   const stat = await fs.stat(resolved.absolutePath);
   if (!stat || (stat.kind !== "file" && stat.kind !== "directory")) {
     throw new Error(
-      `Only regular files and Containers can receive non-Page identity: "${inputPath}"`,
+      `Only regular files and Containers can receive non-page identity: "${inputPath}"`,
     );
   }
 
   if (stat.kind === "file" && extname(resolved.absolutePath).toLowerCase() === ".md") {
-    throw new Error(`Markdown is a Page and keeps its ID in its frontmatter: "${inputPath}"`);
+    throw new Error(`Markdown is a page and keeps its ID in its frontmatter: "${inputPath}"`);
   }
   if (stat.kind === "directory") {
     const pageStat = await fs.stat(join(resolved.absolutePath, "page.md"));
@@ -49,7 +49,7 @@ export async function identifyNonPageContent(
     const kind = stat.kind === "file" ? "file" : "container";
     const samePath = activeRecordsFor(records, resolved.relativePath, kind);
     if (samePath.length > 1) {
-      throw new Error(`Multiple non-Page identity records target "${resolved.relativePath}"`);
+      throw new Error(`Multiple non-page identity records target "${resolved.relativePath}"`);
     }
     if (samePath[0]) return { record: samePath[0], reused: true };
 

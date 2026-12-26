@@ -58,7 +58,7 @@ test("Enter right after the last letter links the Page those letters find, not o
   await writeFile(nido.at("inbox", "search-quick", "Numbat field notes.md"), "# Notes\n");
   await endOf(page, "See also");
   await page.keyboard.type(" [[");
-  await expect(search(page).getByText("Type to search Pages")).toBeVisible();
+  await expect(search(page).getByText("Type to search pages")).toBeVisible();
   // A steady hand: the search waits for typing to pause, so no list for the letters is in yet.
   await page.keyboard.type("numbat", { delay: 60 });
   await page.keyboard.press("Enter");
@@ -77,7 +77,7 @@ test('@ opens the list at once under "Type to search Pages"; Escape leaves the "
   const { file } = await openPage(page, nido, "search-at", "# Trip\n\nAsk\n");
   await endOf(page, "Ask");
   await page.keyboard.type(" @");
-  await expect(search(page).getByText("Type to search Pages")).toBeVisible();
+  await expect(search(page).getByText("Type to search pages")).toBeVisible();
   await expect(rows(page).first()).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await expect(search(page)).toBeHidden();
@@ -104,10 +104,10 @@ test("the Link box finds Pages by letters, not under a link, and a pick links th
   await expect(rows(page)).toHaveCount(0);
 
   await page.keyboard.type("https://example.com/tram");
-  await expect(box(page).getByText("No Pages match.")).toBeHidden();
+  await expect(box(page).getByText("No pages match.")).toBeHidden();
   await expect(rows(page)).toHaveCount(0);
   await field.fill("qqqzzz");
-  await expect(box(page).getByText("No Pages match.")).toBeVisible();
+  await expect(box(page).getByText("No pages match.")).toBeVisible();
   await field.fill("wombat tram");
   await expect(box(page).getByRole("option", { name: "Wombat tram plan.md" })).toBeVisible();
   await page.keyboard.press("Enter");

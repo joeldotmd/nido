@@ -179,13 +179,13 @@ export function SidebarTree({
   if (first?.type === "loading" && first.depth === 0) {
     return (
       <SidebarRowsSkeleton
-        label={pagesOnly ? "Loading Pages" : "Loading folders"}
+        label={pagesOnly ? "Loading pages" : "Loading folders"}
         className="px-1.5"
       />
     );
   }
   if (pagesOnly && first?.type === "empty" && first.depth === 0) {
-    return <p className="text-ui-sm text-muted-foreground px-3.5">No Pages yet</p>;
+    return <p className="text-ui-sm text-muted-foreground px-3.5">No pages yet</p>;
   }
 
   const tree = (

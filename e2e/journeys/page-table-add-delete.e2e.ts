@@ -45,7 +45,7 @@ test('"/table" adds a table of 3 columns, a header row and 2 rows; what\'s typed
   await endOf(page, "Camping list");
   await page.keyboard.press("Enter");
   await page.keyboard.type("/table", { delay: 30 });
-  const menu = page.getByRole("listbox", { name: "Blocks" });
+  const menu = page.getByRole("listbox", { name: "Block menu" });
   await expect(menu.getByRole("option")).toHaveText(["Table"]);
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);

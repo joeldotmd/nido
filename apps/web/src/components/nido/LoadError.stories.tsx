@@ -50,10 +50,10 @@ export const NotFound: Story = {
 };
 
 export const UnexpectedError: Story = {
-  args: { subject: "Page", error: new Error("boom") },
+  args: { subject: "page", error: new Error("boom") },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByRole("alert")).toHaveTextContent(
-      "Unable to load this Page. Nido ran into a problem.",
+      "Unable to load this page. Nido ran into a problem.",
     );
   },
 };

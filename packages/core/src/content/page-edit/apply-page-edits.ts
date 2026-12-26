@@ -148,7 +148,7 @@ function checkEdit(edit: PageEdit, document: StartDocument): void {
   ) {
     throw new Refused(
       "malformed",
-      `The run ${from} to ${to} isn't inside ${edit.parent ?? "the Page"}.`,
+      `The run ${from} to ${to} isn't inside ${edit.parent ?? "the page"}.`,
     );
   }
   const run = children.slice(from, to).map((child) => child.key);

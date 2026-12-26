@@ -53,7 +53,7 @@ describe("trashEmptyText", () => {
       body: "Items you move to trash show up here.",
     });
     expect(trashEmptyText("pages")).toEqual({
-      title: "No Pages in the trash",
+      title: "No pages in the trash",
       body: "Pages you move to trash show up here.",
     });
     expect(trashEmptyText("projects").title).toBe("No Projects in the trash");

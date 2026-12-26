@@ -13,7 +13,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The Pages context's home view: the demo Nest's Pages, grouped by the folder they're in, each group in a ContentsTable without the Type column. Its floating + offers New page, which makes an Untitled Page at the Nest's top at once and opens it.",
+          "The pages context's home view: the demo Nest's pages, grouped by the folder they're in, each group in a ContentsTable without the Type column. Its floating + offers New page, which makes an Untitled page at the Nest's top at once and opens it.",
       },
       story: { inline: false, height: "32rem" },
     },
@@ -69,7 +69,7 @@ export const AddNewPagePhoneDark: Story = {
 export const Loading: Story = {
   parameters: { demoState: "slow" },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("status")).toHaveAccessibleName("Loading Pages");
+    await expect(within(canvasElement).getByRole("status")).toHaveAccessibleName("Loading pages");
   },
 };
 
@@ -77,7 +77,7 @@ export const Failing: Story = {
   parameters: { demoState: "error" },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unable to load this list of Pages.",
+      "Unable to load this list of pages.",
     );
   },
 };
@@ -87,6 +87,6 @@ export const NoPages: Story = {
     demoHandlers: [http.get("/v1/nests/:nestId/pages", () => HttpResponse.json({ groups: [] }))],
   },
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText("No Pages yet")).toBeVisible();
+    await expect(await within(canvasElement).findByText("No pages yet")).toBeVisible();
   },
 };

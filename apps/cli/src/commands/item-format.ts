@@ -87,7 +87,7 @@ export function formatPageGroups(
   iconMode: CliIconMode = "auto",
   platform: CliPlatform = process.platform,
 ): string[] {
-  if (groups.length === 0) return ["No Pages yet."];
+  if (groups.length === 0) return ["No pages yet."];
   const icons = getCliIcons(iconMode);
   const widths = columnWidths(
     groups.flatMap((group) => group.pages),

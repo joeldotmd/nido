@@ -74,7 +74,7 @@ export class ContentReadError extends Error {
 function unreadableEntryReason(entryKind: string): string {
   if (entryKind === "symlink") return "it's a symlink";
   if (entryKind === "invalid-reference") return "it's a reference whose target is missing";
-  return "it isn't a file, a Page, or a folder";
+  return "it isn't a file, a page, or a folder";
 }
 
 /** The bytes as UTF-8 text, or null when they hold a zero byte or aren't valid UTF-8. */

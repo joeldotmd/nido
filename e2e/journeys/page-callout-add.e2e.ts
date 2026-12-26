@@ -21,7 +21,7 @@ test('"/callout" adds a Note and saves the typed text, then Undo removes the tex
   await endOf(page, "Packing.");
   await page.keyboard.press("Enter");
   await page.keyboard.type("/callout", { delay: 30 });
-  const menu = page.getByRole("listbox", { name: "Blocks" });
+  const menu = page.getByRole("listbox", { name: "Block menu" });
   await expect(menu.getByRole("option")).toHaveText(["Callout"]);
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);
@@ -62,7 +62,7 @@ test('"/warning" finds one Callout row, with its kind after it, which adds a war
   await endOf(page, "Trail notes");
   await page.keyboard.press("Enter");
   await page.keyboard.type("/warning", { delay: 30 });
-  const menu = page.getByRole("listbox", { name: "Blocks" });
+  const menu = page.getByRole("listbox", { name: "Block menu" });
   await expect(menu.getByRole("option")).toHaveCount(1);
   await expect(menu.getByRole("option", { name: "Callout, Warning" })).toHaveText("CalloutWarning");
   await page.keyboard.press("Enter");

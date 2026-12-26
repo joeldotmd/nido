@@ -14,6 +14,9 @@ describe("catalog finding text", () => {
     expect(recordKindChangedText("archive", "file", "container")).toBe(
       "Unable to use the ID record for `archive`: it was recorded as a file, but it's a folder now.",
     );
+    expect(recordKindChangedText("notes", "file", "page")).toBe(
+      "Unable to use the ID record for `notes`: it was recorded as a file, but it's a page now.",
+    );
     expect(duplicatePageIdText(["a", "b"], "ID1")).toBe(
       "Unable to tell `a` and `b` apart: they have the same ID (ID1).",
     );

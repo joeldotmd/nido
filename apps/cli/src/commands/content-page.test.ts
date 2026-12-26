@@ -91,7 +91,7 @@ describe("content Page CLI", () => {
       }),
     ).toBe(true);
 
-    expect(output).toEqual([`Already a Page: ${CLI_ICONS.page} notes.md (Page)`, "Changes: None"]);
+    expect(output).toEqual([`Already a page: ${CLI_ICONS.page} notes.md (Page)`, "Changes: None"]);
   });
 
   test("converts an existing Container to Project and treats canonical Projects as idempotent", async () => {
@@ -156,6 +156,6 @@ describe("content Page CLI", () => {
 
     expect(success).toBe(true);
     expect(output).toContain(`In: ${CLI_ICONS.directory} manual`);
-    expect(output).toContain(`Converted existing Page: ${CLI_ICONS.success} Yes`);
+    expect(output).toContain(`Converted existing page: ${CLI_ICONS.success} Yes`);
   });
 });

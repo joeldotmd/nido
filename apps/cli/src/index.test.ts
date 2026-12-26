@@ -1960,7 +1960,7 @@ describe("@nido/cli", () => {
       } finally {
         console.info = originalInfo;
       }
-      expect(output.join("\n")).toMatch(/\n {2}--pages-only +Show only Nido Pages *\n/);
+      expect(output.join("\n")).toMatch(/\n {2}--pages-only +Show only Nido pages *\n/);
     }
   });
 

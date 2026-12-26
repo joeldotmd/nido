@@ -472,7 +472,7 @@ projects
 - Align the paths and the opening parenthesis across all groups.
 - `--pages-only` lists only the Nido Pages (folders with a `page.md`): plain Markdown files are
   left out.
-- With no Pages it prints "No Pages yet."
+- With no pages it prints "No pages yet."
 - Outside a Nest, it stops with "Pages failed: Current path is not inside a registered Nido
   Nest".
 
@@ -602,7 +602,7 @@ the item was last seen if the catalog remembers one.
   without Nido frontmatter.
 - Page when piped/redirected -> write raw Markdown body so normal shell composition stays predictable.
 - Page with invalid Nido metadata -> still write the body, and print the issue as a yellow warning on stderr
-  ("Unable to read this Page's metadata: its ID isn't valid."). The read succeeds.
+  ("Unable to read this page's metadata: its ID isn't valid."). The read succeeds.
 - `--raw` -> write raw Markdown body even in an interactive terminal.
 - UTF-8 File -> write the file contents exactly; page long interactive output without changing piped output.
 - Container -> render its generated-container children using the shared list formatter.
@@ -675,7 +675,7 @@ Commands:
   list [path]                  List content
   tree [path]                  Show content hierarchy
   projects                     List the current Nest's Projects
-  pages                        List the current Nest's Pages by folder
+  pages                        List the current Nest's pages by folder
   find <name>                  Find items by name across the current Nest
   inspect [path]               Inspect content details
   read <path>                  Read content

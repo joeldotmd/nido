@@ -32,7 +32,7 @@ describe("content read CLI on real files", () => {
       expect(success).toBe(true);
       expect(written).toEqual(["# Broken\n"]);
       expect(errors).toHaveLength(1);
-      expect(errors[0]).toStartWith("Unable to read this Page's metadata: ");
+      expect(errors[0]).toStartWith("Unable to read this page's metadata: ");
     } finally {
       await rm(root, { recursive: true, force: true });
     }

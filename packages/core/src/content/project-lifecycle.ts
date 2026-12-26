@@ -135,11 +135,11 @@ export async function promoteProjectRoot(
     const raw = await fs.readText(pagePath);
     const metadata = readNidoPageMetadata(raw);
     if (!metadata) {
-      throw new Error(`Existing page.md is not a canonical Nido Page: "${folderPath}"`);
+      throw new Error(`Existing page.md is not a canonical Nido page: "${folderPath}"`);
     }
     if (metadata.role && metadata.role !== "project") {
       throw new Error(
-        `Existing Page already has role "${metadata.role}" and cannot be silently changed to Project: "${folderPath}"`,
+        `Existing page already has role "${metadata.role}" and cannot be silently changed to Project: "${folderPath}"`,
       );
     }
     if (metadata.role !== "project") {
@@ -147,7 +147,7 @@ export async function promoteProjectRoot(
     }
     const page = await inspectContent(rootPath, resolved.relativePath, { fs });
     if (!("kind" in page) || page.kind !== "page") {
-      throw new Error("Canonical Project did not normalize as a Page");
+      throw new Error("Canonical Project did not normalize as a page");
     }
     return { id: metadata.id, page, reused: metadata.role === "project" };
   }

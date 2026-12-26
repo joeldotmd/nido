@@ -594,7 +594,7 @@ export const SETTING_TEXT = {
   },
   "editor.openInNewTab": {
     title: "Open items in new tabs",
-    description: "Open folders, Pages, and files in a new tab instead of the current one.",
+    description: "Open folders, pages, and files in a new tab instead of the current one.",
   },
   "editor.tabCloseButtons": {
     title: "Close buttons on tabs",
@@ -635,7 +635,7 @@ export const SETTING_TEXT = {
   },
   "pages.sortOrder": {
     title: "Sort order",
-    description: "How Pages are ordered in the Pages list.",
+    description: "How pages are ordered in the pages list.",
   },
   "source.warnAboveMB": {
     title: "Warning limit",
@@ -651,7 +651,7 @@ export const SETTING_TEXT = {
   },
   "pages.warnAboveBlocks": {
     title: "Warning limit",
-    description: "Ask before opening a Page with more blocks than this.",
+    description: "Ask before opening a page with more blocks than this.",
   },
   "pages.checkSpelling": {
     title: "Check spelling",
@@ -928,7 +928,7 @@ export const SORT_ORDER_FIELD_TEXT = {
   "pages.sortOrder": {
     by: {
       title: "Sort by",
-      description: "Order Pages and their folder groups by name, date, kind, or size.",
+      description: "Order pages and their folder groups by name, date, kind, or size.",
     },
     direction: SORT_DIRECTION_TEXT,
   },

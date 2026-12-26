@@ -46,7 +46,7 @@ export const ITEM_ACTIONS = {
   "copy-path": { label: "Copy path", icon: "ui.action.copy", disabled: false },
   "copy-full-path": { label: "Copy full path", icon: "ui.action.copy", disabled: false },
   "copy-contents": {
-    label: "Copy Page contents",
+    label: "Copy page contents",
     icon: "ui.action.copy-contents",
     disabled: false,
   },

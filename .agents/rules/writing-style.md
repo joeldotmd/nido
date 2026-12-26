@@ -148,6 +148,8 @@ Every title, label, description, section and category name in Nido's interface f
 9. **Paths:** show a path in text as code. A path in a message follows the backtick rule in `.agents/rules/cli-output.md` ("Basic rules"). Breadcrumbs and lists of items keep their own look.
 10. **Durations:** follow "Durations" above, rule 2 ("after 15 seconds", or "15s" where room is tight).
 11. **Lists:** in a list of three or more, put a comma before the last "and" or "or" (the serial comma): "glass, solid, or dark glass". Two items take no comma ("grid or list").
+12. **Pages:** Use sentence case in interface text and docs. Capitalize "Page" or "Pages" when it stands alone or starts a label, placeholder, screen reader name, or sentence ("Page", "Page name or link", "Pages list", "Pages moved to position 2 of 4"). Use lowercase after the first word ("Copy page contents", "Move this page to…", "3 pages", "Delete this page?"). Keep the capital, and leave out "Nido", when the type's name stands alone, as in a table's Type column ("Page", "Project"). Keep the capital too when a text names the Pages tab or view itself ("Closed Pages", "Move Pages up").
+13. **Block menu:** Call the menu you open by typing `/` the "block menu" in labels, tooltips, screen reader names, help text, and docs. Keep `/` when explaining which key to type.
 
 ### Interface wording examples
 

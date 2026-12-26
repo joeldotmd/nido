@@ -473,7 +473,7 @@ describe("the Trash's switch", () => {
 
     fireEvent.click(pressed("Pages"));
     expect(
-      await screen.findByRole("heading", { level: 1, name: "No Pages in the trash" }, firstPage),
+      await screen.findByRole("heading", { level: 1, name: "No pages in the trash" }, firstPage),
     ).toBeVisible();
     expect(screen.getByText("Pages you move to trash show up here.")).toBeVisible();
 

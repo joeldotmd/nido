@@ -23,7 +23,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "An item's page while its details haven't arrived (`item` null): the page it will be, in the mode it will most likely show in. The Nest's crumb, the actions (not usable yet) and each mode's header show at once; the item's name is a placeholder as long as the address's title, unless memory or its open tab has it. The mode comes from `?mode=` or Core's guess from the address's kind and title: `p` a Page, `d` Contents, a file by its name (`script-ts` Source, `sample-png` Preview). Contents loads in the folder's own layout (`loadingFolderKey`, a `folderLayoutKey`), else the Layout setting.",
+          "An item's page while its details haven't arrived (`item` null): the page it will be, in the mode it will most likely show in. The Nest's crumb, the actions (not usable yet) and each mode's header show at once; the item's name is a placeholder as long as the address's title, unless memory or its open tab has it. The mode comes from `?mode=` or Core's guess from the address's kind and title: `p` a page, `d` Contents, a file by its name (`script-ts` Source, `sample-png` Preview). Contents loads in the folder's own layout (`loadingFolderKey`, a `folderLayoutKey`), else the Layout setting.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -173,7 +173,7 @@ export const LoadingContentsInItsOwnLayout: Story = {
 export const LoadingPage: Story = {
   play: async ({ canvasElement }) => {
     await expectRealBar(canvasElement);
-    await expectStatus(canvasElement, "Loading Page");
+    await expectStatus(canvasElement, "Loading page");
     // No title above a Page, not even a placeholder, and no empty heading.
     await expect(within(canvasElement).queryByRole("heading")).toBeNull();
     await expectFilled(canvasElement);

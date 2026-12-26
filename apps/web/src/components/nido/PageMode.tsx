@@ -183,7 +183,7 @@ export function PageMode({
             blocks={pagePlaceholderBlocks(known?.seed ?? "", item?.size ?? known?.size ?? null)}
           />
         ) : failed ? (
-          <LoadError subject="Page" error={read.error} onRetry={() => void read.refetch()} />
+          <LoadError subject="page" error={read.error} onRetry={() => void read.refetch()} />
         ) : (
           <>
             <MetadataNotice document={read.data} />
@@ -191,7 +191,7 @@ export function PageMode({
               <FileCard
                 item={item}
                 downloadPath={sourcePath(item)}
-                message={`This Page has ${count.format(blocks)} blocks, over the warning limit (${count.format(warnAbove)}). Opening it may be slow.`}
+                message={`This page has ${count.format(blocks)} blocks, over the warning limit (${count.format(warnAbove)}). Opening it may be slow.`}
                 actions={
                   <>
                     <Button onClick={() => setForcedPage(item.id ?? item.path)}>Open anyway</Button>

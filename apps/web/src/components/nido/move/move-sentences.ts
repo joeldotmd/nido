@@ -54,7 +54,7 @@ export function conflictError(
         const { name, ownName } = conflict.protectedName;
         return {
           message: ownName
-            ? `Unable to ${verb}: A ${page ? "Page" : folder ? "folder" : "file"} can't be named ${code(name)}.`
+            ? `Unable to ${verb}: A ${page ? "page" : folder ? "folder" : "file"} can't be named ${code(name)}.`
             : `Unable to ${verb}: Items can't be ${verb}d into ${code(name)}.`,
         };
       }

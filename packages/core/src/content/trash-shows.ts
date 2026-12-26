@@ -45,7 +45,10 @@ export function trashEmptyText(show: TrashShow): { title: string; body: string }
     return { title: "Trash is empty", body: "Items you move to trash show up here." };
   }
   const label = TRASH_SHOW_LABELS[show];
-  return { title: `No ${label} in the trash`, body: `${label} you move to trash show up here.` };
+  return {
+    title: `No ${show === "pages" ? "pages" : label} in the trash`,
+    body: `${label} you move to trash show up here.`,
+  };
 }
 
 /** `items` is how many items `show`'s Trash lists: 1 or more. */

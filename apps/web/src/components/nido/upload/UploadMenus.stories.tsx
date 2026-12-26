@@ -18,7 +18,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Contents' floating +, at the bottom right of the folder shown, on desktop and phones: it opens New page, which makes an Untitled Page in that folder at once and opens it, New folder and New file, which ask for the name in a dialog and make the item in that folder, New project, which opens the New project dialog with Location at that folder, then Upload files and Upload folder into it. A browser's picker chooses files or one folder, not both, hence two upload rows. The same two upload rows are in More actions and in the right-click menu of every folder, folder Page and Project, of Contents' empty space, and of the Explorer's (into the Nest's top).",
+          "Contents' floating +, at the bottom right of the folder shown, on desktop and phones: it opens New page, which makes an Untitled page in that folder at once and opens it, New folder and New file, which ask for the name in a dialog and make the item in that folder, New project, which opens the New project dialog with Location at that folder, then Upload files and Upload folder into it. A browser's picker chooses files or one folder, not both, hence two upload rows. The same two upload rows are in More actions and in the right-click menu of every folder, folder page and Project, of Contents' empty space, and of the Explorer's (into the Nest's top).",
       },
     },
   },

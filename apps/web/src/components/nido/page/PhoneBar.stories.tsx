@@ -91,7 +91,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The bar fixed above a phone's on-screen keyboard while a Page is typed in: the block type, Bold, Italic, Underline, Strikethrough and Code, \"Link\", then Undo and Redo, in four groups with dividers. The block-type button shows the type's icon and opens the \"/\" menu's rows above the bar, with the block's type marked. A style that's on has the gray circle; Undo and Redo are dimmed with nothing to undo or redo. On a phone too narrow for it, the bar scrolls sideways with a button cut at the edge.",
+          "The bar fixed above a phone's on-screen keyboard while a page is typed in: the block type, Bold, Italic, Underline, Strikethrough and Code, \"Link\", then Undo and Redo, in four groups with dividers. The block-type button shows the type's icon and opens the block menu's rows above the bar, with the block's type marked. A style that's on has the gray circle; Undo and Redo are dimmed with nothing to undo or redo. On a phone too narrow for it, the bar scrolls sideways with a button cut at the edge.",
       },
       story: { inline: false, height: "52rem" },
     },
@@ -154,12 +154,12 @@ export const BlockTypes: Story = {
   play: async () => {
     await waitFor(() => expect(barButton("Block type")).toBeEnabled());
     await userEvent.click(barButton("Block type"));
-    const list = await screen.findByRole("listbox", { name: "Blocks" });
+    const list = await screen.findByRole("listbox", { name: "Block menu" });
     const headings = within(list).getByRole("option", { name: "Headings" });
     await waitFor(() => expect(headings).toHaveAttribute("data-active", "true"));
     await expect(headings).toHaveAttribute("aria-expanded", "false");
     await expect(within(list).getAllByRole("option").at(-1)).toHaveAccessibleName("Callout");
-    // Table changes no block's type: it's the "/" menu's only.
+    // Table changes no block's type: it's the block menu's only.
     await expect(within(list).queryByRole("option", { name: "Table" })).toBeNull();
     await expect(barButton("Block type")).toHaveAttribute("aria-expanded", "true");
     await waitFor(() =>
@@ -176,11 +176,11 @@ export const BlockTypesInAParagraph: Story = {
   play: async () => {
     await waitFor(() => expect(barButton("Block type")).toBeEnabled());
     await userEvent.click(barButton("Block type"));
-    const list = await screen.findByRole("listbox", { name: "Blocks" });
+    const list = await screen.findByRole("listbox", { name: "Block menu" });
     const options = within(list).getAllByRole("option");
     await expect(options.at(-1)).toHaveAccessibleName("Callout");
     await expect(within(list).queryByRole("option", { name: "Table" })).toBeNull();
-    // The line is right before Callout, as in the "/" menu.
+    // The line is right before Callout, as in the block menu.
     const line = within(list).getByRole("separator");
     await expect(line.nextElementSibling).toBe(options.at(-1));
   },

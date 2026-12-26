@@ -157,7 +157,7 @@ describe("Project lifecycle", () => {
       await mkdir(join(root, "existing"));
       await writeFile(join(root, "existing", "page.md"), "# User page\n", "utf8");
       await expect(promoteProjectRoot(root, "existing")).rejects.toThrow(
-        "Existing page.md is not a canonical Nido Page",
+        "Existing page.md is not a canonical Nido page",
       );
       expect(await readFile(join(root, "existing", "page.md"), "utf8")).toBe("# User page\n");
     } finally {

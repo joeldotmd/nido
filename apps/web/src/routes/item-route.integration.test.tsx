@@ -398,7 +398,7 @@ describe("the loading page", () => {
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
     expect(document.querySelector(".nido-page-title")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(await loadingStatus()).toBe("Loading Page");
+    expect(await loadingStatus()).toBe("Loading page");
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 

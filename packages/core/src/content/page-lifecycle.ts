@@ -55,7 +55,7 @@ async function makeNewDirectory(fs: PageLifecycleFileSystem, path: string): Prom
 
 function requirePageNode(entry: Awaited<ReturnType<typeof inspectContent>>): PageNode {
   if (!("kind" in entry) || entry.kind !== "page") {
-    throw new Error("Created content did not normalize as a Page");
+    throw new Error("Created content did not normalize as a page");
   }
   return entry;
 }
@@ -76,10 +76,10 @@ export async function createPage(
   const fs = options.fs ?? nodeFileSystem;
   const resolved = await resolveSafeContentMutationTarget(fs, rootPath, inputPath);
   if (resolved.relativePath === ".") {
-    throw new Error("Use materializePage to add Page content to an existing traversal root");
+    throw new Error("Use materializePage to add page content to an existing traversal root");
   }
   if (await fs.stat(resolved.absolutePath)) {
-    throw new Error(`Unable to create the Page because the target already exists: "${inputPath}"`);
+    throw new Error(`Unable to create the page because the target already exists: "${inputPath}"`);
   }
 
   const parentPath = dirname(resolved.absolutePath);
@@ -145,10 +145,10 @@ async function convertStandalonePageToContainer(
 ): Promise<string> {
   const source = await resolveSafeContentMutationTarget(fs, rootPath, standalonePath);
   if (extname(source.absolutePath).toLowerCase() !== ".md") {
-    throw new Error(`Standalone Page conversion requires Markdown: "${standalonePath}"`);
+    throw new Error(`Standalone page conversion requires Markdown: "${standalonePath}"`);
   }
   if ((await fs.stat(source.absolutePath))?.kind !== "file") {
-    throw new Error(`Standalone Page does not exist as a file: "${standalonePath}"`);
+    throw new Error(`Standalone page does not exist as a file: "${standalonePath}"`);
   }
 
   const containerName = basename(source.absolutePath, extname(source.absolutePath));
@@ -158,7 +158,7 @@ async function convertStandalonePageToContainer(
       : posix.join(posix.dirname(source.relativePath), containerName);
   const target = await resolveSafeContentMutationTarget(fs, rootPath, targetRelative);
   if (await fs.stat(target.absolutePath)) {
-    throw new Error(`Standalone Page conversion collides with existing path: "${targetRelative}"`);
+    throw new Error(`Standalone page conversion collides with existing path: "${targetRelative}"`);
   }
 
   const raw = await fs.readText(source.absolutePath);
@@ -168,11 +168,11 @@ async function convertStandalonePageToContainer(
     const targetPage = join(target.absolutePath, "page.md");
     await writeNewText(fs, targetPage, raw);
     if ((await fs.readText(targetPage)) !== raw) {
-      throw new Error("Standalone Page conversion verification failed");
+      throw new Error("Standalone page conversion verification failed");
     }
     await resolveSafeContentMutationTarget(fs, rootPath, standalonePath);
     if ((await fs.readText(source.absolutePath)) !== raw) {
-      throw new Error("Standalone Page changed during conversion; refusing to remove source");
+      throw new Error("Standalone page changed during conversion; refusing to remove source");
     }
     await fs.remove(source.absolutePath);
   } catch (error) {
@@ -195,7 +195,7 @@ function validateChildName(childName: string): void {
     childName.includes("/") ||
     childName.includes("\\")
   ) {
-    throw new Error(`Invalid child Page name: "${childName}"`);
+    throw new Error(`Invalid child page name: "${childName}"`);
   }
 }
 
@@ -223,7 +223,7 @@ export async function createChildPage(
     const resolvedParent = await resolveSafeContentMutationTarget(fs, rootPath, parentPath);
     if ((await fs.stat(resolvedParent.absolutePath))?.kind !== "directory") {
       throw new Error(
-        `Child Page parent must be a directory-backed Page or Container: "${parentPath}"`,
+        `Child page parent must be a directory-backed page or Container: "${parentPath}"`,
       );
     }
     structuralParentPath = resolvedParent.relativePath;

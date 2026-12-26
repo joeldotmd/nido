@@ -257,7 +257,7 @@ describe("the Link box's Page search", () => {
     put(field, "");
     expect(onQuery).toHaveBeenLastCalledWith("");
     expect(rows()).toHaveLength(0);
-    expect(screen.queryByText("No Pages match.")).toBeNull();
+    expect(screen.queryByText("No pages match.")).toBeNull();
   });
 
   it("finds Pages by the letters typed, each with its folder under its name, the first picked", () => {
@@ -281,7 +281,7 @@ describe("the Link box's Page search", () => {
     const { field, rows } = searching();
     put(field, "tramm");
     expect(rows()).toHaveLength(0);
-    expect(screen.getByText("No Pages match.")).toBeTruthy();
+    expect(screen.getByText("No pages match.")).toBeTruthy();
   });
 
   it("shows no Pages and no 'No Pages match.' while the field holds a link, of any kind", () => {
@@ -295,7 +295,7 @@ describe("the Link box's Page search", () => {
       put(field, link);
       expect(onQuery).toHaveBeenLastCalledWith("");
       expect(rows()).toHaveLength(0);
-      expect(screen.queryByText("No Pages match.")).toBeNull();
+      expect(screen.queryByText("No pages match.")).toBeNull();
     }
   });
 

@@ -103,7 +103,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The menu "/" opens in an empty block of a Page, other than code, while the "/" and the letters after it have the link\'s tint. Its rows are Text, Headings, the three lists, Quote, Code block and Divider, then after a line Table and Callout, each with its icon, its name drawn the way its block looks, and a desktop shortcut where available. Divider, Table, and Callout have no shortcut. "Headings" opens the six at its right, or in place under it where there\'s no room. Letters typed after the "/" filter the rows by the start of a word, each heading directly, and a callout\'s kind, such as "warning", finds the one Callout row, with the kind after its name in lighter text. With an on-screen keyboard the menu lies full width above the bar over the keyboard, in two columns, and "Headings" opens the six in place on a light gray patch.',
+          'The block menu opens when you type "/" in an empty block of a page, other than code, while the "/" and the letters after it have the link\'s tint. Its rows are Text, Headings, the three lists, Quote, Code block and Divider, then after a line Table and Callout, each with its icon, its name drawn the way its block looks, and a desktop shortcut where available. Divider, Table, and Callout have no shortcut. "Headings" opens the six at its right, or in place under it where there\'s no room. Letters typed after the "/" filter the rows by the start of a word, each heading directly, and a callout\'s kind, such as "warning", finds the one Callout row, with the kind after its name in lighter text. With an on-screen keyboard the menu lies full width above the bar over the keyboard, in two columns, and "Headings" opens the six in place on a light gray patch.',
       },
       story: { inline: false, height: "30rem" },
     },
@@ -116,7 +116,7 @@ type Story = StoryObj<typeof meta>;
 const dark = { globals: { theme: "dark" } };
 const phone = { globals: { viewport: { value: "phone" } } };
 /** The menu as it is drawn now: it's hidden until placed, and redrawn above a keyboard. */
-const blocks = () => screen.getByRole("listbox", { name: "Blocks" });
+const blocks = () => screen.getByRole("listbox", { name: "Block menu" });
 const names = (menu: HTMLElement) =>
   within(menu)
     .queryAllByRole("option")

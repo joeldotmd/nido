@@ -872,14 +872,14 @@ export const ICON_ROLES = defineIconRoles({
     group: "content",
   },
   "nido.page": {
-    title: "Nido Page",
+    title: "Page",
     keywords: ["page", "document", "note", "file"],
     default: { library: "hugeicons", name: "File02Icon" },
     hasActiveState: true,
     group: "content",
   },
   "nido.project": {
-    title: "Nido Project",
+    title: "Project",
     keywords: ["project", "workspace", "board", "folder"],
     default: { library: "lucide", name: "FolderKanban" },
     hasActiveState: true,

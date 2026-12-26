@@ -68,7 +68,7 @@ describe("conflictError", () => {
         },
         { ...paths, rename: true, folder: false, page: true },
       ).message,
-    ).toBe("Unable to rename: A Page can't be named `.git`.");
+    ).toBe("Unable to rename: A page can't be named `.git`.");
     // Core couldn't name it: the general sentence, as for an item already inside.
     expect(sentence("target-protected", true)).toBe(
       "Unable to rename: Items in `.nido` or `.git` can't be renamed.",

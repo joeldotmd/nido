@@ -57,7 +57,7 @@ export async function pageFilePath(nestRoot: string, path: string): Promise<stri
   // A Page doesn't need to know whether it is a repository, so Git isn't asked.
   const entry = await inspectContent(nestRoot, path, { isRepositoryRoot: async () => false });
   if (!("kind" in entry) || entry.kind !== "page") {
-    throw new ContentReadError(`Content path is not a Page: "${path}"`, "it isn't a Page");
+    throw new ContentReadError(`Content path is not a page: "${path}"`, "it isn't a page");
   }
   return entry.pagePath;
 }

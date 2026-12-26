@@ -75,7 +75,7 @@ Write the subject like this:
 - **Voice**: write the title and description in the tone, style, and guidelines described in `writing-style.md`. Casual and direct, like you're explaining the change to a teammate: plain words, short sentences, active verbs, and exact technical names. No filler intros, marketing words, or formal phrasing.
 - **Write for someone who only has the repository**: reviewers and review tools see the code, the commits and the PR, nothing else. Leave out internal plan names (milestones, run labels, review-finding IDs), private notes and paths outside the repository, names of unmerged branches, and roadmap items. Describe the change in terms of the code.
 - **Describe each feature by what it does**: Don't mention or compare with other products, except in cited sources and technical facts such as file formats, libraries, or platforms. Naming a method or standard, such as PARA or Markdown, is fine. The same rule covers commit subjects and code comments.
-  - Avoid: "Show headings in a side panel, like most editors." Prefer: "Show headings in a side panel, so you can jump around a long Page."
+  - Avoid: "Show headings in a side panel, like most editors." Prefer: "Show headings in a side panel, so you can jump around a long page."
 - **Report what you verified**. Group related checks and give the results you saw, including failures. Mention any important gaps. Never claim a check ran or passed without evidence, even in CI.
 - **Test steps work from the repository alone**: write the steps out; don't point to private checklists.
 - **Notes hold only what a reviewer or user needs**: real risks, and gaps they'll notice, such as a placeholder. Internal follow-ups stay out.

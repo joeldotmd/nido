@@ -141,7 +141,7 @@ export const CopyPathPhoneDark: Story = {
   ...CopyPath,
   globals: { viewport: { value: "phone" }, theme: "dark" },
 };
-/** Copy Page contents and Copy as plain text form a separate group after Copy full path. */
+/** Copy page contents and Copy as plain text form a separate group after Copy full path. */
 export const CopyAPage: Story = {
   args: { item: demoItem("inbox/quick-note.md"), link: () => "/n" },
   decorators: [withWorkspace],
@@ -156,7 +156,7 @@ export const CopyAPage: Story = {
       "Copy path",
       "Copy full path",
       "—",
-      "Copy Page contents",
+      "Copy page contents",
       "Copy as plain text",
     ]);
   },

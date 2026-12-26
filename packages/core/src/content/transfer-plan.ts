@@ -432,7 +432,7 @@ export async function planContentTransfer(
             conflicts.push(
               transferConflict(
                 "copy-would-duplicate-identity",
-                "Unable to give the copy of this Page its own ID: its `nido:` block can't be read",
+                "Unable to give the copy of this page its own ID: its `nido:` block can't be read",
                 posix.join(normalizedSourcePath, pages.path),
               ),
             );

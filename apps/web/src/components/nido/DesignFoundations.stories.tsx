@@ -331,7 +331,7 @@ export const Typography: Story = {
       <div className="mb-6 max-w-3xl">
         <h1 className="text-ui-title font-semibold">Typography scale</h1>
         <p className="text-ui-sm text-muted-foreground mt-2">
-          Manrope is the default UI and Page font; IBM Plex Mono is the editor font. Switch each
+          Manrope is the default UI and page font; IBM Plex Mono is the editor font. Switch each
           independently using the Storybook font toolbars. Pixel equivalents assume a 16px root size
           and the default 1.00× text scale.
         </p>
@@ -535,7 +535,7 @@ export const TypographyInContext: Story = {
         <h1 className="nido-page-title">A place for everything</h1>
         <div className="nido-markdown mt-[var(--content-title-gap)]">
           <p>
-            The same Page typography renders in both approved themes. Diacritics: español, français,
+            The same page typography renders in both approved themes. Diacritics: español, français,
             Português, Malmö, Ålesund.
           </p>
           <p>
@@ -561,7 +561,7 @@ export const TypographyInContext: Story = {
             navigation, and tables.
           </p>
           <ul className="list-disc pl-6">
-            <li>Organize Pages</li>
+            <li>Organize pages</li>
             <li>Connect tools and repositories</li>
             <li>Keep context accessible</li>
           </ul>

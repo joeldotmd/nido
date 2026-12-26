@@ -32,7 +32,7 @@ function reasonInApp(reason: string): string {
 const EXISTING_WORDS: Record<CreateItemExisting, string> = {
   file: "A file",
   folder: "A folder",
-  page: "A Page",
+  page: "A page",
   project: "A Project",
 };
 

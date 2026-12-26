@@ -7,7 +7,7 @@ export function syntaxTourBody(healthId: string): string {
 
 ## Goals
 
-- See [the health Page](../../areas/health "nido:${healthId}").
+- See [the health page](../../areas/health "nido:${healthId}").
 - See [[health]] and the ambiguous [[notes]].
 - Jump to [the goals](#goals).
 

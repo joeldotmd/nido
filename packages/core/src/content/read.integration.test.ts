@@ -78,7 +78,7 @@ describe("readContent", () => {
       expect(result.kind === "page" && result.issues).toEqual([
         {
           code: "invalid-page-metadata",
-          message: "Unable to read this Page's metadata: its ID isn't valid.",
+          message: "Unable to read this page's metadata: its ID isn't valid.",
         },
       ]);
     } finally {
@@ -98,7 +98,7 @@ describe("readContent", () => {
         {
           code: "invalid-page-metadata",
           message:
-            "Unable to read this Page's metadata: its frontmatter isn't valid YAML (line 2).",
+            "Unable to read this page's metadata: its frontmatter isn't valid YAML (line 2).",
         },
       ]);
     } finally {

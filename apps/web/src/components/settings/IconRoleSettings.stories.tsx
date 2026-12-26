@@ -79,7 +79,7 @@ export const Default: Story = {
   },
 };
 
-/** The "/" menu's block icons, each a row under "Nido content" with its own Change. */
+/** The block menu's block icons, each a row under "Nido content" with its own Change. */
 export const BlockIcons: Story = {
   decorators: [withSettings(live(snapshotWith({})))],
   play: async ({ canvasElement }) => {
@@ -183,7 +183,7 @@ export const TableColumnIcons: Story = {
   },
 };
 
-/** The "/" menu's Table row has its own icon under "Nido content". */
+/** The block menu's Table row has its own icon under "Nido content". */
 export const TableBlockIcon: Story = {
   decorators: [withSettings(live(snapshotWith({})))],
   play: async ({ canvasElement }) => {

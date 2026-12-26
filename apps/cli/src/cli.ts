@@ -31,7 +31,7 @@ import { isCliIconMode, type CliIconMode } from "./ui/icons.js";
 import { configureCliColor, danger, isCliColorMode, type CliColorMode } from "./ui/style.js";
 
 const NEST_OPTION_DESCRIPTION = "Work in this Nest; paths start at its top";
-const PAGES_ONLY_OPTION_DESCRIPTION = "Show only Nido Pages";
+const PAGES_ONLY_OPTION_DESCRIPTION = "Show only Nido pages";
 
 type IconOptions = {
   icons?: unknown;
@@ -566,7 +566,7 @@ export function createCli(deps: CliDeps) {
   addHiddenOptions(
     addIconOption(
       cli
-        .command("pages", "List the current Nest's Pages by folder", {
+        .command("pages", "List the current Nest's pages by folder", {
           ignoreOptionDefaultValue: true,
         })
         .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
@@ -663,9 +663,9 @@ export function createCli(deps: CliDeps) {
 
   addIconOption(
     cli
-      .command("create page <name>", "Create a Nido Page")
+      .command("create page <name>", "Create a Nido page")
       .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
-      .option("--in <path>", "Create inside an existing Page or folder")
+      .option("--in <path>", "Create inside an existing page or folder")
       .example("nido create page notes")
       .example("nido create page child --in notes"),
   ).action(async (pathOrName: string, options: CreatePageOptions) => {

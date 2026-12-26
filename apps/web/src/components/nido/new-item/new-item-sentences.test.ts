@@ -43,7 +43,7 @@ describe("createError", () => {
       );
     expect(taken("file")).toBe("A file with this name already exists in `trip-plan`.");
     expect(taken("folder")).toBe("A folder with this name already exists in `trip-plan`.");
-    expect(taken("page")).toBe("A Page with this name already exists in `trip-plan`.");
+    expect(taken("page")).toBe("A page with this name already exists in `trip-plan`.");
     expect(taken("project")).toBe("A Project with this name already exists in `trip-plan`.");
     // An API that doesn't say, or says something this Web doesn't know.
     expect(taken()).toBe("An item with this name already exists in `trip-plan`.");

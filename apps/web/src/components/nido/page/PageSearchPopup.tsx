@@ -138,7 +138,7 @@ function OpenSearch({
             phone ? "px-3 pt-1.5 pb-1" : "px-2 pt-1 pb-0.5",
           )}
         >
-          Type to search Pages
+          Type to search pages
         </div>
       ) : null}
       {found.pages.length === 0 ? (
@@ -148,7 +148,7 @@ function OpenSearch({
             phone ? "px-3 py-[9px] text-[16px]" : "px-2 py-1.5",
           )}
         >
-          No Pages match.
+          No pages match.
         </div>
       ) : (
         <PageSearchRows

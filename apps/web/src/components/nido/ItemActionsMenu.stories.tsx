@@ -17,7 +17,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "An item's More actions menu, on the editor's toolbar and on each Contents card and row. In the one order of an item's actions, in groups over separators: with `barActions` (Contents cards and rows, and the Page bar while it's too narrow for its buttons), Favorite, Share and Copy link; then, in a Nest, Copy path and Copy full path, in the same group, which copy the item's path inside the Nest and its full path on disk; then, for Pages, Copy Page contents and Copy as plain text in their own group; then Rename and Move where items can be moved, and Download for a file when it's given the item; then History and View details, always; last, in red, Move to trash where items can be moved, never for the Nest's top. Share isn't available yet; Favorite, Copy link and History do nothing yet here.",
+          "An item's More actions menu, on the editor's toolbar and on each Contents card and row. In the one order of an item's actions, in groups over separators: with `barActions` (Contents cards and rows, and the page bar while it's too narrow for its buttons), Favorite, Share and Copy link; then, in a Nest, Copy path and Copy full path, in the same group, which copy the item's path inside the Nest and its full path on disk; then, for pages, Copy page contents and Copy as plain text in their own group; then Rename and Move where items can be moved, and Download for a file when it's given the item; then History and View details, always; last, in red, Move to trash where items can be moved, never for the Nest's top. Share isn't available yet; Favorite, Copy link and History do nothing yet here.",
       },
     },
   },
@@ -406,8 +406,8 @@ async function copiedBy(row: string): Promise<Record<string, string>> {
 }
 
 /**
- * A Page has Copy Page contents and Copy as plain text, a separate group after Copy full path. The
- * first copies the Page's formatting, as HTML and as Markdown without its properties; the second,
+ * A page has Copy page contents and Copy as plain text, a separate group after Copy full path. The
+ * first copies the page's formatting, as HTML and as Markdown without its properties; the second,
  * its words only.
  */
 export const CopyAPage: Story = {
@@ -426,7 +426,7 @@ export const CopyAPage: Story = {
       "Copy path",
       "Copy full path",
       "—",
-      "Copy Page contents",
+      "Copy page contents",
       "Copy as plain text",
       "—",
       "Download",
@@ -434,7 +434,7 @@ export const CopyAPage: Story = {
       "History",
       "View details",
     ]);
-    const contents = await copiedBy("Copy Page contents");
+    const contents = await copiedBy("Copy page contents");
     await expect(contents["text/plain"]).toBe("A note without frontmatter.\n");
     await expect(contents["text/html"]).toContain("<p>A note without frontmatter.</p>");
     await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
@@ -454,7 +454,7 @@ export const NoCopyForOtherItems: Story = {
     );
     await within(document.body).findByRole("menuitem", { name: "Copy link" });
     await expect(
-      within(document.body).queryByRole("menuitem", { name: "Copy Page contents" }),
+      within(document.body).queryByRole("menuitem", { name: "Copy page contents" }),
     ).toBeNull();
     await expect(
       within(document.body).queryByRole("menuitem", { name: "Copy as plain text" }),

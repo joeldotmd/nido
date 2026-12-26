@@ -230,7 +230,7 @@ describe("Page", () => {
     serveBrokenWithBody(1);
     renderNido(`${nest}/p/broken-metadata-${idOf("resources/broken-metadata")}`);
     const notice = await screen.findByText(
-      "Unable to read this Page's metadata: its ID isn't valid.",
+      "Unable to read this page's metadata: its ID isn't valid.",
     );
     expect(notice.closest("[role=status]")).not.toBeNull();
     expect(screen.getByRole("heading", { level: 1, name: "Broken Metadata" })).toHaveClass(
@@ -258,7 +258,7 @@ describe("Page", () => {
       },
     });
     expect(
-      await screen.findByText("Unable to read this Page's metadata: its ID isn't valid."),
+      await screen.findByText("Unable to read this page's metadata: its ID isn't valid."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open anyway" })).toBeInTheDocument();
   });
@@ -277,7 +277,7 @@ describe("Page", () => {
       },
     });
     const tooLong =
-      /^This Page has [\d,]+ blocks, over the warning limit \(1\)\. Opening it may be slow\.$/;
+      /^This page has [\d,]+ blocks, over the warning limit \(1\)\. Opening it may be slow\.$/;
     const router = renderNido(tour, withLimit(1));
     expect(await screen.findByText(tooLong)).toBeInTheDocument();
     router.setSettings(withLimit(10_000));

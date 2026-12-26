@@ -60,7 +60,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The Details view, here in the right panel: its header is the item's icon and name, in the panel's top row before Maximize and the panel's toggle. It shows an item's details: its type, its path, its size and dates, its ID, a Page's role, and any problem Nido found with it. Each label sits above its value, and a long path wraps after a slash. Clicking the path or the ID copies it, and its right-click menu copies the ID, the path, the full path on disk or the link.",
+          "The Details view, here in the right panel: its header is the item's icon and name, in the panel's top row before Maximize and the panel's toggle. It shows an item's details: its type, its path, its size and dates, its ID, a page's role, and any problem Nido found with it. Each label sits above its value, and a long path wraps after a slash. Clicking the path or the ID copies it, and its right-click menu copies the ID, the path, the full path on disk or the link.",
       },
       story: { inline: false, height: "36rem" },
     },
@@ -96,7 +96,9 @@ export const ProjectPage: Story = {
     const panel = within(
       await within(document.body).findByRole("complementary", { name: "Right panel" }),
     );
-    await expect(panel.getByText("Project")).toBeVisible();
+    // Its type under its name, and its page role in the list.
+    await expect(panel.getByText("Project", { selector: "p" })).toBeVisible();
+    await expect(panel.getByText("Project", { selector: "dd" })).toBeVisible();
     const item = demoItem("projects/general-project");
     const id = panel.getByRole("button", { name: `Copy ID ${item.id}` });
     await userEvent.click(id);

@@ -44,7 +44,7 @@ test("Copy Page contents copies what the Page shows, edits not saved yet include
   await page.keyboard.type(" sharp");
 
   await page.getByRole("button", { name: "More actions", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Copy Page contents" }).click();
+  await page.getByRole("menuitem", { name: "Copy page contents" }).click();
   await expect.poll(async () => (await copies()).length).toBe(1);
   const [copied] = await copies();
   expect(await readFile(file, "utf8")).not.toContain("sharp");

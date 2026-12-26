@@ -274,7 +274,7 @@ export async function writeCopiedPages(
     if (is("to")) continue;
     const next = text !== null && is("from") ? copiedPageText(text, page) : null;
     if (next === null) {
-      throw new Error(`The copied Page changed before it got its own ID: "${page.path}"`);
+      throw new Error(`The copied page changed before it got its own ID: "${page.path}"`);
     }
     // The planner skips read-only files. A copy can still become read-only after planning.
     await replaceFileText(fs, absolute, next, bytes, { writeAnyway: true });

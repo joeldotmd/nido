@@ -24,7 +24,7 @@ function TableExample() {
         <TableRow>
           <TableCell>Roadmap</TableCell>
           <TableCell>Today, 10:07 AM</TableCell>
-          <TableCell>Nido Page</TableCell>
+          <TableCell>Page</TableCell>
         </TableRow>
         <TableRow>
           <TableCell>report.pdf</TableCell>

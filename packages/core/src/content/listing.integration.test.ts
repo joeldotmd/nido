@@ -124,7 +124,7 @@ describe("listing items", () => {
     expect(broken.issues).toEqual([
       {
         code: "invalid-page-metadata",
-        message: "Unable to read this Page's metadata: its ID isn't valid.",
+        message: "Unable to read this page's metadata: its ID isn't valid.",
       },
     ]);
   });

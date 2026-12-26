@@ -330,7 +330,7 @@ export function restorePage(nestId: string, body: PageRestoreBody): Promise<Page
 /** A read at a Page's path found another Page there; the Page kept its own document. */
 export class AnotherPageAtPath extends Error {
   constructor() {
-    super("Another Page is at this Page's path.");
+    super("Another page is at this page's path.");
     this.name = "AnotherPageAtPath";
   }
 }
