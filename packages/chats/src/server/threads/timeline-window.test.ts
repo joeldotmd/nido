@@ -197,4 +197,76 @@ describe("timelineWindow", () => {
     });
     expect(window).toMatchObject({ items: [], turns: [], hasMore: false });
   });
+
+  test("restores each thought after the message or step that preceded it", () => {
+    const thought = (n: number, startedAt: string): StepRecord => ({
+      ...step,
+      id: `${first}:thinking-${n}`,
+      kind: "think",
+      title: "Thinking",
+      response: `Thought ${n}`,
+      startedAt,
+      endedAt: "2026-12-01T10:00:20Z",
+    });
+    const saved = [
+      thought(1, "2026-12-01T10:00:05Z"),
+      step,
+      thought(2, "2026-12-01T10:00:12Z"),
+      thought(3, "2026-12-01T10:00:15Z"),
+    ];
+    const window = timelineWindow({ transcript, events: [], seq: 7 }, saved, { limit: 50 });
+    expect(window.items.map(({ id }) => id).reverse()).toEqual([
+      `${first}:0`,
+      `${first}:thinking-1`,
+      `${first}:1`,
+      `${first}:thinking-2`,
+      `${first}:thinking-3`,
+      `${first}:2`,
+      `${first}:3`,
+      `${second}:0`,
+    ]);
+    expect(window.items.find(({ id }) => id === `${first}:thinking-2`)).toEqual({
+      id: `${first}:thinking-2`,
+      turnId: first,
+      kind: "thinking",
+      text: "Thought 2",
+      startedAt: "2026-12-01T10:00:12Z",
+      endedAt: "2026-12-01T10:00:20Z",
+    });
+  });
+
+  test("keeps a tool call of the `think` kind as its step row, not a thought", () => {
+    // Claude Code's to-do list, tasks and subagents are `think` steps, with their own rows.
+    const todos: StepRecord = {
+      ...step,
+      kind: "think",
+      title: "Update TODOs: Read login.ts, Fix it",
+      response: "Todos have been modified successfully.",
+    };
+    const thought: StepRecord = { ...step, id: `${first}:thinking-1`, kind: "think" };
+    const window = timelineWindow({ transcript, events: [], seq: 7 }, [todos, thought], {
+      limit: 50,
+    });
+    expect(window.items.map(({ id, kind }) => `${kind} ${id}`).reverse()).toEqual([
+      `message ${first}:0`,
+      `step ${first}:1`,
+      `thinking ${first}:thinking-1`,
+      `record ${first}:2`,
+      `reply-text ${first}:3`,
+      `message ${second}:0`,
+    ]);
+  });
+
+  test("places a thought at the end of its turn if the preceding step is missing", () => {
+    const lost = { ...step, id: `${first}:9` };
+    const thought = { ...step, id: `${first}:thinking-1`, kind: "think" as const };
+    const window = timelineWindow({ transcript, events: [], seq: 7 }, [lost, thought], {
+      limit: 50,
+    });
+    expect(window.items.map(({ id }) => id).slice(0, 3)).toEqual([
+      `${second}:0`,
+      `${first}:thinking-1`,
+      `${first}:3`,
+    ]);
+  });
 });

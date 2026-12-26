@@ -137,6 +137,52 @@ describe("a chat in its tab", () => {
     await streamsAfter(recorded.timeline.seq);
   });
 
+  it("batches a burst of updates into one animation frame and shows one thought", async () => {
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+        HttpResponse.json(recorded.timeline),
+      ),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
+    await streamsAfter(recorded.timeline.seq);
+    const stream = await chatStream();
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((draw) => frames.push(draw));
+    const turnId = recorded.timeline.turns[0]!.id;
+    const thinking = {
+      id: `${turnId}:thinking-2`,
+      turnId,
+      kind: "thinking" as const,
+      text: "",
+      startedAt: "2026-12-20T09:00:00.000Z",
+      endedAt: null,
+    };
+    let seq = recorded.timeline.seq;
+    const emit = (event: object) => stream.emit("chats", { thread: chatId, seq: ++seq, ...event });
+    act(() => {
+      emit({ type: "item", item: thinking });
+      for (let piece = 0; piece < 200; piece++) {
+        emit({ type: "text", itemId: thinking.id, append: `Step ${piece}. ` });
+      }
+      emit({
+        type: "item",
+        item: { ...thinking, text: "Look at the redirect.", endedAt: "2026-12-20T09:00:06.000Z" },
+      });
+    });
+    // All 202 events share one pending frame. The row appears when that frame runs.
+    expect(frames).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Thought, 6 seconds" })).toBeNull();
+    act(() => frames.shift()!(performance.now()));
+    const row = screen.getByRole("button", { name: "Thought, 6 seconds" });
+    // The thinking stays out of the reply until it's opened.
+    expect(screen.queryByText("Look at the redirect.")).toBeNull();
+    fireEvent.click(row);
+    expect(screen.getByRole("region", { name: "Thought" })).toHaveTextContent(
+      "Look at the redirect.",
+    );
+  });
+
   it("says when Chats isn't running, in the API's words, with Try again", async () => {
     const message = "Chats isn't running.";
     let running = false;

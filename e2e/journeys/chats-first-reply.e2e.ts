@@ -38,6 +38,15 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
   await expect(tabs.last()).toHaveText("Say pong, please");
   await expect(page.getByText("pong", { exact: true })).toBeVisible();
 
+  // The thought starts collapsed.
+  const thought = page.getByRole("button", { name: /^Thought/ });
+  await expect(thought).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByText("The user wants one word back.")).toHaveCount(0);
+  await thought.click();
+  await expect(page.getByRole("region", { name: "Thought" })).toHaveText(
+    "The user wants one word back.",
+  );
+
   // A reply that reads a file and runs the tests: one quiet row per step, each with its check.
   await box.fill("steps");
   await box.press("Enter");
@@ -61,7 +70,8 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
     page.getByRole("list", { name: "Chats" }).getByRole("listitem").first(),
   ).toContainText("Say pong, please");
 
-  // The steps read the same after a reload, from what the server saved.
+  // The steps and the thought read the same after a reload, from what the server saved.
   await page.reload();
   await expect(doneSteps).toHaveText([/^Read\s*answer\.ts/, /^Ran\s*bun test/]);
+  await expect(thought).toBeVisible();
 });

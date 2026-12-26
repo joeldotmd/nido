@@ -940,6 +940,17 @@
   }
 }
 
+/* An opened thought (`ThinkingRow`): its Markdown in the interface's font, smaller and muted. */
+.nido-thought .nido-markdown {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--color-muted-foreground);
+}
+.nido-thought .nido-markdown :where(p + p) {
+  margin-block-start: 0.6em;
+}
+
 /*
  * A chat reply (`ReplyText`): the Page's Markdown look, plus the parts streamdown draws itself,
  * which carry `data-streamdown` and its own utility classes. These rules sit outside the layers so

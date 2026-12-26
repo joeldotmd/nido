@@ -21,7 +21,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'A chat\'s conversation, oldest first, in a 768px column (the whole width on a phone): each of your messages as a soft gray bubble on the right, at most 82% of the column (88% on a phone), and the agent\'s reply under it as Markdown drawn like a Page, each paragraph reading in the direction of its own text. Each answer to a request is a quiet record row: a shield with a check or a crossed circle, "Allowed once:" or "Denied:", and the request\'s title in the code font; a deny that also ended the turn adds "· Codex stopped this reply", named after the turn\'s agent (on a phone, on its own line under the title). Each run of a reply\'s steps is a list with a thin line on its left: one quiet row per step, with an icon for its kind, the verb ("Read", "Edited", "Ran"…), the detail in the code font, the time when it took a second or more, and a check, a cross or a stop mark; a step still running says so ("Running") with no mark. If a reply fails, a warning below it says why. It also appears when no reply text arrived. Thinking, other notices and the other rows come with the changes that draw them. The items are a demo chat\'s, as its timeline route answered once it was done. While `items` is null, it draws placeholders in the same places.',
+          'A chat\'s conversation, oldest first, in a 768px column (the whole width on a phone): each of your messages as a soft gray bubble on the right, at most 82% of the column (88% on a phone), and the agent\'s reply under it as Markdown drawn like a Page, each paragraph reading in the direction of its own text. Each answer to a request is a quiet record row: a shield with a check or a crossed circle, "Allowed once:" or "Denied:", and the request\'s title in the code font; a deny that also ended the turn adds "· Codex stopped this reply", named after the turn\'s agent (on a phone, on its own line under the title). Each run of a reply\'s steps is a list with a thin line on its left: one quiet row per step, with an icon for its kind, the verb ("Read", "Edited", "Ran"…), the detail in the code font, the time when it took a second or more, and a check, a cross or a stop mark; a step still running says so ("Running") with no mark. Each thought appears among the steps as "Thinking". Once it finishes, open "Thought" to read the summary in place. Times appear for thoughts lasting at least a second. Finished thoughts with no text have no row. If a reply fails, a warning below it says why. It also appears when no reply text arrived. The items are a demo chat\'s, as its timeline route answered once it was done. While `items` is null, it draws placeholders in the same places.',
       },
     },
   },
@@ -192,6 +192,117 @@ export const StepRunning: Story = {
     if (row === null) throw new Error("The running step has no row.");
     await expect(row).toHaveTextContent("Runningbun test tests/login.test.ts");
     await expect(within(row).queryByRole("img")).toBeNull();
+  },
+};
+
+type ThinkingItem = Extract<TimelineItem, { kind: "thinking" }>;
+
+/** A thought of the made-up turn `T`, `seconds` long, at `n`. */
+function thought(n: number, text: string, seconds: number | null): ThinkingItem {
+  const startedAt = new Date(Date.UTC(2026, 11, 20, 9, 0, n * 10 + 5));
+  return {
+    id: `T:thinking-${n}`,
+    turnId: "T",
+    kind: "thinking",
+    text,
+    startedAt: startedAt.toISOString(),
+    endedAt: seconds === null ? null : new Date(startedAt.getTime() + seconds * 1000).toISOString(),
+  };
+}
+
+const longThought = [
+  "People land on the home page after signing in. The page they came from is usually passed along as a query parameter, so the sign-in form should read it and send them back there.",
+  "First check where `returnTo` is set: **src/auth/session.ts** may drop it when the session is made.",
+  "- If it's dropped there, keep it on the session.\n- If the form never sends it, add a hidden field.",
+  "Then run the login tests to be sure the home page is still the default when there's no page to go back to.",
+].join("\n\n");
+
+/** Three thoughts occur between steps. Only the two with text have rows. */
+const withThoughts: TimelineItem[] = [
+  ...everyKind.slice(0, 1),
+  thought(0, longThought, 6),
+  step(2, { stepKind: "search", title: 'Grep "redirect" in src/auth' }, 1),
+  thought(2, "The session drops `returnTo`.", 0.4),
+  step(3, { title: "Read src/auth/session.ts" }),
+  thought(3, "", 1),
+  step(5, { stepKind: "edit", title: "Edit src/auth/session.ts" }),
+  {
+    id: "T:10",
+    turnId: "T",
+    kind: "reply-text",
+    text: "The redirect now goes back to the page you came from.",
+  },
+];
+
+/**
+ * The agent's thinking: one row each, in order among the steps, "Thought · 6s", or "Thought" alone
+ * under a second. A thought with no text has no row.
+ */
+export const Thinking: Story = {
+  args: { items: withThoughts },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const thoughts = canvas.getAllByRole("button", { name: /^Thought/ });
+    await expect(thoughts).toHaveLength(2);
+    await expect(thoughts[0]).toHaveAccessibleName("Thought, 6 seconds");
+    await expect(thoughts[0]).toHaveTextContent("Thought· 6s");
+    await expect(thoughts[1]).toHaveAccessibleName("Thought");
+    for (const row of thoughts) await expect(row).toHaveAttribute("aria-expanded", "false");
+    // The thinking stays out of the reply until it's opened.
+    await expect(canvas.queryByText(/The session drops/)).toBeNull();
+    // Thoughts sit in the same list as the steps, in the order they came.
+    const list = thoughts[0]?.closest("ul");
+    await expect(list?.children).toHaveLength(5);
+  },
+};
+
+/** A thought opened: its text in place, as muted Markdown, in a block that scrolls inside itself. */
+export const ThinkingOpen: Story = {
+  args: { items: withThoughts },
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    const row = canvas.getByRole("button", { name: "Thought, 6 seconds" });
+    await userEvent.click(row);
+    await expect(row).toHaveAttribute("aria-expanded", "true");
+    const text = canvas.getByRole("region", { name: "Thought" });
+    await expect(row).toHaveAttribute("aria-controls", text.id);
+    await expect(within(text).getByText("src/auth/session.ts")).toBeVisible();
+    await expect(within(text).getAllByRole("listitem")).toHaveLength(2);
+    await expect(text.scrollHeight).toBeGreaterThan(text.clientHeight);
+    await expect(text.getBoundingClientRect().height).toBeLessThanOrEqual(168);
+    // Tab to the text to scroll with the arrow keys. Return to the button and press Enter to close it.
+    await userEvent.tab();
+    await expect(text).toHaveFocus();
+    row.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(row).toHaveAttribute("aria-expanded", "false");
+    await expect(canvas.queryByRole("region", { name: "Thought" })).toBeNull();
+    await userEvent.click(row);
+  },
+};
+
+/** The same on a phone: the thought opens in place, as on a desktop. */
+export const ThinkingOpenOnPhone: Story = {
+  args: ThinkingOpen.args,
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    const row = canvas.getByRole("button", { name: "Thought, 6 seconds" });
+    await userEvent.click(row);
+    await expect(canvas.getByRole("region", { name: "Thought" })).toBeVisible();
+  },
+};
+
+/** While the agent thinks: "Thinking", with no time, and it can't be opened yet. */
+export const ThinkingRunning: Story = {
+  args: {
+    working: true,
+    items: [...everyKind.slice(0, 1), thought(0, "", null)],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Thinking")).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: /Think/ })).toBeNull();
   },
 };
 

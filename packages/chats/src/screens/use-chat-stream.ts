@@ -19,7 +19,8 @@ type Loaded = { timeline: ChatTimeline | null; error: unknown; loads: number };
  * after it. A reload or a tab shown again catches up from that number. A hidden tab closes the
  * stream, as a browser allows only six connections to the API over HTTP/1.1, and opens it again,
  * after the last event it holds, once it shows. When the server no longer has the events after
- * that number, the window loads again, and events wait for it. `error` is the last load's failure; `retry` loads again.
+ * that number, the window loads again, and events wait for it. However fast events come, it
+ * draws at most once a frame. `error` is the last load's failure; `retry` loads again.
  */
 export function useChatStream(host: ChatsHost, threadId: string) {
   const [loaded, setLoaded] = useState<Loaded>({ timeline: null, error: null, loads: 0 });
@@ -50,6 +51,13 @@ export function useChatStream(host: ChatsHost, threadId: string) {
   const { loads } = loaded;
   useEffect(() => {
     if (loads === 0 || !visible) return;
+    // Events apply as they come, and React draws what they made at most once a frame.
+    let frame: number | null = null;
+    const draw = () => {
+      frame = null;
+      const timeline = current.current;
+      setLoaded((state) => (state.timeline === timeline ? state : { ...state, timeline }));
+    };
     const stream = followChat(
       host,
       threadId,
@@ -61,12 +69,19 @@ export function useChatStream(host: ChatsHost, threadId: string) {
         const timeline = applyChatsEvent(before, event);
         if (timeline === before) return;
         current.current = timeline;
-        setLoaded((state) => ({ ...state, timeline }));
+        frame ??= requestAnimationFrame(draw);
         // Only the event that made it stale asks, so later ones don't restart the load.
         if (timeline.stale) setAttempt((count) => count + 1);
       },
     );
-    return () => stream.close();
+    return () => {
+      stream.close();
+      // What arrived since the last frame is drawn now, so a hidden tab shows it when it's back.
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+        draw();
+      }
+    };
   }, [host, threadId, loads, visible]);
 
   return {

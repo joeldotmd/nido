@@ -10,6 +10,8 @@ import { rowId } from "../index/records";
 import type { StepRecord } from "../thread-state/steps";
 import type { Transcript, TranscriptTurn } from "../transcript/format";
 
+type ThinkingItem = Extract<TimelineItem, { kind: "thinking" }>;
+
 /** A chat as it is at one moment: its transcript, and the live events of the turn that runs. */
 export type ChatMoment = {
   transcript: Transcript;
@@ -23,7 +25,8 @@ export type ChatMoment = {
  * A window of the chat's timeline, newest first. The turn the live events hold is left out, and
  * `seq` is the number just before its first event, so the stream after `seq` gives that whole turn:
  * the transcript has only part of it, written at the end of each step. Steps take their kind,
- * title, status and times from `steps`, the thread state's `steps.jsonl`.
+ * title, status and times from `steps`, the thread state's `steps.jsonl`, and the agent's thinking
+ * comes back from there too, as it isn't a transcript row.
  */
 export function timelineWindow(
   { transcript, events, seq }: ChatMoment,
@@ -33,7 +36,10 @@ export function timelineWindow(
   const live = events.find((event) => event.type === "turn");
   const turns = transcript.turns.filter(({ record }) => record.id !== live?.turn.id);
   const byId = new Map(steps.map((step) => [step.id, step]));
-  const newestFirst = turns.flatMap((turn) => turnItems(turn, byId)).reverse();
+  const thoughts = thoughtsByTurn(steps);
+  const newestFirst = turns
+    .flatMap((turn) => placeThoughts(turnItems(turn, byId), thoughts.get(turn.record.id) ?? []))
+    .reverse();
   const start = before === undefined ? 0 : newestFirst.findIndex(({ id }) => id === before) + 1;
   // An unknown `before` gives an empty window: the browser holds items this chat no longer has.
   const items = before !== undefined && start === 0 ? [] : newestFirst.slice(start, start + limit);
@@ -90,6 +96,66 @@ function turnItems(
       }
     }
   });
+}
+
+/** A saved thought, and the step row it came after: null when it came before every step. */
+type Thought = { item: ThinkingItem; after: string | null };
+
+/**
+ * Each turn's thoughts, from the saved `think` steps. `steps.jsonl` keeps the order steps were
+ * first saved in: a step when it starts, a thought when it ends, so each thought comes after the
+ * step saved before it. The agent thinks at the start of each part of its reply, after the user's
+ * message or a step's result and before that part's text, so that is where it goes back.
+ */
+function thoughtsByTurn(steps: readonly StepRecord[]): Map<string, Thought[]> {
+  const byTurn = new Map<string, Thought[]>();
+  const lastStep = new Map<string, string>();
+  for (const step of steps) {
+    // A tool call can be a `think` step too, such as Claude Code's to-do list, a task or a
+    // subagent: its row is in the transcript. Only a thought's ID is its turn's, then `thinking-`.
+    if (step.kind !== "think" || !step.id.startsWith(`${step.turnId}:thinking-`)) {
+      lastStep.set(step.turnId, step.id);
+      continue;
+    }
+    const thoughts = byTurn.get(step.turnId) ?? [];
+    thoughts.push({
+      item: {
+        id: step.id,
+        turnId: step.turnId,
+        kind: "thinking",
+        text: step.response ?? "",
+        startedAt: step.startedAt,
+        endedAt: step.endedAt,
+      },
+      after: lastStep.get(step.turnId) ?? null,
+    });
+    byTurn.set(step.turnId, thoughts);
+  }
+  return byTurn;
+}
+
+/**
+ * Puts a turn's thoughts among its rows: after the step each came after, or after the user's
+ * message. A thought whose step the transcript doesn't have goes at the turn's end.
+ */
+function placeThoughts(items: TimelineItem[], thoughts: readonly Thought[]): TimelineItem[] {
+  if (thoughts.length === 0) return items;
+  const placed: TimelineItem[] = [];
+  const left = [...thoughts];
+  const take = (after: string | null) => {
+    for (let at = 0; at < left.length;) {
+      if (left[at]?.after === after) placed.push(...left.splice(at, 1).map(({ item }) => item));
+      else at += 1;
+    }
+  };
+  if (items[0]?.kind !== "message") take(null);
+  for (const item of items) {
+    placed.push(item);
+    if (item.kind === "message") take(null);
+    else if (item.kind === "step") take(item.id);
+  }
+  placed.push(...left.map(({ item }) => item));
+  return placed;
 }
 
 /** The turn as the timeline's answer carries it. Checkpoints stay on the server. */

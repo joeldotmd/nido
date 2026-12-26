@@ -19,6 +19,9 @@ export type StepWords = {
   time: DurationText | null;
 };
 
+/** A thought's words, which a `think` step shares. */
+const thinkVerbs = { done: "Thought", running: "Thinking", same: ["Think", "Thinking", "Thought"] };
+
 /**
  * Each kind's verb once done and while it runs, and the first words an agent puts in its own title
  * that mean the same, such as Claude Code's "Read src/price.ts". A command's title is the command
@@ -26,7 +29,7 @@ export type StepWords = {
  */
 const verbs: Partial<Record<StepKind, { done: string; running: string; same: readonly string[] }>> =
   {
-    think: { done: "Thought", running: "Thinking", same: ["Think", "Thinking", "Thought"] },
+    think: thinkVerbs,
     search: { done: "Searched", running: "Searching", same: ["Search", "Find", "Grep", "Glob"] },
     read: { done: "Read", running: "Reading", same: ["Read", "View"] },
     edit: { done: "Edited", running: "Editing", same: ["Edit", "Write", "MultiEdit"] },
@@ -71,6 +74,19 @@ export function stepWords(step: StepItem): StepWords {
     mark,
     time: took >= 1000 ? formatDuration(took) : null,
   };
+}
+
+type ThinkingItem = Extract<TimelineItem, { kind: "thinking" }>;
+
+/**
+ * What a thought's row says: "Thinking" while the agent thinks, then "Thought" and how long it took,
+ * when that was a second or more.
+ */
+export function thinkingWords(item: ThinkingItem): { verb: string; time: DurationText | null } {
+  const { done, running } = thinkVerbs;
+  if (item.endedAt === null) return { verb: running, time: null };
+  const took = Date.parse(item.endedAt) - Date.parse(item.startedAt);
+  return { verb: done, time: took >= 1000 ? formatDuration(took) : null };
 }
 
 /**
