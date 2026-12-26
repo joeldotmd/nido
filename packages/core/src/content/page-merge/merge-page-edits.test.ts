@@ -312,6 +312,30 @@ describe("mergePageEdits: the same block changed on both sides", () => {
   });
 });
 
+describe("mergePageEdits: both sides edit a paragraph and one side adds another nearby", () => {
+  const start = "One is at eight.\n\nBetween.\n\nEnd.\n";
+  const mine = paragraph("One is at seven.", "b0");
+
+  test("keeps both versions together after the new paragraph, theirs first", () => {
+    const current = "Top note.\n\nOne is at six.\n\nBetween.\n\nEnd.\n";
+    const result = merged(start, current, edit(null, 0, 1, mine));
+    expect(result.text).toBe(
+      "Top note.\n\nOne is at six.\n\nOne is at seven.\n\nBetween.\n\nEnd.\n",
+    );
+    expect(result.report.keptBoth).toEqual([{ theirs: ["b1"], mine: ["b2"] }]);
+    expect(result.report.kept).toEqual([]);
+  });
+
+  test("keeps both versions together before the new paragraph, theirs first", () => {
+    const current = "One is at six.\n\nBelow note.\n\nBetween.\n\nEnd.\n";
+    const result = merged(start, current, edit(null, 0, 1, mine));
+    expect(result.text).toBe(
+      "One is at six.\n\nOne is at seven.\n\nBelow note.\n\nBetween.\n\nEnd.\n",
+    );
+    expect(result.report.keptBoth).toEqual([{ theirs: ["b0"], mine: ["b1"] }]);
+  });
+});
+
 describe("mergePageEdits: my block's piece is gone outside", () => {
   test("deleted outside: my edited block stays where it was, reported", () => {
     const result = merged("a\n\nb\n\nc\n", "a\n\nc\n", retype(1, "B"));
