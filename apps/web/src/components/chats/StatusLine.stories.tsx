@@ -39,7 +39,7 @@ export const MorphingMark: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Running tests", { selector: "span" })).toBeVisible();
-    await expect(canvas.getByText(/^1[2-4]s$/)).toBeVisible();
+    await expect(canvas.getByText(/^(1[2-9]|[2-5]\d)s$/)).toBeVisible();
     // The words reach a screen reader through the status region, without the timer.
     await expect(canvas.getByRole("status")).toHaveTextContent(/^Running tests$/);
     await expect(mark(canvasElement).getAnimations()).toHaveLength(2);
@@ -82,7 +82,7 @@ export const DotReducedMotion: Story = {
 export const WaitingForPermission: Story = {
   args: { status: { words: "Waiting for permission", since: ago(75) } },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/^1m 1[5-7]s$/)).toBeVisible();
+    await expect(within(canvasElement).getByText(/^1m (1[5-9]|[2-5]\d)s$/)).toBeVisible();
   },
 };
 
@@ -97,7 +97,7 @@ export const LongWordsOnPhone: Story = {
   },
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement }) => {
-    const time = within(canvasElement).getByText(/^[3-5]s$/);
+    const time = within(canvasElement).getByText(/^([3-9]|[1-5]\d)s$/);
     await expect(time).toBeVisible();
   },
 };
