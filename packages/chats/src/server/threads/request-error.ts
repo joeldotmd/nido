@@ -3,6 +3,7 @@ export type ChatsRequestErrorCode =
   | "nest-not-found"
   | "thread-not-found"
   | "request-not-found"
+  | "step-not-found"
   | "answer-not-offered"
   | "agent-not-found"
   | "program-not-installed"

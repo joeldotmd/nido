@@ -14,6 +14,7 @@ import {
   type RequestAnswered,
   type SendMessageAnswer,
   type SendMessageBody,
+  type StepAnswer,
   type StopAnswer,
   type ThreadHead,
   type ThreadState,
@@ -178,6 +179,16 @@ export class ChatThreads {
     const moment = chat.live();
     const steps = await readSteps(this.#places.thread(nestId, id));
     return timelineWindow(moment, steps, query);
+  }
+
+  /** One step's request and response, by its row's ID. */
+  async step(nestId: string, id: string, stepId: string): Promise<StepAnswer> {
+    // The chat must exist; reading a step doesn't start it.
+    this.#entry(await this.#index(nestId), id);
+    const steps = await readSteps(this.#places.thread(nestId, id));
+    const step = steps.find((saved) => saved.id === stepId);
+    if (!step) throw new ChatsRequestError("step-not-found", "There's no step with that ID.");
+    return { step };
   }
 
   /** Sends or queues a message. A key sent again gets its first answer. */

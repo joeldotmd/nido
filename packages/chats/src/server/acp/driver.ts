@@ -25,8 +25,16 @@ export type AgentStep = {
   rawOutput: unknown;
 };
 
+/**
+ * A command's output, as the agent's terminal shows it: the whole output so far, or `append`, more
+ * of it.
+ */
+export type StepOutput = { text: string; append: boolean };
+
 /** What changed on a tool call. A field left out didn't change. */
-export type AgentStepChange = { id: string } & Partial<Omit<AgentStep, "id">>;
+export type AgentStepChange = { id: string } & Partial<Omit<AgentStep, "id">> & {
+    output?: StepOutput;
+  };
 
 export type PlanEntry = {
   text: string;

@@ -28,12 +28,32 @@ const marks = {
  * font, how long it took when that was a second or more, and a check, a cross or a stop mark. While
  * it runs the verb says so ("Running") and no mark shows. A kind with no verb shows the agent's own
  * title. It's an item of the list `ChatView` puts a reply's steps in.
+ *
+ * With `onOpen`, a finished step becomes a button. `opens` determines where the details appear:
+ * - `below` the row (on desktop): the button says whether they're `open`, and its chevron shows
+ *   while they are or the row is pointed at;
+ * - in a `dialog` on phones, where the button announces a dialog and has no chevron;
+ * - `here` in the current sheet, where the chevron is always visible.
+ * `onOpen` receives the button so focus can return to it when the details close.
  */
-export function StepRow({ step }: { step: StepItem }) {
+export function StepRow({
+  step,
+  open = false,
+  onOpen,
+  controls,
+  opens = "below",
+}: {
+  step: StepItem;
+  open?: boolean;
+  onOpen?: (row: HTMLButtonElement) => void;
+  /** The ID of the details the button shows below it. */
+  controls?: string;
+  opens?: "below" | "dialog" | "here";
+}) {
   const { verb, detail, mark, time } = stepWords(step);
   const shown = mark && marks[mark];
-  return (
-    <li className="text-ui-sm text-muted-foreground flex min-h-7.5 min-w-0 items-center gap-2 max-sm:min-h-9">
+  const parts = (
+    <>
       <UiIcon icon={kindIcons[step.stepKind]} size={16} />
       {verb ? <span className="text-foreground font-medium whitespace-nowrap">{verb}</span> : null}
       <span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">{detail}</span>
@@ -53,6 +73,31 @@ export function StepRow({ step }: { step: StepItem }) {
           <UiIcon icon={shown.icon} size={15} />
         </span>
       ) : null}
+    </>
+  );
+  const row =
+    "text-ui-sm text-muted-foreground flex min-h-7.5 min-w-0 items-center gap-2 max-sm:min-h-9";
+  if (!onOpen || !mark) return <li className={row}>{parts}</li>;
+  return (
+    <li className="flex min-w-0">
+      <button
+        type="button"
+        aria-expanded={opens === "below" ? open : undefined}
+        aria-controls={opens === "below" && open ? controls : undefined}
+        aria-haspopup={opens === "dialog" ? "dialog" : undefined}
+        onClick={(event) => onOpen(event.currentTarget)}
+        className={`${row} group hover:bg-accent focus-visible:ring-ring rounded-control -mx-1.5 flex-1 px-1.5 text-start outline-none focus-visible:ring-(length:--focus-ring-width) ${open ? "bg-accent" : ""}`}
+      >
+        {parts}
+        {opens !== "dialog" ? (
+          <span
+            aria-hidden="true"
+            className={`nido-motion-fast inline-flex shrink-0 transition-[opacity,transform] ${open ? "rotate-90 opacity-100" : opens === "here" ? "" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`}
+          >
+            <UiIcon icon="ui.chats.step.open" size={15} />
+          </span>
+        ) : null}
+      </button>
     </li>
   );
 }

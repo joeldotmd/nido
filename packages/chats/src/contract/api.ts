@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   AgentChoiceSchema,
   AgentIdSchema,
+  CountSchema,
   ItemIdSchema,
   KeySchema,
   LabelSchema,
@@ -14,7 +15,13 @@ import {
 } from "./basics";
 import { ChatsLimits } from "./limits";
 import { ThreadHeadSchema } from "./thread";
-import { PendingRequestSchema, RequestAnswerSchema, TimelineItemSchema } from "./timeline";
+import {
+  PendingRequestSchema,
+  RequestAnswerSchema,
+  StepItemStatusSchema,
+  StepKindSchema,
+  TimelineItemSchema,
+} from "./timeline";
 import { TurnRecordSchema } from "./turn";
 
 /** `POST threads/:id/messages`. The device makes the key, so a retried send never sends twice. */
@@ -91,6 +98,36 @@ export const TimelineWindowSchema = z.strictObject({
   seq: z.int().min(0),
 });
 export type TimelineWindow = z.infer<typeof TimelineWindowSchema>;
+
+/** One step's details: what the agent asked a tool to do, and what came back. */
+export const StepDetailSchema = z.strictObject({
+  /** The step row's ID in the timeline. */
+  id: ItemIdSchema,
+  turnId: TurnIdSchema,
+  kind: StepKindSchema,
+  title: z.string().min(1).max(ChatsLimits.stepTitleChars),
+  /** The request as the agent sent it, as text: JSON for most agents. */
+  request: z.string().nullable(),
+  /**
+   * The response as the agent sent it, as text, cut at `stepResponseBytes`. A command's response
+   * is its output.
+   */
+  response: z.string().max(ChatsLimits.stepResponseBytes).nullable(),
+  /** Set when the response was cut: its full size, in bytes. */
+  responseCut: z.strictObject({ bytes: CountSchema }).nullable(),
+  /** The places in files the step points to. */
+  locations: z
+    .array(z.strictObject({ path: PathSchema, line: z.int().min(1).nullable() }))
+    .max(ChatsLimits.filesPerTurn),
+  status: StepItemStatusSchema,
+  startedAt: TimeSchema,
+  endedAt: TimeSchema.nullable(),
+});
+export type StepDetail = z.infer<typeof StepDetailSchema>;
+
+/** `GET threads/:id/steps/:stepId`. */
+export const StepAnswerSchema = z.strictObject({ step: StepDetailSchema });
+export type StepAnswer = z.infer<typeof StepAnswerSchema>;
 
 /** `POST threads/:id/stop`. `turnId` is null when nothing was running. */
 export const StopAnswerSchema = z.strictObject({ turnId: TurnIdSchema.nullable() });

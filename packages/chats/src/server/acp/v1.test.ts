@@ -67,6 +67,26 @@ describe("version 1 updates as engine events", () => {
     ).toEqual({ sessionId, type: "step-change", change: { id: "tool-1", status: "failed" } });
   });
 
+  test("reads a command's output from Claude Code's _meta keys, whole or the next part", () => {
+    const meta = (key: string, data: string) => ({
+      sessionUpdate: "tool_call_update" as const,
+      toolCallId: "tool-1",
+      _meta: { terminal_info: { terminal_id: "tool-1" }, [key]: { terminal_id: "tool-1", data } },
+    });
+    expect(event(meta("terminal_output", "1 pass\r\n0 fail\r\n"))).toEqual({
+      sessionId,
+      type: "step-change",
+      change: { id: "tool-1", output: { text: "1 pass\n0 fail\n", append: false } },
+    });
+    expect(event(meta("terminal_output_delta", "more"))).toMatchObject({
+      change: { output: { text: "more", append: true } },
+    });
+    // Other `_meta` keys carry no output.
+    expect(
+      event({ sessionUpdate: "tool_call_update", toolCallId: "tool-1", _meta: { other: true } }),
+    ).toEqual({ sessionId, type: "step-change", change: { id: "tool-1" } });
+  });
+
   test("ignores a chunk that isn't text", () => {
     expect(
       event({
