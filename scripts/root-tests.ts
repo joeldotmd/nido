@@ -27,7 +27,7 @@ export const rootTestFiles = [
   "packages/core/src/filesystem/replace-file.integration.test.ts",
 ];
 
-/** Bun's image at the version in `packageManager` (`bun@1.4.2`), or null when it names none. */
+/** Bun's image at the version in `packageManager` (`bun@1.4.5`), or null when it names none. */
 export function bunImage(packageJson: string): string | null {
   const manager: unknown = JSON.parse(packageJson).packageManager;
   const version = typeof manager === "string" ? manager.match(/^bun@(\d+\.\d+\.\d+)$/)?.[1] : null;

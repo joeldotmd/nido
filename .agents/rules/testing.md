@@ -159,7 +159,7 @@ Make a test's Git repository with `writeGitRepository` from `@nido/core/testing`
 
 ## Child Process Tests
 
-When a test waits on a child process's output, await the promise first, then check the value. Don't write `await expect(promise).rejects` or `.resolves` while the promise is still pending. On Windows, Bun 1.4.2 doesn't read the child's pipes while it waits for one of those, so the answer never arrives and the test times out.
+When a test waits on a child process's output, await the promise first, then check the value. Don't write `await expect(promise).rejects` or `.resolves` while the promise is still pending. On Windows, Bun 1.4.2 didn't read the child's pipes while it waited for one of those, so the answer never arrived and the test timed out.
 
 ## Provider Tests
 

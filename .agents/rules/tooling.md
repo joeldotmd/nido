@@ -113,7 +113,7 @@ Every job runs on a GitHub-hosted runner. When you add or change a job, follow t
 - Keep the Bun and Playwright caches in `runner.temp` and restore them with `actions/cache`. When `main` skips the checks, the `Save caches` jobs populate its caches for new branches.
 - Pick free ports. Several journey workers start their own servers at the same time.
 - CI leaves `NIDO_TEST_WORKERS` unset. Make new test runners honor this manual limit, as `apps/web/src/test/test-workers.ts` and `e2e/playwright.config.ts` do.
-- `.github/actions/check` installs Bun and Node 24. Vitest needs Node: on Bun, MSW can't intercept requests. The journeys run their Web server on Node too: on Bun 1.4.2, Vite's server dies under load with "write after end" (fixed in Bun 1.4.3).
+- `.github/actions/check` installs Bun and Node 24. Vitest needs Node: on Bun, MSW can't intercept requests. The journeys run their Web server on Node too: before Bun 1.4.3, Vite's server died under load with "write after end". Keep the journeys’ Web server on Node until it has been tested under load on Bun 1.4.5.
 - `Check (Linux)` runs root-only tests in a rootless Podman container (`scripts/root-tests.ts`). The runner needs Podman, `uidmap`, and subordinate UID and GID ranges for its account. That account maps to root inside the container, which uses the Bun image pinned by `packageManager`. Add files with root-only tests to `rootTestFiles`. Every test in a listed file must run as root on Linux. Even a `test.todo` fails the step.
 - Keep Bun tests within the default 5s per test. CI uses the same default.
 
