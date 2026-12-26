@@ -1,12 +1,29 @@
 // Naming rules apply to the folder. The page keeps its original title.
 
 import { MAX_NAME_BYTES } from "../filesystem/nest-exclusions.js";
+import type {
+  PAGE_NAME_CASE_VALUES,
+  PAGE_NAME_SEPARATOR_VALUES,
+} from "../settings/setting-choices.js";
 import { replaceControlCharacters } from "../utils/control-characters.js";
 
 /** Word separator and capitalization for folder names. */
 export type PageNaming = { separator: "-" | "_" | "." | " "; lowercase: boolean };
 
 export const DEFAULT_PAGE_NAMING: PageNaming = { separator: "-", lowercase: true };
+
+const SEPARATORS = { dash: "-", underscore: "_", period: ".", space: " " } as const;
+
+/** Convert `pages.nameSeparator` and `pages.nameCase` to folder naming options. */
+export function pageNamingFromSettings(values: {
+  "pages.nameSeparator": (typeof PAGE_NAME_SEPARATOR_VALUES)[number];
+  "pages.nameCase": (typeof PAGE_NAME_CASE_VALUES)[number];
+}): PageNaming {
+  return {
+    separator: SEPARATORS[values["pages.nameSeparator"]],
+    lowercase: values["pages.nameCase"] === "lowercase",
+  };
+}
 
 // Replace control characters with spaces before removing characters that file systems disallow.
 const REFUSED = /[/\\:*?"<>|]/gu;

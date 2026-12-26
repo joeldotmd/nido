@@ -2,12 +2,14 @@ import {
   audioDetailsLimitsFromSettings,
   hiddenRulesFromSettings,
   htmlScriptsInEffect,
+  pageNamingFromSettings,
   type AnswerSettingKey,
   type NidoSettings,
   readSettings,
   textLimitsFromSettings,
   type AudioDetailsLimits,
   type HiddenRules,
+  type PageNaming,
   type PageSortOrder,
   type SortOrder,
   type TextLimits,
@@ -75,6 +77,12 @@ export async function readTrashRetention(homePath: string): Promise<TrashRetenti
 export async function readDuplicateNames(homePath: string): Promise<DuplicateNames> {
   const { values } = await readSettings(homePath, { client: "web" });
   return values["files.duplicateNames"];
+}
+
+/** How a new Page's or Project's title becomes its folder's name, from the settings in force. */
+export async function readPageNaming(homePath: string): Promise<PageNaming> {
+  const { values } = await readSettings(homePath, { client: "web" });
+  return pageNamingFromSettings(values);
 }
 
 /** The `web` client's limits for reading an audio file's details and cover. */

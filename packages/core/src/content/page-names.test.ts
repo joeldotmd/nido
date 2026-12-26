@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_NAME_BYTES } from "../filesystem/nest-exclusions.js";
-import { freePageName, isReservedName, nameFromTitle } from "./page-names.js";
+import {
+  freePageName,
+  isReservedName,
+  nameFromTitle,
+  pageNamingFromSettings,
+} from "./page-names.js";
 
 describe("the name a title makes", () => {
   test("spaces become dashes and the name is lowercased", () => {
@@ -116,5 +121,22 @@ describe("a free name for a new Page", () => {
 
   test("no name when every number is taken", async () => {
     expect(await freePageName("x", async () => true)).toBeNull();
+  });
+});
+
+describe("the naming the settings choose", () => {
+  test("each separator and case maps to its naming", () => {
+    expect(
+      pageNamingFromSettings({ "pages.nameSeparator": "dash", "pages.nameCase": "lowercase" }),
+    ).toEqual({ separator: "-", lowercase: true });
+    expect(
+      pageNamingFromSettings({ "pages.nameSeparator": "underscore", "pages.nameCase": "keep" }),
+    ).toEqual({ separator: "_", lowercase: false });
+    expect(
+      pageNamingFromSettings({ "pages.nameSeparator": "period", "pages.nameCase": "keep" }),
+    ).toEqual({ separator: ".", lowercase: false });
+    expect(
+      pageNamingFromSettings({ "pages.nameSeparator": "space", "pages.nameCase": "lowercase" }),
+    ).toEqual({ separator: " ", lowercase: true });
   });
 });

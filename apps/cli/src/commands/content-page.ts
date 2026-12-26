@@ -3,14 +3,17 @@ import {
   createTitledPage,
   inspectContent,
   materializePage,
+  pageNamingFromSettings,
   promoteProjectRoot,
   type ChildPageCreationResult,
   type DiscoveryEntry,
   type PageCreationResult,
   type PageLifecycleOptions,
   type ProjectPromotionResult,
+  type PageNaming,
   type TitledPageOptions,
 } from "@nido/core";
+import { cliSettings } from "./content-view.js";
 import { posix } from "node:path";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger, secondary, success, successStrong } from "../ui/style.js";
@@ -23,6 +26,8 @@ import {
 
 type PageCommandDeps = {
   rootPath: string;
+  /** How a new Page's title becomes its folder's name; the defaults when left out. */
+  naming?: PageNaming;
   print(line: string): void;
   printError(line: string): void;
   platform?: CliPlatform;
@@ -68,7 +73,7 @@ export async function runCreatePageCommand(
     const slash = inputPath.lastIndexOf("/");
     const folder = slash === -1 ? "." : posix.normalize(inputPath.slice(0, slash) || ".");
     printCreatedPage(
-      await create(deps.rootPath, folder, inputPath.slice(slash + 1)),
+      await create(deps.rootPath, folder, inputPath.slice(slash + 1), { naming: deps.naming }),
       deps.print,
       deps.rootPath,
       deps.iconMode,
@@ -215,7 +220,9 @@ export async function runCreateChildPageCommand(
 ): Promise<boolean> {
   try {
     const createChild = deps.createChild ?? createChildPage;
-    const result = await createChild(deps.rootPath, parentPath, childName);
+    const result = await createChild(deps.rootPath, parentPath, childName, {
+      naming: deps.naming,
+    });
     const icons = getCliIcons(deps.iconMode);
     printCreatedPage(result, deps.print, deps.rootPath, deps.iconMode);
     deps.print(
@@ -246,6 +253,7 @@ export async function contentCreatePage(
 ): Promise<void> {
   const success = await runCreatePageCommand(inputPath, {
     rootPath: process.cwd(),
+    naming: pageNamingFromSettings(await cliSettings(process.env)),
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
     iconMode,
@@ -275,6 +283,7 @@ export async function contentCreateChildPage(
 ): Promise<void> {
   const success = await runCreateChildPageCommand(parentPath, childName, {
     rootPath: process.cwd(),
+    naming: pageNamingFromSettings(await cliSettings(process.env)),
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
     iconMode,

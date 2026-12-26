@@ -206,7 +206,7 @@ describe("the Features categories", () => {
   const sections = (id: "explorer" | "pages" | "chats") =>
     settingsCategory(id).sections.map((section) => [section.label, section.blocks]);
 
-  it("puts each sort order, the Page limit, spell check and column padding in their sections", () => {
+  it("puts each sort order, the page limit, spell check, column padding, and folder names in their sections", () => {
     expect(sections("explorer")).toEqual([
       ["Sorting", [{ kind: "sort-order", setting: "explorer.sortOrder" }]],
     ]);
@@ -218,6 +218,13 @@ describe("the Features categories", () => {
           { kind: "number", setting: "pages.warnAboveBlocks" },
           { kind: "switch", setting: "pages.checkSpelling" },
           { kind: "switch", setting: "editor.tableColumnPadding" },
+        ],
+      ],
+      [
+        "Folder names",
+        [
+          { kind: "setting", setting: "pages.nameSeparator" },
+          { kind: "setting", setting: "pages.nameCase" },
         ],
       ],
     ]);

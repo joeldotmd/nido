@@ -40,6 +40,7 @@ export type SettingsSectionId =
   | "explorer.sorting"
   | "pages.list"
   | "pages.mode"
+  | "pages.names"
   | "chats.conversation"
   | "about.credits";
 
@@ -395,6 +396,14 @@ export const settingsGroups: readonly SettingsGroup[] = [
               { kind: "number", setting: "pages.warnAboveBlocks" },
               { kind: "switch", setting: "pages.checkSpelling" },
               { kind: "switch", setting: "editor.tableColumnPadding" },
+            ],
+          },
+          {
+            id: "pages.names",
+            label: "Folder names",
+            blocks: [
+              { kind: "setting", setting: "pages.nameSeparator" },
+              { kind: "setting", setting: "pages.nameCase" },
             ],
           },
         ],

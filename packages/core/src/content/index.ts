@@ -379,7 +379,12 @@ export {
   type PageLifecycleOptions,
   type TitledPageOptions,
 } from "./page-lifecycle.js";
-export { DEFAULT_PAGE_NAMING, nameFromTitle, type PageNaming } from "./page-names.js";
+export {
+  DEFAULT_PAGE_NAMING,
+  nameFromTitle,
+  pageNamingFromSettings,
+  type PageNaming,
+} from "./page-names.js";
 export {
   createChildProject,
   createProject,

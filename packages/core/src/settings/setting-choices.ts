@@ -89,6 +89,10 @@ export const MOUSE_WHEEL_VALUES = ["pan", "zoom"] as const;
 export const MOUSE_DOUBLE_CLICK_VALUES = ["fit-or-actual-size", "zoom-in", "nothing"] as const;
 /** What happens when an item lands where one with its name already exists, unless the call says. */
 export const DUPLICATE_NAMES_VALUES = ["ask", "keep-both", "replace"] as const;
+// Word separator for page and project folder names. The default comes first.
+export const PAGE_NAME_SEPARATOR_VALUES = ["dash", "underscore", "period", "space"] as const;
+// Capitalization for page and project folder names. The default comes first.
+export const PAGE_NAME_CASE_VALUES = ["lowercase", "keep"] as const;
 // From which zoom bitmap images show their pixels, in display order; the default is from-300.
 export const PIXELATED_FROM_VALUES = ["from-200", "from-300", "from-400", "never"] as const;
 export const SURFACE_STYLE_VALUES = ["glass", "solid", "dark-glass"] as const;
@@ -244,6 +248,16 @@ export const SETTING_CHOICES = {
     none: "None",
   }),
   "contents.layout": choices(CONTENTS_LAYOUT_VALUES, { grid: "Grid", list: "List" }),
+  "pages.nameSeparator": choices(PAGE_NAME_SEPARATOR_VALUES, {
+    dash: "Dash (trip-plan)",
+    underscore: "Underscore (trip_plan)",
+    period: "Period (trip.plan)",
+    space: "Space (trip plan)",
+  }),
+  "pages.nameCase": choices(PAGE_NAME_CASE_VALUES, {
+    lowercase: "Lowercase (iphone)",
+    keep: "Keep capitals (iPhone)",
+  }),
   "files.duplicateNames": choices(DUPLICATE_NAMES_VALUES, {
     ask: "Ask every time",
     "keep-both": "Keep both",
@@ -712,6 +726,15 @@ export const SETTING_TEXT = {
   "pages.checkSpelling": {
     title: "Check spelling",
     description: "Underline misspelled words while editing.",
+  },
+  "pages.nameSeparator": {
+    title: "Word separator",
+    description: "Choose how spaces in a title like “Trip Plan” appear in the folder name.",
+  },
+  "pages.nameCase": {
+    title: "Capitalization",
+    description:
+      "Choose whether a title like “iPhone” keeps its capital letters in the folder name.",
   },
   "preview.audioDetailsLimitMB": {
     title: "Audio details limit",

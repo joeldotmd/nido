@@ -12,6 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { updateSettings } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
@@ -19,12 +20,14 @@ import { createApiApp } from "./app.js";
 let dir = "";
 let nest: SampleNest;
 let app: FastifyInstance;
+let homePath = "";
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "nido-api-create-"));
   const home = await buildSampleHome(dir, { variant: "demo" });
   nest = home.nests[0]!;
-  app = await createApiApp({ homePath: home.homePath });
+  homePath = home.homePath;
+  app = await createApiApp({ homePath });
 });
 
 afterEach(async () => {
@@ -46,6 +49,18 @@ describe("POST /v1/nests/:nestId/items/create", () => {
     expect((await create({ kind: "page", folder: "." })).json()).toMatchObject({
       path: "untitled-2",
     });
+  });
+
+  test("names a new Page's and Project's folder with the name settings", async () => {
+    await updateSettings(homePath, {
+      set: { "pages.nameSeparator": "underscore", "pages.nameCase": "keep" },
+    });
+    expect((await create({ kind: "page", folder: ".", name: "Trip Plan" })).json()).toMatchObject({
+      path: "Trip_Plan",
+    });
+    expect(
+      (await create({ kind: "project", folder: ".", name: "Garden Plan" })).json(),
+    ).toMatchObject({ path: "Garden_Plan" });
   });
 
   test("makes a folder and a file", async () => {
