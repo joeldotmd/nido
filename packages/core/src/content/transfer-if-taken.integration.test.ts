@@ -70,6 +70,24 @@ const text = (root: string, path: string) => readFile(join(root, path), "utf8");
 const pageId = async (root: string, page: string) =>
   readNidoPageMetadata(await text(root, `${page}/page.md`))?.id;
 
+describe("a move or copy to a place under a file", () => {
+  test("is refused with `target-parent-not-directory`, whatever the choice", async () => {
+    const root = await nestWith(FILES);
+    const choices: (ContentTransferIfTaken | undefined)[] = [undefined, "keep-both", "replace"];
+    for (const to of ["inbox/notes.md/notes.md", "inbox/notes.md/a/b/notes.md"]) {
+      for (const ifTaken of choices) {
+        const planned = await plan(root, "move", "drafts/notes.md", to, ifTaken);
+        expect(planned.status).toBe("conflict");
+        expect(planned.conflicts.map(({ code, path }) => ({ code, path }))).toEqual([
+          { code: "target-parent-not-directory", path: "inbox/notes.md" },
+        ]);
+      }
+    }
+    expect(await text(root, "inbox/notes.md")).toBe("old notes\n");
+    expect(await text(root, "drafts/notes.md")).toBe("new notes\n");
+  });
+});
+
 describe("a move or copy onto a name that exists", () => {
   test("is refused with `target-exists` when no choice is given", async () => {
     const root = await nestWith(FILES);

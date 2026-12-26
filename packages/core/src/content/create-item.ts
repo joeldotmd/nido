@@ -148,8 +148,7 @@ export async function createItem(
       "folder-not-found",
       `Unable to create: the folder \`${item.folder}\` doesn't exist`,
     );
-  // A folder outside the Nest or past a symlink counts as missing. Past a file, the check passes
-  // and the lookup that follows reports ENOTDIR on Linux and macOS, or a missing path on Windows.
+  // A folder outside the Nest, past a symlink or past a file counts as missing.
   const inFolder = `in \`${item.folder}\``;
   const folder = await resolveSafeContentMutationTarget(fs, rootPath, item.folder).catch(
     (error: unknown) => {
@@ -159,7 +158,7 @@ export async function createItem(
     },
   );
   const found = await fs.stat(folder.absolutePath).catch((error: unknown) => {
-    throw fileErrorCode(error) === "ENOTDIR" ? noFolder() : fileFailure(inFolder, error);
+    throw fileFailure(inFolder, error);
   });
   if (found?.kind !== "directory") throw noFolder();
   const pathOf = (name: string) =>

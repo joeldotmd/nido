@@ -43,6 +43,59 @@ describe("setup engine filesystem integration tests", () => {
     };
   }
 
+  test("a Home under a file is found not writable before anything is confirmed", async () => {
+    const file = join(tempBase, "notes.md");
+    writeFileSync(file, "# Notes\n");
+    symlinkSync(file, join(tempBase, "link.md"), "file");
+    symlinkSync(join(tempBase, "nowhere"), join(tempBase, "broken"), "dir");
+    for (const homeBasePath of [
+      file,
+      join(file, "a"),
+      join(tempBase, "link.md", "a"),
+      join(tempBase, "broken", "a"),
+    ]) {
+      const result = await createSetupBlueprint(
+        {
+          homeBasePath,
+          nest: { displayName: "personal-nest", purpose: "personal" },
+          mode: "minimal",
+        },
+        { fs: nodeFileSystem },
+      );
+      expect(result.status).toBe("success");
+      if (result.status !== "success") return;
+      expect(result.blueprint.findings.map((finding) => finding.code)).toContain(
+        "target-not-writable",
+      );
+      const run = await executeSetupBlueprint(
+        result.blueprint,
+        createApprovalForBlueprint(result.blueprint),
+        { fs: nodeFileSystem },
+      );
+      expect(run.status).toBe("blocked");
+    }
+    expect(readdirSync(tempBase).sort()).toEqual(["broken", "link.md", "notes.md"]);
+    expect(readFileSync(file, "utf8")).toBe("# Notes\n");
+  });
+
+  test("a Home under a link to a folder can be made", async () => {
+    await mkdir(join(tempBase, "real"));
+    symlinkSync(join(tempBase, "real"), join(tempBase, "linked"), "dir");
+    const result = await createSetupBlueprint(
+      {
+        homeBasePath: join(tempBase, "linked", "a"),
+        nest: { displayName: "personal-nest", purpose: "personal" },
+        mode: "minimal",
+      },
+      { fs: nodeFileSystem },
+    );
+    expect(result.status).toBe("success");
+    if (result.status !== "success") return;
+    expect(result.blueprint.findings.map((finding) => finding.code)).not.toContain(
+      "target-not-writable",
+    );
+  });
+
   test("1. Personal Minimal on real filesystem", async () => {
     const bpResult = await createSetupBlueprint(
       {

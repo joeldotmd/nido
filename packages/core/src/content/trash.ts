@@ -245,12 +245,12 @@ export async function moveToTrash(
   if (path === ".") {
     throw new TrashError("nest-top", "Unable to move a Nest to trash. Delete the Nest instead.");
   }
-  // A file where a folder above the item should be gives ENOTDIR on Linux and macOS. On Windows
-  // the item just looks missing.
+  // A file where a folder above the item should be makes the item look missing; the folder above
+  // tells the two apart.
   const underFile = () =>
     new ContentInspectError("outside-root", cannot(path, "part of the path isn't a folder"));
   const found = await fs.stat(absolutePath).catch((error: unknown) => {
-    throw fileErrorCode(error) === "ENOTDIR" ? underFile() : moveFailure(path, error);
+    throw moveFailure(path, error);
   });
   if (!found) {
     const folder = await fs.stat(dirname(absolutePath)).catch(() => null);
