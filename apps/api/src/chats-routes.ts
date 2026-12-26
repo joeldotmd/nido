@@ -9,6 +9,7 @@ import {
   ConversationIdSchema,
   FolderCheckAnswerSchema,
   FolderCheckBodySchema,
+  ItemIdSchema,
   KeySchema,
   NewThreadAnswerSchema,
   NewThreadBodySchema,
@@ -20,6 +21,7 @@ import {
   ThreadAnswerSchema,
   ThreadListAnswerSchema,
   TimelineQuerySchema,
+  StepAnswerSchema,
   TimelineWindowSchema,
 } from "@nido/chats/contract";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -41,6 +43,7 @@ const NestParamsSchema = z.strictObject({ nestId: z.string().min(1).max(200) });
 const ThreadParamsSchema = NestParamsSchema.extend({ id: ConversationIdSchema });
 const RequestParamsSchema = ThreadParamsSchema.extend({ requestId: KeySchema });
 const AgentParamsSchema = z.strictObject({ agentId: AgentIdSchema });
+const StepParamsSchema = ThreadParamsSchema.extend({ stepId: ItemIdSchema });
 
 /** What the service answers when it can't do a request. Its code passes on to the browser. */
 const ServiceErrorSchema = z.strictObject({
@@ -186,6 +189,13 @@ export async function registerChatsRoutes(
     if (query.before !== undefined) search.set("before", query.before);
     const path = `${threadRoute(params.nestId, params.id)}/timeline?${search}`;
     return pass(reply, params.nestId, () => chats.send("GET", path), TimelineWindowSchema);
+  });
+
+  app.get("/v1/nests/:nestId/chats/threads/:id/steps/:stepId", async (request, reply) => {
+    const params = checked(StepParamsSchema, request.params, reply);
+    if (!params) return reply;
+    const path = `${threadRoute(params.nestId, params.id)}/steps/${segment(params.stepId)}`;
+    return pass(reply, params.nestId, () => chats.send("GET", path), StepAnswerSchema);
   });
 
   app.post(

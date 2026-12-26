@@ -4,6 +4,7 @@ import {
   ChatsEventsQuerySchema,
   ConversationIdSchema,
   FolderCheckBodySchema,
+  ItemIdSchema,
   KeySchema,
   NewThreadBodySchema,
   RequestAnswerBodySchema,
@@ -28,6 +29,7 @@ const NestParamsSchema = z.strictObject({ nestId: z.string().min(1).max(200) });
 const ThreadParamsSchema = NestParamsSchema.extend({ id: ConversationIdSchema });
 const RequestParamsSchema = ThreadParamsSchema.extend({ requestId: KeySchema });
 const AgentParamsSchema = z.strictObject({ agentId: AgentIdSchema });
+const StepParamsSchema = ThreadParamsSchema.extend({ stepId: ItemIdSchema });
 
 /** `value` checked by `schema`, or an `invalid-request` error. */
 function checked<Schema extends z.ZodType>(schema: Schema, value: unknown): z.output<Schema> {
@@ -75,6 +77,11 @@ export function registerChatsRoutes(
   app.get(`${nestPath}/threads/:id/timeline`, async (request) => {
     const { nestId, id } = checked(ThreadParamsSchema, request.params);
     return threads.timeline(nestId, id, checked(TimelineQuerySchema, request.query));
+  });
+
+  app.get(`${nestPath}/threads/:id/steps/:stepId`, async (request) => {
+    const { nestId, id, stepId } = checked(StepParamsSchema, request.params);
+    return threads.step(nestId, id, stepId);
   });
 
   app.post(`${nestPath}/threads/:id/messages`, async (request) => {

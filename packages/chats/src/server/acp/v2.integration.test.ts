@@ -94,8 +94,12 @@ describe("the version 2 driver", () => {
     expect(read?.type === "step" && read.step.locations[0]?.path).toEndWith("answer.ts");
     expect(events.filter((event) => event.type === "step")).toHaveLength(2);
     const changes = events.flatMap((event) => (event.type === "step-change" ? [event.change] : []));
-    expect(changes.map((change) => change.status)).toEqual(["finished", "finished"]);
-    expect(changes[1]).toMatchObject({ rawOutput: "1 pass\n0 fail\n" });
+    // The command's output comes as its terminal, before the step ends, with its line ends as `\n`.
+    expect(changes.map((change) => change.status)).toEqual(["finished", undefined, "finished"]);
+    expect(changes[1]).toEqual({
+      id: String(changes[2]?.id),
+      output: { text: "1 pass\n0 fail\n", append: false },
+    });
   });
 
   test("asks the engine on a permission request, with its title and tool call", async () => {

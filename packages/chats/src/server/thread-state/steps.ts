@@ -1,43 +1,15 @@
 import type { ChatsThreadPlaces } from "@nido/core";
 import { z } from "zod";
-import {
-  ChatsLimits,
-  CountSchema,
-  ItemIdSchema,
-  PathSchema,
-  StepKindSchema,
-  StepItemStatusSchema,
-  TimeSchema,
-  TurnIdSchema,
-} from "../../contract";
+import { ChatsLimits, StepDetailSchema } from "../../contract";
 import { inOrder, jsonLines, readJsonLines, writeTextFile, type WriteOptions } from "./files";
 
 export const stepsVersion = 1;
 
 /** A step's response is kept up to this many bytes of UTF-8. */
-export const stepResponseMaxBytes = 1_048_576;
+export const stepResponseMaxBytes = ChatsLimits.stepResponseBytes;
 
 /** One step's details: what the agent asked a tool to do, and what came back. */
-export const StepRecordSchema = z.strictObject({
-  /** The step row's ID in the timeline. */
-  id: ItemIdSchema,
-  turnId: TurnIdSchema,
-  kind: StepKindSchema,
-  title: z.string().min(1).max(ChatsLimits.stepTitleChars),
-  /** The request as the agent sent it, as text. */
-  request: z.string().nullable(),
-  /** The response as the agent sent it, as text, cut at `stepResponseMaxBytes`. */
-  response: z.string().nullable(),
-  /** Set when the response was cut: its full size, in bytes. */
-  responseCut: z.strictObject({ bytes: CountSchema }).nullable(),
-  /** The places in files the step points to. */
-  locations: z
-    .array(z.strictObject({ path: PathSchema, line: z.int().min(1).nullable() }))
-    .max(ChatsLimits.filesPerTurn),
-  status: StepItemStatusSchema,
-  startedAt: TimeSchema,
-  endedAt: TimeSchema.nullable(),
-});
+export const StepRecordSchema = StepDetailSchema;
 export type StepRecord = z.infer<typeof StepRecordSchema>;
 
 /** A step as the engine saves it. The response is cut on the way in. */

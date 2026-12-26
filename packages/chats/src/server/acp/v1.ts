@@ -11,6 +11,7 @@ import type {
 import {
   configOptions,
   locations,
+  metaOutput,
   planStatus,
   stepChange,
   stepKind,
@@ -106,8 +107,12 @@ export function eventFromUpdate({
           rawOutput: update.rawOutput,
         },
       };
-    case "tool_call_update":
-      return { sessionId, type: "step-change", change: stepChange(update) };
+    case "tool_call_update": {
+      // Claude Code sends a command's output in its own `_meta` keys (`claude-code.ts`).
+      const output = metaOutput(update._meta);
+      const change = stepChange(update);
+      return { sessionId, type: "step-change", change: output ? { ...change, output } : change };
+    }
     case "plan":
       return {
         sessionId,

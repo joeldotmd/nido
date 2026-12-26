@@ -15,6 +15,7 @@ import {
   stepKind,
   stepChange,
   stepStatus,
+  terminalBytes,
   tokenUsage,
   type AgentConfigOption,
 } from "./mapping";
@@ -55,9 +56,13 @@ function readableConfigOptions(options: acp.SessionConfigOption[]): ConfigOption
   );
 }
 
-/** The tool calls each session has started, so a later update for one changes it. */
+/**
+ * The tool calls each session has started, so a later update for one changes it, and the terminal
+ * each tool call shows, so the terminal's output goes to its step.
+ */
 export class KnownSteps {
   readonly #bySession = new Map<string, Set<string>>();
+  readonly #terminals = new Map<string, string>();
 
   /** Notes the step, and says whether it is new. */
   add(sessionId: string, toolCallId: string): boolean {
@@ -66,6 +71,21 @@ export class KnownSteps {
     if (known.has(toolCallId)) return false;
     known.add(toolCallId);
     return true;
+  }
+
+  /** Remember which tool call displays this terminal. */
+  showTerminal(sessionId: string, toolCallId: string, terminalId: string): void {
+    this.#terminals.set(`${sessionId} ${terminalId}`, toolCallId);
+  }
+
+  /**
+   * The step whose terminal this is: the tool call that shows it, else the tool call with the
+   * terminal's ID. Return undefined if neither matches.
+   */
+  stepOfTerminal(sessionId: string, terminalId: string): string | undefined {
+    const shown = this.#terminals.get(`${sessionId} ${terminalId}`);
+    if (shown !== undefined) return shown;
+    return this.#bySession.get(sessionId)?.has(terminalId) ? terminalId : undefined;
   }
 }
 
@@ -89,6 +109,11 @@ export function eventFromUpdate(
     };
   }
   if (SessionUpdate.isToolCallUpdate(update)) {
+    for (const content of update.content ?? []) {
+      if (acp.ToolCallContent.isTerminal(content)) {
+        steps.showTerminal(sessionId, update.toolCallId, content.terminalId);
+      }
+    }
     if (!steps.add(sessionId, update.toolCallId)) {
       return { sessionId, type: "step-change", change: stepChange(update) };
     }
@@ -105,6 +130,15 @@ export function eventFromUpdate(
         rawOutput: update.rawOutput,
       },
     };
+  }
+  // A command's output: a whole new copy, or the next bytes.
+  if (SessionUpdate.isTerminalUpdate(update) || SessionUpdate.isTerminalOutputChunk(update)) {
+    const id = steps.stepOfTerminal(sessionId, update.terminalId);
+    const output = SessionUpdate.isTerminalUpdate(update)
+      ? update.output && { text: terminalBytes(update.output.data), append: false }
+      : { text: terminalBytes(update.data), append: true };
+    if (id === undefined || !output) return undefined;
+    return { sessionId, type: "step-change", change: { id, output } };
   }
   if (SessionUpdate.isPlanUpdate(update)) {
     if (!acp.PlanUpdateContent.isItems(update.plan)) return undefined;

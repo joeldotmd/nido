@@ -1,6 +1,7 @@
 import {
   answerRequest,
   chatStatus,
+  loadStep,
   newMessageKey,
   repliedWords,
   sendMessage,
@@ -15,7 +16,7 @@ import {
   PermissionCard,
   useChatStream,
 } from "@nido/chats/screens";
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
 import { installableAgents, isChatsNotRunning, useChatAgents } from "@/api/chats-queries";
 import { WithoutTab } from "@/routes/WithoutTab";
@@ -23,6 +24,7 @@ import { useSettings } from "@/settings/settings-context";
 import { useCommandShortcuts, useShortcutHint } from "../nido/keyboard-shortcuts";
 import { LoadError } from "../nido/LoadError";
 import { chatTabKey, useWorkspace } from "../nido/workspace-context";
+import { useMediaQuery } from "../nido/use-media-query";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
@@ -33,6 +35,7 @@ import { useBottomStaysPut } from "./use-bottom-stays-put";
  * indicator chosen in Settings. Pending requests appear above the box, oldest first.
  * A failed load offers Try again. If the event history is lost and reloading fails, the error
  * appears above the chat and updates pause until the user retries.
+ * A step opens its details from the steps route: under its row, or on a phone in a sheet.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -45,6 +48,11 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const head = timeline?.head ?? null;
   const title = head?.title ?? null;
   const working = head?.state === "running" || head?.state === "waiting";
+  const phone = useMediaQuery(PHONE);
+  const loadChatStep = useCallback(
+    (stepId: string, signal: AbortSignal) => loadStep(host, chatId, stepId, signal),
+    [host, chatId],
+  );
   const agents = useChatAgents();
   const agent = head?.next.agent ?? null;
   const nameOf = (id: string) => agents.data?.agents.find((each) => each.id === id)?.name ?? id;
@@ -145,6 +153,11 @@ export function ChatPage({ chatId }: { chatId: string }) {
             status={status}
             replied={replied}
             indicator={indicator}
+            phone={phone}
+            loadStep={loadChatStep}
+            stepLoadError={(stepError, retryStep) => (
+              <LoadError subject="step" error={stepError} onRetry={retryStep} />
+            )}
           />
         </>
       )}
@@ -211,6 +224,8 @@ function useTypingGoesToBox(
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [boxRef]);
 }
+
+const PHONE = "(max-width: 639px)";
 
 function ChatLoadError({ error, onRetry }: { error: unknown; onRetry(): void }) {
   return (
