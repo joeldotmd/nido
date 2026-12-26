@@ -131,25 +131,31 @@ async function renderReadResult(
 }
 
 /**
- * Why `path` can't be read, in plain words. A read error carries its own reason
- * (`ContentReadError.reason`); a path error is worded by its code; a system error by Core's
- * `plainFileErrorReason`, never its raw text. Other errors keep their own words.
+ * Return a reason that can finish an error message, without a final period.
+ * Return null if the error already has a complete message. Use Core's
+ * wording for system errors so raw system messages stay out of the output.
  */
-export function readErrorMessage(error: unknown, path: string): string {
-  const unable = (reason: string) => `Unable to read \`${path}\`: ${reason}.`;
-  if (error instanceof ContentReadError) return unable(error.reason);
+export function readErrorReason(error: unknown): string | null {
+  if (error instanceof ContentReadError) return error.reason;
   if (error instanceof ContentInspectError) {
-    if (error.code === "not-found") return unable("it doesn't exist");
-    if (error.code === "outside-root") return unable("it's outside the Nest or behind a symlink");
+    if (error.code === "not-found") return "it doesn't exist";
+    if (error.code === "outside-root") return "it's outside the Nest or behind a symlink";
     // `not-traversable`: a repository's own `.git` content, opened only with `--internal`.
-    return unable("it can't be opened here");
+    return "it can't be opened here";
   }
   // Core words the trash's refusals, such as a path inside a trashed folder.
-  if (error instanceof TrashError) return error.message;
-  if (fileErrorCode(error) !== undefined) return unable(plainFileErrorReason(error));
+  if (error instanceof TrashError) return null;
+  if (fileErrorCode(error) !== undefined) return plainFileErrorReason(error);
   // Anything else, such as a Home or parser error, is already worded for people.
   const message = error instanceof Error ? error.message : String(error);
-  return message.startsWith("Unable to ") ? message : unable(message.replace(/\.$/, ""));
+  return message.startsWith("Unable to ") ? null : message.replace(/\.$/, "");
+}
+
+/** Why `path` can't be read, in plain words, as one sentence. */
+export function readErrorMessage(error: unknown, path: string): string {
+  const reason = readErrorReason(error);
+  if (reason !== null) return `Unable to read \`${path}\`: ${reason}.`;
+  return error instanceof Error ? error.message : String(error);
 }
 
 function printReadError(

@@ -36,11 +36,14 @@ const TOP_LEVEL_COMMANDS = [
   ["links --broken", "List the current Nest's broken links"],
   ["history [path]", "Show content history"],
   ["identify <path>", "Give an item a stable ID"],
+  ["fields <path>", "Show a page's fields"],
   ["daemon, monitor", "Start Nido's background monitor"],
   ["web", "Run the API and the Web app here, until Ctrl+C"],
   ["settings <action> [...args]", "View and change Nido settings"],
   null,
   ["create <kind> [...args]", "Create content"],
+  ["set <path> <field> <value>", "Set a page's field"],
+  ["unset <path> <field>", "Clear a page's field"],
   ["convert <target> <type>", "Convert existing content"],
   ["copy <source> <target>", "Copy content safely"],
   ["move <source> <target>", "Move content safely"],
@@ -203,6 +206,28 @@ const COMMAND_HELP: Record<
     description: "Give an item a stable ID.",
     usage: "nido identify <path>",
     arguments: [["<path>", "Item inside the current Nest"]],
+  },
+  fields: {
+    description: "Show a page's fields, with their values and types.",
+    usage: "nido fields <path>",
+    arguments: [["<path>", "Page inside the current Nest"]],
+  },
+  set: {
+    description: "Set a page's field, as its type and choices allow.",
+    usage: "nido set <path> <field> <value>...",
+    arguments: [
+      ["<path>", "Page inside the current Nest"],
+      ["<field>", "Field name"],
+      ["<value>", "New value; one per choice for a multi choice field"],
+    ],
+  },
+  unset: {
+    description: "Clear a page's field.",
+    usage: "nido unset <path> <field>",
+    arguments: [
+      ["<path>", "Page inside the current Nest"],
+      ["<field>", "Field name"],
+    ],
   },
   daemon: {
     description: "Start Nido's background monitor (the daemon).",

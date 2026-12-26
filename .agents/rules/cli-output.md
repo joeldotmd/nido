@@ -625,6 +625,43 @@ CLI-only presentation concern and should use Bun's built-in renderer instead of 
 Owner-local explicit reads may include sensitive files such as .env; never echo that content into logs or
 unrelated diagnostics.
 
+## Fields output
+
+```text
+nido fields <path>
+nido set <path> <field> <value>...
+nido unset <path> <field>
+```
+
+They read and change a page's fields through Core (`readPageFieldsAt`, `savePageField`), so agents
+keep to each field's type and choices, as the Web app does.
+
+- `fields` prints one line per field: its name, its value or "Empty" in secondary text, and its type
+  in secondary parentheses ("(Single choice)"). A field with no type shows its value as written,
+  with no type. Each value shows on one line, with line breaks and control characters as spaces.
+  A page with none prints "No fields.". What reading found wrong, such as a value that doesn't fit
+  its type or frontmatter that can't be read, prints in yellow on stderr. It still exits 0.
+- `set` takes what's typed as the field's type: a number, `true` or `false`, a date as `2027-01-15`,
+  a date and time as `2027-01-15T14:30`, a date range as `2027-01-15/2027-01-20`, one value for any
+  other type, and one value per choice for a multi choice field. A field with no type keeps the kind
+  of value it holds: a number, `true` or `false`, a date, or a list of text. A value of another kind
+  is refused, so `unset` it first to change the kind. So is a number that would change when saved,
+  such as `1.10` or `00601`. A new field is set as text. Spaces around a value, empty values and
+  repeated choices are left out. A negative number goes after `--`
+  (`nido set plan.md points -- -3`). It prints "Set `status` to Done in `<path>`.", with the value
+  as saved and the path as typed. A choice the field doesn't list is added to it first, as the Web
+  app adds one, and the line ends "Added Dne to its choices.", so a typo shows. An empty value is
+  refused, pointing to `unset`.
+- `unset` removes the field's line: "Removed `status` from `<path>`.", or "`status` has no value in
+  `<path>`." when it had none, which isn't a failure.
+- A refusal prints one red line, "Unable to set `<field>` in `<path>`: <reason>", and exits 1 with
+  the page unchanged. If the page changed after the save added a choice to the Collection, the line
+  ends with that choice, as for a value that's set. A read-only refusal names each file the save
+  would write, from the folder the command runs in: the page, and the Collection's page when a
+  choice is added to its field ("`page.md` is read-only."). On a chat, the fields Chats writes
+  (`archived`, `created` …) are refused as "`archived` is the chat's own, kept by Chats, not a
+  field.", as `fields` doesn't list them.
+
 ## Create, assess, and convert commands
 
 Use the same vocabulary everywhere.
@@ -689,11 +726,14 @@ Commands:
   catalog refresh              Refresh the catalog with changes made in your Nests outside Nido's apps
   history [path]               Show content history
   identify <path>              Give an item a stable ID
+  fields <path>                Show a page's fields
   daemon, monitor              Start Nido's background monitor
   web                          Run the API and the Web app here, until Ctrl+C
   settings <action> [...args]  View and change Nido settings
 
   create <kind> [...args]      Create content
+  set <path> <field> <value>   Set a page's field
+  unset <path> <field>         Clear a page's field
   convert <target> <type>      Convert existing content
   copy <source> <target>       Copy content safely
   move <source> <target>       Move content safely

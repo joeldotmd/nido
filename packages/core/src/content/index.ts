@@ -321,7 +321,10 @@ export {
   type ViewSort,
 } from "./fields/collection-views.js";
 export {
+  allOf,
   FIELD_TYPES,
+  isCalendarDate,
+  readDateRange,
   STATUS_GROUPS,
   type FieldChoice,
   type FieldDefinition,
