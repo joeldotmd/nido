@@ -15,6 +15,7 @@ import {
   RequestAnsweredSchema,
   SendMessageAnswerSchema,
   SendMessageBodySchema,
+  StepAnswerSchema,
   StopAnswerSchema,
   type ThreadHead,
   ThreadAnswerSchema,
@@ -34,6 +35,7 @@ import {
   isNewThreadAnswer,
   isRequestAnswered,
   isSendMessageAnswer,
+  isStepAnswer,
   isStopAnswer,
   isThreadAnswer,
   isThreadListAnswer,
@@ -193,6 +195,23 @@ const events: ChatsEvent[] = [
 
 const sendAnswer = { key: "device-key-0001", turnId, queued: false };
 
+/** A command step with truncated output. */
+const stepAnswer = {
+  step: {
+    id: `${turnId}:2`,
+    turnId,
+    kind: "execute",
+    title: "bun test tests/login.test.ts",
+    request: '{"command":"bun test tests/login.test.ts"}',
+    response: "1 pass\n0 fail\n",
+    responseCut: { bytes: 3_355_443 },
+    locations: [{ path: "tests/login.test.ts", line: null }],
+    status: "failed",
+    startedAt: at,
+    endedAt: later,
+  },
+} as const;
+
 type Case = { name: string; schema: z.ZodType; value: object; guard?: (value: unknown) => boolean };
 
 /** Every shape the server sends or takes, with the guard the browser checks it with. */
@@ -223,6 +242,7 @@ const cases: Case[] = [
     value: sendAnswer,
     guard: isSendMessageAnswer,
   },
+  { name: "step answer", schema: StepAnswerSchema, value: stepAnswer, guard: isStepAnswer },
   { name: "stop answer", schema: StopAnswerSchema, value: { turnId: null }, guard: isStopAnswer },
   {
     name: "request answered",
@@ -399,6 +419,7 @@ describe("the Chats contract", () => {
       AgentInstallEventSchema,
       { ...installEvents[0], step: { kind: "downloading", version: "1.0.0", bytes: -1 } },
     ],
+    ["an unknown step kind", StepAnswerSchema, { step: { ...stepAnswer.step, kind: "shell" } }],
   ])("refuses %s", (_name, schema: z.ZodType, value) => {
     expect(schema.safeParse(value).success).toBe(false);
   });

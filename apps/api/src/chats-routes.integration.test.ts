@@ -222,6 +222,41 @@ describe("Chats routes, with the service and the fake agent", () => {
     await stream.cancel();
   });
 
+  test("returns a step's request and response, 404 for a missing step and 400 for an invalid ID", async () => {
+    const { thread } = await newChat("steps");
+    const path = `${nestPath()}/threads/${thread.id}`;
+    // The turn takes two folder checkpoints, so this waits for its end, not a set time.
+    await waitFor(
+      async () => (await request("GET", path)).json().thread,
+      (head) => head.state === "idle" && head.turns === 1,
+      "The turn didn't end.",
+    );
+    const window: TimelineWindow = (await request("GET", `${path}/timeline`)).json();
+    const run = window.items.find((item) => item.kind === "step" && item.stepKind === "execute");
+    if (!run) throw new Error("The timeline has no command step.");
+
+    const opened = await request("GET", `${path}/steps/${encodeURIComponent(run.id)}`);
+    expect(opened.statusCode).toBe(200);
+    expect(opened.json<unknown>()).toMatchObject({
+      step: {
+        id: run.id,
+        kind: "execute",
+        title: "bun test",
+        request: JSON.stringify({ command: "bun test", description: "Run the tests" }),
+        // Like Claude Code, the fake agent sends command output through a terminal.
+        response: "1 pass\n0 fail\n",
+        responseCut: null,
+        status: "finished",
+      },
+    });
+
+    const missing = await request("GET", `${path}/steps/${encodeURIComponent(`${run.turnId}:99`)}`);
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({ error: { code: "step-not-found" } });
+    const bad = await request("GET", `${path}/steps/not%20a%20step`);
+    expect(bad.statusCode).toBe(400);
+  }, 15_000);
+
   test("restarting the API leaves a running turn running", async () => {
     const { thread } = await newChat("slow");
     const first = await follow(await baseUrl(), `threads=${thread.id}`);

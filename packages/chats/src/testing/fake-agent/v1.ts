@@ -52,13 +52,29 @@ function wire(client: acp.AgentContext, sessionId: string, signal: AbortSignal):
     title: (title) => update({ sessionUpdate: "session_info_update", title }),
     startTool: (tool) =>
       update({ sessionUpdate: "tool_call", status: "pending", ...toolFields(tool) }),
-    finishTool: (tool, status) =>
-      update({
+    // A command's output comes in Claude Code's `_meta` keys, under the tool call's ID, not as
+    // its raw output.
+    finishTool: (tool, status) => {
+      const finished: acp.SessionUpdate = {
         sessionUpdate: "tool_call_update",
         toolCallId: tool.id,
         status,
-        rawOutput: tool.output,
-      }),
+      };
+      if (tool.kind === "execute") {
+        finished._meta = {
+          terminal_info: { terminal_id: tool.id },
+          terminal_output: { terminal_id: tool.id, data: tool.output },
+          terminal_exit: {
+            terminal_id: tool.id,
+            exit_code: status === "completed" ? 0 : 1,
+            signal: null,
+          },
+        };
+      } else {
+        finished.rawOutput = tool.output;
+      }
+      return update(finished);
+    },
     async askPermission(tool, options) {
       const request: acp.RequestPermissionRequest = {
         sessionId,

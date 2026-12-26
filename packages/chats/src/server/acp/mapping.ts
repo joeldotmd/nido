@@ -4,6 +4,7 @@ import type {
   PlanEntry,
   StepKind,
   StepLocation,
+  StepOutput,
   StepStatus,
   TokenUsage,
 } from "./driver";
@@ -63,6 +64,39 @@ export function planStatus(status: string): PlanEntry["status"] | undefined {
 
 export function locations(list: { path: string; line?: number | null }[]): StepLocation[] {
   return list.map(({ path, line }) => ({ path, line: line ?? null }));
+}
+
+/** Terminal output with its line ends as `\n`: a terminal sends `\r\n`. */
+export function terminalText(text: string): string {
+  return text.replace(/\r\n/g, "\n");
+}
+
+const decoder = new TextDecoder();
+
+/** Decode base64 terminal output from version 2 as UTF-8. */
+export function terminalBytes(base64: string): string {
+  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+  return terminalText(decoder.decode(bytes));
+}
+
+/**
+ * A command's output that a version 1 tool call update carries in Claude Code's `_meta` keys:
+ * `terminal_output` has the whole output, `terminal_output_delta` the next part. Undefined when it
+ * carries none.
+ */
+export function metaOutput(
+  meta: { [key: string]: unknown } | null | undefined,
+): StepOutput | undefined {
+  if (!meta) return undefined;
+  const dataOf = (key: string) => {
+    const value = meta[key];
+    if (typeof value !== "object" || value === null || !("data" in value)) return undefined;
+    return typeof value.data === "string" ? terminalText(value.data) : undefined;
+  };
+  const whole = dataOf("terminal_output");
+  if (whole !== undefined) return { text: whole, append: false };
+  const more = dataOf("terminal_output_delta");
+  return more === undefined ? undefined : { text: more, append: true };
 }
 
 /** A tool call update as either version sends it. */

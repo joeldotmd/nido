@@ -84,7 +84,8 @@ describe("the version 1 driver", () => {
     expect(read?.type === "step" && read.step.locations[0]?.path).toEndWith("answer.ts");
     const changes = events.flatMap((event) => (event.type === "step-change" ? [event.change] : []));
     expect(changes.map((change) => change.status)).toEqual(["finished", "finished"]);
-    expect(changes[1]).toMatchObject({ rawOutput: "1 pass\n0 fail\n" });
+    // Claude Code sends a command's output in its own `_meta` keys.
+    expect(changes[1]).toMatchObject({ output: { text: "1 pass\n0 fail\n", append: false } });
   });
 
   test("asks the engine on a permission request, with the agent's option IDs", async () => {

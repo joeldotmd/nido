@@ -17,6 +17,8 @@ export const ChatsLimits = {
   textChars: 1_048_576,
   /** One streamed piece of text in a live event. */
   textPieceChars: 65_536,
+  /** A step's response is kept up to this many bytes of UTF-8. */
+  stepResponseBytes: 1_048_576,
   /** Changed files counted on one turn. */
   filesPerTurn: 2_000,
   /** Timeline items in one window. */

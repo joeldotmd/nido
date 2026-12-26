@@ -1,8 +1,10 @@
 import { Skeleton, UiIcon } from "@nido/ui";
+import { useId, useState } from "react";
 import type { ChatStatus } from "../client/status-words";
 import type { TimelineItem } from "../contract";
 import { ReplyText } from "./ReplyText";
 import { type ActivityIndicator, StatusLine } from "./StatusLine";
+import { type LoadStep, StepBlock, type StepLoadError, StepSheet } from "./StepDetail";
 import { StepRow } from "./StepRow";
 
 const column = "mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
@@ -31,6 +33,11 @@ const recordIcons = { "allow-once": "ui.chats.allowed", deny: "ui.chats.denied" 
  * line (`StatusLine`) ends the chat: "Running tests · 12s". `items` null: still loading, so a
  * bubble and a few lines of reply in outline, in the same places. While the chat is `working`, a
  * reply that is the last row is still coming in.
+ *
+ * With `loadStep`, clicking a finished step on desktop toggles its details (`StepBlock`) inside
+ * the same list item. Several steps can stay open. On phones, tapping a step opens `StepSheet`
+ * at that step. A cross marks a failed step, which stays closed until opened. If loading fails,
+ * `stepLoadError` appears in place of the details.
  */
 export function ChatView({
   items,
@@ -39,6 +46,9 @@ export function ChatView({
   status = null,
   replied = null,
   indicator = "morphing-mark",
+  phone = false,
+  loadStep,
+  stepLoadError = () => null,
 }: {
   items: readonly TimelineItem[] | null;
   /** Whether the agent is still answering. */
@@ -51,7 +61,19 @@ export function ChatView({
   replied?: string | null;
   /** What the status line shows before its words. */
   indicator?: ActivityIndicator;
+  /** On a phone, a step's details open in a sheet. */
+  phone?: boolean;
+  loadStep?: LoadStep;
+  stepLoadError?: StepLoadError;
 }) {
+  const ids = useId();
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [sheet, setSheet] = useState<{
+    turnId: string | null;
+    stepId: string | null;
+    /** The row that opened it, which has focus again when it closes. */
+    opener: HTMLButtonElement;
+  } | null>(null);
   if (items === null) {
     return (
       <div role="status" aria-label="Loading chat" className={column}>
@@ -75,9 +97,35 @@ export function ChatView({
           const run = shown.slice(index, firstOtherThanStep(shown, index));
           return (
             <ul key={item.id} className="border-divider ml-2 flex flex-col border-l pl-3">
-              {run.map((step) =>
-                step.kind === "step" ? <StepRow key={step.id} step={step} /> : null,
-              )}
+              {run.map((step) => {
+                if (step.kind !== "step") return null;
+                if (!loadStep) return <StepRow key={step.id} step={step} />;
+                const blockId = `${ids}-${step.id}`;
+                const opened = !phone && open.has(step.id);
+                const toggle = (row: HTMLButtonElement) => {
+                  if (phone) setSheet({ turnId: step.turnId, stepId: step.id, opener: row });
+                  else setOpen((was) => toggled(was, step.id));
+                };
+                return (
+                  <StepRow
+                    key={step.id}
+                    step={step}
+                    open={opened}
+                    onOpen={toggle}
+                    controls={blockId}
+                    opens={phone ? "dialog" : "below"}
+                  >
+                    {opened ? (
+                      <StepBlock
+                        id={blockId}
+                        step={step}
+                        load={loadStep}
+                        loadError={stepLoadError}
+                      />
+                    ) : null}
+                  </StepRow>
+                );
+              })}
             </ul>
           );
         }
@@ -143,6 +191,17 @@ export function ChatView({
         return null;
       })}
       <StatusLine status={status} replied={replied} indicator={indicator} />
+      {sheet && loadStep ? (
+        <StepSheet
+          items={replyWork(shown, sheet.turnId)}
+          stepId={sheet.stepId}
+          onShow={(stepId) => setSheet({ ...sheet, stepId })}
+          onClose={() => setSheet(null)}
+          returnFocus={sheet.opener}
+          load={loadStep}
+          loadError={stepLoadError}
+        />
+      ) : null}
     </div>
   );
 }
@@ -167,6 +226,22 @@ function CodeInText({ text }: { text: string }) {
     ) : (
       part
     ),
+  );
+}
+
+/** `set` with `id` added, or taken out when it was in it. */
+function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
+/** A reply's steps and the notes between them: its text before its last step. */
+function replyWork(items: readonly TimelineItem[], turnId: string | null): TimelineItem[] {
+  const turn = items.filter((item) => item.turnId === turnId);
+  const lastStep = turn.findLastIndex((item) => item.kind === "step");
+  return turn.filter(
+    (item, index) => item.kind === "step" || (item.kind === "reply-text" && index < lastStep),
   );
 }
 

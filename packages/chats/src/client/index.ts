@@ -10,6 +10,15 @@ export {
 export { followChat, loadChat } from "./chat-stream";
 export type { ChatsHost } from "./host";
 export {
+  cutWords,
+  loadStep,
+  plainLabel,
+  requestFields,
+  responseText,
+  sizeWords,
+  type RequestField,
+} from "./step-detail";
+export {
   applyChatsEvent,
   chatsEventsQuery,
   timelineFromWindow,

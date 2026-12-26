@@ -35,9 +35,16 @@ type Row =
 
 /**
  * A step as the agent sent it, and its row. `waiting` counts its open permission requests, and
- * `denied` says the user denied one: the row's status says so, whatever the agent's says.
+ * `denied` says the user denied one: the row's status says so, whatever the agent's says. `output`
+ * is a command's output so far, when the agent sends it apart from the step's own output.
  */
-type Step = { item: StepItem; agent: AgentStep; waiting: number; denied: boolean };
+type Step = {
+  item: StepItem;
+  agent: AgentStep;
+  waiting: number;
+  denied: boolean;
+  output: string | null;
+};
 
 type OpenRequest = {
   request: PermissionRequest;
@@ -335,6 +342,7 @@ export class TurnTimeline {
       agent,
       waiting: 0,
       denied: false,
+      output: null,
       item: {
         id: this.#lastRowId(),
         turnId: this.turnId,
@@ -350,10 +358,13 @@ export class TurnTimeline {
     this.#publishStep(step);
   }
 
-  #changeStep(change: AgentStepChange): void {
+  #changeStep({ output, ...change }: AgentStepChange): void {
+    if (output) this.#output(change.id, output);
+    // Output alone changes nothing on the row.
+    if (Object.keys(change).length === 1) return;
     const step = this.#steps.get(change.id);
     if (!step) {
-      return this.#step({
+      this.#step({
         title: "",
         kind: "other",
         status: "pending",
@@ -362,6 +373,8 @@ export class TurnTimeline {
         rawOutput: undefined,
         ...change,
       });
+      if (output) this.#output(change.id, output);
+      return;
     }
     step.agent = { ...step.agent, ...change };
     const ended = isEnded(step.agent.status);
@@ -376,6 +389,17 @@ export class TurnTimeline {
     if (ended) this.#writeEndedSteps();
   }
 
+  /**
+   * Save command output with the next step update. Save late output immediately if the step has ended.
+   * Ignore output for unknown steps.
+   */
+  #output(id: string, { text, append }: NonNullable<AgentStepChange["output"]>): void {
+    const step = this.#steps.get(id);
+    if (!step) return;
+    step.output = append ? (step.output ?? "") + text : text;
+    if (step.item.endedAt !== null) this.#saveDetails(step);
+  }
+
   /** Counts a request opened or closed on the step, and shows its row's new status. */
   #markStep(step: Step, change: Pick<Step, "waiting"> & Partial<Pick<Step, "denied">>): void {
     Object.assign(step, change);
@@ -383,15 +407,20 @@ export class TurnTimeline {
     this.#publishStep(step);
   }
 
-  #publishStep({ item, agent }: Step): void {
-    this.events.publish({ type: "item", item });
+  #publishStep(step: Step): void {
+    this.events.publish({ type: "item", item: step.item });
+    this.#saveDetails(step);
+  }
+
+  /** Saves the step's details to `steps.jsonl`. A command's output is its response. */
+  #saveDetails({ item, agent, output }: Step): void {
     this.#saveStep({
       id: item.id,
       turnId: this.turnId,
       kind: item.stepKind,
       title: item.title,
       request: asText(agent.rawInput),
-      response: asText(agent.rawOutput),
+      response: output ?? asText(agent.rawOutput),
       locations: agent.locations.map(({ path, line }) => ({
         path,
         line: line !== null && line >= 1 ? line : null,

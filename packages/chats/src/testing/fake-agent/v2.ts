@@ -77,13 +77,26 @@ function wire(client: acp.AgentContext, sessionId: string, signal: AbortSignal):
     title: (title) => update({ sessionUpdate: "session_info_update", title }),
     startTool: (tool) =>
       update({ sessionUpdate: "tool_call_update", status: "pending", ...toolFields(tool) }),
-    finishTool: (tool, status) =>
-      update({
+    // A command's output comes as its terminal, named after the tool call, as Claude Code's
+    // adapter sends it: the whole output, in base64, then the step's end.
+    async finishTool(tool, status) {
+      if (tool.kind === "execute") {
+        await update({
+          sessionUpdate: "terminal_update",
+          terminalId: tool.id,
+          output: { data: Buffer.from(tool.output.replace(/\n/g, "\r\n")).toString("base64") },
+          exitStatus: { exitCode: status === "completed" ? 0 : 1 },
+        });
+      }
+      // A command's output went out as its terminal above; other tools send theirs here.
+      const finished: acp.SessionUpdate = {
         sessionUpdate: "tool_call_update",
         toolCallId: tool.id,
         status,
-        rawOutput: tool.output,
-      }),
+      };
+      if (tool.kind !== "execute") finished.rawOutput = tool.output;
+      await update(finished);
+    },
     askPermission: (tool, options) =>
       waitingForUser(async () => {
         const request: acp.RequestPermissionRequest = {
