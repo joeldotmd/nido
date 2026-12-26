@@ -124,8 +124,18 @@ export const SLASH_ROWS: SlashRow[][] = [
 export const slashGroups = (inCallout: boolean): SlashRow[][] =>
   inCallout ? SLASH_ROWS.map((group) => group.filter((row) => row !== CALLOUT_ROW)) : SLASH_ROWS;
 
-/** The phone bar's block-type list: every group but the last, whose blocks change no block's type. */
-export const BLOCK_TYPE_GROUPS: SlashRow[][] = SLASH_ROWS.slice(0, -1);
+/** The block-type list turns every block into a callout but code, whose lines would end up as text. */
+const STAYS_OUT_OF_CALLOUT = "codeBlock";
+
+/**
+ * The phone bar's block-type list for a block of type `current`: every group but the "/" menu's
+ * last, whose Table makes a new block, then "Callout" in a group of its own where the block can
+ * turn into one, any block but code, but not inside a callout (`inCallout`).
+ */
+export function blockTypeGroups(current: SlashBlockRow, inCallout: boolean): SlashRow[][] {
+  const groups = SLASH_ROWS.slice(0, -1);
+  return current.id !== STAYS_OUT_OF_CALLOUT && !inCallout ? [...groups, [CALLOUT_ROW]] : groups;
+}
 
 /** Every row that makes a block, in the menu's order, the headings where their row is. */
 const BLOCK_ROWS: SlashBlockRow[] = SLASH_ROWS.flat().flatMap((row) =>

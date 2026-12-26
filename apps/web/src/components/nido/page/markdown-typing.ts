@@ -12,6 +12,7 @@ import {
   wrappingInputRule,
   type Editor,
 } from "@tiptap/react";
+import { CALLOUT_KINDS } from "./callout-kinds";
 import { keepAsMarkdown } from "./inline-markdown";
 import { readLinkBox } from "./link-box-rules";
 import { FROM_CORE } from "./page-typing";
@@ -22,7 +23,8 @@ import { isListItem, stringAttribute } from "./tiptap-to-page-blocks";
  * Markdown typed in a Page becomes what it writes. At the start of a block: `# ` to
  * `###### ` a heading, `- ` (or `* `, `+ `) a bullet list, `1. ` a numbered list from that number
  * (up to nine digits, as Markdown counts), `[] ` (or `[ ] `, `[x] `, `[X] `) a to-do, `> ` a
- * quote, `---` (or `*** `, `___ `) a divider, and three backticks, with a language if one follows,
+ * quote, then `[!note] ` (or another callout kind, in any case) in its empty line a callout of that
+ * kind, not inside a callout, `---` (or `*** `, `___ `) a divider, and three backticks, with a language if one follows,
  * a code block, on a space or on Enter. While typing: `**bold**` or `__bold__`, `*italic*` or
  * `_italic_`, `~~strike~~` and backticks for code, the signs touching the words inside them. These
  * are the editor kit's patterns, a little stricter, run by its rules engine; the kit's own rules
@@ -236,6 +238,44 @@ function markdownRules(editor: Editor): InputRule[] {
   }
   if (blockquote) {
     add(wrappingInputRule({ find: new RegExp(`^\\s*>${SPACE}$`), type: blockquote }));
+  }
+  const { callout, calloutTitle } = editor.schema.nodes;
+  if (blockquote && callout && calloutTitle) {
+    // "[!note] " typed in the only line of a quote with nothing else in it, as "> [!note] " typed
+    // in an empty block makes: a callout of that kind in the quote's place, its key and ID kept,
+    // with an empty title and the cursor in its body. Not inside a callout.
+    const kinds = CALLOUT_KINDS.map(({ kind }) => kind).join("|");
+    const find = new RegExp(`^\\[!(${kinds})\\]${SPACE}$`, "i");
+    add(
+      new InputRule({
+        find,
+        handler: ({ state, range, match }) => {
+          const $from = state.doc.resolve(range.from);
+          const line = $from.parent;
+          const quote = $from.node(-1);
+          const alone =
+            quote.type === blockquote &&
+            quote.childCount === 1 &&
+            $from.parentOffset === 0 &&
+            line.content.size === state.doc.resolve(range.to).parentOffset;
+          const inCallout = Array.from({ length: $from.depth }, (_, depth) =>
+            $from.node(depth),
+          ).some((node) => node.type === callout);
+          const kind = match[1]?.toLowerCase();
+          if (!alone || inCallout || kind === undefined) return null;
+          const at = $from.before(-1);
+          const { key, blockId } = quote.attrs;
+          const made = callout.create({ kind, key, blockId }, [
+            calloutTitle.create(),
+            line.type.create(line.attrs),
+          ]);
+          const { tr } = state;
+          tr.replaceWith(at, at + quote.nodeSize, made);
+          // Inside the callout, past its empty title, into its body's line.
+          tr.setSelection(TextSelection.create(tr.doc, at + 4));
+        },
+      }),
+    );
   }
   if (horizontalRule) {
     const divider = nodeInputRule({ find: /^(?:---|—-|___\s|\*\*\*\s)$/, type: horizontalRule });

@@ -145,7 +145,10 @@ export const InAHeadingBoldOn: Story = {
 };
 export const InAHeadingBoldOnDark: Story = { ...InAHeadingBoldOn, ...dark };
 
-/** The block-type button tapped in a Heading 2: the list above the bar, "Headings" closed and marked. */
+/**
+ * The block-type button tapped in a Heading 2: the list above the bar, "Headings" closed and
+ * marked, "Callout" last.
+ */
 export const BlockTypes: Story = {
   args: { inHeading: true },
   play: async () => {
@@ -155,6 +158,7 @@ export const BlockTypes: Story = {
     const headings = within(list).getByRole("option", { name: "Headings" });
     await waitFor(() => expect(headings).toHaveAttribute("data-active", "true"));
     await expect(headings).toHaveAttribute("aria-expanded", "false");
+    await expect(within(list).getAllByRole("option").at(-1)).toHaveAccessibleName("Callout");
     // Table changes no block's type: it's the "/" menu's only.
     await expect(within(list).queryByRole("option", { name: "Table" })).toBeNull();
     await expect(barButton("Block type")).toHaveAttribute("aria-expanded", "true");
@@ -166,3 +170,19 @@ export const BlockTypes: Story = {
   },
 };
 export const BlockTypesDark: Story = { ...BlockTypes, ...dark };
+
+/** The block-type list in a paragraph: "Callout" last, in a group of its own under a line. */
+export const BlockTypesInAParagraph: Story = {
+  play: async () => {
+    await waitFor(() => expect(barButton("Block type")).toBeEnabled());
+    await userEvent.click(barButton("Block type"));
+    const list = await screen.findByRole("listbox", { name: "Blocks" });
+    const options = within(list).getAllByRole("option");
+    await expect(options.at(-1)).toHaveAccessibleName("Callout");
+    await expect(within(list).queryByRole("option", { name: "Table" })).toBeNull();
+    // The line is right before Callout, as in the "/" menu.
+    const line = within(list).getByRole("separator");
+    await expect(line.nextElementSibling).toBe(options.at(-1));
+  },
+};
+export const BlockTypesInAParagraphDark: Story = { ...BlockTypesInAParagraph, ...dark };

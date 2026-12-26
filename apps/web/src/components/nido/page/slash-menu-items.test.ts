@@ -1,7 +1,7 @@
 import { ICON_ROLES } from "@nido/core/icon-roles";
 import { describe, expect, it } from "vitest";
 import {
-  BLOCK_TYPE_GROUPS,
+  blockTypeGroups,
   HEADING_ROWS,
   SLASH_ROWS,
   slashGroups,
@@ -28,12 +28,31 @@ describe('the "/" menu\'s rows', () => {
     ]);
   });
 
-  it("leaves Table and Callout out of the phone bar's block-type list", () => {
-    expect(BLOCK_TYPE_GROUPS.map((group) => names(group))).toEqual([
+  it("gives the phone bar's block-type list Callout last, in its own group, in every block but code, not inside a callout, and leaves Table out", () => {
+    const blockRow = (id: string) => {
+      const row = SLASH_ROWS.flat().find((each) => each.id === id);
+      if (row === undefined || !("command" in row)) throw new Error(`No row ${id}`);
+      return row;
+    };
+    const textBlocks = [
       ["Text", "Headings"],
       ["Bulleted list", "Numbered list", "To-do"],
       ["Quote", "Code block", "Divider"],
-    ]);
+    ];
+    const listed = (id: string, inCallout = false) =>
+      blockTypeGroups(blockRow(id), inCallout).map((group) => names(group));
+    for (const id of ["text", "quote", "bulletedList", "numberedList", "toDo"]) {
+      expect(listed(id)).toEqual([...textBlocks, ["Callout"]]);
+      expect(listed(id, true)).toEqual(textBlocks);
+    }
+    expect(listed("codeBlock")).toEqual(textBlocks);
+    for (const heading of HEADING_ROWS) {
+      expect(blockTypeGroups(heading, false).map((group) => names(group))).toEqual([
+        ...textBlocks,
+        ["Callout"],
+      ]);
+      expect(blockTypeGroups(heading, true).map((group) => names(group))).toEqual(textBlocks);
+    }
   });
 
   it("gives every row its icon, and each block row the key that makes it; Divider, Table and Callout have none", () => {

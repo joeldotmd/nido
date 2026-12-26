@@ -233,6 +233,64 @@ test(
 );
 
 test(
+  "Callout, last in the list in a paragraph, makes it a note with its text, saved in the file",
+  layout,
+  async ({ page, nido }) => {
+    const file = await typing(page, nido, "bar-callout");
+    await turnIntoCallout(page);
+    await expect(page.locator(".nido-page-content aside.nido-callout")).toContainText(LINE);
+    await expect.poll(() => saved(page, file)).toContain(`> [!NOTE]\n> ${LINE}\n`);
+    // The cursor stays at the end of the text.
+    await expect
+      .poll(() => editorSelection(page))
+      .toEqual({
+        from: { text: LINE, offset: LINE.length },
+        to: { text: LINE, offset: LINE.length },
+      });
+  },
+);
+
+/** Picks "Callout", last in the block-type list, and waits for the note. */
+async function turnIntoCallout(page: Page) {
+  await press(page, button(page, "Block type"));
+  await expect(menu(page).getByRole("option").last()).toHaveAccessibleName("Callout");
+  await option(page, "Callout").scrollIntoViewIfNeeded();
+  await press(page, option(page, "Callout"));
+  await expect(menu(page)).toBeHidden();
+  await expect(page.locator(".nido-page-content .nido-callout-kind")).toHaveText("Note");
+}
+
+test(
+  "Callout in a heading makes a note with the heading's words as its title, saved in the file",
+  layout,
+  async ({ page, nido }) => {
+    const file = await typing(page, nido, "bar-heading-callout", "Sunday plans");
+    await turnIntoCallout(page);
+    await expect
+      .poll(() => saved(page, file))
+      .toContain(`---\n${LINE}\n\n> [!NOTE] Sunday plans\n\n- Book the tram tickets\n`);
+    await expect
+      .poll(() => editorSelection(page))
+      .toEqual({
+        from: { text: "Sunday plans", offset: 12 },
+        to: { text: "Sunday plans", offset: 12 },
+      });
+  },
+);
+
+test(
+  "Callout in a list item moves the whole list into a note, still a list, saved in the file",
+  layout,
+  async ({ page, nido }) => {
+    const file = await typing(page, nido, "bar-list-callout", "Book the tram tickets");
+    await turnIntoCallout(page);
+    await expect
+      .poll(() => saved(page, file))
+      .toContain(`---\n${LINE}\n\n## Sunday plans\n\n> [!NOTE]\n> - Book the tram tickets\n`);
+  },
+);
+
+test(
   'in a heading the list opens with "Headings" closed and marked',
   layout,
   async ({ page, nido }) => {
