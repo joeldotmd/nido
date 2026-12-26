@@ -16,7 +16,9 @@ import { ensureItemId } from "../content/item-identity.js";
 import { refreshNestCatalog } from "../content/catalog.js";
 import { readNidoPageMetadata } from "../content/page-metadata.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { ReplaceFileError, replaceFileText } from "../filesystem/replace-file.js";
 import { buildSampleHome } from "../testing/sample-home.js";
+import { parseFrontmatter } from "../utils/frontmatter.js";
 import { writeTranscript } from "./transcript-write.js";
 
 const TEXT = "---\ntype: conversation\ntitle: Fix login redirect\n---\n\n# Fix login redirect\n";
@@ -217,5 +219,219 @@ describe("writing a chat's transcript", () => {
     await expect(writeTranscript(path, LATER)).rejects.toMatchObject({ code: "read-only" });
 
     expect(await readFile(path)).toEqual(bytes);
+  });
+});
+
+/** The transcript's text from its `nido:` block's end: what Chats wrote, then the kept fields. */
+const afterNido = (written: string) => written.slice(written.indexOf("\ntype: ") + 1);
+
+/**
+ * Saves `lines` as a field the way a field save does: reads the file, adds them at the end of its
+ * frontmatter, and replaces the bytes it read, again from the start when the file changed.
+ * `meanwhile` runs once, between the read and the write.
+ */
+async function saveField(path: string, lines: string, meanwhile = async () => {}) {
+  for (let left = meanwhile; ;) {
+    const read = await readFile(path);
+    const text = read.toString("utf8");
+    const closing = text.indexOf("\n---\n") + 1;
+    await left();
+    left = async () => {};
+    try {
+      await replaceFileText(
+        nodeFileSystem,
+        path,
+        text.slice(0, closing) + lines + text.slice(closing),
+        read,
+      );
+      return;
+    } catch (error) {
+      if (!(error instanceof ReplaceFileError && error.code === "changed")) throw error;
+    }
+  }
+}
+
+describe("a chat's own fields", () => {
+  const FIELDS = "status: Waiting # on review\ntags:\n  - work\n  - login\n";
+
+  test("are kept as written when Chats writes the next message", async () => {
+    const { path, id } = await existing();
+    await saveField(path, FIELDS);
+
+    await writeTranscript(path, LATER);
+
+    const written = await readFile(path, "utf8");
+    expect(readNidoPageMetadata(written)?.id).toBe(id);
+    expect(afterNido(written)).toBe(
+      `type: conversation\ntitle: Fix login redirect\n${FIELDS}${LATER.slice(LATER.indexOf("---\n\n"))}`,
+    );
+  });
+
+  test("defined under nido: stay with their values", async () => {
+    const { path, bytes } = await existing();
+    const text = bytes.toString("utf8");
+    const defined = text.replace("  id: ", "  fields:\n    status:\n      type: status\n  id: ");
+    await writeFile(path, defined.replace("title: Fix", "status: Done\ntitle: Fix"));
+
+    await writeTranscript(path, LATER);
+
+    const written = await readFile(path, "utf8");
+    expect(written.startsWith(defined.slice(0, defined.indexOf("type: ")))).toBe(true);
+    expect(parseFrontmatter(written).data).toMatchObject({
+      nido: { fields: { status: { type: "status" } } },
+      status: "Done",
+      title: "Fix login redirect",
+    });
+  });
+
+  test("never hold Chats' own: Chats' text says what they are, and which are left out", async () => {
+    const { path } = await existing();
+    await saveField(path, "archived: true\nprovider: other\nstatus: Done\n");
+
+    await writeTranscript(path, LATER.replace("title: Fix", "title: Fixed"));
+
+    const data = parseFrontmatter(await readFile(path, "utf8")).data;
+    expect(data).toMatchObject({ title: "Fixed login redirect", status: "Done" });
+    expect(data).not.toHaveProperty("archived");
+    expect(data).not.toHaveProperty("provider");
+  });
+
+  test("saved while a message is written, after the message's read, are kept with it", async () => {
+    const { path } = await existing();
+    let reads = 0;
+    const fs = {
+      ...nodeFileSystem,
+      readBytes: async (at: string) => {
+        const bytes = await nodeFileSystem.readBytes(at);
+        if (at === path && reads++ === 0) await saveField(path, "status: Done\n");
+        return bytes;
+      },
+    };
+
+    await writeTranscript(path, LATER, fs);
+
+    const written = await readFile(path, "utf8");
+    expect(parseFrontmatter(written).data).toMatchObject({ status: "Done" });
+    expect(written.endsWith(LATER.slice(LATER.indexOf("---\n\n")))).toBe(true);
+  });
+
+  test("saved while a message is written, before the message's write, are kept with it", async () => {
+    const { path } = await existing();
+
+    await saveField(path, "status: Done\n", async () => {
+      await writeTranscript(path, LATER);
+    });
+
+    const written = await readFile(path, "utf8");
+    expect(parseFrontmatter(written).data).toMatchObject({ status: "Done" });
+    expect(written.endsWith(LATER.slice(LATER.indexOf("---\n\n")))).toBe(true);
+  });
+
+  test("that need another field to be read, or span lines, are kept as written", async () => {
+    for (const fields of [
+      "start: &d 2027-01-15\ndue: *d\n",
+      "base: &b {a: 1}\nplan:\n  <<: *b\n  c: 2\n",
+      "base: &b {x: 1, y: 2}\n<<: *b\n",
+      "? place\n: Lisbon\n",
+      "note: |+\n  One.\n\n  Two.\n\nstatus: Done\n",
+    ]) {
+      const { path, bytes } = await existing();
+      await saveField(path, fields);
+      const before = parseFrontmatter(await readFile(path, "utf8")).data;
+
+      await writeTranscript(path, LATER);
+      await writeTranscript(path, LATER);
+
+      const written = await readFile(path, "utf8");
+      expect(written).toContain(`title: Fix login redirect\n${fields}---\n`);
+      expect(parseFrontmatter(written).data).toEqual(before);
+      await writeFile(path, bytes);
+    }
+  });
+
+  test("whose text has lines that look like comments or are blank are kept, wherever they are", async () => {
+    const { path, bytes } = await existing();
+    // Waiting for the disk at each of these many saves is slow on a busy machine.
+    const quick = { ...nodeFileSystem, async syncFile() {} };
+    const text = bytes.toString("utf8");
+    const nido = text.slice("---\n".length, text.indexOf("type: "));
+    const own = "type: conversation\ntitle: |\n  Fix login\n  # Own\n";
+    const values = [
+      '"Waiting, see\n  #45"',
+      "'Waiting, see\n\n  #45'",
+      "|\n  One\n  # Next",
+      "|\n  # Only",
+      "|2\n    # In\n  One\n  # Next",
+      "|-\n  One\n\n  # Next",
+      "|+\n  One\n  # Next\n\n",
+      ">\n  One\n  # Next\n",
+      ">+\n  One\n\n",
+      "\n  - |\n    One\n    # Next",
+      "\n- 'One\n  # Next'",
+      "[One,\n  Two # Kept\n  # Kept too\n  ]",
+    ];
+    for (const value of values) {
+      const note = `note: ${value}\n`;
+      for (const fields of [
+        `${nido}${own}${note}`,
+        `${nido}${note}${own}`,
+        `${note}${nido}${own}`,
+        // The comment is under Chats' own fields on disk, and under the note once it's written.
+        `${nido}${note}${own}\n# After\nstatus: Done\n`,
+        `${note}${nido}  # Indented\n${own}`,
+        `\n${nido}${note}# After\n${own}# Last\n`,
+      ]) {
+        await writeFile(path, `---\n${fields}---\n`);
+        const before = parseFrontmatter(await readFile(path, "utf8")).data;
+
+        await writeTranscript(path, LATER, quick);
+
+        const written = await readFile(path, "utf8");
+        expect(parseFrontmatter(written).data).toEqual({ ...before, title: "Fix login redirect" });
+        for (const [comment] of fields.matchAll(/# (?:After|Last|Indented|Kept too|Kept)$/gmu)) {
+          expect(written).toContain(`${comment}\n`);
+        }
+        await writeTranscript(path, LATER, quick);
+        expect(await readFile(path, "utf8")).toBe(written);
+      }
+    }
+  });
+
+  test("keep the comments written around them, wherever they are", async () => {
+    const { path, bytes } = await existing();
+    await writeFile(
+      path,
+      bytes
+        .toString("utf8")
+        .replace("---\n", "---\n# First line\n")
+        .replace("title: ", "# Above the title\ntitle: ")
+        .replace(
+          "\n---\n",
+          "\n# What's left to do\n\nstatus: Waiting\ntags:\n# Kinds\n- web\n  # Phones\n- ios\n# Last line\n---\n",
+        ),
+    );
+
+    await writeTranscript(path, LATER);
+    await writeTranscript(path, LATER);
+
+    const written = await readFile(path, "utf8");
+    expect(written.startsWith("---\n# First line\nnido:\n")).toBe(true);
+    expect(written).toContain(
+      "\ntype: conversation\ntitle: Fix login redirect\n# Above the title\n# What's left to do\n\nstatus: Waiting\ntags:\n# Kinds\n- web\n  # Phones\n- ios\n# Last line\n---\n",
+    );
+  });
+
+  test("that can't be told apart on disk stop the write, leaving the file alone", async () => {
+    const { path, bytes } = await existing();
+    const text = bytes.toString("utf8");
+    // An alias to a value Chats rewrites can't be kept as written.
+    const tangled = text
+      .replace("title: Fix login redirect", "title: &t Fix login redirect")
+      .replace("\n---\n", "\nsame: *t\n---\n");
+    await writeFile(path, tangled);
+
+    await expect(writeTranscript(path, LATER)).rejects.toMatchObject({ code: "invalid-text" });
+
+    expect(await readFile(path, "utf8")).toBe(tangled);
   });
 });
