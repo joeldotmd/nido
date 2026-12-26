@@ -17,7 +17,9 @@ export type BreakingLinkReason =
   /** No path written in the link's style, nor a full path, reaches the item from there. */
   | "no-path"
   /** Its file is left as written: by `leaveLinks`, or under one of `leaveLinksIn`. */
-  | "left";
+  | "left"
+  /** Outside a copy: once the copy is there, it matches the copy too, or the copy instead. */
+  | "matches-copy";
 
 export type SkippedLinkFileReason =
   | "git-repository"
@@ -33,15 +35,32 @@ export type SkippedLinkFileReason =
 
 /** The parts of a move's plan the review reads. A `ContentTransferPlan` is one. */
 export type MoveReviewPlan = {
+  /** Count edits by file location. Originals and other existing files count as "staying". */
+  operation?: "move" | "copy";
   snapshot: { kind: "file" | "directory" } | null;
   links?: {
     files: {
       path: string;
+      /** Where the file is edited: for a copy, a copied file's place in the copy. */
+      editPath?: string;
       movesWithSource: boolean;
       edits: { line: number; before: string; after: string; note: LinkEditNote | null }[];
     }[];
-    breaking: { path: string; line: number; link: string; reason: BreakingLinkReason }[];
-    skipped: { path: string; links: number | null; reason: SkippedLinkFileReason }[];
+    breaking: {
+      path: string;
+      /** For a copy: a copied file's place in the copy. */
+      copyPath?: string;
+      line: number;
+      link: string;
+      reason: BreakingLinkReason;
+    }[];
+    skipped: {
+      path: string;
+      /** For a copy: a copied file's place in the copy. */
+      copyPath?: string;
+      links: number | null;
+      reason: SkippedLinkFileReason;
+    }[];
   } | null;
 };
 
@@ -51,10 +70,16 @@ export type MoveReviewLinkResult = {
   skipped: { editPath: string; links: number | null; reason: SkippedLinkFileReason }[];
 };
 
-/** One file a move will edit. Paths are from the Nest's top, before the move. */
+/**
+ * One file a move will edit. Paths are from the Nest's top, before the move; a copied file's is
+ * its place in the copy, since its original may get edits of its own.
+ */
 export type MoveReviewFile = {
   path: string;
-  /** "moves with the folder" or "the file that moves" when the file is part of what moves. */
+  /**
+   * "moves with the folder" or "the file that moves" when the file is part of what moves; for a
+   * copy, "the copy".
+   */
   moves: string | null;
   /** "3 links". */
   links: string;
@@ -70,7 +95,7 @@ export type MoveReviewUnfixed = {
 };
 
 export type MoveReview = {
-  /** "12 to update in 4 files: 3 moving, 1 staying", or "None to update". */
+  /** "12 to update in 4 files: 3 moving, 1 staying", "2 to update in 1 file: 1 copied", or "None to update". */
   links: string;
   files: MoveReviewFile[];
   unfixed: MoveReviewUnfixed[];
@@ -86,6 +111,7 @@ export const BREAKING_LINK_REASONS: Record<BreakingLinkReason, string> = {
   "another-nest": "will break: it would have to reach into another Nest",
   "no-path": "will break: no path reaches its item from the new place",
   left: "will break: you chose to leave its file as written",
+  "matches-copy": "will break: once the copy is there, it matches the copy too",
 };
 
 export const LINK_EDIT_NOTES: Record<LinkEditNote, string> = {
@@ -113,13 +139,13 @@ export const plural = (value: number, one: string, many = `${one}s`) =>
 /** "Won't be fixed: 3". */
 export const unfixedHeading = (unfixed: number) => `Won't be fixed: ${count(unfixed)}`;
 
-function linksLine(files: NonNullable<MoveReviewPlan["links"]>["files"]): string {
+function linksLine(files: NonNullable<MoveReviewPlan["links"]>["files"], copy: boolean): string {
   const edits = files.reduce((sum, file) => sum + file.edits.length, 0);
   if (edits === 0) return "None to update";
   const moving = files.filter((file) => file.movesWithSource).length;
   const staying = files.length - moving;
   const parts: [number, string][] = [
-    [moving, "moving"],
+    [moving, copy ? "copied" : "moving"],
     [staying, "staying"],
   ];
   const where = parts
@@ -146,19 +172,23 @@ function skippedFile(path: string, file: { links: number | null; reason: Skipped
  */
 export function moveReview(plan: MoveReviewPlan): MoveReview {
   const links = plan.links ?? { files: [], breaking: [], skipped: [] };
-  const moves =
-    plan.snapshot?.kind === "directory" ? "moves with the folder" : "the file that moves";
+  const copy = plan.operation === "copy";
+  const folder = plan.snapshot?.kind === "directory";
+  const moves = copy ? "the copy" : folder ? "moves with the folder" : "the file that moves";
+  // A copied file is shown at its place in the copy, since its original may get edits of its own.
+  const shown = (file: (typeof links.files)[number]) =>
+    copy && file.movesWithSource ? (file.editPath ?? file.path) : file.path;
   return {
-    links: linksLine(links.files),
+    links: linksLine(links.files, copy),
     files: links.files.map((file) => ({
-      path: file.path,
+      path: shown(file),
       moves: file.movesWithSource ? moves : null,
       links: plural(file.edits.length, "link"),
       edits: file.edits.map(({ line, before, after }) => ({ line, before, after })),
     })),
     unfixed: [
       ...links.breaking.map((link) => ({
-        path: link.path,
+        path: link.copyPath ?? link.path,
         line: link.line,
         link: link.link,
         reason: BREAKING_LINK_REASONS[link.reason],
@@ -169,7 +199,7 @@ export function moveReview(plan: MoveReviewPlan): MoveReview {
             ? []
             : [
                 {
-                  path: file.path,
+                  path: shown(file),
                   line: edit.line,
                   link: edit.before,
                   reason: LINK_EDIT_NOTES[edit.note],
@@ -177,7 +207,7 @@ export function moveReview(plan: MoveReviewPlan): MoveReview {
               ],
         ),
       ),
-      ...links.skipped.map((file) => skippedFile(file.path, file)),
+      ...links.skipped.map((file) => skippedFile(file.copyPath ?? file.path, file)),
     ],
   };
 }
@@ -253,7 +283,7 @@ export type MoveReplaced = { id: string; name: string; kind: ItemKind; path: str
 /** One file's link edits in a ready preview. */
 export type MovePreviewEdits = { path: string; edits: MoveReviewFile["edits"] };
 
-/** The steps of a move or copy, in order. A copy skips removing and updating links. */
+/** The steps of a move or copy, in order. A copy skips removing. */
 export type TransferStage =
   "copying" | "verifying" | "removing-source" | "updating-links" | "finalizing";
 
@@ -262,7 +292,7 @@ export type TransferProgressReport = {
   stage: TransferStage;
   /** The files and folders it copies, then, for a move, removes from where they were. */
   entries: { total: number; copied: number; removed: number };
-  /** The files whose links a move updates, and how many it's done. */
+  /** The files whose links a move or copy updates, and how many it's done. */
   linkFiles: { total: number; done: number };
 };
 
