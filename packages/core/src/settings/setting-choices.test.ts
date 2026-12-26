@@ -118,7 +118,7 @@ describe("setting choices", () => {
       "Don't open files larger than this in Source mode.",
     );
     expect(SETTING_TEXT["pages.warnAboveBlocks"].description).toBe(
-      "Ask before opening a Page with more blocks than this.",
+      "Ask before opening a page with more blocks than this.",
     );
     expect(SETTING_TEXT["pages.checkSpelling"]).toEqual({
       title: "Check spelling",
@@ -134,7 +134,7 @@ describe("setting choices", () => {
       "How files and folders are ordered in the Explorer and in Contents mode.",
     );
     expect(SETTING_TEXT["pages.sortOrder"].description).toBe(
-      "How Pages are ordered in the Pages list.",
+      "How pages are ordered in the pages list.",
     );
     for (const { title, description } of Object.values(SETTING_TEXT)) {
       expect(title).not.toMatch(/[.?!:]$/);

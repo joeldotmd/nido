@@ -588,7 +588,7 @@
             "issues": [
               {
                 "code": "invalid-page-metadata",
-                "message": "Unable to read this Page's metadata: its ID isn't valid."
+                "message": "Unable to read this page's metadata: its ID isn't valid."
               }
             ]
           },
@@ -1301,7 +1301,7 @@
           "issues": [
             {
               "code": "invalid-page-metadata",
-              "message": "Unable to read this Page's metadata: its ID isn't valid."
+              "message": "Unable to read this page's metadata: its ID isn't valid."
             }
           ]
         },
@@ -3364,7 +3364,7 @@
             "issues": [
               {
                 "code": "invalid-page-metadata",
-                "message": "Unable to read this Page's metadata: its ID isn't valid."
+                "message": "Unable to read this page's metadata: its ID isn't valid."
               }
             ]
           },
@@ -4445,7 +4445,7 @@
           "issues": [
             {
               "code": "invalid-page-metadata",
-              "message": "Unable to read this Page's metadata: its ID isn't valid."
+              "message": "Unable to read this page's metadata: its ID isn't valid."
             }
           ]
         },
@@ -4476,7 +4476,7 @@
             "issues": [
               {
                 "code": "invalid-page-metadata",
-                "message": "Unable to read this Page's metadata: its ID isn't valid."
+                "message": "Unable to read this page's metadata: its ID isn't valid."
               }
             ]
           }
@@ -6607,7 +6607,7 @@
             "issues": [
               {
                 "code": "invalid-page-metadata",
-                "message": "Unable to read this Page's metadata: its ID isn't valid."
+                "message": "Unable to read this page's metadata: its ID isn't valid."
               }
             ]
           },
@@ -6871,7 +6871,7 @@
           "issues": [
             {
               "code": "invalid-page-metadata",
-              "message": "Unable to read this Page's metadata: its ID isn't valid."
+              "message": "Unable to read this page's metadata: its ID isn't valid."
             }
           ]
         },
@@ -7395,7 +7395,7 @@
             "issues": [
               {
                 "code": "invalid-page-metadata",
-                "message": "Unable to read this Page's metadata: its ID isn't valid."
+                "message": "Unable to read this page's metadata: its ID isn't valid."
               }
             ]
           },
@@ -7690,7 +7690,7 @@
           "issues": [
             {
               "code": "invalid-page-metadata",
-              "message": "Unable to read this Page's metadata: its ID isn't valid."
+              "message": "Unable to read this page's metadata: its ID isn't valid."
             }
           ]
         },
@@ -8333,7 +8333,7 @@
       "issues": [
         {
           "code": "invalid-page-metadata",
-          "message": "Unable to read this Page's metadata: its ID isn't valid."
+          "message": "Unable to read this page's metadata: its ID isn't valid."
         }
       ]
     },
@@ -9198,7 +9198,7 @@
       "issues": [
         {
           "code": "invalid-page-metadata",
-          "message": "Unable to read this Page's metadata: its ID isn't valid."
+          "message": "Unable to read this page's metadata: its ID isn't valid."
         }
       ]
     },
@@ -10739,7 +10739,7 @@
         "issues": [
           {
             "code": "invalid-page-metadata",
-            "message": "Unable to read this Page's metadata: its ID isn't valid."
+            "message": "Unable to read this page's metadata: its ID isn't valid."
           }
         ]
       },
@@ -13645,7 +13645,7 @@
               "issues": [
                 {
                   "code": "invalid-page-metadata",
-                  "message": "Unable to read this Page's metadata: its ID isn't valid."
+                  "message": "Unable to read this page's metadata: its ID isn't valid."
                 }
               ]
             },
@@ -14275,7 +14275,7 @@
               "issues": [
                 {
                   "code": "invalid-page-metadata",
-                  "message": "Unable to read this Page's metadata: its ID isn't valid."
+                  "message": "Unable to read this page's metadata: its ID isn't valid."
                 }
               ]
             },
@@ -15921,13 +15921,13 @@
     },
     "resources/syntax-tour/page.md": {
       "kind": "text",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000008\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health Page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000008\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
       "size": 545,
       "revision": "545:1767225600000000000"
     },
     "resources/syntax-tour-copy/page.md": {
       "kind": "text",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000027\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health Page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000027\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
       "size": 545,
       "revision": "545:1767225600000000000"
     },
@@ -17286,7 +17286,7 @@
         "issues": [
           {
             "code": "invalid-page-metadata",
-            "message": "Unable to read this Page's metadata: its ID isn't valid."
+            "message": "Unable to read this page's metadata: its ID isn't valid."
           }
         ]
       },
@@ -17404,8 +17404,8 @@
         "role": "resource",
         "issues": []
       },
-      "revision": "0a6d7031ab658fa325857e953e5afacb7018a7f4e4fcc19c07216ad3bf40eab5",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000008\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health Page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
+      "revision": "8c48085a86546be66bfec4302c2191372379af25ad8433413c43b240f0281e00",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000008\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
       "bom": false,
       "writable": true,
       "frontmatter": {
@@ -17597,7 +17597,7 @@
                     "children": [
                       {
                         "type": "text",
-                        "value": "the health Page",
+                        "value": "the health page",
                         "range": {
                           "start": 163,
                           "end": 178
@@ -17990,8 +17990,8 @@
         "role": "resource",
         "issues": []
       },
-      "revision": "e7822e4af08788ced1b3a8bfaab2f7e354e9a567ae6d75c65b24810e0d38407c",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000027\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health Page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
+      "revision": "1977198eef4fbfaa9d47723c95810088ec849d017bd3a7b2ce1d355a801b3438",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000027\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
       "bom": false,
       "writable": true,
       "frontmatter": {
@@ -18183,7 +18183,7 @@
                     "children": [
                       {
                         "type": "text",
-                        "value": "the health Page",
+                        "value": "the health page",
                         "range": {
                           "start": 163,
                           "end": 178
@@ -19751,7 +19751,7 @@
         "issues": [
           {
             "code": "invalid-page-metadata",
-            "message": "Unable to read this Page's metadata: its ID isn't valid."
+            "message": "Unable to read this page's metadata: its ID isn't valid."
           }
         ]
       },
@@ -19869,8 +19869,8 @@
         "role": "resource",
         "issues": []
       },
-      "revision": "0a6d7031ab658fa325857e953e5afacb7018a7f4e4fcc19c07216ad3bf40eab5",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000008\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health Page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
+      "revision": "8c48085a86546be66bfec4302c2191372379af25ad8433413c43b240f0281e00",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000008\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
       "bom": false,
       "writable": true,
       "frontmatter": {
@@ -20062,7 +20062,7 @@
                     "children": [
                       {
                         "type": "text",
-                        "value": "the health Page",
+                        "value": "the health page",
                         "range": {
                           "start": 163,
                           "end": 178
@@ -20455,8 +20455,8 @@
         "role": "resource",
         "issues": []
       },
-      "revision": "e7822e4af08788ced1b3a8bfaab2f7e354e9a567ae6d75c65b24810e0d38407c",
-      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000027\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health Page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
+      "revision": "1977198eef4fbfaa9d47723c95810088ec849d017bd3a7b2ce1d355a801b3438",
+      "text": "---\nnido:\n  schema: nido.page.v1\n  id: 01900000-0000-7000-8000-000000000027\n  role: resource\n---\nA paragraph with **bold**, _italic_ and `code`.\n\n## Goals\n\n- See [the health page](../../areas/health \"nido:01900000-0000-7000-8000-000000000005\").\n- See [[health]] and the ambiguous [[notes]].\n- Jump to [the goals](#goals).\n\n:::{note}\nA colon fence.\n:::\n\n:::{recipe} Pancakes\nA colon fence with a name that isn't a callout kind.\n:::\n\n<details><summary>Raw HTML</summary>Hidden text.</details>\n\n> [!NOTE]\n> A callout.\n\n```ts\nconst answer = 42;\n```\n",
       "bom": false,
       "writable": true,
       "frontmatter": {
@@ -20648,7 +20648,7 @@
                     "children": [
                       {
                         "type": "text",
-                        "value": "the health Page",
+                        "value": "the health page",
                         "range": {
                           "start": 163,
                           "end": 178

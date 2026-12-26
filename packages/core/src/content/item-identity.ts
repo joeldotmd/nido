@@ -115,7 +115,7 @@ async function markdownId(context: Context, page: PageNode): Promise<EnsuredItem
   const filePath = join(root, page.pagePath);
   const details = await fs.describe(filePath);
   if (details?.kind !== "file") {
-    throw new ItemIdentityError("item-changed", `The Page file is gone: "${page.pagePath}"`);
+    throw new ItemIdentityError("item-changed", `The page file is gone: "${page.pagePath}"`);
   }
   const { id: frontmatterId } = await readPageHead(filePath, details, fs);
   const ownId = frontmatterId && !isCopy(frontmatterId, page.path) ? frontmatterId : null;
@@ -155,7 +155,7 @@ async function writeNewMarkdownId(
   try {
     const details = await fs.describe(filePath);
     if (details?.kind !== "file") {
-      throw new ItemIdentityError("item-changed", `The Page file is gone: "${path}"`);
+      throw new ItemIdentityError("item-changed", `The page file is gone: "${path}"`);
     }
     const { id: written } = await readPageHead(filePath, details, fs);
     if (written && !isCopy(written, path)) {

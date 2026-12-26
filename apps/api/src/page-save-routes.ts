@@ -512,7 +512,7 @@ export async function registerPageSaveRoutes(
       // The write succeeded. Without `own`, the editor falls back to the merged file.
       app.log.warn(
         { err: error, path: place.path },
-        "Saved the Page but couldn’t build the editor’s document. The response omits own.",
+        "Saved the page but couldn’t build the editor’s document. The response omits own.",
       );
       return saved;
     }

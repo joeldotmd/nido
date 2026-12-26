@@ -28,7 +28,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A demo Nest Page in Tiptap, under its title, read-only for now: a Nido Page's `title:`, or one made from its name. A plain Markdown file has no title and starts with its own text, its name being in the tab and the breadcrumb. Paragraphs, headings, lists, quotes, code, and callouts' titles and bodies can be typed in and save themselves (the demo stores nothing); a callout's label opens a menu of its kinds. Code shows in plain DOM blocks (`CodeView`), colored as a chat reply's code is once its grammar, or Shiki, loads. A colon fence named after a callout kind (`:::{note}`) is a callout; any other name shows as a plain block with its name as the label. HTML, footnotes, fences whose body is code or data and fences left open show as their source, typed in as plain text under a label naming their kind. Metadata that can't be read gets a notice above the body. Links to items open them, and broken links say why. A Page above the `pages.warnAboveBlocks` setting first offers Open anyway or Open in Source mode. These stories also cover PageEditor, which draws the Page.",
+          "A demo Nest page in Tiptap, under its title, read-only for now: a Nido page's `title:`, or one made from its name. A plain Markdown file has no title and starts with its own text, its name being in the tab and the breadcrumb. Paragraphs, headings, lists, quotes, code, and callouts' titles and bodies can be typed in and save themselves (the demo stores nothing); a callout's label opens a menu of its kinds. Code shows in plain DOM blocks (`CodeView`), colored as a chat reply's code is once its grammar, or Shiki, loads. A colon fence named after a callout kind (`:::{note}`) is a callout; any other name shows as a plain block with its name as the label. HTML, footnotes, fences whose body is code or data and fences left open show as their source, typed in as plain text under a label naming their kind. Metadata that can't be read gets a notice above the body. Links to items open them, and broken links say why. A page above the `pages.warnAboveBlocks` setting first offers Open anyway or Open in Source mode. These stories also cover PageEditor, which draws the page.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -161,7 +161,7 @@ export const BrokenMetadata: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      await canvas.findByText("Unable to read this Page's metadata: its ID isn't valid."),
+      await canvas.findByText("Unable to read this page's metadata: its ID isn't valid."),
     ).toBeInTheDocument();
     await expect(canvas.getByRole("heading", { level: 1, name: "Broken Metadata" })).toHaveClass(
       "nido-page-title",
@@ -197,7 +197,7 @@ export const VeryLarge: Story = {
     const canvas = within(canvasElement);
     await expect(
       await canvas.findByText(
-        /^This Page has \d+ blocks, over the warning limit \(10\)\. Opening it may be slow\.$/,
+        /^This page has \d+ blocks, over the warning limit \(10\)\. Opening it may be slow\.$/,
       ),
     ).toBeInTheDocument();
   },
@@ -230,7 +230,7 @@ export const Failing: Story = {
   parameters: { demoState: "error" },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unable to load this Page.",
+      "Unable to load this page.",
     );
   },
 };

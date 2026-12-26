@@ -5,7 +5,6 @@
 
 function kindWord(kind: string): string {
   if (kind === "container") return "folder";
-  if (kind === "page") return "Page";
   return kind;
 }
 

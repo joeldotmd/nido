@@ -457,7 +457,7 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
       <div
         key="phone"
         role="listbox"
-        aria-label="Blocks"
+        aria-label="Block menu"
         data-slot="slash-menu"
         ref={panelRef}
         data-shape="phone"
@@ -480,7 +480,7 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
       key="desktop"
       ref={menuRef}
       role="listbox"
-      aria-label="Blocks"
+      aria-label="Block menu"
       data-slot="slash-menu"
       data-shape="desktop"
       className="bg-popover text-popover-foreground rounded-menu z-50 flex min-w-[236px] flex-col border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) shadow-(--menu-shadow)"

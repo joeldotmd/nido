@@ -69,7 +69,7 @@ export const Default: Story = {
   },
 };
 
-/** The Pages list's order: Sort by and Order only, with its own value and descriptions. */
+/** The pages list's order: Sort by and Order only, with its own value and descriptions. */
 export const PagesList: Story = {
   args: { settingKey: "pages.sortOrder" },
   decorators: [
@@ -79,7 +79,7 @@ export const PagesList: Story = {
     const canvas = within(canvasElement);
     const sortBy = canvas.getByRole("combobox", { name: "Sort by" });
     await expect(sortBy).toHaveAccessibleDescription(
-      "Order Pages and their folder groups by name, date, kind, or size.",
+      "Order pages and their folder groups by name, date, kind, or size.",
     );
     await expect(sortBy).toHaveTextContent("Date modified");
     await expect(canvas.getByRole("combobox", { name: "Order" })).toHaveTextContent("Newest first");

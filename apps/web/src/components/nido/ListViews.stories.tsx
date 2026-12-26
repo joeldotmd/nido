@@ -71,7 +71,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The demo Nest's left panel with its views. Across its top, one row: Close left panel first, then the views' header, the Nest picker and Search. Below it, the activity bar with Explorer, Pages, Projects and Chats, and Settings at its bottom; beside the bar, the chosen context's list; Explorer, Pages and Projects end in their Trash row. Each list but Projects starts with a search box (`ListHeader`); Explorer and Pages put their \"New\" button beside it. Choosing a context shows its list and opens its home view in the main panel; Chats has none, so the main panel stays as it was until a chat opens. The Chats list shows each chat's title and when it was last active, and while searched says how many match; a row opens its chat in a tab. The Explorer and Pages draw only the rows in view and load a folder when it opens; Pages lists only the Nido Pages and the folders with one below, and keeps its own open folders. Hidden items shown by Show hidden files are dimmed. These stories also cover the parts it draws: SidebarProjects, SidebarTree, SidebarPages, SearchDialog, SidebarSearchResults, SidebarItemLabel, ExplorerListHeader, PagesListHeader and ChatsList.",
+          "The demo Nest's left panel with its views. Across its top, one row: Close left panel first, then the views' header, the Nest picker and Search. Below it, the activity bar with Explorer, Pages, Projects and Chats, and Settings at its bottom; beside the bar, the chosen context's list; Explorer, Pages and Projects end in their Trash row. Each list but Projects starts with a search box (`ListHeader`); Explorer and Pages put their \"New\" button beside it. Choosing a context shows its list and opens its home view in the main panel; Chats has none, so the main panel stays as it was until a chat opens. The Chats list shows each chat's title and when it was last active, and while searched says how many match; a row opens its chat in a tab. The Explorer and Pages draw only the rows in view and load a folder when it opens; the pages view lists only the Nido pages and the folders with one below, and keeps its own open folders. Hidden items shown by Show hidden files are dimmed. These stories also cover the parts it draws: SidebarProjects, SidebarTree, SidebarPages, SearchDialog, SidebarSearchResults, SidebarItemLabel, ExplorerListHeader, PagesListHeader and ChatsList.",
       },
       story: { inline: false, height: "44rem" },
     },
@@ -457,7 +457,7 @@ const fileMenu = [
 /** A Page's: no Download for a folder Page or a Project, and its two copies after Copy link. */
 const pageMenu = [
   ...fileMenu.slice(0, fileMenu.indexOf("Rename")),
-  "Copy Page contents",
+  "Copy page contents",
   "Copy as plain text",
   "—",
   ...fileMenu.slice(fileMenu.indexOf("Rename")).filter((row) => row !== "Download"),

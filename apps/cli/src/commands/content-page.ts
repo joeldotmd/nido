@@ -70,7 +70,7 @@ export async function runCreatePageCommand(
       danger(
         iconValue(
           getCliIcons(deps.iconMode).warning,
-          `Create Page failed: ${error instanceof Error ? error.message : String(error)}`,
+          `Create page failed: ${error instanceof Error ? error.message : String(error)}`,
         ),
       ),
     );
@@ -103,7 +103,7 @@ export async function runConvertContentCommand(
     const source = await inspect(deps.rootPath, targetPath);
     if (normalizedType === "page" && "kind" in source && source.kind === "page") {
       deps.print(
-        `${success("Already a Page")}: ${formatDiscoveryEntryInline(
+        `${success("Already a page")}: ${formatDiscoveryEntryInline(
           source,
           deps.platform ?? process.platform,
           deps.iconMode,
@@ -154,7 +154,7 @@ export async function runConvertContentCommand(
           source,
           deps.platform ?? process.platform,
           deps.iconMode,
-        )} to Page`,
+        )} to a page`,
       );
     }
 
@@ -214,7 +214,7 @@ export async function runCreateChildPageCommand(
     );
     if (result.parentConverted) {
       deps.print(
-        `${secondary("Converted existing Page:")} ${success(iconValue(icons.success, "Yes"))}`,
+        `${secondary("Converted existing page:")} ${success(iconValue(icons.success, "Yes"))}`,
       );
     }
     return true;
@@ -223,7 +223,7 @@ export async function runCreateChildPageCommand(
       danger(
         iconValue(
           getCliIcons(deps.iconMode).warning,
-          `Create child Page failed: ${error instanceof Error ? error.message : String(error)}`,
+          `Create child page failed: ${error instanceof Error ? error.message : String(error)}`,
         ),
       ),
     );

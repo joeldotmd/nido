@@ -41,7 +41,7 @@ export function PagesView() {
       <div className={cn(viewportClass, "flex min-h-full flex-col")}>
         <h1 className="nido-page-title mb-6">Pages</h1>
         {pages.isPending ? (
-          <div role="status" aria-label="Loading Pages" aria-busy="true">
+          <div role="status" aria-label="Loading pages" aria-busy="true">
             <ContentsTable
               placeholders={contentsPlaceholders(null, "pages", rowsThatFit(rowHeight))}
               scrollRef={scrollRef}
@@ -51,12 +51,12 @@ export function PagesView() {
           </div>
         ) : pages.isError ? (
           <LoadError
-            subject="list of Pages"
+            subject="list of pages"
             error={pages.error}
             onRetry={() => void pages.refetch()}
           />
         ) : pages.data.groups.length === 0 ? (
-          <p className="text-ui-base text-muted-foreground py-10">No Pages yet</p>
+          <p className="text-ui-base text-muted-foreground py-10">No pages yet</p>
         ) : (
           pages.data.groups.map((group) => (
             <section key={group.groupPath} aria-label={group.groupName} className="mb-8">

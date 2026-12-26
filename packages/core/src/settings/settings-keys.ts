@@ -131,7 +131,7 @@ const PageSortOrderSchema = z
     folders: z
       .unknown()
       .optional()
-      .describe("Ignored. Saved by an older Nido; the Pages list has no Folders part."),
+      .describe("Ignored. Saved by an older Nido; the pages list has no Folders part."),
   })
   .transform(({ by, direction }) => ({ by, direction })) satisfies z.ZodType<PageSortOrder>;
 
@@ -270,7 +270,7 @@ const settingsShape = {
     "How folders list their items: by name, modified, created, kind, or size; ascending or descending; folders first, last, or mixed.",
   ),
   "pages.sortOrder": PageSortOrderSchema.default(DEFAULT_PAGE_SORT_ORDER).describe(
-    "How the Pages list orders its folder groups and the Pages in each: by name, modified, created, kind, or size; ascending or descending.",
+    "How the pages list orders its folder groups and the pages in each: by name, modified, created, kind, or size; ascending or descending.",
   ),
   "editor.openInNewTab": z
     .boolean()
@@ -475,11 +475,11 @@ const settingsShape = {
     .int()
     .min(0)
     .default(2000)
-    .describe("Ask before opening a Page with more blocks than this. 0 never asks."),
+    .describe("Ask before opening a page with more blocks than this. 0 never asks."),
   "pages.checkSpelling": z
     .boolean()
     .default(true)
-    .describe("Underline misspelled words while editing a Page. The browser checks the spelling."),
+    .describe("Underline misspelled words while editing a page. The browser checks the spelling."),
 };
 
 export const NidoSettingsSchema = z.strictObject(settingsShape);

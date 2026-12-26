@@ -154,7 +154,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The Nest's trash in its Trash tab: how long items stay, then each entry's name, where it was, when it was trashed, its time left and its size, with Restore and the row's menu (Open in new tab, Restore, Delete), and Empty trash beside the title, which deletes only what's shown. The switch at its top shows everything (All) or what the Pages or Projects list's Trash holds, and stays when that list has nothing in the trash. A damaged entry shows Unknown and —. On phones each entry is its name with its location and time left under it. With Never, the first line says items stay and Time left isn't shown.",
+          "The Nest's trash in its Trash tab: how long items stay, then each entry's name, where it was, when it was trashed, its time left and its size, with Restore and the row's menu (Open in new tab, Restore, Delete), and Empty trash beside the title, which deletes only what's shown. The switch at its top shows everything (All) or what the pages or Projects list's Trash holds, and stays when that list has nothing in the trash. A damaged entry shows Unknown and —. On phones each entry is its name with its location and time left under it. With Never, the first line says items stay and Time left isn't shown.",
       },
       story: { inline: false, height: "36rem" },
     },
@@ -377,7 +377,7 @@ export const NothingUnderPages: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      await canvas.findByRole("heading", { level: 1, name: "No Pages in the trash" }, loaded),
+      await canvas.findByRole("heading", { level: 1, name: "No pages in the trash" }, loaded),
     ).toBeVisible();
     await expect(canvas.getByText("Pages you move to trash show up here.")).toBeVisible();
     await expect(canvas.getByRole("group", { name: "Filter trashed items" })).toBeVisible();

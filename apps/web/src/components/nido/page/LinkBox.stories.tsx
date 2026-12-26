@@ -95,7 +95,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The Link box, from Ctrl/⌘+K or the link popup\'s Edit. With text selected it\'s one row, the field and Apply, its label "Link" for screen readers only; with nothing selected it has two labelled fields, Link then Text. Edit on a web link holds its address, selected; on a link to a Page, the Page\'s name as a chip, which the cross clears. Apply is dimmed until the field holds a link: a link kind such as `https:` or `tel:`, or "www.". An address Nido never opens is refused under the field once typing has paused. On a phone it sits full width above the keyboard, with the refusal above the field.',
+          'The Link box, from Ctrl/⌘+K or the link popup\'s Edit. With text selected it\'s one row, the field and Apply, its label "Link" for screen readers only; with nothing selected it has two labelled fields, Link then Text. Edit on a web link holds its address, selected; on a link to a page, the page\'s name as a chip, which the cross clears. Apply is dimmed until the field holds a link: a link kind such as `https:` or `tel:`, or "www.". An address Nido never opens is refused under the field once typing has paused. On a phone it sits full width above the keyboard, with the refusal above the field.',
       },
       story: { inline: false, height: "24rem" },
     },
@@ -350,17 +350,17 @@ export const NoPagesMatch: Story = {
   args: { pages: TRIP_PAGES },
   play: async () => {
     await userEvent.type(await field(), "tramm");
-    await expect(await screen.findByText("No Pages match.")).toBeInTheDocument();
+    await expect(await screen.findByText("No pages match.")).toBeInTheDocument();
   },
 };
 
-/** A link pasted: no Pages, and no "No Pages match.". */
+/** A link pasted: no pages, and no "No pages match.". */
 export const NoPagesUnderALink: Story = {
   args: { pages: TRIP_PAGES },
   play: async () => {
     await userEvent.type(await field(), "https://example.com/tram-tickets");
     await expect(await apply()).toBeEnabled();
-    await expect(screen.queryByText("No Pages match.")).toBeNull();
+    await expect(screen.queryByText("No pages match.")).toBeNull();
     await expect(screen.queryAllByRole("option")).toHaveLength(0);
   },
 };

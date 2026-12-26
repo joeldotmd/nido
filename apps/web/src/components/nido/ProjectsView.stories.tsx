@@ -12,7 +12,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The demo Nest's Project Pages, in a ContentsTable without the Type column. Projects the hidden-file rules hide wait in a closed Hidden projects group at the bottom. These stories also cover WorkspacePage, the page frame around the table.",
+          "The demo Nest's Project pages, in a ContentsTable without the Type column. Projects the hidden-file rules hide wait in a closed Hidden projects group at the bottom. These stories also cover WorkspacePage, the page frame around the table.",
       },
       story: { inline: false, height: "32rem" },
     },

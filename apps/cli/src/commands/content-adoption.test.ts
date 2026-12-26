@@ -49,7 +49,7 @@ describe("content assessment CLI", () => {
       "Identity changes:   None",
       "Required changes:   None",
       "",
-      "Conversion: None required; this is already a Page.",
+      "Conversion: None required; this is already a page.",
       "Preserved: Existing content remains unchanged.",
     ]);
   });

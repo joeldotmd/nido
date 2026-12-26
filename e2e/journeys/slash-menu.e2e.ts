@@ -9,7 +9,7 @@ import { expect, layout, test } from "../support/fixtures.js";
 
 const PAGE = "Saturday is for the old town.\n";
 
-const menu = (page: Page) => page.getByRole("listbox", { name: "Blocks" });
+const menu = (page: Page) => page.getByRole("listbox", { name: "Block menu" });
 const option = (page: Page, name: string) => menu(page).getByRole("option", { name, exact: true });
 const rowNames = (page: Page) =>
   menu(page)

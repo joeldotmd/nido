@@ -38,7 +38,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A Page whose file was deleted outside Nido while it was open, in the whole app: as the editor last had it, read-only, under the red bar with Restore. The Page bar keeps only the breadcrumb.",
+          "A page whose file was deleted outside Nido while it was open, in the whole app: as the editor last had it, read-only, under the red bar with Restore. The page bar keeps only the breadcrumb.",
       },
       story: { inline: false, height: "40rem" },
     },

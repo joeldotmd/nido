@@ -48,7 +48,7 @@ export function ProjectsView() {
         <div className="mb-6">
           <h1 className="nido-page-title">Projects</h1>
           <p className="text-ui-base text-muted-foreground mt-2">
-            Nido Pages with the Project role.
+            Nido pages with the Project role.
           </p>
         </div>
         {projects.isPending ? (

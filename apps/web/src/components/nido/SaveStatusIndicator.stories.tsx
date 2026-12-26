@@ -11,7 +11,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'A file\'s save status from its save queue (`save-queue.ts`). Saving covers the 1s wait before a save and the save itself; Not saved shows only after a save fails, until one goes through, in the error color (icon and word, no pill); Saved otherwise. Each state has its own icon role (`ui.save.saved`, `ui.save.saving`, `ui.save.not-saved`), still, never moving. Where the bar holding it is under 512px wide, only the icon shows; the word stays for screen readers. Screen readers announce only "Not saved" and the "Saved" that ends it, not every change while typing. The Page bar shows it before the mode dropdown.',
+          'A file\'s save status from its save queue (`save-queue.ts`). Saving covers the 1s wait before a save and the save itself; Not saved shows only after a save fails, until one goes through, in the error color (icon and word, no pill); Saved otherwise. Each state has its own icon role (`ui.save.saved`, `ui.save.saving`, `ui.save.not-saved`), still, never moving. Where the bar holding it is under 512px wide, only the icon shows; the word stays for screen readers. Screen readers announce only "Not saved" and the "Saved" that ends it, not every change while typing. The page bar shows it before the mode dropdown.',
       },
     },
   },

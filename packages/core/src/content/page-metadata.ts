@@ -115,14 +115,14 @@ function pageMetadataProblem(error: unknown): string {
  */
 export function invalidPageMetadataMessage(error: unknown, pagePath?: string): string {
   const subject =
-    pagePath === undefined ? "this Page's metadata" : `the metadata of \`${pagePath}\``;
+    pagePath === undefined ? "this page's metadata" : `the metadata of \`${pagePath}\``;
   return `Unable to read ${subject}: ${pageMetadataProblem(error)}.`;
 }
 
 export function updateNidoPageMetadata(raw: string, patch: Partial<NidoPageMetadataInput>): string {
   const parsed = parseFrontmatter(raw);
   const current = nidoMetadataFrom(parsed.data);
-  if (!current) throw new Error("Expected canonical Nido Page metadata");
+  if (!current) throw new Error("Expected canonical Nido page metadata");
   const nido = NidoPageMetadataSchema.parse({ ...current, ...patch });
   return matter.stringify(parsed.content, { ...parsed.data, nido });
 }

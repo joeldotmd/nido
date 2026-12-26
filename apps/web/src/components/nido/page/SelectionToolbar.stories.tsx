@@ -76,7 +76,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The toolbar over text selected in a Page, on desktop: Bold, Italic, Underline, Strikethrough and Code, a divider, then \"Link\". A style all of the selected text has is on, with a gray circle. Each tooltip shows the name and the key. It sits centered over the selection's first line, or under the text where there's no room above, and shows only where a style can go, on a Page that can be typed in, not on a touch screen.",
+          "The toolbar over text selected in a page, on desktop: Bold, Italic, Underline, Strikethrough and Code, a divider, then \"Link\". A style all of the selected text has is on, with a gray circle. Each tooltip shows the name and the key. It sits centered over the selection's first line, or under the text where there's no room above, and shows only where a style can go, on a page that can be typed in, not on a touch screen.",
       },
       story: { inline: false, height: "16rem" },
     },

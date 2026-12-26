@@ -32,7 +32,7 @@ const NAMES = [
 
 const bar = (page: Page) => page.getByRole("toolbar", { name: "Page editing" });
 const button = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true });
-const menu = (page: Page) => page.getByRole("listbox", { name: "Blocks" });
+const menu = (page: Page) => page.getByRole("listbox", { name: "Block menu" });
 const option = (page: Page, name: string) => menu(page).getByRole("option", { name, exact: true });
 const editor = (page: Page) => page.locator(".nido-page-content [contenteditable=true]");
 

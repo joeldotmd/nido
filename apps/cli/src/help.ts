@@ -4,8 +4,8 @@ import { listOf } from "./usage-error.js";
 import { command, heading, secondary } from "./ui/style.js";
 
 const CREATE_SEMANTIC_HELP = [
-  "  page <name>            Create a Nido Page",
-  "    --in <path>          Create it inside an existing Page or folder",
+  "  page <name>            Create a Nido page",
+  "    --in <path>          Create it inside an existing page or folder",
   "  project <name>         Create a Nido Project",
   "    --template <type>    Project template: general, software, research, lightweight",
   "    --in <path>          Create it inside an existing folder",
@@ -26,7 +26,7 @@ const TOP_LEVEL_COMMANDS = [
   ["list [path]", "List content"],
   ["tree [path]", "Show content hierarchy"],
   ["projects", "List the current Nest's Projects"],
-  ["pages", "List the current Nest's Pages by folder"],
+  ["pages", "List the current Nest's pages by folder"],
   ["find <name>", "Find items by name across the current Nest"],
   ["inspect [path]", "Inspect content details"],
   ["read <path>", "Read content"],
@@ -130,7 +130,7 @@ const COMMAND_HELP: Record<
     usage: "nido projects [...flags]",
   },
   pages: {
-    description: "List the current Nest's Pages, grouped by the folders above them.",
+    description: "List the current Nest's pages, grouped by the folders above them.",
     usage: "nido pages [...flags]",
   },
   find: {
@@ -147,7 +147,7 @@ const COMMAND_HELP: Record<
     ],
   },
   "create page": {
-    description: "Create a Nido Page.",
+    description: "Create a Nido page.",
     usage: "nido create page <name> [...flags]",
     arguments: [["<name>", "Page name or target path"]],
   },

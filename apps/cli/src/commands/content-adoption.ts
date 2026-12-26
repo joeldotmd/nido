@@ -92,7 +92,7 @@ function printAssessment(
         `  ${command(`nido convert ${JSON.stringify(cliPathFrom(rootPath, plan.source.path))} page`)}`,
       );
     } else if ("kind" in plan.source && plan.source.kind === "page") {
-      print(secondary("Conversion: None required; this is already a Page."));
+      print(secondary("Conversion: None required; this is already a page."));
     }
     print(secondary("Preserved: Existing content remains unchanged."));
   }

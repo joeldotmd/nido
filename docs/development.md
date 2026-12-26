@@ -46,7 +46,7 @@ bun run build:web
 bun run start              # port 3001; add --port <n>, or set NIDO_API_PORT, for another
 ```
 
-The API answers `/v1`, the build's files, and `index.html` for any other address, so a reload on a Page's address works. A missing file under `/assets/` gets a 404. `bun run start` fails if `apps/web/dist` has no build.
+The API answers `/v1`, the build's files, and `index.html` for any other address, so a reload on a page's address works. A missing file under `/assets/` gets a 404. `bun run start` fails if `apps/web/dist` has no build.
 
 Or run the copy of Nido you're in with `nido web`, until Ctrl+C. In a checkout it's a dev build: the API and the background monitor with `bun --watch`, and the Vite dev server, on the first free port of 6440–6449 (or of `NIDO_WEB_DEV_PORTS`, such as `6450-6459`). An installed copy serves its built Web app on 6436. `--port <n>` picks another port.
 

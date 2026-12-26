@@ -224,7 +224,7 @@ export function LinkBox({
               keyboard ? "px-3 py-1.5" : "px-2 py-1",
             )}
           >
-            No Pages match.
+            No pages match.
           </p>
         ) : (
           <div

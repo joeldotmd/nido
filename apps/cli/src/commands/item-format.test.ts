@@ -51,7 +51,7 @@ describe("Pages formatting", () => {
       "Alpha       projects/alpha          (Project)",
       "plan.md     projects/alpha/plan.md  (Page)",
     ]);
-    expect(formatPageGroups([], "none")).toEqual(["No Pages yet."]);
+    expect(formatPageGroups([], "none")).toEqual(["No pages yet."]);
   });
 
   test("styles folder headings as paths and leaves the rows plain when color is on", () => {

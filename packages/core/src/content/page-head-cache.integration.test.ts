@@ -85,7 +85,7 @@ describe("reading a Page head", () => {
   test("reports an invalid nido block instead of throwing", async () => {
     const head = await headOf("broken.md", "---\nnido:\n  id: not-a-uuid\n---\n");
     expect(head).toMatchObject({ id: null, role: null });
-    expect(head.issue).toStartWith("Unable to read this Page's metadata: ");
+    expect(head.issue).toStartWith("Unable to read this page's metadata: ");
   });
 
   test("reads the title beside the nido block", async () => {
@@ -103,16 +103,16 @@ describe("reading a Page head", () => {
   test("keeps the title when the nido block is invalid, and has none when the YAML is", async () => {
     const broken = await headOf("titled-broken.md", "---\ntitle: Plan\nnido:\n  id: x\n---\n");
     expect(broken.title).toBe("Plan");
-    expect(broken.issue).toStartWith("Unable to read this Page's metadata: ");
+    expect(broken.issue).toStartWith("Unable to read this page's metadata: ");
     const yaml = await headOf("bad-yaml.md", "---\ntitle: [Plan\n---\n");
     expect(yaml.title).toBeNull();
-    expect(yaml.issue).toStartWith("Unable to read this Page's metadata: ");
+    expect(yaml.issue).toStartWith("Unable to read this page's metadata: ");
   });
 
   test("reports frontmatter that doesn't end within 64 KiB", async () => {
     const head = await headOf("long.md", `---\nnote: "${"x".repeat(70_000)}"\n---\n`);
     expect(head.issue).toBe(
-      "Unable to read this Page's metadata: its frontmatter doesn't end within the first 64 KiB.",
+      "Unable to read this page's metadata: its frontmatter doesn't end within the first 64 KiB.",
     );
   });
 

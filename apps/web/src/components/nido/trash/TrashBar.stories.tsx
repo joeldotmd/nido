@@ -11,7 +11,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The red bar under a trashed item's Page bar: its line, Restore and Delete, centered as one group. A Page deleted outside Nido has Restore only. Where the group doesn't fit on one row, the line and the button take a row each, at any width. Its colors are the error status's; a hovered or pressed button takes a tint of the text color, `STATUS_BUTTON_TINT`.",
+          "The red bar under a trashed item's page bar: its line, Restore and Delete, centered as one group. A page deleted outside Nido has Restore only. Where the group doesn't fit on one row, the line and the button take a row each, at any width. Its colors are the error status's; a hovered or pressed button takes a tint of the text color, `STATUS_BUTTON_TINT`.",
       },
     },
   },

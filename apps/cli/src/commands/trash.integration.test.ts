@@ -242,7 +242,7 @@ describe("nido trash list -t", () => {
     await moveToTrash(nest.path, "inbox/boarding-pass.pdf", { authority: "local-cli" });
     expect(await run((deps) => runTrashList(deps, "pages"))).toEqual({
       ok: true,
-      out: ["No Pages in the trash"],
+      out: ["No pages in the trash"],
       err: [],
     });
 

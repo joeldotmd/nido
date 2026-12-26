@@ -42,7 +42,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "One resolver for Nido semantic objects, Modern File Icons filesystem files/folders and provider-native brands. Canonical Page identity overrides file extension; local office files are distinct from connected-provider items. Filesystem artwork follows the selected Nido light/dark theme and draws its bleed past the logical icon box without changing layout.",
+          "One resolver for Nido semantic objects, Modern File Icons filesystem files/folders and provider-native brands. Canonical page identity overrides file extension; local office files are distinct from connected-provider items. Filesystem artwork follows the selected Nido light/dark theme and draws its bleed past the logical icon box without changing layout.",
       },
     },
   },
@@ -191,10 +191,10 @@ export const BleedAndFixedSize: Story = {
 export const ActiveAndSizing: Story = {
   render: () => (
     <IconSamples>
-      <IconSample label="Inactive Page">
+      <IconSample label="Inactive page">
         <ItemIcon kind="page" name="Roadmap" />
       </IconSample>
-      <IconSample label="Active Page">
+      <IconSample label="Active page">
         <ItemIcon kind="page" name="Roadmap" active />
       </IconSample>
       <IconSample label="Large TypeScript">

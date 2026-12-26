@@ -46,7 +46,7 @@ const fileTypes: [RegExp, string][] = [
 export const itemTitle = (item: Pick<ItemSummary, "name" | "title">): string =>
   item.title ?? item.name;
 
-/** What an item is, in words: "Folder", "Nido Page", or the file's type from its name. */
+/** What an item is, in words: "Folder", "Page", or the file's type from its name. */
 export function itemTypeLabel(item: ItemSummary): string {
   switch (contentKind(item)) {
     case "container":
@@ -54,9 +54,9 @@ export function itemTypeLabel(item: ItemSummary): string {
     case "repository":
       return "Repository";
     case "page":
-      return "Nido Page";
+      return "Page";
     case "project":
-      return "Nido Project";
+      return "Project";
     case "reference":
       return "Reference";
     default: {
@@ -116,7 +116,7 @@ function implementationReason(item: ItemSummary): string {
     return item.kind === "container" ? "Hidden: Git's own folder" : "Hidden: Git's own file";
   if (segments.includes(".nido")) return "Hidden: in Nido's own folder";
   if (segments.includes(".git")) return "Hidden: in Git's own folder";
-  return "Nido's Page file";
+  return "Nido's page file";
 }
 
 /** Why a hidden item is hidden, for its tooltip; null for an item that isn't. */
