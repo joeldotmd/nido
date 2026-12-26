@@ -5,10 +5,13 @@ import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { writeGitRepository } from "../testing/git-repository.js";
 import { createId } from "../utils/id.js";
+import { refreshNestCatalog } from "./catalog.js";
 import { scanNestForCatalog } from "./catalog-scan.js";
 import { ensureItemId } from "./item-identity.js";
 import { loadIdentityRecords, saveItemIdentityRecord } from "./item-identity-records.js";
 import { createNidoPageDocument, readNidoPageMetadata } from "./page-metadata.js";
+import { moveToTrash } from "./trash.js";
+import { restoreFromTrash } from "./trash-restore.js";
 import { executeContentTransfer, planContentTransfer, recoverContentTransfer } from "./transfer.js";
 import type { ContentTransferIfTaken, ContentTransferOperation } from "./transfer-types.js";
 
@@ -101,6 +104,23 @@ describe("copying Pages", () => {
       },
     ]);
     expect((await ensureItemId(nest, "code/plan")).id).toBe(copied!);
+    expect((await scanNestForCatalog(nest)).findings).toEqual([]);
+  });
+
+  test("a Page copied into a Git repository keeps its own ID after a restore", async () => {
+    const nest = await tempNest();
+    const id = await writePage(nest, "plan", "Plan");
+    await writeGitRepository(join(nest, "code"));
+    await refreshNestCatalog(nest);
+
+    const plan = await transfer(nest, "plan", "code/plan");
+    const copied = plan.copiedPages?.[0]?.id?.to;
+    expect(copied).toBeDefined();
+    const entry = await moveToTrash(nest, "code/plan", { authority: "local-cli" });
+    await restoreFromTrash(nest, entry.id, { authority: "local-cli" });
+
+    expect((await ensureItemId(nest, "code/plan")).id).toBe(copied!);
+    expect((await ensureItemId(nest, "plan")).id).toBe(id);
     expect((await scanNestForCatalog(nest)).findings).toEqual([]);
   });
 
