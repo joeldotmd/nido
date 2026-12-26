@@ -56,6 +56,76 @@
   [aria-disabled="true"] {
     @apply cursor-not-allowed;
   }
+
+  /* Devices without a fine primary pointer keep the browser's scrollbars. */
+  @media (pointer: fine) {
+    /* Every scrollbar is thin, with no arrows or track: a 4px thumb in a 10px strip. While the
+       pointer is on it or drags it (`data-scrollbar-hover`, from `lib/scrollbar-hover.ts`), the
+       thumb widens to 8px and the track and arrows show. This bar takes the place of overlay
+       scrollbars, so a Mac set to show them only while scrolling shows this strip all the time. */
+    ::-webkit-scrollbar {
+      width: var(--scrollbar-size);
+      height: var(--scrollbar-size);
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    /* The border is the strip's room around the thumb: the whole strip can be grabbed. */
+    ::-webkit-scrollbar-thumb {
+      border: calc((var(--scrollbar-size) - var(--scrollbar-thumb-size)) / 2) solid transparent;
+      border-radius: 9999px;
+      background: var(--scrollbar-thumb) padding-box;
+    }
+
+    [data-scrollbar-hover]::-webkit-scrollbar-thumb,
+    ::-webkit-scrollbar-thumb:active {
+      border-width: calc((var(--scrollbar-size) - var(--scrollbar-thumb-size-hover)) / 2);
+      background-color: var(--scrollbar-thumb-hover);
+    }
+
+    [data-scrollbar-hover]::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+    }
+
+    /* The arrows keep their place while hidden, so the thumb doesn't move when they show. */
+    ::-webkit-scrollbar-button:single-button {
+      display: block;
+      width: var(--scrollbar-size);
+      height: var(--scrollbar-size);
+      background: transparent no-repeat center / 6px 6px;
+    }
+
+    [data-scrollbar-hover]::-webkit-scrollbar-button:single-button {
+      background-color: var(--scrollbar-track);
+    }
+
+    [data-scrollbar-hover]::-webkit-scrollbar-button:single-button:vertical:decrement {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M5 2.5 8.5 7h-7z' fill='%23888'/%3E%3C/svg%3E");
+    }
+
+    [data-scrollbar-hover]::-webkit-scrollbar-button:single-button:vertical:increment {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M5 7.5 1.5 3h7z' fill='%23888'/%3E%3C/svg%3E");
+    }
+
+    [data-scrollbar-hover]::-webkit-scrollbar-button:single-button:horizontal:decrement {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 5 7 1.5v7z' fill='%23888'/%3E%3C/svg%3E");
+    }
+
+    [data-scrollbar-hover]::-webkit-scrollbar-button:single-button:horizontal:increment {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M7.5 5 3 8.5v-7z' fill='%23888'/%3E%3C/svg%3E");
+    }
+
+    /* Browsers without these parts, such as Firefox, draw their own thin scrollbar. */
+    @supports not selector(::-webkit-scrollbar) {
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--scrollbar-thumb) transparent;
+      }
+    }
+  }
 }
 
 @layer utilities {

@@ -28,6 +28,24 @@ const heldTabs = (page: Page) =>
 const rightBar = (page: Page) =>
   rightPanel(page).getByRole("tablist", { name: "Right panel views" });
 
+/**
+ * Opens a folder from the breadcrumb of a panel: its crumb when the path shows whole, or its item
+ * under "Show path" when the folders are folded. Which one depends on the panel's width and the
+ * names in the path.
+ */
+async function openCrumb(within: Locator, name: string) {
+  const crumbs = within.getByRole("navigation", { name: "Breadcrumb" });
+  const crumb = crumbs.getByRole("link", { name, exact: true });
+  const fold = crumbs.getByRole("button", { name: "Show path" });
+  await expect(crumb.or(fold).first()).toBeVisible();
+  if (await crumb.isVisible()) {
+    await crumb.click();
+    return;
+  }
+  await fold.click();
+  await within.page().getByRole("menuitem", { name, exact: true }).click();
+}
+
 /** Opens `name` from the resources folder in a new tab after the one shown. */
 async function openResourceInNewTab(page: Page, name: string) {
   await expandInExplorer(page, "resources");
@@ -182,9 +200,7 @@ test("keeps a moved tab's scroll and mode, and goes Back and Forward in the righ
   await expect.poll(async () => Math.abs((await offset(panel)) - left)).toBeLessThan(2);
 
   // A link followed there moves only the right panel, and its Back and Forward too.
-  // The panel is narrow, so its breadcrumb keeps the folders under "Show path".
-  await panel.getByRole("button", { name: "Show path" }).click();
-  await page.getByRole("menuitem", { name: "inbox" }).click();
+  await openCrumb(panel, "inbox");
   await expect(heldTabs(page)).toHaveText(["inbox"]);
   await expect(section(panel)).toHaveCount(0);
   await panel.getByRole("button", { name: "Go back" }).click();
@@ -260,7 +276,7 @@ test("never draws an item in both panels: a link in the right panel to a main ta
   const resourcesHeading = (within: Locator) =>
     within.getByRole("heading", { name: "resources", exact: true });
 
-  // A folder with no ID yet, which the Show path menu links to by its path.
+  // A folder with no ID yet, which the breadcrumb links to by its path.
   await mkdir(nido.at("one-copy"));
   await writeFile(nido.at("one-copy", "notes.md"), "# Notes\n");
 
@@ -274,8 +290,7 @@ test("never draws an item in both panels: a link in the right panel to a main ta
 
   // Its folder, picked in the right panel, shows in the main panel's tab, and the right panel's
   // tab stays on the Page.
-  await panel.getByRole("button", { name: "Show path" }).click();
-  await page.getByRole("menuitem", { name: "resources" }).click();
+  await openCrumb(panel, "resources");
   await expect(mainTabs(page)).toHaveText(["resources"]);
   await expect(mainTabs(page)).toHaveAttribute("aria-selected", "true");
   await expect(resourcesHeading(main)).toBeVisible();
@@ -315,8 +330,7 @@ test("never draws an item in both panels: a link in the right panel to a main ta
   await expect(mainTabs(page)).toHaveText(["resources", "one-copy"]);
   const notesHeading = panel.getByRole("heading", { name: "Notes", exact: true });
   await expect(notesHeading).toBeVisible();
-  await panel.getByRole("button", { name: "Show path" }).click();
-  await page.getByRole("menuitem", { name: "one-copy" }).click();
+  await openCrumb(panel, "one-copy");
   await expect(mainTabs(page).nth(1)).toHaveAttribute("aria-selected", "true");
   await expect(main.getByRole("heading", { name: "one-copy", exact: true })).toBeVisible();
   await expect(heldTabs(page)).toHaveText(["notes.md", "Syntax Tour"]);

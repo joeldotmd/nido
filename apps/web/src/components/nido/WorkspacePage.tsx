@@ -1,6 +1,7 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { useRef, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
+import { useBarWraps } from "./bar-wrap";
 import { type Breadcrumb, Breadcrumbs } from "./Breadcrumbs";
 import { hiddenRowClasses, useMaximizedLayout } from "./use-maximize";
 import { useTabScroll } from "./use-tab-scroll";
@@ -12,7 +13,9 @@ import { useTabScroll } from "./use-tab-scroll";
  * bar slides out of sight and the content takes its room. `item`, the shown item once it's
  * loaded, can be renamed from its crumb. The page keeps its scroll for its tab, keyed `tabKey`
  * once known, and is scrolled back there when the tab shows again. The bar is the `bar` container
- * whose width sets the breadcrumbs' room. `notice`, a trashed or deleted item's red bar, sits
+ * whose width sets the breadcrumbs' room. Where the bar is too narrow for the breadcrumbs to show
+ * a few words of the page's name beside the actions, it wraps: the breadcrumbs on a line of their
+ * own, the actions on a second line, except on a phone. `notice`, a trashed or deleted item's red bar, sits
  * under the bar across the page, and doesn't scroll with the content. `footer`, such as a chat's
  * message box, sits under the content and doesn't scroll with it either.
  */
@@ -42,6 +45,10 @@ export function WorkspacePage({
   useTabScroll(scroller, tabKey, busy);
   const layout = useMaximizedLayout();
   const barHidden = layout?.hides === "everything-else";
+  const rowRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const [crumbsNeed, setCrumbsNeed] = useState(0);
+  const wrapped = useBarWraps(rowRef, actionsRef, crumbsNeed);
   return (
     <div className="flex h-full flex-col">
       {/* The `bar` container has no padding, so its widths (512px, 768px) are the bar's own. */}
@@ -52,9 +59,19 @@ export function WorkspacePage({
           barHidden && ["bg-canvas", hiddenRowClasses("item", layout.revealed)],
         )}
       >
-        <div className="flex h-10 items-center justify-between gap-4 px-5">
-          <Breadcrumbs items={crumbs} item={item} />
-          {actions}
+        <div
+          ref={rowRef}
+          className={cn(
+            "flex h-10 items-center justify-between gap-4 px-5",
+            wrapped && "sm:h-auto sm:flex-wrap sm:gap-y-0 sm:py-1",
+          )}
+        >
+          <Breadcrumbs items={crumbs} item={item} wrapped={wrapped} onNeedChange={setCrumbsNeed} />
+          {actions ? (
+            <div ref={actionsRef} className={cn("flex shrink-0", wrapped && "sm:ml-auto")}>
+              {actions}
+            </div>
+          ) : null}
         </div>
       </div>
       {notice}

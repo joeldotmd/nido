@@ -7,7 +7,7 @@ import languagesSource from "../../../../../packages/ui/src/syntax/languages.ts?
 import streamParserSource from "../../../../../packages/ui/src/syntax/stream-parser.ts?raw";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import { DataSourceProvider } from "@/api/data-source";
-import { SIDE_PANEL_WIDTH } from "@nido/ui";
+import { PANEL_MIN_WIDTH, SIDE_PANEL_WIDTH } from "@nido/ui";
 import { SettingsContext } from "@/settings/settings-context";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import { uploadFolder } from "@/test/upload-plan";
@@ -352,15 +352,18 @@ export const PickedDetailsLapse: Story = {
   },
 };
 
+const WIDER_THAN_WINDOW = 3000;
+
 /**
- * Both side panels at their widest leave the main panel its room: they narrow toward their
- * smallest widths instead, and keep their own widths for a wider window.
+ * If the saved panel widths exceed the available space, both side panels shrink to leave
+ * room for the main panel. They regain their saved widths when the window grows.
  */
 export const PanelsAtTheirWidest: Story = {
   globals: { viewport: { value: "desktop" } },
   beforeEach: () => {
-    localStorage.setItem("nido.leftPanel.width", String(SIDE_PANEL_WIDTH.left.max));
-    localStorage.setItem("nido.rightPanel.width", String(SIDE_PANEL_WIDTH.right.max));
+    // Start with saved widths larger than the window.
+    localStorage.setItem("nido.leftPanel.width", String(WIDER_THAN_WINDOW));
+    localStorage.setItem("nido.rightPanel.width", String(WIDER_THAN_WINDOW));
     return () => {
       localStorage.removeItem("nido.leftPanel.width");
       localStorage.removeItem("nido.rightPanel.width");
@@ -371,22 +374,18 @@ export const PanelsAtTheirWidest: Story = {
     await openQuickNoteDetails(canvasElement);
     const right = await canvas.findByRole("complementary", { name: "Right panel" });
     const left = canvas.getByRole("complementary", { name: "Left panel" });
-    // The main panel's own smallest width, `--main-panel-min-width` as the browser works it out.
-    const room = parseFloat(getComputedStyle(mainPanel(canvasElement).parentElement!).minWidth);
-    await expect(room).toBeGreaterThan(0);
+    // Reserve the same minimum width for the main panel as for either side panel.
     await waitFor(() =>
-      expect(mainPanel(canvasElement).getBoundingClientRect().width).toBeGreaterThanOrEqual(
-        room - 1,
-      ),
+      expect(
+        mainPanel(canvasElement).parentElement!.getBoundingClientRect().width,
+      ).toBeGreaterThanOrEqual(PANEL_MIN_WIDTH - 1),
     );
-    await expect(left.getBoundingClientRect().width).toBeLessThan(SIDE_PANEL_WIDTH.left.max);
-    await expect(right.getBoundingClientRect().width).toBeLessThan(SIDE_PANEL_WIDTH.right.max);
-    await expect(right.getBoundingClientRect().width).toBeGreaterThanOrEqual(
-      SIDE_PANEL_WIDTH.right.min,
-    );
+    await expect(left.getBoundingClientRect().width).toBeLessThan(WIDER_THAN_WINDOW);
+    await expect(right.getBoundingClientRect().width).toBeLessThan(WIDER_THAN_WINDOW);
+    await expect(right.getBoundingClientRect().width).toBeGreaterThanOrEqual(PANEL_MIN_WIDTH);
     await expect(
       within(right).getByRole("separator", { name: "Right panel width" }),
-    ).toHaveAttribute("aria-valuenow", String(SIDE_PANEL_WIDTH.right.max));
+    ).toHaveAttribute("aria-valuenow", String(WIDER_THAN_WINDOW));
 
     // An edge moved now moves from where it's drawn, and only it moves.
     const width = (element: HTMLElement) => element.getBoundingClientRect().width;
