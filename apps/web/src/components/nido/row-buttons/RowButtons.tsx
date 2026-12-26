@@ -1,5 +1,5 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { rowPlusClick, type RowPlusList } from "@nido/core/setting-choices";
+import type { RowPlusList } from "@nido/core/setting-choices";
 import { useId, useRef, useState, type ReactNode } from "react";
 import {
   Button,
@@ -122,8 +122,8 @@ function RowMoreButton({ name }: { name: string }) {
 
 /**
  * "+", on an item that can hold others: a click, or Enter, does at once what the list's setting
- * says (`rowPlusClick`), by default New page, made inside the row; its tooltip names that, such as
- * "New page". Resting the pointer on it a while longer, ↓ or Space opens a menu of the rest,
+ * says (`<list>.plusClick`), by default New page, made inside the row; its tooltip names that, such
+ * as "New page". Resting the pointer on it a while longer, ↓ or Space opens a menu of the rest,
  * named by the "+" itself: the New group, then Upload files and Upload folder, where
  * uploads are on. It stays open while the pointer is on the "+" or the menu. Whatever it makes
  * opens the row first. None where nothing can be made inside, such as a trashed folder.
@@ -166,7 +166,7 @@ function RowPlusButton({
   const createId = useId();
   const uploadId = useId();
   const ids = Object.keys(NEW_ITEM_ROWS).filter((id): id is NewItemRowId => id in NEW_ITEM_ROWS);
-  const choice = snapshot ? rowPlusClick(snapshot.values, list) : "page";
+  const choice = snapshot?.values[`${list}.plusClick`] ?? "page";
   // A choice this menu doesn't have, such as a Project where none can be made, makes a Page.
   const click = ids.find((id) => id === `new-${choice}` && news[id]) ?? "new-page";
   const makeDefault = news[click];

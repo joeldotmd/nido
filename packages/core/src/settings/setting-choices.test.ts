@@ -13,7 +13,6 @@ import {
   PREVIEW_CONTROL_TYPE_LABELS,
   PREVIEW_CONTROL_TYPES,
   PREVIEW_CONTROLS_CHECKLISTS,
-  rowPlusClick,
   SETTING_CHOICES,
   SETTING_TEXT,
   STYLE_TEMPLATE_BASED_ON,
@@ -59,7 +58,7 @@ describe("setting choices", () => {
     }
   });
 
-  // Rows under "By list", whose own line says what they do: the only ones without a line.
+  // Only the three menus in "New items" use the section description instead of their own.
   const UNDER_A_DESCRIBED_HEADING = ["pages.plusClick", "explorer.plusClick", "projects.plusClick"];
 
   test("gives every simple setting, and icon overrides, a title and a description", () => {
@@ -294,18 +293,6 @@ describe("setting choices", () => {
         { value: "row-order", label: "Row order" },
       ]);
     }
-  });
-
-  test("a row's + follows its list's own choice, else the one for every list", () => {
-    const values = {
-      "sidebars.plusClick": "folder",
-      "pages.plusClick": "default",
-      "explorer.plusClick": "file",
-      "projects.plusClick": "page",
-    } as const;
-    expect(rowPlusClick(values, "pages")).toBe("folder");
-    expect(rowPlusClick(values, "explorer")).toBe("file");
-    expect(rowPlusClick(values, "projects")).toBe("page");
   });
 
   test("words the open tab limit as the owner wrote it, counted in tabs", () => {

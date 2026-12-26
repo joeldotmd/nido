@@ -176,10 +176,10 @@ describe("a row's +", () => {
     );
   });
 
-  it("does what the list's setting says, else the setting for every list", async () => {
-    answerCreates(created("unused"));
-    renderNido(nest, settings({ "sidebars.plusClick": "folder", "explorer.plusClick": "file" }));
-    // The Explorer's own choice: New file, in the name row inside the folder.
+  it("does what the list's own setting says, and leaves the other lists alone", async () => {
+    const bodies = answerCreates(created("unused"));
+    renderNido(nest, settings({ "explorer.plusClick": "file" }));
+    // The Explorer's choice: New file, in the name row inside the folder.
     const explorer = await list("Explorer", "inbox");
     fireEvent.click(explorer.getByRole("button", { name: "New file in inbox" }));
     const field = await explorer.findByRole("textbox", { name: "Name" });
@@ -187,11 +187,20 @@ describe("a row's +", () => {
     fireEvent.keyDown(field, { key: "Escape" });
     await waitFor(() => expect(explorer.queryByRole("textbox")).toBeNull());
 
-    // Pages follows the setting for every list: New folder, which asks in the dialog there.
+    // Pages and Projects keep their own choice: New page.
     await showContext("Pages");
     const pages = await list("Pages", "resources");
-    fireEvent.click(pages.getByRole("button", { name: "New folder in resources" }));
-    expect(await screen.findByRole("dialog", { name: "New folder" })).toBeInTheDocument();
+    fireEvent.click(pages.getByRole("button", { name: "New page in resources" }));
+    await waitFor(() => expect(bodies).toEqual([{ kind: "page", folder: "resources" }]));
+    await showContext("Projects");
+    const projects = await list("Projects", "General Project");
+    fireEvent.click(projects.getByRole("button", { name: "New page in General Project" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { kind: "page", folder: "resources" },
+        { kind: "page", folder: "projects/general-project" },
+      ]),
+    );
   });
 
   it("names what its click makes in a tooltip while the pointer rests, then opens the menu instead", async () => {

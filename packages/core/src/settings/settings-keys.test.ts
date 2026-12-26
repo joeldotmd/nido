@@ -86,7 +86,6 @@ describe("createSettingsJsonSchema", () => {
       "preview.waveformLimitMinutes",
       "preview.zoomSteps",
       "projects.plusClick",
-      "sidebars.plusClick",
       "source.downloadOnlyAboveMB",
       "source.warnAboveMB",
       "trash.retention",
@@ -157,11 +156,10 @@ describe("createSettingsJsonSchema", () => {
     });
   });
 
-  test("makes a Page from a row's + by default, in every list", () => {
-    const own = { enum: ["default", "page", "folder", "file", "project"], default: "default" };
+  test("makes a page from a row's + by default, in each list", () => {
+    const own = { enum: ["page", "folder", "file", "project"], default: "page" };
     expect(createSettingsJsonSchema()).toMatchObject({
       properties: {
-        "sidebars.plusClick": { enum: ["page", "folder", "file", "project"], default: "page" },
         "pages.plusClick": own,
         "explorer.plusClick": own,
         "projects.plusClick": own,

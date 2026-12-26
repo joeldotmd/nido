@@ -15,7 +15,6 @@ export const plusName = (action: string, name: string) => `${action} in ${name}`
 export const CREATE_HEADING = "Create";
 export const UPLOAD_HEADING = "Upload";
 
-/** The Settings window's section for the "+" settings, and the heading over the per-list ones. */
-export const SETTINGS_SECTION = "Row buttons";
-export const SETTINGS_PER_LIST = "By list";
-export const SETTINGS_PER_LIST_HELP = "Choose what + creates in each list.";
+/** The title and shared description for the three menus under General. */
+export const SETTINGS_SECTION = "New items";
+export const SETTINGS_HELP = 'What the "+" button on a page, folder, or project creates.';

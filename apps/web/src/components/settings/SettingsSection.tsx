@@ -12,6 +12,7 @@ import { SortOrderSetting } from "./SortOrderSetting";
 import { StyleTemplateSetting } from "./StyleTemplateSetting";
 import { SwitchSetting } from "./SwitchSetting";
 import { TrashRetentionSetting } from "./TrashRetentionSetting";
+import { SectionDescriptionIdContext } from "./section-description-context";
 
 type Subsection = Extract<SettingsBlock, { kind: "subsection" }>;
 
@@ -126,6 +127,7 @@ export function SettingsSection({
   headingRef: (element: HTMLElement | null) => void;
 }) {
   const headingId = useId();
+  const descriptionId = useId();
   return (
     <section aria-labelledby={headingId} className="scroll-mt-2">
       <h4 className="nido-settings-section-heading border-b pb-2">
@@ -133,7 +135,14 @@ export function SettingsSection({
           {section.label}
         </span>
       </h4>
-      <SettingsBlocks blocks={section.blocks} />
+      {section.description && (
+        <p id={descriptionId} className="nido-settings-description pt-3">
+          {section.description}
+        </p>
+      )}
+      <SectionDescriptionIdContext.Provider value={section.description ? descriptionId : undefined}>
+        <SettingsBlocks blocks={section.blocks} />
+      </SectionDescriptionIdContext.Provider>
     </section>
   );
 }

@@ -396,6 +396,29 @@ describe("SettingsWindow", () => {
     fireEvent.click(item, { detail: 1 });
   }
 
+  it("shows New items under General and saves only the changed list", () => {
+    const fetch = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    renderWindow();
+    const page = screen.getByRole("region", { name: "General" });
+    const section = within(page).getByRole("region", { name: "New items" });
+    expect(
+      within(section).getByText('What the "+" button on a page, folder, or project creates.'),
+    ).toBeInTheDocument();
+    for (const name of ["Pages", "Explorer", "Projects"]) {
+      expect(within(section).getByRole("combobox", { name })).toHaveTextContent("Page");
+    }
+    chooseOption(section, "Explorer", "File");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith("/v1/settings", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: '{"set":{"explorer.plusClick":"file"},"client":"web"}',
+    });
+    expect(within(section).getByRole("combobox", { name: "Pages" })).toHaveTextContent("Page");
+    expect(within(section).getByRole("combobox", { name: "Projects" })).toHaveTextContent("Page");
+  });
+
   it("shows the Sorting section on the Explorer page and saves each field's change", () => {
     const { fetch, page } = openFeature("Explorer");
     expect(within(page).getByRole("heading", { name: "Sorting" })).toBeInTheDocument();

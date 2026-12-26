@@ -38,7 +38,6 @@ import {
   PREVIEW_CONTROLS_LAYOUT_VALUES,
   PREVIEW_CONTROLS_POSITIONS,
   PREVIEW_EDGE_VALUES,
-  ROW_PLUS_LIST_VALUES,
   ROW_PLUS_VALUES,
   SIZE_VALUES,
   SORT_BY_VALUES,
@@ -281,30 +280,18 @@ const settingsShape = {
   "pages.sortOrder": PageSortOrderSchema.default(DEFAULT_PAGE_SORT_ORDER).describe(
     "How the pages list orders its folder groups and the pages in each: by name, modified, created, kind, or size; ascending or descending.",
   ),
-  "sidebars.plusClick": z
+  "pages.plusClick": z
     .enum(ROW_PLUS_VALUES)
     .default("page")
-    .describe(
-      "What clicking + on a row in the Pages, Explorer, and Projects lists makes inside it, in each list that doesn't choose its own: page, folder, file, or project.",
-    ),
-  "pages.plusClick": z
-    .enum(ROW_PLUS_LIST_VALUES)
-    .default("default")
-    .describe(
-      "What clicking + on a row in the Pages list makes inside it: page, folder, file, or project, or default to follow sidebars.plusClick.",
-    ),
+    .describe('What the "+" button on a page, folder, or project creates in the Pages list.'),
   "explorer.plusClick": z
-    .enum(ROW_PLUS_LIST_VALUES)
-    .default("default")
-    .describe(
-      "What clicking + on a row in the Explorer makes inside it: page, folder, file, or project, or default to follow sidebars.plusClick.",
-    ),
+    .enum(ROW_PLUS_VALUES)
+    .default("page")
+    .describe('What the "+" button on a page, folder, or project creates in Explorer.'),
   "projects.plusClick": z
-    .enum(ROW_PLUS_LIST_VALUES)
-    .default("default")
-    .describe(
-      "What clicking + on a row in the Projects list makes inside it: page, folder, file, or project, or default to follow sidebars.plusClick.",
-    ),
+    .enum(ROW_PLUS_VALUES)
+    .default("page")
+    .describe('What the "+" button on a project creates in the Projects list.'),
   "editor.openInNewTab": z
     .boolean()
     .default(false)

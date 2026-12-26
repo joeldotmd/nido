@@ -17,11 +17,7 @@ import {
 } from "./AboutSettings";
 import { IconRoleSettings } from "./IconRoleSettings";
 import { ResetFolderLayouts } from "./ResetFolderLayouts";
-import {
-  SETTINGS_PER_LIST,
-  SETTINGS_PER_LIST_HELP,
-  SETTINGS_SECTION,
-} from "../nido/row-buttons/row-buttons-text";
+import { SETTINGS_HELP, SETTINGS_SECTION } from "../nido/row-buttons/row-buttons-text";
 
 export type SettingsCategoryId =
   "general" | "appearance" | "editor" | "files" | "explorer" | "pages" | "chats" | "about";
@@ -111,6 +107,8 @@ export type SettingsBlock =
 export type SettingsSection = {
   id: SettingsSectionId;
   label: string;
+  /** Under the heading, and the description of each row that has none of its own. */
+  description?: string;
   blocks: readonly SettingsBlock[];
 };
 
@@ -151,18 +149,11 @@ export const settingsGroups: readonly SettingsGroup[] = [
           {
             id: "general.sidebarRows",
             label: SETTINGS_SECTION,
+            description: SETTINGS_HELP,
             blocks: [
-              { kind: "setting", setting: "sidebars.plusClick" },
-              {
-                kind: "subsection",
-                heading: SETTINGS_PER_LIST,
-                description: SETTINGS_PER_LIST_HELP,
-                blocks: [
-                  { kind: "setting", setting: "pages.plusClick" },
-                  { kind: "setting", setting: "explorer.plusClick" },
-                  { kind: "setting", setting: "projects.plusClick" },
-                ],
-              },
+              { kind: "setting", setting: "pages.plusClick" },
+              { kind: "setting", setting: "explorer.plusClick" },
+              { kind: "setting", setting: "projects.plusClick" },
             ],
           },
         ],

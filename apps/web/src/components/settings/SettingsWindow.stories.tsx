@@ -54,7 +54,7 @@ function fontSize(element: Element) {
 }
 
 /**
- * Under General, Row buttons lets you choose what + creates by default and for each list.
+ * Under General, the three menus in New items share one description.
  */
 export const General: Story = {
   decorators: [
@@ -85,15 +85,16 @@ export const General: Story = {
       expect(within(dialog).getByRole("heading", { name: "General" })).toBeVisible(),
     );
     await expect(within(dialog).getByRole("button", { name: "General" })).toHaveFocus();
-    await expect(within(dialog).getByRole("heading", { name: "Row buttons" })).toBeVisible();
-    const creates = within(dialog).getByRole("combobox", { name: "What + creates" });
-    await expect(creates).toHaveTextContent("Page");
-    await expect(creates).toHaveAccessibleDescription("Hover over + to see the other choices.");
-    await expect(within(dialog).getByText("Choose what + creates in each list.")).toBeVisible();
+    await expect(within(dialog).getByRole("heading", { name: "New items" })).toBeVisible();
+    await expect(
+      within(dialog).getByText('What the "+" button on a page, folder, or project creates.'),
+    ).toBeVisible();
     for (const name of ["Pages", "Explorer", "Projects"]) {
       const list = within(dialog).getByRole("combobox", { name });
-      await expect(list).toHaveTextContent("Same as above");
-      await expect(list).not.toHaveAttribute("aria-describedby");
+      await expect(list).toHaveTextContent("Page");
+      await expect(list).toHaveAccessibleDescription(
+        'What the "+" button on a page, folder, or project creates.',
+      );
     }
     await expect(within(dialog).getAllByText(saveNote)).toHaveLength(1);
   },
