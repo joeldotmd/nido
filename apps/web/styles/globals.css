@@ -836,9 +836,13 @@
      comes before it's laid out in the wrong place (`cursor-block.ts`). A block marked "Not
      saved", "My edit" or "Other edit", or changed elsewhere, or one holding it, lays out whole,
      so its band, tag or highlight shows. */
+  /* Keep both ends of the Page laid out for keyboard selection. If Chrome hasn't laid out
+     the last block, Ctrl+Shift+End stops before its first character. */
   .nido-page-content
     > .ProseMirror
     > :is(
+      :first-child,
+      :last-child,
       .nido-cursor-block,
       .nido-not-saved,
       :has(.nido-not-saved),
