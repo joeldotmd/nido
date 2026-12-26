@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ItemIcon } from "../ItemIcon";
+import { useMoveActions } from "../move/move-actions";
 import { useCloseSidebarOverlay } from "../sidebar-overlay";
 import { useTrashedPlace } from "../trash/trashed-place";
 import { holdsItems } from "../upload/picked-files";
@@ -82,7 +83,7 @@ export function NewItemRow({
  * goes back to when the dialog closes; `onOpened` runs once the item made has opened.
  */
 type NewItemStarts = {
-  newPage(folder: string, onOpened: () => void): void;
+  newPage(folder: string, onOpened: () => void, onFailed?: () => void): void;
   name(naming: NewItemNaming, returnFocus: () => HTMLElement | null, onOpened: () => void): void;
   newProject(folder: string, returnFocus: () => HTMLElement | null, onOpened: () => void): void;
 };
@@ -112,7 +113,7 @@ export function NewItemProvider({ children }: { children: ReactNode }) {
   latestNewProject.current = project.start;
   const starts = useMemo<NewItemStarts>(
     () => ({
-      newPage: (folder, onOpened) => latestNewPage.current(folder, onOpened),
+      newPage: (folder, onOpened, onFailed) => latestNewPage.current(folder, onOpened, onFailed),
       name: (naming, returnFocus, onOpened) => {
         setAsked((last) => ({
           naming,
@@ -152,18 +153,25 @@ export function NewItemProvider({ children }: { children: ReactNode }) {
  * in the Explorer, and open the dialog anywhere else, which asks for the name and makes the item in
  * it; focus goes back to what `returnFocus` gives when the field or the dialog closes. New project
  * opens the New project dialog with Location at `folder`, wherever it's chosen. `onNaming` runs
- * first, so the menu they were chosen in can leave focus in the field or the dialog. None
+ * first, so the menu they were chosen in can leave focus in the field or the dialog; New page runs
+ * it too where the new Page's name opens as a field. If that Page can't be made, focus goes back
+ * as if no field had opened: `onNaming(false)` lets a menu still closing give it back, and once
+ * the menu has gone it goes to what `returnFocus` gives, unless something else has taken it. None
  * where `folder` can't hold items or is trashed, or outside `NewItemProvider`.
  */
 export function useNewItemActions(
   folder: ItemSummary | null | undefined,
-  { returnFocus, onNaming }: { returnFocus(): HTMLElement | null; onNaming?(): void },
+  {
+    returnFocus,
+    onNaming,
+  }: { returnFocus(): HTMLElement | null; onNaming?(naming?: boolean): void },
 ): NewItemActions {
   const starts = useContext(NewItemStartsContext);
   const nameInExplorer = useContext(NewItemNamingContext);
   const trashed = useTrashedPlace();
   // Started in the sidebar over a phone's page, the item made shows once the sidebar closes.
   const closeOverlay = useCloseSidebarOverlay();
+  const moves = useMoveActions();
   if (!starts || !folder || trashed || !holdsItems(folder)) return {};
   const name = (kind: NewItemNaming["kind"]) => {
     onNaming?.();
@@ -171,7 +179,16 @@ export function useNewItemActions(
     else starts.name({ kind, folder: folder.path }, returnFocus, closeOverlay);
   };
   return {
-    "new-page": () => starts.newPage(folder.path, closeOverlay),
+    "new-page": () => {
+      if (!moves?.renameWhenShown) return starts.newPage(folder.path, closeOverlay);
+      onNaming?.();
+      const back = returnFocus();
+      starts.newPage(folder.path, closeOverlay, () => {
+        onNaming?.(false);
+        const now = document.activeElement;
+        if (now === null || now === document.body) back?.focus();
+      });
+    },
     "new-folder": () => name(NEW_ITEM_ROWS["new-folder"].kind),
     "new-file": () => name(NEW_ITEM_ROWS["new-file"].kind),
     "new-project": () => {

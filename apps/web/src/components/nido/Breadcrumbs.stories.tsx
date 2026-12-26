@@ -313,6 +313,42 @@ export const Renaming: Story = {
 
 export const RenamingDark: Story = { ...Renaming, globals: { theme: "dark" } };
 
+const newPage = demoItem("resources/manual-page");
+
+/**
+ * A Page just made by New page: its crumb starts Rename once it's shown, so its name opens as the
+ * field, ready to type over.
+ */
+export const NewPageRenames: Story = {
+  args: {
+    items: [
+      { label: "Personal", path: "." },
+      { label: "resources", path: "resources" },
+      { label: newPage.name },
+    ],
+    item: newPage,
+  },
+  decorators: [
+    (Story) => (
+      <MoveActionsContext value={{ rename, move: fn(), movedHere: () => false }}>
+        <RenamingContext
+          value={{
+            editing: null,
+            follow: null,
+            waiting: { path: newPage.path, place: "breadcrumb" },
+          }}
+        >
+          <Story />
+        </RenamingContext>
+      </MoveActionsContext>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const crumb = within(canvasElement).getByText(newPage.name);
+    await waitFor(() => expect(rename).toHaveBeenCalledWith(newPage, "breadcrumb", crumb));
+  },
+};
+
 const longNotes = { ...notes, name: longName };
 
 /** A cut page name still renames on a double-click, with its whole name in the field. */

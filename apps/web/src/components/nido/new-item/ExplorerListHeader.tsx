@@ -4,6 +4,7 @@ import { useCreateItem } from "@/api/create-queries";
 import { baseName } from "@/lib/nest-path";
 import { pathLink } from "@/routes/item-address";
 import { ItemIcon } from "../ItemIcon";
+import { useMoveActions } from "../move/move-actions";
 import { RenameField } from "../move/RenameField";
 import { useOpenInWorkspace } from "../open-item";
 import { SidebarEntry } from "../SidebarEntry";
@@ -22,15 +23,15 @@ type Kind = "folder" | "file";
 /**
  * The Explorer's header over `children`, its list: "Search files" and "New", whose menu offers
  * Page, Folder, File and Project, all in `folder`, which its tooltip names. On a phone, "New"
- * floats over the bottom right of the list instead. Page makes an "Untitled" Page at once and
- * opens it (`useNewPage`); Project opens the New project dialog with Location at `folder`. Folder
- * and File open a name field like Rename's, first among `folder`'s items in the tree, or over the
- * list while a search shows instead of the tree or the folder isn't in it. New folder and New file
- * in a menu inside the list, a row's or its empty space's, open the same field in that row's
- * folder; closing it gives focus back to that row, or to "New" from the empty space's. Closing the
- * folder closes the field. Enter, or clicking away, makes the item in its folder and opens it: a
- * folder when the name ends in `/`, else the kind chosen. Escape, or an empty name, closes the
- * field. A name Core refuses keeps the field open, with why under it.
+ * floats over the bottom right of the list instead. Page makes an "Untitled" Page at once and opens
+ * it with its name ready to type over (`useNewPage`); Project opens the New project dialog with
+ * Location at `folder`. Folder and File open a name field like Rename's, first among `folder`'s
+ * items in the tree, or over the list while a search shows instead of the tree or the folder isn't
+ * in it. New folder and New file in a menu inside the list, a row's or its empty space's, open the
+ * same field in that row's folder; closing it gives focus back to that row, or to "New" from the
+ * empty space's. Closing the folder closes the field. Enter, or clicking away, makes the item in
+ * its folder and opens it: a folder when the name ends in `/`, else the kind chosen. Escape, or an
+ * empty name, closes the field. A name Core refuses keeps the field open, with why under it.
  */
 export function ExplorerListHeader({
   filter,
@@ -58,8 +59,10 @@ export function ExplorerListHeader({
   const newButton = useRef<HTMLButtonElement | null>(null);
   const { newPage } = useNewPage();
   const project = useNewProject(null);
-  // Whether Project was chosen, so the closing menu leaves focus in its dialog.
-  const projectChosen = useRef(false);
+  const moves = useMoveActions();
+  // Whether Project was chosen, or Page where its name opens as a field, so the closing menu
+  // leaves focus in the dialog or the field.
+  const leaveFocus = useRef(false);
   // Whether the field still takes a name. Closing it moves focus away, and the field's blur that
   // follows must not make the item it was closed without. A choice in the menu sets it too, so the
   // closing menu leaves focus in the field.
@@ -152,14 +155,28 @@ export function ExplorerListHeader({
       : null;
 
   const menu: NewItemChoice[] = [
-    { label: "Page", kind: "page", onSelect: () => newPage(folder) },
+    {
+      label: "Page",
+      kind: "page",
+      onSelect: () => {
+        if (!moves?.renameWhenShown) return newPage(folder);
+        leaveFocus.current = true;
+        // A Page that can't be made opens no field: focus goes back to "New", from the menu
+        // still closing or once it has gone, unless something else has taken it.
+        newPage(folder, undefined, () => {
+          leaveFocus.current = false;
+          const now = document.activeElement;
+          if (now === null || now === document.body) newButton.current?.focus();
+        });
+      },
+    },
     { label: "Folder", kind: "container", onSelect: () => start("folder") },
     { label: "File", kind: "file", onSelect: () => start("file") },
     {
       label: "Project",
       kind: "project",
       onSelect: () => {
-        projectChosen.current = true;
+        leaveFocus.current = true;
         project.start(folder, { returnFocus: newButton.current });
       },
     },
@@ -175,8 +192,8 @@ export function ExplorerListHeader({
       newButton.current = button;
     },
     onMenuCloseAutoFocus: (event: Event) => {
-      if (open.current || projectChosen.current) event.preventDefault();
-      projectChosen.current = false;
+      if (open.current || leaveFocus.current) event.preventDefault();
+      leaveFocus.current = false;
     },
   };
 

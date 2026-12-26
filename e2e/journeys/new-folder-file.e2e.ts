@@ -46,6 +46,14 @@ test("makes a Page, a folder and a file from Contents' +", async ({ page, nido }
     await page.getByRole("menuitem", { name: "New page" }).click();
     await expect(page).toHaveURL(/\/p\/Untitled-/);
     expect((await readdir(nido.at(folder))).sort()).toEqual(["Untitled", "tickets", "todo.txt"]);
+    // Its name waits in the breadcrumb as a field; Escape keeps it.
+    const name = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("textbox", {
+      name: "Name",
+    });
+    await expect(name).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(name).toHaveCount(0);
+    expect((await readdir(nido.at(folder))).sort()).toEqual(["Untitled", "tickets", "todo.txt"]);
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

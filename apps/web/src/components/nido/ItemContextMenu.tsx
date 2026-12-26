@@ -99,7 +99,7 @@ export function ItemContextMenu({
   const renamed = useRef(false);
   const news = useNewItemActions(item, {
     returnFocus: () => trigger.current,
-    onNaming: () => (renamed.current = true),
+    onNaming: (naming = true) => (renamed.current = naming),
   });
   const workspace = useContext(WorkspaceContext);
   const download = useDownloadAddress(item);

@@ -1,5 +1,6 @@
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { expect, test } from "../support/fixtures.js";
+import { expandInExplorer, openSidebar, sidebarOverlay } from "../support/workspace.js";
 
 test("opens a new Page made where a trashed Page of the same name was", async ({ page, nido }) => {
   // Its own folder: the worker's Home is shared with the other journeys.
@@ -24,7 +25,7 @@ test("opens a new Page made where a trashed Page of the same name was", async ({
       .getByRole("button", { name: new RegExp(`^${seed.replace(".", "\\.")}`) })
       .click();
     await expect(page.getByRole("heading", { name: "Seed", exact: true })).toBeVisible();
-    const newPage = page.getByRole("button", { name: "New page" });
+    const newPage = page.getByRole("button", { name: "New page", exact: true });
     const bar = page.getByRole("status", { name: "Trash" });
 
     await newPage.click();
@@ -56,7 +57,10 @@ test("opens a new Page made where a trashed Page of the same name was", async ({
   }
 });
 
-test("makes a new Page inside the open Page and shows it in the tree", async ({ page, nido }) => {
+test("makes a new Page inside the open Page, names it, and shows it in the tree", async ({
+  page,
+  nido,
+}) => {
   // Its own folder: the worker's Home is shared with the other journeys.
   const folder = "new-page-inside-journey";
   // A Page in folder form, named so no other journey's Page shares it.
@@ -82,16 +86,170 @@ test("makes a new Page inside the open Page and shows it in the tree", async ({ 
       .poll(async () => (await readdir(nido.at(folder, seed))).sort())
       .toEqual(["Untitled", "page.md"]);
 
-    // The new Page is the shown row in the list, inside its Page, opened in the tree, and in the
-    // Explorer the Page it went in is open.
-    await expect(pages.locator('[aria-current="page"]')).toHaveText("Untitled");
+    // Its name opens in the breadcrumb as a field, selected: typing names the Page.
+    const name = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("textbox", {
+      name: "Name",
+    });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue("Untitled");
+    await page.keyboard.type("Trip plan");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(async () => (await readdir(nido.at(folder, seed))).sort())
+      .toEqual(["Trip plan", "page.md"]);
+    await expect(name).toHaveCount(0);
+
+    // Pages shows the title “Trip Plan”. Explorer keeps the name “Trip plan” under its parent.
+    await expect(pages.locator('[aria-current="page"]')).toHaveText("Trip Plan");
     await contexts.getByRole("tab", { name: "Explorer" }).click();
     const explorer = page.getByRole("navigation", { name: "Explorer" });
     await expect(explorer.getByRole("button", { name: `${seed} contents` })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
-    await expect(explorer.getByRole("button", { name: "Untitled", exact: true })).toBeVisible();
+    await expect(explorer.getByRole("button", { name: "Trip plan", exact: true })).toBeVisible();
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("a new Page's name is ready to type over, also once the sidebar's overlay closes @layout", async ({
+  page,
+  nido,
+}) => {
+  // Its own folder, so the new Page is the only one in it.
+  const folder = "new-page-name-journey";
+  // A Page in folder form, named so no other journey's Page shares it.
+  const seed = "new-page-name-seed";
+  await mkdir(nido.at(folder, seed), { recursive: true });
+  try {
+    await writeFile(nido.at(folder, seed, "page.md"), "# Name seed\n");
+    await page.goto(nido.nestPath);
+    await openSidebar(page);
+    await page
+      .getByRole("tablist", { name: "Contexts" })
+      .getByRole("tab", { name: "Pages" })
+      .click();
+    const pages = page.getByRole("navigation", { name: "Pages" });
+    await pages.getByRole("button", { name: `${folder} contents`, exact: true }).click();
+    // Find the Page by the title Pages derives from its folder name.
+    await pages.getByRole("button", { name: "New Page Name Seed", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Name seed", exact: true })).toBeVisible();
+
+    // Below 1024px, New page closes the overlay as the Page opens; the name field keeps focus.
+    // Animations run ten times slower, so the field shows before the overlay has finished
+    // closing, as on a fast machine, and the overlay's focus-back comes after it.
+    await openSidebar(page);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Animation.enable");
+    await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
+    await page.getByRole("button", { name: "New page", exact: true }).click();
+    await expect(page).toHaveURL(/\/p\/Untitled-/);
+    await expect(sidebarOverlay(page)).toBeHidden();
+    const name = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("textbox", {
+      name: "Name",
+    });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue("Untitled");
+    await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+    await page.keyboard.type("Packing list");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(async () => (await readdir(nido.at(folder, seed))).sort())
+      .toEqual(["Packing list", "page.md"]);
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+for (const tree of ["Pages", "Explorer"] as const) {
+  test(`a new Page made from a row's menu in ${tree} has its name ready to type over @layout`, async ({
+    page,
+    nido,
+  }) => {
+    // Its own folder, so the new Page is the only one in it.
+    const folder = `new-page-row-menu-${tree.toLowerCase()}`;
+    const seed = `new-page-row-menu-${tree.toLowerCase()}-seed`;
+    await mkdir(nido.at(folder, seed), { recursive: true });
+    try {
+      await writeFile(nido.at(folder, seed, "page.md"), "# Row menu seed\n");
+      await page.goto(nido.nestPath);
+      if (tree === "Pages") {
+        await openSidebar(page);
+        await page
+          .getByRole("tablist", { name: "Contexts" })
+          .getByRole("tab", { name: "Pages" })
+          .click();
+        await page
+          .getByRole("navigation", { name: "Pages" })
+          .getByRole("button", { name: `${folder} contents`, exact: true })
+          .click();
+      } else {
+        await expandInExplorer(page, folder);
+      }
+      // Pages shows the title derived from the folder name. Explorer shows the folder name itself.
+      const shown = tree === "Pages" ? "New Page Row Menu Pages Seed" : seed;
+      const row = page
+        .getByRole("navigation", { name: tree })
+        .getByRole("button", { name: shown, exact: true });
+
+      // The menu leaves focus for the field, not the row. Animations run ten times slower, so the
+      // field shows before the menu has finished closing, and the menu's focus-back comes after it.
+      await row.click({ button: "right" });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Animation.enable");
+      await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
+      await page.getByRole("menuitem", { name: "New page", exact: true }).click();
+      await expect(page).toHaveURL(/\/p\/Untitled-/);
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      const name = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("textbox", {
+        name: "Name",
+      });
+      await expect(name).toBeFocused();
+      await expect(name).toHaveValue("Untitled");
+      await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+      await page.keyboard.type("Reading list");
+      await page.keyboard.press("Enter");
+      await expect
+        .poll(async () => (await readdir(nido.at(folder, seed))).sort())
+        .toEqual(["Reading list", "page.md"]);
+    } finally {
+      await rm(nido.at(folder), { recursive: true, force: true });
+    }
+  });
+}
+
+test("a new Page made from the Explorer's New has its name ready to type over @layout", async ({
+  page,
+  nido,
+}) => {
+  // Its own folder, so the new Page is the only one in it.
+  const folder = "new-page-explorer-new";
+  await mkdir(nido.at(folder), { recursive: true });
+  try {
+    // Its address opens it, so New in the Explorer makes the Page in it.
+    await page.goto(`${nido.nestPath}/open?path=${folder}`);
+    await expect(page.getByRole("heading", { name: folder, exact: true })).toBeVisible();
+    await openSidebar(page);
+
+    // The menu leaves focus for the field, not "New". Animations run ten times slower, so the
+    // field shows before the menu has finished closing, and the menu's focus-back comes after it.
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Animation.enable");
+    await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
+    await page.getByRole("menuitem", { name: "Page", exact: true }).click();
+    await expect(page).toHaveURL(/\/p\/Untitled-/);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    const name = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("textbox", {
+      name: "Name",
+    });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue("Untitled");
+    await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+    await page.keyboard.type("Shopping list");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => await readdir(nido.at(folder))).toEqual(["Shopping list"]);
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

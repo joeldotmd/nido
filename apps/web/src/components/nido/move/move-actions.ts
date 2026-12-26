@@ -3,7 +3,9 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
+  type RefObject,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -22,6 +24,11 @@ export type RenamePlace = "projects" | "explorer" | "pages" | "search" | "conten
  */
 export type MoveActions = {
   rename(item: ItemSummary, place: RenamePlace, returnFocus: HTMLElement | null): void;
+  /**
+   * Starts Rename on the item at `path` in `place` once it's shown there, as for a new Page about
+   * to open. Starting any other rename first drops it. Stories that stub Rename leave it out.
+   */
+  renameWhenShown?(path: string, place: RenamePlace): void;
   move(item: ItemSummary, returnFocus: HTMLElement | null): void;
   /**
    * Whether a move from this page took the shown item from `from` to `to`, itself or with a
@@ -58,6 +65,8 @@ export type RenameState = {
   editing: Renaming | null;
   /** The item a rename just gave a new path, to focus if focus was lost when it was drawn again. */
   follow: { path: string; place: RenamePlace } | null;
+  /** The item whose Rename starts once it's shown in `place` (`renameWhenShown`). */
+  waiting?: { path: string; place: RenamePlace } | null;
 };
 
 export const RenamingContext = createContext<RenameState>({ editing: null, follow: null });
@@ -90,6 +99,23 @@ export function useFocusAfterRename(path: string, place: RenamePlace | undefined
     },
     [target],
   );
+}
+
+/**
+ * Starts Rename on `item` in `place` once it's shown there, if `renameWhenShown` asked for it.
+ * `returnFocus` is the element that gets focus back when the field closes.
+ */
+export function useRenameWhenShown(
+  item: ItemSummary,
+  place: RenamePlace,
+  returnFocus: RefObject<HTMLElement | null>,
+) {
+  const moves = useMoveActions();
+  const { waiting } = useContext(RenamingContext);
+  const due = waiting?.place === place && waiting.path === item.path;
+  useEffect(() => {
+    if (due && moves && canRename(item)) moves.rename(item, place, returnFocus.current);
+  }, [due, moves, item, place, returnFocus]);
 }
 
 /** Renames whose item has already been drawn again, so it isn't focused on later mounts. */
