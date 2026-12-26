@@ -307,7 +307,9 @@ describe("undoChange", () => {
 
     const error = await refusal(undoChange(nest, changeIdOf(uploaded), byCli));
 
-    expect(error.message).toBe("Unable to undo: `inbox/agenda.md` changed since.");
+    expect(error.message).toBe(
+      "Unable to undo: `inbox/agenda.md` has changed since the original command ran.",
+    );
     expect(await text("inbox/plan.md")).toBe("# New plan\n");
     expect(await text("inbox/agenda.md")).toBe("# Agenda, edited\n");
   });
@@ -319,7 +321,9 @@ describe("undoChange", () => {
     const error = await refusal(undoChange(nest, moved.id, byCli));
 
     expect(error.code).toBe("changed");
-    expect(error.message).toBe("Unable to undo: `archive/plan.md` changed since.");
+    expect(error.message).toBe(
+      "Unable to undo: `archive/plan.md` has changed since the original command ran.",
+    );
     expect(await text("archive/plan.md")).toBe("# Plan, edited\n");
     expect(exists("inbox/plan.md")).toBe(false);
     expect(existsSync(join(nest, UNDO_RECORDS_RELATIVE_DIR))).toBe(false);
@@ -332,7 +336,9 @@ describe("undoChange", () => {
 
     const error = await refusal(undoChange(nest, moved.id, byCli));
 
-    expect(error.message).toBe("Unable to undo: `index.md` changed since.");
+    expect(error.message).toBe(
+      "Unable to undo: `index.md` has changed since the original command ran.",
+    );
     expect(exists("archive/meeting-notes.md")).toBe(true);
   });
 
@@ -377,7 +383,7 @@ describe("undoChange", () => {
     ]);
     const error = await refusal(undoChange(nest, plan.id, byCli));
     expect(error.message).toBe(
-      "Unable to undo: Nido couldn't record how the change left `inbox/todo.md`, so it can't tell whether it changed since.",
+      "Unable to undo: Nido can't verify whether `inbox/todo.md` has changed since the original command ran.",
     );
     expect(await text("archive/plan.md")).toBe("# Plan\n");
     expect(exists("inbox/plan.md")).toBe(false);
@@ -390,7 +396,7 @@ describe("undoChange", () => {
 
     await writeFile(auditPath, JSON.stringify({ ...audit, recovered: true }));
     expect((await refusal(undoChange(nest, moved.id, byCli))).message).toBe(
-      "Unable to undo: the change to `archive/plan.md` was finished after it stopped, so Nido can't tell whether it replaced anything.",
+      "Unable to undo: Nido recovered the change to `archive/plan.md` but can't tell whether it replaced anything.",
     );
 
     const { digest, editedFiles, replacedTrashEntryId, ...v2 } = audit;

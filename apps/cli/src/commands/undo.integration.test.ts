@@ -116,7 +116,9 @@ describe("nido undo", () => {
     expect(undone).toEqual({
       ok: false,
       out: [],
-      err: ["Unable to undo: `archive/boarding-pass.pdf` changed since."],
+      err: [
+        "Unable to undo: `archive/boarding-pass.pdf` has changed since the original command ran.",
+      ],
     });
     expect(existsSync(join(nest.path, "inbox/boarding-pass.pdf"))).toBe(false);
   });

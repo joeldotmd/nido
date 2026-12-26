@@ -250,9 +250,9 @@ const COMMAND_HELP: Record<
   },
   undo: {
     description:
-      "Use the change ID to undo a move, rename, copy, move to trash, or restore in the current Nest. You can also undo an upload that replaced items or added them through Merge, but only Core returns its ID. Undoing an undo redoes the change.",
+      "Undo a move, rename, copy, move to trash, or restore. To redo the change, run the command Nido prints after the undo.",
     usage: "nido undo <id> [...flags]",
-    arguments: [["<id>", "The change's ID"]],
+    arguments: [["<id>", "Change ID from the undo or redo command Nido printed"]],
   },
   delete: {
     description: "Delete an item permanently.",
