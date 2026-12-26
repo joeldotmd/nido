@@ -1,5 +1,5 @@
-import { ActivityBar } from "@nido/ui";
-import { useState } from "react";
+import { ActivityBar, type ActivityBarTab } from "@nido/ui";
+import { useCallback, useState } from "react";
 import { ChatsList } from "@/components/chats/ChatsList";
 import { useOpenSettingsWindow } from "@/components/settings/settings-window-context";
 import { pathLink } from "@/routes/item-address";
@@ -38,9 +38,35 @@ type ListViewsProps = {
   selectedPaths: ReadonlySet<string>;
   /** Called once the Explorer has drawn the first of `selectedPaths`. */
   onSelectedShown?(): void;
+  /** Each list's filter, from `useListFilters()`. */
+  filters: ListFilters;
+  onFilterChange(list: keyof ListFilters, filter: string): void;
 };
 
-const LIST_ID = "workspace-sidebar-list";
+/** What each list's search box holds. */
+export type ListFilters = Record<"explorer" | "pages" | "projects" | "chats", string>;
+
+/**
+ * Each list's filter, kept by the panel around `ListViews` so it outlives the lists: while another
+ * view shows, or a tab the panel holds shows in their place.
+ */
+export function useListFilters() {
+  const [filters, setFilters] = useState<ListFilters>({
+    explorer: "",
+    pages: "",
+    projects: "",
+    chats: "",
+  });
+  const setFilter = useCallback(
+    (list: keyof ListFilters, filter: string) =>
+      setFilters((current) => ({ ...current, [list]: filter })),
+    [],
+  );
+  return [filters, setFilter] as const;
+}
+
+/** The left panel's view, which its activity bar switches: a list, or a tab the panel holds. */
+export const LIST_VIEWS_ID = "workspace-sidebar-list";
 
 /**
  * The header of the Explorer, Pages, Projects and Chats views, in their panel's top row: the Nest
@@ -61,13 +87,25 @@ export function ListViewsHeader({ maximized = false }: { maximized?: boolean }) 
  * Choosing a view shows its list and opens its home view in the main panel: the Projects view,
  * the Nest's top folder, or the Pages view; Chats has none yet, so the main panel stays as it was.
  * In the overlay, choosing a view keeps the overlay open, so its list shows.
+ *
+ * The tabs the left panel holds follow the views, after a short line. While one shows
+ * (`currentTab`), choosing a view only brings its list back (`onShowList`), and the main panel
+ * stays as it is.
  */
 export function ListViewsBar({
   context,
   onContextChange,
+  tabs,
+  currentTab = null,
+  onChooseTab,
+  onShowList,
 }: {
   context: ActivityContext;
   onContextChange(context: ActivityContext): void;
+  tabs?: readonly ActivityBarTab[];
+  currentTab?: string | null;
+  onChooseTab?(id: string): void;
+  onShowList?(): void;
 }) {
   const { nestParam } = useWorkspace();
   const openInWorkspace = useOpenInWorkspace();
@@ -76,6 +114,10 @@ export function ListViewsBar({
 
   const choose = (chosen: ActivityContext) => {
     onContextChange(chosen);
+    if (currentTab !== null) {
+      onShowList?.();
+      return;
+    }
     const options = { keepOverlay: true };
     // Chats has no view of its own in the main panel yet, so what it shows stays.
     if (chosen === "chats") return;
@@ -103,8 +145,11 @@ export function ListViewsBar({
       current={context}
       onChoose={choose}
       onReorder={reorder}
-      controls={LIST_ID}
+      controls={LIST_VIEWS_ID}
       actions={[{ id: "settings", label: "Settings", icon: "ui.settings", onClick: openSettings }]}
+      tabs={tabs}
+      currentTab={currentTab}
+      onChooseTab={onChooseTab}
     />
   );
 }
@@ -127,16 +172,15 @@ export function ListViews({
   newItemFolder,
   selectedPaths,
   onSelectedShown,
+  filters,
+  onFilterChange,
 }: ListViewsProps) {
   const label = ACTIVITY_CONTEXTS.find((entry) => entry.id === context)?.label;
-  // Each list keeps its own filter while another view shows.
-  const [filters, setFilters] = useState({ explorer: "", pages: "", projects: "", chats: "" });
-  const setFilter = (list: keyof typeof filters) => (filter: string) =>
-    setFilters((current) => ({ ...current, [list]: filter }));
+  const setFilter = (list: keyof ListFilters) => (filter: string) => onFilterChange(list, filter);
 
   return (
     <div
-      id={LIST_ID}
+      id={LIST_VIEWS_ID}
       role="tabpanel"
       aria-label={label}
       className="flex min-h-0 flex-1 flex-col pt-1"

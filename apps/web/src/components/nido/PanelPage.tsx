@@ -1,6 +1,6 @@
 import { isRecord, type SidePanelPosition } from "@nido/ui";
 import { createMemoryHistory, RouterProvider, useRouter } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createNidoRouter, type NidoRouter } from "@/routes/router";
 import { InPanel } from "./in-panel";
 import { showsTarget } from "./use-workspace-tabs";
@@ -59,32 +59,58 @@ function stepBefore(router: NidoRouter): string | null {
 /** `href`, an address as the router reads it, with the app's base in front, as history keeps it. */
 const withBase = (basepath: string, href: string) => `${basepath.replace(/\/$/, "")}${href}`;
 
+/** A panel router, the tab it was made for, and its history as `usePanelRouterFor` keeps it. */
+type MadeRouter = { id: string; router: NidoRouter; kept: { current: PanelHistory } };
+
 /**
- * The router of the side panel at `position`, for `PanelPage`: the app's routes on a history of
- * the panel's own, so its links, Back and Forward move only the panel. It starts at `href`, an
- * address as the router reads it. The history is kept for this window (`sessionStorage`), so Back
- * still works after a reload; a history left at another address starts over.
+ * A router with the app's routes on a history of its own, starting at `href`, an address as the
+ * router reads it. It picks up the history kept at `key` when that history is still at `href`;
+ * otherwise it starts over.
  */
-export function usePanelRouter(position: SidePanelPosition, href: string): NidoRouter {
+function makePanelRouter(app: NidoRouter, key: string, id: string, href: string): MadeRouter {
+  const first = withBase(app.basepath, href);
+  const saved = readHistory(key);
+  const started =
+    saved && saved.entries[saved.index] === first ? saved : { entries: [first], index: 0 };
+  const history = createMemoryHistory({ initialEntries: [...started.entries] });
+  // An `initialIndex` of 0 reads as none, so the history starts at its last step and goes back.
+  history.go(started.index - (started.entries.length - 1));
+  const router = createNidoRouter({ basepath: app.options.basepath, history });
+  const kept = { current: started };
+  panelHistories.set(router, kept);
+  return { id, router, kept };
+}
+
+/**
+ * The router of the side panel at `position` for `tab`, for `PanelPage`, or null while the panel
+ * holds no tab it shows: the app's routes on a history of the panel's own, so its links, Back and
+ * Forward move only the panel. Another tab starts a new router at that tab's address. The history
+ * is kept for this window (`sessionStorage`), so Back still works after a reload; a history left
+ * at another address starts over.
+ *
+ * It's a hook rather than a wrapper, so the panel around it stays as it is while the tab comes and
+ * goes, and focus stays where it is.
+ */
+export function usePanelRouterFor(
+  position: SidePanelPosition,
+  tab: Pick<WorkspaceTab, "id" | "href"> | null,
+): NidoRouter | null {
   const { nest } = useWorkspace();
   const app = useRouter();
   const key = historyKey(nest.id, position);
-  const [{ router, kept }] = useState(() => {
-    const first = withBase(app.basepath, href);
-    const saved = readHistory(key);
-    const started =
-      saved && saved.entries[saved.index] === first ? saved : { entries: [first], index: 0 };
-    const history = createMemoryHistory({ initialEntries: [...started.entries] });
-    // An `initialIndex` of 0 reads as none, so the history starts at its last step and goes back.
-    history.go(started.index - (started.entries.length - 1));
-    const router = createNidoRouter({ basepath: app.options.basepath, history });
-    const kept = { current: started };
-    panelHistories.set(router, kept);
-    return { router, kept };
-  });
+  const [made, setMade] = useState<MadeRouter | null>(() =>
+    tab ? makePanelRouter(app, key, tab.id, tab.href) : null,
+  );
+  let current = made;
+  if ((made?.id ?? null) !== (tab?.id ?? null)) {
+    current = tab ? makePanelRouter(app, key, tab.id, tab.href) : null;
+    setMade(current);
+  }
 
   // Kept as the history moves: a push drops the steps ahead of it, as a browser's does.
   useEffect(() => {
+    if (!current) return;
+    const { router, kept } = current;
     keepHistory(key, kept.current);
     return router.history.subscribe(({ location, action }) => {
       const index = location.state.__TSR_index;
@@ -93,15 +119,23 @@ export function usePanelRouter(position: SidePanelPosition, href: string): NidoR
       kept.current = { entries, index };
       keepHistory(key, kept.current);
     });
-  }, [key, router, kept]);
+  }, [key, current]);
 
+  return current?.router ?? null;
+}
+
+/** `usePanelRouterFor` for a panel that always shows a page, starting at `href`. */
+export function usePanelRouter(position: SidePanelPosition, href: string): NidoRouter {
+  const router = usePanelRouterFor(position, { id: "", href });
+  if (!router) throw new Error("Unable to start the panel's router.");
   return router;
 }
 
 /**
  * Draws `tab`'s page in a side panel from `router` (`usePanelRouter`), not from the browser's
- * address. The page's mode and place are the tab's, and what it opens opens in the tab.
- * `onTabChange` gets the tab as its page shows it: its address, label, kind and path.
+ * address. The page's mode and place are the tab's, and what it opens opens in the tab, except an
+ * open in a new tab, which goes to the main panel (`onOpenInMain`). `onTabChange` gets the tab as
+ * its page shows it: its address, label, kind and path.
  *
  * An item has one tab, so it's never drawn twice: an item another tab holds, reached here by an
  * open, a link or Back, shows in that tab where it is (`onOtherTab`, given what picks it, which
@@ -112,11 +146,13 @@ export function PanelPage({
   tab,
   onTabChange,
   onOtherTab,
+  onOpenInMain,
 }: {
   router: NidoRouter;
   tab: WorkspaceTab;
   onTabChange(tab: WorkspaceTab): void;
   onOtherTab(match: (tab: WorkspaceTab) => boolean): boolean;
+  onOpenInMain?: WorkspaceContextValue["openInMain"];
 }) {
   const workspace = useWorkspace();
   const shown = useRef(tab);
@@ -165,12 +201,13 @@ export function PanelPage({
       showHeldTab: (target) => otherTab.current((open) => showsTarget(open, target)),
       // The tab keeps an address that shows an error; nothing else here holds it.
       showNoTab: () => undefined,
-      // What's opened here opens in this tab: a side panel holds one tab for now.
+      // What's opened here opens in this tab, and a new tab opens in the main panel.
       beginOpen: () => undefined,
       tabAddress: () => null,
       tabFor: (key) => (key === shown.current.key ? shown.current : null),
+      openInMain: onOpenInMain,
     }),
-    [workspace, router, stay],
+    [workspace, router, stay, onOpenInMain],
   );
 
   return (
@@ -180,20 +217,4 @@ export function PanelPage({
       </WorkspaceContext>
     </InPanel>
   );
-}
-
-/**
- * Gives `children` the router of the side panel at `position` for `tab` (`usePanelRouter`), so a
- * panel's tab row and its page share one history. Keyed by the tab, a new tab starts a new one.
- */
-export function WithPanelRouter({
-  position,
-  tab,
-  children,
-}: {
-  position: SidePanelPosition;
-  tab: WorkspaceTab;
-  children(router: NidoRouter): ReactNode;
-}) {
-  return children(usePanelRouter(position, tab.href));
 }

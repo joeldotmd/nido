@@ -46,12 +46,16 @@ export const workspaceTabId = (index: number, position: PanelPosition = "main") 
 const tabListName = (position: PanelPosition) =>
   position === "main" ? "Open tabs" : `Open tabs in the ${position} panel`;
 
-/** Scrolls `list` sideways, as little as it takes, so `tab` shows whole inside it. */
+/**
+ * Scrolls `list` sideways, as little as it takes, so `tab` shows whole inside it. A tab wider than
+ * the list, as in a narrow side panel, shows from its start, so its name reads.
+ */
 function scrollIntoList(list: HTMLElement, tab: HTMLElement) {
   const listBox = list.getBoundingClientRect();
   const tabBox = tab.getBoundingClientRect();
-  if (tabBox.left < listBox.left) list.scrollLeft -= listBox.left - tabBox.left;
-  else if (tabBox.right > listBox.right) list.scrollLeft += tabBox.right - listBox.right;
+  if (tabBox.left < listBox.left || tabBox.width > listBox.width) {
+    list.scrollLeft -= listBox.left - tabBox.left;
+  } else if (tabBox.right > listBox.right) list.scrollLeft += tabBox.right - listBox.right;
 }
 
 const plainKey = (event: KeyboardEvent) =>

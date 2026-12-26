@@ -317,7 +317,8 @@ function shownWhole(canvasElement: HTMLElement, name: string) {
 
 /**
  * Too many tabs for the row: it scrolls sideways, and the tab shown is always scrolled whole into
- * view, never cut at the row's edge or out of sight, also when the row gets narrower.
+ * view, never cut at the row's edge or out of sight, also when the row gets narrower. A row
+ * narrower than the tab, as in a narrow side panel, shows it from its start, so its name reads.
  */
 export const NarrowKeepsShownTabInView: Story = {
   render: () => <StatefulTabs narrow showFromOutside />,
@@ -334,6 +335,17 @@ export const NarrowKeepsShownTabInView: Story = {
     const row = canvas.getByRole("tablist", { name: "Open tabs" }).parentElement;
     row?.style.setProperty("width", "240px");
     await waitFor(() => shownWhole(canvasElement, "samples"));
+    row?.style.setProperty("width", "100px");
+    // Reached from either side.
+    for (const name of ["Personal", "samples", "Personal"]) {
+      await userEvent.click(canvas.getByRole("button", { name: `Show ${name}` }));
+      await waitFor(() => {
+        const list = canvas.getByRole("tablist", { name: "Open tabs" }).getBoundingClientRect();
+        const tab = canvas.getByRole("tab", { name }).parentElement!.getBoundingClientRect();
+        expect(tab.width).toBeGreaterThan(list.width);
+        expect(Math.abs(tab.left - list.left)).toBeLessThan(1);
+      });
+    }
   },
 };
 
@@ -478,8 +490,8 @@ export const InteractiveMenus: Story = {
 };
 
 /**
- * With `onTabMove`, both menus have "Move to…" after the close items, listing the panels with a
- * check on the tab's own; without it, as on a phone, they don't.
+ * With `onTabMove`, both menus have "Move to…" after the close items, listing the panels in their
+ * order on screen, with a check on the tab's own; without it, as on a phone, they don't.
  */
 export const MoveTo: Story = {
   args: { onTabMove: fn() },
@@ -497,6 +509,11 @@ export const MoveTo: Story = {
     await userEvent.click(moveTo);
     const main = await page.findByRole("menuitemcheckbox", { name: "Main panel" });
     await expect(main).toHaveAttribute("aria-checked", "true");
+    await expect(page.getAllByRole("menuitemcheckbox").map((item) => item.textContent)).toEqual([
+      "Left panel",
+      "Main panel",
+      "Right panel",
+    ]);
     await expect(page.getByRole("menuitemcheckbox", { name: "Right panel" })).toHaveAttribute(
       "aria-checked",
       "false",
@@ -511,10 +528,10 @@ export const MoveTo: Story = {
     // Tab actions moves the tab shown.
     await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
     await userEvent.click(await menuItem("Move to…"));
-    await userEvent.click(await page.findByRole("menuitemcheckbox", { name: "Right panel" }));
+    await userEvent.click(await page.findByRole("menuitemcheckbox", { name: "Left panel" }));
     await expect(args.onTabMove).toHaveBeenLastCalledWith(
       expect.objectContaining({ key: "general" }),
-      "right",
+      "left",
     );
   },
 };

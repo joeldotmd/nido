@@ -1,6 +1,7 @@
 import type { ItemSummary, NestSummary } from "@nido/core/content-contract";
 import type { IconRoleId } from "@nido/core/icon-roles";
 import type { SidePanelPosition } from "@nido/ui";
+import type { NavigateOptions } from "@tanstack/react-router";
 import { createContext, useContext } from "react";
 import type { NidoContentKind } from "./workspace-types";
 
@@ -107,8 +108,17 @@ export type WorkspaceContextValue = {
    * next click anywhere, or once another item opens.
    */
   revealInExplorer(paths: string[]): void;
-  /** Opens the right panel on `item`'s details. */
+  /**
+   * Opens the right panel on `item`'s details, in place of a tab it shows, until the main panel
+   * shows another tab.
+   */
   showDetails(item: ItemSummary): void;
+  /**
+   * Only in a side panel's page: opens `destination`, which shows `target`, in a new tab in the
+   * main panel, as Ctrl+click or "Open in new tab" asks there. Where the panel opens over the page,
+   * it closes, so the page that opened shows.
+   */
+  openInMain?(target: TabTarget, destination: NavigateOptions): void;
   /** Closes this window's tabs that `match` picks, as their close buttons would. */
   closeTabsWhere(match: (tab: WorkspaceTab) => boolean): void;
   /**
