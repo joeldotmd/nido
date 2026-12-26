@@ -6,9 +6,8 @@ const STORAGE_KEY = "nido.tips.tabHold";
 const isTrue = (value: unknown): value is true => value === true;
 
 /**
- * On a phone, where a tab's menu only opens with a press and hold, a tip that says so, under the
- * tab row and the page's own row: it shows the first time two tabs are open (`shown`), until
- * "Got it", which this browser then remembers.
+ * Show the tip below the toolbar when at least two main tabs are open at phone width
+ * and touch is the primary input. This browser remembers when you tap "Got it".
  */
 export function TabHoldTip({ shown }: { shown: boolean }) {
   const [done, setDone] = useState(() => readStored(STORAGE_KEY, isTrue) ?? false);

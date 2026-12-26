@@ -741,6 +741,10 @@ test.describe("the phone tip", () => {
       await expect(tabs).toHaveText(["Personal", "resources"]);
       if (page.viewportSize()!.width >= 640) {
         await expect(tip).toHaveCount(0);
+        // A mouse still opens the menu with a right-click at phone width.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(page.getByRole("button", { name: "Open left panel" })).toBeVisible();
+        await expect(tip).toHaveCount(0);
         return;
       }
 

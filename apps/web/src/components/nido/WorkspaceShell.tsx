@@ -177,6 +177,7 @@ export function WorkspaceShell({
   // Maximize closes the overlay instead of hiding it, so Restore doesn't bring it back unasked.
   if (!sidebarBeside && maximized !== null && leftPanel.open) leftPanel.close();
   const phone = useMediaQuery(PHONE);
+  const touch = useMediaQuery("(pointer: coarse)");
   // The held tab each side panel shows, in place of its view; null shows the view.
   const [leftTabId, setLeftTabId] = useShownHeldTab(nest.id, "left");
   const [rightTabId, setRightTabId] = useShownHeldTab(nest.id, "right");
@@ -931,7 +932,7 @@ export function WorkspaceShell({
               }}
             />
 
-            <TabHoldTip shown={phone && mainTabs.length >= 2} />
+            <TabHoldTip shown={phone && touch && mainTabs.length >= 2} />
 
             <div
               ref={tabPanelRef}
