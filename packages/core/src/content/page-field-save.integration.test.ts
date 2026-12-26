@@ -501,6 +501,63 @@ describe("a choice the field doesn't list", () => {
   });
 });
 
+// A chat's transcript as Chats writes it, with a field set on it.
+const CHAT = [
+  "---",
+  nidoBlock().trimEnd(),
+  "type: conversation",
+  "schema: nido.chat-transcript.v1",
+  "conversation_id: 0194f1a2-6b10-7aa2-8c44-1f0e9d2b7c55",
+  "provider: nido-chats",
+  'title: "Plan the trip"',
+  "created: 2027-01-15T09:00:00.000Z",
+  'folder: "Trips"',
+  "Due date: 2027-01-20",
+  "---",
+  "",
+  "## Ana",
+  "",
+].join("\n");
+
+describe("a chat's fields", () => {
+  test("are the ones set on it, not Chats' own", async () => {
+    await write("Chats/2027/plan.md", CHAT);
+    const fields = await readPageFieldsAt(nest, "Chats/2027/plan.md");
+    expect(fields.fields.map((field) => field.name)).toEqual(["Due date"]);
+    expect(fields.issues).toEqual([]);
+  });
+
+  test("can be set and cleared, while Chats' own are refused, set or cleared", async () => {
+    await write("Chats/2027/plan.md", CHAT);
+    for (const name of ["provider", "archived", "conversation_id", "folder", "type", "schema"]) {
+      for (const value of [true, null]) {
+        expect(await save("Chats/2027/plan.md", { name, value })).toEqual({
+          status: "refused",
+          reason: "not-a-field",
+        });
+      }
+    }
+    expect(await read("Chats/2027/plan.md")).toBe(CHAT);
+    expect((await save("Chats/2027/plan.md", { name: "Due date", value: null })).status).toBe(
+      "saved",
+    );
+    expect((await save("Chats/2027/plan.md", { name: "status", value: "Done" })).status).toBe(
+      "saved",
+    );
+    expect(await read("Chats/2027/plan.md")).toBe(
+      CHAT.replace("Due date: 2027-01-20\n", "").replace("---\nnido:", "---\nstatus: Done\nnido:"),
+    );
+  });
+
+  test("a page that isn't a chat may have fields named as Chats' are", async () => {
+    await write("notes.md", "---\ntitle: Notes\nprovider: me\n---\n");
+    expect((await readPageFieldsAt(nest, "notes.md")).fields.map((field) => field.name)).toEqual([
+      "provider",
+    ]);
+    expect((await save("notes.md", { name: "provider", value: "you" })).status).toBe("saved");
+  });
+});
+
 describe("a file that changed since it was read", () => {
   test("asks for the text it was read as, then keeps the other change", async () => {
     await write("tasks/page.md", TASKS);

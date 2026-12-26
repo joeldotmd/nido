@@ -11,6 +11,7 @@ import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isReadOnlyMode, leadingBom } from "../filesystem/replace-file.js";
 import { isPlainObject } from "../settings/settings-evaluate.js";
 import { parseFrontmatter } from "../utils/frontmatter.js";
+import { isChatsOwnField } from "./fields/chat-fields.js";
 import { readCollection, type Collection } from "./fields/collection.js";
 import {
   fieldIssue,
@@ -80,9 +81,9 @@ export type PageFieldSaveOutcome =
    */
   | { status: "field-changed"; added: string[] }
   /**
-   * Nothing is written: the careful writer's reason, a name that isn't a field (the title or
-   * Nido's own block), a value that doesn't fit the field's type, or a `page.md` in the page's
-   * folder that can't be read, so the field's type isn't known.
+   * Nothing is written: the careful writer's reason, a name that isn't a field (the title, Nido's
+   * own block, or one of Chats' own fields on a chat), a value that doesn't fit the field's type,
+   * or a `page.md` in the page's folder that can't be read, so the field's type isn't known.
    */
   | {
       status: "refused";
@@ -204,7 +205,9 @@ export function savePageFieldText(
 ): FieldRewrite {
   const answer = (outcome: PageFieldSaveOutcome) => ({ answer: outcome });
   const { name } = request;
-  if (!isField(name)) return answer({ status: "refused", reason: "not-a-field" });
+  if (!isField(name) || isChatsOwnField(frontmatterOf(file.text)?.data, name)) {
+    return answer({ status: "refused", reason: "not-a-field" });
+  }
   if (textRevision(file.text, file.bom) !== request.revision) {
     const { startText } = request;
     if (startText === undefined) return answer({ status: "send-start-text", added: [] });

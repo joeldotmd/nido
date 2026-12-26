@@ -10,6 +10,7 @@ import {
   type ReplaceFileErrorCode,
   type ReplaceFileSystem,
 } from "../filesystem/replace-file.js";
+import { CHAT_FIELDS } from "../content/fields/chat-fields.js";
 import { frontmatterBounds } from "../content/frontmatter-bounds.js";
 import { readNidoPageMetadata } from "../content/page-metadata.js";
 import { parseFrontmatter } from "../utils/frontmatter.js";
@@ -103,21 +104,6 @@ async function readTranscriptId(
   if (!id) throw new TranscriptWriteError("no-id", "The file has no valid `nido:` block");
   return { id, text, read };
 }
-
-/**
- * A chat's own fields, which Chats writes: any of them on disk is Chats' to write or leave out
- * (`archived`), never kept. Every other field is the person's, set on the chat, and kept.
- */
-const CHAT_FIELDS: ReadonlySet<string> = new Set([
-  "type",
-  "schema",
-  "conversation_id",
-  "provider",
-  "title",
-  "created",
-  "folder",
-  "archived",
-]);
 
 /** The frontmatter's data, or null when it can't be read as fields. */
 function fieldsOf(text: string): Record<string, unknown> | null {
