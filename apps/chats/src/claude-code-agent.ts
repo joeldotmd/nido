@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import {
   AgentStartError,
   claudeCodeCommand,
@@ -13,6 +14,8 @@ import {
   readClaudeProgram,
   supportedAgent,
   startAgentProcess,
+  claudeCodeThinkingDisplay,
+  userSetsClaudeVariable,
   type AgentProcessEvent,
 } from "@nido/chats/server";
 import type { AgentProgramSummary, ChatsServiceAgent } from "./agents.js";
@@ -28,17 +31,23 @@ function logLine(event: AgentProcessEvent): void {
 /**
  * Claude Code, as the service runs it: the ACP adapter Chats installed into `stateFolder`, with the
  * `claude` installed on this computer. Both are looked for again at each start and each listing, so
- * an install or an update shows without a restart. `findProgram` is `findClaudeProgram` unless a
- * test gives its own.
+ * an install or an update shows without a restart. `findProgram`, `startProcess`, `env` and `home`
+ * are this computer's unless a test gives its own.
  */
 export function claudeCodeServiceAgent({
   stateFolder,
   findProgram = () => findClaudeProgram(),
   log = logLine,
+  startProcess = startAgentProcess,
+  env = process.env,
+  home = homedir(),
 }: {
   stateFolder: string;
   findProgram?: () => string | null;
   log?: (event: AgentProcessEvent) => void;
+  startProcess?: typeof startAgentProcess;
+  env?: NodeJS.ProcessEnv;
+  home?: string;
 }): ChatsServiceAgent {
   // The agent's name as the ACP Registry gives it, from Chats' saved copy: read again for each
   // listing and each start, so a chat names the agent as the list does.
@@ -64,7 +73,18 @@ export function claudeCodeServiceAgent({
           throw new AgentStartError(`Unable to start this reply: ${name} isn't installed in Chats`);
         }
         const program = await readClaudeProgram(found);
-        return startAgentProcess({ ...claudeCodeCommand(program, adapter), cwd, log });
+        // Request thinking summaries unless the user already chose a display mode.
+        const askForThinking = !(await userSetsClaudeVariable(
+          claudeCodeThinkingDisplay,
+          cwd,
+          env,
+          home,
+        ));
+        return startProcess({
+          ...claudeCodeCommand(program, adapter, { askForThinking }),
+          cwd,
+          log,
+        });
       },
       signInCommand: claudeSignInCommand,
       // Claude Code's own option IDs (`claudeCodeOptions`).

@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentStartError, claudeCodeOptions, installAdapter } from "@nido/chats/server";
+import {
+  AgentStartError,
+  claudeCodeOptions,
+  claudeCodeThinkingDisplay,
+  installAdapter,
+  type AgentProcessOptions,
+} from "@nido/chats/server";
 import {
   bundledFakeAgent,
   fakeAdapterPackage,
@@ -29,6 +35,46 @@ async function fakeClaude(answer: string, code = 0): Promise<string> {
   await writeFile(program, `#!/bin/sh\necho "${answer}"\nexit ${code}\n`);
   await chmod(program, 0o755);
   return program;
+}
+
+/**
+ * A new state folder with a sample Claude Code adapter installed from fake registry and npm
+ * servers, which are stopped again before it returns. The caller removes the folder.
+ */
+async function installedState(): Promise<string> {
+  const adapterName = "@sample-scope/sample-agent-acp";
+  const programName = "@sample-scope/sample-agent-program";
+  const servers = startFakeServers(
+    [
+      await fakeAdapterPackage(adapterName, "0.119.2", await bundledFakeAgent(), programName),
+      await packPackage({ name: programName, version: "1.0.0" }, { "program.js": "" }),
+    ],
+    {
+      version: "1.0.0",
+      agents: [
+        {
+          id: "claude-acp",
+          name: "Sample Agent",
+          version: "0.119.2",
+          distribution: { npx: { package: `${adapterName}@0.119.2`, args: ["reply"] } },
+        },
+      ],
+    },
+  );
+  const stateFolder = await mkdtemp(join(tmpdir(), "nido-chats-state-"));
+  try {
+    const installed = await installAdapter({
+      stateFolder,
+      agentId: "claude-code",
+      clientInfo: { name: "nido-chats-test", title: "Nido Chats test", version: "0.0.0" },
+      registryUrl: servers.registryUrl,
+      npmRegistry: servers.npmUrl,
+    });
+    expect(installed.ok).toBe(true);
+  } finally {
+    await servers.stop();
+  }
+  return stateFolder;
 }
 
 describe("Claude Code in the agents list", () => {
@@ -97,40 +143,9 @@ describe("Claude Code's start", () => {
   test.skipIf(process.platform === "win32")(
     "starts offline from the copies it saved",
     async () => {
-      const adapterName = "@sample-scope/sample-agent-acp";
-      const programName = "@sample-scope/sample-agent-program";
-      const servers = startFakeServers(
-        [
-          await fakeAdapterPackage(adapterName, "0.119.2", await bundledFakeAgent(), programName),
-          await packPackage({ name: programName, version: "1.0.0" }, { "program.js": "" }),
-        ],
-        {
-          version: "1.0.0",
-          agents: [
-            {
-              id: "claude-acp",
-              name: "Sample Agent",
-              version: "0.119.2",
-              distribution: { npx: { package: `${adapterName}@0.119.2`, args: ["reply"] } },
-            },
-          ],
-        },
-      );
-      const stateFolder = await mkdtemp(join(tmpdir(), "nido-chats-state-"));
+      const stateFolder = await installedState();
       folders.push(stateFolder);
       const program = await fakeClaude("2.1.346 (Claude Code)");
-      try {
-        const installed = await installAdapter({
-          stateFolder,
-          agentId: "claude-code",
-          clientInfo: { name: "nido-chats-test", title: "Nido Chats test", version: "0.0.0" },
-          registryUrl: servers.registryUrl,
-          npmRegistry: servers.npmUrl,
-        });
-        expect(installed.ok).toBe(true);
-      } finally {
-        await servers.stop();
-      }
 
       // The registry and npm are gone, so a start that asked either would fail: the saved
       // registry copy and the installed adapter are all it needs.
@@ -165,4 +180,94 @@ describe("Claude Code's start", () => {
     expect(claudeCodeOptions[answers["allow-once"]]).toBe("allow-once");
     expect(claudeCodeOptions[answers.deny]).toBe("deny");
   });
+});
+
+describe("Claude Code's thinking display at its start", () => {
+  let stateFolder = noState;
+  beforeAll(async () => {
+    stateFolder = await installedState();
+  }, 30_000);
+  afterAll(async () => {
+    await rm(stateFolder, { recursive: true, force: true });
+  });
+
+  /** A new empty folder, removed after the test. */
+  async function emptyFolder(): Promise<string> {
+    const folder = await mkdtemp(join(tmpdir(), "nido-start-"));
+    folders.push(folder);
+    return folder;
+  }
+
+  /** Writes `{ env: { <variable>: "0" } }` to `file` under `folder`. */
+  async function writeUserSetting(folder: string, file: string): Promise<void> {
+    await mkdir(join(folder, ".claude"), { recursive: true });
+    await writeFile(
+      join(folder, ".claude", file),
+      JSON.stringify({ env: { [claudeCodeThinkingDisplay]: "0" } }),
+    );
+  }
+
+  /** Starts Claude Code in `cwd` and returns the environment Chats adds to its launch. */
+  async function launchEnv({
+    env = {},
+    home,
+    cwd,
+  }: {
+    env?: NodeJS.ProcessEnv;
+    home: string;
+    cwd: string;
+  }): Promise<Readonly<Record<string, string>> | undefined> {
+    const program = await fakeClaude("2.1.346 (Claude Code)");
+    const launched: AgentProcessOptions[] = [];
+    const agent = claudeCodeServiceAgent({
+      stateFolder,
+      findProgram: () => program,
+      env,
+      home,
+      startProcess: async (options) => {
+        launched.push(options);
+        throw new Error("not started in a test");
+      },
+    });
+    await expect(agent.agent.start(cwd)).rejects.toThrow("not started in a test");
+    expect(launched).toHaveLength(1);
+    return launched[0]?.env;
+  }
+
+  test.skipIf(process.platform === "win32")("asks for it when the user set nothing", async () => {
+    const env = await launchEnv({ home: await emptyFolder(), cwd: await emptyFolder() });
+    expect(env?.[claudeCodeThinkingDisplay]).toBe("summarized");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "respects the thinking display mode in the environment",
+    async () => {
+      const env = await launchEnv({
+        env: { [claudeCodeThinkingDisplay]: "0" },
+        home: await emptyFolder(),
+        cwd: await emptyFolder(),
+      });
+      expect(env).not.toHaveProperty(claudeCodeThinkingDisplay);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "respects the thinking display mode in the user's Claude Code settings",
+    async () => {
+      const home = await emptyFolder();
+      await writeUserSetting(home, "settings.json");
+      const env = await launchEnv({ home, cwd: await emptyFolder() });
+      expect(env).not.toHaveProperty(claudeCodeThinkingDisplay);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "respects the thinking display mode in the chat folder's settings",
+    async () => {
+      const cwd = await emptyFolder();
+      await writeUserSetting(cwd, "settings.local.json");
+      const env = await launchEnv({ home: await emptyFolder(), cwd });
+      expect(env).not.toHaveProperty(claudeCodeThinkingDisplay);
+    },
+  );
 });

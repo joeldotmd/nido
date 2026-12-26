@@ -208,21 +208,31 @@ describe("Claude Code, replayed in version 1", () => {
   });
 });
 
+/** An adapter as Chats installs it, with a value of its own already set. */
+const adapter = {
+  command: process.execPath,
+  args: ["/state/agents/claude-code/0.119.2/node_modules/adapter/main.js", "--acp"],
+  env: { FROM_ENTRY: "1", CLAUDE_CODE_EXECUTABLE: "/elsewhere/claude" },
+};
+
 describe("Claude Code's adapter, as installed", () => {
-  test("runs with the machine's claude, marked as an adapter's agent", () => {
-    const adapter = {
-      command: process.execPath,
-      args: ["/state/agents/claude-code/0.119.2/node_modules/adapter/main.js", "--acp"],
-      env: { FROM_ENTRY: "1", CLAUDE_CODE_EXECUTABLE: "/elsewhere/claude" },
-    };
-    expect(claudeCodeCommand({ path: "/usr/local/bin/claude", version: null }, adapter)).toEqual({
+  test("runs with the machine's claude, marked as an adapter's agent, asking for its thinking", () => {
+    const program = { path: "/usr/local/bin/claude", version: null };
+    expect(claudeCodeCommand(program, adapter, { askForThinking: true })).toEqual({
       command: process.execPath,
       args: adapter.args,
       env: {
         FROM_ENTRY: "1",
         CLAUDE_CODE_EXECUTABLE: "/usr/local/bin/claude",
         CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
+        CLAUDE_CODE_THINKING_DISPLAY: "summarized",
       },
+    });
+    // The user's own value then reaches it from the environment, or from their settings.
+    expect(claudeCodeCommand(program, adapter, { askForThinking: false }).env).toEqual({
+      FROM_ENTRY: "1",
+      CLAUDE_CODE_EXECUTABLE: "/usr/local/bin/claude",
+      CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
     });
   });
 });
