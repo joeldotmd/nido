@@ -199,8 +199,12 @@ export const ScrollingAddsABatch: Story = {
     await expect(picker.getByText("300 icons")).toBeVisible();
     await expect(tiles(picker)).toHaveLength(120);
     const grid = picker.getByRole("group", { name: "Icons" });
-    grid.scrollTop = grid.scrollHeight;
-    await waitFor(() => expect(tiles(picker)).toHaveLength(240));
+    // The first scroll can reach the bottom while the grid still has its placeholder height.
+    // Scroll again as the grid grows so the marker that loads the next batch comes into view.
+    await waitFor(() => {
+      grid.scrollTop = grid.scrollHeight;
+      expect(tiles(picker)).toHaveLength(240);
+    });
     // A new search starts over at the first batch.
     await userEvent.type(picker.getByRole("searchbox"), " 1");
     await waitFor(() => expect(tiles(picker).length).toBeLessThanOrEqual(120));
