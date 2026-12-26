@@ -151,9 +151,13 @@ describe("Chats routes, with the service and the fake agent", () => {
     expect(listed.threads.map(({ id }: { id: string }) => id)).toContain(thread.id);
 
     const window: TimelineWindow = (await request("GET", `${path}/timeline?limit=10`)).json();
-    expect(window.items.map(({ kind }) => kind)).toEqual(["reply-text", "message"]);
+    expect(window.items.map(({ kind }) => kind)).toEqual(["reply-text", "thinking", "message"]);
     expect(window.items[0]).toMatchObject({ kind: "reply-text", text: "pong" });
-    expect(window.items[1]).toMatchObject({ kind: "message", text: "Say pong\nplease" });
+    expect(window.items[1]).toMatchObject({
+      kind: "thinking",
+      text: "The user wants one word back.",
+    });
+    expect(window.items[2]).toMatchObject({ kind: "message", text: "Say pong\nplease" });
     expect(window.turns).toHaveLength(1);
     expect(window.turns[0]).toMatchObject({ status: "finished" });
     expect(window).toMatchObject({ hasMore: false, requests: [] });
@@ -161,7 +165,12 @@ describe("Chats routes, with the service and the fake agent", () => {
     const older = (await request("GET", `${path}/timeline?limit=1`)).json();
     expect(older).toMatchObject({ hasMore: true });
     const rest = await request("GET", `${path}/timeline?limit=1&before=${older.items[0].id}`);
-    expect(rest.json()).toMatchObject({ hasMore: false, items: [{ kind: "message" }] });
+    expect(rest.json()).toMatchObject({ hasMore: true, items: [{ kind: "thinking" }] });
+    const first = await request(
+      "GET",
+      `${path}/timeline?limit=1&before=${rest.json().items[0].id}`,
+    );
+    expect(first.json()).toMatchObject({ hasMore: false, items: [{ kind: "message" }] });
     // The turn's two checkpoints run 14 Git processes, which take 100–200 ms each on the macOS
     // runner: past Bun's 5s for a test when the runner is slow.
   }, 15_000);

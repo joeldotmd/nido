@@ -12,6 +12,7 @@ export {
   claudeCodeStartMode,
   claudeCodeStartNotice,
   claudeProgramEnv,
+  claudeCodeThinkingDisplay,
   claudeIsTooOld,
   claudeSignInCommand,
   findClaudeProgram,
@@ -20,6 +21,7 @@ export {
 } from "./agents/claude-code";
 export { findClaudeAgent } from "./agents/claude-code-sessions";
 export { AgentInstalls, type AgentInstallsOptions } from "./agents/agent-installs";
+export { userSetsClaudeVariable } from "./agents/claude-user-settings";
 export {
   installAdapter,
   type AdapterCommand,

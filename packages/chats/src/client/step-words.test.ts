@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TimelineItem } from "../contract";
-import { stepLine, stepWords } from "./step-words";
+import { stepLine, stepWords, thinkingWords } from "./step-words";
 
 type StepItem = Extract<TimelineItem, { kind: "step" }>;
 
@@ -116,5 +116,34 @@ describe("stepLine", () => {
       "rm -rf build",
     );
     expect(stepLine({ stepKind: "edit", title: "Edit .env", status: "denied" })).toBe("Edit .env");
+  });
+});
+
+describe("thinkingWords", () => {
+  const thought = (endedAt: string | null): Extract<TimelineItem, { kind: "thinking" }> => ({
+    id: "T:thinking-1",
+    turnId: "T",
+    kind: "thinking",
+    text: "Look at the redirect first.",
+    startedAt: start,
+    endedAt,
+  });
+
+  test("says Thinking, with no time, while the agent thinks", () => {
+    expect(thinkingWords(thought(null))).toEqual({ verb: "Thinking", time: null });
+  });
+
+  test("says Thought and how long it took", () => {
+    expect(thinkingWords(thought("2026-12-20T09:00:06.200Z"))).toEqual({
+      verb: "Thought",
+      time: { text: "6s", spoken: "6 seconds" },
+    });
+  });
+
+  test("says Thought with no time under a second", () => {
+    expect(thinkingWords(thought("2026-12-20T09:00:00.900Z"))).toEqual({
+      verb: "Thought",
+      time: null,
+    });
   });
 });

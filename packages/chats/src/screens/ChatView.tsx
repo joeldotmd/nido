@@ -2,6 +2,7 @@ import { Skeleton, UiIcon } from "@nido/ui";
 import type { TimelineItem } from "../contract";
 import { ReplyText } from "./ReplyText";
 import { StepRow } from "./StepRow";
+import { ThinkingRow } from "./ThinkingRow";
 
 const column = "mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
 const bubble =
@@ -18,13 +19,14 @@ const recordIcons = { "allow-once": "ui.chats.allowed", deny: "ui.chats.denied" 
  * shield with a check or a crossed circle, "Allowed once:" or "Denied:", and the request's title in
  * the code font. A deny that also ended the turn says so after it: "· Codex stopped this reply",
  * named by `agentName` from the row's turn; on a phone that note takes its own line under the title.
- * Each run of steps is one list, with a thin line on its left, of quiet `StepRow`s. A denied step
- * isn't drawn: its record row says what happened. A reply the agent ended with an error gets a
- * quiet row after what arrived: a red warning sign and "Unable to finish this reply with Claude
- * Code:" with the reason: the agent's own words, or for a missing sign-in, Chats' words with the
- * command that signs in. A reason that is already an "Unable to …" sentence, such as why the agent
- * didn't start, shows alone, so the row never says "Unable to" twice. A command or name in
- * backticks shows as code. It wraps onto more lines when it's long. The other rows (thinking, other
+ * Each run of steps and thoughts is one list, with a thin line on its left, of quiet `StepRow`s and
+ * `ThinkingRow`s, in the order they came. A denied step isn't drawn: its record row says what
+ * happened. A thought that ended with no text isn't drawn either. A reply the agent ended with an
+ * error gets a quiet row after what arrived: a red warning sign and "Unable to finish this reply
+ * with Claude Code:" with the reason: the agent's own words, or for a missing sign-in, Chats' words
+ * with the command that signs in. A reason that is already an "Unable to …" sentence, such as why
+ * the agent didn't start, shows alone, so the row never says "Unable to" twice. A command or name
+ * in backticks shows as code. It wraps onto more lines when it's long. The other rows (other
  * notices and the rest) come with the changes that draw them. `items` null: still loading, so a
  * bubble and a few lines of reply in outline, in the same places. While the chat is `working`, a
  * reply that is the last row is still coming in.
@@ -52,19 +54,29 @@ export function ChatView({
       </div>
     );
   }
-  // A denied step never ran, and the record row after it says so.
-  const shown = items.filter((item) => item.kind !== "step" || item.status !== "denied");
+  // A denied step never ran, and the record row after it says so. A thought that ended with no
+  // text has nothing to open; one that has just begun has no text yet, and says "Thinking".
+  const shown = items.filter(
+    (item) =>
+      !(item.kind === "step" && item.status === "denied") &&
+      !(item.kind === "thinking" && item.endedAt !== null && item.text === ""),
+  );
   return (
     <div className={column}>
       {shown.map((item, index) => {
-        if (item.kind === "step") {
-          // A run of steps is drawn once, at its first step.
-          if (shown[index - 1]?.kind === "step") return null;
-          const run = shown.slice(index, firstOtherThanStep(shown, index));
+        if (inRun(item)) {
+          // A run of steps is drawn once, at its first row.
+          const before = shown[index - 1];
+          if (before && inRun(before)) return null;
+          const run = shown.slice(index, firstOutsideRun(shown, index));
           return (
             <ul key={item.id} className="border-divider ml-2 flex flex-col border-l pl-3">
-              {run.map((step) =>
-                step.kind === "step" ? <StepRow key={step.id} step={step} /> : null,
+              {run.map((row) =>
+                row.kind === "step" ? (
+                  <StepRow key={row.id} step={row} />
+                ) : row.kind === "thinking" ? (
+                  <ThinkingRow key={row.id} item={row} />
+                ) : null,
               )}
             </ul>
           );
@@ -157,8 +169,13 @@ function CodeInText({ text }: { text: string }) {
   );
 }
 
-/** The place of the first item after `start` that isn't a step, or the end. */
-function firstOtherThanStep(items: readonly TimelineItem[], start: number): number {
-  const at = items.findIndex((item, index) => index > start && item.kind !== "step");
+/** Whether an item is drawn in a run of steps: a step, or a thought. */
+function inRun(item: TimelineItem): boolean {
+  return item.kind === "step" || item.kind === "thinking";
+}
+
+/** The place of the first item after `start` that isn't in a run of steps, or the end. */
+function firstOutsideRun(items: readonly TimelineItem[], start: number): number {
+  const at = items.findIndex((item, index) => index > start && !inRun(item));
   return at === -1 ? items.length : at;
 }
