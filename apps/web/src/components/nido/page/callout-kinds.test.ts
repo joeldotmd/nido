@@ -406,6 +406,42 @@ describe("turning a callout back into its blocks", () => {
     ]);
   });
 
+  it("with an empty title and a first block with an ID of its own, the block keeps its key and ID", () => {
+    const ownId = "01900000-0000-7000-8000-000000000def";
+    const page = withId(calloutPage("note", ""));
+    const document = {
+      ...page,
+      blocks: page.blocks.map((found) =>
+        found.data.type === "callout"
+          ? {
+              ...found,
+              children: [{ ...p("b1.0", "Check the poles."), id: ownId }, p("b1.1", "Done.")],
+            }
+          : found,
+      ),
+    };
+    const shown = editing(document);
+    const start = shown.state.doc;
+    shown.view.dispatch(turnIntoBlocks(shown.state, calloutAt(shown)));
+    const first = shown.state.doc.child(1);
+    expect([first.textContent, first.attrs.key, first.attrs.blockId]).toEqual([
+      "Check the poles.",
+      "b1.0",
+      ownId,
+    ]);
+    expect(pageEditsSince(start, shown.state.doc)).toEqual([
+      {
+        parent: null,
+        from: 1,
+        to: 2,
+        blocks: [
+          { kind: "keep", key: "b1.0" },
+          { kind: "keep", key: "b1.1" },
+        ],
+      },
+    ]);
+  });
+
   it("a callout with an empty title and an empty line becomes one empty paragraph", () => {
     const shown = editing();
     emptyLineAfterFirst(shown);
