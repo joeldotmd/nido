@@ -322,6 +322,7 @@ export {
 } from "./fields/collection-views.js";
 export {
   allOf,
+  anyOf,
   FIELD_TYPES,
   isCalendarDate,
   readDateRange,

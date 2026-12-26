@@ -44,10 +44,10 @@ const TYPE_LABELS: Readonly<Record<FieldType, string>> = {
 };
 
 /** `text` on one line, with no control characters to reach the terminal. */
-const oneLine = (text: string) => replaceControlCharacters(text).trim();
+export const oneLine = (text: string) => replaceControlCharacters(text).trim();
 
 /** A value as it prints, on one line; null for an empty one. */
-function shownValue(value: FieldValue): string | null {
+export function shownValue(value: FieldValue): string | null {
   const text = writtenText(value);
   return text === null ? null : oneLine(text);
 }

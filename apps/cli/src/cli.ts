@@ -188,6 +188,7 @@ export type CliDeps = {
   /** More than one value only for a multi choice field. */
   set(path: string, name: string, values: string[]): void | Promise<void>;
   unset(path: string, name: string): void | Promise<void>;
+  items(path: string, options: { view?: string }): void | Promise<void>;
   /** Without an action, runs the monitor in the terminal. */
   daemon(action: DaemonCliAction | undefined): void | Promise<void>;
   web(options: WebCliOptions): void | Promise<void>;
@@ -497,6 +498,16 @@ export function createCli(deps: CliDeps) {
     .command("unset <path> <field>", "Clear a page's field")
     .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
     .action((path: string, name: string) => deps.unset(path, name));
+
+  cli
+    .command("items <path>", "List a Collection's items")
+    .option("--view <name>", "Choose a view (default: the first view)")
+    .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .example("nido items tasks")
+    .example('nido items tasks --view "This week"')
+    .action((path: string, options: { view?: unknown }) =>
+      deps.items(path, options.view === undefined ? {} : { view: String(options.view) }),
+    );
 
   cli
     .command("daemon [action]", "Start Nido's background monitor")

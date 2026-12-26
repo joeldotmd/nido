@@ -37,6 +37,7 @@ const TOP_LEVEL_COMMANDS = [
   ["history [path]", "Show content history"],
   ["identify <path>", "Give an item a stable ID"],
   ["fields <path>", "Show a page's fields"],
+  ["items <path>", "List a Collection's items"],
   ["daemon, monitor", "Start Nido's background monitor"],
   ["web", "Run the API and the Web app here, until Ctrl+C"],
   ["settings <action> [...args]", "View and change Nido settings"],
@@ -211,6 +212,11 @@ const COMMAND_HELP: Record<
     description: "Show a page's fields, with their values and types.",
     usage: "nido fields <path>",
     arguments: [["<path>", "Page inside the current Nest"]],
+  },
+  items: {
+    description: "List Collection items using the selected view's filters, sorting, and grouping.",
+    usage: "nido items <path> [--view <name>]",
+    arguments: [["<path>", "Collection, or a page with pages inside, in the current Nest"]],
   },
   set: {
     description: "Set a page's field, as its type and choices allow.",
