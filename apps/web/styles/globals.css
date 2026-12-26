@@ -419,6 +419,10 @@
     :where(.nido-callout, .nido-opaque, .nido-code-block, [data-nido-code]):not(:first-child) {
     margin-block-start: var(--content-block-gap);
   }
+  /* A paragraph or a list after a callout keeps the same gap under it. */
+  .nido-markdown :where(.nido-callout) + :where(p, ul, ol) {
+    margin-block-start: var(--content-block-gap);
+  }
   /* A block selected as a whole, as the first Backspace below it does: a ring and a light tint. */
   .nido-markdown
     .ProseMirror-selectednode:where(table, .nido-callout, .nido-opaque, [data-nido-code], hr) {

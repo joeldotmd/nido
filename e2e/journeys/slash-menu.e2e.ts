@@ -54,7 +54,7 @@ async function withKeyboard(page: Page) {
   });
 }
 
-test('"/" in an empty block opens the menu: nine rows with icons, keys, and a tinted "/"', async ({
+test('"/" in an empty block opens the menu: ten rows with icons, keys, and a tinted "/"', async ({
   page,
   nido,
 }) => {
@@ -71,9 +71,10 @@ test('"/" in an empty block opens the menu: nine rows with icons, keys, and a ti
     "Code block",
     "Divider",
     "Table",
+    "Callout",
   ]);
   await expect(menu(page).getByRole("separator")).toHaveCount(3);
-  for (const name of ["Text", "Bulleted list", "Quote", "Divider", "Table"]) {
+  for (const name of ["Text", "Bulleted list", "Quote", "Divider", "Table", "Callout"]) {
     await expect(option(page, name).locator("svg").first()).toBeVisible();
   }
   await expect(option(page, "Text")).toHaveAttribute("aria-selected", "true");
@@ -114,7 +115,7 @@ test("each row previews its block: code, quote, divider; the lists show their na
   const sizes = await menu(page)
     .getByRole("option")
     .evaluateAll((rows) => rows.map((row) => getComputedStyle(row).fontSize));
-  expect(sizes).toEqual(Array(9).fill("14px"));
+  expect(sizes).toEqual(Array(10).fill("14px"));
   for (const list of ["Bulleted list", "Numbered list", "To-do"]) {
     expect(await name(list).evaluate((element) => element.children.length)).toBe(0);
   }
@@ -311,14 +312,16 @@ test("with an on-screen keyboard the menu lies full width above it, in two colum
   expect(await top("Headings")).toBe(await top("Text"));
   expect(await left("Headings")).toBeGreaterThan(await left("Text"));
   expect(await left("Bulleted list")).toBe(await left("Text"));
-  // Table, in a group of its own, starts a line under the text blocks.
+  // Table and Callout, in a group of their own, start a line under the text blocks.
   expect(await left("Table")).toBe(await left("Text"));
   expect(await top("Table")).toBeGreaterThan(await top("Divider"));
+  expect(await top("Callout")).toBe(await top("Table"));
+  expect(await left("Callout")).toBe(await left("Divider"));
   await expect(option(page, "Text")).toHaveText("Text");
   const sizes = await menu(page)
     .getByRole("option")
     .evaluateAll((rows) => rows.map((row) => getComputedStyle(row).fontSize));
-  expect(sizes).toEqual(Array(9).fill("16px"));
+  expect(sizes).toEqual(Array(10).fill("16px"));
 
   // A tap on "Headings" opens the six in place, two to a line; a second tap closes them.
   const touch = await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches);

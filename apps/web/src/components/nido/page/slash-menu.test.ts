@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { pageExtensions } from "./page-schema";
 import { PageKeys } from "./page-keys";
 import { PageTyping } from "./page-typing";
-import { HEADING_ROWS, SLASH_ROWS, type SlashBlockRow } from "./slash-menu-items";
-import { pickSlashRow, SlashMenu, slashMenuOf } from "./slash-menu";
+import { HEADING_ROWS, SLASH_ROWS, slashMatches, type SlashBlockRow } from "./slash-menu-items";
+import { inCallout, pickSlashRow, SlashMenu, slashMenuOf } from "./slash-menu";
 
 const text = (value: string): JSONContent => ({ type: "text", text: value });
 const paragraph = (words = "", attrs: Record<string, unknown> = {}): JSONContent => ({
@@ -253,5 +253,50 @@ describe('the "/" menu in a Page', () => {
     expect($from.node(-1).type.name).toBe("tableHeader");
     expect($from.index(-2)).toBe(0);
     expect($from.index(-3)).toBe(0);
+  });
+  it("Callout puts a note in place of the typed letters, its title empty, the cursor in its body's empty line", () => {
+    const shown = editing([paragraph("Above."), paragraph(), paragraph("Below.")], 1);
+    type(shown, "/callout");
+    const { state } = slashMenuOf(shown);
+    if (!state) throw new Error("The menu isn't open");
+    expect(pickSlashRow(shown, state.range, row("Callout"))).toBe(true);
+    const callout = shown.state.doc.child(1);
+    expect(callout.type.name).toBe("callout");
+    expect(callout.attrs.kind).toBe("note");
+    expect(
+      callout.content.content.map((child) => `${child.type.name}:${child.textContent}`),
+    ).toEqual(["calloutTitle:", "paragraph:"]);
+    expect(shown.state.doc.textContent).toBe("Above.Below.");
+    const { $from } = shown.state.selection;
+    expect([$from.parent.type.name, $from.node(-1).type.name]).toEqual(["paragraph", "callout"]);
+  });
+
+  it('the Callout row "/warning" finds adds a warning', () => {
+    const shown = editing([paragraph("Above."), paragraph()], 1);
+    type(shown, "/warning");
+    const { state } = slashMenuOf(shown);
+    if (!state) throw new Error("The menu isn't open");
+    const [found] = slashMatches(state.query);
+    if (!found) throw new Error("No row");
+    expect(pickSlashRow(shown, state.range, found)).toBe(true);
+    expect(shown.state.doc.child(1).attrs.kind).toBe("warning");
+    expect(shown.state.doc.textContent).toBe("Above.");
+  });
+
+  it("knows a callout's body from the rest of the Page, where Callout is offered", () => {
+    const callout: JSONContent = {
+      type: "callout",
+      attrs: { kind: "note" },
+      content: [{ type: "calloutTitle" }, paragraph("Body."), paragraph()],
+    };
+    const shown = editing([paragraph("Above."), callout, paragraph()], 2);
+    expect(inCallout(shown.state, shown.state.selection.from)).toBe(false);
+    shown.view.dispatch(
+      shown.state.tr.setSelection(
+        TextSelection.create(shown.state.doc, shown.state.doc.child(0).nodeSize + 4),
+      ),
+    );
+    expect(shown.state.selection.$from.parent.textContent).toBe("Body.");
+    expect(inCallout(shown.state, shown.state.selection.from)).toBe(true);
   });
 });

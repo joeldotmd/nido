@@ -1,6 +1,7 @@
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Extension, type Editor, type Range } from "@tiptap/react";
 import { exitSuggestion, Suggestion, type SuggestionMount } from "@tiptap/suggestion";
+import { addCallout } from "./callout-kinds";
 import { runPageKey, type PageKeyCommand } from "./page-keys";
 import { inOneLine } from "./page-typing";
 import type { SlashBlockRow } from "./slash-menu-items";
@@ -109,12 +110,14 @@ const TOGGLED: Partial<Record<PageKeyCommand, string>> = {
  * Makes `row`'s block in place of the typed "/" and letters at `range`, as its block key does,
  * so the block keeps its key and ID (`runPageKey`). A list or quote picked where the nearest list
  * or quote around the cursor is one of its kind stays as it is, where its key would take it off. The divider goes in place of
- * the block, with the cursor in the one after it; a new table too, with the cursor in its first cell.
+ * the block, with the cursor in the one after it; a new table too, with the cursor in its first cell;
+ * and a new callout, of the row's kind or a note, with the cursor in its body.
  */
 export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): boolean {
   const cleared = editor.chain().focus().deleteRange(range).run();
   if (!cleared) return false;
   if (row.id === "table") return addTable(editor);
+  if (row.id === "callout") return addCallout(editor, row.kind ?? "note");
   if (row.command === null) {
     // From the block-type list, in a block with text, the divider goes under the block.
     const { $from } = editor.state.selection;
@@ -135,6 +138,15 @@ export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): 
 }
 
 const LISTS_AND_QUOTES = new Set(Object.values(TOGGLED));
+
+/** Whether `position` is inside a callout, where the "/" menu offers no "Callout". */
+export function inCallout(state: EditorState, position: number): boolean {
+  const $at = state.doc.resolve(position);
+  for (let depth = $at.depth; depth > 0; depth -= 1) {
+    if ($at.node(depth).type.name === "callout") return true;
+  }
+  return false;
+}
 
 /** The kind of the list or quote nearest around the cursor, if it's in one. */
 function nearestListOrQuote(editor: Editor): string | null {
