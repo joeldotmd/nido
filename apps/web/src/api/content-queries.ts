@@ -6,6 +6,7 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
 import { MAX_IDS_PER_LOOKUP } from "@nido/core/addresses";
@@ -163,7 +164,10 @@ export function useFolder(
   return useQuery({ ...folderQuery(nestId, path, { showHidden, pagesOnly, entry }), enabled });
 }
 
-/** An item's lookup by ID, for `useItemById` and for the first screen's reads. */
+/**
+ * An item's lookup by ID, for `useItemById` and for the first screen's reads. Opening a row starts
+ * the same lookup that `useItemById` uses to find the item's current path.
+ */
 export function itemByIdQuery(id: string) {
   return queryOptions({
     queryKey: contentKeys.itemById(id),
@@ -210,7 +214,10 @@ export function useItemsByIds(ids: readonly string[]) {
   });
 }
 
-/** An item's lookup by path, for `useItemByPath` and for the first screen's reads. */
+/**
+ * An item's lookup by path, for `useItemByPath` and for the first screen's reads. Include the trash
+ * entry in the query key so a trashed item and a live one can share a path.
+ */
 export function itemByPathQuery(nestId: string, path: string, { entry }: FromEntry = {}) {
   return queryOptions({
     queryKey: entryKey(contentKeys.itemByPath(nestId, path), entry),
@@ -235,13 +242,21 @@ export function useItemText(
   path: string,
   { force = false, enabled = true, entry }: FromEntry & { force?: boolean; enabled?: boolean } = {},
 ) {
-  return useQuery({
+  return useQuery({ ...itemTextQuery(nestId, path, { force, entry }), enabled });
+}
+
+/** A file's text, for `useItemText` above and for an open that starts its reads at once. */
+export function itemTextQuery(
+  nestId: string,
+  path: string,
+  { force = false, entry }: FromEntry & { force?: boolean } = {},
+) {
+  return queryOptions({
     queryKey: entryKey(contentKeys.itemText(nestId, path, force), entry),
     queryFn: ({ signal }) =>
       apiGet(nestPath(nestId, "/items/text", { path, force, entry: entry ?? false }), isTextRead, {
         signal,
       }),
-    enabled,
   });
 }
 
@@ -349,6 +364,16 @@ export function usePageDocument(
   { enabled = true, entry, id = null }: FromEntry & { enabled?: boolean; id?: string | null } = {},
 ) {
   const queryClient = useQueryClient();
+  return useQuery({ ...pageDocumentQuery(queryClient, nestId, path, { entry, id }), enabled });
+}
+
+/** A Page's document, as `usePageDocument` reads it, for it and for an open that starts at once. */
+export function pageDocumentQuery(
+  queryClient: QueryClient,
+  nestId: string,
+  path: string,
+  { entry, id = null }: FromEntry & { id?: string | null } = {},
+) {
   // Read from the trash, a Page is never followed to a new path.
   const pageId = entry === undefined ? id : null;
   /** The newest read of this Page at another path, before it moved: its path and document. */
@@ -371,7 +396,7 @@ export function usePageDocument(
     readFor.set(document, id);
     return document;
   };
-  return useQuery({
+  return queryOptions({
     queryKey: entryKey(contentKeys.pageDocument(nestId, path), entry),
     meta: { pageId },
     placeholderData: () => readBeforeMove()?.document,
@@ -407,7 +432,6 @@ export function usePageDocument(
       if (own && read.pageId !== null && read.pageId !== id) throw new AnotherPageAtPath();
       return answer(read);
     },
-    enabled,
   });
 }
 
@@ -482,9 +506,15 @@ export function useIdentifyItem() {
     retry: (failureCount, error) =>
       retryQuietly(failureCount, error) ||
       (failureCount < 1 && error instanceof ApiError && error.code === "item-changed"),
-    // Listings may show the item without an ID, even when a retry after a lost answer says
-    // `created: false`. Not awaited, so opening the item doesn't wait.
-    onSuccess: (_ensured, { nestId }) =>
-      void queryClient.invalidateQueries({ queryKey: contentKeys.nest(nestId) }),
+    // Its folder's listings may show it without an ID, even when a retry after a lost answer says
+    // `created: false`, and a Markdown file's own answers change, as its ID is written into it.
+    // Only those are read again: a list elsewhere that still shows it without one opens it by
+    // path, which finds the ID. Not awaited, so opening the item doesn't wait.
+    onSuccess: (_ensured, { nestId, path }) =>
+      void queryClient.invalidateQueries({
+        queryKey: contentKeys.nest(nestId),
+        predicate: ({ queryKey: [, , answer, at] }) =>
+          answer === "folder" ? at === parentPath(path) : at === path,
+      }),
   });
 }

@@ -5,6 +5,7 @@ import { itemLink } from "@/routes/item-address";
 import { showsNoTabs } from "@/routes/no-tabs-address";
 import { useSettings } from "@/settings/settings-context";
 import { useCloseSidebarOverlay } from "./sidebar-overlay";
+import { useStartItemReads } from "./start-item-reads";
 import { useWorkspace, type TabTarget } from "./workspace-context";
 
 /** The parts of a click that decide where it opens. */
@@ -54,8 +55,14 @@ export function useOpenInWorkspace() {
   const { beginOpen, tabAddress, showHeldTab } = useWorkspace();
   const newTabFor = useOpensNewTab();
   const closeOverlay = useCloseSidebarOverlay();
+  const startReads = useStartItemReads();
   return useCallback(
-    (target: TabTarget, destination: NavigateOptions, options: OpenOptions = {}) => {
+    (
+      target: TabTarget,
+      destination: NavigateOptions,
+      options: OpenOptions = {},
+      item?: ItemSummary,
+    ) => {
       if (!options.keepOverlay) closeOverlay();
       if (showHeldTab?.(target)) return;
       const existing = tabAddress(target);
@@ -67,9 +74,10 @@ export function useOpenInWorkspace() {
         return;
       }
       beginOpen(target, newTabFor(options));
+      if (item) startReads(item);
       void router.navigate(showsNoTabs(router) ? { ...destination, replace: true } : destination);
     },
-    [beginOpen, closeOverlay, newTabFor, router, showHeldTab, tabAddress],
+    [beginOpen, closeOverlay, newTabFor, router, showHeldTab, startReads, tabAddress],
   );
 }
 
@@ -78,8 +86,8 @@ export function useOpenItem() {
   const open = useOpenInWorkspace();
   const { nestParam } = useWorkspace();
   return useCallback(
-    (item: Pick<ItemSummary, "kind" | "name" | "path" | "id">, options: OpenOptions = {}) =>
-      open({ id: item.id, path: item.path }, itemLink(nestParam, item), options),
+    (item: ItemSummary, options: OpenOptions = {}) =>
+      open({ id: item.id, path: item.path }, itemLink(nestParam, item), options, item),
     [open, nestParam],
   );
 }
@@ -119,9 +127,9 @@ export function openButtonHandlers(open: (gesture: OpenGesture) => void) {
  * tab, not the browser's), and `openInNewTab` for a menu. Shift+click and Alt+click are left to
  * the browser.
  */
-export function useNewTabLink(target: TabTarget, destination: NavigateOptions) {
+export function useNewTabLink(target: TabTarget, destination: NavigateOptions, item?: ItemSummary) {
   const open = useOpenInWorkspace();
-  const openInNewTab = () => open(target, destination, { newTab: true });
+  const openInNewTab = () => open(target, destination, { newTab: true }, item);
   const { onAuxClick, onMouseDown } = openButtonHandlers(openInNewTab);
   return {
     openInNewTab,
@@ -129,7 +137,7 @@ export function useNewTabLink(target: TabTarget, destination: NavigateOptions) {
       onClick: (event: MouseEvent) => {
         if (event.shiftKey || event.altKey) return;
         event.preventDefault();
-        open(target, destination, { gesture: event });
+        open(target, destination, { gesture: event }, item);
       },
       onAuxClick,
       onMouseDown,

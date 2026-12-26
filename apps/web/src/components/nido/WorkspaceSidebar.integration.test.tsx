@@ -123,6 +123,52 @@ describe("the Explorer", () => {
   });
 });
 
+describe("opening an item from its row", () => {
+  /** What went out after `click`, by route and path, up to the first answer to any of them. */
+  const sentBeforeAnswers = async (click: () => void) => {
+    const events: string[] = [];
+    const name = (request: Request) => {
+      const url = new URL(request.url);
+      return `${url.pathname.replace(`/v1/nests/${nestId}`, "")} ${url.searchParams.get("path") ?? ""}`;
+    };
+    const onStart = ({ request }: { request: Request }) => events.push(`start ${name(request)}`);
+    const onAnswer = ({ request }: { request: Request }) => events.push(`answer ${name(request)}`);
+    server.events.on("request:start", onStart);
+    server.events.on("response:mocked", onAnswer);
+    try {
+      click();
+      await waitFor(() => expect(events.some((event) => event.startsWith("answer"))).toBe(true));
+      return events.slice(
+        0,
+        events.findIndex((event) => event.startsWith("answer")),
+      );
+    } finally {
+      server.events.removeListener("request:start", onStart);
+      server.events.removeListener("response:mocked", onAnswer);
+    }
+  };
+
+  it("starts its lookup and its content's read together, without waiting for its page", async () => {
+    renderNido(nest);
+    const resources = await row("resources");
+    const folder = demoAnswers.byPath.resources;
+    expect(await sentBeforeAnswers(() => fireEvent.click(resources))).toEqual(
+      expect.arrayContaining([`start /v1/items/${folder?.id} `, "start /items resources"]),
+    );
+    expect(await screen.findByRole("heading", { name: "resources" })).toBeInTheDocument();
+
+    const page = demoAnswers.byPath["resources/syntax-tour"];
+    fireEvent.click(screen.getByRole("button", { name: "resources contents" }));
+    const pageRow = await row("syntax-tour");
+    expect(await sentBeforeAnswers(() => fireEvent.click(pageRow))).toEqual(
+      expect.arrayContaining([
+        `start /v1/items/${page?.id} `,
+        "start /items/document resources/syntax-tour",
+      ]),
+    );
+  });
+});
+
 describe("the Pages sidebar", () => {
   const pagesList = () => screen.findByRole("navigation", { name: "Pages" });
   const showPages = async () =>
