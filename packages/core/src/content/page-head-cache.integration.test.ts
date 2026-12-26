@@ -41,6 +41,7 @@ describe("reading a Page head", () => {
       role: "area",
       title: null,
       issue: null,
+      collection: false,
     });
   });
 
@@ -76,7 +77,7 @@ describe("reading a Page head", () => {
   });
 
   test("gives nothing for Markdown without a nido block", async () => {
-    const none = { id: null, role: null, title: null, issue: null };
+    const none = { id: null, role: null, title: null, issue: null, collection: false };
     expect(await headOf("plain.md", "# Plain\n")).toEqual(none);
     expect(await headOf("empty.md", "---\n---\nBody\n")).toEqual(none);
     expect(await headOf("tags.md", "---\ntags: [idea]\n---\n")).toEqual(none);
@@ -95,6 +96,7 @@ describe("reading a Page head", () => {
       role: null,
       title: "Kanban Board",
       issue: null,
+      collection: false,
     });
     expect((await headOf("title-only.md", "---\ntitle: Notes\n---\n")).title).toBe("Notes");
     expect((await headOf("year.md", "---\ntitle: 1.0\n---\n")).title).toBe("1.0");
@@ -107,6 +109,19 @@ describe("reading a Page head", () => {
     const yaml = await headOf("bad-yaml.md", "---\ntitle: [Plan\n---\n");
     expect(yaml.title).toBeNull();
     expect(yaml.issue).toStartWith("Unable to read this page's metadata: ");
+  });
+
+  test("says whether the page is a Collection, even when its ID isn't valid", async () => {
+    const collection = (more: string) => `---\nnido:\n  schema: nido.page.v1\n${more}---\n`;
+    const tasks = createNidoPageDocument(ID, "# Tasks\n", { collection: { views: [] } });
+    expect((await headOf("tasks.md", tasks)).collection).toBe(true);
+    expect((await headOf("empty-collection.md", collection("  collection:\n"))).collection).toBe(
+      true,
+    );
+    const broken = await headOf("broken-collection.md", collection("  id: x\n  collection: {}\n"));
+    expect(broken.collection).toBe(true);
+    expect(broken.issue).toStartWith("Unable to read this page's metadata: ");
+    expect((await headOf("fields-only.md", collection("  fields: {}\n"))).collection).toBe(false);
   });
 
   test("reports frontmatter that doesn't end within 64 KiB", async () => {

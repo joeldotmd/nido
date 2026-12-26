@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { buildSampleHome, type SampleNest } from "../testing/sample-home.js";
+import { createId } from "../utils/id.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { readNestCatalog } from "./catalog-items.js";
 import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
@@ -152,5 +154,32 @@ describe("finding items by name", () => {
     // Not in the index yet, so not found until the catalog catches up.
     await writeFile(join(nest.path, "inbox", "notes-later.txt"), "Later.\n");
     expect(await findItemsByName(nest.path, "notes")).toEqual(walked);
+  });
+
+  test("gives Markdown files in a Collection's folder titles, reading the folder's page once", async () => {
+    const root = join(dir, "collection-search");
+    await mkdir(join(root, "tasks"), { recursive: true });
+    await mkdir(join(root, ".nido"));
+    await writeFile(
+      join(root, "tasks", "page.md"),
+      `---\nnido:\n  schema: nido.page.v1\n  id: ${createId()}\n  collection: {}\n---\n`,
+    );
+    await writeFile(join(root, "tasks", "fix-login.md"), "---\ntitle: Sign in bug\n---\nText\n");
+    await writeFile(join(root, "tasks", "fix-logout.md"), "Text\n");
+    await refreshNestCatalog(root, { source: "startup" });
+    let collectionReads = 0;
+    const fs = {
+      ...nodeFileSystem,
+      describe: (path: string) => {
+        if (path === join(root, "tasks", "page.md")) collectionReads++;
+        return nodeFileSystem.describe(path);
+      },
+    };
+    const { items } = await findItemsByName(root, "fix-log", { fs });
+    expect(items.map((item) => [item.path, item.title])).toEqual([
+      ["tasks/fix-login.md", "Sign in bug"],
+      ["tasks/fix-logout.md", "Fix Logout"],
+    ]);
+    expect(collectionReads).toBe(1);
   });
 });

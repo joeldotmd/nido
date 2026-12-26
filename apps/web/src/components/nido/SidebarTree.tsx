@@ -324,7 +324,7 @@ function TreeRow({
       return <TreeStatusRow row={row} />;
     case "item": {
       const { item } = row;
-      // The Pages sidebar shows a Nido Page's title; the Explorer shows names.
+      // The Pages sidebar shows titles; the Explorer shows names.
       const titles = place === "pages";
       return (
         <ItemSidebarEntry

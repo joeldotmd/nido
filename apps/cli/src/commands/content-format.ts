@@ -102,7 +102,7 @@ export function padName(value: string, width: number): string {
   return value + " ".repeat(Math.max(0, width - characterWidth(value)));
 }
 
-/** What a listing calls an item: a Nido Page's title, or the name of anything else. */
+/** What a listing calls an item: its title, or its name when it has none. */
 export function itemLabel(item: Pick<ItemSummary, "name" | "title">): string {
   return item.title ?? item.name;
 }
@@ -237,8 +237,8 @@ function mediaProperties(media: MediaDetails, rootPath?: string): Array<[string,
 
 /**
  * `rootPath` is the folder `entry`'s paths are relative to, as in `cliPathFrom`. `media` adds an
- * audio file's details or a video's captions file. `title`, a Nido Page's title, heads the details
- * in place of the name.
+ * audio file's details or a video's captions file. `title` heads the details in place
+ * of the name.
  */
 export function formatDiscoveryEntryDetails(
   entry: DiscoveryEntry,

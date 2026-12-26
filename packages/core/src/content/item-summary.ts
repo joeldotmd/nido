@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import type { FileSystemDetails } from "../filesystem/filesystem.js";
 import type { ItemSummary } from "./content-contract.js";
 import type { IdMap } from "./id-map.js";
@@ -14,6 +15,8 @@ export type ItemSummaryInput = {
   head?: PageHead;
   /** The item's ID from the identity records. A Page's Markdown record wins over its frontmatter. */
   recordId?: string;
+  /** Whether the item's folder is a Collection, which makes a Markdown file there an item. */
+  inCollection?: boolean;
   /** How the hidden-file rules show the item. Without it, nothing hides it. */
   hidden?: ItemSummary["hidden"];
   /** The Nest's ID owners. A copy whose ID another path owns is given no ID. */
@@ -29,6 +32,7 @@ export function itemSummary({
   entry,
   details,
   head,
+  inCollection = false,
   recordId,
   hidden,
   idMap,
@@ -37,9 +41,16 @@ export function itemSummary({
   const pageRepresentation =
     "kind" in entry && entry.kind === "page" ? entry.representation : undefined;
   const folderBacked = kind === "container" || pageRepresentation === "page-container";
-  // Only a Page in folder form has a title; a standalone Markdown file keeps its file name.
-  const title =
-    pageRepresentation === "page-container" ? (head?.title ?? titleFromName(entry.name)) : null;
+  // A page in folder form has a title, and so does an item in a Collection, one-file or not. Any
+  // other standalone Markdown file keeps its file name.
+  const named =
+    pageRepresentation === "standalone-markdown"
+      ? posix.basename(entry.name, posix.extname(entry.name))
+      : entry.name;
+  const titled =
+    pageRepresentation === "page-container" ||
+    (pageRepresentation === "standalone-markdown" && inCollection);
+  const title = titled ? (head?.title ?? titleFromName(named)) : null;
   const hasMedia = kind === "file" || pageRepresentation === "standalone-markdown";
   const media = hasMedia ? mediaInfoFor(entry.name) : undefined;
   const issues: ItemSummary["issues"] = [];

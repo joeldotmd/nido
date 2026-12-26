@@ -17,7 +17,7 @@ export type ItemAddress = { id?: string; kind?: string; title?: string; path?: s
 export type KnownItem = {
   /** Its name, when memory, its path or its tab has it. */
   name: string | null;
-  /** What its tab and last crumb show: a Nido Page's title, else its name (`itemTitle`). */
+  /** What its tab and last crumb show: its title, else its name (`itemTitle`). */
   title: string | null;
   /** How long its name is, or its address's title when the name isn't known. */
   nameLength: number;
@@ -56,7 +56,7 @@ export function knownItem({
   listingAt?: (path: string) => ItemListing | null;
 }): KnownItem {
   const path = cached?.path ?? tab?.path ?? address.path ?? null;
-  // A tab shows a Nido Page's title, so its label is the name only when there's no path.
+  // A tab shows an item's title if it has one, so its label is the name only without a path.
   const name =
     cached?.name ?? (path !== null && path !== "." ? baseName(path) : null) ?? tab?.label ?? null;
   return {

@@ -40,7 +40,7 @@ const fileTypes: [RegExp, string][] = [
 ];
 
 /**
- * A Nido Page's title, else the name. Tabs, last crumbs and the lists of Pages and Projects show
+ * An item's title, else its name. Tabs, last crumbs and the lists of pages and Projects show
  * it; the Explorer and a folder's contents show the name.
  */
 export const itemTitle = (item: Pick<ItemSummary, "name" | "title">): string =>

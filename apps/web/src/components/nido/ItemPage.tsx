@@ -145,7 +145,7 @@ export function ItemPage({
 
   const top = (ready?.path ?? known.path) === ".";
   const title = top ? nest.displayName : (ready?.name ?? known.name);
-  // What its tab and last crumb show: a Nido Page's title, else its name.
+  // What its tab and last crumb show: its title, else its name.
   const shownTitle = top ? nest.displayName : ready ? itemTitle(ready) : known.title;
   const knownModes = known.modes?.modes;
   // A trashed or deleted item shows in its first mode only.

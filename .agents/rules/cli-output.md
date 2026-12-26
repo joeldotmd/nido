@@ -421,9 +421,10 @@ Rules:
   role: `projects`, `pages`, `find`, `create project` and `convert … project`. `list`, `tree`,
   `inspect` and `history` read entries that don't carry the role yet, so they show a Project as a
   Page.
-- A Nido Page (a folder with a `page.md`) shows its title, from Core's item summary, in `pages`,
-  `projects`, `find` and `inspect`. `list`, `tree` and `history` show files and past places, so
-  they keep names and paths. A plain Markdown file has no title and shows its name everywhere.
+- Pages in folder form show their titles in `pages`, `projects`, `find`, and `inspect`. Markdown
+  files directly inside a Collection also show their titles in `pages`, `find`, and `inspect`. Other
+  standalone Markdown files keep their file names. `list`, `tree`, and `history` keep names and
+  paths.
 
 ## Projects output
 
@@ -453,8 +454,8 @@ over that folder's Pages, both in `pages.sortOrder` (Sort by and Order; it has n
 Each heading is the folder's real Nest path, as written on disk, in the path style, or the
 Nest's name in bold for Pages at the Nest top. The rows stay plain.
 By name or kind the folders keep tree order, reversed for Z to A; by a date or size a folder sits
-where its first Page falls. Each row shows the Page's title, its
-Nest path and its type. A plain Markdown file has no title, so its row starts with its name:
+where its first page falls. Each row shows the title, Nest path, and type. Markdown files directly
+inside a Collection show their titles. Other standalone Markdown files show their file names.
 
 ```text
 areas
@@ -480,8 +481,8 @@ projects
 
 `nido find <name>` searches the whole current Nest by name, like the sidebar's name filter,
 ignoring case and accents: exact names first, then names starting with it, then the rest, each
-by `explorer.sortOrder`. Rows look like `pages`'s: a Nido Page's title, or the name of anything
-else, then the Nest path and the type:
+by `explorer.sortOrder`. Rows show the title for pages in folder form and Markdown files directly
+inside a Collection. For everything else, they show the name. The Nest path and type follow.
 
 ```text
 [P]  Notes      areas/notes                     (Page)
@@ -555,7 +556,9 @@ Rules:
 
 `inspect` is the detailed view.
 
-Start with the object's name (a Nido Page's title), then a blank line, then aligned properties:
+Start with the title for a page in folder form or a Markdown file directly inside a Collection. If
+there's no title, use the item's name. Follow the heading with a blank line, then the aligned
+properties.
 
 ```text
 <page> Project

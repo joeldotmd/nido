@@ -16,7 +16,12 @@ import {
 } from "./git-repository.js";
 import { classifyHidden, DEFAULT_HIDDEN_RULES, type HiddenRules } from "./hidden-rules.js";
 import { inspectContent } from "./inspect.js";
-import { listedItem, recordIds, type ListItemsFileSystem } from "./listing.js";
+import {
+  listedItem,
+  recordIds,
+  type CollectionFolders,
+  type ListItemsFileSystem,
+} from "./listing.js";
 import type { PageHeadCache } from "./page-head-cache.js";
 import { ContentInspectError } from "./types.js";
 
@@ -122,6 +127,7 @@ export async function summarizeCatalogEntries(
   const root = resolve(nestRoot);
   const isRepositoryRoot = (absolutePath: string) => hasGitMarker(absolutePath, fs);
   const ids = await recordIds(root, fs);
+  const collectionFolders: CollectionFolders = new Map();
   const summaries: ItemSummary[] = [];
   for (const { entry, hidden } of entries) {
     let discovered;
@@ -131,7 +137,15 @@ export async function summarizeCatalogEntries(
       if (error instanceof ContentInspectError) continue;
       throw error;
     }
-    const item = await listedItem(root, { entry: discovered, hidden }, ids, fs, options.headCache);
+    const item = await listedItem(
+      root,
+      { entry: discovered, hidden },
+      ids,
+      fs,
+      options.headCache,
+      undefined,
+      collectionFolders,
+    );
     if (item) summaries.push(item.summary);
   }
   return summaries;

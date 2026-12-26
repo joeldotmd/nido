@@ -50,8 +50,22 @@ describe("nido inspect", () => {
     expect(await heading("trip-plan")).toBe("Trip Plan");
   });
 
-  test("heads a Markdown file with its name, even with a title of its own", async () => {
+  test("heads a Markdown file outside a Collection with its name, even with a title", async () => {
     expect(await heading("notes.md")).toBe("notes.md");
+  });
+
+  test("heads a Markdown file in a Collection's folder with its title, as a page folder", async () => {
+    await mkdir(join(root, "tasks"));
+    await writeFile(
+      join(root, "tasks", "page.md"),
+      "---\nnido:\n  schema: nido.page.v1\n  collection: {}\n---\n",
+    );
+    await writeFile(join(root, "tasks", "fix-login.md"), "---\ntitle: Sign in bug\n---\nText\n");
+    await writeFile(join(root, "tasks", "write-the-docs.md"), "Text\n");
+    await writeFile(join(root, "tasks", "notes.txt"), "Text\n");
+    expect(await heading("tasks/fix-login.md")).toBe("Sign in bug");
+    expect(await heading("tasks/write-the-docs.md")).toBe("Write The Docs");
+    expect(await heading("tasks/notes.txt")).toBe("notes.txt");
   });
 
   test.if(permissionsApply)(
