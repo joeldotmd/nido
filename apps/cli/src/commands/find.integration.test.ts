@@ -86,7 +86,7 @@ describe("nido find", () => {
     expect(out.every((line) => line.slice(4, 6) === "  " && line.charAt(6) !== " ")).toBe(true);
   });
 
-  test("shows a Nido Page's saved title, and a Markdown file's name even with a title of its own", async () => {
+  test("shows a page's saved title, and a Markdown file's name outside a Collection even with a title", async () => {
     await saveTitle("areas/notes/page.md", "Reading List");
     await writeFile(join(nestPath, "inbox", "notes-draft.md"), "---\ntitle: Draft\n---\n\nText\n");
     const { out } = await find("notes", { types: ["page"] });

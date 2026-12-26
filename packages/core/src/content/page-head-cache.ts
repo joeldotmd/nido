@@ -3,6 +3,7 @@ import { isStampTrusted } from "../filesystem/stamp-trust.js";
 import type { ItemRole } from "./content-contract.js";
 import { parseFrontmatter } from "../utils/frontmatter.js";
 import { invalidPageMetadataMessage, nidoMetadataFrom } from "./page-metadata.js";
+import { readCollection } from "./fields/collection.js";
 import { savedTitle } from "./page-title.js";
 
 /** What a listing needs from a Page's frontmatter. */
@@ -13,6 +14,8 @@ export type PageHead = {
   title: string | null;
   /** Why the `nido:` block is invalid, or null when it's fine or absent. */
   issue: string | null;
+  /** Whether the page is a Collection: its `nido:` has a `collection` key. */
+  collection: boolean;
 };
 
 /**
@@ -64,7 +67,7 @@ async function readStart(
 }
 
 function headFrom(text: string, complete: boolean): PageHead {
-  const none = { id: null, role: null, title: null };
+  const none = { id: null, role: null, title: null, collection: false };
   if (!OPENING.test(text)) return { ...none, issue: null };
   const closing = CLOSING.exec(text);
   if (!closing && !complete) {
@@ -75,19 +78,22 @@ function headFrom(text: string, complete: boolean): PageHead {
   }
   // Without a closing line the whole file is short enough to read as it is.
   const head = closing ? text.slice(0, closing.index + closing[0].length) : text;
-  let data: unknown;
+  let frontmatter: ReturnType<typeof parseFrontmatter>;
   try {
-    data = parseFrontmatter(head).data;
+    frontmatter = parseFrontmatter(head);
   } catch (error) {
     return { ...none, issue: invalidPageMetadataMessage(error) };
   }
+  const { data } = frontmatter;
   // The title sits beside the `nido:` block, so an invalid block leaves it readable.
   const title = savedTitle(data, head);
+  const collection = readCollection(frontmatter) !== null;
   try {
     const metadata = nidoMetadataFrom(data);
-    return { id: metadata?.id ?? null, role: metadata?.role ?? null, title, issue: null };
+    const { id = null, role = null } = metadata ?? {};
+    return { id, role, title, issue: null, collection };
   } catch (error) {
-    return { id: null, role: null, title, issue: invalidPageMetadataMessage(error) };
+    return { id: null, role: null, title, issue: invalidPageMetadataMessage(error), collection };
   }
 }
 

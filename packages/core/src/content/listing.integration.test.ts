@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { buildSampleHome, type SampleNest } from "../testing/sample-home.js";
 import { createId } from "../utils/id.js";
 import { identifyNonPageContent } from "./content-identity.js";
@@ -10,9 +11,12 @@ import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
 import { ensureItemId } from "./item-identity.js";
 import { saveItemIdentityRecord } from "./item-identity-records.js";
 import { readNestCatalog } from "./catalog-items.js";
+import { findItemByPath } from "./item-lookup.js";
 import { listItems } from "./listing.js";
+import { findItemsByName } from "./name-search.js";
 import { pageFolders } from "./page-folders.js";
 import { createPageHeadCache } from "./page-head-cache.js";
+import { listPagesByFolder } from "./pages.js";
 import { moveToTrash } from "./trash.js";
 
 let dir = "";
@@ -155,6 +159,64 @@ describe("listing items", () => {
     });
     // Reading never writes the title it made.
     expect(await readFile(join(root, "trip-plan", "page.md"), "utf8")).toBe("Text\n");
+  });
+
+  test("gives a Markdown file in a Collection's folder a title, as any item there", async () => {
+    const root = join(dir, "collection-titles");
+    const write = async (path: string, text: string) => {
+      await mkdir(join(root, path, ".."), { recursive: true });
+      await writeFile(join(root, path), text);
+    };
+    const nidoBlock = (more = "") => `nido:\n  schema: nido.page.v1\n  id: ${createId()}\n${more}`;
+    await write(
+      "tasks/page.md",
+      `---\n${nidoBlock("  collection:\n    fields:\n      due: {type: date}\n")}---\n# Tasks\n`,
+    );
+    await write("tasks/fix-login.md", `---\ntitle: Fix login\n${nidoBlock()}---\nText\n`);
+    // A file Nido didn't make is an item too.
+    await write("tasks/write-the-docs.md", "Text\n");
+    await write("tasks/2027.md", "---\ntitle: 2027.10\n---\nText\n");
+    await write("tasks/release/page.md", "---\ntitle: The release\n---\nText\n");
+    await write("tasks/notes.txt", "Text\n");
+    // Outside a Collection, a one-file page still has no title.
+    await write("notes/page.md", "Text\n");
+    await write("notes/meeting.md", "---\ntitle: Meeting\n---\nText\n");
+    await write("loose.md", "---\ntitle: Loose\n---\nText\n");
+
+    const titles = async (path: string) =>
+      Object.fromEntries(
+        (await listItems(root, path)).items.map((entry) => [entry.name, entry.title]),
+      );
+    expect(await titles("tasks")).toEqual({
+      "fix-login.md": "Fix login",
+      "write-the-docs.md": "Write The Docs",
+      "2027.md": "2027.10",
+      release: "The release",
+      "notes.txt": null,
+    });
+    expect(await titles("notes")).toEqual({ "meeting.md": null });
+    expect((await titles("."))["loose.md"]).toBeNull();
+    // Looked up alone, as a tab or the breadcrumb does.
+    expect((await findItemByPath(root, "tasks/write-the-docs.md")).title).toBe("Write The Docs");
+    expect((await findItemByPath(root, "notes/meeting.md")).title).toBeNull();
+    // Reading never writes the title it made.
+    expect(await readFile(join(root, "tasks", "write-the-docs.md"), "utf8")).toBe("Text\n");
+  });
+
+  test("an item's title follows its folder becoming a Collection, with the same head cache", async () => {
+    const root = join(dir, "becomes-collection");
+    await mkdir(join(root, "ideas"), { recursive: true });
+    await writeFile(join(root, "ideas", "page.md"), "# Ideas\n");
+    await writeFile(join(root, "ideas", "garden-shed.md"), "Text\n");
+    const headCache = createPageHeadCache();
+    const title = async () =>
+      (await listItems(root, "ideas", { headCache })).items[0]?.title ?? null;
+    expect(await title()).toBeNull();
+    await writeFile(
+      join(root, "ideas", "page.md"),
+      `---\nnido:\n  schema: nido.page.v1\n  id: ${createId()}\n  collection: {}\n---\n# Ideas\n`,
+    );
+    expect(await title()).toBe("Garden Shed");
   });
 
   test("lists symlinks and references without following them", async () => {
@@ -322,5 +384,74 @@ describe("listing Pages only", () => {
     const after = await pagesOnly();
     expect([...after].filter((path) => path.startsWith("archive"))).toEqual([]);
     expect(names(await listItems(nest.path, ".", { pagesOnly: after }))).not.toContain("archive");
+  });
+});
+
+describe("a Markdown file beside a `page.md` that isn't a readable file", () => {
+  const collection = () =>
+    `---\nnido:\n  schema: nido.page.v1\n  id: ${createId()}\n  collection: {}\n---\n`;
+  const FOLDERS = ["broken-link", "folder", "link"];
+  let root = "";
+
+  beforeAll(async () => {
+    root = join(dir, "unreadable-pages");
+    await mkdir(join(root, ".nido"), { recursive: true });
+    for (const folder of FOLDERS) {
+      await mkdir(join(root, folder));
+      await writeFile(join(root, folder, "garden-plan.md"), "Text\n");
+    }
+    await symlink("gone.md", join(root, "broken-link", "page.md"));
+    await mkdir(join(root, "folder", "page.md"));
+    // A folder whose `page.md` is a link isn't a page, whatever the link points to.
+    await writeFile(join(root, "tasks.md"), collection());
+    await symlink("../tasks.md", join(root, "link", "page.md"));
+  });
+
+  const expected = FOLDERS.map((folder) => [`${folder}/garden-plan.md`, null]);
+
+  test("is found by name", async () => {
+    const { items } = await findItemsByName(root, "garden-plan");
+    expect(items.map((found) => [found.path, found.title]).sort()).toEqual(expected);
+  });
+
+  test("is in the Pages list", async () => {
+    const pages = (await listPagesByFolder(root)).flatMap((group) => group.pages);
+    expect(pages.map((page) => [page.path, page.title]).sort()).toEqual([
+      ...expected,
+      ["tasks.md", null],
+    ]);
+  });
+
+  test("is in its folder's listing", async () => {
+    for (const folder of FOLDERS) {
+      expect(item(await listItems(root, folder), "garden-plan.md").title).toBeNull();
+    }
+  });
+
+  test("opens", async () => {
+    for (const folder of FOLDERS) {
+      expect((await findItemByPath(root, `${folder}/garden-plan.md`)).title).toBeNull();
+    }
+  });
+
+  test("is found and opens when `page.md` is a file that can't be read", async () => {
+    const nestRoot = join(dir, "locked-page");
+    const locked = join(nestRoot, "locked", "page.md");
+    await mkdir(join(nestRoot, ".nido"), { recursive: true });
+    await mkdir(join(nestRoot, "locked"));
+    await writeFile(locked, collection());
+    await writeFile(join(nestRoot, "locked", "garden-plan.md"), "Text\n");
+    const fs = {
+      ...nodeFileSystem,
+      readByteChunks: (path: string) => {
+        if (path === locked) throw new Error("EACCES: permission denied");
+        return nodeFileSystem.readByteChunks(path);
+      },
+    };
+    const { items } = await findItemsByName(nestRoot, "garden-plan", { fs });
+    expect(items.map((found) => [found.path, found.title])).toEqual([
+      ["locked/garden-plan.md", null],
+    ]);
+    expect((await findItemByPath(nestRoot, "locked/garden-plan.md", { fs })).title).toBeNull();
   });
 });

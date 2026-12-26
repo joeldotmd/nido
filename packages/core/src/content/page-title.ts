@@ -1,5 +1,5 @@
-// Only a Page in folder form has a title. A standalone Markdown file has none, even with a
-// `title:` of its own.
+// A page in folder form has a title, and so does a Markdown file in a Collection's folder, which is
+// one of its items. Any other standalone Markdown file has none, even with a `title:` of its own.
 
 import { replaceControlCharacters } from "../utils/control-characters.js";
 

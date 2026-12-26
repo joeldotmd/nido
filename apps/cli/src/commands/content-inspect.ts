@@ -32,17 +32,19 @@ export type ContentInspectCommandDeps = {
   ) => Promise<DiscoveryEntry>;
   /** An audio file's details or a video's captions file; nothing for other entries. */
   mediaDetails?: (rootPath: string, entry: DiscoveryEntry) => Promise<MediaDetails>;
-  /** A Nido Page's title; null for other entries. */
+  /** The entry's title, or null when it has none. */
   title?: (rootPath: string, entry: DiscoveryEntry) => Promise<string | null>;
 };
 
-/** A Nido Page's title, as listings give it. Null for anything else, a Markdown file included. */
+/**
+ * A page's title, as listings give it: a page in folder form, or a Markdown file in a Collection's
+ * folder. Null for anything else.
+ */
 export async function readPageTitle(
   rootPath: string,
   entry: DiscoveryEntry,
 ): Promise<string | null> {
-  if (!("kind" in entry) || entry.kind !== "page" || entry.representation !== "page-container")
-    return null;
+  if (!("kind" in entry) || entry.kind !== "page") return null;
   return (await findItemByPath(rootPath, entry.path)).title;
 }
 

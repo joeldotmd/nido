@@ -23,8 +23,9 @@ export type ItemSummary = {
   /** File or folder name, with extension. */
   name: string;
   /**
-   * A Page in folder form's title: its `title:`, or one made from its name when it has none.
-   * Null for everything else, a standalone Markdown file included.
+   * The title of a page in folder form, or of a Markdown file in a Collection's folder: its
+   * `title:`, or one made from its name when it has none. Null for everything else, any other
+   * standalone Markdown file included.
    */
   title: string | null;
   /** Nest-relative POSIX path; "." for the Nest top. */

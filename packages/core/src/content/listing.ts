@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { isInternal } from "./catalog-items.js";
 import type { ItemListing, ItemSummary, SortOrder } from "./content-contract.js";
@@ -53,9 +53,37 @@ export type ListedEntry = { entry: DiscoveryEntry; hidden?: ItemSummary["hidden"
 /** Paths to the IDs in the active identity records, with whether each is a Page's record. */
 export type RecordIds = Map<string, { id: string; page: boolean }>;
 
+/** Folders' paths to whether each is a Collection, so a listing or a search reads each once. */
+export type CollectionFolders = Map<string, Promise<boolean>>;
+
 /**
- * Reads one item's details and, for a Page, its head. Null when the item went away after the
- * folder was read.
+ * A folder counts as a Collection only if its `page.md` is a readable regular file
+ * with `collection:` under `nido:`. Return false on read errors so one unreadable
+ * `page.md` never prevents searching, listing, or opening files beside it.
+ */
+function isCollectionFolder(
+  root: string,
+  folder: string,
+  fs: ListItemsFileSystem,
+  headCache: PageHeadCache | undefined,
+  known: CollectionFolders,
+): Promise<boolean> {
+  const seen = known.get(folder);
+  if (seen) return seen;
+  const read = (async () => {
+    const pagePath = join(root, folder, "page.md");
+    const details = await fs.describe(pagePath);
+    if (details?.kind !== "file") return false;
+    return (await readPageHead(pagePath, details, fs, headCache)).collection;
+  })().catch(() => false);
+  known.set(folder, read);
+  return read;
+}
+
+/**
+ * Reads one item's details and, for a page, its head. A one-file page also reads whether its
+ * folder is a Collection, which gives it a title. Null when the item went away after the folder
+ * was read.
  */
 export async function listedItem(
   root: string,
@@ -64,6 +92,7 @@ export async function listedItem(
   fs: ListItemsFileSystem,
   headCache: PageHeadCache | undefined,
   idMap?: IdMap,
+  collectionFolders: CollectionFolders = new Map(),
 ): Promise<ListedItem | null> {
   const details = await fs.describe(join(root, entry.path));
   if (!details) return null;
@@ -78,10 +107,15 @@ export async function listedItem(
     if (pageDetails !== details) revision += `|${detailsRevision(pageDetails)}`;
     head = await readPageHead(pagePath, pageDetails, fs, headCache);
   }
+  const inCollection =
+    "kind" in entry &&
+    entry.kind === "page" &&
+    entry.representation === "standalone-markdown" &&
+    (await isCollectionFolder(root, posix.dirname(entry.path), fs, headCache, collectionFolders));
   // A Page's record is for a Page only, and any other record for anything else.
   const record = ids.get(entry.path);
   const recordId = record && record.page === (head !== undefined) ? record.id : undefined;
-  const summary = itemSummary({ entry, details, head, recordId, hidden, idMap });
+  const summary = itemSummary({ entry, details, head, inCollection, recordId, hidden, idMap });
   return { summary, revision };
 }
 
@@ -126,8 +160,9 @@ export async function listItems(
   const { headCache } = options;
   const idMap = internal ? undefined : options.idMap;
   // Inside `.nido` and `.git`, items keep the path form.
+  const collectionFolders: CollectionFolders = new Map();
   const listedAt = async (entry: ListedEntry) => {
-    const item = await listedItem(root, entry, ids, fs, headCache, idMap);
+    const item = await listedItem(root, entry, ids, fs, headCache, idMap, collectionFolders);
     if (!item || !internal) return item;
     return { ...item, summary: { ...item.summary, id: null } };
   };

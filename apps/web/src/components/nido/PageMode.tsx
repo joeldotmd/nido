@@ -159,7 +159,7 @@ export function PageMode({
   const blocks = asks ? countBlocks(read.data.blocks) : 0;
   const tooLarge = asks && blocks > warnAbove;
 
-  // Only a Nido Page has a title; it shows once its item is in.
+  // A page in folder form or a file in a Collection has a title; it shows once its item is in.
   const pageTitle = item?.title ?? null;
   const top = pageTitle === null ? null : <PageTitle title={pageTitle} length={pageTitle.length} />;
   const textClass = cn("max-w-4xl", top && "mt-[var(--content-title-gap)]");
