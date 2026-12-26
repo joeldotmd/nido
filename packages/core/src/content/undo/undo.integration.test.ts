@@ -5,7 +5,9 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
+import { createId } from "../../utils/id.js";
 import { refreshNestCatalog } from "../catalog.js";
+import { saveItemIdentityRecord } from "../item-identity-records.js";
 import { listTrash, moveToTrash } from "../trash.js";
 import { deleteItem } from "../trash-delete.js";
 import { restoreFromTrash, restoreTrashEntry } from "../trash-restore.js";
@@ -180,6 +182,58 @@ describe("undoChange", () => {
 
     expect(await text("archive/plan.md")).toBe("# Plan\n");
     expect(await listTrash(nest)).toEqual([]);
+  });
+
+  test("moves a copy to the trash after typing in the original or in a file whose links it updated", async () => {
+    for (const [path, content] of Object.entries({
+      "trip-plan/page.md": "[[itinerary]]\n",
+      "trip-plan/days/itinerary.md": "# Itinerary\n",
+      "other.md": "[[itinerary]]\n",
+    })) {
+      await mkdir(dirname(join(nest, path)), { recursive: true });
+      await writeFile(join(nest, path), content);
+    }
+    for (const path of ["trip-plan", "trip-plan/days/itinerary.md"]) {
+      await saveItemIdentityRecord(nest, {
+        schema: "nido.item-identity.v1",
+        id: createId(),
+        kind: "page",
+        path,
+        status: "active",
+      });
+    }
+    const copied = await transfer("copy", "trip-plan", "archive/trip-plan");
+    expect(await text("trip-plan/page.md")).toBe("[[trip-plan/days/itinerary]]\n");
+    expect(await text("other.md")).toBe("[[trip-plan/days/itinerary]]\n");
+    await writeFile(join(nest, "trip-plan/page.md"), "[[trip-plan/days/itinerary]], typed\n");
+    await writeFile(join(nest, "other.md"), "[[trip-plan/days/itinerary]], typed\n");
+
+    const undo = await undoChange(nest, copied.id, byCli);
+
+    expect(undo.steps).toEqual([
+      { action: "trash", id: expect.any(String), path: "archive/trip-plan" },
+    ]);
+    expect(exists("archive/trip-plan")).toBe(false);
+    expect((await listTrash(nest)).map((row) => row.path)).toEqual(["archive/trip-plan"]);
+    expect(await text("trip-plan/page.md")).toBe("[[trip-plan/days/itinerary]], typed\n");
+    expect(await text("other.md")).toBe("[[trip-plan/days/itinerary]], typed\n");
+
+    await undoChange(nest, undo.id, byCli);
+
+    expect(await text("archive/trip-plan/page.md")).toBe("[[archive/trip-plan/days/itinerary]]\n");
+    expect(await listTrash(nest)).toEqual([]);
+  });
+
+  test("refuses, changing nothing, to undo a copy that changed since", async () => {
+    const copied = await transfer("copy", "inbox/plan.md", "archive/plan.md");
+    await writeFile(join(nest, "archive/plan.md"), "# Plan, edited\n");
+
+    const error = await refusal(undoChange(nest, copied.id, byCli));
+
+    expect(error.message).toBe(
+      "Unable to undo: `archive/plan.md` has changed since the original command ran.",
+    );
+    expect(await text("archive/plan.md")).toBe("# Plan, edited\n");
   });
 
   test("restores a trashed item, and undoing that moves it to the trash again", async () => {

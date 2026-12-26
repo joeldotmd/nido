@@ -489,7 +489,8 @@ export async function writeTransferAudit(
     links: auditLinks(tx),
     // How a finished transfer left things, so its undo can tell whether they changed since.
     digest: done ? await snapshotDigestAt(fs, targetAbsolute) : null,
-    editedFiles: done ? await editedFilesOutside(fs, tx, targetPath) : [],
+    editedFiles:
+      done && tx.operation === "move" ? await editedFilesOutside(fs, tx, targetPath) : [],
     replacedTrashEntryId,
   };
   return writeJsonAtomic(fs, tx.nestRootPath, auditRelativePath(tx.id), record);
