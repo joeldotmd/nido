@@ -8,7 +8,7 @@ import { server } from "@/test/msw-server";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import { renderNido } from "@/test/render-nido";
-import { loadColorize } from "./code/colorize-loader";
+import { loadCodeLanguage } from "@nido/ui/syntax";
 
 /** The tabs in the tabs row, without the activity bar's contexts. */
 const openTabs = () =>
@@ -45,11 +45,10 @@ afterEach(() => {
 });
 
 describe("Page", () => {
-  // Load Monaco and its TypeScript colors first, so the tests only wait on colorizing, never on
-  // that first load: it took over 10s on a busy CI runner. The hook gets its own time for it.
+  // Load TypeScript's grammar first, so the tests only wait on coloring, never on that first
+  // load. The hook gets its own time for it.
   beforeAll(async () => {
-    const { colorize } = await loadColorize();
-    await colorize("const warm = 1;", "ts");
+    await loadCodeLanguage("ts");
   }, 60_000);
 
   it("shows the Page's blocks, its code as a plain code block, without its frontmatter", async () => {
@@ -131,11 +130,11 @@ describe("Page", () => {
     expect(errors).not.toHaveBeenCalled();
   });
 
-  it("draws code as plain text at once, colorizes it, and again on a change to dark", async () => {
-    // What each code block shows when it enters the page. With Monaco loaded, colors land a few
-    // microtasks after the block is drawn, but this observer runs first, so it still sees the
-    // plain text the block is drawn with.
-    const drawn: { text: string; colorized: boolean }[] = [];
+  it("draws code as plain text at once, then colors it, in dark too with no new coloring", async () => {
+    // What each code block shows when it enters the page. With the grammar loaded, colors land a
+    // turn after the block is drawn, but this observer runs first, so it still sees the plain
+    // text the block is drawn with.
+    const drawn: { text: string; colored: boolean }[] = [];
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         for (const node of record.addedNodes) {
@@ -146,7 +145,7 @@ describe("Page", () => {
           for (const block of blocks) {
             drawn.push({
               text: block.querySelector("code")?.textContent ?? "",
-              colorized: block.querySelector("code span[class^='mtk']") !== null,
+              colored: block.querySelector("code span[class^='nido-syntax-']") !== null,
             });
           }
         }
@@ -173,29 +172,22 @@ describe("Page", () => {
     expect(block).toHaveAttribute("data-key", "b7");
     expect(block).toHaveAttribute("data-range", "516-544");
     expect(block?.querySelector("pre.nido-code-block")).toHaveAttribute("data-language", "ts");
-    // The first colorized word, `const`, and the class Monaco gave it.
-    const keyword = () => block?.querySelector("code span[class^='mtk']");
-    // Plain text when drawn, then colorized in the same words.
-    expect(drawn).toContainEqual({ text: "const answer = 42;", colorized: false });
-    expect(drawn.filter(({ colorized }) => colorized)).toEqual([]);
+    // The first colored word, `const`, with the editor's keyword class.
+    const keyword = () => block?.querySelector("code span[class^='nido-syntax-']");
+    // Plain text when drawn, then colored in the same words.
+    expect(drawn).toContainEqual({ text: "const answer = 42;", colored: false });
+    expect(drawn.filter(({ colored }) => colored)).toEqual([]);
     await waitFor(() => expect(keyword()).toHaveTextContent("const"));
+    expect(keyword()).toHaveClass("nido-syntax-keyword");
     expect(block?.querySelector("code")).toHaveTextContent("const answer = 42;");
-    // `mtkN` is a position in the theme's color map, so compare the color `const` is drawn in.
-    const colorOf = () => {
-      const word = keyword();
-      return word ? getComputedStyle(word).color : undefined;
-    };
-    const inLight = colorOf();
-    // A real color, so an empty one can't make the dark check below pass while checking nothing.
-    expect(inLight).toMatch(/^#|^rgb/);
-
-    // In dark, `const` is drawn in the dark theme's keyword color.
+    // In dark, the same word keeps the same class: the class reads a `--syntax-*` variable, which
+    // the dark theme sets, so nothing colors the code again. (Unit tests load no tokens.css, so
+    // the drawn color itself is left to the stories.)
+    const word = keyword();
     router.setSettings(inTheme("nido-dark"));
     await waitFor(() => expect(document.documentElement).toHaveClass("dark"));
-    await waitFor(() => {
-      expect(keyword()).toHaveTextContent("const");
-      expect(colorOf()).not.toBe(inLight);
-    });
+    expect(keyword()).toBe(word);
+    expect(keyword()).toHaveClass("nido-syntax-keyword");
     expect(block?.querySelector("code")).toHaveTextContent("const answer = 42;");
   });
 

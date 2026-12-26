@@ -722,8 +722,8 @@
     margin-block-start: 0;
   }
   /* Code blocks, and blocks shown as their source. */
-  /* Colored code shows a tab two spaces wide, as the colorizer once wrote it. */
-  .nido-markdown :where(.nido-code-colored) {
+  /* A code block shows a tab two spaces wide, colored or not. */
+  .nido-markdown :where([data-nido-code]) {
     tab-size: 2;
   }
   .nido-code-block {

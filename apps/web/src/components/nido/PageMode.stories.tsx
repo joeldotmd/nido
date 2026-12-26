@@ -1,7 +1,7 @@
 import type { SettingsSnapshot } from "@nido/core/settings-contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { demoAnswers } from "@/demo/demo-answers";
 import { SettingsContext } from "@/settings/settings-context";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
@@ -28,7 +28,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A demo Nest Page in Tiptap, under its title, read-only for now: a Nido Page's `title:`, or one made from its name. A plain Markdown file has no title and starts with its own text, its name being in the tab and the breadcrumb. Paragraphs, headings, lists, quotes, code, and callouts' titles and bodies can be typed in and save themselves (the demo stores nothing); a callout's label opens a menu of its kinds. Code shows in plain DOM blocks (`CodeView`), colorized once Monaco loads. A colon fence named after a callout kind (`:::{note}`) is a callout; any other name shows as a plain block with its name as the label. HTML, footnotes, fences whose body is code or data and fences left open show as their source, typed in as plain text under a label naming their kind. Metadata that can't be read gets a notice above the body. Links to items open them, and broken links say why. A Page above the `pages.warnAboveBlocks` setting first offers Open anyway or Open in Source mode. These stories also cover PageEditor, which draws the Page.",
+          "A demo Nest Page in Tiptap, under its title, read-only for now: a Nido Page's `title:`, or one made from its name. A plain Markdown file has no title and starts with its own text, its name being in the tab and the breadcrumb. Paragraphs, headings, lists, quotes, code, and callouts' titles and bodies can be typed in and save themselves (the demo stores nothing); a callout's label opens a menu of its kinds. Code shows in plain DOM blocks (`CodeView`), colored as a chat reply's code is once its grammar, or Shiki, loads. A colon fence named after a callout kind (`:::{note}`) is a callout; any other name shows as a plain block with its name as the label. HTML, footnotes, fences whose body is code or data and fences left open show as their source, typed in as plain text under a label naming their kind. Metadata that can't be read gets a notice above the body. Links to items open them, and broken links say why. A Page above the `pages.warnAboveBlocks` setting first offers Open anyway or Open in Source mode. These stories also cover PageEditor, which draws the Page.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -55,6 +55,92 @@ export const SyntaxTour: Story = {
     await expect(await canvas.findAllByText("HTML")).not.toHaveLength(0);
     await expect(canvas.getByText("A colon fence.").closest("aside")).toHaveTextContent("Note");
     await expect(canvas.getByText("Pancakes").closest("aside")).toHaveClass("nido-fence-plain");
+  },
+};
+
+/** Code blocks in the languages the stories below show, and one no grammar knows. */
+const codeSamples = [
+  [
+    "ts",
+    "export function greet(name: string): string {\n  // Say hello.\n  return `Hello, ${name}!`;\n}",
+  ],
+  [
+    "py",
+    'def total(prices: list[float]) -> float:\n    """Add the prices up."""\n    return sum(prices) * 1.2',
+  ],
+  ["sh", 'if [ -f notes.md ]; then\n  echo "Found $HOME/notes.md"\nfi'],
+  ["json", '{\n  "name": "nido",\n  "private": true,\n  "version": 3\n}'],
+  [
+    "prisma",
+    "model User {\n  id    Int    @id @default(autoincrement())\n  email String @unique\n}",
+  ],
+  ["klingon", "Qapla'! nuqneH?"],
+] as const;
+
+/** The syntax tour's Page, its body only the code blocks above, with the ranges a Nest gives. */
+function codePage() {
+  const tour = demoAnswers.documents["resources/syntax-tour"];
+  if (!tour) throw new Error("No syntax tour.");
+  let text = tour.text.slice(0, tour.frontmatter?.end ?? 0) + "\n";
+  const blocks = codeSamples.map(([lang, code], index) => {
+    const start = text.length;
+    const fence = `\`\`\`${lang}\n`;
+    text += `${fence}${code}\n\`\`\`\n\n`;
+    const end = start + fence.length + code.length + 4;
+    const range = { start, end };
+    const contentRange = { start: start + fence.length, end: start + fence.length + code.length };
+    return {
+      key: `code-${index}`,
+      id: null,
+      range,
+      byteRange: range,
+      contentRange,
+      data: { type: "code" as const, lang, text: code },
+      children: [],
+    };
+  });
+  return { ...tour, text, blocks };
+}
+
+/** The color a code block draws its first word of the `name` color in, and its plain text's. */
+function colorsIn(block: Element, name: string) {
+  const word = block.querySelector(`.nido-syntax-${name}`);
+  const code = block.querySelector("code");
+  if (!word || !code) throw new Error(`No ${name} word in the block.`);
+  return { word: getComputedStyle(word).color, plain: getComputedStyle(code).color };
+}
+
+/**
+ * Code blocks colored as a chat reply's code is: TypeScript, Python, Shell and JSON by their
+ * grammars, Prisma by Shiki, and a language neither knows left plain.
+ */
+export const CodeBlocks: Story = {
+  args: { title: "code-blocks" },
+  parameters: {
+    demoHandlers: [
+      http.get("/v1/nests/:nestId/items/document", () => HttpResponse.json(codePage())),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const blocks = () => [...canvasElement.querySelectorAll("[data-nido-code]")];
+    const block = (lang: string) =>
+      blocks().find((each) => each.querySelector(`pre[data-language="${lang}"]`));
+    await waitFor(() => expect(blocks()).toHaveLength(codeSamples.length), { timeout: 10_000 });
+    // Each known language colors its keywords, Prisma once Shiki loads.
+    for (const lang of ["ts", "py", "sh", "prisma"]) {
+      await waitFor(
+        () => expect(block(lang)?.querySelector(".nido-syntax-keyword")).not.toBeNull(),
+        { timeout: 20_000 },
+      );
+    }
+    await expect(block("json")?.querySelector(".nido-syntax-property")).not.toBeNull();
+    // The class's `--syntax-*` variable is a real color, set apart from the plain text.
+    const ts = colorsIn(block("ts")!, "keyword");
+    await expect(ts.word).toMatch(/^rgb|^oklch|^color/);
+    await expect(ts.word).not.toBe(ts.plain);
+    // No grammar or Shiki language: plain, under the name it was written with.
+    await expect(block("klingon")?.querySelector("[class^='nido-syntax-']")).toBeNull();
+    await expect(block("klingon")).toHaveTextContent("klingon");
   },
 };
 
