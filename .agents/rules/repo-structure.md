@@ -240,7 +240,8 @@ Owns the React Web UI:
 - imports from `@nido/core/durations`, Core's pure duration format, which imports nothing;
 - imports from `@nido/core/trash-text`, the trash's words and times every client shows, which imports only Core's pure duration format (`durations.ts`) and `setting-choices`, both importing nothing;
 - imports from `@nido/core/trash-shows`, which trashed items each list's Trash shows and the words for each, which imports nothing;
-- imports from `@nido/core/markdown-reader`, Core's Markdown reader (`readMarkdownBlocks()`) and the rule for links with a scheme (`schemeLinkTarget()`), which read only the text they're given. Everything it reaches imports only the parser's packages and `uuidv7`, never a Node built-in; `packages/core/src/content/markdown-reader.test.ts` checks it.
+- imports from `@nido/core/markdown-reader`, Core's Markdown reader (`readMarkdownBlocks()`) and the rule for links with a scheme (`schemeLinkTarget()`), which read only the text they're given. Everything it reaches imports only the parser's packages and `uuidv7`, never a Node built-in; `packages/core/src/content/browser-entries.test.ts` checks it;
+- imports from `@nido/core/page-text`, Core's Page writer (`textWithEdits()`, `pageBody()`), which writes edits into a Page's text as a save does, for copying what a Page shows before it has saved. It too reads only the text it's given: everything it reaches imports only the parser's packages, `uuidv7`, `github-slugger`, `get-east-asian-width` and `mdast-util-to-markdown`, never a Node built-in, as `browser-entries.test.ts` checks.
 
 `apps/web/src/core-contract-boundary.test.ts` enforces it.
 

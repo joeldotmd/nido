@@ -446,6 +446,15 @@ const fileMenu = [
   "View details",
 ];
 
+/** A Page's: no Download for a folder Page or a Project, and its two copies after Copy link. */
+const pageMenu = [
+  ...fileMenu.slice(0, fileMenu.indexOf("Rename")),
+  "Copy Page contents",
+  "Copy as plain text",
+  "—",
+  ...fileMenu.slice(fileMenu.indexOf("Rename")).filter((row) => row !== "Download"),
+];
+
 /** An Explorer row's right-click menu, for a file. */
 export const ExplorerRightClick: Story = {
   decorators: movable,
@@ -472,7 +481,7 @@ export const PagesRightClick: Story = {
     const pages = within(await canvas.findByRole("navigation", { name: "Pages" }));
     await userEvent.click(await pages.findByRole("button", { name: "resources contents" }));
     const page = await pages.findByRole("button", { name: "Manual Page" });
-    await expect(await rightClickRows(page)).toEqual(fileMenu.filter((row) => row !== "Download"));
+    await expect(await rightClickRows(page)).toEqual(pageMenu);
   },
 };
 
@@ -484,8 +493,6 @@ export const ProjectsRightClick: Story = {
     await userEvent.click(canvas.getByRole("tab", { name: "Projects" }));
     const projects = within(await canvas.findByRole("navigation", { name: "Projects" }));
     const project = await projects.findByRole("button", { name: "General Project" });
-    await expect(await rightClickRows(project)).toEqual(
-      fileMenu.filter((row) => row !== "Download"),
-    );
+    await expect(await rightClickRows(project)).toEqual(pageMenu);
   },
 };

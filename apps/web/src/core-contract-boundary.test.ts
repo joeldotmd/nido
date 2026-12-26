@@ -9,7 +9,8 @@ import { describe, expect, it } from "vitest";
 // and `@nido/core/trash-shows`, modules that import
 // nothing but erased types (`item-modes` also imports Core's pure media types, and `trash-text`
 // Core's pure duration format and `setting-choices`), and
-// `@nido/core/markdown-reader`, Core's Markdown reader, which reads only the text it's given.
+// `@nido/core/markdown-reader`, Core's Markdown reader, and `@nido/core/page-text`, Core's Page writer,
+// which read only the text they're given.
 const sources = import.meta.glob<string>("/src/**/*.{ts,tsx}", {
   query: "?raw",
   import: "default",
@@ -18,7 +19,7 @@ const sources = import.meta.glob<string>("/src/**/*.{ts,tsx}", {
 
 const ALLOWED_CORE_IMPORTS = [
   /import\s+type\s+\{[^}]*\}\s+from\s+["']@nido\/core\/(?:settings|content|daemon)-contract["'];?/g,
-  /(?:import|export)\s+(?:type\s+)?\{[^}]*\}\s+from\s+["']@nido\/core\/(?:icon-roles|setting-choices|addresses|item-modes|move-review|durations|trash-text|trash-shows|markdown-reader)["'];?/g,
+  /(?:import|export)\s+(?:type\s+)?\{[^}]*\}\s+from\s+["']@nido\/core\/(?:icon-roles|setting-choices|addresses|item-modes|move-review|durations|trash-text|trash-shows|markdown-reader|page-text)["'];?/g,
 ];
 
 function remainingCoreReferences(source: string): boolean {
@@ -53,7 +54,7 @@ describe("Core contract boundary", () => {
     ).toBe(true);
   });
 
-  it("allows plain data and pure functions from icon-roles, setting-choices, addresses, item-modes, move-review, durations, trash-text, trash-shows and markdown-reader only", () => {
+  it("allows plain data and pure functions from icon-roles, setting-choices, addresses, item-modes, move-review, durations, trash-text, trash-shows, markdown-reader and page-text only", () => {
     expect(remainingCoreReferences('import { ICON_ROLES } from "@nido/core/icon-roles";')).toBe(
       false,
     );
@@ -89,6 +90,9 @@ describe("Core contract boundary", () => {
       remainingCoreReferences(
         'import { readMarkdownBlocks, type ParsedBlock } from "@nido/core/markdown-reader";',
       ),
+    ).toBe(false);
+    expect(
+      remainingCoreReferences('import { pageBody, textWithEdits } from "@nido/core/page-text";'),
     ).toBe(false);
     expect(remainingCoreReferences('import * as roles from "@nido/core/icon-roles";')).toBe(true);
     expect(remainingCoreReferences('import { readSettings } from "@nido/core/settings";')).toBe(

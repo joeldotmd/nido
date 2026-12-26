@@ -141,3 +141,23 @@ export const CopyPathPhoneDark: Story = {
   ...CopyPath,
   globals: { viewport: { value: "phone" }, theme: "dark" },
 };
+/** Copy Page contents and Copy as plain text form a separate group after Copy full path. */
+export const CopyAPage: Story = {
+  args: { item: demoItem("inbox/quick-note.md"), link: () => "/n" },
+  decorators: [withWorkspace],
+  play: async ({ canvasElement }) => {
+    fireEvent.contextMenu(within(canvasElement).getByRole("button", { name: "notes" }));
+    const menu = await within(canvasElement.ownerDocument.body).findByRole("menu");
+    const rows = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((row) =>
+      row.getAttribute("role") === "separator" ? "—" : row.textContent,
+    );
+    await expect(rows.slice(rows.indexOf("Copy link"), rows.indexOf("Copy link") + 6)).toEqual([
+      "Copy link",
+      "Copy path",
+      "Copy full path",
+      "—",
+      "Copy Page contents",
+      "Copy as plain text",
+    ]);
+  },
+};

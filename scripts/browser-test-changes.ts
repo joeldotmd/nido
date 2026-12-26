@@ -56,6 +56,28 @@ export const storyCoreFiles = [
   "packages/core/src/content/markdown/wiki-table-syntax.ts",
   "packages/core/src/content/markdown/wiki-table.ts",
   "packages/core/src/utils/id.ts",
+  // Core's Page writer, which Web uses to copy a Page with its unsaved edits.
+  "packages/core/src/content/container-text.ts",
+  "packages/core/src/content/frontmatter-bounds.ts",
+  "packages/core/src/content/link-reference.ts",
+  "packages/core/src/content/page-blocks.ts",
+  "packages/core/src/content/page-text.ts",
+  "packages/core/src/content/page-edit/apply-page-edits.ts",
+  "packages/core/src/content/page-edit/block-place.ts",
+  "packages/core/src/content/page-edit/block-writer.ts",
+  "packages/core/src/content/page-edit/callout-text.ts",
+  "packages/core/src/content/page-edit/edit-reading.ts",
+  "packages/core/src/content/page-edit/edit-region.ts",
+  "packages/core/src/content/page-edit/list-items.ts",
+  "packages/core/src/content/page-edit/list-numbers.ts",
+  "packages/core/src/content/page-edit/markdown-style.ts",
+  "packages/core/src/content/page-edit/start-document.ts",
+  "packages/core/src/content/tables/kept-spacing.ts",
+  "packages/core/src/content/tables/lined-up-table.ts",
+  "packages/core/src/content/tables/table-edit.ts",
+  "packages/core/src/content/tables/table-source.ts",
+  "packages/core/src/content/tables/text-width.ts",
+  "packages/core/src/content/tables/wiki-table-source.ts",
 ] as const;
 
 // Nothing in Web, the API, Core or e2e/ imports these, so they reach neither group.
