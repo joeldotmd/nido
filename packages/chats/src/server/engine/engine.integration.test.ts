@@ -245,7 +245,8 @@ test("a turn runs with the fake agent, from the message to the end marker", asyn
     { id: `${turnId}:1`, title: "Read answer.ts", status: "finished" },
     { id: `${turnId}:2`, title: "bun test", status: "finished" },
   ]);
-  expect(steps[1]?.response).toContain("1 pass");
+  // The command's output, sent as its terminal, is the step's response.
+  expect(steps[1]?.response).toBe("1 pass\n0 fail\n");
 
   const state = await readThreadState(places());
   expect(state?.sessions).toEqual([
@@ -255,6 +256,17 @@ test("a turn runs with the fake agent, from the message to the end marker", asyn
   expect(await readEvents(places())).toEqual([]);
   expect(chat.events.since()).toEqual([]);
   expect(logged).toEqual([]);
+});
+
+test("saves command output from version 1 _meta fields as the step response", async () => {
+  protocol = { v1Only: true };
+  const { chat } = await openChat("steps");
+  await within((await send(chat, "Do the tests pass?")).ended);
+  const steps = await readSteps(places());
+  expect(steps.map(({ kind, response }) => ({ kind, response }))).toEqual([
+    { kind: "read", response: "export const answer = 41;\n" },
+    { kind: "execute", response: "1 pass\n0 fail\n" },
+  ]);
 });
 
 test("the turn waits for an answer in the dock, and counts the lines the edit changed", async () => {

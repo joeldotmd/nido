@@ -1,5 +1,6 @@
 import {
   answerRequest,
+  loadStep,
   newMessageKey,
   sendMessage,
   stopChat,
@@ -13,13 +14,14 @@ import {
   PermissionCard,
   useChatStream,
 } from "@nido/chats/screens";
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
 import { installableAgents, isChatsNotRunning, useChatAgents } from "@/api/chats-queries";
 import { WithoutTab } from "@/routes/WithoutTab";
 import { useCommandShortcuts, useShortcutHint } from "../nido/keyboard-shortcuts";
 import { LoadError } from "../nido/LoadError";
 import { chatTabKey, useWorkspace } from "../nido/workspace-context";
+import { useMediaQuery } from "../nido/use-media-query";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
@@ -29,7 +31,8 @@ import { useBottomStaysPut } from "./use-bottom-stays-put";
  * the box to write to its agent at the bottom. A request the agent waits on shows in a card above
  * the box, the oldest first, until it's answered. When it can't load, why, with Try again; when it
  * can't load again after the server lost its events, the same above the chat, which stops there
- * until Try again.
+ * until Try again. A step opens its details from the steps route: under its row, or on a phone in a
+ * sheet.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -42,6 +45,11 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const head = timeline?.head ?? null;
   const title = head?.title ?? null;
   const working = head?.state === "running" || head?.state === "waiting";
+  const phone = useMediaQuery(PHONE);
+  const loadChatStep = useCallback(
+    (stepId: string, signal: AbortSignal) => loadStep(host, chatId, stepId, signal),
+    [host, chatId],
+  );
   const agents = useChatAgents();
   const agent = head?.next.agent ?? null;
   const nameOf = (id: string) => agents.data?.agents.find((each) => each.id === id)?.name ?? id;
@@ -131,7 +139,16 @@ export function ChatPage({ chatId }: { chatId: string }) {
         <>
           {/* A held chat keeps its tab, so this error isn't in `WithoutTab`. */}
           {error !== null ? <ChatLoadError error={error} onRetry={retry} /> : null}
-          <ChatView items={timeline?.items ?? null} agentName={turnAgentName} working={working} />
+          <ChatView
+            items={timeline?.items ?? null}
+            agentName={turnAgentName}
+            working={working}
+            phone={phone}
+            loadStep={loadChatStep}
+            stepLoadError={(stepError, retryStep) => (
+              <LoadError subject="step" error={stepError} onRetry={retryStep} />
+            )}
+          />
         </>
       )}
     </WorkspacePage>
@@ -197,6 +214,8 @@ function useTypingGoesToBox(
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [boxRef]);
 }
+
+const PHONE = "(max-width: 639px)";
 
 function ChatLoadError({ error, onRetry }: { error: unknown; onRetry(): void }) {
   return (

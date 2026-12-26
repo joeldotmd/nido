@@ -750,6 +750,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.chats.step.open": {
+    title: "Open chat step",
+    keywords: ["step", "open", "details", "chevron", "expand"],
+    default: { library: "hugeicons", name: "ChevronRightIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.state.checked": {
     title: "All checkmarks",
     keywords: ["check", "checkmark", "tick", "selected", "done"],

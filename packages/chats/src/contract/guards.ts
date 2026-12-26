@@ -15,6 +15,7 @@ import type {
   NewThreadAnswer,
   RequestAnswered,
   SendMessageAnswer,
+  StepAnswer,
   StopAnswer,
   ThreadAnswer,
   ThreadListAnswer,
@@ -242,6 +243,47 @@ export function isNewThreadAnswer(value: unknown): value is NewThreadAnswer {
 
 export function isFolderCheckAnswer(value: unknown): value is FolderCheckAnswer {
   return isRecord(value) && isString(value.folder);
+}
+
+const stepKinds = new Set([
+  "read",
+  "edit",
+  "delete",
+  "move",
+  "search",
+  "execute",
+  "think",
+  "fetch",
+  "switch-mode",
+  "other",
+]);
+const stepStatuses = new Set([
+  "pending",
+  "running",
+  "finished",
+  "failed",
+  "stopped",
+  "waiting",
+  "denied",
+]);
+
+export function isStepAnswer(value: unknown): value is StepAnswer {
+  if (!isRecord(value) || !isRecord(value.step)) return false;
+  const { step } = value;
+  return (
+    isString(step.id) &&
+    isString(step.turnId) &&
+    stepKinds.has(String(step.kind)) &&
+    isString(step.title) &&
+    isStringOrNull(step.request) &&
+    isStringOrNull(step.response) &&
+    (step.responseCut === null ||
+      (isRecord(step.responseCut) && isCount(step.responseCut.bytes))) &&
+    Array.isArray(step.locations) &&
+    stepStatuses.has(String(step.status)) &&
+    isString(step.startedAt) &&
+    isStringOrNull(step.endedAt)
+  );
 }
 
 export function isTimelineWindow(value: unknown): value is TimelineWindow {

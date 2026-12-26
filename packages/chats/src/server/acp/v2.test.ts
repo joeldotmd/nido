@@ -32,6 +32,60 @@ describe("version 2 updates as engine events", () => {
     });
   });
 
+  test("matches terminal output to a step by its terminal reference or by matching IDs", () => {
+    const steps = new KnownSteps();
+    const base64 = (text: string) => Buffer.from(text).toString("base64");
+    event(
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "tool-1",
+        kind: "execute",
+        content: [{ type: "terminal", terminalId: "term-9" }],
+      },
+      steps,
+    );
+    event({ sessionUpdate: "tool_call_update", toolCallId: "tool-2", kind: "execute" }, steps);
+    // A whole copy, with a terminal's line ends as \n.
+    expect(
+      event(
+        {
+          sessionUpdate: "terminal_update",
+          terminalId: "term-9",
+          output: { data: base64("1 pass\r\n") },
+        },
+        steps,
+      ),
+    ).toEqual({
+      sessionId,
+      type: "step-change",
+      change: { id: "tool-1", output: { text: "1 pass\n", append: false } },
+    });
+    // The next bytes, for the step named like its terminal.
+    expect(
+      event(
+        { sessionUpdate: "terminal_output_chunk", terminalId: "tool-2", data: base64("héllo") },
+        steps,
+      ),
+    ).toEqual({
+      sessionId,
+      type: "step-change",
+      change: { id: "tool-2", output: { text: "héllo", append: true } },
+    });
+    // A terminal no step shows, and an update without output, change nothing.
+    expect(
+      event(
+        { sessionUpdate: "terminal_output_chunk", terminalId: "elsewhere", data: base64("x") },
+        steps,
+      ),
+    ).toBeUndefined();
+    expect(
+      event(
+        { sessionUpdate: "terminal_update", terminalId: "term-9", exitStatus: { exitCode: 0 } },
+        steps,
+      ),
+    ).toBeUndefined();
+  });
+
   test("keeps steps apart by session", () => {
     const steps = new KnownSteps();
     const update = { sessionUpdate: "tool_call_update", toolCallId: "tool-1" } as const;
