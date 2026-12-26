@@ -226,6 +226,68 @@ describe("applyPageEdits: inside a list item", () => {
   });
 });
 
+// A paragraph before a list and its new first item share a text offset. Write the paragraph first
+// or Markdown reads it as part of the item. At the end of a list, the item comes first.
+describe("applyPageEdits: two blocks put in at one place in the text", () => {
+  const item = (value: string): EditBlock =>
+    block({ type: "list-item", checked: null, inline: [text(value)] });
+
+  test("a paragraph right before a list and a new first item", () => {
+    expect(
+      written(
+        "Intro.\n\n- A stays.\n- B stays.\n\nEnd.\n",
+        edit(null, 1, 1, paragraph("Put in by me.")),
+        edit("b1", 0, 0, item("Top mine.")),
+      ),
+    ).toBe("Intro.\n\nPut in by me.\n\n- Top mine.\n- A stays.\n- B stays.\n\nEnd.\n");
+  });
+
+  test("the same as the file's first block", () => {
+    expect(
+      written(
+        "- A stays.\n- B stays.\n",
+        edit(null, 0, 0, paragraph("Put in by me.")),
+        edit("b0", 0, 0, item("Top mine.")),
+      ),
+    ).toBe("Put in by me.\n\n- Top mine.\n- A stays.\n- B stays.\n");
+  });
+
+  test("the same inside a quote", () => {
+    expect(
+      written(
+        "> Intro.\n>\n> - A stays.\n> - B stays.\n",
+        edit("b0", 1, 1, paragraph("Put in by me.")),
+        edit("b0.1", 0, 0, item("Top mine.")),
+      ),
+    ).toBe("> Intro.\n>\n> Put in by me.\n>\n> - Top mine.\n> - A stays.\n> - B stays.\n");
+  });
+
+  test("three levels: before a quote, at its start, and at the start of its list", () => {
+    expect(
+      written(
+        "Intro.\n\n> - A.\n",
+        edit(null, 1, 1, paragraph("P.")),
+        edit("b1", 0, 0, paragraph("Q0.")),
+        edit("b1.0", 0, 0, item("I0.")),
+      ),
+    ).toBe("Intro.\n\nP.\n\n> Q0.\n>\n> - I0.\n> - A.\n");
+  });
+
+  test("at a container's end the inner block still goes first", () => {
+    expect(
+      written("- a\n- b\n", edit("b0", 2, 2, item("c")), edit(null, 1, 1, paragraph("After."))),
+    ).toBe("- a\n- b\n- c\n\nAfter.\n");
+    expect(
+      written(
+        "> - a\n",
+        edit("b0.0", 1, 1, item("b")),
+        edit("b0", 1, 1, paragraph("After.")),
+        edit(null, 1, 1, paragraph("Out.")),
+      ),
+    ).toBe("> - a\n> - b\n>\n> After.\n\nOut.\n");
+  });
+});
+
 describe("applyPageEdits: block IDs", () => {
   const MARKED = `<!-- nido:block-id=${ID} -->\none\n\ntwo\n`;
 

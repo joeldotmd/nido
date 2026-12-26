@@ -1,5 +1,13 @@
 import { chmod, readFile } from "node:fs/promises";
-import { editorSelection, endOf, mod, openPage, saved } from "../support/page-typing.js";
+import {
+  cursorBlock,
+  editorSelection,
+  endOf,
+  mod,
+  openPage,
+  saved,
+  startOf,
+} from "../support/page-typing.js";
 import { expect, test } from "../support/fixtures.js";
 
 /**
@@ -286,4 +294,43 @@ test("a refused paragraph added above a block, then the block refused too: what'
     .poll(() => saved(page, file))
     .toMatch(/One\.\n\nNEW above\n\nTwo\. too\n\nThree\. c\n/);
   await expect(marks).toHaveCount(0);
+});
+
+// Block saves until the paragraph and the new first item are ready to save together. After the
+// retry, the paragraph should still sit above the list.
+test("a paragraph typed right before a list and a new first item, saved together: each stays as typed", async ({
+  page,
+  nido,
+}) => {
+  const list = "Intro.\n\n- A stays.\n- B stays.\n\nEnd.\n";
+  const { file, opened } = await openPage(page, nido, "save-down-before-list", list);
+  await page.route(saves, (route) => route.abort("connectionrefused"));
+
+  await endOf(page, "Intro.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Put in by me.");
+  await startOf(page, "A stays.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(() => cursorBlock(page)).toBe("");
+  await page.keyboard.type("Top mine.");
+  const failed = page.getByRole("dialog", { name: "Unable to save “notes.md”" });
+  await expect(failed).toContainText(/Trying again in \d+ seconds?\./);
+  expect(await readFile(file, "utf8")).toBe(opened);
+
+  await page.unroute(saves);
+  await expect
+    .poll(() => saved(page, file), { timeout: 15_000 })
+    .toBe(
+      opened.replace(
+        list,
+        "Intro.\n\nPut in by me.\n\n- Top mine.\n- A stays.\n- B stays.\n\nEnd.\n",
+      ),
+    );
+  await expect(page.locator(".nido-page-content .ProseMirror > *")).toHaveText([
+    "Intro.",
+    "Put in by me.",
+    "Top mine.A stays.B stays.",
+    "End.",
+  ]);
 });
