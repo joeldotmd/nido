@@ -89,6 +89,8 @@ A PR is also ready only when it merges cleanly into the latest `main`. Check it 
 
 If CI fails, fix it when the change caused it. If it's a known flaky test that has nothing to do with the change, rerun the failed job once (`gh run rerun <run-id> --failed`) and say so in the PR.
 
+If GitHub cancels a macOS job after about 15 minutes with no runner and no steps, let `.github/workflows/rerun-dropped.yml` retry it automatically. Don’t rerun it by hand before the third CI attempt.
+
 `.agents/rules/testing.md` owns how tests should be designed. This file owns which evidence is required before completion.
 
 ## 1. Type Checking
