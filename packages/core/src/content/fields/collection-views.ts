@@ -9,6 +9,7 @@
 //     sort: [{field: due, order: ascending}]
 //     group: status
 //     show: [status, priority, due]
+//     checkbox: true
 //
 // A view, condition, sort or shown field that can't be read is left out with an issue; the file
 // stays as it is.
@@ -64,6 +65,11 @@ export interface CollectionView {
   group: string | null;
   /** The fields shown, besides the title, in order. */
   show: string[];
+  /**
+   * Enable a Done checkbox for each list item. Omit this setting when off. Tables and boards retain
+   * the setting for a switch back to list layout.
+   */
+  checkbox?: boolean;
 }
 
 /** What in a name keeps it from naming a view, as "has … in its name" says it. */
@@ -346,6 +352,17 @@ class ViewReader {
     return field.name;
   }
 
+  checkbox(view: Record<string, unknown>): boolean {
+    const { checkbox } = view;
+    if (typeof checkbox === "boolean") return checkbox;
+    if (checkbox !== undefined && checkbox !== null) {
+      this.problem(
+        `has ${this.spelling.setting(view, "checkbox")}, which isn't \`true\` or \`false\`.`,
+      );
+    }
+    return false;
+  }
+
   show(written: unknown): string[] {
     if (written === undefined || written === null) return [];
     if (!Array.isArray(written)) {
@@ -423,6 +440,7 @@ export function readCollectionViews(
       sort: reader.sort(view.sort),
       show: reader.show(view.show),
     };
+    if (reader.checkbox(view)) read.checkbox = true;
     if (limit.reached) break;
     views.push(read);
   }

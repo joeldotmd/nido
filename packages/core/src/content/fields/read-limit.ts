@@ -4,6 +4,14 @@ import type { Frontmatter } from "./spelling.js";
 /** How much of any page's fields and views is read, in values and characters. */
 const MOST_READ = 2 * 64 * 1024;
 
+/** Describe what Core skipped when it reached the read limit. */
+const stopped = (what: "fields" | "fields and views") =>
+  `The page repeats too much through YAML aliases, so the rest of its ${what} aren't read.`;
+
+/** Find the warning that Core stopped reading Collection fields or views. */
+export const unreadRest = (issues: readonly FieldIssue[]): FieldIssue | undefined =>
+  issues.find((issue) => issue.message === stopped("fields and views"));
+
 /**
  * Counts what's read of one page's field definitions and views. A YAML alias can use a list again
  * and again, so a short page can hold more than there's time or memory to read. Past the limit,
@@ -63,12 +71,7 @@ export class ReadLimit {
     }
     if (more) listed.push(fieldIssue(null, "The page has more problems than these."));
     if (this.reached) {
-      listed.push(
-        fieldIssue(
-          null,
-          `The page repeats too much through YAML aliases, so the rest of its ${what} aren't read.`,
-        ),
-      );
+      listed.push(fieldIssue(null, stopped(what)));
     }
     return listed;
   }

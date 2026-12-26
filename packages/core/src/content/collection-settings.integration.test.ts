@@ -1,0 +1,1202 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseFrontmatter } from "../utils/frontmatter.js";
+import {
+  changeCollection,
+  type CollectionViewInput,
+  type CollectionChange,
+  type CollectionChangeOutcome,
+  type CollectionChangeRefusal,
+  type CollectionChangeRequest,
+  type ViewSettings,
+} from "./collection-settings.js";
+import { readCollection } from "./fields/collection.js";
+import type { FieldIssue } from "./fields/field-definitions.js";
+import type { PageFieldChange } from "./page-own-fields.js";
+
+let nest = "";
+
+beforeEach(async () => {
+  nest = await mkdtemp(join(tmpdir(), "nido-collection-settings-"));
+});
+
+afterEach(async () => {
+  await rm(nest, { recursive: true, force: true });
+});
+
+const VIEW_LINES = {
+  thisWeek: [
+    "      - name: This week",
+    "        layout: list",
+    "        filter:",
+    "          all:",
+    "            - {field: due, is: this-week}",
+    "            - {field: status, not-in-group: done}",
+    "        # soonest first",
+    "        sort: [{field: due, order: ascending}]",
+    "        show: [status, priority, due]",
+  ],
+  board: [
+    "      - name: Board",
+    "        layout: board",
+    "        group: status",
+    "        show: [priority, due]",
+  ],
+  all: [
+    "      - name: All",
+    "        layout: table",
+    "        sort: [{field: due, order: ascending}]",
+    "        show: [status, priority, tags, due]",
+  ],
+};
+
+const TASKS = [
+  "---",
+  "title: Tasks",
+  "nido:",
+  "  schema: nido.page.v1",
+  "  id: 0194f1a2-6b10-7aa2-8c44-1f0e9d2b7c55",
+  "  collection:",
+  "    fields:",
+  "      status:",
+  "        type: status",
+  "        choices:",
+  "          - {name: Not started, group: to-do}",
+  "          - {name: In progress, group: in-progress, color: blue}",
+  "          - {name: Done, group: done, color: green}",
+  "      priority: {type: single-choice, choices: [{name: Low}, {name: High}]}",
+  "      tags: {type: multi-choice, choices: [{name: login}, {name: web}]}",
+  "      due: {type: date} # the day it's due",
+  "    views:",
+  ...VIEW_LINES.thisWeek,
+  ...VIEW_LINES.board,
+  ...VIEW_LINES.all,
+  "---",
+  "The team's tasks.",
+  "",
+].join("\n");
+
+const FIX_LOGIN = [
+  "---",
+  "title: Fix login",
+  "status: In progress # started Monday",
+  "priority: High",
+  "tags: [login, web]",
+  "due: 2027-01-15",
+  "---",
+  "Body.",
+  "",
+].join("\n");
+
+const GATE = [
+  "---",
+  "title: Fix the gate",
+  "status: Done",
+  "nido:",
+  "  schema: nido.page.v1",
+  "  id: 0194f1a2-7c3e-7d40-9b1a-5e2c8f6a1d03",
+  "  fields:",
+  "    status: {type: text}",
+  "---",
+  "",
+].join("\n");
+
+const NO_STATUS = ["---", "title: Plan the week", "priority: Low", "---", ""].join("\n");
+
+const revisionOf = (text: string) => createHash("sha256").update(text).digest("hex");
+
+async function write(path: string, text: string) {
+  await mkdir(join(nest, path, ".."), { recursive: true });
+  await writeFile(join(nest, path), text);
+  return revisionOf(text);
+}
+
+const read = (path: string) => readFile(join(nest, path), "utf8");
+
+async function writeTasks() {
+  await write("Tasks/page.md", TASKS);
+  await write("Tasks/fix-login.md", FIX_LOGIN);
+  await write("Tasks/gate/page.md", GATE);
+  await write("Tasks/plan-the-week.md", NO_STATUS);
+}
+
+/** Apply the change to the current revision unless the test supplies another one. */
+async function change(
+  made: CollectionChange,
+  path = "Tasks",
+  extra: Partial<CollectionChangeRequest> = {},
+) {
+  const revision = revisionOf(await read(join(path, "page.md")));
+  return changeCollection(nest, path, { revision, change: made, ...extra });
+}
+
+/** Replace the first occurrence of `from`. Fail the test if it's missing. */
+function replaced(text: string, from: string, to: string): string {
+  expect(text).toContain(from);
+  return text.replace(from, to);
+}
+
+const lines = (each: string[]) => each.map((line) => `${line}\n`).join("");
+
+/** Read the Collection from the supplied page text. */
+function collectionOf(text: string) {
+  const { data, matter } = parseFrontmatter(text);
+  return readCollection({ data, matter });
+}
+
+/** Build the expected save result from the updated text. */
+function saved(
+  text: string,
+  extra: Partial<Extract<CollectionChangeOutcome, { status: "saved" }>> = {},
+): CollectionChangeOutcome {
+  return {
+    status: "saved",
+    text,
+    revision: revisionOf(text),
+    issues: [],
+    view: null,
+    skipped: [],
+    ...extra,
+  };
+}
+
+describe("a view", () => {
+  test("is added at the end, every other line kept, and a taken name gets (2), then (3)", async () => {
+    await writeTasks();
+    const view: CollectionViewInput = {
+      name: "Board",
+      layout: "board",
+      group: "status",
+      show: ["due"],
+    };
+    const outcome = await change({ kind: "add-view", view });
+    const after = replaced(
+      TASKS,
+      lines(VIEW_LINES.all),
+      lines([
+        ...VIEW_LINES.all,
+        "      - name: Board (2)",
+        "        layout: board",
+        "        group: status",
+        "        show: [due]",
+      ]),
+    );
+    expect(await read("Tasks/page.md")).toBe(after);
+    expect(outcome).toEqual(saved(after, { view: "Board (2)" }));
+    expect(await change({ kind: "add-view", view })).toMatchObject({ view: "Board (3)" });
+  });
+
+  test("is written with its filter, sort and shown fields, and only what it has", async () => {
+    await writeTasks();
+    await change({
+      kind: "add-view",
+      view: {
+        name: "  Soon  ",
+        layout: "list",
+        filter: {
+          match: "all",
+          parts: [
+            { field: "due", op: "is", value: "overdue" },
+            { match: "any", parts: [{ field: "tags", op: "has", value: "web" }] },
+          ],
+        },
+        sort: [{ field: "due", order: "descending" }],
+        group: null,
+        show: [],
+        checkbox: true,
+      },
+    });
+    expect(await read("Tasks/page.md")).toContain(
+      lines([
+        "      - name: Soon",
+        "        layout: list",
+        "        filter: {all: [{field: due, is: overdue}, {any: [{field: tags, has: web}]}]}",
+        "        sort: [{field: due, order: descending}]",
+        "        checkbox: true",
+      ]),
+    );
+    await change({ kind: "add-view", view: { name: "Later", layout: "list", checkbox: false } });
+    expect(await read("Tasks/page.md")).toContain(
+      lines(["      - name: Later", "        layout: list", "---"]),
+    );
+  });
+
+  test("is renamed in its line alone, and a rename to a taken or bad name is refused", async () => {
+    await writeTasks();
+    const outcome = await change({ kind: "rename-view", name: "Board", to: "Columns" });
+    const after = replaced(TASKS, "      - name: Board\n", "      - name: Columns\n");
+    expect(await read("Tasks/page.md")).toBe(after);
+    expect(outcome).toEqual(saved(after));
+    const refusals: [CollectionChange, CollectionChangeRefusal][] = [
+      [{ kind: "rename-view", name: "Columns", to: "All" }, "name-taken"],
+      [{ kind: "rename-view", name: "Columns", to: "A, B" }, "bad-name"],
+      [{ kind: "rename-view", name: "Columns", to: "  " }, "bad-name"],
+      [{ kind: "rename-view", name: "Board", to: "Cards" }, "no-such-view"],
+    ];
+    for (const [made, reason] of refusals) {
+      expect(await change(made)).toEqual({ status: "refused", reason });
+    }
+    expect(await read("Tasks/page.md")).toBe(after);
+  });
+
+  test("is renamed with a setting it can't use, which the answer still names", async () => {
+    await writeTasks();
+    await change({ kind: "field", change: { kind: "type", name: "status", type: "text" } });
+    const message = "groups by `status`, which isn't a status or single choice field.";
+    expect(await change({ kind: "rename-view", name: "Board", to: "Columns" })).toMatchObject({
+      status: "saved",
+      issues: [{ kind: "view", name: "Columns", message: `The view Columns ${message}` }],
+    });
+    // The existing grouping issue doesn't prevent a valid change to the visible fields.
+    const settings = { show: ["priority"] };
+    expect(await change({ kind: "view", name: "Columns", settings })).toMatchObject({
+      status: "saved",
+      issues: [{ name: "Columns" }],
+    });
+    expect(
+      await change({ kind: "view", name: "Columns", settings: { show: ["owner"] } }),
+    ).toMatchObject({ status: "refused", reason: "bad-view", issues: [{ name: "Columns" }] });
+  });
+
+  test("isn't added with a bad name or a setting it can't use", async () => {
+    await writeTasks();
+    expect(await change({ kind: "add-view", view: { name: "A, B", layout: "list" } })).toEqual({
+      status: "refused",
+      reason: "bad-name",
+    });
+    expect(
+      await change({ kind: "add-view", view: { name: "New", layout: "list", show: ["owner"] } }),
+    ).toMatchObject({ status: "refused", reason: "bad-view", issues: [{ name: "New" }] });
+    expect(await read("Tasks/page.md")).toBe(TASKS);
+  });
+
+  test("is found by its name without the spaces around it, the first that can be read", async () => {
+    const twice = TASKS.replace(
+      "- name: Board\n",
+      '- {name: Board, layout: grid}\n      - name: " Board "\n',
+    );
+    await write("Tasks/page.md", twice);
+    await change({ kind: "view", name: "Board", settings: { layout: "table" } });
+    expect(await read("Tasks/page.md")).toBe(replaced(twice, "layout: board", "layout: table"));
+  });
+
+  test("keeps its text when it's given the name or settings it has", async () => {
+    const spaced = TASKS.replace("show: [priority, due]", "show: [ priority, due ]");
+    await write("Tasks/page.md", spaced);
+    expect(await change({ kind: "rename-view", name: "Board", to: "Board" })).toMatchObject({
+      status: "saved",
+    });
+    await change({ kind: "view", name: "Board", settings: { show: ["priority", "due"] } });
+    expect(await read("Tasks/page.md")).toBe(spaced);
+    await change({ kind: "view", name: "All", settings: { sort: [] } });
+    expect(collectionOf(await read("Tasks/page.md"))?.issues).toEqual([]);
+    expect(await read("Tasks/page.md")).toContain("        layout: table\n        show: [status");
+  });
+
+  test("is removed with its lines", async () => {
+    await writeTasks();
+    const outcome = await change({ kind: "remove-view", name: "Board" });
+    const after = replaced(TASKS, lines(VIEW_LINES.board), "");
+    expect(await read("Tasks/page.md")).toBe(after);
+    expect(outcome).toEqual(saved(after));
+    expect(await change({ kind: "remove-view", name: "Board" })).toEqual({
+      status: "refused",
+      reason: "no-such-view",
+    });
+  });
+
+  test("order is changed, each view with its lines and comments", async () => {
+    await writeTasks();
+    const outcome = await change({ kind: "order-views", names: ["All", "This week", "Board"] });
+    const after = replaced(
+      TASKS,
+      lines([...VIEW_LINES.thisWeek, ...VIEW_LINES.board, ...VIEW_LINES.all]),
+      lines([...VIEW_LINES.all, ...VIEW_LINES.thisWeek, ...VIEW_LINES.board]),
+    );
+    expect(await read("Tasks/page.md")).toBe(after);
+    expect(outcome).toEqual(saved(after));
+    for (const names of [
+      ["All", "Board"],
+      ["All", "All", "Board"],
+      ["All", "This week", "Cards"],
+    ]) {
+      expect(await change({ kind: "order-views", names })).toEqual({
+        status: "refused",
+        reason: "view-order",
+      });
+    }
+  });
+
+  test("a view nobody can read keeps its place when the others are ordered", async () => {
+    const unread = TASKS.replace(
+      lines(VIEW_LINES.board),
+      lines(["      - name: Later", ...VIEW_LINES.board]),
+    );
+    await write("Tasks/page.md", unread);
+    await change({ kind: "order-views", names: ["All", "Board", "This week"] });
+    const names = [...(await read("Tasks/page.md")).matchAll(/- name: (.+)/gu)].map(
+      (found) => found[1],
+    );
+    expect(names).toEqual(["All", "Later", "Board", "This week"]);
+  });
+});
+
+describe("changing one view", () => {
+  const changes: {
+    settings: Extract<CollectionChange, { kind: "view" }>["settings"];
+    from: string[];
+    to: string[];
+  }[] = [
+    {
+      settings: { layout: "table" },
+      from: ["        layout: board"],
+      to: ["        layout: table"],
+    },
+    {
+      settings: { group: "priority", show: ["due", "status"] },
+      from: ["        group: status", "        show: [priority, due]"],
+      to: ["        group: priority", "        show: [due, status]"],
+    },
+    {
+      settings: {
+        filter: { match: "all", parts: [{ field: "status", op: "in-group", value: "done" }] },
+      },
+      from: ["        show: [priority, due]"],
+      to: [
+        "        show: [priority, due]",
+        "        filter: {all: [{field: status, in-group: done}]}",
+      ],
+    },
+    {
+      settings: { sort: [{ field: "priority", order: "descending" }], group: null },
+      from: ["        group: status", "        show: [priority, due]"],
+      to: ["        show: [priority, due]", "        sort: [{field: priority, order: descending}]"],
+    },
+    {
+      settings: { checkbox: true },
+      from: ["        show: [priority, due]"],
+      to: ["        show: [priority, due]", "        checkbox: true"],
+    },
+  ];
+
+  for (const { settings, from, to } of changes) {
+    test(`never changes the fields or another view: ${Object.keys(settings).join(", ")}`, async () => {
+      await writeTasks();
+      const before = collectionOf(TASKS);
+      const outcome = await change({ kind: "view", name: "Board", settings });
+      const text = await read("Tasks/page.md");
+      // Everything before and after the edited view should match the original text.
+      const boardFrom = TASKS.indexOf(lines(VIEW_LINES.board));
+      const boardTo = boardFrom + lines(VIEW_LINES.board).length;
+      const tail = TASKS.slice(boardTo);
+      expect(text.startsWith(TASKS.slice(0, boardFrom))).toBe(true);
+      expect(text.endsWith(tail)).toBe(true);
+      const after = collectionOf(text);
+      expect(after?.fields).toEqual(before!.fields);
+      expect(after?.views.filter((view) => view.name !== "Board")).toEqual(
+        before!.views.filter((view) => view.name !== "Board"),
+      );
+      expect(text.slice(boardFrom, text.length - tail.length)).toBe(
+        lines(VIEW_LINES.board).replace(lines(from), lines(to)),
+      );
+      expect(outcome).toEqual(saved(text));
+    });
+  }
+
+  test("takes the checkbox out when it's off, and keeps it through another layout", async () => {
+    const on = TASKS.replace("layout: list", "layout: list\n        checkbox: true # for Done");
+    const set = async (from: string, settings: ViewSettings) => {
+      await write("Tasks/page.md", from);
+      await change({ kind: "view", name: "This week", settings });
+      return read("Tasks/page.md");
+    };
+    expect(await set(on, { layout: "table" })).toBe(on.replace("layout: list", "layout: table"));
+    expect(await set(on, { checkbox: true })).toBe(on);
+    expect(await set(on, { checkbox: false })).toBe(TASKS);
+    expect(await set(TASKS, { checkbox: false })).toBe(TASKS);
+    // Turning the checkbox off also removes an invalid setting.
+    expect(await set(on.replace("true #", "maybe #"), { checkbox: false })).toBe(TASKS);
+  });
+
+  test("refuses a setting that can't be read, naming why, and writes nothing", async () => {
+    await writeTasks();
+    const outcome = await change({
+      kind: "view",
+      name: "Board",
+      settings: { group: "due", show: ["owner"] },
+    });
+    expect(outcome).toEqual({
+      status: "refused",
+      reason: "bad-view",
+      issues: [
+        {
+          kind: "view",
+          name: "Board",
+          message: "The view Board groups by `due`, which isn't a status or single choice field.",
+        },
+        {
+          kind: "view",
+          name: "Board",
+          message: "The view Board shows `owner`, which the Collection doesn't have.",
+        },
+      ],
+    });
+    expect(await read("Tasks/page.md")).toBe(TASKS);
+  });
+
+  test("made against an older revision goes ahead when the view is the same, else answers", async () => {
+    await writeTasks();
+    const revision = revisionOf(TASKS);
+    await change({ kind: "view", name: "All", settings: { layout: "list" } });
+    const request: CollectionChangeRequest = {
+      revision,
+      change: { kind: "view", name: "Board", settings: { layout: "table" } },
+    };
+    expect(await changeCollection(nest, "Tasks", request)).toEqual({ status: "send-start-text" });
+    const outcome = await changeCollection(nest, "Tasks", { ...request, startText: TASKS });
+    expect(outcome).toMatchObject({ status: "saved" });
+    const both = await read("Tasks/page.md");
+    expect(both).toContain("        layout: table\n        group: status");
+    expect(both).toContain("      - name: All\n        layout: list\n");
+    const again: CollectionChangeRequest = {
+      revision,
+      startText: TASKS,
+      change: { kind: "view", name: "Board", settings: { show: [] } },
+    };
+    expect(await changeCollection(nest, "Tasks", again)).toEqual({ status: "field-changed" });
+  });
+});
+
+describe("a Collection's field", () => {
+  test("is added after the others, a status with one status in each group", async () => {
+    await writeTasks();
+    const outcome = await change({
+      kind: "field",
+      change: { kind: "add", name: "stage", type: "status" },
+    });
+    const after = replaced(
+      TASKS,
+      "      due: {type: date} # the day it's due\n",
+      "      due: {type: date} # the day it's due\n      stage: {type: status, choices: [{name: Not started, group: to-do}, {name: In progress, group: in-progress}, {name: Done, group: done}]}\n",
+    );
+    expect(await read("Tasks/page.md")).toBe(after);
+    expect(outcome).toEqual(saved(after));
+    expect(
+      await change({ kind: "field", change: { kind: "add", name: "due", type: "date" } }),
+    ).toEqual({
+      status: "refused",
+      reason: "name-taken",
+    });
+  });
+
+  test("changes its choices, its type and whether it always shows, in its own line", async () => {
+    await writeTasks();
+    await change({
+      kind: "field",
+      change: {
+        kind: "choices",
+        name: "priority",
+        choices: [{ name: "Low" }, { name: "High", color: "red" }],
+      },
+    });
+    await change({ kind: "field", change: { kind: "show", name: "due", show: "always" } });
+    await change({ kind: "field", change: { kind: "type", name: "tags", type: "text" } });
+    expect(await read("Tasks/page.md")).toBe(
+      TASKS.replace(
+        "      priority: {type: single-choice, choices: [{name: Low}, {name: High}]}",
+        "      priority: {type: single-choice, choices: [{name: Low}, {name: High, color: red}]}",
+      )
+        .replace(
+          "      due: {type: date} # the day it's due",
+          "      due: {type: date, show: always} # the day it's due",
+        )
+        .replace(
+          "      tags: {type: multi-choice, choices: [{name: login}, {name: web}]}",
+          "      tags: {type: text, choices: [{name: login}, {name: web}]}",
+        ),
+    );
+  });
+
+  test("becomes a status with its choices edited in place, so what else they hold stays", async () => {
+    const choices = "choices: [{name: Low, note: rare}, {name: High, group: done}]} # ranks";
+    const line = "      priority: {type: single-choice, choices: [{name: Low}, {name: High}]}";
+    await write(
+      "Tasks/page.md",
+      TASKS.replace(line, `      priority: {type: single-choice, ${choices}`),
+    );
+    const made = await change({
+      kind: "field",
+      change: { kind: "type", name: "priority", type: "status" },
+    });
+    expect(made).toMatchObject({ status: "saved", issues: [] });
+    expect(await read("Tasks/page.md")).toBe(
+      TASKS.replace(
+        line,
+        "      priority: {type: status, choices: [{name: Low, note: rare, group: to-do}, {name: High, group: done}]} # ranks",
+      ),
+    );
+  });
+
+  test("isn't changed when that would lose a choice that can't be read, which is named", async () => {
+    const text = TASKS.replace("{name: High}", "{label: High}");
+    await write("Tasks/page.md", text);
+    for (const made of [
+      { kind: "type", name: "priority", type: "status" },
+      { kind: "choices", name: "priority", choices: [{ name: "Low" }] },
+    ] satisfies PageFieldChange[]) {
+      expect(await change({ kind: "field", change: made })).toEqual({
+        status: "refused",
+        reason: "unreadable-choice",
+        entry: { place: 1, text: null },
+      });
+      expect(await read("Tasks/page.md")).toBe(text);
+    }
+  });
+
+  test("renamed, is renamed in its views and in each item that has it", async () => {
+    await writeTasks();
+    const outcome = await change({
+      kind: "field",
+      change: { kind: "rename", name: "status", to: "stage" },
+    });
+    const after = TASKS.replace(
+      "      status:\n        type: status",
+      "      stage:\n        type: status",
+    )
+      .replace("{field: status, not-in-group: done}", "{field: stage, not-in-group: done}")
+      .replace("        show: [status, priority, due]", "        show: [stage, priority, due]")
+      .replace("        group: status", "        group: stage")
+      .replace(
+        "        show: [status, priority, tags, due]",
+        "        show: [stage, priority, tags, due]",
+      );
+    expect(await read("Tasks/page.md")).toBe(after);
+    expect(outcome).toEqual(saved(after));
+    expect(await read("Tasks/fix-login.md")).toBe(
+      replaced(
+        FIX_LOGIN,
+        "status: In progress # started Monday",
+        "stage: In progress # started Monday",
+      ),
+    );
+    expect(await read("Tasks/gate/page.md")).toBe(replaced(GATE, "status: Done", "stage: Done"));
+    expect(await read("Tasks/plan-the-week.md")).toBe(NO_STATUS);
+  });
+
+  test("isn't renamed to a name an item's value already has, and nothing is written", async () => {
+    await writeTasks();
+    const outcome = await change({
+      kind: "field",
+      change: { kind: "rename", name: "priority", to: "title" },
+    });
+    expect(outcome).toEqual({ status: "refused", reason: "not-a-field" });
+    await write(
+      "Tasks/fix-login.md",
+      FIX_LOGIN.replace("priority: High", "priority: High\nstage: 2"),
+    );
+    expect(
+      await change({ kind: "field", change: { kind: "rename", name: "status", to: "stage" } }),
+    ).toEqual({
+      status: "refused",
+      reason: "name-taken",
+    });
+    expect(await read("Tasks/page.md")).toBe(TASKS);
+    expect(await read("Tasks/gate/page.md")).toBe(GATE);
+  });
+
+  test("renamed, takes in a value under the new name in an item without the old one", async () => {
+    await writeTasks();
+    await write(
+      "Tasks/plan-the-week.md",
+      NO_STATUS.replace("priority: Low", "priority: Low\nstage: Done"),
+    );
+    const outcome = await change({
+      kind: "field",
+      change: { kind: "rename", name: "status", to: "stage" },
+    });
+    expect(outcome).toMatchObject({ status: "saved", skipped: [] });
+    expect(await read("Tasks/plan-the-week.md")).toContain("stage: Done");
+  });
+
+  test("removed, leaves its views and takes its value from each item, but one that defines it", async () => {
+    await writeTasks();
+    const outcome = await change({ kind: "field", change: { kind: "remove", name: "status" } });
+    const after = TASKS.replace(
+      lines([
+        "      status:",
+        "        type: status",
+        "        choices:",
+        "          - {name: Not started, group: to-do}",
+        "          - {name: In progress, group: in-progress, color: blue}",
+        "          - {name: Done, group: done, color: green}",
+      ]),
+      "",
+    )
+      .replace("            - {field: status, not-in-group: done}\n", "")
+      .replace("        show: [status, priority, due]", "        show: [priority, due]")
+      .replace("        group: status\n", "")
+      .replace(
+        "        show: [status, priority, tags, due]",
+        "        show: [priority, tags, due]",
+      );
+    expect(await read("Tasks/page.md")).toBe(after);
+    expect(outcome).toEqual(saved(after));
+    expect(await read("Tasks/fix-login.md")).toBe(
+      replaced(FIX_LOGIN, "status: In progress # started Monday\n", ""),
+    );
+    // The local definition now applies to the existing value.
+    expect(await read("Tasks/gate/page.md")).toBe(GATE);
+  });
+
+  test("removed, takes out each group of a filter left with no conditions", async () => {
+    const todo = "{field: status, is: Done}";
+    const due = "{field: due, is: today}";
+    const cases: [string, string | null][] = [
+      [`{any: [${due}, {all: [${todo}, {field: status, is-not: Done}]}]}`, `{any: [${due}]}`],
+      [`{any: [${todo}, ${due}, ${todo}]}`, `{any: [${due}]}`],
+      [`{all: [{any: [${todo}, ${due}]}, ${todo}]}`, `{all: [{any: [${due}]}]}`],
+      [`{all: [${due}, {any: [{all: [${todo}]}]}]}`, `{all: [${due}]}`],
+      [`{all: [{any: [${todo}]}, {all: [${todo}]}]}`, null],
+    ];
+    const page = (filter: string | null) =>
+      TASKS.replace(
+        "        layout: table\n",
+        `        layout: table\n${filter === null ? "" : `        filter: ${filter}\n`}`,
+      );
+    const remove: CollectionChange = { kind: "field", change: { kind: "remove", name: "status" } };
+    for (const [filter, left] of cases) {
+      const written: string[] = [];
+      for (const each of [filter, left]) {
+        await write("Tasks/page.md", page(each));
+        expect(await change(remove)).toMatchObject({ status: "saved", issues: [] });
+        written.push(await read("Tasks/page.md"));
+      }
+      expect(written[0]).toBe(written[1]!);
+    }
+  });
+
+  test("isn't given a name that can't be a field's, or one that another has", async () => {
+    await writeTasks();
+    const refusals: [PageFieldChange, CollectionChangeRefusal][] = [
+      [{ kind: "add", name: "title", type: "text" }, "not-a-field"],
+      [{ kind: "add", name: " ", type: "text" }, "bad-name"],
+      [{ kind: "rename", name: "due", to: "a\nb" }, "bad-name"],
+      [{ kind: "rename", name: "due", to: "priority" }, "name-taken"],
+    ];
+    for (const [made, reason] of refusals) {
+      expect(await change({ kind: "field", change: made })).toEqual({ status: "refused", reason });
+    }
+    expect(await read("Tasks/page.md")).toBe(TASKS);
+  });
+
+  test("renamed, lists each item that couldn't be rewritten, and why", async () => {
+    await writeTasks();
+    await write("Tasks/key.md", "---\n? status\n: Done\n---\n");
+    const runItemWrite = async <Result>(path: string, run: () => Promise<Result>) => {
+      if (path === "Tasks/fix-login.md") throw new Error("disk");
+      if (path === "Tasks/gate/page.md") await chmod(join(nest, path), 0o444);
+      return run();
+    };
+    const outcome = await changeCollection(
+      nest,
+      "Tasks",
+      {
+        revision: revisionOf(TASKS),
+        change: { kind: "field", change: { kind: "rename", name: "status", to: "stage" } },
+      },
+      { runItemWrite },
+    );
+    await chmod(join(nest, "Tasks/gate/page.md"), 0o644);
+    if (outcome.status !== "saved") throw new Error(outcome.status);
+    expect(outcome.skipped.toSorted((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: "Tasks/fix-login.md", reason: "failed" },
+      { path: "Tasks/gate/page.md", reason: "read-only" },
+      { path: "Tasks/key.md", reason: "changes-more" },
+    ]);
+  });
+
+  test("removed, takes out a filter left with no conditions", async () => {
+    const dueOnly = TASKS.replace("            - {field: status, not-in-group: done}\n", "");
+    await write("Tasks/page.md", dueOnly);
+    await change({ kind: "field", change: { kind: "remove", name: "due" } });
+    const text = await read("Tasks/page.md");
+    expect(text).not.toContain("filter");
+    expect(text).not.toContain("due");
+    expect(text).toContain("        # soonest first\n        show: [status, priority]\n");
+  });
+
+  test("asks before rewriting a read-only item, and writes nothing until asked", async () => {
+    await writeTasks();
+    await chmod(join(nest, "Tasks/fix-login.md"), 0o444);
+    const rename: CollectionChange = {
+      kind: "field",
+      change: { kind: "rename", name: "status", to: "stage" },
+    };
+    expect(await change(rename)).toEqual({
+      status: "items-read-only",
+      paths: ["Tasks/fix-login.md"],
+    });
+    expect(await change({ kind: "field", change: { kind: "remove", name: "status" } })).toEqual({
+      status: "items-read-only",
+      paths: ["Tasks/fix-login.md"],
+    });
+    expect(await read("Tasks/page.md")).toBe(TASKS);
+    expect(await read("Tasks/gate/page.md")).toBe(GATE);
+    const outcome = await change(rename, "Tasks", { writeAnyway: true });
+    expect(outcome).toMatchObject({ status: "saved", skipped: [] });
+    expect(await read("Tasks/fix-login.md")).toContain("stage: In progress");
+    expect(await read("Tasks/gate/page.md")).toContain("stage: Done");
+  });
+
+  test("renamed again, finishes the items a rename left, and a rename back still works", async () => {
+    await writeTasks();
+    // Simulate a rename that updated the Collection but missed one item.
+    const renamed = TASKS.replace("      status:\n", "      stage:\n");
+    await write("Tasks/page.md", renamed);
+    await write("Tasks/gate/page.md", GATE.replace("status: Done", "stage: Done"));
+    const rename: CollectionChange = {
+      kind: "field",
+      change: { kind: "rename", name: "status", to: "stage" },
+    };
+    expect(await change(rename)).toMatchObject({ status: "saved", skipped: [] });
+    expect(await read("Tasks/page.md")).toBe(renamed);
+    expect(await read("Tasks/fix-login.md")).toContain("stage: In progress # started Monday");
+    await write("Tasks/fix-login.md", FIX_LOGIN);
+    const back: CollectionChange = {
+      kind: "field",
+      change: { kind: "rename", name: "stage", to: "status" },
+    };
+    expect(await change(back)).toMatchObject({ status: "saved", skipped: [] });
+    expect(await read("Tasks/page.md")).toContain("      status:\n        type: status");
+    expect(await read("Tasks/gate/page.md")).toBe(GATE);
+    expect(await read("Tasks/fix-login.md")).toBe(FIX_LOGIN);
+    expect(
+      await change({ kind: "field", change: { kind: "rename", name: "owner", to: "lead" } }),
+    ).toEqual({
+      status: "refused",
+      reason: "no-such-field",
+    });
+  });
+
+  test("renamed or removed, lists an item whose frontmatter can't be read as skipped", async () => {
+    await writeTasks();
+    const broken = ["---", "title: [1", "status: Todo", "---", ""].join("\n");
+    await write("Tasks/broken.md", broken);
+    const skipped = [{ path: "Tasks/broken.md", reason: "unreadable" }];
+    const rename: CollectionChange = {
+      kind: "field",
+      change: { kind: "rename", name: "status", to: "stage" },
+    };
+    expect(await change(rename)).toMatchObject({ status: "saved", skipped });
+    expect(await read("Tasks/fix-login.md")).toContain("stage: In progress");
+    const remove: CollectionChange = { kind: "field", change: { kind: "remove", name: "stage" } };
+    expect(await change(remove)).toMatchObject({ status: "saved", skipped });
+    expect(await read("Tasks/broken.md")).toBe(broken);
+  });
+
+  test("renamed, writes each item inside the way given to run its write", async () => {
+    await writeTasks();
+    const ran: string[] = [];
+    const runItemWrite = async <Result>(path: string, write: () => Promise<Result>) => {
+      // Check the file before and after the queued write runs.
+      expect(await read(path)).not.toContain("stage:");
+      const result = await write();
+      if (path !== "Tasks/plan-the-week.md") expect(await read(path)).toContain("stage:");
+      ran.push(path);
+      return result;
+    };
+    const rename: CollectionChange = {
+      kind: "field",
+      change: { kind: "rename", name: "status", to: "stage" },
+    };
+    const revision = revisionOf(TASKS);
+    const outcome = await changeCollection(
+      nest,
+      "Tasks",
+      { revision, change: rename },
+      { runItemWrite },
+    );
+    expect(outcome).toMatchObject({ status: "saved", skipped: [] });
+    expect(ran.toSorted()).toEqual([
+      "Tasks/fix-login.md",
+      "Tasks/gate/page.md",
+      "Tasks/plan-the-week.md",
+    ]);
+  });
+
+  test("renamed, reaches the items the person's hidden-file rules show", async () => {
+    await writeTasks();
+    await write("Tasks/.draft.md", FIX_LOGIN);
+    const rename: CollectionChange = {
+      kind: "field",
+      change: { kind: "rename", name: "status", to: "stage" },
+    };
+    const revision = revisionOf(TASKS);
+    const hidden = { hideDotfiles: false, hideGitIgnored: false, patterns: [], showHidden: false };
+    await changeCollection(nest, "Tasks", { revision, change: rename }, { hidden });
+    expect(await read("Tasks/.draft.md")).toContain("stage: In progress");
+  });
+});
+
+describe("names written as numbers, without quotes", () => {
+  const BUDGET = [
+    "---",
+    "nido:",
+    "  schema: nido.page.v1",
+    "  id: 0194f1a2-6b10-7aa2-8c44-1f0e9d2b7c55",
+    "  collection:",
+    "    fields:",
+    "      2025: {type: number}",
+    "      2026: {type: number}",
+    "      app: {type: single-choice, choices: [{name: 1.10}]}",
+    "    views:",
+    "      - name: 1.10",
+    "        layout: table",
+    "        sort: [{field: 2026}]",
+    "        show: [2025, 2026]",
+    "        filter: {all: [{field: 2026, is: 5}, {field: 2025, is: 1}]}",
+    "      - name: 2.0",
+    "        layout: table",
+    "---",
+    "",
+  ].join("\n");
+  const viewsOf = (text: string) => collectionOf(text)?.views ?? [];
+
+  test("a view is renamed, ordered and removed by its name as spelled", async () => {
+    await write("Budget/page.md", BUDGET);
+    await change({ kind: "order-views", names: ["2.0", "1.10"] }, "Budget");
+    expect(viewsOf(await read("Budget/page.md")).map((view) => view.name)).toEqual(["2.0", "1.10"]);
+    await change({ kind: "rename-view", name: "1.10", to: "1.20" }, "Budget");
+    await change({ kind: "remove-view", name: "2.0" }, "Budget");
+    expect(viewsOf(await read("Budget/page.md")).map((view) => view.name)).toEqual(["1.20"]);
+  });
+
+  test("a field is renamed, or removed, in the views that use it", async () => {
+    await write("Budget/page.md", BUDGET);
+    await write("Budget/item.md", "---\n2026: 5\n---\n");
+    await change({ kind: "field", change: { kind: "rename", name: "2026", to: "2027" } }, "Budget");
+    const renamed = await read("Budget/page.md");
+    expect(collectionOf(renamed)?.issues).toEqual([]);
+    expect(viewsOf(renamed)[0]).toMatchObject({
+      show: ["2025", "2027"],
+      sort: [{ field: "2027" }],
+      filter: { parts: [{ field: "2027" }, { field: "2025" }] },
+    });
+    expect(await read("Budget/item.md")).toBe("---\n2027: 5\n---\n");
+    await change({ kind: "field", change: { kind: "remove", name: "2027" } }, "Budget");
+    const removed = await read("Budget/page.md");
+    expect(collectionOf(removed)?.issues).toEqual([]);
+    expect(viewsOf(removed)[0]).toMatchObject({
+      show: ["2025"],
+      sort: [],
+      filter: { parts: [{ field: "2025" }] },
+    });
+  });
+
+  test("a choice keeps its name when its field becomes a status", async () => {
+    await write("Budget/page.md", BUDGET);
+    await change(
+      { kind: "field", change: { kind: "type", name: "app", type: "status" } },
+      "Budget",
+    );
+    const app = collectionOf(await read("Budget/page.md"))?.fields.find(
+      (field) => field.name === "app",
+    );
+    expect(app?.choices.map((choice) => choice.name)).toEqual(["1.10"]);
+  });
+});
+
+describe("a Collection's field named like one of Chats' own", () => {
+  const CHAT = [
+    "---",
+    "type: conversation",
+    "schema: nido.chat-transcript.v1",
+    "provider: nido-chats",
+    'title: "Plan the trip"',
+    "status: Done",
+    "---",
+    "",
+  ].join("\n");
+  const NOTE = ["---", "title: Notes", "provider: me", "---", ""].join("\n");
+
+  async function writeWithProvider() {
+    await writeTasks();
+    await write(
+      "Tasks/page.md",
+      TASKS.replace(
+        "      due: {type: date}",
+        "      provider: {type: text}\n      due: {type: date}",
+      ),
+    );
+    await write("Tasks/trip.md", CHAT);
+    await write("Tasks/notes.md", NOTE);
+  }
+
+  test("renamed or removed, leaves a chat's own line alone", async () => {
+    await writeWithProvider();
+    const renamed = await change({
+      kind: "field",
+      change: { kind: "rename", name: "provider", to: "vendor" },
+    });
+    expect(renamed).toMatchObject({ status: "saved", skipped: [] });
+    expect(await read("Tasks/trip.md")).toBe(CHAT);
+    expect(await read("Tasks/notes.md")).toBe(replaced(NOTE, "provider: me", "vendor: me"));
+
+    await writeWithProvider();
+    const removed = await change({ kind: "field", change: { kind: "remove", name: "provider" } });
+    expect(removed).toMatchObject({ status: "saved", skipped: [] });
+    expect(await read("Tasks/trip.md")).toBe(CHAT);
+    expect(await read("Tasks/notes.md")).toBe(replaced(NOTE, "provider: me\n", ""));
+  });
+
+  test("isn't the name a field is renamed to in a chat with a value, and nothing is written", async () => {
+    await writeWithProvider();
+    expect(
+      await change({ kind: "field", change: { kind: "rename", name: "status", to: "archived" } }),
+    ).toEqual({ status: "refused", reason: "name-taken" });
+    expect(await read("Tasks/trip.md")).toBe(CHAT);
+    expect(await read("Tasks/fix-login.md")).toBe(FIX_LOGIN);
+  });
+});
+
+describe("a page with pages inside it that isn't a Collection yet", () => {
+  const PROJECT = [
+    "---",
+    "title: Trip",
+    "nido:",
+    "  schema: nido.page.v1",
+    "  id: 0194f1a2-8d21-7f05-a3b6-2c7e4f9a0b18",
+    "---",
+    "Plans.",
+    "",
+  ].join("\n");
+
+  test("becomes one with its first view or field", async () => {
+    await write("Trip/page.md", PROJECT);
+    await change({ kind: "add-view", view: { name: "All", layout: "table" } }, "Trip");
+    const withView = replaced(
+      PROJECT,
+      "  id: 0194f1a2-8d21-7f05-a3b6-2c7e4f9a0b18\n",
+      "  id: 0194f1a2-8d21-7f05-a3b6-2c7e4f9a0b18\n  collection:\n    views:\n      - name: All\n        layout: table\n",
+    );
+    expect(await read("Trip/page.md")).toBe(withView);
+    await write("Trip/page.md", PROJECT);
+    await change(
+      { kind: "field", change: { kind: "add", name: "booked", type: "checkbox" } },
+      "Trip",
+    );
+    expect(await read("Trip/page.md")).toBe(
+      replaced(
+        PROJECT,
+        "  id: 0194f1a2-8d21-7f05-a3b6-2c7e4f9a0b18\n",
+        "  id: 0194f1a2-8d21-7f05-a3b6-2c7e4f9a0b18\n  collection:\n    fields:\n      booked: {type: checkbox}\n",
+      ),
+    );
+  });
+
+  test("answers that a view or field it doesn't have isn't there", async () => {
+    await write("Trip/page.md", PROJECT);
+    expect(await change({ kind: "remove-view", name: "All" }, "Trip")).toEqual({
+      status: "refused",
+      reason: "no-such-view",
+    });
+    expect(
+      await change({ kind: "field", change: { kind: "remove", name: "booked" } }, "Trip"),
+    ).toEqual({
+      status: "refused",
+      reason: "no-such-field",
+    });
+  });
+});
+
+describe("a Collection that repeats too much through YAML aliases to be read whole", () => {
+  const REST =
+    "The page repeats too much through YAML aliases, so the rest of its fields and views aren't read.";
+  const ISSUE: FieldIssue = { kind: "field", name: null, message: REST };
+  const UNREAD: CollectionChangeOutcome = { status: "refused", reason: "collection-unreadable" };
+  const page = (choices: number, view = "First") => {
+    const names = Array.from({ length: choices }, (_, at) => `{name: c${at}}`).join(", ");
+    const fields = Array.from(
+      { length: 100 },
+      (_, at) => `f${at}: {type: single-choice, choices: *c}`,
+    );
+    return [
+      "---",
+      "nido:",
+      "  schema: nido.page.v1",
+      "  id: 0194f1a2-6b10-7aa2-8c44-1f0e9d2b7c55",
+      "  collection:",
+      "    fields:",
+      `      c: {type: single-choice, choices: &c [${names}]}`,
+      ...fields.map((field) => `      ${field}`),
+      "      late: {type: number}",
+      "    views:",
+      `      - {name: ${view}, layout: list, show: [late]}`,
+      "---",
+      "",
+    ].join("\n");
+  };
+
+  test("keeps a view as it is, since its settings can't be checked", async () => {
+    const text = page(1500);
+    await write("Tasks/page.md", text);
+    for (const made of [
+      { kind: "view", name: "First", settings: { show: ["c"] } },
+      { kind: "add-view", view: { name: "Second", layout: "list" } },
+    ] satisfies CollectionChange[]) {
+      expect(await change(made)).toEqual(UNREAD);
+      expect(await read("Tasks/page.md")).toBe(text);
+    }
+    await write("Tasks/page.md", page(20));
+    const settings = { show: ["c"] };
+    expect(await change({ kind: "view", name: "First", settings })).toMatchObject({ issues: [] });
+  });
+
+  /** Views that share a long list of shown fields, so only the first few are read. */
+  const sharedViews = () => {
+    const shown = Array.from({ length: 8000 }, () => "a").join(", ");
+    const views = Array.from({ length: 100 }, (_, at) => `v${at}, layout: list, show: *s`);
+    return [
+      "---",
+      "nido:",
+      "  schema: nido.page.v1",
+      "  id: 0194f1a2-6b10-7aa2-8c44-1f0e9d2b7c55",
+      "  collection:",
+      "    fields: {a: {type: text}}",
+      "    views:",
+      "      - {name: First, layout: list}",
+      `      - {name: Second, layout: list, show: &s [${shown}]}`,
+      ...views.map((view) => `      - {name: ${view}}`),
+      "---",
+      "",
+    ].join("\n");
+  };
+
+  test("changes a view that is read before the limit", async () => {
+    await write("Tasks/page.md", sharedViews());
+    const set = (name: string) =>
+      change({ kind: "view", name, settings: { layout: "table", group: null } });
+    const outcome = await set("First");
+    if (outcome.status !== "saved") throw new Error(outcome.status);
+    expect(outcome.issues.at(-1)).toEqual(ISSUE);
+    expect(await set("v99")).toEqual(UNREAD);
+  });
+
+  test("loses a view when asked, though fewer are read then", async () => {
+    const text = sharedViews();
+    await write("Tasks/page.md", text);
+    const count = collectionOf(text)!.views.length;
+    expect(await change({ kind: "remove-view", name: "First" })).toMatchObject({
+      status: "saved",
+      issues: [ISSUE],
+    });
+    expect(collectionOf(await read("Tasks/page.md"))?.views).toHaveLength(count - 1);
+  });
+
+  test("isn't changed past the limit, which would leave a field or view unread", async () => {
+    /** Find the largest count that still lets Core read the entire Collection. */
+    const most = (text: (count: number) => string) => {
+      let [whole, over] = [1, 4000];
+      while (over - whole > 1) {
+        const count = Math.floor((whole + over) / 2);
+        if (collectionOf(text(count))?.issues.length === 0) whole = count;
+        else over = count;
+      }
+      return whole;
+    };
+    const choices = most((count) => page(count));
+    const name = "x".repeat(most((count) => page(choices, "x".repeat(count))));
+    const text = page(choices, name);
+    await write("Tasks/page.md", text);
+    for (const made of [
+      { kind: "add-view", view: { name: "New", layout: "list" } },
+      { kind: "rename-view", name, to: `${name}x` },
+      { kind: "view", name, settings: { sort: [{ field: "late", order: "ascending" }] } },
+      { kind: "field", change: { kind: "add", name: "new", type: "text" } },
+    ] satisfies CollectionChange[]) {
+      expect(await change(made)).toMatchObject(UNREAD);
+      expect(await read("Tasks/page.md")).toBe(text);
+    }
+    const settings: ViewSettings = { layout: "table" };
+    expect(await change({ kind: "view", name, settings })).toMatchObject({ issues: [] });
+    // Only one view is still readable. Reject a longer name that would hide it too.
+    const cut = text.replace("    views:\n", "    views:\n      - {name: a, layout: list}\n");
+    await write("Tasks/page.md", cut);
+    expect(collectionOf(cut)?.views).toHaveLength(1);
+    const to = "y".repeat(3000);
+    expect(await change({ kind: "rename-view", name: "a", to })).toMatchObject(UNREAD);
+  });
+
+  test("saves other changes, and says that not all of it is read", async () => {
+    await write("Tasks/page.md", page(1500));
+    for (const made of [
+      { kind: "field", change: { kind: "add", name: "new", type: "text" } },
+      { kind: "field", change: { kind: "rename", name: "late", to: "later" } },
+      { kind: "field", change: { kind: "remove", name: "f99" } },
+      { kind: "rename-view", name: "First", to: "One" },
+      { kind: "remove-view", name: "One" },
+    ] satisfies CollectionChange[]) {
+      expect(await change(made)).toMatchObject({ status: "saved", issues: [ISSUE] });
+    }
+  });
+});
+
+describe("refusing a change", () => {
+  test("to a page that isn't a folder, which has no items", async () => {
+    await write("note.md", "---\ntitle: Note\n---\n");
+    const revision = revisionOf(await read("note.md"));
+    expect(
+      await changeCollection(nest, "note.md", {
+        revision,
+        change: { kind: "remove-view", name: "All" },
+      }),
+    ).toEqual({ status: "refused", reason: "not-a-page-folder" });
+  });
+
+  test("to a folder's `page.md` rather than its folder, as a view is run", async () => {
+    await writeTasks();
+    const request: CollectionChangeRequest = {
+      revision: revisionOf(TASKS),
+      change: { kind: "remove-view", name: "All" },
+    };
+    expect(await changeCollection(nest, "Tasks/page.md", request)).toEqual({
+      status: "refused",
+      reason: "not-a-page-folder",
+    });
+    expect(await changeCollection(nest, "./Tasks/", request)).toMatchObject({ status: "saved" });
+  });
+
+  test("that isn't one, sent as data", async () => {
+    await writeTasks();
+    const malformed: unknown[] = [
+      { kind: "views" },
+      { kind: "add-view", view: { name: "X", layout: "grid" } },
+      { kind: "add-view", view: { name: "X", layout: "list", sort: "due" } },
+      {
+        kind: "add-view",
+        view: { name: "X", layout: "list", filter: { match: "all", parts: [{ field: "due" }] } },
+      },
+      { kind: "view", name: "Board", settings: { show: "due" } },
+      { kind: "view", name: "Board", settings: { checkbox: "true" } },
+      { kind: "view", name: "Board", settings: { checkbox: null } },
+      { kind: "add-view", view: { name: "X", layout: "list", checkbox: 1 } },
+      { kind: "view", name: "Board", settings: [] },
+      { kind: "order-views", names: "All" },
+      { kind: "rename-view", name: "Board" },
+      { kind: "field", change: { kind: "add", name: "x", type: "colour" } },
+    ];
+    for (const made of malformed) {
+      const request = JSON.parse(
+        JSON.stringify({ revision: revisionOf(TASKS), change: made }),
+      ) satisfies unknown;
+      expect(await changeCollection(nest, "Tasks", request)).toEqual({
+        status: "refused",
+        reason: "bad-change",
+      });
+    }
+    expect(await read("Tasks/page.md")).toBe(TASKS);
+  });
+});

@@ -176,16 +176,22 @@ export function changedSince(
   request: StartedFrom,
   paths: readonly (readonly string[])[],
 ): { status: "send-start-text" | "start-text-mismatch" | "field-changed" } | null {
+  return changedSinceBy(file, request, (text) => paths.map((path) => writtenAt(text, path)));
+}
+
+/** Use `read` to compare only the part of the file this edit depends on. */
+export function changedSinceBy(
+  file: PageSaveFile,
+  request: StartedFrom,
+  read: (text: string) => unknown,
+): { status: "send-start-text" | "start-text-mismatch" | "field-changed" } | null {
   if (textRevision(file.text, file.bom) === request.revision) return null;
   const { startText } = request;
   if (startText === undefined) return { status: "send-start-text" };
   if (textRevision(startText, request.startBom ?? false) !== request.revision) {
     return { status: "start-text-mismatch" };
   }
-  const same = paths.every((path) =>
-    isDeepStrictEqual(writtenAt(startText, path), writtenAt(file.text, path)),
-  );
-  return same ? null : { status: "field-changed" };
+  return isDeepStrictEqual(read(startText), read(file.text)) ? null : { status: "field-changed" };
 }
 
 /** The page's fields as `text` gives them, with its Collection's types. */

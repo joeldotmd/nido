@@ -1,0 +1,819 @@
+// Save Collection fields and views under `nido.collection` in the folder's page.
+// Edit only the affected lines so other settings and comments stay intact.
+//
+// Renaming or removing a field also updates views and item values. When a field
+// is removed, items that define it themselves keep their values.
+//
+// Ask before writing any files if an affected item is read-only. Save the
+// Collection first, then report any items we couldn't update. Retrying a
+// rename updates the items that still use the old name.
+
+import { isDeepStrictEqual } from "node:util";
+import { posix, relative, resolve, sep } from "node:path";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { resolveSafeContentMutationTarget } from "./mutation-safety.js";
+import { decodeText } from "./read.js";
+import { isPlainObject } from "../settings/settings-evaluate.js";
+import { isChatsOwnField } from "./fields/chat-fields.js";
+import { readCollection, type Collection } from "./fields/collection.js";
+import {
+  FILTER_OPS,
+  VIEW_LAYOUTS,
+  viewNameProblem,
+  type CollectionView,
+  type FilterCondition,
+  type FilterGroup,
+  type ViewSort,
+} from "./fields/collection-views.js";
+import { unreadRest } from "./fields/read-limit.js";
+import { choiceName, isField, type FieldIssue } from "./fields/field-definitions.js";
+import { Spelling, type Frontmatter } from "./fields/spelling.js";
+import {
+  editFrontmatter,
+  type FrontmatterEdit,
+  type FrontmatterEditRefusal,
+  type NidoPath,
+} from "./frontmatter-edit.js";
+import {
+  changedSinceBy,
+  frontmatterOf,
+  NO_FRONTMATTER,
+  type StartedFrom,
+} from "./page-field-save.js";
+import {
+  definitionEdits,
+  goodName,
+  isFieldChange,
+  type PageFieldChange,
+  type PageFieldChangeRefusal,
+  type UnreadableChoice,
+} from "./page-own-fields.js";
+import {
+  rewritePageFile,
+  type PageFileSystem,
+  type PageRewrite,
+  type PageWriteFailure,
+} from "./page-edit/page-file-save.js";
+import type { PageSaveFile } from "./page-merge/page-save.js";
+import { listContentWithHidden, type ListContentOptions } from "./traversal.js";
+import type { HiddenRules } from "./hidden-rules.js";
+import { isReadOnlyMode } from "../filesystem/replace-file.js";
+
+/** Write only the settings supplied for the new view. */
+export type CollectionViewInput = Pick<CollectionView, "name" | "layout"> &
+  Partial<Pick<CollectionView, "filter" | "sort" | "group" | "show" | "checkbox">>;
+
+/**
+ * Omit a setting to leave it unchanged. To remove it, pass `null` for filter or group, an empty
+ * list for sort or show, or `false` for checkbox.
+ */
+export type ViewSettings = Partial<
+  Pick<CollectionView, "layout" | "filter" | "sort" | "group" | "show" | "checkbox">
+>;
+
+export type CollectionChange =
+  /** If the name is taken, try adding “ (2)”, then “ (3)” and so on. */
+  | { kind: "add-view"; view: CollectionViewInput }
+  | { kind: "rename-view"; name: string; to: string }
+  | { kind: "remove-view"; name: string }
+  /** List each readable view exactly once in the new order. */
+  | { kind: "order-views"; names: string[] }
+  | { kind: "view"; name: string; settings: ViewSettings }
+  /** Collection fields support the same edits as page fields. */
+  | { kind: "field"; change: PageFieldChange };
+
+export type CollectionChangeRequest = StartedFrom & {
+  change: CollectionChange;
+  /** Save read-only files too. They stay read-only. */
+  writeAnyway?: boolean;
+};
+
+/**
+ * Reasons for refusing a change, in addition to those for a field change. Every change requires a
+ * page folder. The view must exist for edits. Its name must be nonempty and on one line, with no
+ * comma, double quote or `-->`, and a rename must not use the name of another view. A new order
+ * must include each readable view exactly once.
+ * Core returns `collection-unreadable` if the YAML alias limit would leave
+ * more of the Collection unread or prevent Core from checking the view settings.
+ */
+export type CollectionChangeRefusal =
+  PageFieldChangeRefusal | "not-a-page-folder" | "no-such-view" | "view-order";
+
+/**
+ * List items we couldn't update, including those whose frontmatter we couldn't read to check for
+ * the field.
+ */
+export type SkippedItem = {
+  path: string;
+  reason: FrontmatterEditRefusal | PageWriteFailure["status"] | "failed";
+};
+
+export type CollectionChangeOutcome =
+  | {
+      status: "saved";
+      /** The updated text of the Collection page. */
+      text: string;
+      revision: string;
+      /** Issues with the edited view or field, plus any warning about the read limit. */
+      issues: FieldIssue[];
+      /** The name assigned to a new view, including any suffix, or null for other edits. */
+      view: string | null;
+      /**
+       * List items we couldn't update, including those whose frontmatter we couldn't read to check
+       * for the field.
+       */
+      skipped: SkippedItem[];
+    }
+  | { status: "send-start-text" }
+  | { status: "start-text-mismatch" }
+  /** The view or field changed since the request's revision. */
+  | { status: "field-changed" }
+  | { status: "refused"; reason: CollectionChangeRefusal }
+  /** A choice in the field's definition can't be read, and the change would lose it. */
+  | { status: "refused"; reason: "unreadable-choice"; entry: UnreadableChoice }
+  /** The view reader rejected a setting, such as a reference to an unknown field. */
+  | { status: "refused"; reason: "bad-view"; issues: FieldIssue[] }
+  /**
+   * No files changed because some affected items are read-only. Retry with `writeAnyway` to update
+   * those items without changing their permissions.
+   */
+  | { status: "items-read-only"; paths: string[] }
+  | PageWriteFailure;
+
+export type CollectionChangeOptions = {
+  platform?: NodeJS.Platform;
+  fs?: PageFileSystem & NonNullable<ListContentOptions["fs"]>;
+  /** Use the same hidden-file rules as the page listing unless the caller supplies others. */
+  hidden?: HiddenRules;
+  /**
+   * Run each item's read and write together. Callers can use the file path to queue writes to the
+   * same item. By default, each write starts immediately.
+   */
+  runItemWrite?: <Result>(path: string, write: () => Promise<Result>) => Promise<Result>;
+};
+
+const VIEWS = ["collection", "views"];
+const FIELDS = ["collection", "fields"];
+
+const isText = (value: unknown) => typeof value === "string";
+const isTexts = (value: unknown) => Array.isArray(value) && value.every(isText);
+const isOneOf = (values: readonly string[], value: unknown) =>
+  values.some((known) => known === value);
+
+function isCondition(part: unknown): boolean {
+  if (!isPlainObject(part) || !isText(part.field) || !isOneOf(FILTER_OPS, part.op)) return false;
+  const { value } = part;
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+
+function isFilter(filter: unknown): boolean {
+  if (!isPlainObject(filter) || (filter.match !== "all" && filter.match !== "any")) return false;
+  const { parts } = filter;
+  return (
+    Array.isArray(parts) &&
+    parts.every((part: unknown) =>
+      isPlainObject(part) && "match" in part ? isFilter(part) : isCondition(part),
+    )
+  );
+}
+
+const isSort = (sort: unknown) =>
+  Array.isArray(sort) &&
+  sort.every(
+    (each: unknown) =>
+      isPlainObject(each) &&
+      isText(each.field) &&
+      (each.order === "ascending" || each.order === "descending"),
+  );
+
+/** Check the structure of the supplied view settings. */
+function areSettings(settings: unknown): boolean {
+  if (!isPlainObject(settings)) return false;
+  const { layout, filter, sort, group, show, checkbox } = settings;
+  return (
+    (layout === undefined || isOneOf(VIEW_LAYOUTS, layout)) &&
+    (filter === undefined || filter === null || isFilter(filter)) &&
+    (sort === undefined || isSort(sort)) &&
+    (group === undefined || group === null || isText(group)) &&
+    (show === undefined || isTexts(show)) &&
+    (checkbox === undefined || typeof checkbox === "boolean")
+  );
+}
+
+/** Check the structure of a change received from outside Core. */
+function isChange(change: unknown): boolean {
+  if (!isPlainObject(change)) return false;
+  switch (change.kind) {
+    case "add-view": {
+      const { view } = change;
+      return (
+        isPlainObject(view) &&
+        isText(view.name) &&
+        isOneOf(VIEW_LAYOUTS, view.layout) &&
+        areSettings(view)
+      );
+    }
+    case "rename-view":
+      return isText(change.name) && isText(change.to);
+    case "remove-view":
+      return isText(change.name);
+    case "order-views":
+      return isTexts(change.names);
+    case "view":
+      return isText(change.name) && areSettings(change.settings);
+    case "field":
+      return isFieldChange(change.change);
+    default:
+      return false;
+  }
+}
+
+/** A filter as it's written: `{all: [{field: due, is: today}]}`. */
+function writtenFilter(group: FilterGroup): Record<string, unknown> {
+  const parts = group.parts.map((part: FilterCondition | FilterGroup) =>
+    "match" in part ? writtenFilter(part) : { field: part.field, [part.op]: part.value },
+  );
+  return { [group.match]: parts };
+}
+
+/**
+ * Return settings in the order a new view is written. An undefined output value removes the
+ * setting.
+ */
+function writtenSettings(settings: ViewSettings): [string, unknown][] {
+  const written: [string, unknown][] = [];
+  const { layout, group, filter, sort, show, checkbox } = settings;
+  if (layout !== undefined) written.push(["layout", layout]);
+  if (group !== undefined) written.push(["group", group ?? undefined]);
+  if (filter !== undefined)
+    written.push(["filter", filter === null ? undefined : writtenFilter(filter)]);
+  if (sort !== undefined) {
+    const sorts = sort.map((each: ViewSort) => ({ field: each.field, order: each.order }));
+    written.push(["sort", sorts.length > 0 ? sorts : undefined]);
+  }
+  if (show !== undefined) written.push(["show", show.length > 0 ? [...show] : undefined]);
+  if (checkbox !== undefined) written.push(["checkbox", checkbox || undefined]);
+  return written;
+}
+
+/** Keep the original spelling of numbers alongside the parsed frontmatter. */
+interface Written {
+  data: Record<string, unknown>;
+  frontmatter: Frontmatter;
+  spelling: Spelling;
+}
+
+/** Return empty frontmatter on a read error. The writer will refuse the edit. */
+function writtenIn(text: string): Written {
+  const frontmatter = frontmatterOf(text) ?? NO_FRONTMATTER;
+  const data = isPlainObject(frontmatter.data) ? frontmatter.data : {};
+  return { data, frontmatter, spelling: new Spelling(frontmatter) };
+}
+
+/** The value at `path` under `nido:`, or undefined. */
+function nidoAt(data: Record<string, unknown>, path: readonly string[]): unknown {
+  let value: unknown = data.nido;
+  for (const key of path) {
+    if (!isPlainObject(value) || !Object.hasOwn(value, key)) return undefined;
+    value = value[key];
+  }
+  return value;
+}
+
+/** Keep the original view and its parsed name, or null if the name is unreadable. */
+interface WrittenView {
+  view: unknown;
+  name: string | null;
+}
+
+/** The views as written, readable or not. */
+function writtenViews({ data, spelling }: Written): WrittenView[] {
+  const views = nidoAt(data, VIEWS);
+  if (!Array.isArray(views)) return [];
+  return views.map((view: unknown) => ({
+    view,
+    name: isPlainObject(view) ? (choiceName(spelling.text(view, "name"))?.trim() ?? null) : null,
+  }));
+}
+
+/** Match numeric field names such as `2026` even when YAML reads them as numbers. */
+const isNamed = (value: unknown, field: string) => choiceName(value) === field;
+
+/**
+ * Prefer the first matching view with a readable layout, as the view reader does. Otherwise use the
+ * first matching name. Return -1 if none match.
+ */
+function viewIndex(views: readonly WrittenView[], name: string): number {
+  const named = views.flatMap((each, at) => (each.name === name ? [at] : []));
+  const read = named.find((at) => {
+    const view = views[at]?.view;
+    return isPlainObject(view) && isOneOf(VIEW_LAYOUTS, view.layout);
+  });
+  return read ?? named[0] ?? -1;
+}
+
+/** Return the first available name, trying `name`, `name (2)`, `name (3)` and so on. */
+function freeName(views: readonly WrittenView[], name: string): string {
+  const taken = new Set(views.map((each) => each.name));
+  let free = name;
+  for (let count = 2; taken.has(free); count++) free = `${name} (${count})`;
+  return free;
+}
+
+/** Return paths to filter conditions that use this field, in file order. */
+function conditionsOn(filter: unknown, field: string, path: NidoPath = ["filter"]): NidoPath[] {
+  if (!isPlainObject(filter)) return [];
+  const found: NidoPath[] = [];
+  for (const match of ["all", "any"]) {
+    const parts = filter[match];
+    if (!Array.isArray(parts)) continue;
+    parts.forEach((part: unknown, at) => {
+      const partPath = [...path, match, at];
+      if (isPlainObject(part) && isNamed(part.field, field)) found.push(partPath);
+      else found.push(...conditionsOn(part, field, partPath));
+    });
+  }
+  return found;
+}
+
+const pathKey = (path: NidoPath) => JSON.stringify(path);
+
+/**
+ * List the paths to remove in file order. Include groups that would become
+ * empty because an empty group matches every item. Return null if the
+ * entire filter should be removed.
+ */
+function withoutConditions(
+  filter: unknown,
+  conditions: ReadonlySet<string>,
+  path: NidoPath = ["filter"],
+): NidoPath[] | null {
+  if (!isPlainObject(filter)) return [];
+  const removed: NidoPath[] = [];
+  let kept = 0;
+  for (const match of ["all", "any"]) {
+    const parts = filter[match];
+    if (!Array.isArray(parts)) continue;
+    parts.forEach((part: unknown, at) => {
+      const partPath = [...path, match, at];
+      const inside = conditions.has(pathKey(partPath))
+        ? null
+        : withoutConditions(part, conditions, partPath);
+      if (inside !== null) kept += 1;
+      removed.push(...(inside ?? [partPath]));
+    });
+  }
+  return kept === 0 && removed.length > 0 ? null : removed;
+}
+
+/**
+ * Update the field in the view's shown fields, sorting, grouping and filter conditions. A null
+ * destination removes the field. Remove the filter if no conditions remain.
+ */
+function viewEdits(
+  view: Record<string, unknown>,
+  at: number,
+  from: string,
+  to: string | null,
+): FrontmatterEdit[] {
+  const settings: [string, unknown][] = [];
+  const { show, sort, group, filter } = view;
+  if (Array.isArray(show)) {
+    const next = show.flatMap((name: unknown) =>
+      !isNamed(name, from) ? [name] : to === null ? [] : [to],
+    );
+    settings.push(["show", next.length > 0 ? next : undefined]);
+  }
+  if (Array.isArray(sort)) {
+    const next = sort.flatMap((each: unknown) => {
+      if (!isPlainObject(each) || !isNamed(each.field, from)) return [each];
+      return to === null ? [] : [{ ...each, field: to }];
+    });
+    settings.push(["sort", next.length > 0 ? next : undefined]);
+  }
+  if (isNamed(group, from)) settings.push(["group", to ?? undefined]);
+  const changed = settings.filter(([key, value]) => !isDeepStrictEqual(view[key], value));
+  const edits = settingEdits(at, changed);
+  const conditions = conditionsOn(filter, from);
+  if (conditions.length === 0) return edits;
+  const inView = (path: NidoPath) => [...VIEWS, at, ...path];
+  if (to !== null) {
+    const renamed = conditions.map((path): FrontmatterEdit => ({
+      kind: "set-nido",
+      path: inView([...path, "field"]),
+      value: to,
+    }));
+    return [...edits, ...renamed];
+  }
+  const parts = withoutConditions(filter, new Set(conditions.map(pathKey)));
+  // Work backwards so removing a condition leaves earlier indexes unchanged.
+  const removed = (parts ?? [["filter"]])
+    .reverse()
+    .map((path): FrontmatterEdit => ({ kind: "remove-nido", path: inView(path) }));
+  return [...edits, ...removed];
+}
+
+/** The edits that set or take out each of a view's settings. */
+const settingEdits = (at: number, settings: [string, unknown][]): FrontmatterEdit[] =>
+  settings.map(([key, value]) =>
+    value === undefined
+      ? { kind: "remove-nido", path: [...VIEWS, at, key] }
+      : { kind: "set-nido", path: [...VIEWS, at, key], value },
+  );
+
+/** Plan the Collection edit and any item updates that follow it. */
+type Planned =
+  | {
+      edits: FrontmatterEdit[];
+      /** Compare this part of the file if the revision has changed. */
+      subject: (page: Written) => unknown;
+      /** Report issues for this view or field. */
+      issuesOf: { kind: "view" | "field"; name: string } | null;
+      /** Does this change supply view settings that Core needs to validate? */
+      givesSettings: boolean;
+      view: string | null;
+      items: { rename: string; to: string } | { remove: string } | null;
+    }
+  | { refused: CollectionChangeRefusal }
+  | { unreadable: UnreadableChoice };
+
+const viewSubject = (names: readonly string[]) => (page: Written) => {
+  const views = writtenViews(page);
+  return names.map((name) => views[viewIndex(views, name)]);
+};
+
+function planView(page: Written, change: Exclude<CollectionChange, { kind: "field" }>): Planned {
+  const views = writtenViews(page);
+  const nothing = { issuesOf: null, givesSettings: false, view: null, items: null };
+  switch (change.kind) {
+    case "add-view": {
+      const name = change.view.name.trim();
+      if (viewNameProblem(name) !== null) return { refused: "bad-name" };
+      const free = freeName(views, name);
+      const settings = writtenSettings(change.view).filter(
+        ([key, each]) => key !== "layout" && each !== undefined,
+      );
+      const value = Object.fromEntries([
+        ["name", free],
+        ["layout", change.view.layout],
+        ...settings,
+      ]);
+      return {
+        ...nothing,
+        edits: [{ kind: "add-nido-item", path: VIEWS, value }],
+        subject: () => null,
+        issuesOf: { kind: "view", name: free },
+        givesSettings: true,
+        view: free,
+      };
+    }
+    case "rename-view": {
+      const at = viewIndex(views, change.name);
+      if (at === -1) return { refused: "no-such-view" };
+      const to = change.to.trim();
+      if (viewNameProblem(to) !== null) return { refused: "bad-name" };
+      const taken = viewIndex(views, to);
+      if (taken !== -1 && taken !== at) return { refused: "name-taken" };
+      return {
+        ...nothing,
+        edits:
+          to === change.name ? [] : [{ kind: "set-nido", path: [...VIEWS, at, "name"], value: to }],
+        subject: viewSubject([change.name, to]),
+        issuesOf: { kind: "view", name: to },
+      };
+    }
+    case "remove-view": {
+      const at = viewIndex(views, change.name);
+      if (at === -1) return { refused: "no-such-view" };
+      return {
+        ...nothing,
+        edits: [{ kind: "remove-nido", path: [...VIEWS, at] }],
+        subject: viewSubject([change.name]),
+      };
+    }
+    case "order-views": {
+      // Reorder readable views in their existing slots. Leave unreadable views in place.
+      const read = readCollection(page.frontmatter)?.views.map((view) => view.name) ?? [];
+      const given = new Set(change.names);
+      const isOrder = change.names.length === read.length && read.every((name) => given.has(name));
+      if (!isOrder) return { refused: "view-order" };
+      const slots = read.map((name) => viewIndex(views, name)).sort((a, b) => a - b);
+      const order = views.map((_, at) => at);
+      change.names.forEach((name, place) => {
+        order[slots[place]!] = viewIndex(views, name);
+      });
+      return {
+        ...nothing,
+        edits: [{ kind: "order-nido-items", path: VIEWS, order }],
+        subject: (each) => writtenViews(each).map((view) => view.name),
+      };
+    }
+    case "view": {
+      const at = viewIndex(views, change.name);
+      if (at === -1) return { refused: "no-such-view" };
+      const view = views[at]?.view;
+      const settings = writtenSettings(change.settings).filter(
+        ([key, value]) => !isPlainObject(view) || !isDeepStrictEqual(view[key], value),
+      );
+      return {
+        ...nothing,
+        edits: settingEdits(at, settings),
+        subject: viewSubject([change.name]),
+        issuesOf: { kind: "view", name: change.name },
+        givesSettings: true,
+      };
+    }
+  }
+}
+
+function planField(page: Written, change: PageFieldChange): Planned {
+  const { name } = change;
+  if (!isField(name)) return { refused: "not-a-field" };
+  const fields = nidoAt(page.data, FIELDS);
+  const defined = isPlainObject(fields) ? fields : {};
+  const definition = Object.hasOwn(defined, name) ? defined[name] : undefined;
+  const at = (field: string, ...rest: (string | number)[]): NidoPath => [...FIELDS, field, ...rest];
+  const subject = (names: readonly string[]) => (written: Written) =>
+    names.map((each) => nidoAt(written.data, [...FIELDS, each]));
+  const planned = (
+    names: string[],
+    views: FrontmatterEdit[] = [],
+    items: Extract<Planned, { edits: unknown }>["items"] = null,
+  ): Planned => {
+    const made = definitionEdits(definition, at, change, page.spelling);
+    if (!("edits" in made)) return made;
+    return {
+      edits: [...made.edits, ...views],
+      subject: subject(names),
+      issuesOf: { kind: "field", name: names.at(-1)! },
+      givesSettings: false,
+      view: null,
+      items,
+    };
+  };
+  /** The edits that rename the field in each view, or take it out. */
+  const inViews = (to: string | null) =>
+    writtenViews(page).flatMap(({ view }, place) =>
+      isPlainObject(view) ? viewEdits(view, place, name, to) : [],
+    );
+
+  if (change.kind === "add") {
+    if (!goodName(name)) return { refused: "bad-name" };
+    if (definition !== undefined) return { refused: "name-taken" };
+    return planned([name]);
+  }
+  if (definition === undefined) {
+    // The Collection already has the new name. Retry only items that still use the old one.
+    if (change.kind !== "rename" || !Object.hasOwn(defined, change.to)) {
+      return { refused: "no-such-field" };
+    }
+    const { to } = change;
+    return {
+      edits: [],
+      subject: subject([name, to]),
+      issuesOf: null,
+      givesSettings: false,
+      view: null,
+      items: { rename: name, to },
+    };
+  }
+  switch (change.kind) {
+    case "rename": {
+      const { to } = change;
+      if (!isField(to)) return { refused: "not-a-field" };
+      if (!goodName(to)) return { refused: "bad-name" };
+      if (to === name) {
+        return {
+          edits: [],
+          subject: subject([name]),
+          issuesOf: null,
+          givesSettings: false,
+          view: null,
+          items: null,
+        };
+      }
+      if (Object.hasOwn(defined, to)) return { refused: "name-taken" };
+      return planned([name, to], inViews(to), { rename: name, to });
+    }
+    case "remove":
+      return planned([name], inViews(null), { remove: name });
+    default:
+      return planned([name]);
+  }
+}
+
+/** Include the same pages that appear in the folder listing. */
+async function itemPaths(
+  nestRoot: string,
+  folder: string,
+  options: CollectionChangeOptions,
+): Promise<string[]> {
+  const listing: ListContentOptions = {};
+  if (options.fs) listing.fs = options.fs;
+  if (options.hidden) listing.hidden = options.hidden;
+  const { entries } = await listContentWithHidden(nestRoot, folder, listing);
+  return entries.flatMap(({ entry }) =>
+    "kind" in entry && entry.kind === "page" ? [entry.pagePath] : [],
+  );
+}
+
+/**
+ * Read the item text and read-only flag without following links. Return null if the item can't be
+ * read.
+ */
+async function itemState(nestRoot: string, path: string, options: CollectionChangeOptions) {
+  const fs = options.fs ?? nodeFileSystem;
+  try {
+    const { absolutePath } = await resolveSafeContentMutationTarget(fs, nestRoot, path);
+    const text = decodeText(await fs.readBytes(absolutePath));
+    const readOnly = isReadOnlyMode((await fs.describe(absolutePath))?.mode);
+    return text === null ? null : { text, readOnly };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Update only items with a value for this field. Skip built-in chat fields. On removal, keep values
+ * for fields the item defines itself.
+ */
+function rewrites(text: string, items: { rename: string; to: string } | { remove: string }) {
+  const name = "rename" in items ? items.rename : items.remove;
+  const has = itemHas(text, name);
+  return has.value && !("remove" in items && has.defines) && !has.chats;
+}
+
+/** Check for a stored value, a local definition and a built-in chat field with this name. */
+function itemHas(text: string, name: string) {
+  const { data } = writtenIn(text);
+  const own = isPlainObject(data.nido) && isPlainObject(data.nido.fields) ? data.nido.fields : {};
+  return {
+    value: Object.hasOwn(data, name),
+    defines: Object.hasOwn(own, name),
+    chats: isChatsOwnField(data, name),
+  };
+}
+
+/** How many fields and views Core reads. */
+const readCount = (collection: Collection | null) =>
+  (collection?.fields.length ?? 0) + (collection?.views.length ?? 0);
+
+/** Apply the planned edits to the current text of the Collection page. */
+function changeText(
+  file: PageSaveFile,
+  planned: Extract<Planned, { edits: unknown }>,
+): PageRewrite<{ text: string; issues: FieldIssue[] }, CollectionChangeOutcome> {
+  const answer = (outcome: CollectionChangeOutcome) => ({ answer: outcome });
+  let text = file.text;
+  for (const edit of planned.edits) {
+    const made = editFrontmatter(text, edit);
+    if (!made.ok) return answer({ status: "refused", reason: made.reason });
+    text = made.text;
+  }
+  const { issuesOf, givesSettings } = planned;
+  const isAsked = (issue: FieldIssue) =>
+    issue.kind === issuesOf?.kind && issue.name === issuesOf.name;
+  const before = readCollection(writtenIn(file.text).frontmatter);
+  const after = readCollection(writtenIn(text).frontmatter);
+  const issues = after?.issues.filter(isAsked) ?? [];
+  const rest = unreadRest(after?.issues ?? []);
+  if (rest) {
+    // Reject edits that cross the read limit or leave new settings unchecked.
+    // If the page already exceeds the limit, allow edits that shorten it even
+    // when fewer fields or views are readable. This lets callers remove entries.
+    const wasWhole = !unreadRest(before?.issues ?? []);
+    const losesMore = text.length >= file.text.length && readCount(after) < readCount(before);
+    const isUnchecked = givesSettings && !after?.views.some((view) => view.name === issuesOf?.name);
+    if (wasWhole || losesMore || isUnchecked) {
+      return answer({ status: "refused", reason: "collection-unreadable" });
+    }
+  }
+  if (givesSettings) {
+    // Reject settings that the view reader would discard.
+    const known = before?.issues.filter(isAsked).map((issue) => issue.message) ?? [];
+    const added = issues.filter((issue) => !known.includes(issue.message));
+    if (added.length > 0) return answer({ status: "refused", reason: "bad-view", issues: added });
+  }
+  if (rest) issues.push(rest);
+  return { write: text, saved: { text, issues } };
+}
+
+/** Rename or remove item values and report any items we couldn't update. */
+async function rewriteItems(
+  nestRoot: string,
+  paths: readonly string[],
+  items: { rename: string; to: string } | { remove: string },
+  writeAnyway: boolean,
+  options: CollectionChangeOptions,
+): Promise<SkippedItem[]> {
+  const skipped: SkippedItem[] = [];
+  for (const path of paths) {
+    try {
+      const rewrite = () =>
+        rewritePageFile(
+          nestRoot,
+          path,
+          writeAnyway,
+          options,
+          (file): PageRewrite<null, SkippedItem["reason"] | null> => {
+            const name = "rename" in items ? items.rename : items.remove;
+            // Report unreadable items because we can't tell whether they contain the field.
+            if (!isPlainObject(frontmatterOf(file.text)?.data)) return { answer: "unreadable" };
+            // On removal, keep the value if the item defines the field itself.
+            if (!rewrites(file.text, items)) return { answer: null };
+            const edit: FrontmatterEdit =
+              "rename" in items
+                ? { kind: "rename-field", name, to: items.to }
+                : { kind: "remove-field", name };
+            const made = editFrontmatter(file.text, edit);
+            return made.ok ? { write: made.text, saved: null } : { answer: made.reason };
+          },
+        );
+      const result = await (options.runItemWrite?.(path, rewrite) ?? rewrite());
+      if ("status" in result) skipped.push({ path, reason: result.status });
+      else if ("answer" in result && result.answer !== null)
+        skipped.push({ path, reason: result.answer });
+    } catch {
+      skipped.push({ path, reason: "failed" });
+    }
+  }
+  return skipped;
+}
+
+/** Save a Collection change at the given folder path. */
+export async function changeCollection(
+  nestRoot: string,
+  path: string,
+  request: CollectionChangeRequest,
+  options: CollectionChangeOptions = {},
+): Promise<CollectionChangeOutcome> {
+  const { change } = request;
+  if (!isChange(change)) return { status: "refused", reason: "bad-change" };
+  const writeAnyway = request.writeAnyway ?? false;
+  // Keep the plan and item paths for use after the Collection page is saved.
+  const written: { planned: Extract<Planned, { edits: unknown }> | null; paths: string[] } = {
+    planned: null,
+    paths: [],
+  };
+  const result = await rewritePageFile(
+    nestRoot,
+    path,
+    writeAnyway,
+    options,
+    async (file, pagePath) => {
+      const answer = (outcome: CollectionChangeOutcome) => ({ answer: outcome });
+      // Use the folder path, just as we do when running a view.
+      const asked = relative(resolve(nestRoot), resolve(nestRoot, path)).split(sep).join("/");
+      if (asked === "" || pagePath !== `${asked}/page.md`) {
+        return answer({ status: "refused", reason: "not-a-page-folder" });
+      }
+      const page = writtenIn(file.text);
+      const planned =
+        change.kind === "field" ? planField(page, change.change) : planView(page, change);
+      if ("refused" in planned) return answer({ status: "refused", reason: planned.refused });
+      if ("unreadable" in planned) {
+        return answer({
+          status: "refused",
+          reason: "unreadable-choice",
+          entry: planned.unreadable,
+        });
+      }
+      const changed = changedSinceBy(file, request, (text) => planned.subject(writtenIn(text)));
+      if (changed) return answer(changed);
+      const { items } = planned;
+      if (items !== null) {
+        written.paths = await itemPaths(nestRoot, posix.dirname(pagePath), options);
+        const readOnly: string[] = [];
+        for (const item of written.paths) {
+          const state = await itemState(nestRoot, item, options);
+          if (state === null || !rewrites(state.text, items)) continue;
+          // Reject a rename that would overwrite an existing value or use a reserved chat field.
+          const to = "rename" in items ? itemHas(state.text, items.to) : null;
+          if (to !== null && (to.value || to.chats)) {
+            return answer({ status: "refused", reason: "name-taken" });
+          }
+          if (state.readOnly) readOnly.push(item);
+        }
+        // Check every affected item before writing the first file.
+        if (readOnly.length > 0 && !writeAnyway) {
+          return answer({ status: "items-read-only", paths: readOnly });
+        }
+      }
+      written.planned = planned;
+      return changeText(file, planned);
+    },
+  );
+  if ("answer" in result) return result.answer;
+  if (!("saved" in result)) return result;
+  const { planned, paths } = written;
+  const skipped = planned?.items
+    ? await rewriteItems(nestRoot, paths, planned.items, writeAnyway, options)
+    : [];
+  return {
+    status: "saved",
+    ...result.saved,
+    revision: result.revision,
+    view: planned?.view ?? null,
+    skipped,
+  };
+}

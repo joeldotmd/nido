@@ -138,7 +138,8 @@ function writtenChoices(
   return written;
 }
 
-const goodName = (name: string) => name.trim() !== "" && !/[\r\n]/u.test(name);
+/** Field names must fit on one line and contain a nonblank character. */
+export const goodName = (name: string) => name.trim() !== "" && !/[\r\n]/u.test(name);
 
 /**
  * The first entry in a definition's `choices` that can't be read as a choice, or null. For a field
@@ -184,7 +185,7 @@ const areChoices = (choices: unknown) =>
   );
 
 /** Whether `change`, which may come as data from outside Core, is a change in its shape. */
-function isChange(change: unknown): boolean {
+export function isFieldChange(change: unknown): boolean {
   if (!isPlainObject(change) || typeof change.name !== "string") return false;
   switch (change.kind) {
     case "add":
@@ -208,63 +209,36 @@ function isChange(change: unknown): boolean {
   }
 }
 
-/** The edits a change makes to a page with this frontmatter. */
-function plan(page: Frontmatter, change: PageFieldChange, collection: Collection | null): Planned {
+/**
+ * Plan edits to the definition, using `at` to get its path. For a new field, `definition` is
+ * undefined. The caller handles renaming or removing the stored value.
+ */
+export function definitionEdits(
+  definition: unknown,
+  at: (field: string, ...rest: (string | number)[]) => NidoPath,
+  change: PageFieldChange,
+  spelling: Spelling,
+): { edits: FrontmatterEdit[] } | { refused: "choices" } | { unreadable: UnreadableChoice } {
   const { name } = change;
-  const data = isPlainObject(page.data) ? page.data : {};
-  // A chat's own fields are Chats' to write.
-  const canBeField = (field: string) => isField(field) && !isChatsOwnField(data, field);
-  if (!canBeField(name)) return { refused: "not-a-field" };
-  const nido = isPlainObject(data.nido) ? data.nido : {};
-  const own = isPlainObject(nido.fields) ? nido.fields : {};
-  const definition = Object.hasOwn(own, name) ? own[name] : undefined;
-  const definedElsewhere = (field: string) =>
-    Object.hasOwn(own, field) || (collection?.fields.some((each) => each.name === field) ?? false);
-  const at = (field: string, ...rest: (string | number)[]) => ["fields", field, ...rest];
-  const spelling = new Spelling(page);
-
-  if (change.kind === "add") {
-    if (!goodName(name)) return { refused: "bad-name" };
-    if (definedElsewhere(name)) return { refused: "name-taken" };
-    const added: Record<string, unknown> = { type: change.type };
-    if (choiceTypes.has(change.type)) {
-      const given = change.choices ?? [];
-      const starting = change.type === "status" && given.length === 0 ? STARTING_STATUSES : given;
-      const choices = writtenChoices(change.type, starting);
-      if (choices === null) return { refused: "choices" };
-      if (choices.length > 0) added.choices = choices;
-    } else if (change.choices?.length) {
-      return { refused: "choices" };
-    }
-    if (change.show) added.show = change.show;
-    return { edits: [{ kind: "set-nido", path: at(name), value: added }], names: [name] };
-  }
-
-  if (definition === undefined) return { refused: "no-such-field" };
-  if (collection?.fields.some((each) => each.name === name)) {
-    // The item's own copy is hidden by the Collection's field, which shows the value.
-    if (change.kind !== "remove") return { refused: "collection-field" };
-    return { edits: [{ kind: "remove-nido", path: at(name) }], names: [name] };
-  }
   switch (change.kind) {
-    case "rename": {
-      const { to } = change;
-      if (!canBeField(to)) return { refused: "not-a-field" };
-      if (!goodName(to)) return { refused: "bad-name" };
-      if (to === name) return { edits: [], names: [name] };
-      if (definedElsewhere(to) || Object.hasOwn(data, to)) return { refused: "name-taken" };
-      const edits: FrontmatterEdit[] = [{ kind: "rename-nido", path: at(name), to }];
-      if (Object.hasOwn(data, name)) edits.push({ kind: "rename-field", name, to });
-      return { edits, names: [name, to] };
+    case "add": {
+      const added: Record<string, unknown> = { type: change.type };
+      if (choiceTypes.has(change.type)) {
+        const given = change.choices ?? [];
+        const starting = change.type === "status" && given.length === 0 ? STARTING_STATUSES : given;
+        const choices = writtenChoices(change.type, starting);
+        if (choices === null) return { refused: "choices" };
+        if (choices.length > 0) added.choices = choices;
+      } else if (change.choices?.length) {
+        return { refused: "choices" };
+      }
+      if (change.show) added.show = change.show;
+      return { edits: [{ kind: "set-nido", path: at(name), value: added }] };
     }
+    case "rename":
+      return { edits: [{ kind: "rename-nido", path: at(name), to: change.to }] };
     case "remove":
-      return {
-        edits: [
-          { kind: "remove-nido", path: at(name) },
-          { kind: "remove-field", name },
-        ],
-        names: [name],
-      };
+      return { edits: [{ kind: "remove-nido", path: at(name) }] };
     case "type": {
       const edits: FrontmatterEdit[] = [
         { kind: "set-nido", path: at(name, "type"), value: change.type },
@@ -292,7 +266,7 @@ function plan(page: Frontmatter, change: PageFieldChange, collection: Collection
         }
         edits.push({ kind: "set-nido-each", paths, value: STATUS_GROUPS[0] });
       }
-      return { edits, names: [name] };
+      return { edits };
     }
     case "choices": {
       const written = isPlainObject(definition) ? definition.type : undefined;
@@ -306,7 +280,7 @@ function plan(page: Frontmatter, change: PageFieldChange, collection: Collection
         choices.length > 0
           ? { kind: "set-nido", path: at(name, "choices"), value: choices }
           : { kind: "remove-nido", path: at(name, "choices") };
-      return { edits: [edit], names: [name] };
+      return { edits: [edit] };
     }
     case "show":
       return {
@@ -315,8 +289,56 @@ function plan(page: Frontmatter, change: PageFieldChange, collection: Collection
             ? { kind: "remove-nido", path: at(name, "show") }
             : { kind: "set-nido", path: at(name, "show"), value: change.show },
         ],
-        names: [name],
       };
+  }
+}
+
+/** The edits a change makes to a page with this frontmatter. */
+function plan(page: Frontmatter, change: PageFieldChange, collection: Collection | null): Planned {
+  const { name } = change;
+  const data = isPlainObject(page.data) ? page.data : {};
+  // Only Chats can write built-in chat fields.
+  const canBeField = (field: string) => isField(field) && !isChatsOwnField(data, field);
+  if (!canBeField(name)) return { refused: "not-a-field" };
+  const nido = isPlainObject(data.nido) ? data.nido : {};
+  const own = isPlainObject(nido.fields) ? nido.fields : {};
+  const definition = Object.hasOwn(own, name) ? own[name] : undefined;
+  const definedElsewhere = (field: string) =>
+    Object.hasOwn(own, field) || (collection?.fields.some((each) => each.name === field) ?? false);
+  const at = (field: string, ...rest: (string | number)[]) => ["fields", field, ...rest];
+  const withDefinition = (names: string[], values: FrontmatterEdit[] = []): Planned => {
+    const made = definitionEdits(definition, at, change, new Spelling(page));
+    return "edits" in made ? { edits: [...made.edits, ...values], names } : made;
+  };
+
+  if (change.kind === "add") {
+    if (!goodName(name)) return { refused: "bad-name" };
+    if (definedElsewhere(name)) return { refused: "name-taken" };
+    return withDefinition([name]);
+  }
+
+  if (definition === undefined) return { refused: "no-such-field" };
+  if (collection?.fields.some((each) => each.name === name)) {
+    // The Collection definition takes precedence, so removing the local copy keeps the value.
+    if (change.kind !== "remove") return { refused: "collection-field" };
+    return withDefinition([name]);
+  }
+  switch (change.kind) {
+    case "rename": {
+      const { to } = change;
+      if (!canBeField(to)) return { refused: "not-a-field" };
+      if (!goodName(to)) return { refused: "bad-name" };
+      if (to === name) return { edits: [], names: [name] };
+      if (definedElsewhere(to) || Object.hasOwn(data, to)) return { refused: "name-taken" };
+      const value: FrontmatterEdit[] = Object.hasOwn(data, name)
+        ? [{ kind: "rename-field", name, to }]
+        : [];
+      return withDefinition([name, to], value);
+    }
+    case "remove":
+      return withDefinition([name], [{ kind: "remove-field", name }]);
+    default:
+      return withDefinition([name]);
   }
 }
 
@@ -329,7 +351,7 @@ export function changePageFieldText(
   collection: Collection | null,
 ): PageRewrite<Changed, PageFieldChangeOutcome> {
   const answer = (outcome: PageFieldChangeOutcome) => ({ answer: outcome });
-  if (!isChange(request.change)) return answer({ status: "refused", reason: "bad-change" });
+  if (!isFieldChange(request.change)) return answer({ status: "refused", reason: "bad-change" });
   // Without frontmatter that can be read, the writer refuses.
   const planned = plan(frontmatterOf(file.text) ?? NO_FRONTMATTER, request.change, collection);
   if ("refused" in planned) return answer({ status: "refused", reason: planned.refused });
