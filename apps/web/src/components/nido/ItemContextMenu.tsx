@@ -36,6 +36,12 @@ export function openKeyboardMenuUnder(event: MouseEvent<HTMLElement>, item: HTML
   const box = item.getBoundingClientRect();
   if (box.left === 0 && box.bottom === 0) return;
   event.preventDefault();
+  openMenuUnder(item);
+}
+
+/** Opens `item`'s right-click menu under it, by sending a right-click from its bottom left. */
+export function openMenuUnder(item: HTMLElement) {
+  const box = item.getBoundingClientRect();
   item.dispatchEvent(
     new window.MouseEvent("contextmenu", {
       bubbles: true,

@@ -54,7 +54,6 @@ function Panel({
     }),
   );
   const [tabs, setTabs] = useState(() => names.map(tabAt));
-  const [maximized, setMaximized] = useState(false);
   const pathname = useRouterState({ router, select: (state) => state.location.pathname });
   const panelId = `story-${position}-tabpanel`;
   return (
@@ -72,8 +71,6 @@ function Panel({
         canReopen={false}
         onTabsReopen={() => null}
         panelId={panelId}
-        maximized={maximized}
-        onToggleMaximize={() => setMaximized((was) => !was)}
         toggles={toggles}
       />
       <div id={panelId} role="tabpanel" className="p-2">
@@ -92,7 +89,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A panel's tab row, the same for any panel: Back and Forward through the panel's own history, its tabs (AppTabs), Tab actions, then Maximize. A side panel's open/close button sits at that panel's end of the row: the left panel's first, the right panel's last. In the main panel those are the openers, shown while their panel is closed; Open left panel gets focus back when the left panel's overlay closes, and its tooltip opens then only for keyboard focus. Back is off at the first step of the panel's history. Each row's tabs have their own element IDs and list name, so two panels' rows never clash.",
+          "A panel's tab row, the same for any panel: Back and Forward through the panel's own history, then its tabs (AppTabs). A tab's menu comes from the tab itself, and Maximize sits in the page's own row. A side panel's open button sits at that panel's end of the row: the left panel's first, the right panel's last. In the main panel those are the openers, shown while their panel is closed; Open left panel gets focus back when the left panel's overlay closes, and its tooltip opens then only for keyboard focus. Back is off at the first step of the panel's history. Each row's tabs have their own element IDs and list name, so two panels' rows never clash.",
       },
     },
   },
@@ -119,14 +116,7 @@ export const MainPanel: Story = {
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label"))
       .filter((name) => name !== null);
-    await expect(order).toEqual([
-      "Open left panel",
-      "Go back",
-      "Go forward",
-      "Tab actions",
-      "Maximize",
-      "Open right panel",
-    ]);
+    await expect(order).toEqual(["Open left panel", "Go back", "Go forward", "Open right panel"]);
     await expect(within(row).getByRole("tablist", { name: "Open tabs" })).toBeVisible();
     await expect(within(row).getByRole("button", { name: "Go back" })).toBeDisabled();
   },

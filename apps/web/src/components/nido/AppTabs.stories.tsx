@@ -161,7 +161,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Opened-content tabs use the Hybrid Soft full-pill tab radius, with selected tabs floating within the chrome instead of joining the Page seam. Each tab returns to the address it was opened at. The Nest's top folder shows the Nest's icon, as the Nest picker does, not a folder icon for its name, and keeps it an outline when selected. Uses roving tabindex and Left/Right/Home/End keyboard selection. Every tab has a close button, and closes on a middle-click or Delete while it has focus (also ⌫ on a Mac), the only tab too; the shell then shows the empty panel. A tab list may hold only tabs, so the close button is for pointers only: hidden from screen readers and out of the tab order. Closing the shown tab shows the tab used last (`usedAt`) and gives it focus; closing another changes nothing else. Each tab's right-click menu (a long press on touch screens) and the Tab actions button after the row, for the tab shown, close that tab, the other tabs, the tabs to its right, or all tabs. When the shown tab closes, the menu's tab shows if it stays open, and the tab that's current then gets focus. With `onTabMove`, both menus then have Move to…, in a group of its own, listing Main panel and Right panel with a check on the tab's panel; phones leave it out. Both menus end with Reopen closed tab, disabled while nothing closed can come back. It brings back the tabs closed last at their old places, a group closed together all at once, and shows the one that was current, else the one used last, with focus on its tab. The shown tab's close button and Close tab, in the menus that close the tab shown, name the shortcut that closes it, and Reopen closed tab names its own; screen readers get them from `aria-keyshortcuts`. In an app window they name its keys, Ctrl+W and Ctrl+Shift+T (⌘ on a Mac).",
+          "Opened-content tabs use the Hybrid Soft full-pill tab radius, with selected tabs floating within the chrome instead of joining the Page seam. Each tab returns to the address it was opened at. The Nest's top folder shows the Nest's icon, as the Nest picker does, not a folder icon for its name, and keeps it an outline when selected. Uses roving tabindex and Left/Right/Home/End keyboard selection. Every tab has a close button, and closes on a middle-click or Delete while it has focus (also ⌫ on a Mac), the only tab too; the shell then shows the empty panel. A tab list may hold only tabs, so the close button is for pointers only: hidden from screen readers and out of the tab order. Closing the shown tab shows the tab used last (`usedAt`) and gives it focus; closing another changes nothing else. Each tab's menu, from a right-click, a long press on touch screens, or the Menu key, Shift+F10 or (on a Mac) Control+Return while the tab has focus, opens under it from the keyboard and closes that tab, the other tabs, the tabs to its right, or all tabs; the row has no button for it. When the shown tab closes, the menu's tab shows if it stays open, and the tab that's current then gets focus. With `onTabMove`, the menu then has Move to…, in a group of its own, listing Left panel, Main panel and Right panel with a check on the tab's panel; phones leave it out. The menu ends with Reopen closed tab, disabled while nothing closed can come back. It brings back the tabs closed last at their old places, a group closed together all at once, and shows the one that was current, else the one used last, with focus on its tab. The shown tab's close button and Close tab, in the menu of the tab shown, name the shortcut that closes it, and Reopen closed tab names its own; screen readers get them from `aria-keyshortcuts`. In an app window they name its keys, Ctrl+W and Ctrl+Shift+T (⌘ on a Mac).",
       },
     },
   },
@@ -199,7 +199,8 @@ export const Default: Story = {
     const box = buttons[0]!.getBoundingClientRect();
     await expect(box.width).toBeGreaterThanOrEqual(24);
     await expect(box.height).toBeGreaterThanOrEqual(24);
-    await expect(within(canvasElement).getByRole("button", { name: "Tab actions" })).toBeVisible();
+    // A tab's menu comes from the tab itself: the row has no button for it.
+    await expect(within(canvasElement).queryByRole("button", { name: "Tab actions" })).toBeNull();
   },
 };
 
@@ -303,16 +304,18 @@ export const NarrowViewport: Story = {
   },
 };
 
-/** Whether `tab` shows whole inside the tab row, and the row stops short of Tab actions. */
+/** The tab shown, whose menu acts on the tab the keys close. */
+const shownTab = (canvasElement: HTMLElement) =>
+  within(canvasElement).getByRole("tab", { selected: true });
+
+/** Whether `tab` shows whole inside the tab row. */
 function shownWhole(canvasElement: HTMLElement, name: string) {
   const canvas = within(canvasElement);
   const list = canvas.getByRole("tablist", { name: "Open tabs" }).getBoundingClientRect();
   const tab = canvas.getByRole("tab", { name }).parentElement?.getBoundingClientRect();
-  const actions = canvas.getByRole("button", { name: "Tab actions" }).getBoundingClientRect();
   expect(tab).toBeDefined();
   expect(tab!.left).toBeGreaterThanOrEqual(list.left - 0.5);
   expect(tab!.right).toBeLessThanOrEqual(list.right + 0.5);
-  expect(list.right).toBeLessThanOrEqual(actions.left);
 }
 
 /**
@@ -480,8 +483,8 @@ export const InteractiveMenus: Story = {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
 
-    // The Tab actions button's menu is for the tab shown.
-    await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
+    // The last tab's menu closes it with the rest.
+    await userEvent.pointer({ keys: "[MouseRight]", target: tab("Projects") });
     await expect(await menuItem("Close other tabs")).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(await menuItem("Close all tabs"));
     await expect(canvas.queryAllByRole("tab")).toHaveLength(0);
@@ -490,9 +493,113 @@ export const InteractiveMenus: Story = {
 };
 
 /**
- * With `onTabMove`, both menus have "Move to…" after the close items, listing the panels in their
+ * With `onTabMove`, a tab's menu has "Move to…" after the close items, listing the panels in their
  * order on screen, with a check on the tab's own; without it, as on a phone, they don't.
  */
+/** Answers as a Mac does, for the story; its cleanup puts the browser's own answers back. */
+function onAMac() {
+  const proto = Navigator.prototype;
+  const platform = Object.getOwnPropertyDescriptor(proto, "platform");
+  const data = Object.getOwnPropertyDescriptor(proto, "userAgentData");
+  Object.defineProperty(proto, "platform", { configurable: true, get: () => "MacIntel" });
+  if (data) Object.defineProperty(proto, "userAgentData", { configurable: true, get: () => null });
+  return () => {
+    if (platform) Object.defineProperty(proto, "platform", platform);
+    if (data) Object.defineProperty(proto, "userAgentData", data);
+  };
+}
+
+/** Presses `keys` on the shown tab, and checks its menu opens under it, then closes it. */
+async function opensMenuUnderTab(canvasElement: HTMLElement, keys: string) {
+  const tab = shownTab(canvasElement);
+  // Taken first: an open context menu hides the rest of the page from screen readers.
+  const tabBox = tab.parentElement!.getBoundingClientRect();
+  tab.focus();
+  await userEvent.keyboard(keys);
+  const menu = await within(document.body).findByRole("menu");
+  await waitFor(() =>
+    expect(menu.getBoundingClientRect().top).toBeGreaterThanOrEqual(tabBox.bottom - 1),
+  );
+  expect(within(document.body).getAllByRole("menu")).toHaveLength(1);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
+  await waitFor(() => expect(tab).toHaveFocus());
+}
+
+/**
+ * From the keyboard, the Menu key or Shift+F10 on a focused tab opens its menu under it, once.
+ * Control+Return is a Mac's key only.
+ */
+export const KeyboardMenu: Story = {
+  play: async ({ canvasElement }) => {
+    await expect(shownTab(canvasElement)).toHaveAttribute("aria-keyshortcuts", "Delete Shift+F10");
+    await opensMenuUnderTab(canvasElement, "{Shift>}[F10]{/Shift}");
+    await opensMenuUnderTab(canvasElement, "[ContextMenu]");
+
+    shownTab(canvasElement).focus();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(within(document.body).queryByRole("menu")).toBeNull();
+  },
+};
+
+/**
+ * On Windows, the browser opens its own menu on the Menu key's keyup, which lands on the menu's
+ * row, unless the page handled it. The tab handles it, and a right-click the browser sends to a row
+ * is handled too, so only Nido's menu opens.
+ */
+export const MenuKeyOpensNoBrowserMenu: Story = {
+  play: async ({ canvasElement }) => {
+    const keyUps: boolean[] = [];
+    const seeKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "ContextMenu") keyUps.push(event.defaultPrevented);
+    };
+    window.addEventListener("keyup", seeKeyUp);
+    try {
+      shownTab(canvasElement).focus();
+      await userEvent.keyboard("[ContextMenu]");
+      const row = await menuItem("Close tab");
+      const menu = within(document.body).getByRole("menu");
+      await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+      await expect(keyUps).toEqual([true]);
+
+      const browserMenu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      row.dispatchEvent(browserMenu);
+      await expect(browserMenu.defaultPrevented).toBe(true);
+    } finally {
+      window.removeEventListener("keyup", seeKeyUp);
+    }
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
+
+    // Only the press that opened the menu: a later Menu key keyup elsewhere is the browser's.
+    await userEvent.keyboard("[ContextMenu]");
+    await userEvent.keyboard("{Escape}");
+    keyUps.length = 0;
+    window.addEventListener("keyup", seeKeyUp);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await userEvent.keyboard("[ContextMenu]");
+    window.removeEventListener("keyup", seeKeyUp);
+    await expect(keyUps).toEqual([false]);
+  },
+};
+
+/**
+ * On a Mac, which never turns Shift+F10 into a right-click and needs Fn for F10, Control+Return
+ * opens a focused tab's menu too, and screen readers hear it.
+ */
+export const MacKeyboardMenu: Story = {
+  beforeEach: onAMac,
+  play: async ({ canvasElement }) => {
+    await expect(shownTab(canvasElement)).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Delete Control+Enter",
+    );
+    await opensMenuUnderTab(canvasElement, "{Control>}{Enter}{/Control}");
+    await opensMenuUnderTab(canvasElement, "{Shift>}[F10]{/Shift}");
+  },
+};
+
 export const MoveTo: Story = {
   args: { onTabMove: fn() },
   play: async ({ canvasElement, args }) => {
@@ -525,8 +632,8 @@ export const MoveTo: Story = {
     );
     await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
 
-    // Tab actions moves the tab shown.
-    await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
+    // The tab shown moves from its own menu too.
+    await userEvent.pointer({ keys: "[MouseRight]", target: shownTab(canvasElement) });
     await userEvent.click(await menuItem("Move to…"));
     await userEvent.click(await page.findByRole("menuitemcheckbox", { name: "Left panel" }));
     await expect(args.onTabMove).toHaveBeenLastCalledWith(
@@ -539,9 +646,12 @@ export const MoveTo: Story = {
 export const NoMoveToWithoutOnTabMove: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
+    await userEvent.pointer({ keys: "[MouseRight]", target: shownTab(canvasElement) });
     await menuItem("Close tab");
     await expect(within(document.body).queryByRole("menuitem", { name: "Move to…" })).toBeNull();
+    // A context menu left open hides the rest of the page from screen readers.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
   },
 };
 
@@ -554,7 +664,7 @@ export const InteractiveReopen: Story = {
     const tab = (name: string) => canvas.getByRole("tab", { name });
     const tabActions = async () => {
       await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
-      await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
+      await userEvent.pointer({ keys: "[MouseRight]", target: shownTab(canvasElement) });
     };
 
     // Nothing closed yet, so nothing to reopen.
@@ -588,7 +698,7 @@ export const InteractiveReopen: Story = {
   },
 };
 
-/** The keys that close and reopen, named where they do the same: the Tab actions menu stays open. */
+/** Only the active tab's menu shows the Close tab shortcut. Both menus show the reopen shortcut. */
 export const ShortcutHints: Story = {
   args: { canReopen: true },
   play: async ({ canvasElement }) => {
@@ -615,11 +725,14 @@ export const ShortcutHints: Story = {
     await expect(await page.findByRole("tooltip")).toHaveTextContent(`Close tab${close}`);
     await userEvent.unhover(closeButton(canvasElement, "general-project"));
 
-    await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
+    await userEvent.pointer({ keys: "[MouseRight]", target: shownTab(canvasElement) });
     const closeTab = await menuItem("Close tab");
     await expect(closeTab).toHaveAttribute("aria-keyshortcuts", "Alt+W");
     await expect(closeTab).toHaveTextContent(close);
     await expect(await menuItem("Reopen closed tab")).toHaveTextContent(reopen);
+    // A context menu left open hides the rest of the page from screen readers.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
   },
 };
 
@@ -638,7 +751,7 @@ export const AppWindowShortcutHints: Story = {
     );
     await userEvent.unhover(closeButton(canvasElement, "general-project"));
 
-    await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
+    await userEvent.pointer({ keys: "[MouseRight]", target: shownTab(canvasElement) });
     const closeTab = await menuItem("Close tab");
     await expect(closeTab).toHaveAttribute("aria-keyshortcuts", mac ? "Meta+W" : "Control+W");
     await expect(closeTab).toHaveTextContent(mac ? "⌘W" : "Ctrl+W");
@@ -648,5 +761,8 @@ export const AppWindowShortcutHints: Story = {
       mac ? "Meta+Shift+T" : "Control+Shift+T",
     );
     await expect(reopen).toHaveTextContent(mac ? "⇧⌘T" : "Ctrl+Shift+T");
+    // A context menu left open hides the rest of the page from screen readers.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
   },
 };

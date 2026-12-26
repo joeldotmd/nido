@@ -48,6 +48,14 @@ export const COMMAND_SHORTCUTS = {
     { code: "Comma", modifiers: ["alt"] },
     { code: "Tab", modifiers: ["control", "shift"], appWindow: true },
   ],
+  // Opens a focused tab's menu under it (`AppTabs`), as a right-click does. A Mac never turns the
+  // Menu key or Shift+F10 into a right-click, and its F10 needs Fn, so it has Control+Return too,
+  // the keyboard twin of its Control-click.
+  "tabs.menu": [
+    { code: "Enter", modifiers: ["control"], system: "mac" },
+    { code: "F10", modifiers: ["shift"] },
+    { code: "ContextMenu", modifiers: [] },
+  ],
   // A focused item's keys (`useItemTrashKeys()`). A Mac keyboard's ⌫ is Backspace.
   "items.moveToTrash": [
     { code: "Delete", modifiers: [], system: "other" },

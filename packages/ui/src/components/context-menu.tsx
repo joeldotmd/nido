@@ -52,13 +52,15 @@ const claimedPresses = new WeakSet<Event>();
 /**
  * A right click that something here already handled opens nothing, as before. A long press of a
  * touch or a pen opens the menu where it presses, as before: Base UI's own long press stops the
- * touch from reaching what's around, such as a swipe that closes a panel.
+ * touch from reaching what's around, such as a swipe that closes a panel. Lifting the finger after
+ * it sends no mouse events or click, which would close the menu it just opened.
  */
 function ContextMenuTrigger({
   asChild,
   children,
   onContextMenu,
   onTouchStart,
+  onTouchEnd,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -69,6 +71,8 @@ function ContextMenuTrigger({
   children?: React.ReactNode;
 }) {
   const longPress = React.useRef<number | undefined>(undefined);
+  /** Whether the press now under way opened the menu. */
+  const pressOpened = React.useRef(false);
   const cancelLongPress = () => window.clearTimeout(longPress.current);
   React.useEffect(() => cancelLongPress, []);
   const unlessMouse =
@@ -89,14 +93,21 @@ function ContextMenuTrigger({
         onTouchStart?.(event);
         event.preventBaseUIHandler();
       }}
+      onTouchEnd={(event) => {
+        onTouchEnd?.(event);
+        if (pressOpened.current) event.preventDefault();
+        pressOpened.current = false;
+      }}
       onPointerDown={(event) => {
         onPointerDown?.(event);
         if (event.pointerType === "mouse" || claimedPresses.has(event.nativeEvent)) return;
         claimedPresses.add(event.nativeEvent);
         cancelLongPress();
+        pressOpened.current = false;
         const target = event.currentTarget;
         const { clientX, clientY } = event;
         longPress.current = window.setTimeout(() => {
+          pressOpened.current = true;
           target.dispatchEvent(
             new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX, clientY }),
           );

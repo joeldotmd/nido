@@ -14,6 +14,7 @@ import type { IconRoleId } from "@nido/core/icon-roles";
 import type { ItemMode, ItemSummary } from "@nido/core/content-contract";
 import { BAR_ACTION_IDS, copyLinkHandler, ITEM_ACTIONS } from "./item-actions";
 import { ItemActionsMenu } from "./ItemActionsMenu";
+import { PanelMaximizeButton } from "./panel-maximize";
 import type { SaveStatus } from "./save-queue";
 import { SaveStatusIndicator } from "./SaveStatusIndicator";
 import { LayoutToggle, type LayoutToggleOption } from "./LayoutToggle";
@@ -123,7 +124,8 @@ function TooltipIconButton({
  * Favorite, Share and Copy link, come in the order of `BAR_ACTION_IDS`; Share isn't available
  * yet, and Favorite does nothing yet; Copy link copies the address `link` gives, where the browser
  * has a clipboard. Where the `bar` container is under 768px wide, they leave the bar and go into
- * More actions instead, after the New group on an item that can hold others.
+ * More actions instead, after the New group on an item that can hold others. The panel's Maximize
+ * comes just before More actions, which is always last, and works while the item loads.
  */
 export function EditorActions({
   mode,
@@ -156,74 +158,79 @@ export function EditorActions({
   const copyLink = copyLinkHandler(link);
 
   return (
-    <div className="flex items-center gap-(--bar-gap)" inert={pending}>
-      {saveStatus === null ? null : (
-        <span className="mr-(--bar-status-gap)">
-          <SaveStatusIndicator status={saveStatus} />
-        </span>
-      )}
-      {canSwitchMode ? (
-        <>
-          <EditorModeSwitcher
-            mode={mode}
-            availableModes={availableModes}
-            onModeChange={onModeChange}
-          />
-          {layout ? null : (
+    <div className="flex items-center gap-(--bar-gap)">
+      <div className="contents" inert={pending}>
+        {saveStatus === null ? null : (
+          <span className="mr-(--bar-status-gap)">
+            <SaveStatusIndicator status={saveStatus} />
+          </span>
+        )}
+        {canSwitchMode ? (
+          <>
+            <EditorModeSwitcher
+              mode={mode}
+              availableModes={availableModes}
+              onModeChange={onModeChange}
+            />
+            {layout ? null : (
+              <span
+                className="bg-divider mx-(--bar-divider-margin-x) h-(--bar-divider-height) w-px"
+                aria-hidden="true"
+              />
+            )}
+          </>
+        ) : null}
+        {layout ? (
+          <>
+            <LayoutToggle<LayoutMode>
+              value={layout.value}
+              options={layoutOptions}
+              onChange={layout.onChange}
+              label="Contents layout"
+            />
             <span
               className="bg-divider mx-(--bar-divider-margin-x) h-(--bar-divider-height) w-px"
               aria-hidden="true"
             />
-          )}
-        </>
-      ) : null}
-      {layout ? (
-        <>
-          <LayoutToggle<LayoutMode>
-            value={layout.value}
-            options={layoutOptions}
-            onChange={layout.onChange}
-            label="Contents layout"
-          />
-          <span
-            className="bg-divider mx-(--bar-divider-margin-x) h-(--bar-divider-height) w-px"
-            aria-hidden="true"
-          />
-        </>
-      ) : null}
-      {/* Outside a `bar` container, such as in the icon catalog, they always show. */}
-      <div ref={barButtons} className="flex items-center gap-(--bar-gap) @max-[768px]/bar:hidden">
-        {BAR_ACTION_IDS.map((id) => {
-          const { label, description, icon, disabled } = ITEM_ACTIONS[id];
-          return (
-            <TooltipIconButton
-              key={id}
-              label={label}
-              description={description}
-              disabled={disabled}
-              onClick={id === "copy-link" ? copyLink : undefined}
-            >
-              <UiIcon icon={icon} />
-            </TooltipIconButton>
-          );
-        })}
+          </>
+        ) : null}
+        {/* Outside a `bar` container, such as in the icon catalog, they always show. */}
+        <div ref={barButtons} className="flex items-center gap-(--bar-gap) @max-[768px]/bar:hidden">
+          {BAR_ACTION_IDS.map((id) => {
+            const { label, description, icon, disabled } = ITEM_ACTIONS[id];
+            return (
+              <TooltipIconButton
+                key={id}
+                label={label}
+                description={description}
+                disabled={disabled}
+                onClick={id === "copy-link" ? copyLink : undefined}
+              >
+                <UiIcon icon={icon} />
+              </TooltipIconButton>
+            );
+          })}
+        </div>
       </div>
-      <ItemActionsMenu
-        label="More actions"
-        icon="ui.action.more"
-        onShowDetails={onShowDetails}
-        item={item}
-        viewHiddenFiles={mode === "contents"}
-        renamePlace="breadcrumb"
-        link={link}
-        // The menu opens outside the bar, where its container query can't reach, so it asks the
-        // buttons whether the bar hid them.
-        onOpenChange={(open) => {
-          const buttons = barButtons.current;
-          if (open && buttons) setButtonsInMenu(getComputedStyle(buttons).display === "none");
-        }}
-        barActions={buttonsInMenu}
-      />
+      <PanelMaximizeButton />
+      <div className="contents" inert={pending}>
+        <ItemActionsMenu
+          label="More actions"
+          icon="ui.action.more"
+          onShowDetails={onShowDetails}
+          item={item}
+          viewHiddenFiles={mode === "contents"}
+          renamePlace="breadcrumb"
+          link={link}
+          // The menu opens outside the bar, where its container query can't reach, so it asks the
+          // buttons whether the bar hid them.
+          onOpenChange={(open) => {
+            const buttons = barButtons.current;
+            if (open && buttons) setButtonsInMenu(getComputedStyle(buttons).display === "none");
+          }}
+          barActions={buttonsInMenu}
+        />
+      </div>
     </div>
   );
 }

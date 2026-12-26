@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test as base } from "@playwright/test";
+import { test as playwrightTest } from "@playwright/test";
 import { nestSegment } from "@nido/core/addresses";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import { builtWebApp } from "./global-setup.js";
@@ -40,6 +40,25 @@ async function useSampleNido(
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+/** The fixtures every kind of journey has, whatever servers it runs against. */
+type JourneyFixtures = {
+  /**
+   * Whether the one-time tips start as already seen, so none covers what a journey checks. A
+   * journey about a tip turns it off: `test.use({ tipsSeen: false })`.
+   */
+  tipsSeen: boolean;
+};
+
+const base = playwrightTest.extend<JourneyFixtures>({
+  tipsSeen: [true, { option: true }],
+  page: async ({ page, tipsSeen }, use) => {
+    if (tipsSeen) {
+      await page.addInitScript(() => localStorage.setItem("nido.tips.tabHold", "true"));
+    }
+    await use(page);
+  },
+});
 
 /**
  * Each Playwright worker gets its own `full` sample Home and its own servers, since the journeys

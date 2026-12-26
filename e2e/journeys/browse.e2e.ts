@@ -1,5 +1,5 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { compactId } from "@nido/core/addresses";
 import { largePageBody } from "@nido/core/testing";
 import {
@@ -8,6 +8,7 @@ import {
   explorerItem,
   openInExplorer,
   openSidebar,
+  pressAndHold,
   sidebarOverlays,
   breadcrumbItem,
   editorScroll,
@@ -202,8 +203,32 @@ async function expectLabelAbove(panel: Locator) {
 /** Where a box ends on the right. */
 const rightEdge = (box: { x: number; width: number } | null) => (box ? box.x + box.width : NaN);
 
+/** How far the dev servers' strip pushes the page down. An installed copy has no strip. */
+const devStrip = (page: Page) =>
+  page.evaluate(
+    () =>
+      parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue("--nido-dev-strip-height"),
+      ) || 0,
+  );
+
+/**
+ * Checks that a side panel's Close, at `close`, is at the top of its activity bar, `bar`, above
+ * the bar's views, and that the panel's top row, holding `inRow`, starts beside the bar.
+ */
+async function closeAtTopOfBar(close: Box, bar: Locator, inRow: Locator, side: "left" | "right") {
+  const views = (await bar.boundingBox())!;
+  const row = (await inRow.boundingBox())!;
+  expect(close.y + close.height).toBeLessThanOrEqual(views.y);
+  expect(close.x).toBeGreaterThanOrEqual(views.x - 1);
+  expect(close.x + close.width).toBeLessThanOrEqual(views.x + views.width + 1);
+  if (side === "left") expect(row.x).toBeGreaterThanOrEqual(views.x + views.width);
+  else expect(row.x + row.width).toBeLessThanOrEqual(views.x);
+}
+type Box = { x: number; y: number; width: number; height: number };
+
 test(
-  "keeps the left panel's toggle at the top left, open or closed",
+  "keeps the left panel's toggle at the top left, at the top of its activity bar, open or closed",
   layout,
   async ({ page, nido }) => {
     await page.goto(nido.nestPath);
@@ -212,18 +237,18 @@ test(
     const close = page.getByRole("button", { name: "Close left panel" });
     await settled(page);
     const at = (await close.boundingBox())!;
+    await closeAtTopOfBar(
+      at,
+      page.getByRole("tablist", { name: "Contexts" }),
+      page.getByRole("button", { name: /^Choose Nest/ }),
+      "left",
+    );
     await close.click();
     const open = page.getByRole("button", { name: "Open left panel" });
     await expect(open).toBeVisible();
     await settled(page);
-    // The dev servers' strip pushes the page down, and the overlay covers it. An installed copy
-    // has no strip.
-    const strip = await page.evaluate(
-      () =>
-        parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue("--nido-dev-strip-height"),
-        ) || 0,
-    );
+    // The dev servers' strip pushes the page down, and the overlay covers it.
+    const strip = await devStrip(page);
     expect(await open.boundingBox()).toEqual({
       ...at,
       y: at.y + (sidebarOverlays(page) ? strip : 0),
@@ -236,6 +261,39 @@ test(
       await page.waitForTimeout(500);
       await expect(page.getByText("Hide workspace navigation.")).toHaveCount(0);
     }
+  },
+);
+
+test(
+  "keeps the right panel's toggle at the top right, at the top of its activity bar, open or closed",
+  layout,
+  async ({ page, nido }) => {
+    await page.goto(nido.nestPath);
+    const open = page.getByRole("button", { name: "Open right panel" });
+    await expect(open).toBeEnabled();
+    await settled(page);
+    const openAt = (await open.boundingBox())!;
+    await open.click();
+    const panel = page
+      .getByRole("complementary", { name: "Right panel" })
+      .or(page.getByRole("dialog", { name: "Right panel" }));
+    const close = panel.getByRole("button", { name: "Close right panel" });
+    await expect(close).toBeVisible();
+    // Measured once the overlay has slid in.
+    await settled(page);
+    const at = (await close.boundingBox())!;
+    await closeAtTopOfBar(
+      at,
+      panel.getByRole("tablist", { name: "Right panel views" }),
+      panel.getByRole("heading", { name: "Personal" }),
+      "right",
+    );
+    // The dev servers' strip pushes the page down, and the overlay covers it.
+    const strip = await devStrip(page);
+    const over = await page.getByRole("dialog", { name: "Right panel" }).isVisible();
+    expect(at).toEqual({ ...openAt, y: openAt.y - (over ? strip : 0) });
+    await close.click();
+    await expect(open).toBeVisible();
   },
 );
 
@@ -562,47 +620,125 @@ test("closes a tab and shows the tab used last", layout, async ({ page, nido }) 
   await expect(tabs).toHaveText(["Personal"]);
 });
 
-test("closes tabs from a tab's menu and from Tab actions", layout, async ({ page, nido }) => {
-  const tabList = page.getByRole("tablist", { name: "Open tabs" });
-  const tabs = tabList.getByRole("tab");
-  const tab = (name: string) => tabList.getByRole("tab", { name, exact: true });
-  await page.goto(nido.nestPath);
-  await expect(tabs).toHaveText(["Personal"]);
-  for (const name of ["resources", "areas", "inbox"]) {
-    await openSidebar(page);
-    await explorerItem(page, name).click({ modifiers: ["ControlOrMeta"] });
-    await expect(editorTitle(page)).toHaveText(name);
-  }
-  await expect(tabs).toHaveText(["Personal", "resources", "areas", "inbox"]);
-  // On a narrow screen, the sidebar opens over the tabs row.
-  await closeSidebarOverlay(page);
+test(
+  "closes tabs from a tab's menu: a right-click, Shift+F10, or a press and hold on a phone",
+  layout,
+  async ({ page, nido }) => {
+    const tabList = page.getByRole("tablist", { name: "Open tabs" });
+    const tabs = tabList.getByRole("tab");
+    const tab = (name: string) => tabList.getByRole("tab", { name, exact: true });
+    await page.goto(nido.nestPath);
+    await expect(tabs).toHaveText(["Personal"]);
+    for (const name of ["resources", "areas", "inbox"]) {
+      await openSidebar(page);
+      await explorerItem(page, name).click({ modifiers: ["ControlOrMeta"] });
+      await expect(editorTitle(page)).toHaveText(name);
+    }
+    await expect(tabs).toHaveText(["Personal", "resources", "areas", "inbox"]);
+    // On a narrow screen, the sidebar opens over the tabs row.
+    await closeSidebarOverlay(page);
 
-  // Shift+F10 on a tab opens its menu. Closing the tabs to its right shows it, since the tab
-  // shown closes.
-  await tab("resources").focus();
-  await page.keyboard.press("Shift+F10");
-  const menu = page.getByRole("menu", { name: "Actions for resources tab" });
-  await expect(menu).toBeVisible();
-  await menu.getByRole("menuitem", { name: "Close tabs to the right" }).click();
-  await expect(tabs).toHaveText(["Personal", "resources"]);
-  await expect(editorTitle(page)).toHaveText("resources");
-  await expect(tab("resources")).toBeFocused();
-  await expect(page.getByRole("status").filter({ hasText: "Closed 2 tabs" })).toBeAttached();
+    // Shift+F10 on a tab opens its menu. Closing the tabs to its right shows it, since the tab
+    // shown closes.
+    await tab("resources").focus();
+    await page.keyboard.press("Shift+F10");
+    const menu = page.getByRole("menu", { name: "Actions for resources tab" });
+    await expect(menu).toBeVisible();
+    await menu.getByRole("menuitem", { name: "Close tabs to the right" }).click();
+    await expect(tabs).toHaveText(["Personal", "resources"]);
+    await expect(editorTitle(page)).toHaveText("resources");
+    await expect(tab("resources")).toBeFocused();
+    await expect(page.getByRole("status").filter({ hasText: "Closed 2 tabs" })).toBeAttached();
 
-  // Closing the others from a tab's right-click menu.
-  await tab("Personal").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Close other tabs" }).click();
-  await expect(tabs).toHaveText(["Personal"]);
-  await expect(editorTitle(page)).toHaveText("Personal");
-  await page.reload();
-  await expect(tabs).toHaveText(["Personal"]);
+    // Closing the others from a tab's right-click menu.
+    await tab("Personal").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Close other tabs" }).click();
+    await expect(tabs).toHaveText(["Personal"]);
+    await expect(editorTitle(page)).toHaveText("Personal");
+    await page.reload();
+    await expect(tabs).toHaveText(["Personal"]);
 
-  // Close all tabs, from the button after the row.
-  await page.getByRole("button", { name: "Tab actions" }).click();
-  await page.getByRole("menuitem", { name: "Close all tabs" }).click();
-  await expect(page.getByRole("heading", { name: "No open tabs" })).toBeFocused();
-  await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/no-tabs$`));
-  await expect(tabs).toHaveCount(0);
+    // Close all tabs, from the last tab's menu: the row has no button for it. On a phone, a press
+    // and hold opens it.
+    await expect(page.getByRole("button", { name: "Tab actions" })).toHaveCount(0);
+    if (page.viewportSize()!.width < 640) await pressAndHold(page, tab("Personal"));
+    else await tab("Personal").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Close all tabs" }).click();
+    await expect(page.getByRole("heading", { name: "No open tabs" })).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/no-tabs$`));
+    await expect(tabs).toHaveCount(0);
+  },
+);
+
+test(
+  "puts Maximize before More actions on the page and removes Tab actions from the tab row",
+  layout,
+  async ({ page, nido }) => {
+    await page.goto(nido.nestPath);
+    await openInExplorer(page, "resources", "syntax-tour");
+    const main = page.locator('[data-panel="main"]');
+    const tabRow = main.locator("header").first();
+    await expect(tabRow.getByRole("tab", { name: "Syntax Tour" })).toBeVisible();
+    await expect(tabRow.getByRole("button", { name: "Maximize" })).toHaveCount(0);
+    await expect(tabRow.getByRole("button", { name: "Tab actions" })).toHaveCount(0);
+
+    // From the row's end inward: More actions, then Maximize, level with each other.
+    const maximize = main.getByRole("button", { name: "Maximize" });
+    const more = main.getByRole("button", { name: "More actions" });
+    await expect(maximize.locator("xpath=following::button[1]")).toHaveAttribute(
+      "aria-label",
+      "More actions",
+    );
+    const [maximizeBox, moreBox] = [(await maximize.boundingBox())!, (await more.boundingBox())!];
+    expect(maximizeBox.x + maximizeBox.width).toBeLessThanOrEqual(moreBox.x);
+    expect(Math.abs(maximizeBox.y - moreBox.y)).toBeLessThan(1);
+
+    await maximize.click();
+    await expect(maximize).toHaveAttribute("aria-pressed", "true");
+    await maximize.click();
+    await expect(maximize).toHaveAttribute("aria-pressed", "false");
+  },
+);
+
+test.describe("the phone tip", () => {
+  test.use({ tipsSeen: false });
+
+  test(
+    "tells a phone once that a tab's menu opens with a press and hold, the first time two tabs are open",
+    layout,
+    async ({ page, nido }) => {
+      const tabs = page.getByRole("tablist", { name: "Open tabs" }).getByRole("tab");
+      const tip = page.getByRole("note", { name: "Tip" });
+      await page.goto(nido.nestPath);
+      await expect(tabs).toHaveText(["Personal"]);
+      await expect(tip).toHaveCount(0);
+      await openSidebar(page);
+      await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+      await closeSidebarOverlay(page);
+      await expect(tabs).toHaveText(["Personal", "resources"]);
+      if (page.viewportSize()!.width >= 640) {
+        await expect(tip).toHaveCount(0);
+        return;
+      }
+
+      await expect(tip).toHaveText(
+        /Press and hold a tab for more options, such as Close other tabs\./,
+      );
+      // It sits below the page's own row, which stays in view. Its More actions comes before the
+      // list's own.
+      await expect(
+        page
+          .locator('[data-panel="main"]')
+          .getByRole("button", { name: "More actions", exact: true })
+          .first(),
+      ).toBeInViewport();
+      await tip.getByRole("button", { name: "Got it" }).click();
+      await expect(tip).toHaveCount(0);
+      await page.reload();
+      await expect(tabs).toHaveText(["Personal", "resources"]);
+      await expect(tip).toHaveCount(0);
+    },
+  );
 });
 
 test("reopens closed tabs, a group at once, and remembers them across reloads", async ({
@@ -628,7 +764,7 @@ test("reopens closed tabs, a group at once, and remembers them across reloads", 
   // One tab closes, then the others together.
   await tab("resources").click({ button: "middle" });
   await expect(tabs).toHaveText(["Personal", "areas"]);
-  await page.getByRole("button", { name: "Tab actions" }).click();
+  await tab("areas").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Close all tabs" }).click();
   await expect(page.getByRole("heading", { name: "No open tabs" })).toBeFocused();
 
@@ -659,7 +795,7 @@ test("reopens closed tabs, a group at once, and remembers them across reloads", 
   await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
   await expect(editorTitle(page)).toHaveText("resources");
 
-  await page.getByRole("button", { name: "Tab actions" }).click();
+  await tab("resources").click({ button: "right" });
   await expect(reopenItem).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape");
 
@@ -675,7 +811,7 @@ test("reopens closed tabs, a group at once, and remembers them across reloads", 
     await tab("gone").click({ button: "middle" });
     await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
     await rm(nido.at("gone"), { recursive: true, force: true });
-    await page.getByRole("button", { name: "Tab actions" }).click();
+    await tab("resources").click({ button: "right" });
     await reopenItem.click();
     await expect(page).toHaveURL(goneAddress);
     await expect(page.getByText("This item was deleted from")).toBeVisible();
@@ -862,7 +998,7 @@ test("shows each step of Back and Forward in its own tab, and brings a closed ta
   await expect(tabs).toHaveText(["Personal", "resources"]);
   await expect(tab("resources")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("status").filter({ hasText: "Reopened resources" })).toBeAttached();
-  await page.getByRole("button", { name: "Tab actions" }).click();
+  await tab("resources").click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Reopen closed tab" })).toHaveAttribute(
     "aria-disabled",
     "true",
