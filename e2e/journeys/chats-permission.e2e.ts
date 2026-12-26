@@ -24,6 +24,10 @@ test("answers the agent's permission requests once, from a card above the box", 
   await box.fill("permission");
   await box.press("Enter");
   await expect(card.getByText("Edit .env", { exact: true })).toBeVisible();
+  // The status line says what the agent waits on, and a screen reader hears it.
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Waiting for permission$/ }),
+  ).toHaveCount(1);
   await card.getByRole("button", { name: "Allow once" }).click();
   await expect(card).toBeHidden();
   await expect(records).toHaveText(["Allowed once:Edit .env"]);

@@ -21,7 +21,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'A chat\'s conversation, oldest first, in a 768px column (the whole width on a phone): each of your messages as a soft gray bubble on the right, at most 82% of the column (88% on a phone), and the agent\'s reply under it as Markdown drawn like a Page, each paragraph reading in the direction of its own text. Each answer to a request is a quiet record row: a shield with a check or a crossed circle, "Allowed once:" or "Denied:", and the request\'s title in the code font; a deny that also ended the turn adds "· Codex stopped this reply", named after the turn\'s agent (on a phone, on its own line under the title). Each run of a reply\'s steps is a list with a thin line on its left: one quiet row per step, with an icon for its kind, the verb ("Read", "Edited", "Ran"…), the detail in the code font, the time when it took a second or more, and a check, a cross or a stop mark; a step still running says so ("Running") with no mark. If a reply fails, a warning below it says why. It also appears when no reply text arrived. Thinking, other notices and the other rows come with the changes that draw them. The items are a demo chat\'s, as its timeline route answered once it was done. While `items` is null, it draws placeholders in the same places.',
+          'A chat\'s conversation, oldest first, in a 768px column (the whole width on a phone): each of your messages as a soft gray bubble on the right, at most 82% of the column (88% on a phone), and the agent\'s reply under it as Markdown drawn like a Page, each paragraph reading in the direction of its own text. Each answer to a request is a quiet record row: a shield with a check or a crossed circle, "Allowed once:" or "Denied:", and the request\'s title in the code font; a deny that also ended the turn adds "· Codex stopped this reply", named after the turn\'s agent (on a phone, on its own line under the title). Each run of a reply\'s steps is a list with a thin line on its left: one quiet row per step, with an icon for its kind, the verb ("Read", "Edited", "Ran"…), the detail in the code font, the time when it took a second or more, and a check, a cross or a stop mark; a step still running says so ("Running") with no mark. If a reply fails, a warning below it says why. It also appears when no reply text arrived. While the agent works, a status line shows an activity indicator, a label and elapsed time, such as "Running tests · 12s". The items are a demo chat\'s, as its timeline route answered once it was done. While `items` is null, it draws placeholders in the same places.',
       },
     },
   },
@@ -192,6 +192,36 @@ export const StepRunning: Story = {
     if (row === null) throw new Error("The running step has no row.");
     await expect(row).toHaveTextContent("Runningbun test tests/login.test.ts");
     await expect(within(row).queryByRole("img")).toBeNull();
+  },
+};
+
+/**
+ * The status line ends the chat while the agent works: the morphing mark, what it's doing and for
+ * how long, "Running tests · 12s".
+ */
+export const Working: Story = {
+  args: {
+    ...StepRunning.args,
+    status: { words: "Running tests", since: new Date(Date.now() - 12_000).toISOString() },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Running tests", { selector: "span" })).toBeVisible();
+    await expect(canvas.getByRole("status")).toHaveTextContent(/^Running tests$/);
+  },
+};
+
+/** The same on a phone. */
+export const WorkingOnPhone: Story = {
+  args: Working.args,
+  globals: { viewport: { value: "phone" } },
+};
+
+/** With Activity indicator at Dot, the status line starts with a pulsing dot. */
+export const WorkingWithDot: Story = {
+  args: { ...Working.args, indicator: "dot" },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector(".nido-status-dot")).not.toBeNull();
   },
 };
 

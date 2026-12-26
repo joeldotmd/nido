@@ -17,3 +17,4 @@ export {
 export { FolderChip, folderName } from "./FolderChip";
 export { PermissionCard } from "./PermissionCard";
 export { StepRow } from "./StepRow";
+export { StatusLine, type ActivityIndicator } from "./StatusLine";

@@ -47,6 +47,9 @@ export const CONTENTS_LAYOUT_VALUES = ["grid", "list"] as const;
 // What Maximize hides besides the other panels, from the least to the most. The default comes first.
 export const MAXIMIZE_HIDE_VALUES = ["other-panels", "panels-and-tabs", "everything-else"] as const;
 
+// What a chat's status line shows while the agent works. The default comes first.
+export const ACTIVITY_INDICATOR_VALUES = ["morphing-mark", "dot"] as const;
+
 // Which tabs show a close button. The default comes first.
 export const TAB_CLOSE_BUTTONS_VALUES = ["all", "current-and-hover"] as const;
 
@@ -234,6 +237,10 @@ export const SETTING_CHOICES = {
   "editor.tabSwitchOrder": choices(TAB_ORDER_VALUES, {
     "most-recent": "Most recent",
     "row-order": "Row order",
+  }),
+  "chats.conversation.activityIndicator": choices(ACTIVITY_INDICATOR_VALUES, {
+    "morphing-mark": "Morphing mark",
+    dot: "Dot",
   }),
   "maximize.hide": choices(MAXIMIZE_HIDE_VALUES, {
     "other-panels": "Other panels",
@@ -538,6 +545,10 @@ export const SETTING_TEXT = {
     title: "Context order",
     description: "Order of the contexts in the activity bar, from the top.",
     note: "You can also press and hold a context, here or in the bar, to move it.",
+  },
+  "chats.conversation.activityIndicator": {
+    title: "Activity indicator",
+    description: "Choose how agent activity is displayed.",
   },
   "maximize.hide": {
     title: "Elements to hide when maximizing",
