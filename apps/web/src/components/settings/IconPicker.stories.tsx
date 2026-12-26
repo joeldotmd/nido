@@ -192,7 +192,10 @@ export const Searching: Story = {
 export const ScrollingAddsABatch: Story = {
   play: async ({ canvasElement }) => {
     const picker = await openPicker(canvasElement);
-    await userEvent.type(picker.getByRole("searchbox"), "arrow");
+    // Paste the whole query. "arr" and "arro" also match all 300 arrows, so the checks below
+    // could pass on a grid that the last letter replaces, losing the scroll position.
+    await userEvent.click(picker.getByRole("searchbox"));
+    await userEvent.paste("arrow");
     await expect(picker.getByText("300 icons")).toBeVisible();
     await expect(tiles(picker)).toHaveLength(120);
     const grid = picker.getByRole("group", { name: "Icons" });

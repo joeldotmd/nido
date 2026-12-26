@@ -136,6 +136,14 @@ async function expectTemplate(parts: readonly string[], globals: Record<string, 
   });
   // Without focus, so no focus ring is measured: Nido keeps its own.
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  // A focus ring can still be fading when focus moves into a list. Wait for the transition to
+  // finish before measuring the shadow. Skip animations that run forever, such as spinners.
+  await Promise.all(
+    document
+      .getAnimations()
+      .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+      .map((animation) => animation.finished.catch(() => undefined)),
+  );
   const { parts: found, differences } = measureParts(document.body, template);
   expect(parts.filter((part) => !found.has(part as never))).toEqual([]);
   expect(differences).toEqual([]);
