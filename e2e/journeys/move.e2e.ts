@@ -19,7 +19,7 @@ test("moves a Page to another folder from its menu, and a link to it still opens
     await openInExplorer(page, "resources", "move-target.md");
     await expect(page.getByRole("heading", { name: "Move target", exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Move", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Move", exact: true });
     const destination = dialog.getByRole("list", { name: "Destination" });
@@ -71,7 +71,7 @@ test("asks when the moved item's name exists, and Replace sends the other item t
   try {
     await page.goto(nido.nestPath);
     await openInExplorer(page, folder, "drafts", "budget.txt");
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Move", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Move", exact: true });
     const destination = dialog.getByRole("list", { name: "Destination" });

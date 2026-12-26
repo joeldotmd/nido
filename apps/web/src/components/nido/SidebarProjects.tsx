@@ -4,6 +4,7 @@ import { ItemIcon } from "./ItemIcon";
 import { contentKind, hiddenReason, itemTitle } from "./item-labels";
 import { LoadError } from "./LoadError";
 import { ItemSidebarEntry } from "./ItemSidebarEntry";
+import { RowButtons, useRowButtonsShown } from "./row-buttons/RowButtons";
 import { SidebarItemLabel } from "./SidebarItemLabel";
 import { SidebarRowsSkeleton } from "./SidebarRowsSkeleton";
 import { useListUploadDrop } from "./upload/use-upload-drop";
@@ -13,7 +14,8 @@ import { useWorkspace } from "./workspace-context";
 /**
  * The Projects list: the Nest's Project Pages, the same ones the Projects view shows. Files dragged
  * in from the system upload into the Project under the pointer, or below the rows, the Nest's top.
- * Each Project shows its title. A filter narrows the list by that title.
+ * Each Project shows its title. A filter narrows the list by that title. On a computer each row
+ * has its buttons (`RowButtons`).
  */
 export function SidebarProjects({
   activePath,
@@ -28,6 +30,7 @@ export function SidebarProjects({
   const projects = useProjects(nest.id, { showHidden });
   const drop = useListUploadDrop(projects.data?.items ?? []);
   const dropPath = drop.target?.path ?? null;
+  const rowButtons = useRowButtonsShown();
 
   if (projects.isPending) {
     return <SidebarRowsSkeleton label="Loading projects" className="px-1.5" />;
@@ -79,6 +82,7 @@ export function SidebarProjects({
               icon={<ItemIcon kind={contentKind(project)} name={project.name} active={active} />}
               active={active}
               aria-current={active ? "page" : undefined}
+              action={rowButtons ? <RowButtons item={project} list="projects" /> : undefined}
             />
           </div>
         );

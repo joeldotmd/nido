@@ -62,7 +62,7 @@ test("moves an item to trash from its menu at once, its tab gets the red bar, Un
     await openInExplorer(page, folder, "packing-list.md");
     await expect(page.getByRole("heading", { name: "Packing list", exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Move to trash" }).click();
     // No question first: the message says it's done, and the file has left its folder.
     const moved = page.getByRole("dialog", { name: `Moved ${folder}/packing-list.md to trash` });
@@ -86,7 +86,7 @@ test("moves an item to trash from its menu at once, its tab gets the red bar, Un
     // The menu answers keys once focus has moved into it, just after it shows.
     const menuHasFocus = () =>
       expect.poll(() => menu.evaluate((element) => element.contains(document.activeElement)));
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
     await menuHasFocus().toBe(true);
     await page.keyboard.press(mac ? "Alt+Meta+Backspace" : "Shift+Delete");
     const question = page.getByRole("dialog", { name: "Delete" });
@@ -95,7 +95,7 @@ test("moves an item to trash from its menu at once, its tab gets the red bar, Un
     await question.getByRole("button", { name: "Cancel" }).click();
     await access(nido.at(folder, "packing-list.md"));
 
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
     await menuHasFocus().toBe(true);
     await page.keyboard.press(mac ? "Meta+Backspace" : "Delete");
     await expect(bar).toContainText("This item is in the trash.");
@@ -209,7 +209,7 @@ test("deletes an item for good after asking, closes its tab, and empties the tra
     await openInExplorer(page, folder, "boarding-pass.md");
     await expect(page.getByRole("tab", { name: /boarding-pass/ })).toBeVisible();
 
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
     const question = page.getByRole("dialog", { name: "Delete" });
     await expect(question).toContainText("This will permanently delete “boarding-pass.md”.");

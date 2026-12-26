@@ -4,6 +4,8 @@ import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { withWorkspace } from "../../../.storybook/story-router";
 import { MoveActionsContext } from "./move/move-actions";
+import { NewItemProvider } from "./new-item/new-item-rows";
+import { UploadsContext } from "./upload/UploadProvider";
 import type { ActivityContext } from "./workspace-types";
 import { SIDE_PANEL_WIDTH, SidePanel } from "@nido/ui";
 import { ListViews, ListViewsBar, ListViewsHeader } from "./ListViews";
@@ -70,7 +72,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The demo Nest's left panel with its views. Across its top, one row: Close left panel first, then the views' header, the Nest picker and Search. Below it, the activity bar with Explorer, Pages, Projects and Chats, and Settings at its bottom; beside the bar, the chosen context's list; Explorer, Pages and Projects end in their Trash row. Each list but Projects starts with a search box (`ListHeader`); Explorer and Pages put their \"New\" button beside it. Choosing a context shows its list and opens its home view in the main panel; Chats has none, so the main panel stays as it was until a chat opens. The Chats list shows each chat's title and when it was last active, and while searched says how many match; a row opens its chat in a tab. The Explorer and Pages draw only the rows in view and load a folder when it opens; Pages lists only the Nido Pages and the folders with one below, and keeps its own open folders. Hidden items shown by Show hidden files are dimmed. These stories also cover the parts it draws: SidebarProjects, SidebarTree, SidebarPages, SearchDialog, SidebarSearchResults, SidebarItemLabel, ExplorerListHeader, PagesListHeader and ChatsList.",
+          'The demo Nest\'s left panel with its views. Across its top, one row: Close left panel first, then the views\' header, the Nest picker and Search. Below it, the activity bar with Explorer, Pages, Projects and Chats, and Settings at its bottom; beside the bar, the chosen context\'s list; Explorer, Pages and Projects end in their Trash row. Each list starts with a search box. Explorer, Pages, and Projects put their "New" button beside it. Choosing a context shows its list and opens its home view in the main panel; Chats has none, so the main panel stays as it was until a chat opens. The Chats list shows each chat\'s title and when it was last active, and while searched says how many match; a row opens its chat in a tab. The Explorer and Pages draw only the rows in view and load a folder when it opens; Pages lists only the Nido Pages and the folders with one below, and keeps its own open folders. On a computer, each row of the Explorer, Pages and Projects has its buttons at its end on hover or keyboard focus: "⋯", which opens the row\'s menu, and, where something can go inside, "+", whose click makes a Page there (or what Settings says) and whose hover opens a menu of the rest. Hidden items shown by Show hidden files are dimmed. These stories also cover the parts it draws: SidebarProjects, SidebarTree, SidebarPages, SearchDialog, SidebarSearchResults, SidebarItemLabel, RowButtons, ExplorerListHeader, PagesListHeader and ChatsList.',
       },
       story: { inline: false, height: "44rem" },
     },
@@ -311,9 +313,13 @@ export const SearchProjects: Story = {
     await userEvent.type(await canvas.findByRole("textbox", { name: "Search projects" }), "soft");
     const projects = within(await canvas.findByRole("navigation", { name: "Projects" }));
     await waitFor(() =>
-      expect(projects.getAllByRole("button").map((button) => button.textContent)).toEqual([
-        "Software Project",
-      ]),
+      // The rows' titles; their buttons have none of their own.
+      expect(
+        projects
+          .getAllByRole("button")
+          .map((button) => button.textContent)
+          .filter(Boolean),
+      ).toEqual(["Software Project"]),
     );
   },
 };
@@ -388,6 +394,130 @@ export const NewPageOnPhone: Story = {
     const pill = await within(canvasElement).findByRole("button", { name: "New page" });
     await expect(pill).toBeVisible();
     await expect(pill).toHaveTextContent("New page");
+  },
+};
+
+const pickFiles = fn();
+
+/**
+ * The New group's rows and the uploads, which the "+" and the row's menu make and add items with,
+ * as the shell gives them.
+ */
+const withNewItems: Decorator = (Story) => (
+  <UploadsContext value={{ pickFiles, pickFolder: fn(), drop: fn() }}>
+    <NewItemProvider>
+      <Story />
+    </NewItemProvider>
+  </UploadsContext>
+);
+
+/**
+ * On a computer, each row in Pages, the Explorer and Projects has its buttons at its end: "+" on a
+ * folder, a Nido Page or a Project, then "⋯", last. They show, taking their width from the name,
+ * while the pointer is over the row or the keyboard is on it. Real pointer hover shows them through
+ * CSS, which synthetic test events don't trigger, so this checks them from the keyboard.
+ */
+export const RowButtons: Story = {
+  decorators: [withNewItems],
+  args: { initialContext: "pages" },
+  play: async ({ canvasElement }) => {
+    const pages = within(await within(canvasElement).findByRole("navigation", { name: "Pages" }));
+    const more = await pages.findByRole("button", { name: "More actions for resources" });
+    const plus = pages.getByRole("button", { name: "New page in resources" });
+    // At rest they take no width, so the row's name keeps the whole row.
+    const width = () => more.parentElement?.getBoundingClientRect().width;
+    await expect(width()).toBe(0);
+    pages.getByRole("button", { name: "resources" }).focus();
+    await userEvent.tab();
+    await expect(plus).toHaveFocus();
+    const both = () => more.getBoundingClientRect().width + plus.getBoundingClientRect().width;
+    await waitFor(() => expect(width()).toBe(both()));
+    await expect(width()).toBeGreaterThan(0);
+    await expect(await within(document.body).findByRole("tooltip")).toHaveTextContent("New page");
+    await userEvent.tab();
+    await expect(more).toHaveFocus();
+    // "⋯" is last, at the row's far end.
+    await expect(more.getBoundingClientRect().left).toBeGreaterThan(
+      plus.getBoundingClientRect().left,
+    );
+    await waitFor(async () =>
+      expect(await within(document.body).findByRole("tooltip")).toHaveTextContent("More actions"),
+    );
+  },
+};
+
+/** A file's row has only "⋯": nothing can be made inside it. */
+export const RowButtonsOnFile: Story = {
+  decorators: [withNewItems],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "inbox contents" }));
+    await expect(
+      await canvas.findByRole("button", { name: "More actions for notes.log" }),
+    ).toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "New page in notes.log" })).toBeNull();
+  },
+};
+
+/**
+ * Resting the pointer on "+" shows what its click makes, then opens a menu of what else it can
+ * make or upload inside the row, named by the "+", and the tooltip goes. The menu stays open while
+ * the pointer moves onto it.
+ */
+export const RowPlusMenu: Story = {
+  decorators: [withNewItems],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const plus = await canvas.findByRole("button", { name: "New page in inbox" });
+    await userEvent.hover(plus);
+    const body = within(document.body);
+    // The tooltip shows only until the menu opens, too briefly to catch on a busy machine: the
+    // unit test checks the one, then the other.
+    const menu = await body.findByRole("menu", { name: "New page in inbox" });
+    await waitFor(() => expect(body.queryByRole("tooltip")).toBeNull());
+    // It fades in.
+    await waitFor(() => expect(within(menu).getByRole("group", { name: "Create" })).toBeVisible());
+    await expect(within(menu).getByRole("group", { name: "Upload" })).toBeVisible();
+    await expect(within(menu).getByRole("menuitem", { name: "New page" })).toBeVisible();
+    await userEvent.hover(within(menu).getByRole("menuitem", { name: "New folder" }));
+    await expect(menu).toBeVisible();
+    await userEvent.unhover(menu);
+    await waitFor(() => expect(body.queryByRole("menu")).toBeNull());
+    // A row picked does that inside the row.
+    pickFiles.mockClear();
+    await userEvent.hover(plus);
+    const again = await body.findByRole("menu", { name: "New page in inbox" });
+    await userEvent.click(within(again).getByRole("menuitem", { name: "Upload files" }));
+    await expect(pickFiles).toHaveBeenCalledWith(expect.objectContaining({ path: "inbox" }));
+  },
+};
+
+/** From the keyboard, ↓ or Space on "+" opens that menu; Enter does what its click does. */
+export const RowPlusMenuFromKeyboard: Story = {
+  decorators: [withNewItems],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const plus = await canvas.findByRole("button", { name: "New page in inbox" });
+    plus.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    const menu = await within(document.body).findByRole("menu", { name: "New page in inbox" });
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(plus).toHaveFocus());
+  },
+};
+
+/** On a phone there is no hover: rows have no buttons, and a long press opens their menu. */
+export const RowButtonsOnPhone: Story = {
+  decorators: [withNewItems],
+  args: { initialContext: "pages" },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const pages = within(await within(canvasElement).findByRole("navigation", { name: "Pages" }));
+    await pages.findByRole("button", { name: "resources" });
+    await expect(
+      pages.queryByRole("button", { name: /^(More actions for|New page in) / }),
+    ).toBeNull();
   },
 };
 
@@ -487,5 +617,25 @@ export const ProjectsRightClick: Story = {
     await expect(await rightClickRows(project)).toEqual(
       fileMenu.filter((row) => row !== "Download"),
     );
+  },
+};
+
+/** "⋯" opens the row's right-click menu, under it, and keeps the buttons showing meanwhile. */
+export const RowMoreMenu: Story = {
+  decorators: [...movable, withNewItems],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const more = await canvas.findByRole("button", { name: "More actions for inbox" });
+    await userEvent.click(more);
+    const menu = await within(document.body).findByRole("menu", { name: "Actions for inbox" });
+    const rows = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')];
+    await expect(rows.slice(0, 3).map((row) => row.textContent || "—")).toEqual([
+      "Open in new tab",
+      "—",
+      "New page",
+    ]);
+    const button = more.getBoundingClientRect();
+    await expect(menu.getBoundingClientRect().top).toBeGreaterThanOrEqual(button.bottom - 1);
+    await expect(more.getBoundingClientRect().width).toBeGreaterThan(0);
   },
 };

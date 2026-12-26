@@ -50,6 +50,28 @@ export const MAXIMIZE_HIDE_VALUES = ["other-panels", "panels-and-tabs", "everyth
 // Which tabs show a close button. The default comes first.
 export const TAB_CLOSE_BUTTONS_VALUES = ["all", "current-and-hover"] as const;
 
+// What clicking the + on a sidebar row makes. The default comes first.
+export const ROW_PLUS_VALUES = ["page", "folder", "file", "project"] as const;
+export type RowPlusValue = (typeof ROW_PLUS_VALUES)[number];
+
+/** The lists whose rows have a +, each with a choice of its own (`ROW_PLUS_LIST_VALUES`). */
+export const ROW_PLUS_LISTS = ["pages", "explorer", "projects"] as const;
+export type RowPlusList = (typeof ROW_PLUS_LISTS)[number];
+
+// A list's own choice: `default` follows `sidebars.plusClick`. The default comes first.
+export const ROW_PLUS_LIST_VALUES = ["default", ...ROW_PLUS_VALUES] as const;
+
+/** What clicking the + on a row of `list` makes: the list's own choice, else the one for every list. */
+export function rowPlusClick(
+  values: {
+    "sidebars.plusClick": RowPlusValue;
+  } & Record<`${RowPlusList}.plusClick`, (typeof ROW_PLUS_LIST_VALUES)[number]>,
+  list: RowPlusList,
+): RowPlusValue {
+  const own = values[`${list}.plusClick`];
+  return own === "default" ? values["sidebars.plusClick"] : own;
+}
+
 // The order of tabs for showing one after a close, and for switching tabs. The default comes first.
 export const TAB_ORDER_VALUES = ["most-recent", "row-order"] as const;
 
@@ -169,6 +191,10 @@ function choices<T extends string>(
   return [choice(first), ...rest.map(choice)];
 }
 
+// The row +'s choices; a list's own adds following the choice for every list.
+const ROW_PLUS_LABELS = { page: "Page", folder: "Folder", file: "File", project: "Project" };
+const ROW_PLUS_LIST_LABELS = { default: "Same as above", ...ROW_PLUS_LABELS };
+
 /** Each simple setting's allowed values and display names, in display order. */
 export const SETTING_CHOICES = {
   "appearance.theme": choices(COLOR_THEME_CHOICES, {
@@ -235,6 +261,10 @@ export const SETTING_CHOICES = {
     "most-recent": "Most recent",
     "row-order": "Row order",
   }),
+  "sidebars.plusClick": choices(ROW_PLUS_VALUES, ROW_PLUS_LABELS),
+  "pages.plusClick": choices(ROW_PLUS_LIST_VALUES, ROW_PLUS_LIST_LABELS),
+  "explorer.plusClick": choices(ROW_PLUS_LIST_VALUES, ROW_PLUS_LIST_LABELS),
+  "projects.plusClick": choices(ROW_PLUS_LIST_VALUES, ROW_PLUS_LIST_LABELS),
   "maximize.hide": choices(MAXIMIZE_HIDE_VALUES, {
     "other-panels": "Other panels",
     "panels-and-tabs": "Other panels and tabs",
@@ -512,9 +542,10 @@ export const PREVIEW_CONTROLS_CHECKLISTS = {
 
 /**
  * What the Settings window calls a setting, the short line under that name, and an optional note
- * shown under the line.
+ * shown under the line. Only a row under a heading whose own line says what its rows do, such as
+ * the row +'s "By list", goes without a line.
  */
-export type SettingText = { title: string; description: string; note?: string };
+export type SettingText = { title: string; description?: string; note?: string };
 
 /** User-facing titles and descriptions; the schema's `.describe()` texts are for developers. */
 export const SETTING_TEXT = {
@@ -626,6 +657,14 @@ export const SETTING_TEXT = {
     title: "Sort order",
     description: "How Pages are ordered in the Pages list.",
   },
+  "sidebars.plusClick": {
+    title: "What + creates",
+    description: "Hover over + to see the other choices.",
+  },
+  // Under "By list", whose line says what they do.
+  "pages.plusClick": { title: "Pages" },
+  "explorer.plusClick": { title: "Explorer" },
+  "projects.plusClick": { title: "Projects" },
   "source.warnAboveMB": {
     title: "Warning limit",
     description: "Ask before opening a file larger than this in Source mode.",

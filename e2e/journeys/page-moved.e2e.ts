@@ -131,7 +131,7 @@ test("a Page in a Git repository renamed from its menu while typing keeps its ed
 
   const to = nido.at("inbox", "git-renamed", "renamed notes.md");
   await typeAcrossMove(page, file, to, async () => {
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Rename" }).click();
     const field = page.getByRole("textbox", { name: "Name" });
     await field.fill("renamed notes.md");

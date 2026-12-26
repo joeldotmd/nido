@@ -13,7 +13,7 @@ describe("pageHasSettings", () => {
     expect(pageHasSettings(settingsCategory("files"))).toBe(true);
     expect(pageHasSettings(settingsCategory("explorer"))).toBe(true);
     expect(pageHasSettings(settingsCategory("pages"))).toBe(true);
-    expect(pageHasSettings(settingsCategory("general"))).toBe(false);
+    expect(pageHasSettings(settingsCategory("general"))).toBe(true);
     expect(pageHasSettings(settingsCategory("about"))).toBe(false);
   });
 

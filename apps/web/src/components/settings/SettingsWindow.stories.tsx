@@ -53,7 +53,30 @@ function fontSize(element: Element) {
   return Number.parseFloat(getComputedStyle(element).fontSize);
 }
 
+/**
+ * Under General, Row buttons lets you choose what + creates by default and for each list.
+ */
 export const General: Story = {
+  decorators: [
+    (Story) => (
+      <SettingsContext.Provider
+        value={{
+          connection: "live",
+          ready: true,
+          snapshot: {
+            status: "ok",
+            revision: "0".repeat(64),
+            client: "web",
+            values: { ...DEFAULT_SETTING_VALUES },
+            sources: { ...DEFAULT_SETTING_SOURCES },
+            issues: [],
+          },
+        }}
+      >
+        <Story />
+      </SettingsContext.Provider>
+    ),
+  ],
   play: async ({ canvasElement }) => {
     const dialog = within(document.body).getByRole("dialog", { name: "Settings" });
     // Modal: the app behind is hidden from assistive technology.
@@ -62,8 +85,17 @@ export const General: Story = {
       expect(within(dialog).getByRole("heading", { name: "General" })).toBeVisible(),
     );
     await expect(within(dialog).getByRole("button", { name: "General" })).toHaveFocus();
-    // General has no settings yet, so it has no save note.
-    await expect(within(dialog).queryByText(saveNote)).toBeNull();
+    await expect(within(dialog).getByRole("heading", { name: "Row buttons" })).toBeVisible();
+    const creates = within(dialog).getByRole("combobox", { name: "What + creates" });
+    await expect(creates).toHaveTextContent("Page");
+    await expect(creates).toHaveAccessibleDescription("Hover over + to see the other choices.");
+    await expect(within(dialog).getByText("Choose what + creates in each list.")).toBeVisible();
+    for (const name of ["Pages", "Explorer", "Projects"]) {
+      const list = within(dialog).getByRole("combobox", { name });
+      await expect(list).toHaveTextContent("Same as above");
+      await expect(list).not.toHaveAttribute("aria-describedby");
+    }
+    await expect(within(dialog).getAllByText(saveNote)).toHaveLength(1);
   },
 };
 

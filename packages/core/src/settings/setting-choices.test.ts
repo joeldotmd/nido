@@ -13,6 +13,7 @@ import {
   PREVIEW_CONTROL_TYPE_LABELS,
   PREVIEW_CONTROL_TYPES,
   PREVIEW_CONTROLS_CHECKLISTS,
+  rowPlusClick,
   SETTING_CHOICES,
   SETTING_TEXT,
   STYLE_TEMPLATE_BASED_ON,
@@ -35,6 +36,7 @@ import {
   trashRetentionMs,
   trashRetentionText,
   type TitledSettingKey,
+  type SettingText,
 } from "./setting-choices.js";
 import {
   createSettingsJsonSchema,
@@ -57,21 +59,26 @@ describe("setting choices", () => {
     }
   });
 
+  // Rows under "By list", whose own line says what they do: the only ones without a line.
+  const UNDER_A_DESCRIBED_HEADING = ["pages.plusClick", "explorer.plusClick", "projects.plusClick"];
+
   test("gives every simple setting, and icon overrides, a title and a description", () => {
     for (const key of [...Object.keys(SETTING_CHOICES), "appearance.iconOverrides"]) {
       expect(isSettingKey(key)).toBe(true);
       expect(SETTING_TEXT).toHaveProperty([key, "title"]);
-      expect(SETTING_TEXT).toHaveProperty([key, "description"]);
+      if (!UNDER_A_DESCRIBED_HEADING.includes(key)) {
+        expect(SETTING_TEXT).toHaveProperty([key, "description"]);
+      }
     }
   });
 
   test("titles every setting, by its setting key", () => {
     const titledKeysAreSettings: Same<TitledSettingKey, SettingKey> = true;
     expect(titledKeysAreSettings).toBe(true);
-    for (const [key, text] of Object.entries(SETTING_TEXT)) {
+    for (const [key, text] of Object.entries<SettingText>(SETTING_TEXT)) {
       expect(isSettingKey(key)).toBe(true);
       expect(text.title).not.toBe("");
-      expect(text.description).not.toBe("");
+      if (!UNDER_A_DESCRIBED_HEADING.includes(key)) expect(text.description).toBeTruthy();
     }
   });
 
@@ -136,9 +143,9 @@ describe("setting choices", () => {
     expect(SETTING_TEXT["pages.sortOrder"].description).toBe(
       "How Pages are ordered in the Pages list.",
     );
-    for (const { title, description } of Object.values(SETTING_TEXT)) {
+    for (const { title, description } of Object.values<SettingText>(SETTING_TEXT)) {
       expect(title).not.toMatch(/[.?!:]$/);
-      expect(description).toEndWith(".");
+      if (description !== undefined) expect(description).toEndWith(".");
       expect(description).not.toStartWith("This setting");
     }
   });
@@ -287,6 +294,18 @@ describe("setting choices", () => {
         { value: "row-order", label: "Row order" },
       ]);
     }
+  });
+
+  test("a row's + follows its list's own choice, else the one for every list", () => {
+    const values = {
+      "sidebars.plusClick": "folder",
+      "pages.plusClick": "default",
+      "explorer.plusClick": "file",
+      "projects.plusClick": "page",
+    } as const;
+    expect(rowPlusClick(values, "pages")).toBe("folder");
+    expect(rowPlusClick(values, "explorer")).toBe("file");
+    expect(rowPlusClick(values, "projects")).toBe("page");
   });
 
   test("words the open tab limit as the owner wrote it, counted in tabs", () => {
