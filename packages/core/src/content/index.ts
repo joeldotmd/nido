@@ -344,6 +344,20 @@ export {
   type ViewRun,
 } from "./fields/view-run.js";
 export {
+  editFrontmatter,
+  type FrontmatterEdit,
+  type FrontmatterEditRefusal,
+  type FrontmatterEditResult,
+  type FrontmatterValue,
+} from "./frontmatter-edit.js";
+export {
+  readPageFieldsAt,
+  savePageField,
+  type PageFieldsAt,
+  type PageFieldSaveOutcome,
+  type PageFieldSaveRequest,
+} from "./page-field-save.js";
+export {
   createNidoPageDocument,
   readNidoPageMetadata,
   NidoPageMetadataSchema,

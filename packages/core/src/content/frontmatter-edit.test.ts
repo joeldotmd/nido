@@ -160,7 +160,7 @@ describe("a key under `nido:`", () => {
     expect(
       edited(ITEM, {
         kind: "set-nido",
-        key: "fields",
+        path: ["fields"],
         value: { estimate: { type: "number" }, owner: { type: "text", show: "always" } },
       }),
     ).toBe(
@@ -173,14 +173,14 @@ describe("a key under `nido:`", () => {
   });
 
   test("is added at the end of the block, and removed with its lines", () => {
-    expect(edited(ITEM, { kind: "set-nido", key: "collection", value: {} })).toBe(
+    expect(edited(ITEM, { kind: "set-nido", path: ["collection"], value: {} })).toBe(
       replaced(
         ITEM,
         "    estimate: {type: number}\n",
         "    estimate: {type: number}\n  collection: {}\n",
       ),
     );
-    expect(edited(ITEM, { kind: "remove-nido", key: "fields" })).toBe(
+    expect(edited(ITEM, { kind: "remove-nido", path: ["fields"] })).toBe(
       replaced(ITEM, "  fields:\n    estimate: {type: number}\n", ""),
     );
   });
@@ -188,7 +188,7 @@ describe("a key under `nido:`", () => {
   test("quotes a choice's name that YAML would read as a number or true or false", () => {
     const text = edited("---\nnido:\n  schema: nido.page.v1\n---\n", {
       kind: "set-nido",
-      key: "fields",
+      path: ["fields"],
       value: { level: { type: "single-choice", choices: [{ name: "1.0" }, { name: "yes" }] } },
     });
     expect(parseFrontmatter(text).data).toEqual({
@@ -197,6 +197,83 @@ describe("a key under `nido:`", () => {
         fields: { level: { type: "single-choice", choices: [{ name: "1.0" }, { name: "yes" }] } },
       },
     });
+  });
+});
+
+describe("a key deeper under `nido:`", () => {
+  const PAGE = [
+    "---",
+    "budget: 1200 # euros",
+    "nido:",
+    "  schema: nido.page.v1",
+    "  fields:",
+    "    # money",
+    "    budget: {type: number}   # kept",
+    "    booked:",
+    "      type: checkbox",
+    "---",
+    "Text",
+    "",
+  ].join("\n");
+
+  test("adds an entry in one-line style, and the mapping above it when there is none", () => {
+    expect(
+      edited(PAGE, { kind: "set-nido", path: ["fields", "due"], value: { type: "date" } }),
+    ).toBe(
+      replaced(PAGE, "      type: checkbox\n", "      type: checkbox\n    due: {type: date}\n"),
+    );
+    const bare = "---\nnido:\n  schema: nido.page.v1\n---\n";
+    expect(
+      edited(bare, { kind: "set-nido", path: ["fields", "due"], value: { type: "date" } }),
+    ).toBe("---\nnido:\n  schema: nido.page.v1\n  fields:\n    due: {type: date}\n---\n");
+  });
+
+  test("changes one key of an entry, in the entry's own style", () => {
+    expect(
+      edited(PAGE, { kind: "set-nido", path: ["fields", "budget", "show"], value: "always" }),
+    ).toBe(
+      replaced(
+        PAGE,
+        "budget: {type: number}   # kept",
+        "budget: {type: number, show: always}   # kept",
+      ),
+    );
+    expect(
+      edited(PAGE, { kind: "set-nido", path: ["fields", "booked", "type"], value: "text" }),
+    ).toBe(replaced(PAGE, "      type: checkbox", "      type: text"));
+  });
+
+  test("removes an entry, and leaves `{}` when it was the last", () => {
+    const one = edited(PAGE, { kind: "remove-nido", path: ["fields", "booked"] });
+    expect(one).toBe(replaced(PAGE, "    booked:\n      type: checkbox\n", ""));
+    expect(edited(one, { kind: "remove-nido", path: ["fields", "budget"] })).toBe(
+      replaced(
+        PAGE,
+        "  fields:\n    # money\n    budget: {type: number}   # kept\n    booked:\n      type: checkbox\n",
+        "  fields: {}\n",
+      ),
+    );
+  });
+
+  test("renames a key in its place, its value and comment kept, and a top-level field too", () => {
+    expect(edited(PAGE, { kind: "rename-nido", path: ["fields", "budget"], to: "cost" })).toBe(
+      replaced(PAGE, "    budget: {type: number}", "    cost: {type: number}"),
+    );
+    expect(edited(PAGE, { kind: "rename-field", name: "budget", to: "cost" })).toBe(
+      replaced(PAGE, "budget: 1200 # euros", "cost: 1200 # euros"),
+    );
+    expect(edited(PAGE, { kind: "rename-field", name: "budget", to: "Total cost" })).toBe(
+      replaced(PAGE, "budget: 1200", "Total cost: 1200"),
+    );
+  });
+
+  test("refuses a rename to a name that is taken", () => {
+    expect(edited(PAGE, { kind: "rename-nido", path: ["fields", "budget"], to: "booked" })).toBe(
+      "refused: name-taken",
+    );
+    expect(edited("---\na: 1\nb: 2\n---\n", { kind: "rename-field", name: "a", to: "b" })).toBe(
+      "refused: name-taken",
+    );
   });
 });
 
@@ -220,7 +297,7 @@ describe("keeping what is written", () => {
     const text =
       "---\nstatus:   'a'   # c\nnido:\n  schema: nido.page.v1\n  views: [] # none\n---\n";
     expect(edited(text, { kind: "set-field", name: "status", value: "a" })).toBe(text);
-    expect(edited(text, { kind: "set-nido", key: "views", value: [] })).toBe(text);
+    expect(edited(text, { kind: "set-nido", path: ["views"], value: [] })).toBe(text);
   });
 
   test("adds a field named `__proto__` as any other", () => {
@@ -245,11 +322,11 @@ describe("keeping what is written", () => {
     expect(
       edited('---\n"nido":\n  schema: nido.page.v1\n---\n', {
         kind: "set-nido",
-        key: "fields",
+        path: ["fields"],
         value: {},
       }),
     ).toBe('---\n"nido":\n  schema: nido.page.v1\n  fields: {}\n---\n');
-    expect(edited("---\nnido:\n---\n", { kind: "set-nido", key: "fields", value: {} })).toBe(
+    expect(edited("---\nnido:\n---\n", { kind: "set-nido", path: ["fields"], value: {} })).toBe(
       "refused: unknown-schema",
     );
   });
@@ -270,20 +347,20 @@ describe("refusing an edit", () => {
 
   test("of a key under `nido:` in a file with no `nido:` block, which needs its ID first", () => {
     for (const text of ["# Notes\n", "---\ntitle: Notes\n---\n"]) {
-      expect(edited(text, { kind: "set-nido", key: "fields", value: {} })).toBe(
+      expect(edited(text, { kind: "set-nido", path: ["fields"], value: {} })).toBe(
         "refused: no-nido-block",
       );
-      expect(edited(text, { kind: "remove-nido", key: "fields" })).toBe(text);
+      expect(edited(text, { kind: "remove-nido", path: ["fields"] })).toBe(text);
     }
   });
 
   test("of a `nido:` block written on one line, or under a schema Nido doesn't know", () => {
     const inline = "---\nnido: {schema: nido.page.v1}\n---\n";
-    expect(edited(inline, { kind: "set-nido", key: "fields", value: {} })).toBe(
+    expect(edited(inline, { kind: "set-nido", path: ["fields"], value: {} })).toBe(
       "refused: nido-on-one-line",
     );
     const newer = "---\nnido:\n  schema: nido.page.v2\n---\n";
-    expect(edited(newer, { kind: "set-nido", key: "fields", value: {} })).toBe(
+    expect(edited(newer, { kind: "set-nido", path: ["fields"], value: {} })).toBe(
       "refused: unknown-schema",
     );
     // The fields beside it are the file's own.
@@ -302,14 +379,14 @@ describe("refusing an edit", () => {
     expect(
       edited("---\nnido:\n  schema: nido.page.v1\n---\n", {
         kind: "set-nido",
-        key: "c",
+        path: ["c"],
         value: { a: () => 1 },
       }),
     ).toBe("refused: value");
     expect(
       edited("---\nnido:\n  schema: nido.page.v1\n---\n", {
         kind: "set-nido",
-        key: "c",
+        path: ["c"],
         value: undefined,
       }),
     ).toBe("refused: value");
@@ -319,10 +396,10 @@ describe("refusing an edit", () => {
     const edits: FrontmatterEdit[] = [
       { kind: "set-field", name: "nido", value: "x" },
       { kind: "remove-field", name: "nido" },
-      { kind: "set-nido", key: "schema", value: "nido.page.v9" },
-      { kind: "set-nido", key: "id", value: "x" },
-      { kind: "remove-nido", key: "schema" },
-      { kind: "remove-nido", key: "id" },
+      { kind: "set-nido", path: ["schema"], value: "nido.page.v9" },
+      { kind: "set-nido", path: ["id"], value: "x" },
+      { kind: "remove-nido", path: ["schema"] },
+      { kind: "remove-nido", path: ["id"] },
     ];
     for (const edit of edits) expect(edited(ITEM, edit)).toBe("refused: nido-owned");
   });
@@ -340,6 +417,238 @@ describe("refusing an edit", () => {
     const anchored = "---\nfirst: &same Done\nsecond: *same\n---\n";
     expect(edited(anchored, { kind: "set-field", name: "first", value: "Open" })).toBe(
       "refused: changes-more",
+    );
+  });
+});
+
+// A Collection's views, a list of settings, with a comment inside one and a list at its own indent.
+const TASKS = `---
+title: Tasks
+nido:
+  schema: nido.page.v1
+  id: 0194f1a2-6b10-7aa2-8c44-1f0e9d2b7c55
+  collection:
+    fields:
+      due: {type: date}
+    views:
+      - name: This week
+        layout: list
+        # due soon first
+        sort: [{field: due, order: ascending}]
+      - name: Board
+        layout: board
+
+      - {name: All, layout: table}
+---
+`;
+
+const VIEWS = ["collection", "views"];
+
+describe("a list under `nido:`", () => {
+  test("changes one key of an item, every other item's lines kept", () => {
+    expect(edited(TASKS, { kind: "set-nido", path: [...VIEWS, 1, "layout"], value: "table" })).toBe(
+      replaced(TASKS, "        layout: board\n", "        layout: table\n"),
+    );
+    expect(edited(TASKS, { kind: "set-nido", path: [...VIEWS, 0, "name"], value: "Soon" })).toBe(
+      replaced(TASKS, "      - name: This week\n", "      - name: Soon\n"),
+    );
+    expect(edited(TASKS, { kind: "set-nido", path: [...VIEWS, 1, "show"], value: ["due"] })).toBe(
+      replaced(TASKS, "        layout: board\n", "        layout: board\n        show: [due]\n"),
+    );
+  });
+
+  test("removes a key of an item, the first on the item's line too", () => {
+    expect(edited(TASKS, { kind: "remove-nido", path: [...VIEWS, 0, "sort"] })).toBe(
+      replaced(TASKS, "        sort: [{field: due, order: ascending}]\n", ""),
+    );
+    expect(edited(TASKS, { kind: "remove-nido", path: [...VIEWS, 1, "name"] })).toBe(
+      replaced(TASKS, "      - name: Board\n        layout: board\n", "      - layout: board\n"),
+    );
+  });
+
+  test("writes an item written on one line again, on one line", () => {
+    expect(edited(TASKS, { kind: "set-nido", path: [...VIEWS, 2, "group"], value: "due" })).toBe(
+      replaced(
+        TASKS,
+        "      - {name: All, layout: table}\n",
+        "      - {name: All, layout: table, group: due}\n",
+      ),
+    );
+  });
+
+  test("adds an item at the end, and the list and the keys above it when there are none", () => {
+    expect(
+      edited(TASKS, {
+        kind: "add-nido-item",
+        path: VIEWS,
+        value: { name: "Later", layout: "list", show: ["due"] },
+      }),
+    ).toBe(
+      replaced(
+        TASKS,
+        "      - {name: All, layout: table}\n",
+        "      - {name: All, layout: table}\n      - name: Later\n        layout: list\n        show: [due]\n",
+      ),
+    );
+    const plain = TASKS.replace(/  collection:[^]*(?=---\n$)/u, "");
+    expect(
+      edited(plain, {
+        kind: "add-nido-item",
+        path: VIEWS,
+        value: { name: "All", layout: "table" },
+      }),
+    ).toBe(
+      replaced(
+        plain,
+        "  id: 0194f1a2-6b10-7aa2-8c44-1f0e9d2b7c55\n",
+        "  id: 0194f1a2-6b10-7aa2-8c44-1f0e9d2b7c55\n  collection:\n    views:\n      - name: All\n        layout: table\n",
+      ),
+    );
+  });
+
+  test("adds to a list written on one line inside its brackets", () => {
+    const empty = TASKS.replace(/    views:[^]*(?=---\n$)/u, "    views: [] # none yet\n");
+    expect(
+      edited(empty, {
+        kind: "add-nido-item",
+        path: VIEWS,
+        value: { name: "All", layout: "table" },
+      }),
+    ).toBe(
+      replaced(
+        empty,
+        "    views: [] # none yet\n",
+        "    views: [{name: All, layout: table}] # none yet\n",
+      ),
+    );
+  });
+
+  test("removes an item with its lines, and leaves `[]` when it was the last", () => {
+    expect(edited(TASKS, { kind: "remove-nido", path: [...VIEWS, 1] })).toBe(
+      replaced(TASKS, "      - name: Board\n        layout: board\n", ""),
+    );
+    const one = TASKS.replace(/      - name: Board[^]*(?=---\n$)/u, "").replace(
+      /      - name: This week[^]*(?=---\n$)/u,
+      "      - name: All\n        layout: table\n",
+    );
+    expect(edited(one, { kind: "remove-nido", path: [...VIEWS, 0] })).toBe(
+      replaced(one, "    views:\n      - name: All\n        layout: table\n", "    views: []\n"),
+    );
+    expect(edited(TASKS, { kind: "remove-nido", path: [...VIEWS, 5] })).toBe(TASKS);
+  });
+
+  test("puts the items in a new order, each with its lines", () => {
+    expect(edited(TASKS, { kind: "order-nido-items", path: VIEWS, order: [2, 0, 1] })).toBe(
+      replaced(
+        TASKS,
+        [
+          "      - name: This week",
+          "        layout: list",
+          "        # due soon first",
+          "        sort: [{field: due, order: ascending}]",
+          "      - name: Board",
+          "        layout: board",
+          "",
+          "      - {name: All, layout: table}",
+          "",
+        ].join("\n"),
+        [
+          "      - {name: All, layout: table}",
+          "      - name: This week",
+          "        layout: list",
+          "        # due soon first",
+          "        sort: [{field: due, order: ascending}]",
+          "      - name: Board",
+          "        layout: board",
+          "",
+          "",
+        ].join("\n"),
+      ),
+    );
+    expect(edited(TASKS, { kind: "order-nido-items", path: VIEWS, order: [0, 1, 2] })).toBe(TASKS);
+  });
+
+  test("refuses an order that isn't each item once, and an item that isn't there", () => {
+    for (const order of [
+      [0, 1],
+      [0, 1, 1],
+      [0, 1, 3],
+    ]) {
+      expect(edited(TASKS, { kind: "order-nido-items", path: VIEWS, order })).toBe(
+        "refused: value",
+      );
+    }
+    expect(edited(TASKS, { kind: "set-nido", path: [...VIEWS, 3, "layout"], value: "list" })).toBe(
+      "refused: value",
+    );
+    expect(
+      edited(TASKS, { kind: "set-nido", path: ["collection", "fields", 0], value: "list" }),
+    ).toBe("refused: value");
+  });
+
+  test("keeps CRLF line endings", () => {
+    const crlf = TASKS.replaceAll("\n", "\r\n");
+    expect(edited(crlf, { kind: "set-nido", path: [...VIEWS, 1, "layout"], value: "table" })).toBe(
+      crlf.replace("layout: board\r\n", "layout: table\r\n"),
+    );
+    expect(edited(crlf, { kind: "order-nido-items", path: VIEWS, order: [1, 0, 2] })).toBe(
+      crlf.replace(
+        "      - name: This week\r\n        layout: list\r\n        # due soon first\r\n        sort: [{field: due, order: ascending}]\r\n      - name: Board\r\n        layout: board\r\n\r\n",
+        "      - name: Board\r\n        layout: board\r\n\r\n      - name: This week\r\n        layout: list\r\n        # due soon first\r\n        sort: [{field: due, order: ascending}]\r\n",
+      ),
+    );
+  });
+});
+
+describe("a comment after a value written on one line", () => {
+  test("stays when the value is written again", () => {
+    const flat = TASKS.replace(
+      "      - {name: All, layout: table}\n",
+      "      - {name: All, layout: table} # one line\n",
+    );
+    expect(edited(flat, { kind: "set-nido", path: [...VIEWS, 2, "layout"], value: "list" })).toBe(
+      replaced(
+        flat,
+        "      - {name: All, layout: table} # one line\n",
+        "      - {name: All, layout: list} # one line\n",
+      ),
+    );
+    const due = TASKS.replace("      due: {type: date}\n", "      due: {type: date} # how soon\n");
+    expect(
+      edited(due, {
+        kind: "set-nido",
+        path: ["collection", "fields", "due", "show"],
+        value: "always",
+      }),
+    ).toBe(
+      replaced(
+        due,
+        "      due: {type: date} # how soon\n",
+        "      due: {type: date, show: always} # how soon\n",
+      ),
+    );
+    expect(
+      edited(due, {
+        kind: "set-nido",
+        path: ["collection", "fields", "due"],
+        value: { type: "text" },
+      }),
+    ).toBe(
+      replaced(due, "      due: {type: date} # how soon\n", "      due: {type: text} # how soon\n"),
+    );
+  });
+
+  test("stays when an item of a list on that line changes", () => {
+    const flow = TASKS.replace(
+      /    views:[^]*(?=---\n$)/u,
+      "    views: [{name: Board, layout: board}, {name: All, layout: table}] # flow\n",
+    );
+    expect(edited(flow, { kind: "set-nido", path: [...VIEWS, 1, "layout"], value: "list" })).toBe(
+      replaced(
+        flow,
+        "    views: [{name: Board, layout: board}, {name: All, layout: table}] # flow\n",
+        "    views: [{name: Board, layout: board}, {name: All, layout: list}] # flow\n",
+      ),
     );
   });
 });
@@ -389,16 +698,63 @@ describe("text over several lines", () => {
     expect(edited(file, { kind: "remove-field", name: "note" })).toBe("---\n# Next\n---\n");
   });
 
+  test("goes whole when the frontmatter ends with an empty text of spaces only", () => {
+    const plan = "plan: |\n  Call them\n  # Secret plan\n";
+    for (const last of [
+      "note: |\n  \n",
+      "note: >\n \n",
+      "note: |-\n   \n",
+      "note: |+\n  \n  \n",
+      "notes:\n  - |\n    \n",
+      "nido:\n  schema: nido.page.v1\n  note: |\n    \n",
+    ]) {
+      const file = (inside: string) => `---\ntitle: a\n${inside}# Next\ndue: 1\n${last}---\nBody\n`;
+      expect(edited(file(plan), { kind: "remove-field", name: "plan" })).toBe(file(""));
+      expect(edited(file(plan), { kind: "set-field", name: "plan", value: "new" })).toBe(
+        file("plan: new\n"),
+      );
+    }
+  });
+
   test("goes whole under `nido:` too, and a key is added after one", () => {
     const page = (inside: string) =>
       `---\nnido:\n  schema: nido.page.v1\n${inside}# Next\nx: 1\n---\n`;
     const note = "  note: |\n    One\n    # Secret plan\n";
-    expect(edited(page(note), { kind: "remove-nido", key: "note" })).toBe(page(""));
-    expect(edited(page(note), { kind: "set-nido", key: "note", value: "new" })).toBe(
+    expect(edited(page(note), { kind: "remove-nido", path: ["note"] })).toBe(page(""));
+    expect(edited(page(note), { kind: "set-nido", path: ["note"], value: "new" })).toBe(
       page("  note: new\n"),
     );
-    expect(edited(page(note), { kind: "set-nido", key: "icon", value: "star" })).toBe(
+    expect(edited(page(note), { kind: "set-nido", path: ["icon"], value: "star" })).toBe(
       page(`${note}  icon: star\n`),
+    );
+  });
+
+  test("goes whole deeper under `nido:`, in a mapping and in a list's item", () => {
+    const page = (inside: string) =>
+      `---\nnido:\n  schema: nido.page.v1\n  collection:\n${inside}x: 1\n---\n`;
+    const views = (first: string, second = "") =>
+      page(`    views:\n      - name: A\n${first}      # Second\n${second}      - name: B\n`);
+    const text = "        note: |\n          One\n          # Secret plan\n";
+    const inFirst = ["collection", "views", 0, "note"];
+    expect(edited(views(text), { kind: "remove-nido", path: inFirst })).toBe(views(""));
+    expect(edited(views(text), { kind: "set-nido", path: inFirst, value: "new" })).toBe(
+      views("        note: new\n"),
+    );
+    expect(edited(views(text), { kind: "remove-nido", path: ["collection", "views", 0] })).toBe(
+      page("    views:\n      # Second\n      - name: B\n"),
+    );
+    const last = (inside: string) => page(`    views:\n      - name: A\n${inside}`);
+    expect(
+      edited(last(text), {
+        kind: "add-nido-item",
+        path: ["collection", "views"],
+        value: { name: "B" },
+      }),
+    ).toBe(last(`${text}      - name: B\n`));
+    const fields = (inside: string) => page(`    a: 1\n${inside}    b: 2\n`);
+    const note = "    note: 'One\n      # Secret plan'\n";
+    expect(edited(fields(note), { kind: "remove-nido", path: ["collection", "note"] })).toBe(
+      fields(""),
     );
   });
 });
@@ -418,7 +774,7 @@ describe("a field this writer can't find, or write plainly", () => {
       });
     }
     const nido = "---\nnido:\n  schema: nido.page.v1\n  ? icon\n  : star\n---\n";
-    expect(editFrontmatter(nido, { kind: "remove-nido", key: "icon" })).toEqual({
+    expect(editFrontmatter(nido, { kind: "remove-nido", path: ["icon"] })).toEqual({
       ok: false,
       reason: "changes-more",
     });
@@ -452,10 +808,250 @@ describe("a field this writer can't find, or write plainly", () => {
     const choices = [{ name: "Open" }];
     const text = edited("---\nnido:\n  schema: nido.page.v1\n---\n", {
       kind: "set-nido",
-      key: "fields",
+      path: ["fields"],
       value: { a: { choices }, b: { choices } },
     });
     expect(text).not.toMatch(/[&*]ref/u);
     expect(text.split("name: Open")).toHaveLength(3);
+  });
+});
+
+describe("a value written on one line, or between brackets over several", () => {
+  const page = (inside: string) => `---\nnido:\n  schema: nido.page.v1\n${inside}---\nBody\n`;
+  const CHOICES = ["fields", "version", "choices"];
+  const add = (value: unknown, path = CHOICES): FrontmatterEdit => ({
+    kind: "add-nido-item",
+    path,
+    value,
+  });
+
+  test("takes a new item without rewriting the others, wherever the brackets are", () => {
+    const list = "[{name: 1.0}, {name: 1.10}, {name: 007}, {name: True}]";
+    const longer = list.replace("]", ', {name: "2.0"}]');
+    for (const inside of [
+      (choices: string) =>
+        `  fields: {version: {type: single-choice, choices: ${choices}}} # mine\n`,
+      (choices: string) => `  fields:\n    version: {type: single-choice, choices: ${choices}}\n`,
+      (choices: string) =>
+        `  fields:\n    version:\n      choices: ${choices} # all\n    b: 1.10\n`,
+    ]) {
+      expect(edited(page(inside(list)), add({ name: "2.0" }))).toBe(
+        page(inside(longer.replaceAll('"2.0"', "'2.0'"))),
+      );
+    }
+  });
+
+  test("keeps the comments and lines between its brackets", () => {
+    const list = (items: string) =>
+      page(`  fields:\n    version:\n      choices: [\n${items}        ]\n    b: 2\n`);
+    const first = "        {name: 1.10}, # sign in\n";
+    expect(edited(list(`${first}        {name: web} # the site\n`), add({ name: "ios" }))).toBe(
+      list(`${first}        {name: web}, # the site\n        {name: ios}\n`),
+    );
+    expect(edited(list(`${first}        # the end\n`), add({ name: "ios" }))).toBe(
+      list(`${first}        # the end\n        {name: ios},\n`),
+    );
+    const two = `${first}        {name: web} # the site\n`;
+    expect(edited(list(two), { kind: "remove-nido", path: [...CHOICES, 0] })).toBe(
+      list("        {name: web} # the site\n"),
+    );
+    expect(
+      edited(list(two), { kind: "set-nido", path: [...CHOICES, 1, "color"], value: "red" }),
+    ).toBe(list(`${first}        {name: web, color: red} # the site\n`));
+    // Putting the items in a new order would leave the comments behind.
+    expect(edited(list(two), { kind: "order-nido-items", path: CHOICES, order: [1, 0] })).toBe(
+      "refused: value",
+    );
+  });
+
+  test("changes one key or item, the others as they were spelled", () => {
+    const fields = "{version: {type: single-choice, choices: [{name: 1.10}, {name: 'a, b'}]}}";
+    const at = (path: (string | number)[]) => ["fields", "version", ...path];
+    for (const [edit, from, to] of [
+      [{ kind: "set-nido", path: at(["show"]), value: true }, "}]}", "}], show: true}"],
+      [{ kind: "set-nido", path: at(["type"]), value: "status" }, "single-choice", "status"],
+      [{ kind: "remove-nido", path: at(["type"]) }, "type: single-choice, ", ""],
+      [{ kind: "rename-nido", path: ["fields", "version"], to: "a b" }, "version", "a b"],
+      [{ kind: "remove-nido", path: at(["choices", 1]) }, ", {name: 'a, b'}", ""],
+      [{ kind: "remove-nido", path: at(["choices", 0, "name"]) }, "{name: 1.10}", "{}"],
+      [
+        { kind: "order-nido-items", path: at(["choices"]), order: [1, 0] },
+        "{name: 1.10}, {name: 'a, b'}",
+        "{name: 'a, b'}, {name: 1.10}",
+      ],
+      [
+        { kind: "set-nido", path: at(["choices", 0, "color"]), value: "red" },
+        "1.10}",
+        "1.10, color: red}",
+      ],
+    ] as [FrontmatterEdit, string, string][]) {
+      const text = page(`  fields: ${fields} # mine\n`);
+      expect(edited(text, edit)).toBe(replaced(text, from, to));
+    }
+    const items = page("  views:\n    - {name: 1.10, show: [007]} # all\n    - {name: b}\n");
+    expect(
+      edited(items, { kind: "add-nido-item", path: ["views", 0, "show"], value: "x, y" }),
+    ).toBe(replaced(items, "[007]", "[007, 'x, y']"));
+  });
+
+  test("isn't replaced when it's not a list, or not a group of keys, as the edit needs", () => {
+    for (const choices of ["login, web", "{login: red}", "7", "''"]) {
+      const text = page(`  fields:\n    version: {choices: ${choices}}\n`);
+      expect(edited(text, add({ name: "ios" }))).toBe("refused: value");
+      const block = page(`  fields:\n    version:\n      choices: ${choices}\n`);
+      expect(edited(block, add({ name: "ios" }))).toBe("refused: value");
+    }
+    const text = page("  fields: later\n");
+    expect(edited(text, { kind: "set-nido", path: ["fields", "a"], value: 1 })).toBe(
+      "refused: value",
+    );
+    // No value yet is an empty list.
+    for (const [none, one] of [
+      ["choices: null", "choices: [{name: ios}]"],
+      ["choices: []", "choices: [{name: ios}]"],
+      ["choices:", "choices: [{name: ios}]"],
+    ] as [string, string][]) {
+      const empty = page(`  fields:\n    version: {${none}}\n`);
+      expect(edited(empty, add({ name: "ios" }))).toBe(replaced(empty, none, one));
+    }
+  });
+
+  test("starts from no value written as `~` or `null` on the key's own line", () => {
+    for (const none of ["~", "null", "~ # none", "null   # none"]) {
+      for (const after of ["", "      show: true\n", "    b: 2\n"]) {
+        const list = (value: string) =>
+          page(`  fields:\n    version:\n      choices: ${value}\n${after}`);
+        const comment = none.slice(none.split(" ")[0]!.length);
+        expect(edited(list(none), add({ name: "ios" }))).toBe(list(`[{name: ios}]${comment}`));
+      }
+      const limits = (value: string) => page(`  limits: ${value}\n`);
+      const comment = none.slice(none.split(" ")[0]!.length);
+      expect(edited(limits(none), { kind: "set-nido", path: ["limits", "max"], value: 5 })).toBe(
+        limits(`{max: 5}${comment}`),
+      );
+    }
+  });
+
+  test("reads names with `#` or `:` inside, quoted keys, and keys alone, as YAML does", () => {
+    const text = page(
+      '  view: {link: https://a.example/b#c, tag: a#b, "sort by": [x], hidden, last: }\n',
+    );
+    const set = (key: string, value: unknown): FrontmatterEdit => ({
+      kind: "set-nido",
+      path: ["view", key],
+      value,
+    });
+    expect(edited(text, set("tag", "new"))).toBe(replaced(text, "a#b", "new"));
+    expect(edited(text, set("sort by", 1))).toBe(replaced(text, "[x]", "1"));
+    expect(edited(text, set("hidden", true))).toBe(replaced(text, "hidden", "hidden: true"));
+    expect(edited(text, set("last", 1))).toBe(replaced(text, "last: }", "last: 1 }"));
+    expect(edited(text, set("more", 1))).toBe(replaced(text, "last: }", "last:, more: 1 }"));
+    // A key that isn't there is no change.
+    expect(edited(text, { kind: "remove-nido", path: ["view", "none"] })).toBe(text);
+    expect(edited(text, { kind: "rename-nido", path: ["view", "none"], to: "some" })).toBe(text);
+  });
+
+  test("puts a new entry on its own line at the others' indent", () => {
+    for (const [before, after] of [
+      ["{\n      a: 1\n    }", "{\n      a: 1,\n      b: 2\n    }"],
+      ["{ # start\n      a: 1, c: 3\n    }", "{ # start\n      a: 1, c: 3,\n      b: 2\n    }"],
+      ["{ # start\n      a: 1, c: 3\n      }", "{ # start\n      a: 1, c: 3,\n      b: 2\n      }"],
+      ["{a: 1\n    }", "{a: 1,\n      b: 2\n    }"],
+      ["{\n    }", "{\n      b: 2\n    }"],
+    ] as [string, string][]) {
+      const text = page(`  fields: ${before}\n`);
+      expect(edited(text, { kind: "set-nido", path: ["fields", "b"], value: 2 })).toBe(
+        replaced(text, before, after),
+      );
+    }
+  });
+
+  test("is refused, with nothing changed, where the edit would move a comment or guess", () => {
+    const order: FrontmatterEdit = { kind: "order-nido-items", path: ["views"], order: [1, 0] };
+    for (const views of [
+      "[\n    # one\n    a,\n    b\n    ]",
+      "[\n    a, # one\n    b\n    ]",
+      "[\n    a,\n    b # two\n    ]",
+      "[\n    a,\n    b\n    # end\n    ]",
+    ]) {
+      expect(edited(page(`  views: ${views}\n`), order)).toBe("refused: value");
+    }
+    const pair = page("  views: [name: a, b]\n");
+    expect(edited(pair, { kind: "set-nido", path: ["views", 0, "name"], value: "c" })).toBe(
+      "refused: value",
+    );
+    for (const [value, path] of [
+      ["{a: later}", ["view", "a", "b"]],
+      ["{a: [x]}", ["view", "a", "b"]],
+      ["{a: {x: 1}}", ["view", "a", 0]],
+    ] as [string, (string | number)[]][]) {
+      const text = page(`  view: ${value}\n`);
+      expect(edited(text, { kind: "set-nido", path, value: 1 })).toBe("refused: value");
+    }
+  });
+});
+
+describe("a comment below an item or a key, indented deeper, is about it", () => {
+  const page = (inside: string) =>
+    `---\nnido:\n  schema: nido.page.v1\n  views:\n${inside}  # After\nx: 1\n---\n`;
+  const first = "    - name: To do\n      # not started\n";
+  const last = "    - name: Done\n      # shipped\n\n      # and closed\n";
+  const add = (value: unknown): FrontmatterEdit => ({
+    kind: "add-nido-item",
+    path: ["views"],
+    value,
+  });
+  const remove = (...path: (string | number)[]): FrontmatterEdit => ({
+    kind: "remove-nido",
+    path: ["views", ...path],
+  });
+
+  test("so a new item goes below it", () => {
+    expect(edited(page(first + last), add({ name: "Parked" }))).toBe(
+      page(`${first}${last}    - name: Parked\n`),
+    );
+    const inline = "    - {name: Done}\n      # shipped\n";
+    expect(edited(page(inline), add({ name: "Parked" }))).toBe(
+      page(`${inline}    - {name: Parked}\n`),
+    );
+  });
+
+  test("so it goes when the item goes", () => {
+    expect(edited(page(first + last), remove(1))).toBe(page(first));
+    expect(edited(page(first + last), remove(0))).toBe(page(last));
+    expect(edited(page(last), remove(0))).toBe(
+      page(last).replace(`views:\n${last}`, "views: []\n"),
+    );
+  });
+
+  test("so a new key goes below it, and it goes with its key", () => {
+    const keys = "    a: 1\n      # about a\n";
+    const added = `${keys}    b: 2\n`;
+    expect(edited(page(keys), { kind: "set-nido", path: ["views", "b"], value: 2 })).toBe(
+      page(added),
+    );
+    expect(edited(page(added), remove("a"))).toBe(page("    b: 2\n"));
+    expect(edited(page(keys), remove("a"))).toBe(
+      page(keys).replace(`views:\n${keys}`, "views: {}\n"),
+    );
+  });
+});
+
+describe("putting a list's items in a new order", () => {
+  test("moves the comments right above an item with it", () => {
+    const page = (inside: string) =>
+      `---\nnido:\n  schema: nido.page.v1\n  views:\n${inside}x: 1\n---\n`;
+    const open =
+      "    # Open\n    # and new\n    - name: To do\n      # its group\n      group: a\n";
+    const closed = "    # Closed\n    - name: Done # last\n      # deeper, so of Done\n";
+    const more = "    - name: Later\n      # deeper, so of Later\n";
+    const after = "  # After the list\n";
+    expect(
+      edited(page(open + closed + more + after), {
+        kind: "order-nido-items",
+        path: ["views"],
+        order: [2, 1, 0],
+      }),
+    ).toBe(page(more + closed + open + after));
   });
 });
