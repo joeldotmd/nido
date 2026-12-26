@@ -83,7 +83,12 @@ const partCommands: Record<Part, Command[]> = {
       env: { NIDO_SKIP_BROWSER_TESTS: "1" },
     },
   ],
-  stories: [{ label: "Storybook story tests", args: ["bun", "run", "test:web:stories"] }],
+  // A single browser page grew to 7.5 GB in a full run. Run the two parts in sequence
+  // so the first part’s browsers exit before the second part starts with fresh ones.
+  stories: [1, 2].map((index) => ({
+    label: `Storybook story tests, part ${index} of 2`,
+    args: ["bun", "run", "test:web:stories", `--shard=${index}/2`],
+  })),
   journeys: [
     {
       label: "End-to-end journeys at every size",

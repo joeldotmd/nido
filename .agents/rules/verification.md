@@ -23,7 +23,8 @@ checks:   bun run check (with NIDO_SKIP_BROWSER_TESTS=1 and NIDO_SKIP_WEB_UNIT_T
           → bun run version:check
           → git diff --check
 web-unit: bun run test:web (with NIDO_SKIP_BROWSER_TESTS=1)
-stories:  bun run test:web:stories
+stories:  bun run test:web:stories --shard=1/2
+          → bun run test:web:stories --shard=2/2
 journeys: bun run test:e2e:all-sizes [--shard=<current>/<total>]
 ```
 

@@ -99,7 +99,7 @@ const browserTestProjects: TestProjectInlineConfiguration[] =
             name: "storybook",
             testTimeout: STORY_TIMEOUT,
             maxWorkers: storyWorkers,
-            setupFiles: storyEventsSetup,
+            setupFiles: ["./.storybook/story-cleanup.ts", ...storyEventsSetup],
             browser: {
               enabled: true,
               commands: storyEventsCommands,
@@ -113,7 +113,7 @@ const browserTestProjects: TestProjectInlineConfiguration[] =
           extends: true,
           plugins: [
             storybookTest({
-              configDir: path.resolve(import.meta.dirname, ".storybook"),
+              configDir: path.resolve(import.meta.dirname, ".storybook-motion"),
               tags: { include: ["motion"] },
             }),
           ],
@@ -121,7 +121,7 @@ const browserTestProjects: TestProjectInlineConfiguration[] =
             name: "storybook-motion",
             testTimeout: STORY_TIMEOUT,
             maxWorkers: storyWorkers,
-            setupFiles: storyEventsSetup,
+            setupFiles: ["./.storybook/story-cleanup.ts", ...storyEventsSetup],
             browser: {
               enabled: true,
               commands: storyEventsCommands,
