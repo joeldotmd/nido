@@ -21,6 +21,8 @@ let nest = "";
 
 beforeEach(async () => {
   nest = await mkdtemp(join(tmpdir(), "nido-collection-settings-"));
+  // A Nest, so a view's rename or removal can look for the blocks that list it.
+  await mkdir(join(nest, ".nido"));
 });
 
 afterEach(async () => {
@@ -159,6 +161,7 @@ function saved(
     issues: [],
     view: null,
     skipped: [],
+    blocks: null,
     ...extra,
   };
 }
@@ -229,7 +232,7 @@ describe("a view", () => {
     const outcome = await change({ kind: "rename-view", name: "Board", to: "Columns" });
     const after = replaced(TASKS, "      - name: Board\n", "      - name: Columns\n");
     expect(await read("Tasks/page.md")).toBe(after);
-    expect(outcome).toEqual(saved(after));
+    expect(outcome).toEqual(saved(after, { blocks: { rename: "Board", to: "Columns" } }));
     const refusals: [CollectionChange, CollectionChangeRefusal][] = [
       [{ kind: "rename-view", name: "Columns", to: "All" }, "name-taken"],
       [{ kind: "rename-view", name: "Columns", to: "A, B" }, "bad-name"],
@@ -301,7 +304,7 @@ describe("a view", () => {
     const outcome = await change({ kind: "remove-view", name: "Board" });
     const after = replaced(TASKS, lines(VIEW_LINES.board), "");
     expect(await read("Tasks/page.md")).toBe(after);
-    expect(outcome).toEqual(saved(after));
+    expect(outcome).toEqual(saved(after, { blocks: { remove: "Board" } }));
     expect(await change({ kind: "remove-view", name: "Board" })).toEqual({
       status: "refused",
       reason: "no-such-view",

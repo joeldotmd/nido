@@ -384,6 +384,25 @@ export {
   type ViewSettings,
 } from "./collection-settings.js";
 export {
+  collectionBlocks,
+  collectionBlockText,
+  renamedInBlockViews,
+  withBlockViews,
+  type BlockViewsChange,
+  type CollectionBlock,
+} from "./collection-block.js";
+export {
+  findCollectionBlocks,
+  updateCollectionBlocks,
+  withCollectionBlocks,
+  type CollectionBlockPage,
+  type CollectionBlockPages,
+  type CollectionBlocksOptions,
+  type CollectionBlockUpdate,
+  type SkippedBlockPage,
+  type UncheckedBlockFile,
+} from "./collection-blocks.js";
+export {
   createNidoPageDocument,
   readNidoPageMetadata,
   NidoPageMetadataSchema,

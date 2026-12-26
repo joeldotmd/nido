@@ -58,6 +58,8 @@ import type { PageSaveFile } from "./page-merge/page-save.js";
 import { listContentWithHidden, type ListContentOptions } from "./traversal.js";
 import type { HiddenRules } from "./hidden-rules.js";
 import { isReadOnlyMode } from "../filesystem/replace-file.js";
+import type { BlockViewsChange } from "./collection-block.js";
+import { withCollectionBlocks } from "./collection-blocks.js";
 
 /** Write only the settings supplied for the new view. */
 export type CollectionViewInput = Pick<CollectionView, "name" | "layout"> &
@@ -123,6 +125,12 @@ export type CollectionChangeOutcome =
        * for the field.
        */
       skipped: SkippedItem[];
+      /**
+       * The Collection page already includes the marker edits. Once the write
+       * finishes, pass this change to updateCollectionBlocks for the other pages.
+       * Null unless a view was renamed or removed.
+       */
+      blocks: BlockViewsChange | null;
     }
   | { status: "send-start-text" }
   | { status: "start-text-mismatch" }
@@ -740,6 +748,14 @@ async function rewriteItems(
   return skipped;
 }
 
+/** What a view's rename or removal changes in the blocks' lists; null for any other change. */
+function blockViewsChange(change: CollectionChange): BlockViewsChange | null {
+  if (change.kind === "remove-view") return { remove: change.name };
+  if (change.kind !== "rename-view") return null;
+  const to = change.to.trim();
+  return to === change.name ? null : { rename: change.name, to };
+}
+
 /** Save a Collection change at the given folder path. */
 export async function changeCollection(
   nestRoot: string,
@@ -755,6 +771,7 @@ export async function changeCollection(
     planned: null,
     paths: [],
   };
+  const inBlocks = blockViewsChange(change);
   const result = await rewritePageFile(
     nestRoot,
     path,
@@ -800,7 +817,17 @@ export async function changeCollection(
         }
       }
       written.planned = planned;
-      return changeText(file, planned);
+      const made = changeText(file, planned);
+      if (!("write" in made) || inBlocks === null) return made;
+      // Save the view and its markers together so the returned revision covers both edits.
+      const text = await withCollectionBlocks(
+        nestRoot,
+        posix.dirname(pagePath),
+        pagePath,
+        made.write,
+        inBlocks,
+      );
+      return { write: text, saved: { ...made.saved, text } };
     },
   );
   if ("answer" in result) return result.answer;
@@ -815,5 +842,6 @@ export async function changeCollection(
     revision: result.revision,
     view: planned?.view ?? null,
     skipped,
+    blocks: inBlocks,
   };
 }
