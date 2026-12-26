@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { FileSystemDetails } from "./filesystem.js";
+import { fileLockPath } from "./file-lock.js";
 import { replaceFileText, type ReplaceFileSystem } from "./replace-file.js";
 
 const TARGET = "/nest/page.md";
+const LOCK = fileLockPath(TARGET);
 const encoder = new TextEncoder();
 
 /** An in-memory file system holding TARGET, logging every step a replace takes. */
@@ -27,7 +29,7 @@ function fakeFileSystem(details: Partial<FileSystemDetails> = {}) {
       files.set(path, encoder.encode(content));
     },
     async writeTextExclusive(path, content, mode) {
-      steps.push(`write ${mode?.toString(8)}`);
+      steps.push(path === LOCK ? "lock" : `write ${mode?.toString(8)}`);
       files.set(path, encoder.encode(content));
     },
     async chown(_path, owner, group) {
@@ -51,7 +53,7 @@ function fakeFileSystem(details: Partial<FileSystemDetails> = {}) {
       files.delete(from);
     },
     async remove(path) {
-      steps.push("remove");
+      steps.push(path === LOCK ? "unlock" : "remove");
       files.delete(path);
     },
   };
@@ -71,7 +73,15 @@ describe("replaceFileText", () => {
 
     await replaceFileText(fs, TARGET, "new\n", encoder.encode("old\n"));
 
-    expect(steps).toEqual(["write 600", "chown 1001:1002", "sync", "chmod 640", "rename"]);
+    expect(steps).toEqual([
+      "write 600",
+      "chown 1001:1002",
+      "sync",
+      "chmod 640",
+      "lock",
+      "rename",
+      "unlock",
+    ]);
     expect([...files.keys()]).toEqual([TARGET]);
     expect(text()).toBe("new\n");
   });
@@ -89,7 +99,9 @@ describe("replaceFileText", () => {
       "chown -1:1002",
       "sync",
       "chmod 750",
+      "lock",
       "rename",
+      "unlock",
     ]);
     expect(text()).toBe("new\n");
   });
@@ -112,7 +124,9 @@ describe("replaceFileText", () => {
         "chown -1:1002",
         "sync",
         `chmod ${kept}`,
+        "lock",
         "rename",
+        "unlock",
       ]);
       expect(text()).toBe("new\n");
     }
@@ -145,7 +159,15 @@ describe("replaceFileText", () => {
     await expect(
       replaceFileText(fs, TARGET, "new\n", encoder.encode("older\n")),
     ).rejects.toMatchObject({ name: "ReplaceFileError", code: "changed" });
-    expect(steps).toEqual(["write 600", "chown 1001:1002", "sync", "chmod 640", "remove"]);
+    expect(steps).toEqual([
+      "write 600",
+      "chown 1001:1002",
+      "sync",
+      "chmod 640",
+      "lock",
+      "remove",
+      "unlock",
+    ]);
     expect([...files.keys()]).toEqual([TARGET]);
     expect(text()).toBe("old\n");
   });
@@ -181,7 +203,15 @@ describe("replaceFileText", () => {
       platform: "linux",
     });
 
-    expect(steps).toEqual(["write 600", "chown 1001:1002", "sync", "chmod 444", "rename"]);
+    expect(steps).toEqual([
+      "write 600",
+      "chown 1001:1002",
+      "sync",
+      "chmod 444",
+      "lock",
+      "rename",
+      "unlock",
+    ]);
     expect(text()).toBe("new\n");
   });
 
@@ -198,8 +228,10 @@ describe("replaceFileText", () => {
       "chown 1001:1002",
       "sync",
       "chmod 444",
+      "lock",
       "chmod target 644",
       "rename",
+      "unlock",
     ]);
   });
 
@@ -213,7 +245,13 @@ describe("replaceFileText", () => {
         platform: "win32",
       }),
     ).rejects.toMatchObject({ code: "EIO" });
-    expect(steps.slice(-4)).toEqual(["chmod target 644", "rename", "remove", "chmod target 444"]);
+    expect(steps.slice(-5)).toEqual([
+      "chmod target 644",
+      "rename",
+      "remove",
+      "chmod target 444",
+      "unlock",
+    ]);
     expect(text()).toBe("old\n");
   });
 });
