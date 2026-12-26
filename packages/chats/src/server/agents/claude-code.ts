@@ -51,13 +51,26 @@ export async function readClaudeProgram(programPath: string): Promise<ClaudeProg
 }
 
 /**
+ * Chats requests thinking summaries by default. An existing display preference takes priority.
+ */
+export const claudeCodeThinkingDisplay = "CLAUDE_CODE_THINKING_DISPLAY";
+
+/**
  * How to start the installed `adapter` for one chat, one adapter per chat. `CLAUDE_CODE_EXECUTABLE`
  * makes it run the machine's `claude`, never a copy of its own. `CLAUDE_CODE_ENTRYPOINT` marks its
  * agent's live-session file as an adapter's, even when Nido was started from a Claude Code
- * terminal, which passes its own value down.
+ * terminal, which passes its own value down. `askForThinking` adds
+ * `CLAUDE_CODE_THINKING_DISPLAY=summarized`, unless the user set it themselves
+ * (`userSetsClaudeVariable`).
  */
-export function claudeCodeCommand(program: ClaudeProgram, adapter: AdapterCommand): AdapterCommand {
-  return { ...adapter, env: { ...adapter.env, ...claudeProgramEnv(program.path) } };
+export function claudeCodeCommand(
+  program: ClaudeProgram,
+  adapter: AdapterCommand,
+  { askForThinking }: { askForThinking: boolean },
+): AdapterCommand {
+  const env = { ...adapter.env, ...claudeProgramEnv(program.path) };
+  if (askForThinking) env[claudeCodeThinkingDisplay] = "summarized";
+  return { ...adapter, env };
 }
 
 /** What Claude Code's adapter needs to run the `claude` at `programPath`. */

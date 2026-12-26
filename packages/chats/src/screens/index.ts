@@ -19,3 +19,4 @@ export { PermissionCard } from "./PermissionCard";
 export { StepRow } from "./StepRow";
 export { StatusLine, type ActivityIndicator } from "./StatusLine";
 export { StepBlock, StepSheet, type LoadStep, type StepLoadError } from "./StepDetail";
+export { ThinkingRow } from "./ThinkingRow";
