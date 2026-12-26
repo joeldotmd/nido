@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { registerCatalogRoutes } from "./catalog-routes.js";
 import { registerChatsRoutes } from "./chats-routes.js";
 import { chatsServiceSocket, createChatsServiceClient } from "./chats-service-client.js";
+import { compressJsonAnswer } from "./compressed-answers.js";
 import { registerContentRoutes } from "./content-routes.js";
 import { registerCreateRoutes } from "./create-routes.js";
 import { errorReply } from "./error-reply.js";
@@ -49,6 +50,8 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
     const { status, body } = errorReply(error);
     return reply.code(status).send(body);
   });
+  // Large JSON answers go gzipped to a browser that takes it; streams stay as they are.
+  app.addHook("onSend", compressJsonAnswer);
   // One Page head cache for every listing; rebuildable, so dropped on close.
   const headCache = createPageHeadCache();
   app.addHook("onClose", async () => {

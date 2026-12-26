@@ -15,6 +15,7 @@ import {
 } from "./src/lib/modern-file-icons-manifest.ts";
 import { collectIconThemeAssetPaths } from "./src/lib/vscode-icon-theme-manifest.ts";
 import { nidoIconData } from "./icon-data/icon-data-plugin.ts";
+import { compressedCopiesPlugin } from "./compressed-copies/compressed-copies-plugin.ts";
 import { storyTimeout } from "./.storybook/story-limits.ts";
 import { testWorkers } from "./src/test/test-workers.ts";
 
@@ -206,6 +207,8 @@ export default defineConfig({
         },
       ],
     }),
+    // Build smaller gzip and Brotli copies of scripts and styles for the API to serve.
+    compressedCopiesPlugin(),
   ],
   resolve: {
     alias: {
