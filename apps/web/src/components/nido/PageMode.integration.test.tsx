@@ -337,7 +337,7 @@ describe("Page", () => {
     expect(heading.closest("[data-swipe-through]")).toHaveAttribute("spellcheck", "false");
   });
 
-  it("opens a link to an item in the current tab from its popup, or a new tab on a modified or middle click", async () => {
+  it("opens a link to an item in the current tab on a click or from its popup, or a new tab on a modified click", async () => {
     const router = renderNido(tour);
     const [link] = await screen.findAllByRole("link", { name: "health" });
     // The link doesn't say the item's kind; its page corrects the guess when it opens.
@@ -349,16 +349,24 @@ describe("Page", () => {
     expect(fireEvent.click(link!, { shiftKey: true })).toBe(true);
     expect(router.state.location.pathname).toBe(tour);
 
-    fireEvent.click(link!);
+    expect(fireEvent.click(link!)).toBe(false);
+    await waitFor(() => expect(router.state.location.pathname).toBe(address));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(await screen.findByRole("heading", { level: 1, name: "Health" })).toHaveClass(
+      "nido-page-title",
+    );
+    expect(await screen.findByText("Sleep and exercise.")).toBeInTheDocument();
+    await waitFor(() => expect(tabs()).toEqual(["Health"]));
+
+    router.history.back();
+    const [shown] = await screen.findAllByRole("link", { name: "health" });
+    await waitFor(() => expect(tabs()).toEqual(["Syntax Tour"]));
+    expect(fireEvent.contextMenu(shown!)).toBe(false);
     expect(router.state.location.pathname).toBe(tour);
     const menu = await screen.findByRole("menu");
     expect(menu).toHaveTextContent("health");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Open" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(address));
-    expect(await screen.findByRole("heading", { level: 1, name: "Health" })).toHaveClass(
-      "nido-page-title",
-    );
-    expect(await screen.findByText("Sleep and exercise.")).toBeInTheDocument();
     await waitFor(() => expect(tabs()).toEqual(["Health"]));
 
     router.history.back();
@@ -368,12 +376,17 @@ describe("Page", () => {
     await waitFor(() => expect(tabs()).toEqual(["Syntax Tour", "Health"]));
   });
 
-  it("scrolls to a heading for a link within the Page, from its popup or a Ctrl+click", async () => {
+  it("scrolls to a heading for a link within the Page, on a click, from its popup or a Ctrl+click", async () => {
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     renderNido(tour);
     const goals = await screen.findByRole("heading", { name: "Goals" });
     const [link] = screen.getAllByRole("link", { name: /goals/i });
     expect(fireEvent.click(link!)).toBe(false);
+    expect(scrolled.mock.contexts).toContain(goals);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    scrolled.mockClear();
+    expect(fireEvent.contextMenu(link!)).toBe(false);
     expect(scrolled.mock.contexts).not.toContain(goals);
     const menu = await screen.findByRole("menu");
     expect(menu).toHaveTextContent("Goals");
@@ -449,24 +462,24 @@ describe("Page", () => {
     expect(open).toHaveAccessibleDescription("More than one item matches this link.");
   });
 
-  it("a press on another link while a popup is open shows that link's popup, and keeps it", async () => {
+  it("a right-click on another link while a popup is open shows that link's popup, and keeps it", async () => {
     renderNido(tour);
     const [health] = await screen.findAllByRole("link", { name: "health" });
-    fireEvent.click(health!);
+    fireEvent.contextMenu(health!);
     expect(await screen.findByRole("menu")).toHaveTextContent("health");
 
-    // A whole press on the next link, in the order a browser sends it: the first popup closes on
-    // the press outside it, before the click opens the next one.
+    // A whole right-click on the next link, in the order a browser sends it: the first popup
+    // closes on the press outside it, before the right-click opens the next one.
     const notes = screen.getByRole("link", { name: "notes" });
-    // Fake time from here, so a close the press or the click put off would come due below.
+    // Fake time from here, so a close the press or the right-click put off would come due below.
     vi.useFakeTimers();
     try {
-      fireEvent.pointerDown(notes, { button: 0, pointerType: "mouse" });
-      fireEvent.mouseDown(notes, { button: 0 });
+      fireEvent.pointerDown(notes, { button: 2, pointerType: "mouse" });
+      fireEvent.mouseDown(notes, { button: 2 });
       expect(screen.queryByRole("menu")).toBeNull();
-      fireEvent.pointerUp(notes, { button: 0, pointerType: "mouse" });
-      fireEvent.mouseUp(notes, { button: 0 });
-      fireEvent.click(notes, { button: 0 });
+      fireEvent.contextMenu(notes, { button: 2 });
+      fireEvent.pointerUp(notes, { button: 2, pointerType: "mouse" });
+      fireEvent.mouseUp(notes, { button: 2 });
       await act(() => vi.advanceTimersByTimeAsync(100));
       expect(screen.getByRole("menu")).toHaveTextContent("More than one item matches this link.");
       expect(document.querySelector(".nido-link-current")).toHaveTextContent("notes");

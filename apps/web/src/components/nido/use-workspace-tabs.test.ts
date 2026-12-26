@@ -1037,6 +1037,25 @@ describe("the open tab limit", () => {
     expect(reopen()).toEqual({ tabs: ["b"], closed: ["d"] });
     expect(keys(hook.result.current.tabs)).toEqual(["b", "a"]);
   });
+
+  it("holds a new tab in the right panel at the end of the row, closing past the limit", () => {
+    const { hook, show } = setup(3);
+    for (const key of ["a", "b", "c"]) show(key);
+    const held: { id: string; closed: WorkspaceTab[] }[] = [];
+    act(() => {
+      held.push(
+        hook.result.current.holdTab(
+          { key: "d", label: "d", kind: "container", path: "d", href: "/d" },
+          "right",
+        ),
+      );
+    });
+    expect(keys(held[0]?.closed ?? [])).toEqual(["a"]);
+    expect(keys(hook.result.current.tabs)).toEqual(["b", "c", "d"]);
+    expect(hook.result.current.tabs.map(tabPanel)).toEqual(["main", "main", "right"]);
+    expect(hook.result.current.tabs.at(-1)?.id).toBe(held[0]?.id);
+    expect(hook.result.current.canReopen).toBe(true);
+  });
 });
 
 describe("tabs in the right panel", () => {

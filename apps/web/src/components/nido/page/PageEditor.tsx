@@ -31,9 +31,11 @@ import {
   allowed,
   isWebAddress,
   linkAnchor,
+  linkAtCursor,
   linkPlace,
   linkRange,
   removeLink,
+  selectedIn,
 } from "./page-link-popup";
 import { pageExtensions } from "./page-schema";
 import { useKeptPairToasts } from "./kept-pair-toasts";
@@ -79,8 +81,12 @@ function scrollToFragment(root: HTMLElement, id: string) {
   return true;
 }
 
+/** How long a finger rests on a link before its popup shows, and how far it may move meanwhile. */
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP = 10;
+
 /** The Page link that `event` happened on, if any. */
-function linkAt(event: MouseEvent): HTMLAnchorElement | null {
+function linkAt(event: { target: EventTarget | null }): HTMLAnchorElement | null {
   return event.target instanceof Element ? event.target.closest("a[data-link]") : null;
 }
 
@@ -91,13 +97,17 @@ type OpenPopup = {
   /** Where the link lay in the Page when the popup opened. The tint keeps it in place after that. */
   range: LinkRange;
   open: () => void;
+  /** Opens a link to an item in a new tab; null for other links. */
+  openNewTab: (() => void) | null;
+  /** Opens a link to an item in a panel; null for other links, and on phones. */
+  openIn: ((panel: "main" | "right") => void) | null;
   /** Null when the Page can't change the link, such as a read-only Page or a quote. */
   remove: (() => void) | null;
   /** Opens the Link box on the link; null where `remove` is. */
   edit: (() => void) | null;
-  /** Opened by a tap: the page isn't focused afterwards, so the on-screen keyboard stays closed. */
+  /** Opened by a long press: the page isn't focused afterwards, so the keyboard stays closed. */
   touch: boolean;
-  /** A new popup for each click, so another link's popup takes focus as the first did. */
+  /** A new popup each time one shows, so another link's popup takes focus as the first did. */
   key: number;
 };
 
@@ -162,14 +172,17 @@ function itemOf(link: HTMLAnchorElement | null): { route: string; target: TabTar
  * A Page's content in Tiptap. With `saving`, paragraphs and headings can be typed in, and what's
  * typed saves itself (`usePageSaving`); without, or for a Page Nido can't write, it's read-only.
  * New content, such as a change on disk, replaces what's shown in place, so the scroll stays.
- * A click or tap on a link shows its popup (`LinkPopup`): where it goes, Open, and Remove where the
- * Page can change it; a tap leaves the on-screen keyboard closed. A link another app opens, such as
- * `tel:`, gets no popup. Open on a link to an item opens it in the current tab (or a new one with
- * `editor.openInNewTab` on), and Ctrl+click, ⌘+click or a middle-click opens it in a new tab
- * without the popup. A web link opens in a new browser tab, from Open or those clicks. Shift+click
- * is left to the browser. A link within the Page scrolls to its place, as does the address's `#…`
- * when the Page opens, but not when its tab, keyed `tabKey`, shows again: the page's scroll is
- * kept then. Its blocks are the page's scroll anchors (`useTabScroll`). "/" in an empty block
+ * A click or tap on a link opens it, as its popup's Open does; a tap leaves the on-screen keyboard
+ * closed. A right-click, the Menu key, a long press, a drag that leaves text selected inside the
+ * link, or a click on a broken link shows its popup (`LinkPopup`). It shows the destination
+ * and Open, plus Edit and Remove for editable links. Item links also offer Open in new tab
+ * and, outside phone layouts, Open in… (`openInPanel`). Shift+right-click skips the popup,
+ * so a table cell can still show its menu. Arrow keys move through links without opening them.
+ * Links handled by other apps, such as `tel:`, have no popup. Web links open in a browser tab.
+ * Item links reuse an existing tab. Otherwise they open in the current tab unless the user
+ * requests a new one with Ctrl+click, ⌘+click, middle-click, or `editor.openInNewTab`.
+ * A link within the Page scrolls to its target, as does a fragment in the opening address.
+ * Returning to the tab (`tabKey`) preserves its scroll position. Its blocks are the page's scroll anchors (`useTabScroll`). "/" in an empty block
  * opens the "/" menu (`SlashMenuPopup`).
  */
 export function PageEditor({
@@ -182,6 +195,7 @@ export function PageEditor({
   saving?: PageSaving | null;
 }) {
   const open = useOpenInWorkspace();
+  const { openInPanel } = useWorkspace();
   const hash = useLocation({ select: (location) => location.hash });
   const { snapshot } = useSettings();
   const spellcheck = String(snapshot?.values["pages.checkSpelling"] ?? true);
@@ -209,7 +223,13 @@ export function PageEditor({
   // Whether the Link box is open, for the popup's close, which comes right after its Edit opens it.
   const boxOpen = useRef(false);
   const pointerType = useRef("mouse");
+  // Whether a key came last, not a pointer, so a context menu is the Menu key's.
+  const fromKeys = useRef(false);
   const popupCount = useRef(0);
+  // A finger resting on a link, until its popup shows; then whether it showed, so the click or the
+  // right-click the press ends with doesn't act again.
+  const pressing = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const pressedLong = useRef(false);
 
   // Content goes in from a layout effect, which runs after `EditorContent` has mounted, so the
   // node views are in place, and before the browser paints, so no empty frame shows. The node
@@ -251,6 +271,14 @@ export function PageEditor({
     [fragmentPlace],
   );
 
+  // A long press cut short by the Page closing shows nothing.
+  useEffect(
+    () => () => {
+      if (pressing.current) window.clearTimeout(pressing.current.timer);
+    },
+    [],
+  );
+
   // A middle-click on an item link opens it in a new tab, as `openButtonHandlers` does for rows.
   const middleClick = (item: { route: string; target: TabTarget }) =>
     openButtonHandlers(() => open(item.target, { href: item.route }, { newTab: true }));
@@ -263,6 +291,7 @@ export function PageEditor({
     if (!place || !range) return null;
     const removal = removeLink(view.state, range);
     const removable = editor.isEditable && removal.docChanged && allowed(view.state, removal);
+    const item = place.kind === "item" ? itemOf(link) : null;
     popupCount.current += 1;
     return {
       key: popupCount.current,
@@ -273,11 +302,16 @@ export function PageEditor({
       open() {
         if (place.kind === "web") openWeb(place.href);
         else if (place.kind === "heading") follow(link);
-        else if (place.kind === "item") {
-          const item = itemOf(link);
-          if (item) open(item.target, { href: item.route });
-        }
+        else if (item) open(item.target, { href: item.route });
       },
+      openNewTab: !item
+        ? null
+        : openInPanel
+          ? // New tabs open in the main panel. An existing tab stays in its current panel.
+            () => openInPanel(item.target, item.route, "main", true)
+          : () => open(item.target, { href: item.route }, { newTab: true }),
+      openIn:
+        item && openInPanel ? (panel) => openInPanel(item.target, item.route, panel, false) : null,
       remove: removable ? removeTinted : null,
       edit: removable ? () => openBox({ range, link: range, withText: false }) : null,
     };
@@ -425,16 +459,45 @@ export function PageEditor({
     scrollToFragment(editor.view.dom, link.getAttribute("href")?.slice(1) ?? "");
   }
 
+  function stopPressing() {
+    if (pressing.current) window.clearTimeout(pressing.current.timer);
+    pressing.current = null;
+  }
+
+  /** Holding Shift bypasses the link popup. A table cell can handle the same event. */
+  function onContextMenu(event: MouseEvent<HTMLDivElement>) {
+    // The Menu key shows the popup of the link the cursor is in.
+    const link = fromKeys.current ? linkAtCursor(editor.view) : linkAt(event);
+    stopPressing();
+    if (!link || event.shiftKey) return;
+    if (pressedLong.current) {
+      event.preventDefault();
+      return;
+    }
+    const next = popupFor(link);
+    if (!next) return;
+    event.preventDefault();
+    if (pointerType.current === "touch") pressedLong.current = true;
+    showPopup(next);
+  }
+
   function onClick(event: MouseEvent<HTMLDivElement>) {
     const link = linkAt(event);
     if (!link) return;
+    if (pressedLong.current) {
+      pressedLong.current = false;
+      event.preventDefault();
+      return;
+    }
     const kind = link.dataset.link;
     const followed = event.ctrlKey || event.metaKey;
     if (!followed && !event.shiftKey && !event.altKey && event.button === 0) {
       const next = popupFor(link);
       if (next) {
         event.preventDefault();
-        showPopup(next);
+        // A broken link has nowhere to go: its popup says why.
+        if (next.place.kind === "broken" || selectedIn(link)) showPopup(next);
+        else next.open();
         return;
       }
     }
@@ -459,9 +522,35 @@ export function PageEditor({
     // The links inside take the keyboard's Enter as a click, which this routes.
     <div
       onClick={onClick}
-      onPointerDown={(event: PointerEvent) => {
-        pointerType.current = event.pointerType;
+      onContextMenu={onContextMenu}
+      onKeyDown={() => {
+        fromKeys.current = true;
       }}
+      onPointerDown={(event: PointerEvent) => {
+        fromKeys.current = false;
+        pointerType.current = event.pointerType;
+        pressedLong.current = false;
+        stopPressing();
+        const link = linkAt(event);
+        if (event.pointerType !== "touch" || !link || !linkPlace(link, editor.view.dom)) return;
+        const timer = window.setTimeout(() => {
+          pressing.current = null;
+          const next = popupFor(link);
+          if (!next) return;
+          pressedLong.current = true;
+          showPopup(next);
+        }, LONG_PRESS_MS);
+        pressing.current = { timer, x: event.clientX, y: event.clientY };
+      }}
+      onPointerMove={(event: PointerEvent) => {
+        const press = pressing.current;
+        if (!press) return;
+        if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_SLOP) {
+          stopPressing();
+        }
+      }}
+      onPointerUp={stopPressing}
+      onPointerCancel={stopPressing}
       onAuxClick={(event) => {
         const link = linkAt(event);
         const item = itemOf(link);
@@ -479,7 +568,7 @@ export function PageEditor({
         const link = linkAt(event);
         const item = itemOf(link);
         if (item) middleClick(item).onMouseDown(event);
-        // A tap on a link that shows a popup doesn't focus the Page, so no keyboard opens.
+        // A tap on a link Nido opens doesn't focus the Page, so no keyboard opens.
         const tap = event.button === 0 && pointerType.current === "touch";
         if (link && tap && linkPlace(link, editor.view.dom)) event.preventDefault();
       }}
@@ -505,6 +594,8 @@ export function PageEditor({
           place={popup.place}
           anchor={popup.anchor}
           onOpen={popup.open}
+          onOpenNewTab={popup.openNewTab ?? undefined}
+          onOpenIn={popup.openIn ?? undefined}
           onEdit={popup.edit ?? undefined}
           onRemove={popup.remove ?? undefined}
           onClose={closePopup}

@@ -377,6 +377,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "viewer",
   },
+  "ui.action.open": {
+    title: "Open",
+    keywords: ["open", "go", "follow", "arrow"],
+    default: { library: "hugeicons", name: "ArrowRight02Icon" },
+    hasActiveState: false,
+    group: "viewer",
+  },
   "ui.action.open-new-tab": {
     title: "Open in new tab",
     keywords: ["open", "new", "tab", "window", "external"],
