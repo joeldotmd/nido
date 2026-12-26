@@ -45,10 +45,7 @@ const explorer = () => screen.findByRole("navigation", { name: "Explorer" });
 const row = async (name: string) =>
   within(await explorer()).findByRole("button", { name: new RegExp(`^${name}$`) });
 
-/**
- * The one alert that says `text`. Monaco, which earlier tests load, leaves empty alerts of its own
- * in the page, so a lookup by the role alone can find those too.
- */
+/** Wait for exactly one alert containing `text`. */
 const alertSaying = (text: string) =>
   waitFor(() => {
     const [alert, ...others] = screen

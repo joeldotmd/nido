@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@nido/ui";
 import { ViewHiddenFilesItem } from "./ViewHiddenFiles";
+import { WrapLinesItem } from "./WrapLines";
 import {
   copyLinkHandler,
   ItemActionRows,
@@ -42,7 +43,8 @@ import { useTrashActions } from "./trash/MoveToTrashProvider";
  * in `renamePlace` into a field, and Move, which opens the dialog to pick its folder, except for
  * the Nest's top and where items can't be moved; Download, a file as it is and anything that
  * holds items as a zip; and Upload files and Upload folder into anything that holds items, where
- * uploads are on. Then, always: History and View details. Last, in red, Move to trash and Delete,
+ * uploads are on. In Source mode, Wrap lines comes next. History and View details always follow.
+ * Last, in red, are Move to trash and Delete,
  * which asks first, except for the Nest's top and where items can't be moved. With
  * `viewHiddenFiles`, as for the folder Contents shows, View hidden files comes last.
  */
@@ -56,6 +58,7 @@ export function ItemActionsMenu({
   link,
   onOpenChange,
   viewHiddenFiles = false,
+  wrapLines = false,
 }: {
   label: string;
   icon?: IconRoleId;
@@ -69,6 +72,8 @@ export function ItemActionsMenu({
   onOpenChange?(open: boolean): void;
   /** Whether View hidden files ends the menu: for the folder Contents shows. */
   viewHiddenFiles?: boolean;
+  /** Show Wrap lines before History for files in Source mode. */
+  wrapLines?: boolean;
 }) {
   const moves = useMoveActions();
   const trash = useTrashActions();
@@ -141,6 +146,14 @@ export function ItemActionsMenu({
           Separator={DropdownMenuSeparator}
           Shortcut={DropdownMenuShortcut}
           actions={actions}
+          view={
+            wrapLines ? (
+              <WrapLinesItem
+                CheckboxItem={DropdownMenuCheckboxItem}
+                Shortcut={DropdownMenuShortcut}
+              />
+            ) : null
+          }
         />
         {viewHiddenFiles ? (
           <>

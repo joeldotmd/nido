@@ -339,6 +339,12 @@ const settingsShape = {
   "source.downloadOnlyAboveMB": SizeInMBSchema.default(50).describe(
     "Offer only a download for a file's source above this size, in MB (1 MB = 1,048,576 bytes). Can't be lower than source.warnAboveMB.",
   ),
+  "source.wrapLongLines": z
+    .boolean()
+    .default(true)
+    .describe(
+      "Wrap lines that are wider than the view in Source mode. When off, the view scrolls sideways.",
+    ),
   "preview.htmlScripts": z
     .enum(HTML_SCRIPTS_VALUES)
     .default("run")

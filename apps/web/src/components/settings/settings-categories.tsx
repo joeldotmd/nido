@@ -263,6 +263,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
             blocks: [
               { kind: "number", setting: "source.warnAboveMB" },
               { kind: "number", setting: "source.downloadOnlyAboveMB" },
+              { kind: "switch", setting: "source.wrapLongLines" },
             ],
           },
           {

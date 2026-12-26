@@ -8,8 +8,8 @@ import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { renderNido } from "@/test/render-nido";
 
-// Mock Monaco: once a read gave text, its load ran on into the next tests and slowed them on a busy
-// machine. The browse journey (e2e/journeys/browse.e2e.ts) shows text in the real viewer.
+// Loading the editor after a text read can slow down later tests on busy machines.
+// Mock it here and test the real viewer in e2e/journeys/browse.e2e.ts.
 vi.mock("./source-viewer-loader", () => ({
   loadSourceViewer: async () => ({
     SourceViewer: ({ source }: { source: string }) => <pre>{source}</pre>,

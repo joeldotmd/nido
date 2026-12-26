@@ -2,31 +2,9 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { codeLines, type CodeLines } from "@nido/ui/syntax";
+import { colorRuns, type ColorRun } from "../code-colors";
 import { NidoCode, pickLabel } from "./page-schema";
 import { languageLabel, languagesLoaded, loadLanguages } from "./source-kinds";
-
-/** A stretch of code and the class that colors it, by offset in the code. */
-type Run = { from: number; to: number; className: string };
-
-/**
- * Map token offsets to `nido-syntax-*` classes. Discard the runs if the total length,
- * including line breaks, differs from `code.length`. Equal lengths pass even if the text differs.
- */
-export function colorRuns(lines: CodeLines, code: string): Run[] {
-  const runs: Run[] = [];
-  let offset = 0;
-  lines.forEach((line, index) => {
-    if (index > 0) offset += 1;
-    for (const { content, color } of line) {
-      const name = color?.match(/^var\(--syntax-([a-z]+)\)$/)?.[1];
-      if (content.length > 0 && name !== undefined) {
-        runs.push({ from: offset, to: offset + content.length, className: `nido-syntax-${name}` });
-      }
-      offset += content.length;
-    }
-  });
-  return offset === code.length ? runs : [];
-}
 
 /** How long typing stops, in milliseconds, before the code typed in is colored. */
 const TYPING_PAUSE = 150;
@@ -95,7 +73,7 @@ function changedRange(before: ProseMirrorNode, after: ProseMirrorNode) {
  */
 function codeColors() {
   /** The runs for each language and code. */
-  const colored = new Map<string, Run[]>();
+  const colored = new Map<string, ColorRun[]>();
   const asked = new Set<string>();
   let shownView: EditorView | null = null;
   let flushing = false;

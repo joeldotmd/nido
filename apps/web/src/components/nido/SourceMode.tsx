@@ -1,5 +1,4 @@
 import type { ItemSummary, TextRead } from "@nido/core/content-contract";
-import type { editor as MonacoEditor } from "monaco-editor";
 import { lazy, Suspense } from "react";
 import { useItemText } from "@/api/content-queries";
 import { Button } from "@nido/ui";
@@ -8,19 +7,18 @@ import { usePlaceholders } from "./page-loading";
 import { LoadError } from "./LoadError";
 import { FileCard } from "./preview/FileCard";
 import { loadSourceViewer } from "./source-viewer-loader";
+import { sourceLinesThatFit } from "./source-viewer-metrics";
+import type { SourcePlace } from "./SourceViewer";
 import type { KnownItem } from "./known-item";
-import {
-  MAX_SOURCE_LINES,
-  SourceViewerPlaceholder,
-  sourcePlaceholderLines,
-} from "./SourceViewerPlaceholder";
+import { SourceViewerPlaceholder, sourcePlaceholderLines } from "./SourceViewerPlaceholder";
+import { useWrapLines } from "./use-wrap-lines";
 import { tabPart, useTabChoice, useTabPart } from "./tab-places";
 import { viewportClass } from "./viewport";
 import { useWorkspace } from "./workspace-context";
 import { useEntryFor } from "./trash/trashed-place";
 
-/** Where each tab's text was left in Source: its cursor, selection and scroll. */
-const sourcePlaces = tabPart<MonacoEditor.ICodeEditorViewState>();
+/** Save the selection and scroll position for each Source tab. */
+const sourcePlaces = tabPart<SourcePlace>();
 /** The large file each tab's Source was opened anyway for, by its path. */
 const openedAnyway = tabPart<string>();
 
@@ -28,18 +26,11 @@ const SourceViewer = lazy(() =>
   loadSourceViewer().then((module) => ({ default: module.SourceViewer })),
 );
 
-function getSourceLanguage(item: ItemSummary) {
-  const lower = item.name.toLowerCase();
-  if (item.kind === "page" || /\.mdx?$/.test(lower)) return "markdown";
-  if (/\.tsx?$/.test(lower)) return "typescript";
-  if (/\.jsx?$/.test(lower)) return "javascript";
-  if (lower.endsWith(".json")) return "json";
-  if (lower.endsWith(".css")) return "css";
-  if (lower.endsWith(".html")) return "html";
-  if (lower.endsWith(".py")) return "python";
-  if (lower.endsWith(".sql")) return "sql";
-  if (lower.endsWith(".sh")) return "shell";
-  return "plaintext";
+/** Look up the code block language by extension, or by filename if there is no extension. */
+function sourceLanguage(item: ItemSummary) {
+  const name = item.name.toLowerCase();
+  if (item.kind === "page" || name.endsWith(".mdx")) return "markdown";
+  return name.slice(name.lastIndexOf(".") + 1);
 }
 
 /** Match Core's 1,048,576 bytes per MB so the displayed limit agrees with Settings. */
@@ -65,19 +56,25 @@ function notShownMessage(read: Exclude<TextRead, { kind: "text" }>) {
   }
 }
 
-/** Each line's length, as Monaco shows them: a trailing newline starts a last, empty line. */
-const lineLengths = (text: string) => text.split("\n", MAX_SOURCE_LINES).map((line) => line.length);
+/** Measure the first lines and count all lines, including the empty line after a final newline. */
+function linesOf(text: string) {
+  const lines = text.split("\n");
+  return {
+    lines: lines.slice(0, sourceLinesThatFit()).map((line) => line.length),
+    total: lines.length,
+  };
+}
 
-/** Source's box while its text or Monaco loads, which counts as loading for the page. */
-function SourceLoading({ lines }: { lines: readonly number[] }) {
+/** Keep the page in its loading state until both the text and the editor are ready. */
+function SourceLoading(props: { lines: readonly number[]; total?: number }) {
   usePlaceholders(true);
-  return <SourceViewerPlaceholder lines={lines} />;
+  return <SourceViewerPlaceholder {...props} wrap={useWrapLines().wrap} />;
 }
 
 /**
- * A file's text, read-only in Monaco. A large file waits for Open anyway; one too large to open, or
- * one that isn't text, gets the file card with Download. While the file loads (`item` null), its
- * shape shows from what's `known`. Its title, for screen readers only, waits for `title`.
+ * Read-only text fills the panel. Large files wait for Open anyway. Binary files and files over
+ * the download-only limit show a file card with Download. While `item` is null, `known` sets the
+ * placeholder shape. The screen reader heading appears once `title` is available.
  */
 export function SourceMode({
   item,
@@ -103,23 +100,36 @@ export function SourceMode({
   const loading = item === null || read.isPending;
   const placeholders = usePlaceholders(loading);
 
+  const heading = title !== null ? <h1 className="sr-only">{title}</h1> : null;
+  const waiting = placeholders || loading;
+
+  if (waiting || read.data?.kind === "text") {
+    return (
+      // `WorkspacePage` leaves no room for its own scrollbar when Source fills the panel.
+      <div data-fills-area className="relative h-full w-full">
+        {heading}
+        {waiting || read.data?.kind !== "text" ? (
+          <SourceLoading
+            lines={sourcePlaceholderLines(known?.seed ?? "", item?.size ?? known?.size ?? null)}
+          />
+        ) : (
+          <Suspense fallback={<SourceLoading {...linesOf(read.data.text)} />}>
+            <SourceViewer
+              source={read.data.text}
+              language={sourceLanguage(item)}
+              place={tabPlace}
+            />
+          </Suspense>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={viewportClass}>
-      {title !== null ? <h1 className="sr-only">{title}</h1> : null}
-      {placeholders || loading ? (
-        <SourceLoading
-          lines={sourcePlaceholderLines(known?.seed ?? "", item?.size ?? known?.size ?? null)}
-        />
-      ) : read.isError ? (
+      {heading}
+      {read.isError ? (
         <LoadError subject="file" error={read.error} onRetry={() => void read.refetch()} />
-      ) : read.data.kind === "text" ? (
-        <Suspense fallback={<SourceLoading lines={lineLengths(read.data.text)} />}>
-          <SourceViewer
-            source={read.data.text}
-            language={getSourceLanguage(item)}
-            place={tabPlace}
-          />
-        </Suspense>
       ) : (
         <FileCard
           item={item}

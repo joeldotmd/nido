@@ -5,3 +5,4 @@ export { isShikiLanguage, shikiScopeColors, shikiSyntaxTheme } from "./shiki-fal
 export { shikiLanguageNames } from "./shiki-languages";
 export { codeLines, plainCodeLines } from "./code-lines";
 export { shikiRequested } from "./shiki-lines";
+export { StreamModeParser } from "./stream-parser";

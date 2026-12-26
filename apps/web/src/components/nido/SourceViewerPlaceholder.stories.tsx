@@ -13,17 +13,24 @@ const meta = {
     docs: {
       description: {
         component:
-          "Source's box while a file's text or the editor loads: each line's length, with its line number, in the editor's font, size, line height and padding, so the text lands where its placeholder was. The box is the editor's, whatever the number of lines. Hidden from screen readers.",
+          "Source while a file's text or the editor loads: each line's length, with its line number, in the editor's font, size, line height and spaces, so the text lands where its placeholder was. It fills its parent, as the editor does. Hidden from screen readers.",
       },
     },
   },
+  decorators: [
+    (Story) => (
+      <div className="h-96">
+        <Story />
+      </div>
+    ),
+  ],
   args: { lines: unknown },
 } satisfies Meta<typeof SourceViewerPlaceholder>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** As many lines as the box holds, with seeded lengths: a file nothing is known about. */
+/** When the file size is unknown, use a seed to vary line lengths and fill the window. */
 export const Unknown: Story = {
   play: async ({ canvasElement }) => {
     const box = canvasElement.querySelector(".nido-source-viewer")!;

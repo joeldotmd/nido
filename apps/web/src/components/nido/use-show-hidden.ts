@@ -77,13 +77,13 @@ export function isShowHiddenShortcut(event: KeyboardEvent, mac: boolean): boolea
 /** The shortcut's hint for menus. */
 export const showHiddenShortcutHint = () => (isMacPlatform() ? "⌘⇧." : "Ctrl+H");
 
-/** Typing goes to text fields and the Monaco editor, so plain keys don't apply there. */
+/** Typing goes to text fields and the code editor, so plain keys don't apply there. */
 export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return (
     target.isContentEditable ||
     target.matches("input, textarea, select") ||
-    target.closest(".monaco-editor") !== null
+    target.closest(".cm-editor") !== null
   );
 }
 

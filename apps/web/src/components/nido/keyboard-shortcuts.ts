@@ -92,6 +92,9 @@ export const COMMAND_SHORTCUTS = {
   "chats.stop": [{ code: "Period", modifiers: ["primary"] }],
   // Saves an open Page now, wherever the focus is (`PageMode.tsx`).
   "page.save": [{ code: "KeyS", modifiers: ["primary"] }],
+  // These work anywhere while `SourceViewer` shows a file, regardless of focus.
+  "source.search": [{ code: "KeyF", modifiers: ["primary"] }],
+  "source.wrapLines": [{ code: "KeyZ", modifiers: ["alt"] }],
 } as const satisfies Record<string, readonly Shortcut[]>;
 
 export type ShortcutCommand = keyof typeof COMMAND_SHORTCUTS;
