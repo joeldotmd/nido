@@ -18,6 +18,7 @@ import { isDemoState } from "@/demo/demo-states";
 import { showDemoState, startDemoWorker } from "@/demo/demo-worker";
 import "../src/index.css";
 import "./preview.css";
+import { StoryGate } from "./story-gate";
 import { StoryRouter } from "./story-router";
 import "./story-waits";
 
@@ -177,50 +178,58 @@ const preview: Preview = {
   ],
   decorators: [
     (Story, context) => (
-      <StoryEnvironment motion={context.globals.motion}>
-        <AppearanceProvider
-          theme={context.globals.theme === "dark" ? "nido-dark" : "nido-light"}
-          styleTemplate={
-            isStyleTemplate(context.globals.styleTemplate)
-              ? context.globals.styleTemplate
-              : defaultStyleTemplate
-          }
-          size={isSize(context.globals.size) ? context.globals.size : defaultSize}
-          surfaceStyle={
-            SURFACE_STYLE_VALUES.find((style) => style === context.globals.surface) ?? "glass"
-          }
-          uiFont={isSansFontId(context.globals.uiFont) ? context.globals.uiFont : "manrope"}
-          contentFont={
-            isSansFontId(context.globals.contentFont) ? context.globals.contentFont : "manrope"
-          }
-          editorFont={
-            isMonoFontId(context.globals.editorFont) ? context.globals.editorFont : "ibm-plex-mono"
-          }
-        >
-          <IconProvidersProvider providers={defaultIconProviders}>
-            <ChosenIconsProvider>
-              <TooltipProvider delayDuration={450} skipDelayDuration={120} disableHoverableContent>
-                <StoryQueries>
-                  {/* As on /demo, nothing follows a Nest's changes or runs an HTML file. */}
-                  <DataSourceProvider liveChanges={false} sealedHtml={false} moves={false}>
-                    {/* `parameters.address` is where the story's router starts, after `parameters.previous`. */}
-                    <StoryRouter
-                      address={String(context.parameters.address ?? "/")}
-                      previous={
-                        typeof context.parameters.previous === "string"
-                          ? context.parameters.previous
-                          : undefined
-                      }
-                    >
-                      <Story />
-                    </StoryRouter>
-                  </DataSourceProvider>
-                </StoryQueries>
-              </TooltipProvider>
-            </ChosenIconsProvider>
-          </IconProvidersProvider>
-        </AppearanceProvider>
-      </StoryEnvironment>
+      <StoryGate>
+        <StoryEnvironment motion={context.globals.motion}>
+          <AppearanceProvider
+            theme={context.globals.theme === "dark" ? "nido-dark" : "nido-light"}
+            styleTemplate={
+              isStyleTemplate(context.globals.styleTemplate)
+                ? context.globals.styleTemplate
+                : defaultStyleTemplate
+            }
+            size={isSize(context.globals.size) ? context.globals.size : defaultSize}
+            surfaceStyle={
+              SURFACE_STYLE_VALUES.find((style) => style === context.globals.surface) ?? "glass"
+            }
+            uiFont={isSansFontId(context.globals.uiFont) ? context.globals.uiFont : "manrope"}
+            contentFont={
+              isSansFontId(context.globals.contentFont) ? context.globals.contentFont : "manrope"
+            }
+            editorFont={
+              isMonoFontId(context.globals.editorFont)
+                ? context.globals.editorFont
+                : "ibm-plex-mono"
+            }
+          >
+            <IconProvidersProvider providers={defaultIconProviders}>
+              <ChosenIconsProvider>
+                <TooltipProvider
+                  delayDuration={450}
+                  skipDelayDuration={120}
+                  disableHoverableContent
+                >
+                  <StoryQueries>
+                    {/* As on /demo, nothing follows a Nest's changes or runs an HTML file. */}
+                    <DataSourceProvider liveChanges={false} sealedHtml={false} moves={false}>
+                      {/* `parameters.address` is where the story's router starts, after `parameters.previous`. */}
+                      <StoryRouter
+                        address={String(context.parameters.address ?? "/")}
+                        previous={
+                          typeof context.parameters.previous === "string"
+                            ? context.parameters.previous
+                            : undefined
+                        }
+                      >
+                        <Story />
+                      </StoryRouter>
+                    </DataSourceProvider>
+                  </StoryQueries>
+                </TooltipProvider>
+              </ChosenIconsProvider>
+            </IconProvidersProvider>
+          </AppearanceProvider>
+        </StoryEnvironment>
+      </StoryGate>
     ),
   ],
   parameters: {
