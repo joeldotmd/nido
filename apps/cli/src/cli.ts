@@ -772,18 +772,15 @@ export function createCli(deps: CliDeps) {
     command
       .option("--dry-run", "Preview the transfer plan without changing files")
       .option("--keep-both", "When the name is taken, use a new name")
-      .option("--replace", "When the name is taken, move the existing item to trash first");
-    if (operation === "move") {
-      command
-        .option(
-          "--leave-links",
-          "Leave every link as written; the preview will list links that would break",
-        )
-        .option(
-          "--leave-links-in <path>",
-          "Leave the links in this file or folder as written; repeatable",
-        );
-    }
+      .option("--replace", "When the name is taken, move the existing item to trash first")
+      .option(
+        "--leave-links",
+        "Leave every link as written; the preview will list links that would break",
+      )
+      .option(
+        "--leave-links-in <path>",
+        "Leave the links in this file or folder as written; repeatable",
+      );
     addIconOption(
       command
         .example(`nido ${operation} ./notes.md inbox/notes.md --dry-run`)

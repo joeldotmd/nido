@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { leadingBom, replaceFileText, ReplaceFileError } from "../filesystem/replace-file.js";
 import { planMoveLinks, readFileBytes, splice, type LinkEditFile } from "./move-links.js";
@@ -9,8 +9,20 @@ import { recordTransferProgress } from "./transfer-state.js";
 import type { LinkFileOutcome, TransferLinkResult, TransferTransaction } from "./transfer-types.js";
 
 type FileKey = { nestRootPath: string; path: string };
+type EditKey = { editNestRootPath: string; editPath: string };
 
 const keyOf = (file: FileKey) => JSON.stringify([resolve(file.nestRootPath), file.path]);
+/** A file by the place it's edited: a copied file and its original share their path before. */
+const editKeyOf = (file: EditKey) =>
+  JSON.stringify([resolve(file.editNestRootPath), file.editPath]);
+
+/** Whether `pending` is `file`. A record from before Nido saved the edited place names it as before. */
+function isPending(pending: FileKey & Partial<EditKey>, file: LinkEditFile): boolean {
+  return pending.editNestRootPath !== undefined && pending.editPath !== undefined
+    ? editKeyOf({ editNestRootPath: pending.editNestRootPath, editPath: pending.editPath }) ===
+        editKeyOf(file)
+    : keyOf(pending) === keyOf(file);
+}
 
 function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -66,6 +78,8 @@ async function writeEdits(
       pendingLinkFile: {
         nestRootPath: file.nestRootPath,
         path: file.path,
+        editNestRootPath: file.editNestRootPath,
+        editPath: file.editPath,
         sha256: sha256(Buffer.from(bom + edited, "utf8")),
         links: file.edits.length,
       },
@@ -103,23 +117,24 @@ async function recordSkipped(
 }
 
 /**
- * A move's link step, once what moved is at the target and the source is gone. Each file still as
- * planned gets its planned edits. A file that changed since gets its edits worked out again from
- * its text now; when that can't be done safely, it's left and listed. Safe to run again: a file
- * already done is skipped, and so is one a crash left written but not recorded.
+ * A transfer's link step, once what moved is at the target and the source is gone, or what was
+ * copied is at the target. Each file still as planned gets its planned edits. A moved file that
+ * changed since gets its edits worked out again from its text now; when that can't be done
+ * safely, it's left and listed. Safe to run again: a file already done is skipped, and so is one a
+ * crash left written but not recorded.
  */
 export async function updateTransferLinks(
   fs: ExecutableTransferFileSystem,
   tx: TransferTransaction,
   now: () => string,
 ): Promise<void> {
-  const settled = new Set(tx.linkOutcomes.map(keyOf));
+  const settled = new Set(tx.linkOutcomes.map(editKeyOf));
   const changed: LinkEditFile[] = [];
   for (const file of tx.linkFiles) {
-    if (settled.has(keyOf(file))) continue;
+    if (settled.has(editKeyOf(file))) continue;
     const bytes = await readIfThere(fs, editedAt(file));
     const pending = tx.pendingLinkFile;
-    if (bytes && pending && keyOf(pending) === keyOf(file) && sha256(bytes) === pending.sha256) {
+    if (bytes && pending && isPending(pending, file) && sha256(bytes) === pending.sha256) {
       await recordTransferProgress(
         fs,
         tx,
@@ -137,6 +152,19 @@ export async function updateTransferLinks(
     changed.push(file);
   }
   if (changed.length === 0) return;
+  // A file changed while the copy ran, so its links are someone's edits now: left as they are.
+  if (tx.operation === "copy") {
+    for (const file of changed) {
+      const links = file.edits.length;
+      await recordSkipped(
+        fs,
+        tx,
+        { ...places(file), outcome: "skipped", reason: "changed", links },
+        now,
+      );
+    }
+    return;
+  }
 
   const targetAbsolute = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
   const again = await planMoveLinks(
@@ -175,13 +203,26 @@ export async function updateTransferLinks(
   }
 }
 
-/** What the link step did, for the move's result. */
-export function transferLinkResult(tx: TransferTransaction): TransferLinkResult | null {
-  if (tx.operation !== "move") return null;
+/** What the link step did, for the transfer's result. */
+export function transferLinkResult(tx: TransferTransaction): TransferLinkResult {
   return {
     edited: tx.linkOutcomes.filter((file) => file.outcome === "edited"),
     skipped: tx.linkOutcomes.filter((file) => file.outcome === "skipped"),
   };
+}
+
+/**
+ * The snapshot paths of the copy's originals the link step may have edited: a link in one that
+ * would match the copy too gets the path it reaches now.
+ */
+export function linkEditedSourcePaths(tx: TransferTransaction): Set<string> {
+  const source = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
+  return new Set(
+    tx.linkFiles
+      .map((file) => relative(source, editedAt(file)).split(sep).join("/"))
+      .filter((path) => path === "" || (!path.startsWith("..") && !isAbsolute(path)))
+      .map((path) => path || "."),
+  );
 }
 
 /** The snapshot paths of the moved files the link step may have edited. */

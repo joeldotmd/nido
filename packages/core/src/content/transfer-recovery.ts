@@ -10,7 +10,11 @@ import {
   removeSourceSafely,
   rollbackCreatedTarget,
 } from "./transfer-execution.js";
-import { linkEditedSnapshotPaths, updateTransferLinks } from "./transfer-links.js";
+import {
+  linkEditedSnapshotPaths,
+  linkEditedSourcePaths,
+  updateTransferLinks,
+} from "./transfer-links.js";
 import {
   claimTransfer,
   isTransferRunning,
@@ -212,8 +216,22 @@ async function recoverTransfer(
       throw new Error("Unable to verify the transfer destination during recovery");
     }
     if (tx.operation === "copy") {
-      if (!(await verifySnapshotAt(fs, sourceAbsolute, tx.snapshot))) {
+      // Once the link step has started, the original's files may hold their fixed links too.
+      const editedSource =
+        tx.stage === "updating-links" || tx.stage === "finalizing"
+          ? linkEditedSourcePaths(tx)
+          : new Set<string>();
+      if (!(await verifySnapshotAt(fs, sourceAbsolute, tx.snapshot, editedSource))) {
         throw new Error("Recovery found changed copy source");
+      }
+      // The link step runs first: its edits were planned from the copied bytes, and a Page's new ID
+      // and title leave its links as they are.
+      if (tx.stage !== "finalizing") {
+        tx.stage = "updating-links";
+        await checkpointTransfer(fs, tx, now);
+        await updateTransferLinks(fs, tx, now);
+        tx.stage = "finalizing";
+        await checkpointTransfer(fs, tx, now);
       }
       await writeCopiedPages(fs, tx);
       await finalizeTransferDomainState(fs, tx);

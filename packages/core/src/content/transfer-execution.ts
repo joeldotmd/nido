@@ -541,6 +541,9 @@ async function runTransfer(
     }
 
     if (tx.operation === "copy") {
+      tx.stage = "updating-links";
+      await checkpointTransfer(fs, tx, now);
+      await updateTransferLinks(fs, tx, now);
       tx.stage = "finalizing";
       await checkpointTransfer(fs, tx, now);
       await writeCopiedPages(fs, tx);

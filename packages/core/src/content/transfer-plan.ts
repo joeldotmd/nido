@@ -450,7 +450,7 @@ export async function planContentTransfer(
     }
   }
 
-  if (operation === "move" && conflicts.length === 0 && snapshot && nestRootPath) {
+  if (conflicts.length === 0 && snapshot && nestRootPath) {
     const targetAbsolute = resolvePathWithinRoot(targetRoot, normalizedTargetPath).absolutePath;
     links = await planMoveLinks(
       {
@@ -459,6 +459,13 @@ export async function planContentTransfer(
         targetNestRootPath: nestRootPath,
         targetPath: domainRelative(nestRootPath, targetAbsolute),
         sourceKind: snapshot.kind,
+        copy: operation === "copy",
+        copiedIds: new Map([
+          ...identityMigrations.flatMap((item) =>
+            item.targetId ? [[item.id, item.targetId] as const] : [],
+          ),
+          ...copiedPages.flatMap((page) => (page.id ? [[page.id.from, page.id.to] as const] : [])),
+        ]),
       },
       { fs, leaveLinks: options.leaveLinks, leaveLinksIn: options.leaveLinksIn },
     );
@@ -605,7 +612,7 @@ export async function currentPlanConflicts(
       conflicts.push(
         transferConflict(
           "stale-links",
-          "A file that has links pending updates changed after the preview. Run the move again to see the new changes.",
+          `A file that has links pending updates changed after the preview. Run the ${plan.operation} again to see the new changes.`,
           file.path,
         ),
       );

@@ -7,7 +7,12 @@ import { readNestCatalog } from "./catalog-items.js";
 import type { LinkTarget } from "./content-contract.js";
 import { frontmatterBounds } from "./frontmatter-bounds.js";
 import { buildIdMap } from "./id-map.js";
-import { resolveLink, type LinkReference, type ResolveLinkOptions } from "./link-resolution.js";
+import {
+  nidoTitleId,
+  resolveLink,
+  type LinkReference,
+  type ResolveLinkOptions,
+} from "./link-resolution.js";
 import {
   isWithin,
   joinWikiTarget,
@@ -63,6 +68,8 @@ export type BreakingLink = {
   line: number;
   link: string;
   reason: BreakingLinkReason;
+  /** For a copy: the copied file's place in the copy, where the review shows the link. */
+  copyPath?: string;
 };
 
 export type SkippedLinkFile = {
@@ -71,6 +78,8 @@ export type SkippedLinkFile = {
   reason: SkippedLinkFileReason;
   /** The edits it would need, or null when it couldn't be read for links. */
   links: number | null;
+  /** For a copy: the copied file's place in the copy, where the review shows it. */
+  copyPath?: string;
 };
 
 /** The link edits a move needs, and what they can't fix. */
@@ -90,6 +99,16 @@ export type PlanMoveLinksInput = {
   targetPath: string;
   /** One file links to its neighbors from outside what moves; a folder's files mostly don't. */
   sourceKind: "file" | "directory";
+  /**
+   * Links between copied items point to their copies. Links in the original and elsewhere
+   * may also need edits to keep pointing to the same items.
+   */
+  copy?: boolean;
+  /**
+   * For a copy: each copied item's new ID, by its original's. A copied link whose `nido:<id>` title
+   * names one of them gets the new ID, since the ID finds its item whatever the path says.
+   */
+  copiedIds?: ReadonlyMap<string, string>;
 };
 
 export type PlanMoveLinksOptions = {
@@ -211,6 +230,16 @@ function afterMove(fs: Stat, source: string, target: string): Stat {
   };
 }
 
+/** `fs` as a copy from `source` to `target` will leave it: the source stays. */
+function afterCopy(fs: Stat, source: string, target: string): Stat {
+  const place = (path: string) =>
+    isUnder(target, path) ? source + path.slice(target.length) : path;
+  return {
+    stat: (path) => fs.stat(place(path)),
+    readText: (path) => fs.readText(place(path)),
+  };
+}
+
 function reaches(target: LinkTarget, path: string): boolean {
   return target.kind === "item" && target.path === path;
 }
@@ -268,6 +297,9 @@ export async function eachLimited<T>(items: T[], task: (item: T) => Promise<void
   await Promise.all(Array.from({ length: Math.min(READ_LIMIT, items.length) }, worker));
 }
 
+/** A planned edit, with the item its link reaches after, when it reached one before. */
+type PlannedEdit = LinkEdit & { expected: string | null };
+
 /** A candidate for a link's new target, and why it differs from the link's style, if it does. */
 type Rewrite = { replacement: string; note: LinkEditNote | null };
 
@@ -315,6 +347,8 @@ export async function planMoveLinks(
     return before === null ? { nest, path } : { nest: sourceNest!, path: before };
   };
   const done = options.moved !== undefined;
+  const copy = input.copy === true;
+  if (copy && done) throw new Error("A copy's links are planned before it runs");
   const leftAlone = (nest: string, path: string) => {
     const absolute = resolve(nest, ...path.split("/"));
     return (
@@ -352,7 +386,15 @@ export async function planMoveLinks(
   for (const [nest, idMap] of idMaps.before) {
     for (const [id, path] of idMap) {
       const place = moved(nest, path);
-      idMaps.after.get(place.nest)!.set(id, place.path);
+      if (!copy) {
+        idMaps.after.get(place.nest)!.set(id, place.path);
+        continue;
+      }
+      // The original stays, and its copy is there too, under an ID of its own.
+      idMaps.after.get(nest)!.set(id, path);
+      if (place.nest !== nest || place.path !== path) {
+        idMaps.after.get(place.nest)!.set(`copy:${id}`, place.path);
+      }
     }
   }
 
@@ -363,7 +405,7 @@ export async function planMoveLinks(
       }
     : {
         before: remembering(fs),
-        after: remembering(afterMove(fs, sourceAbsolute, targetAbsolute)),
+        after: remembering((copy ? afterCopy : afterMove)(fs, sourceAbsolute, targetAbsolute)),
       };
   const resolutions = new Map<string, Promise<LinkTarget>>();
   const resolveIn = (world: World, place: Place, link: LinkReference): Promise<LinkTarget> => {
@@ -392,6 +434,16 @@ export async function planMoveLinks(
       }),
     ),
   ];
+  // A copy can make a link elsewhere match a copied item too, by its name.
+  if (copy && move) {
+    for (const nest of nests) {
+      for (const entry of catalogs.get(nest)!.entries) {
+        if (!movesWithSource(nest, entry.path)) continue;
+        const stem = posix.basename(entry.path).replace(MARKDOWN_EXTENSION, "").toLowerCase();
+        if (stem && !needles.includes(stem)) needles.push(stem);
+      }
+    }
+  }
   const mentionsMove = (text: string) => {
     const lower = text.toLowerCase();
     return needles.some((needle) => lower.includes(needle));
@@ -406,9 +458,11 @@ export async function planMoveLinks(
     before: string,
     expected: string,
     text: string,
+    /** False for a link that keeps reaching the item that stays, as one outside a copy does. */
+    follows = true,
   ): Promise<Rewrite[]> {
     const follow = (path: string) =>
-      (move && from.nest === sourceNest ? movedWrittenPath(move, path) : null) ?? path;
+      (follows && move && from.nest === sourceNest ? movedWrittenPath(move, path) : null) ?? path;
     if (link.type === "wiki-link") {
       const parts = wikiTargetParts(written);
       if (parts.path === "") return [];
@@ -465,6 +519,66 @@ export async function planMoveLinks(
         note: null,
       },
     ];
+  }
+
+  /**
+   * The edit for a copied Markdown link whose `nido:<id>` title names `id`: the copied item's new
+   * ID, and a path that leads to the copy when the one written doesn't. Null when `id` isn't a
+   * copied item's, since the ID then finds the item the original's link finds.
+   */
+  async function copiedIdEdit(
+    from: Place,
+    to: Place,
+    link: ParsedLink,
+    written: string,
+    id: string,
+    text: string,
+  ): Promise<PlannedEdit | null> {
+    const newId = input.copiedIds?.get(id);
+    const original = idMaps.before.get(from.nest)?.get(id);
+    if (!newId || original === undefined || !link.targetRange) return null;
+    const idAt = text.indexOf(id, link.targetRange.end);
+    if (idAt === -1 || idAt + id.length > link.range.end) return null;
+    const copied = moved(from.nest, original);
+    const reference = referenceOf(link);
+    let path: string | null = reaches(await resolveIn("after", to, reference), copied.path)
+      ? written
+      : null;
+    if (path === null && copied.nest === to.nest) {
+      for (const candidate of await rewrites(
+        from,
+        to,
+        link,
+        written,
+        original,
+        copied.path,
+        text,
+      )) {
+        const rewritten = rewrittenReference(link, candidate.replacement);
+        if (reaches(await resolveIn("after", to, rewritten), copied.path)) {
+          path = candidate.replacement;
+          break;
+        }
+      }
+    }
+    // The new ID finds the copy even when no path does, so the path is then left as written.
+    const replacement = (path ?? written) + text.slice(link.targetRange.end, idAt) + newId;
+    const { start } = link.targetRange;
+    const end = idAt + id.length;
+    const source = text.slice(link.range.start, link.range.end);
+    return {
+      start,
+      end,
+      line: lineOf(text, link.range.start),
+      before: source,
+      after:
+        source.slice(0, start - link.range.start) +
+        replacement +
+        source.slice(end - link.range.start),
+      replacement,
+      note: null,
+      expected: path === null ? null : copied.path,
+    };
   }
 
   /** A broken link written as a full path under what moves, given the new place. */
@@ -533,8 +647,9 @@ export async function planMoveLinks(
       }
       return;
     }
+    // A copy reads all its files: a link by name to something copied with it finds two items after.
     const worthParsing = withSource
-      ? input.sourceKind === "file" || text.includes("..") || mentionsMove(text)
+      ? copy || input.sourceKind === "file" || text.includes("..") || mentionsMove(text)
       : mentionsMove(text);
     if (!worthParsing) return;
 
@@ -543,12 +658,54 @@ export async function planMoveLinks(
       plan.skipped.push({ nestRootPath: nest, path, reason: "unreadable", links: null });
       return;
     }
-    const edits: (LinkEdit & { expected: string | null })[] = [];
+    const edits: PlannedEdit[] = [];
+    // For a copy: the edits that keep this file, where it stays, reaching what it reaches now.
+    const staying: PlannedEdit[] = [];
     const breaking: BreakingLink[] = [];
     for (const link of links) {
       if (!link.targetRange) continue;
+      const titleId = copy && link.type === "link" ? nidoTitleId(link.title) : null;
       const written = text.slice(link.targetRange.start, link.targetRange.end);
       const reference = referenceOf(link);
+      if (copy && titleId === null) {
+        // Use a path if the copy would make an existing link ambiguous or change its target.
+        // A `nido:<id>` title already identifies the original.
+        const now = await resolveIn("before", from, reference);
+        if (now.kind === "item" && !reaches(await resolveIn("after", from, reference), now.path)) {
+          const line = lineOf(text, link.range.start);
+          const source = text.slice(link.range.start, link.range.end);
+          let rewrite: Rewrite | null = null;
+          for (const candidate of await rewrites(
+            from,
+            from,
+            link,
+            written,
+            now.path,
+            now.path,
+            text,
+            false,
+          )) {
+            const rewritten = rewrittenReference(link, candidate.replacement);
+            if (reaches(await resolveIn("after", from, rewritten), now.path)) {
+              rewrite = candidate;
+              break;
+            }
+          }
+          if (rewrite && rewrite.replacement !== written) {
+            staying.push(editOf(text, link, rewrite, now.path));
+          } else {
+            breaking.push({ nestRootPath: nest, path, line, link: source, reason: "matches-copy" });
+          }
+        }
+      }
+      if (copy && !withSource) continue;
+      // The copy's own links are shown at its place in the copy.
+      const copyPath = copy ? to.path : undefined;
+      if (titleId !== null) {
+        const edit = await copiedIdEdit(from, to, link, written, titleId, text);
+        if (edit) edits.push(edit);
+        continue;
+      }
       const before = await resolveIn("before", from, reference);
       let rewrite: Rewrite | null = null;
       let expected: string | null = null;
@@ -557,7 +714,14 @@ export async function planMoveLinks(
         const line = lineOf(text, link.range.start);
         const source = text.slice(link.range.start, link.range.end);
         if (item.nest !== to.nest) {
-          breaking.push({ nestRootPath: nest, path, line, link: source, reason: "another-nest" });
+          breaking.push({
+            nestRootPath: nest,
+            path,
+            line,
+            link: source,
+            reason: "another-nest",
+            copyPath,
+          });
           continue;
         }
         if (reaches(await resolveIn("after", to, reference), item.path)) continue;
@@ -571,29 +735,74 @@ export async function planMoveLinks(
           }
         }
         if (!rewrite) {
-          breaking.push({ nestRootPath: nest, path, line, link: source, reason: "no-path" });
+          breaking.push({
+            nestRootPath: nest,
+            path,
+            line,
+            link: source,
+            reason: "no-path",
+            copyPath,
+          });
           continue;
         }
       } else if (before.kind === "broken" && before.reason === "not-found") {
         rewrite = brokenRewrite(from, to, link, written);
       }
       if (!rewrite || rewrite.replacement === written) continue;
-      const { start, end } = link.targetRange;
-      const source = text.slice(link.range.start, link.range.end);
-      const offset = start - link.range.start;
-      edits.push({
-        start,
-        end,
-        line: lineOf(text, link.range.start),
-        before: source,
-        after: source.slice(0, offset) + rewrite.replacement + source.slice(end - link.range.start),
-        replacement: rewrite.replacement,
-        note: rewrite.note,
-        expected,
-      });
+      edits.push(editOf(text, link, rewrite, expected));
     }
     plan.breaking.push(...breaking);
+    if (copy && !withSource) {
+      await addFile(nest, path, from, false, text, bytes, links, staying, repositories);
+      return;
+    }
+    await addFile(nest, path, to, withSource, text, bytes, links, edits, repositories);
+    // The original of a copied file stays, and may need its own edits.
+    if (copy) await addFile(nest, path, from, false, text, bytes, links, staying, repositories);
+  }
+
+  /** `link`'s edit to `rewrite`, for planning: `expected` is the item it reaches after. */
+  function editOf(
+    text: string,
+    link: ParsedLink,
+    rewrite: Rewrite,
+    expected: string | null,
+  ): PlannedEdit {
+    const { start, end } = link.targetRange!;
+    const source = text.slice(link.range.start, link.range.end);
+    const offset = start - link.range.start;
+    return {
+      start,
+      end,
+      line: lineOf(text, link.range.start),
+      before: source,
+      after: source.slice(0, offset) + rewrite.replacement + source.slice(end - link.range.start),
+      replacement: rewrite.replacement,
+      note: rewrite.note,
+      expected,
+    };
+  }
+
+  /**
+   * Adds the file at `path` with `edits`, edited at `to`: to the plan, or, when it can't be edited,
+   * to the links left or the files skipped.
+   */
+  async function addFile(
+    nest: string,
+    path: string,
+    to: Place,
+    withSource: boolean,
+    text: string,
+    bytes: Uint8Array,
+    links: ParsedLink[],
+    edits: PlannedEdit[],
+    repositories: string[],
+  ): Promise<void> {
+    const absolute = resolve(nest, ...path.split("/"));
     if (edits.length === 0) return;
+    // A copied file's own entries are shown at its place in the copy, apart from its original's.
+    const copied = copy && withSource;
+    const copyPath = copied ? to.path : undefined;
     if (leftAlone(nest, path)) {
       // A link that reaches nothing now doesn't break by being left.
       for (const edit of edits) {
@@ -604,23 +813,38 @@ export async function planMoveLinks(
           line: edit.line,
           link: edit.before,
           reason: "left",
+          copyPath,
         });
       }
       return;
     }
 
-    // Nido never writes in a repository below the Nest's top, nor in a `.git`.
-    const skip =
-      repositories.some((repository) => isWithin(repository, path)) || isGitPath(path)
-        ? "git-repository"
-        : // A file that moves is checked only once it has moved.
-          (done || !withSource) && !(await canWrite(fs, absolute))
-          ? "unwritable"
-          : (await editsCheckOut(text, links, edits, to))
-            ? null
-            : "check-failed";
+    // Skip link edits inside `.git` and nested repositories. For a copy, check both
+    // repositories at the destination and those copied with the folder.
+    const inRepository = copied
+      ? inRepositoryAt(to) ||
+        repositories.some(
+          (repository) => isWithin(move!.source, repository) && isWithin(repository, path),
+        )
+      : repositories.some((repository) => isWithin(repository, path)) || isGitPath(path);
+    const skip = inRepository
+      ? "git-repository"
+      : // A file that moves is checked only once it has moved.
+        // A copy keeps its original's mode, so the original's tells.
+        (done || !withSource || copy) &&
+          !(await canWrite(fs, done ? resolve(to.nest, ...to.path.split("/")) : absolute))
+        ? "unwritable"
+        : (await editsCheckOut(text, links, edits, to))
+          ? null
+          : "check-failed";
     if (skip) {
-      plan.skipped.push({ nestRootPath: nest, path, reason: skip, links: edits.length });
+      plan.skipped.push({
+        nestRootPath: nest,
+        path,
+        reason: skip,
+        links: edits.length,
+        copyPath,
+      });
       return;
     }
     plan.files.push({
@@ -641,7 +865,7 @@ export async function planMoveLinks(
   async function editsCheckOut(
     text: string,
     links: ParsedLink[],
-    edits: (LinkEdit & { expected: string | null })[],
+    edits: PlannedEdit[],
     to: Place,
   ): Promise<boolean> {
     const edited = splice(text, edits);
@@ -676,6 +900,10 @@ export async function planMoveLinks(
       repositoriesOf.get(place.nest)!.push(place.path);
     }
   }
+  /** Whether `place` is in a repository below its Nest's top, or in a `.git`. */
+  const inRepositoryAt = (place: Place) =>
+    (repositoriesOf.get(place.nest) ?? []).some((repository) => isWithin(repository, place.path)) ||
+    isGitPath(place.path);
   for (const nest of nests) {
     const catalog = catalogs.get(nest)!;
     const repositories = repositoriesOf.get(nest)!;
