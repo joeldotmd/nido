@@ -292,11 +292,11 @@ describe("the link edits a move plans", () => {
     });
   });
 
-  test("a copy plans no link edits, and planning a move writes nothing", async () => {
+  test("copying concepts needs no link edits and planning the move leaves index.md unchanged", async () => {
     const root = await nestWith({ ...PROJECT, "index.md": "[[projects/nido/plan]]\n" });
     await mkdir(join(root, "personal"));
     const copy = await planContentTransfer("copy", root, "concepts", root, "personal/concepts");
-    expect(copy.links).toBeNull();
+    expect(copy.links).toEqual({ files: [], breaking: [], skipped: [] });
     await planMove(root, "projects/nido", "personal/nido");
     expect(await readFile(join(root, "index.md"), "utf8")).toBe("[[projects/nido/plan]]\n");
   });

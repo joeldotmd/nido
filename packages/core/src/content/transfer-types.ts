@@ -32,7 +32,7 @@ export type ContentTransferConflictCode =
   | "target-not-in-nest"
   | "stale-source"
   | "stale-target"
-  /** A file the move's link step edits changed after the plan. */
+  /** A file with pending link edits changed after the move or copy was planned. */
   | "stale-links";
 
 export type ContentTransferConflict = {
@@ -58,7 +58,10 @@ export type ContentTransferPlan = {
   identityMigrations?: ContentIdentityMigration[];
   snapshot: ContentTransferSnapshot | null;
   conflicts: ContentTransferConflict[];
-  /** For a move that's ready: the link edits it needs. A copy changes no link. */
+  /**
+   * Planned link edits for a move or copy. A copy can also affect links in the original
+   * and in other files that refer to it.
+   */
   links?: MoveLinkPlan | null;
   /** For a copy: the copied Pages that get a new ID or title. */
   copiedPages?: CopiedPage[];
@@ -124,7 +127,7 @@ export type ContentTransferExecutionResult =
       targetPath: string;
       auditPath: string;
       recovered: boolean;
-      /** What a move did to the links that reach what moved. Null for a copy. */
+      /** Link updates and skipped files across the transfer, including files that stayed in place. */
       links: TransferLinkResult | null;
       replaced?: TrashEntry;
     }
@@ -162,9 +165,9 @@ export type TransferFileSystem = Pick<
 export type ContentTransferPlanOptions = ContentTransferOptions & {
   /** When the target's name is taken. */
   ifTaken?: ContentTransferIfTaken;
-  /** A move leaves every link as written. */
+  /** Leave every link as written during a move or copy. */
   leaveLinks?: boolean;
-  /** A move leaves the links in these files and folders, as absolute paths, as written. */
+  /** Absolute paths of files and folders whose links the move or copy should leave as written. */
   leaveLinksIn?: string[];
 };
 
@@ -322,7 +325,13 @@ export const TransferTransactionSchema = z.object({
   /** What the link step did, file by file. */
   linkOutcomes: z.array(LinkFileOutcomeSchema).default([]),
   /** A file being written, with the sha256 it has once written, so recovery knows it's done. */
-  pendingLinkFile: LinkFileKeySchema.extend({ sha256: z.string(), links: z.number().int() })
+  pendingLinkFile: LinkFileKeySchema.extend({
+    // Where it's written. Older records leave it out: a move edits each file in one place.
+    editNestRootPath: z.string().optional(),
+    editPath: z.string().optional(),
+    sha256: z.string(),
+    links: z.number().int(),
+  })
     .nullable()
     .default(null),
 });

@@ -182,10 +182,11 @@ function applyTransferProgress(tx: TransferTransaction, progress: TransferProgre
   if (progress.pendingSourcePath !== undefined) tx.pendingSourcePath = progress.pendingSourcePath;
   if (progress.pendingLinkFile !== undefined) tx.pendingLinkFile = progress.pendingLinkFile;
   if (progress.linkOutcome !== undefined) {
-    const { nestRootPath, path } = progress.linkOutcome;
+    const { editNestRootPath, editPath } = progress.linkOutcome;
     // After a crash between saving the record and clearing the log, the log repeats the record.
+    // A file is known by where it's edited: a copied file and its original share their path.
     tx.linkOutcomes = tx.linkOutcomes.filter(
-      (outcome) => outcome.nestRootPath !== nestRootPath || outcome.path !== path,
+      (outcome) => outcome.editNestRootPath !== editNestRootPath || outcome.editPath !== editPath,
     );
     tx.linkOutcomes.push(progress.linkOutcome);
   }
@@ -384,11 +385,10 @@ export function auditSource(
 }
 
 /**
- * A move's link step for its audit record: how many links it updated, and each file it edited or
- * left, by its path from its Nest's top after the move. Null for a copy. No file content.
+ * Record link counts and the Nest-relative paths of files edited or skipped during a move
+ * or copy. Keep file contents out of the audit record.
  */
 function auditLinks(tx: TransferTransaction) {
-  if (tx.operation !== "move") return null;
   const nest = (root: string) =>
     resolve(root) === resolve(tx.nestRootPath) ? ("same" as const) : ("other" as const);
   const edited = tx.linkOutcomes.flatMap((file) =>

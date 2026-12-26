@@ -222,7 +222,8 @@ const COMMAND_HELP: Record<
     ],
   },
   copy: {
-    description: "Copy content safely through a reviewed transfer plan.",
+    description:
+      "Copy content safely through a reviewed transfer plan. The copy's links are updated to keep working.",
     usage: "nido copy <source> <target> [...flags]",
     arguments: [
       ["<source>", "Source file or directory"],
