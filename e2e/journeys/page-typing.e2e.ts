@@ -1376,3 +1376,20 @@ test("typing in a Page copied inside a Git repository saves the copy, not the Pa
   await expect.poll(() => saved(page, copy)).toContain("The plan. Copied.\n");
   expect(await readFile(original, "utf8")).toBe(kept);
 });
+
+// With 200 lines, the last block is far enough off screen that Chrome used to skip its layout.
+// Typing X then left the entire last line after the X.
+test("Ctrl+Shift+End on a long Page selects to its very end, and typing replaces all of it", async ({
+  page,
+  nido,
+}) => {
+  const lines = Array.from({ length: 200 }, (_, index) => `Line ${index + 1}.`).join("\n\n");
+  const { file } = await openPage(page, nido, "select-to-end", `Top line here.\n\n${lines}\n`);
+  await startOf(page, "Top line here.");
+  await page.keyboard.press("ControlOrMeta+Shift+End");
+  await expect
+    .poll(() => editorSelection(page))
+    .toMatchObject({ to: { text: "Line 200.", offset: "Line 200.".length } });
+  await page.keyboard.type("X");
+  await expect.poll(() => saved(page, file)).toMatch(/\nX\n$/);
+});
