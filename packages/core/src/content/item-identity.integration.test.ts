@@ -264,3 +264,146 @@ describe("giving an item an ID on first open", () => {
     expect(error).toMatchObject({ code: "outside-root" });
   });
 });
+
+// Requests from separate processes, such as the CLI and the Web server, must agree on
+// the ID stored for the item just as requests within one process do.
+describe("concurrent requests for item IDs", () => {
+  /** Pause the write at syncFile until the test calls `release`. */
+  function heldWrite(name: string) {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = () => {};
+    const writing = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const fs = {
+      ...nodeFileSystem,
+      async syncFile(path: string) {
+        if (path.includes(name)) {
+          reached();
+          await released;
+        }
+        await nodeFileSystem.syncFile(path);
+      },
+    };
+    return { fs, release, writing };
+  }
+
+  const idIn = async (path: string) => readNidoPageMetadata(await readFile(at(path), "utf8"))?.id;
+
+  test("reuses the first ID when a second request arrives during the write", async () => {
+    const path = "inbox/same-time.md";
+    await writeFile(at(path), "# Same time\n");
+    const held = heldWrite("same-time.md");
+    const first = ensureItemId(nest.path, path, { fs: held.fs });
+    await held.writing;
+    const second = ensureItemId(nest.path, path);
+    // Give the second request time to reach the lock before releasing the first write.
+    await Bun.sleep(100);
+    held.release();
+    const [one, two] = await Promise.all([first, second]);
+    expect(two.id).toBe(one.id);
+    expect(await idIn(path)).toBe(one.id);
+    expect(one).toMatchObject({ created: true, store: "frontmatter" });
+    expect(two).toMatchObject({ created: false, store: "frontmatter" });
+  });
+
+  test("returns one ID per Page for five simultaneous requests, for both files and folders", async () => {
+    await writeFile(at("inbox/together.md"), "# Together\n");
+    await mkdir(at("inbox/together-folder"));
+    await writeFile(at("inbox/together-folder/page.md"), "# Together folder\n");
+    for (const path of ["inbox/together.md", "inbox/together-folder"]) {
+      const ids = await Promise.all(Array.from({ length: 5 }, () => ensureItemId(nest.path, path)));
+      expect(new Set(ids.map((result) => result.id)).size).toBe(1);
+      const file = path.endsWith(".md") ? path : `${path}/page.md`;
+      expect(await idIn(file)).toBe(ids[0]!.id);
+    }
+  });
+
+  test("returns the same recorded ID to all callers for a read-only Page or a plain file", async () => {
+    const path = "inbox/together-read-only.md";
+    await writeFile(at(path), "# Kept\n");
+    await chmod(at(path), 0o444);
+    const fs = { ...nodeFileSystem, isWritable: async () => true };
+    const ids = await Promise.all(
+      Array.from({ length: 5 }, () => ensureItemId(nest.path, path, { fs })),
+    );
+    expect(new Set(ids.map((result) => result.id)).size).toBe(1);
+    const records = (await loadIdentityRecords(nest.path)).filter(
+      (record) => record.path === path && record.status === "active",
+    );
+    expect(records.map((record) => record.id)).toEqual([ids[0]!.id]);
+    await writeFile(at("inbox/together.txt"), "plain\n");
+    const file = await Promise.all(
+      Array.from({ length: 5 }, () => ensureItemId(nest.path, "inbox/together.txt")),
+    );
+    expect(new Set(file.map((result) => result.id)).size).toBe(1);
+  });
+
+  test("returns the ID stored in each Page to both processes", async () => {
+    const paths = Array.from({ length: 6 }, (_, at) => `inbox/two-processes-${at}.md`);
+    for (const path of paths) await writeFile(at(path), "# Two processes\n");
+    const script = join(dir, "ensure-ids.ts");
+    await writeFile(
+      script,
+      [
+        `import { ensureItemId } from ${JSON.stringify(join(import.meta.dir, "item-identity.ts"))};`,
+        "const [root, startAt, ...paths] = process.argv.slice(2);",
+        "while (Date.now() < Number(startAt)) {}",
+        "const ids = await Promise.all(paths.map((path) => ensureItemId(root, path)));",
+        "console.log(JSON.stringify(ids.map((result) => result.id)));",
+      ].join("\n"),
+    );
+    const startAt = Date.now() + 1500;
+    const run = () =>
+      promisify(execFile)(process.execPath, [script, nest.path, String(startAt), ...paths]).then(
+        ({ stdout }): string[] => JSON.parse(stdout),
+      );
+    const [one, two] = await Promise.all([run(), run()]);
+    expect(two).toEqual(one);
+    for (const [index, path] of paths.entries()) expect(await idIn(path)).toBe(one[index]);
+  });
+
+  test("lets the next request assign the ID if the first write fails", async () => {
+    const path = "inbox/first-fails.md";
+    await writeFile(at(path), "# First fails\n");
+    // The first call's write waits until the second call has started, then fails.
+    const held = heldWrite("first-fails.md");
+    const failing = {
+      ...held.fs,
+      async syncFile(file: string) {
+        await held.fs.syncFile(file);
+        if (file.includes("first-fails.md")) throw new Error("The disk said no");
+      },
+    };
+    const first = ensureItemId(nest.path, path, { fs: failing });
+    await held.writing;
+    const second = ensureItemId(nest.path, path);
+    await Bun.sleep(50);
+    held.release();
+    expect(
+      await first.then(
+        () => "fulfilled",
+        () => "rejected",
+      ),
+    ).toBe("rejected");
+    const { id } = await second;
+    expect(await idIn(path)).toBe(id);
+    expect((await ensureItemId(nest.path, path)).id).toBe(id);
+  });
+
+  test("assigns an ID to another Page while the first write is paused", async () => {
+    await writeFile(at("inbox/held.md"), "# Held\n");
+    await writeFile(at("inbox/free.md"), "# Free\n");
+    const held = heldWrite("held.md");
+    const first = ensureItemId(nest.path, "inbox/held.md", { fs: held.fs });
+    await held.writing;
+    const other = await ensureItemId(nest.path, "inbox/free.md");
+    expect(await idIn("inbox/free.md")).toBe(other.id);
+    held.release();
+    const { id } = await first;
+    expect(await idIn("inbox/held.md")).toBe(id);
+  });
+});

@@ -94,9 +94,13 @@ function PathForm({ path }: { path: string }) {
   // Page took, so wait for the path to be read again.
   const summary = item.isStale ? undefined : item.data;
   const id = summary?.id ?? identified?.id ?? null;
+  // In development, StrictMode can run the effect twice before `isIdle` changes.
+  // Remember the request immediately so this form asks only once.
+  const asked = useRef(false);
 
   useEffect(() => {
-    if (!summary || summary.id !== null || !isIdle) return;
+    if (!summary || summary.id !== null || !isIdle || asked.current) return;
+    asked.current = true;
     identify(
       { nestId: nest.id, path: summary.path },
       {

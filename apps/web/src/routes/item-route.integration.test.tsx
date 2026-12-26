@@ -1,8 +1,17 @@
 import { compactId } from "@nido/core/addresses";
 import type { ApiErrorBody } from "@nido/core/content-contract";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { contentKeys } from "@/api/content-queries";
 import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
@@ -753,6 +762,36 @@ describe("the path form", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(`${nest}/f/notes-txt-${idOf(path)}`),
     );
+  });
+
+  // With a cached summary, the effect can request an ID as soon as the form mounts.
+  // StrictMode runs that effect twice in development.
+  it("requests the ID once in StrictMode when the item summary is cached", async () => {
+    const path = "resources/samples/notes.txt";
+    const before = demoAnswers.byPath[path];
+    let asked = 0;
+    server.use(
+      http.post("/v1/nests/:nestId/items/identify", () => {
+        asked++;
+        return HttpResponse.json(demoAnswers.identified[path]);
+      }),
+    );
+    configure({ reactStrictMode: true });
+    try {
+      const router = renderNido(nest);
+      await screen.findByRole("navigation", { name: "Explorer" });
+      router.queryClient.setQueryData(contentKeys.itemByPath(demoAnswers.nest.id, path), {
+        ...before,
+        id: null,
+      });
+      await act(() => router.navigate({ href: `${nest}/open?path=${encodeURIComponent(path)}` }));
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe(`${nest}/f/notes-txt-${idOf(path)}`),
+      );
+      expect(asked).toBe(1);
+    } finally {
+      configure({ reactStrictMode: false });
+    }
   });
 
   it("opens what Nido can't give an ID, such as files inside .git, in place", async () => {

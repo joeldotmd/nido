@@ -2,7 +2,7 @@ import { join, resolve } from "node:path";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { createId } from "../utils/id.js";
 import { isInternal } from "./catalog-items.js";
-import { acquireCatalogLock, CatalogBusyError } from "./catalog-state.js";
+import { acquireCatalogLock, acquireItemIdLock, CatalogBusyError } from "./catalog-state.js";
 import type { ItemIdentityKind, ItemIdentityRecord } from "./catalog-types.js";
 import type { EnsuredItemId } from "./content-contract.js";
 import { identifyNonPageContent } from "./content-identity.js";
@@ -127,8 +127,8 @@ async function markdownId(context: Context, page: PageNode): Promise<EnsuredItem
     return { id: ownId, created: false, store: "frontmatter" };
   }
   if (!current && !ownId && !leaveFile) {
-    const id = createId();
-    if (await writeMarkdownId(fs, filePath, id)) return { id, created: true, store: "frontmatter" };
+    const written = await writeNewMarkdownId(context, page.path, filePath);
+    if (written) return written;
   }
   // A record wins over the frontmatter. A repository's own frontmatter ID is recorded as it is.
   const record: ItemIdentityRecord = {
@@ -140,6 +140,34 @@ async function markdownId(context: Context, page: PageNode): Promise<EnsuredItem
   };
   const id = await saveRecord(context, record, current?.id);
   return { id, created: id !== ownId, store: "records" };
+}
+
+/**
+ * Read the frontmatter again under the lock. Another caller may have written this Page’s ID
+ * while we waited. Return null if the ID needs to go in a separate record.
+ */
+async function writeNewMarkdownId(
+  { root, fs, isCopy, createId }: Context,
+  path: string,
+  filePath: string,
+): Promise<EnsuredItemId | null> {
+  const release = await acquireItemIdLock(root, path, fs);
+  try {
+    const details = await fs.describe(filePath);
+    if (details?.kind !== "file") {
+      throw new ItemIdentityError("item-changed", `The Page file is gone: "${path}"`);
+    }
+    const { id: written } = await readPageHead(filePath, details, fs);
+    if (written && !isCopy(written, path)) {
+      return { id: written, created: false, store: "frontmatter" };
+    }
+    const id = createId();
+    return (await writeMarkdownId(fs, filePath, id))
+      ? { id, created: true, store: "frontmatter" }
+      : null;
+  } finally {
+    await release();
+  }
 }
 
 /**
