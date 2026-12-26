@@ -49,8 +49,8 @@ const inRun = (part: Part | undefined): part is RunItem =>
  * in backticks shows as code. It wraps onto more lines when it's long. The other rows (other
  * notices and the rest) come with the changes that draw them. While the agent works, the status
  * line (`StatusLine`) ends the chat: "Running tests · 12s". `items` null: still loading, so a
- * bubble and a few lines of reply in outline, in the same places. While the chat is `working`, a
- * reply that is the last row is still coming in.
+ * bubble and a few lines of reply in outline, in the same places. While the chat is `working`,
+ * reply text is still coming in if it's the last row apart from the to-do list.
  *
  * With `loadStep`, clicking a finished step on desktop toggles its details (`StepBlock`) inside
  * the same list item. Several steps can stay open. On phones, tapping a step opens `StepSheet`
@@ -150,6 +150,8 @@ export function ChatView({
   const runningTurn = working
     ? (turns?.find(({ endedAt }) => endedAt === null)?.id ?? shown.at(-1)?.turnId)
     : undefined;
+  // By default, the list appears after the text even while the agent is writing it.
+  const newestId = shown.findLast(({ kind }) => kind !== "plan")?.id;
   const folds = turns ? replyFolds(shown, turns, finishedReplies) : [];
   const foldOf = new Map(folds.flatMap((fold) => fold.items.map((item) => [item.id, fold])));
   // Render each summary once, in place of its first item.
@@ -300,7 +302,7 @@ export function ChatView({
       }
       // A reply's row arrives empty and grows with its text.
       if (item.kind === "reply-text" && item.text !== "") {
-        const streaming = working && item.id === shown.at(-1)?.id;
+        const streaming = working && item.id === newestId;
         return (
           <div key={item.id} className="contents" {...tracksFocus(item.id)}>
             <ReplyText text={item.text} streaming={streaming} />
