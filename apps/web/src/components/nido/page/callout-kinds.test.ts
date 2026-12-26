@@ -8,6 +8,7 @@ import {
   CALLOUT_KINDS,
   changeCalloutKind,
   turnIntoBlocks,
+  turnIntoCallout,
   turnIntoQuote,
 } from "./callout-kinds";
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
@@ -418,6 +419,162 @@ describe("turning a callout back into its blocks", () => {
     const shown = editing();
     const start = shown.state.doc;
     shown.view.dispatch(turnIntoBlocks(shown.state, calloutAt(shown)));
+    expect(undo(shown.state, shown.view.dispatch)).toBe(true);
+    expect(shown.state.doc.eq(start)).toBe(true);
+  });
+});
+
+describe("turning a block into a callout", () => {
+  const ID = "01900000-0000-7000-8000-000000000def";
+  const quote = block("b1", { type: "quote" }, [
+    p("b1.0", "Bring cash for the tram."),
+    p("b1.1", "Tickets sell out by noon."),
+  ]);
+  const pageOf = (blocks: PageBlock[]): PageDocument => ({ ...calloutPage(), blocks });
+  const cursorAt = (shown: Editor, words: string, offset: number) => {
+    let at = 0;
+    shown.state.doc.descendants((node, position) => {
+      if (node.isTextblock && node.textContent === words) at = position + 1 + offset;
+      return true;
+    });
+    shown.view.dispatch(shown.state.tr.setSelection(TextSelection.create(shown.state.doc, at)));
+  };
+
+  it("makes a paragraph a note with its text as the body, the cursor where it was", () => {
+    const shown = editing(pageOf([{ ...p("b0", "Leave by eight."), id: ID }]));
+    cursorAt(shown, "Leave by eight.", 6);
+    shown.view.dispatch(turnIntoCallout(shown.state));
+    expect(blocks(shown)).toEqual(["callout note [calloutTitle:, paragraph:Leave by eight.]"]);
+    expect(cursorIn(shown)).toEqual({ block: "paragraph", in: "callout", offset: 6 });
+    const made = shown.state.doc.child(0);
+    expect([made.attrs.key, made.attrs.blockId]).toEqual(["b0", ID]);
+  });
+
+  it("makes a quote a note with its lines as the body, each keeping its key", () => {
+    const shown = editing(pageOf([p("b0", "Packing."), quote]));
+    const start = shown.state.doc;
+    cursorAt(shown, "Tickets sell out by noon.", 3);
+    shown.view.dispatch(turnIntoCallout(shown.state));
+    expect(blocks(shown)).toEqual([
+      "paragraph:Packing.",
+      "callout note [calloutTitle:, paragraph:Bring cash for the tram., paragraph:Tickets sell out by noon.]",
+    ]);
+    expect(cursorIn(shown)).toEqual({ block: "paragraph", in: "callout", offset: 3 });
+    expect(shown.state.selection.$from.parent.textContent).toBe("Tickets sell out by noon.");
+    expect(pageEditsSince(start, shown.state.doc)).toEqual([
+      {
+        parent: null,
+        from: 1,
+        to: 2,
+        blocks: [
+          {
+            kind: "new",
+            data: { type: "callout", kind: "note", title: [] },
+            continues: "b1",
+            children: [
+              { kind: "keep", key: "b1.0" },
+              { kind: "keep", key: "b1.1" },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("makes a heading a note with its words as the title, the cursor where it was", () => {
+    const heading = block("b1", {
+      type: "heading",
+      depth: 2,
+      anchor: "before-you-go",
+      inline: [text("Before you go")],
+    });
+    const shown = editing(pageOf([p("b0", "Packing."), { ...heading, id: ID }]));
+    const start = shown.state.doc;
+    cursorAt(shown, "Before you go", 7);
+    shown.view.dispatch(turnIntoCallout(shown.state));
+    expect(blocks(shown)).toEqual([
+      "paragraph:Packing.",
+      "callout note [calloutTitle:Before you go]",
+    ]);
+    expect(cursorIn(shown)).toEqual({ block: "calloutTitle", in: "callout", offset: 7 });
+    const made = shown.state.doc.child(1);
+    expect([made.attrs.key, made.attrs.blockId]).toEqual(["b1", ID]);
+    expect(pageEditsSince(start, shown.state.doc)).toEqual([
+      {
+        parent: null,
+        from: 1,
+        to: 2,
+        blocks: [
+          {
+            kind: "new",
+            data: {
+              type: "callout",
+              kind: "note",
+              title: [{ type: "text", value: "Before you go" }],
+            },
+            continues: "b1",
+            children: [],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("moves the whole list of a list item into a note, still a list, the cursor where it was", () => {
+    const item = (key: string, words: string, children: PageBlock[] = []) =>
+      block(key, { type: "list-item", checked: null, inline: [text(words)] }, children);
+    const list = block("b1", { type: "list", ordered: false, start: null, marker: "-" }, [
+      item("b1.0", "Cash"),
+      item("b1.1", "Tickets", [
+        block("b1.1.0", { type: "list", ordered: false, start: null, marker: "-" }, [
+          item("b1.1.0.0", "Two adults"),
+        ]),
+      ]),
+    ]);
+    const shown = editing(pageOf([p("b0", "Packing."), { ...list, id: ID }]));
+    const start = shown.state.doc;
+    cursorAt(shown, "Two adults", 4);
+    shown.view.dispatch(turnIntoCallout(shown.state));
+    expect(blocks(shown)).toEqual([
+      "paragraph:Packing.",
+      "callout note [calloutTitle:, bulletList:CashTicketsTwo adults]",
+    ]);
+    expect(cursorIn(shown)).toEqual({ block: "paragraph", in: "listItem", offset: 4 });
+    expect(shown.state.selection.$from.parent.textContent).toBe("Two adults");
+    const made = shown.state.doc.child(1);
+    expect([made.attrs.key, made.attrs.blockId]).toEqual(["b1", ID]);
+    expect(pageEditsSince(start, shown.state.doc)).toEqual([
+      {
+        parent: null,
+        from: 1,
+        to: 2,
+        blocks: [
+          {
+            kind: "new",
+            data: { type: "callout", kind: "note", title: [] },
+            continues: "b1",
+            children: [
+              {
+                kind: "new",
+                data: { type: "list", ordered: false, start: null },
+                continues: null,
+                children: [
+                  { kind: "keep", key: "b1.0" },
+                  { kind: "keep", key: "b1.1" },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("is one undo step of its own", () => {
+    const shown = editing(pageOf([p("b0", "Leave by eight.")]));
+    cursorAt(shown, "Leave by eight.", 0);
+    const start = shown.state.doc;
+    shown.view.dispatch(turnIntoCallout(shown.state));
     expect(undo(shown.state, shown.view.dispatch)).toBe(true);
     expect(shown.state.doc.eq(start)).toBe(true);
   });

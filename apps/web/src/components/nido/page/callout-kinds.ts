@@ -3,6 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { hasId } from "./page-keys";
+import { LIST_TYPES } from "./page-schema";
 
 /** The kinds a callout's menu offers, in its order: the five a callout is written with. */
 export const CALLOUT_KINDS: ReadonlyArray<{ kind: string; label: string }> = [
@@ -39,6 +40,59 @@ export function turnIntoQuote(state: EditorState, position: number): Transaction
   if (lines.length === 0) lines.push(paragraph.create());
   const made = quote.create({ key: callout.attrs.key }, lines);
   return state.tr.replaceWith(position, position + callout.nodeSize, made);
+}
+
+/** The block the cursor turns into a note from: the whole list it's in, or the quote around it. */
+function turningBlock(state: EditorState): number {
+  const { $from } = state.selection;
+  if ($from.parent.type.name === "heading") return $from.depth;
+  for (let depth = $from.depth - 1; depth > 0; depth -= 1) {
+    const name = $from.node(depth).type.name;
+    if (LIST_TYPES.includes(name)) {
+      // A list inside a list item moves with the list around it.
+      let whole = depth;
+      while (whole > 2 && LIST_TYPES.includes($from.node(whole - 2).type.name)) whole -= 2;
+      return whole;
+    }
+    if (name === "blockquote") return depth;
+  }
+  return $from.depth;
+}
+
+/**
+ * A block's body as a note: none for a heading, whose words are the title; a quote's lines, with
+ * their keys; or a paragraph or list as a new block in it, as the note takes its key.
+ */
+function bodyOf(block: ProseMirrorNode): readonly ProseMirrorNode[] {
+  if (block.type.name === "heading") return [];
+  if (block.type.name === "blockquote") return block.children;
+  return [
+    block.type.create({ ...block.attrs, key: null, blockId: null }, block.content, block.marks),
+  ];
+}
+
+/**
+ * The block with the cursor as a note in its place, from the phone bar's block-type list: a
+ * paragraph's text, a quote's lines or a whole list as the body, under an empty title, or a
+ * heading's words as the title. The note takes the block's key and ID, so the save sends it as the
+ * same block and its ID line stays; a quote's lines and a list's items keep their keys. The cursor
+ * stays where it was in the text. One undo step of its own.
+ */
+export function turnIntoCallout(state: EditorState): Transaction {
+  const { $from } = state.selection;
+  const { callout, calloutTitle, blockquote, heading } = state.schema.nodes;
+  if (callout === undefined || calloutTitle === undefined) return state.tr;
+  const depth = turningBlock(state);
+  const block = $from.node(depth);
+  const at = $from.before(depth);
+  const { key, blockId } = block.attrs;
+  const title = calloutTitle.create(null, block.type === heading ? block.content : undefined);
+  const note = callout.create({ kind: "note", key, blockId }, [title, ...bodyOf(block)]);
+  const tr = closeHistory(state.tr).replaceWith(at, at + block.nodeSize, note);
+  // A heading's words move one place in, into the title; the rest two, past the empty title, and a
+  // paragraph or list one more, into its own block.
+  const moved = block.type === heading ? 1 : block.type === blockquote ? 2 : 3;
+  return tr.setSelection(TextSelection.create(tr.doc, $from.pos + moved)).scrollIntoView();
 }
 
 /**

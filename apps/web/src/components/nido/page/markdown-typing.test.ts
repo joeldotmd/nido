@@ -863,3 +863,92 @@ describe("a web address typed", () => {
     ]);
   });
 });
+
+describe('"> [!note] " typed at the start of an empty block', () => {
+  /** The callout the Page's last block is, as its kind and its blocks, or null. */
+  const calloutOf = (node: ProseMirrorNode) => {
+    if (node.type.name !== "callout") return null;
+    const parts: string[] = [];
+    node.forEach((child) => parts.push(`${child.type.name}:${child.textContent}`));
+    return { kind: node.attrs.kind, parts };
+  };
+
+  it.each([
+    ["note", "note"],
+    ["tip", "tip"],
+    ["important", "important"],
+    ["warning", "warning"],
+    ["caution", "caution"],
+    ["NOTE", "note"],
+    ["Warning", "warning"],
+  ])('"> [!%s] " makes a %s callout, the cursor in its body', (typed, kind) => {
+    const page = editing();
+    page.type(`> [!${typed}] `);
+    expect(calloutOf(page.last())).toEqual({ kind, parts: ["calloutTitle:", "paragraph:"] });
+    expect(page.cursor().parent.type.name).toBe("paragraph");
+    expect(page.cursor().node(-1).type.name).toBe("callout");
+    page.type("Bring water.");
+    expect(calloutOf(page.last())?.parts).toEqual(["calloutTitle:", "paragraph:Bring water."]);
+  });
+
+  it("leaves a kind Nido doesn't offer as text in the quote", () => {
+    const page = editing();
+    page.type("> [!danger] ");
+    expect(made(page.view.state.doc)).toEqual(["blockquote>paragraph"]);
+    expect(page.last().textContent).toBe("[!danger] ");
+  });
+
+  it("leaves it as text in a quote with words after the cursor", () => {
+    const page = editing();
+    page.type("> Bring water.");
+    const start = page.cursor().start();
+    page.view.dispatch(
+      page.view.state.tr.setSelection(TextSelection.create(page.view.state.doc, start)),
+    );
+    page.type("[!note] ");
+    expect(made(page.view.state.doc)).toEqual(["blockquote>paragraph"]);
+    expect(page.last().textContent).toBe("[!note] Bring water.");
+  });
+
+  it("leaves it as text on a quote's second line", () => {
+    const page = editing();
+    page.type("> Bring water.");
+    page.press("Enter");
+    page.type("[!note] ");
+    expect(made(page.view.state.doc)).toEqual(["blockquote>paragraph>paragraph"]);
+    expect(page.last().lastChild?.textContent).toBe("[!note] ");
+  });
+
+  it("leaves it as text inside a callout, where a new one would sit inside it", () => {
+    const callout = block("b0", { type: "callout", kind: "tip", title: [] }, [p("b0.0", "x")]);
+    const shown = editing({ ...page(), text: "", blocks: [callout] }, "x");
+    const { view } = shown;
+    view.dispatch(view.state.tr.delete(view.state.selection.from, view.state.selection.from + 1));
+    shown.type("> [!note] ");
+    expect(view.state.doc.child(0).type.name).toBe("callout");
+    expect(view.state.doc.child(0).lastChild?.type.name).toBe("blockquote");
+    expect(view.state.doc.child(0).lastChild?.textContent).toBe("[!note] ");
+  });
+
+  it("Backspace right after puts the quote back with what was typed in it", () => {
+    const page = editing();
+    page.type("> [!note] ");
+    expect(page.press("Backspace")).toBe(true);
+    expect(made(page.view.state.doc)).toEqual(["blockquote>paragraph"]);
+    expect(page.last().textContent).toBe("[!note] ");
+    expect(page.cursor().parentOffset).toBe("[!note] ".length);
+  });
+
+  it("is sent as a new callout of that kind once its body is typed in", () => {
+    const page = editing();
+    const start = page.view.state.doc;
+    page.type("> [!warning] ");
+    page.type("Bridge out.");
+    const edits = pageEditsSince(start, page.view.state.doc);
+    const sentBlocks = edits.flatMap((edit) => edit.blocks);
+    expect(sentBlocks.at(-1)).toMatchObject({
+      kind: "new",
+      data: { type: "callout", kind: "warning", title: [] },
+    });
+  });
+});

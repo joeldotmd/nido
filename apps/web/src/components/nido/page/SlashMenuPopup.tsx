@@ -26,7 +26,7 @@ import {
 } from "./slash-menu";
 import { useTypedInSight, useVisibleBottom } from "./typed-menu-place";
 import {
-  BLOCK_TYPE_GROUPS,
+  blockTypeGroups,
   HEADING_ROWS,
   HEADINGS_ROW,
   slashGroups,
@@ -240,10 +240,11 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
   const baseId = useId();
   const filtered = state.query.trim() !== "";
   /** The rows, in the order the arrow keys go through them. */
-  // The phone bar's block-type list leaves out the last group, whose blocks change no block's type.
-  // Inside a callout, the "/" menu has no "Callout".
+  // The phone bar's block-type list has the blocks the cursor's block can turn into. Inside a
+  // callout, neither offers "Callout".
   const [inside] = useState(() => inCallout(editor.state, state.range.from));
-  const groups = state.current === null ? slashGroups(inside) : BLOCK_TYPE_GROUPS;
+  const groups =
+    state.current === null ? slashGroups(inside) : blockTypeGroups(state.current, inside);
   const rows: SlashRow[] = filtered ? slashMatches(state.query, inside) : groups.flat();
   const headingsAt = rows.indexOf(HEADINGS_ROW);
   const [place, setPlace] = useState<Place>(() => startOf(state, rows));

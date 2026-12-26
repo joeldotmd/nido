@@ -1,7 +1,8 @@
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Extension, type Editor, type Range } from "@tiptap/react";
 import { exitSuggestion, Suggestion, type SuggestionMount } from "@tiptap/suggestion";
-import { addCallout } from "./callout-kinds";
+import { closeHistory } from "@tiptap/pm/history";
+import { addCallout, turnIntoCallout } from "./callout-kinds";
 import { runPageKey, type PageKeyCommand } from "./page-keys";
 import { inOneLine } from "./page-typing";
 import type { SlashBlockRow } from "./slash-menu-items";
@@ -111,12 +112,20 @@ const TOGGLED: Partial<Record<PageKeyCommand, string>> = {
  * so the block keeps its key and ID (`runPageKey`). A list or quote picked where the nearest list
  * or quote around the cursor is one of its kind stays as it is, where its key would take it off. The divider goes in place of
  * the block, with the cursor in the one after it; a new table too, with the cursor in its first cell;
- * and a new callout, of the row's kind or a note, with the cursor in its body.
+ * and a new callout, of the row's kind or a note, with the cursor in its body. From the phone bar's
+ * block-type list, Callout turns a heading into a Note's title or uses a paragraph, the contents
+ * of a quote or the whole list as its body (`turnIntoCallout`).
  */
 export function pickSlashRow(editor: Editor, range: Range, row: SlashBlockRow): boolean {
+  const fromBlockTypes = blockTypesOpen(editor);
   const cleared = editor.chain().focus().deleteRange(range).run();
   if (!cleared) return false;
   if (row.id === "table") return addTable(editor);
+  if (row.id === "callout" && fromBlockTypes) {
+    editor.view.dispatch(turnIntoCallout(editor.state));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    return true;
+  }
   if (row.id === "callout") return addCallout(editor, row.kind ?? "note");
   if (row.command === null) {
     // From the block-type list, in a block with text, the divider goes under the block.
