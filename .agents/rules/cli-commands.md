@@ -16,6 +16,9 @@ Ask what the command works on.
 When an area has a group, every command about it goes there, also the one that takes an
 item: `nido home use <path>`.
 
+A change in a Nest, by its ID, is content too: `nido undo <id>` and `nido recover <id>` are one
+word each and take `--nest`.
+
 `setup` and `help` are the only commands that are none of these.
 
 The areas and services, with their actions, are `AREAS` and `SERVICES` in

@@ -1,0 +1,339 @@
+import { basename, dirname, join } from "node:path";
+import { nodeFileSystem } from "../../filesystem/filesystem.js";
+import { moveToTrash } from "../trash.js";
+import { restoreTrashEntry } from "../trash-restore.js";
+import { readTrashEntry, TRASH_RELATIVE_DIR } from "../trash-state.js";
+import { restoreNameTakenText } from "../trash-text.js";
+import { TrashError } from "../trash-types.js";
+import { executeContentTransfer, planContentTransfer } from "../transfer.js";
+import { hashFile } from "../transfer-filesystem.js";
+import { snapshotDigestAt } from "../transfer-snapshot.js";
+import { transferCanBeUndone } from "../transfer-state.js";
+import type { ContentTransferConflict, TransferAuthority } from "../transfer-types.js";
+import { findChange, type Change, type ChangeKind } from "./change-lookup.js";
+import { undoText } from "./undo-text.js";
+import { UndoError, type UndoAction, type UndoStep } from "./undo-types.js";
+
+/** What an undo runs in: the Nest, and who asked. */
+export type UndoContext = {
+  nestRoot: string;
+  authority: TransferAuthority;
+  now: () => Date;
+};
+
+/**
+ * How one kind of change is undone. `check` refuses, changing nothing, when what the change left
+ * isn't as it left it. `plan` lists the opposite actions, in the order they run.
+ */
+type ChangeUndo<C extends Change> = {
+  check(change: C, context: UndoContext): Promise<void>;
+  plan(change: C, context: UndoContext): Promise<UndoAction[]>;
+};
+
+const absolute = (nestRoot: string, path: string) => join(nestRoot, ...path.split("/"));
+
+/** Refuses when what's at `path` isn't what the change left there, by its snapshot digest. */
+async function assertUnchanged(context: UndoContext, path: string, digest: string | null) {
+  if (digest === null) throw new UndoError("changed", undoText.cantCheck(path));
+  const now = await snapshotDigestAt(nodeFileSystem, absolute(context.nestRoot, path));
+  if (now !== digest) throw new UndoError("changed", undoText.changed(path));
+}
+
+/** Refuse undo if the recorded hash is missing or the file no longer matches it. */
+async function assertFileUnchanged(context: UndoContext, path: string, sha256: string | null) {
+  if (sha256 === null) throw new UndoError("changed", undoText.cantCheck(path));
+  const now = await hashFile(nodeFileSystem, absolute(context.nestRoot, path)).then(
+    (hashed) => hashed.sha256,
+    () => null,
+  );
+  if (now !== sha256) throw new UndoError("changed", undoText.changed(path));
+}
+
+/** Refuses when the trash entry, of the item that was at `path`, isn't in the trash any more. */
+async function assertInTrash(context: UndoContext, entryId: string, path: string) {
+  const trashFolder = join(context.nestRoot, TRASH_RELATIVE_DIR);
+  const { item } = await readTrashEntry(nodeFileSystem, trashFolder, entryId).catch(() => ({
+    item: null,
+  }));
+  if (!item) throw new UndoError("not-in-trash", undoText.notInTrash(path));
+}
+
+type TransferRecord = Extract<Change, { kind: "transfer" }>["record"];
+
+/**
+ * Refuses a transfer that can't be undone. One finished by recovery is refused, since its record
+ * can't say whether a Replace moved something to trash, unless `replacedNothing`: an undo's own
+ * moves never replace anything.
+ */
+async function checkTransfer(
+  record: TransferRecord,
+  context: UndoContext,
+  replacedNothing: boolean,
+) {
+  if (record.outcome === "rolled-back") {
+    throw new UndoError("unfinished", undoText.rolledBack(record.targetPath));
+  }
+  if (record.outcome !== "complete") {
+    throw new UndoError("unfinished", undoText.unfinished(record.targetPath));
+  }
+  if (!transferCanBeUndone(record.operation, record.source)) {
+    throw new UndoError("other-nest", undoText.otherNest(record.targetPath));
+  }
+  if (record.schema === "nido.transfer-audit.v2") {
+    throw new UndoError("too-old", undoText.tooOld(record.targetPath));
+  }
+  if (record.recovered && !replacedNothing) {
+    throw new UndoError("refused", undoText.recovered(record.targetPath));
+  }
+  await assertUnchanged(context, record.targetPath, record.digest);
+  for (const file of record.editedFiles) {
+    await assertFileUnchanged(context, file.path, file.sha256);
+  }
+  if (record.replacedTrashEntryId) {
+    await assertInTrash(context, record.replacedTrashEntryId, record.targetPath);
+  }
+}
+
+/** Each kind of change knows its undo: the opposite action, until history can restore it exactly. */
+export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind: K }>> } = {
+  transfer: {
+    check: ({ record }, context) => checkTransfer(record, context, false),
+    // A copy goes to the trash. A move goes back. Then what a Replace moved to trash comes back.
+    async plan({ record }) {
+      const actions: UndoAction[] = [];
+      if (record.operation === "copy") {
+        actions.push({ action: "trash", path: record.targetPath });
+      } else if (record.source.scope === "nest") {
+        actions.push({ action: "move", from: record.targetPath, to: record.source.path });
+      } else {
+        throw new UndoError("other-nest", undoText.otherNest(record.targetPath));
+      }
+      if (record.replacedTrashEntryId) {
+        actions.push({
+          action: "restore",
+          entryId: record.replacedTrashEntryId,
+          path: record.targetPath,
+        });
+      }
+      return actions;
+    },
+  },
+  trash: {
+    async check({ record }, context) {
+      await assertInTrash(context, record.id, record.path);
+    },
+    async plan({ record }) {
+      return [{ action: "restore", entryId: record.id, path: record.path }];
+    },
+  },
+  restore: {
+    async check({ record }, context) {
+      await assertUnchanged(context, record.path, record.digest);
+      if (record.replacedTrashEntryId) {
+        await assertInTrash(context, record.replacedTrashEntryId, record.path);
+      }
+    },
+    async plan({ record }) {
+      const actions: UndoAction[] = [{ action: "trash", path: record.path }];
+      if (record.replacedTrashEntryId) {
+        actions.push({
+          action: "restore",
+          entryId: record.replacedTrashEntryId,
+          path: record.path,
+        });
+      }
+      return actions;
+    },
+  },
+  upload: {
+    // Everything it added goes to the trash. Each item it replaced: what took its place goes to the
+    // trash, and the old one comes back.
+    async check({ record }, context) {
+      if (record.schema === "nido.upload-audit.v1") {
+        throw new UndoError("too-old", undoText.tooOld(record.folder));
+      }
+      for (const item of record.added) await assertUnchanged(context, item.path, item.digest);
+      for (const item of record.replaced) {
+        if (!item.trashEntryId) continue;
+        await assertUnchanged(context, item.path, item.digest ?? null);
+        await assertInTrash(context, item.trashEntryId, item.path);
+      }
+    },
+    async plan({ record }) {
+      const actions: UndoAction[] = record.added
+        .slice()
+        .reverse()
+        .map((item) => ({ action: "trash", path: item.path }));
+      for (const item of record.replaced.slice().reverse()) {
+        if (!item.trashEntryId) continue;
+        actions.push({ action: "trash", path: item.path });
+        actions.push({ action: "restore", entryId: item.trashEntryId, path: item.path });
+      }
+      return actions;
+    },
+  },
+  undo: {
+    // Undoing an undo undoes its steps, newest first: that redoes what it undid.
+    async check({ record }, context) {
+      for (const step of record.steps) {
+        const change = await stepChange(step, context);
+        // Its moves never replace anything, so one finished by recovery can be redone too.
+        if (step.action === "move" && change.kind === "transfer") {
+          await checkTransfer(change.record, context, true);
+        } else {
+          await checkChange(change, context);
+        }
+      }
+    },
+    async plan({ record }, context) {
+      const actions: UndoAction[] = [];
+      for (const step of record.steps.slice().reverse()) {
+        actions.push(...(await planChange(await stepChange(step, context), context)));
+      }
+      return actions;
+    },
+  },
+  delete: {
+    async check({ record }) {
+      throw new UndoError("deleted", undoText.deleted(record.path));
+    },
+    async plan({ record }) {
+      throw new UndoError("deleted", undoText.deleted(record.path));
+    },
+  },
+};
+
+/** The change an undo's step made, by its ID. */
+async function stepChange(step: UndoStep, context: UndoContext): Promise<Change> {
+  const change = await findChange(context.nestRoot, step.id);
+  if (!change) {
+    throw new UndoError("changed", undoText.changed(step.action === "move" ? step.to : step.path));
+  }
+  return change;
+}
+
+export function checkChange(change: Change, context: UndoContext): Promise<void> {
+  switch (change.kind) {
+    case "transfer":
+      return CHANGE_UNDO.transfer.check(change, context);
+    case "trash":
+      return CHANGE_UNDO.trash.check(change, context);
+    case "restore":
+      return CHANGE_UNDO.restore.check(change, context);
+    case "upload":
+      return CHANGE_UNDO.upload.check(change, context);
+    case "undo":
+      return CHANGE_UNDO.undo.check(change, context);
+    case "delete":
+      return CHANGE_UNDO.delete.check(change, context);
+  }
+}
+
+export function planChange(change: Change, context: UndoContext): Promise<UndoAction[]> {
+  switch (change.kind) {
+    case "transfer":
+      return CHANGE_UNDO.transfer.plan(change, context);
+    case "trash":
+      return CHANGE_UNDO.trash.plan(change, context);
+    case "restore":
+      return CHANGE_UNDO.restore.plan(change, context);
+    case "upload":
+      return CHANGE_UNDO.upload.plan(change, context);
+    case "undo":
+      return CHANGE_UNDO.undo.plan(change, context);
+    case "delete":
+      return CHANGE_UNDO.delete.plan(change, context);
+  }
+}
+
+/** A trash action's refusal keeps its own sentence; anything else is said as an undo's. */
+function refusal(error: unknown): UndoError {
+  if (error instanceof UndoError) return error;
+  if (error instanceof TrashError) return new UndoError("refused", error.message);
+  return new UndoError(
+    "refused",
+    undoText.refused(error instanceof Error ? error.message : String(error)),
+  );
+}
+
+const conflictReason = (conflict: ContentTransferConflict) =>
+  conflict.code === "target-exists" ? restoreNameTakenText(conflict.path) : conflict.message;
+
+/** A move an undo ran that stopped: `transferId` finishes it, as `nido recover` does. */
+export class UndoMoveStopped extends UndoError {
+  constructor(
+    readonly transferId: string,
+    message: string,
+  ) {
+    super("unfinished", message);
+  }
+}
+
+/**
+ * Runs one action through Core's own move, trash and restore, as a person's would run, and gives
+ * the step it made: the action with the ID it got as a change of its own.
+ */
+export async function runAction(action: UndoAction, context: UndoContext): Promise<UndoStep> {
+  const options = { authority: context.authority, now: context.now };
+  if (action.action === "trash") {
+    const entry = await moveToTrash(
+      context.nestRoot,
+      absolute(context.nestRoot, action.path),
+      options,
+    ).catch((error: unknown) => {
+      throw refusal(error);
+    });
+    return { action: "trash", id: entry.id, path: entry.path };
+  }
+  if (action.action === "restore") {
+    // A taken name is refused, never kept beside or replaced.
+    const result = await restoreTrashEntry(context.nestRoot, action.entryId, options).catch(
+      (error: unknown) => {
+        throw refusal(error);
+      },
+    );
+    if (!result.changeId) {
+      throw new UndoError(
+        "refused",
+        undoText.refused(`\`${result.path}\` is back, but Nido couldn't save its record.`),
+      );
+    }
+    return { action: "restore", id: result.changeId, path: result.path };
+  }
+  return move(context, action.from, action.to);
+}
+
+/** Moves the item at `from` to `to`, as `nido move` does, links updated again. */
+async function move(context: UndoContext, from: string, to: string): Promise<UndoStep> {
+  const source = absolute(context.nestRoot, from);
+  const plan = await planContentTransfer(
+    "move",
+    dirname(source),
+    basename(source),
+    context.nestRoot,
+    to,
+  ).catch((error: unknown) => {
+    throw refusal(error);
+  });
+  const [conflict] = plan.conflicts;
+  if (conflict) throw new UndoError("refused", undoText.refused(conflictReason(conflict)));
+  const result = await executeContentTransfer(plan, {
+    confirmed: true,
+    planId: plan.id,
+    authority: context.authority,
+  });
+  if (result.status === "blocked") {
+    const [blocked] = result.conflicts;
+    throw new UndoError(
+      "refused",
+      undoText.refused(blocked ? conflictReason(blocked) : `\`${from}\` couldn't be moved.`),
+    );
+  }
+  if (result.status === "interrupted") {
+    const message = undoText.refused(`moving \`${from}\` back stopped: ${result.message}`);
+    // Rolled back, nothing moved. Otherwise it's partway, and recovery finishes it.
+    if (result.recovery === "rolled-back") throw new UndoError("refused", message);
+    throw new UndoMoveStopped(result.id, message);
+  }
+  return { action: "move", id: result.id, from, to };
+}

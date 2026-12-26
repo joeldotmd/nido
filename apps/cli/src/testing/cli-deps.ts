@@ -29,6 +29,7 @@ export function testDeps(overrides: Partial<CliDeps> = {}): CliDeps {
     copy: () => {},
     move: () => {},
     recover: () => {},
+    undo: () => {},
     linksBroken: () => {},
     refreshCatalog: () => {},
     history: () => {},

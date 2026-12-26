@@ -35,6 +35,7 @@ import {
   type CliPlatform,
 } from "./content-format.js";
 import { cliSettings } from "./content-view.js";
+import { undoLine } from "./undo.js";
 
 export type TrashCommandDeps = {
   /** The folder the command runs from: the item's path starts here, and it picks the Nest. */
@@ -71,11 +72,12 @@ export async function runTrashAdd(path: string, deps: TrashCommandDeps): Promise
       deps,
     );
     if (!nestRoot) return false;
-    await moveToTrash(nestRoot, resolve(deps.cwd, path), {
+    const entry = await moveToTrash(nestRoot, resolve(deps.cwd, path), {
       authority: "local-cli",
       typedPath: path,
     });
     deps.print(`Moved \`${path}\` to trash`);
+    deps.print(undoLine(entry.id));
     return true;
   } catch (error) {
     return printFailure(error, deps);
@@ -300,6 +302,7 @@ export async function runTrashRestore(
     }
     if (result.replaced) deps.print(`Moved \`${result.replaced.path}\` to trash`);
     deps.print(result.beside ? `Restored as \`${result.path}\`` : `Restored \`${result.path}\``);
+    if (result.changeId) deps.print(undoLine(result.changeId));
     return true;
   } catch (error) {
     return printFailure(error, deps);

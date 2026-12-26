@@ -26,6 +26,7 @@ import { basename, dirname, resolve } from "node:path";
 import { formatCliPath, formatDiscoveryEntryInline, type CliPlatform } from "./content-format.js";
 import { cliSettings } from "./content-view.js";
 import { askRestoreIfTaken } from "./trash.js";
+import { undoLine } from "./undo.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import {
   accent,
@@ -197,6 +198,22 @@ async function recoverCommand(
   return nest ? `nido recover ${id} --nest ${nest}` : `nido recover ${id}`;
 }
 
+/**
+ * How to undo a transfer that's done, if it can be: a copy from another Nest is undone in the Nest
+ * it went into, so the line names it with `--nest`. A move from another Nest can't be undone, so
+ * nothing is printed.
+ */
+async function printUndo(
+  result: Extract<ContentTransferExecutionResult, { status: "complete" }>,
+  deps: TransferResultDeps,
+): Promise<void> {
+  if (!result.undo) return;
+  const nest = result.undo.fromOtherNest
+    ? await (deps.nestName ?? savedHomeNestName)(result.undo.nestRootPath)
+    : null;
+  deps.print(undoLine(result.id, "undo it", nest));
+}
+
 /** The line for the item a Replace moved to trash, as `nido trash add` says it. */
 function printReplaced(replaced: TrashEntry | undefined, deps: Pick<TransferResultDeps, "print">) {
   if (replaced) deps.print(`Moved \`${replaced.path}\` to trash`);
@@ -227,6 +244,7 @@ export async function printExecutionResult(
     );
     deps.print(`${secondary("Transfer ID:")} ${secondary(result.id)}`);
     if (result.links) printLinkResult(result.links, deps);
+    await printUndo(result, deps);
     return true;
   }
 
@@ -312,6 +330,7 @@ export async function runContentTransferCommand(
       if (result.status !== "complete") return await printExecutionResult(result, deps);
       printReplaced(result.replaced, deps);
       deps.print(`Moved \`${sourcePath}\` to \`${typedTarget(targetPath, transferPlan)}\``);
+      await printUndo(result, deps);
       return true;
     }
 

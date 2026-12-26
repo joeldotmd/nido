@@ -35,10 +35,12 @@ import { putBackFromTrash } from "./trash-restore.js";
 import type { TrashEntry } from "./trash-types.js";
 import { claimTransfer, releaseTransfer, releaseTransferHere } from "./transfer-runner.js";
 import {
+  auditSource,
   checkpointTransfer,
   recordTransferProgress,
   removeTransferTransaction,
   saveTransferTransaction,
+  transferCanBeUndone,
   tryWriteTransferAudit,
   writeTransferAudit,
 } from "./transfer-state.js";
@@ -380,9 +382,18 @@ export async function completeTransferTransaction(
   tx: TransferTransaction,
   recovered: boolean,
   now: () => string,
+  replacedTrashEntryId: string | null = null,
 ): Promise<ContentTransferExecutionResult> {
-  const auditPath = await writeTransferAudit(fs, tx, "complete", recovered, now);
+  const auditPath = await writeTransferAudit(
+    fs,
+    tx,
+    "complete",
+    recovered,
+    now,
+    replacedTrashEntryId,
+  );
   await removeTransferTransaction(fs, tx.nestRootPath, tx.id);
+  const source = auditSource(tx);
   return {
     status: "complete",
     id: tx.id,
@@ -392,6 +403,14 @@ export async function completeTransferTransaction(
     auditPath,
     recovered,
     links: transferLinkResult(tx),
+    // A transfer finished by recovery can't be undone: its record can't say what a Replace trashed.
+    undo:
+      !recovered && transferCanBeUndone(tx.operation, source)
+        ? {
+            nestRootPath: tx.nestRootPath,
+            fromOtherNest: !(source.scope === "nest" && source.relation === "same"),
+          }
+        : null,
   };
 }
 
@@ -444,7 +463,7 @@ export async function executeContentTransfer(
 
   let result: ContentTransferExecutionResult;
   try {
-    result = await runPlannedTransfer(fs, plan, approval, now);
+    result = await runPlannedTransfer(fs, plan, approval, now, replaced.id);
   } catch (error) {
     // Nothing took the target's place yet.
     await putBack(replaced);
@@ -466,6 +485,7 @@ async function runPlannedTransfer(
   plan: ContentTransferPlan,
   approval: ContentTransferApproval,
   now: () => string,
+  replacedTrashEntryId: string | null = null,
 ): Promise<ContentTransferExecutionResult> {
   const freshConflicts = await currentPlanConflicts(plan, fs);
   if (freshConflicts.length > 0) return { status: "blocked", conflicts: freshConflicts };
@@ -515,7 +535,7 @@ async function runPlannedTransfer(
   }
 
   try {
-    return await runTransfer(fs, tx, transactionPath, now);
+    return await runTransfer(fs, tx, transactionPath, now, replacedTrashEntryId);
   } finally {
     await releaseTransfer(fs, tx, now);
   }
@@ -526,6 +546,8 @@ async function runTransfer(
   tx: TransferTransaction,
   transactionPath: string,
   now: () => string,
+  /** The trash entry of the item a Replace moved out of the target, for the audit record. */
+  replacedTrashEntryId: string | null,
 ): Promise<ContentTransferExecutionResult> {
   try {
     await copySnapshot(fs, tx, now);
@@ -545,7 +567,7 @@ async function runTransfer(
       await checkpointTransfer(fs, tx, now);
       await writeCopiedPages(fs, tx);
       await finalizeTransferDomainState(fs, tx);
-      return await completeTransferTransaction(fs, tx, false, now);
+      return await completeTransferTransaction(fs, tx, false, now, replacedTrashEntryId);
     }
 
     tx.stage = "removing-source";
@@ -561,7 +583,7 @@ async function runTransfer(
     tx.stage = "finalizing";
     await checkpointTransfer(fs, tx, now);
     await finalizeTransferDomainState(fs, tx);
-    return await completeTransferTransaction(fs, tx, false, now);
+    return await completeTransferTransaction(fs, tx, false, now, replacedTrashEntryId);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (tx.stage === "copying" || tx.stage === "verifying") {

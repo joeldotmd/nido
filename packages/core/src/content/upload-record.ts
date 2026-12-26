@@ -1,4 +1,5 @@
 import { lstat } from "node:fs/promises";
+import { z } from "zod";
 import { join, posix } from "node:path";
 import { writeTextAtomic } from "../filesystem/atomic-write.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
@@ -22,11 +23,27 @@ export type ReplacedItem = {
   by: "replace" | "merge";
   /** Its entry in the Nest's trash, where it went, `.nido/trash/<id>/`. */
   trashEntryId?: string;
+  /**
+   * What took its place, as its snapshot digest (`scanTransferSnapshot`), so the upload's undo can
+   * tell whether it changed since. Null when it couldn't be scanned.
+   */
+  digest?: string | null;
 };
 
-/** The record an upload leaves in `.nido/audit/uploads/<id>.json` when it replaced anything. */
+/** Something the upload put where nothing had its name, by Merge or not, as it left it. */
+export type AddedItem = {
+  /** Nest-relative. */
+  path: string;
+  /** Its snapshot digest, so the upload's undo can tell whether it changed since. */
+  digest: string | null;
+};
+
+/**
+ * The record an upload leaves in `.nido/audit/uploads/<id>.json` when it replaced anything or a
+ * Merge added anything. v2 adds each replaced item's `digest` and `added`.
+ */
 export type UploadRecord = {
-  schema: "nido.upload-audit.v1";
+  schema: "nido.upload-audit.v2";
   id: string;
   principal: "local-owner";
   /** Who asked: `local-api` for the API's upload route. */
@@ -38,7 +55,27 @@ export type UploadRecord = {
   /** `failed` when the upload stopped partway; `replaced` then lists what it had replaced. */
   outcome: "complete" | "failed";
   replaced: ReplacedItem[];
+  /** Everything it added where nothing had the name, Merge's and the rest, in the order it landed. */
+  added: AddedItem[];
 };
+
+/**
+ * What undo reads of an upload's record: what it replaced, what took its place, and what a Merge
+ * added. A v1 record, from before uploads could be undone, has neither digests nor `added`.
+ */
+export const UploadRecordSchema = z.object({
+  schema: z.enum(["nido.upload-audit.v1", "nido.upload-audit.v2"]),
+  id: z.string(),
+  folder: z.string(),
+  replaced: z.array(
+    z.object({
+      path: z.string(),
+      trashEntryId: z.string().optional(),
+      digest: z.string().nullable().optional(),
+    }),
+  ),
+  added: z.array(z.object({ path: z.string(), digest: z.string().nullable() })).default([]),
+});
 
 /** What has `absolutePath` now, for the record, just before it's replaced. */
 export async function describeReplaced(

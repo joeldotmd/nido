@@ -1,0 +1,29 @@
+// The CLI shows Core's reason for refusing an undo.
+
+export const undoText = {
+  notFound: (id: string) => `Unable to undo \`${id}\`: no change in this Nest has this ID.`,
+  deleted: (path: string) =>
+    `Unable to undo: \`${path}\` was deleted for good, so there's nothing to bring back.`,
+  changed: (path: string) =>
+    `Unable to undo: \`${path}\` has changed since the original command ran.`,
+  /** The record lacks an item's digest or the hash of a file whose links the move updated. */
+  cantCheck: (path: string) =>
+    `Unable to undo: Nido can't verify whether \`${path}\` has changed since the original command ran.`,
+  notInTrash: (path: string) => `Unable to undo: \`${path}\` is no longer in the trash.`,
+  otherNest: (path: string) =>
+    `Unable to undo: \`${path}\` came from another Nest or from outside one. Move it back by hand.`,
+  rolledBack: (path: string) =>
+    `Unable to undo: the change to \`${path}\` was rolled back, so nothing changed.`,
+  unfinished: (path: string) =>
+    `Unable to undo: the change to \`${path}\` didn't finish. Recover it first.`,
+  /** A transfer finished by recovery: its record can't say whether a Replace moved anything to trash. */
+  recovered: (path: string) =>
+    `Unable to undo: Nido recovered the change to \`${path}\` but can't tell whether it replaced anything.`,
+  undoUnfinished: (id: string) =>
+    `Unable to undo \`${id}\`: that undo didn't finish. Recover it first.`,
+  tooOld: (path: string) =>
+    `Unable to undo: the change to \`${path}\` was made before Nido could undo changes.`,
+  refused: (reason: string) => `Unable to undo: ${reason}`,
+  /** `message` is the failed step's own sentence. */
+  incomplete: (message: string) => `Unable to finish the undo. ${message}`,
+};

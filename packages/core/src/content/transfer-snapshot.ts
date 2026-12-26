@@ -112,6 +112,20 @@ export async function scanTransferSnapshot(
   return { kind: root.kind, entries, digest: snapshotDigest(entries), totalBytes };
 }
 
+/**
+ * The snapshot digest of what's at `absolutePath` now, or null when it can't be scanned, such as
+ * when it's gone or holds a symlink.
+ */
+export async function snapshotDigestAt(
+  fs: TransferFileSystem,
+  absolutePath: string,
+): Promise<string | null> {
+  return scanTransferSnapshot(fs, absolutePath).then(
+    (snapshot) => snapshot.digest,
+    () => null,
+  );
+}
+
 export function snapshotsEqual(a: ContentTransferSnapshot, b: ContentTransferSnapshot): boolean {
   return a.digest === b.digest && JSON.stringify(a.entries) === JSON.stringify(b.entries);
 }

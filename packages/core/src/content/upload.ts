@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { snapshotDigestAt } from "./transfer-snapshot.js";
 import { nidoTempName } from "../filesystem/nest-exclusions.js";
 import type { ResolvedPathWithinRoot } from "../filesystem/path-safety.js";
 import { createId } from "../utils/id.js";
@@ -33,6 +34,7 @@ import {
   assertCanRecord,
   describeReplaced,
   writeUploadRecord,
+  type AddedItem,
   type ReplacedItem,
 } from "./upload-record.js";
 import type { TransferAuthority } from "./transfer-types.js";
@@ -211,11 +213,23 @@ async function replaceWith(
     await putBackFromTrash(context.nestRoot, entry.id, trashOptions);
     throw error;
   }
-  return { ...old, trashEntryId: entry.id };
+  return { ...old, trashEntryId: entry.id, digest: await snapshotDigestAt(nodeFileSystem, place) };
 }
 
-/** What a Merge has done so far: how much landed, and the files it left out. */
-type MergeProgress = { landed: number; leftOut: string[] };
+/**
+ * What an upload changed, for its record: what it replaced, everything it added (by Merge, as a
+ * new name or under a free name), and how many of those a Merge added.
+ */
+type UploadChanges = { replaced: ReplacedItem[]; added: AddedItem[]; mergeAdded: number };
+
+/** An item the upload put where nothing had its name, as it left it. */
+const addedItem = async (absolutePath: string, path: string): Promise<AddedItem> => ({
+  path,
+  digest: await snapshotDigestAt(nodeFileSystem, absolutePath),
+});
+
+/** What a Merge has done so far: how much landed, what it added, and the files it left out. */
+type MergeProgress = { landed: number; added: AddedItem[]; leftOut: string[] };
 
 /**
  * Puts a staged folder's contents into the folder at `place`, as Merge does. A folder that meets
@@ -242,6 +256,7 @@ async function mergeInto(
     if (!existing) {
       await rename(from, to);
       progress.landed += 1;
+      progress.added.push(await addedItem(to, childPath));
       continue;
     }
     if (existing.kind === "directory") {
@@ -262,17 +277,21 @@ async function mergeItem(
   item: Staged,
   place: string,
   path: string,
-  replaced: ReplacedItem[],
+  changes: UploadChanges,
   context: TrashContext,
   failed: UploadFailedItem[],
 ): Promise<UploadedItem | null> {
-  const progress: MergeProgress = { landed: 0, leftOut: [] };
+  const progress: MergeProgress = { landed: 0, added: [], leftOut: [] };
   const partial = () => (progress.landed > 0 ? { partial: true as const } : {});
   try {
-    await mergeInto(item.temp, place, path, replaced, context, progress);
+    await mergeInto(item.temp, place, path, changes.replaced, context, progress);
   } catch (error) {
     failed.push({ ...uploadFailure(item.name, error), ...partial() });
     return null;
+  } finally {
+    // Stopped partway or not, what it added is in the record.
+    changes.added.push(...progress.added);
+    changes.mergeAdded += progress.added.length;
   }
   if (progress.leftOut.length === 0) return { name: item.name, path, outcome: "merged" };
   for (const leftOut of progress.leftOut) {
@@ -290,7 +309,7 @@ async function placeItem(
   item: Staged,
   choice: UploadChoice | undefined,
   stillToPlace: ReadonlySet<string>,
-  replaced: ReplacedItem[],
+  changes: UploadChanges,
   context: TrashContext,
   failed: UploadFailedItem[],
 ): Promise<UploadedItem | null> {
@@ -299,11 +318,12 @@ async function placeItem(
   const existing = await takenBy(folder, item.name);
   if (!existing) {
     await rename(item.temp, place);
+    changes.added.push(await addedItem(place, path));
     return { name: item.name, path, outcome: "created" };
   }
-  if (choice === "merge") return mergeItem(item, place, path, replaced, context, failed);
+  if (choice === "merge") return mergeItem(item, place, path, changes, context, failed);
   if (choice === "replace") {
-    replaced.push(await replaceWith(item.temp, place, path, "replace", context));
+    changes.replaced.push(await replaceWith(item.temp, place, path, "replace", context));
     return { name: item.name, path, outcome: "replaced" };
   }
   const copyName = await freeCopyName(
@@ -311,7 +331,9 @@ async function placeItem(
     item.kind === "folder",
     async (candidate) => stillToPlace.has(candidate) || (await takenBy(folder, candidate)) !== null,
   );
-  await rename(item.temp, join(folder.absolutePath, copyName));
+  const copyPlace = join(folder.absolutePath, copyName);
+  await rename(item.temp, copyPlace);
+  changes.added.push(await addedItem(copyPlace, nestPath(folder, copyName)));
   return { name: item.name, path: nestPath(folder, copyName), outcome: "kept-both" };
 }
 
@@ -346,6 +368,20 @@ export async function receiveUpload(
   files: AsyncIterable<UploadFile>,
   options: ReceiveUploadOptions,
 ): Promise<UploadResult> {
+  return (await receiveRecordedUpload(nestRoot, plan, files, options)).result;
+}
+
+/**
+ * Receives an upload as `receiveUpload` does, with its record's ID, to undo it by: null when it
+ * left no record, having replaced nothing and merged nothing. Kept inside Core until the API can
+ * undo an upload.
+ */
+export async function receiveRecordedUpload(
+  nestRoot: string,
+  plan: UploadPlan,
+  files: AsyncIterable<UploadFile>,
+  options: ReceiveUploadOptions,
+): Promise<{ result: UploadResult; changeId: string | null }> {
   const now = options.now ?? (() => new Date());
   const startedAt = now().toISOString();
   const folder = await resolveUploadFolder(nestRoot, plan.folder);
@@ -408,8 +444,13 @@ export async function receiveUpload(
     const items: UploadedItem[] = [];
     const failed: UploadFailedItem[] = [];
     const replaced: ReplacedItem[] = [];
+    const changes: UploadChanges = { replaced, added: [], mergeAdded: 0 };
+    // Only an upload that replaced something, or whose Merge added something, is recorded, and
+    // can be undone; its record lists everything it added, so the undo removes all of it.
+    const recorded = () => replaced.length > 0 || changes.mergeAdded > 0;
     const stillToPlace = new Set(staged.keys());
     let outcome: "complete" | "failed" = "failed";
+    const recordId = createId();
     try {
       // One item that can't land doesn't stop the others.
       for (const item of staged.values()) {
@@ -420,7 +461,7 @@ export async function receiveUpload(
             item,
             choice(item.name),
             stillToPlace,
-            replaced,
+            changes,
             { nestRoot: folder.rootPath, authority: options.authority, journal, now },
             failed,
           );
@@ -431,15 +472,15 @@ export async function receiveUpload(
       }
       if (failed.length === 0) outcome = "complete";
     } finally {
-      if (replaced.length > 0) {
+      if (recorded()) {
         // The catalog catches up once with everything Replace and Merge moved to trash; one that
         // fails doesn't undo the upload, and the next refresh catches up.
         await refreshNestCatalog(folder.rootPath, { source: "nido-operation", now }).catch(
           () => undefined,
         );
         await writeUploadRecord(folder.rootPath, {
-          schema: "nido.upload-audit.v1",
-          id: createId(),
+          schema: "nido.upload-audit.v2",
+          id: recordId,
           principal: "local-owner",
           authority: options.authority,
           folder: folder.relativePath,
@@ -447,6 +488,7 @@ export async function receiveUpload(
           completedAt: now().toISOString(),
           outcome,
           replaced,
+          added: changes.added,
         });
       }
     }
@@ -454,7 +496,7 @@ export async function receiveUpload(
       items.push({ name, path: nestPath(folder, name), outcome: "cancelled" });
     }
     if (failed.length > 0) throw new UploadIncompleteError(items, failed);
-    return { items };
+    return { result: { items }, changeId: recorded() ? recordId : null };
   } finally {
     await removeStaged();
     await journal.close();

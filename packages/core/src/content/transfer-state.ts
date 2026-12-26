@@ -2,7 +2,8 @@ import { basename, dirname, posix, relative, resolve, sep } from "node:path";
 import { renameReplacing } from "../filesystem/atomic-write.js";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
-import { assertWritable } from "./transfer-filesystem.js";
+import { assertWritable, hashFile } from "./transfer-filesystem.js";
+import { snapshotDigestAt } from "./transfer-snapshot.js";
 import type { ExecutableTransferFileSystem } from "./transfer-filesystem.js";
 import { isValidUuidv7 } from "../utils/id.js";
 import { isPathInside } from "./transfer-path.js";
@@ -56,7 +57,7 @@ export async function listTransferTransactionIds(
   );
 }
 
-function auditRelativePath(id: string): string {
+export function auditRelativePath(id: string): string {
   return posix.join(".nido", "audit", "transfers", `${id}.json`);
 }
 
@@ -359,6 +360,17 @@ function toDomainPath(path: string): string {
   return path.split(sep).join("/");
 }
 
+/**
+ * Whether `nido undo` can undo a transfer: a copy can, and a move only within one Nest. A move from
+ * another Nest, or from outside one, can't be moved back by its record.
+ */
+export function transferCanBeUndone(
+  operation: TransferTransaction["operation"],
+  source: ReturnType<typeof auditSource>,
+): boolean {
+  return operation === "copy" || (source.scope === "nest" && source.relation === "same");
+}
+
 /** Where a transfer's source was: a path in a Nest, or only the name of something outside them. */
 export function auditSource(
   tx: TransferTransaction,
@@ -408,16 +420,46 @@ function auditLinks(tx: TransferTransaction) {
   };
 }
 
+/**
+ * Record the paths and hashes of files in this Nest whose links the move updated outside
+ * the target. A null hash blocks undo without losing the other files' hashes.
+ */
+async function editedFilesOutside(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  targetPath: string,
+): Promise<{ path: string; sha256: string | null }[]> {
+  const files: { path: string; sha256: string | null }[] = [];
+  for (const file of tx.linkOutcomes) {
+    if (file.outcome !== "edited") continue;
+    if (resolve(file.editNestRootPath) !== resolve(tx.nestRootPath)) continue;
+    if (file.editPath === targetPath || file.editPath.startsWith(`${targetPath}/`)) continue;
+    let sha256: string | null;
+    try {
+      const absolute = resolvePathWithinRoot(tx.nestRootPath, file.editPath).absolutePath;
+      sha256 = (await hashFile(fs, absolute)).sha256;
+    } catch {
+      sha256 = null;
+    }
+    files.push({ path: file.editPath, sha256 });
+  }
+  return files;
+}
+
 export async function writeTransferAudit(
   fs: ExecutableTransferFileSystem,
   tx: TransferTransaction,
   outcome: TransferAuditOutcome,
   recovered: boolean,
   now: () => string,
+  /** The trash entry of the item the transfer's Replace moved out of the target. */
+  replacedTrashEntryId: string | null = null,
 ): Promise<string> {
   const targetAbsolute = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
+  const targetPath = toDomainPath(relative(tx.nestRootPath, targetAbsolute)) || ".";
+  const done = outcome === "complete";
   const record: {
-    schema: "nido.transfer-audit.v2";
+    schema: "nido.transfer-audit.v3";
     id: string;
     operation: TransferTransaction["operation"];
     principal: "local-owner";
@@ -429,19 +471,26 @@ export async function writeTransferAudit(
     outcome: TransferAuditOutcome;
     recovered: boolean;
     links: ReturnType<typeof auditLinks>;
+    digest: string | null;
+    editedFiles: { path: string; sha256: string | null }[];
+    replacedTrashEntryId: string | null;
   } = {
-    schema: "nido.transfer-audit.v2",
+    schema: "nido.transfer-audit.v3",
     id: tx.id,
     operation: tx.operation,
     principal: "local-owner",
     authority: tx.authority,
     source: auditSource(tx),
-    targetPath: toDomainPath(relative(tx.nestRootPath, targetAbsolute)) || ".",
+    targetPath,
     startedAt: tx.startedAt,
     completedAt: now(),
     outcome,
     recovered,
     links: auditLinks(tx),
+    // How a finished transfer left things, so its undo can tell whether they changed since.
+    digest: done ? await snapshotDigestAt(fs, targetAbsolute) : null,
+    editedFiles: done ? await editedFilesOutside(fs, tx, targetPath) : [],
+    replacedTrashEntryId,
   };
   return writeJsonAtomic(fs, tx.nestRootPath, auditRelativePath(tx.id), record);
 }

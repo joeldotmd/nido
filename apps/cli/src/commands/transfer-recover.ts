@@ -1,12 +1,17 @@
 import {
   listUnfinishedTransfers,
+  listUnfinishedUndos,
   recoverContentTransfer,
+  recoverUndo,
+  UndoError,
   type UnfinishedTransfer,
+  type UnfinishedUndo,
   type UnreadableTransfer,
 } from "@nido/core";
 import { formatHistoryTimestamp, requireNestRoot } from "./content-catalog.js";
 import { formatCliPath } from "./content-format.js";
 import { field, printExecutionResult, type TransferResultDeps } from "./content-transfer.js";
+import { recoverLine, stepLine, undoLine } from "./undo.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { command, danger, heading, secondary, successStrong } from "../ui/style.js";
 
@@ -15,7 +20,24 @@ type RecoverCommandDeps = TransferResultDeps & {
   timeZone?: string;
   list?: typeof listUnfinishedTransfers;
   recover?: typeof recoverContentTransfer;
+  listUndos?: typeof listUnfinishedUndos;
+  recoverUndo?: typeof recoverUndo;
 };
+
+/** The undos that stopped partway, after the transfers, each with how to finish it. */
+function printUnfinishedUndos(undos: UnfinishedUndo[], deps: RecoverCommandDeps): void {
+  if (undos.length === 0) return;
+  deps.print("");
+  deps.print(heading(`Unfinished undos: ${undos.length}`));
+  for (const undo of undos) {
+    deps.print("");
+    deps.print(`${heading("Undo")}  ${secondary(`of ${undo.undoes}`)}`);
+    deps.print(`  ${field("Undo ID", secondary(undo.id))}`);
+    deps.print(`  ${field("Started", formatHistoryTimestamp(undo.startedAt, deps.timeZone))}`);
+    deps.print(`  ${field("Done", `${undo.done} of ${undo.total} steps`)}`);
+    deps.print(`  ${recoverLine(undo.id)}`);
+  }
+}
 
 const RECOVERY_LABELS: Record<UnfinishedTransfer["recovery"], Record<"copy" | "move", string>> = {
   "roll-back": { copy: "Removes what was copied", move: "Removes what was copied" },
@@ -63,7 +85,7 @@ function printUnfinished(
 
 /**
  * `nido recover [id]`: with an ID, finishes that transfer, or rolls back a copy that stopped
- * partway; without one, lists the Nest's unfinished transfers.
+ * partway, or finishes that undo; without one, lists the Nest's unfinished transfers and undos.
  */
 export async function runRecoverCommand(
   id: string | undefined,
@@ -71,8 +93,14 @@ export async function runRecoverCommand(
 ): Promise<boolean> {
   try {
     if (id === undefined) {
-      return printUnfinished(await (deps.list ?? listUnfinishedTransfers)(deps.nestRootPath), deps);
+      const ok = printUnfinished(
+        await (deps.list ?? listUnfinishedTransfers)(deps.nestRootPath),
+        deps,
+      );
+      printUnfinishedUndos(await (deps.listUndos ?? listUnfinishedUndos)(deps.nestRootPath), deps);
+      return ok;
     }
+    if (await finishUndo(id, deps)) return true;
     const result = await (deps.recover ?? recoverContentTransfer)(deps.nestRootPath, id);
     if (result.status === "interrupted" && result.recovery === "rolled-back") {
       const icons = getCliIcons(deps.iconMode);
@@ -93,6 +121,27 @@ export async function runRecoverCommand(
       ),
     );
     return false;
+  }
+}
+
+/**
+ * Finishes the undo with this ID, saying each step it ran, as `nido undo` does. False when no
+ * unfinished undo has the ID; an undo that stops again throws its sentence.
+ */
+async function finishUndo(id: string, deps: RecoverCommandDeps): Promise<boolean> {
+  try {
+    const result = await (deps.recoverUndo ?? recoverUndo)(deps.nestRootPath, id, {
+      authority: "local-cli",
+    });
+    if (!result) return false;
+    result.steps.forEach((step) => deps.print(stepLine(step)));
+    deps.print(undoLine(result.id, "redo it"));
+    return true;
+  } catch (error) {
+    if (error instanceof UndoError && error.partial) {
+      error.partial.steps.forEach((step) => deps.print(stepLine(step)));
+    }
+    throw error;
   }
 }
 
