@@ -10,9 +10,6 @@ import { FakeEventSource } from "./test/fake-event-source";
 import { installedHomeAnswer, server } from "./test/msw-server";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 
-// These tests render the whole app, which takes more than the default 5s on slower CI runners (Windows).
-vi.setConfig({ testTimeout: 15_000 });
-
 const nestAddress = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
 
 afterEach(() => {
@@ -214,7 +211,7 @@ describe("App", () => {
     server.resetHandlers();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await expectNestTop();
-  }, 10_000);
+  });
 
   it("applies the theme from the settings stream", async () => {
     openAt("/", darkSnapshot);

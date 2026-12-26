@@ -268,7 +268,9 @@ export default defineConfig({
           environment: "happy-dom",
           // The HTML preview's <iframe> would otherwise fetch a real port, past the test server.
           environmentOptions: { happyDOM: { settings: { disableIframePageLoading: true } } },
-          testTimeout: 15_000,
+          // A test that draws the whole app took up to 14s on a busy shared machine, against
+          // about 1s on an idle one, and some ran past 15s. 30s, as a story gets off CI.
+          testTimeout: 30_000,
           setupFiles: ["./src/test/setup.ts"],
           // Monaco is about 650 files. Without this, each test file that reaches it imports them
           // one by one, which took over 60s on a busy machine. Pre-bundled, Node imports one file.

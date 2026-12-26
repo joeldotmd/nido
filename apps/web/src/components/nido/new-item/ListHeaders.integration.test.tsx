@@ -26,7 +26,10 @@ function phoneWidth() {
       : matchMedia(query),
   );
 }
-/** Waits until the list marks `name` as the shown item, so its tab counts as shown. */
+/**
+ * Waits until the list marks `name` as the shown item, so its tab counts as shown. Each test calls
+ * it right after the first render, which draws the whole app: 10s, as RenameProvider's tests allow.
+ */
 const marked = (name: string, list = "Explorer") =>
   waitFor(
     async () =>
@@ -35,7 +38,7 @@ const marked = (name: string, list = "Explorer") =>
           name,
         }),
       ).toHaveAttribute("aria-current", "page"),
-    { timeout: 3000 },
+    { timeout: 10_000 },
   );
 const showPages = async () =>
   fireEvent.click(
@@ -210,7 +213,7 @@ describe("the Explorer's header", () => {
     // Inside a hidden folder, which the tree leaves out while hidden files aren't shown.
     const notes = demoAnswers.byPath[".archive/old-project/notes"];
     renderNido(`${nest}/d/notes-${compactId(notes?.id ?? "")}`);
-    await screen.findByRole("heading", { name: "notes", level: 1 });
+    await screen.findByRole("heading", { name: "notes", level: 1 }, { timeout: 10_000 });
     const explorer = await screen.findByRole("navigation", { name: "Explorer" });
     await chooseNew("Folder");
     const field = await screen.findByRole("textbox", { name: "Name" });

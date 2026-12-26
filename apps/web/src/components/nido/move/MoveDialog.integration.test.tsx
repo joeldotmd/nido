@@ -159,7 +159,7 @@ describe("Move", () => {
       "Moved resources/samples/notes.txt to resources/notes.txt",
     );
     expect(screen.queryByRole("progressbar")).toBeNull();
-  }, 15000);
+  });
 
   it("shows the toast for a slow check while closed, and stays closed", async () => {
     answerMoves(moved(planningPreview));
