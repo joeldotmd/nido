@@ -5,6 +5,7 @@ import {
   CreateItemError,
   FileBytesError,
   ItemIdentityError,
+  PageRenameError,
   ProtectedContentPathError,
   SettingsError,
   TrashError,
@@ -13,6 +14,7 @@ import {
   type ApiErrorBody,
   type CollectionRunErrorCode,
   type CreateItemErrorCode,
+  type PageRenameErrorCode,
   type TrashErrorCode,
 } from "@nido/core";
 
@@ -58,6 +60,18 @@ const collectionRunStatus = {
   "invalid-option": 400,
 } satisfies Record<CollectionRunErrorCode, number>;
 
+const renameStatus = {
+  "not-found": 404,
+  "not-a-page": 400,
+  "no-title": 400,
+  "empty-title": 400,
+  "no-name": 400,
+  "reserved-name": 400,
+  "name-taken": 409,
+  "cant-edit": 409,
+  "move-failed": 500,
+} satisfies Record<PageRenameErrorCode, number>;
+
 // Fastify marks its own request errors (malformed JSON, unsupported content type) with a 4xx
 // `statusCode`.
 function clientErrorStatus(error: unknown): number | null {
@@ -93,6 +107,9 @@ export function errorReply(error: unknown): ErrorReply {
     const created = reply(createStatus[error.code], error.code, error.message);
     if (error.existing === undefined) return created;
     return { ...created, body: { error: { ...created.body.error, existing: error.existing } } };
+  }
+  if (error instanceof PageRenameError) {
+    return reply(renameStatus[error.code], error.code, error.message);
   }
   if (error instanceof UploadIncompleteError) {
     const { items, failed } = error;

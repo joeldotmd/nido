@@ -347,6 +347,11 @@ export type ReceiveUploadOptions = {
    */
   duplicateNames?: DuplicateNames;
   now?: () => Date;
+  /**
+   * Pass the Nest-relative destinations and the final placement step to the caller for scheduling.
+   * Without this callback, place the files immediately.
+   */
+  place?: <T>(places: string[], step: () => Promise<T>) => Promise<T>;
 };
 
 /**
@@ -414,89 +419,93 @@ export async function receiveRecordedUpload(
     if (staged.size === 0 && cancelled.size === 0) {
       throw new UploadError("invalid-upload", "Unable to upload: there's nothing in it.");
     }
-    const choice = (name: string) =>
-      ifNameTaken(plan.choices[name], options.duplicateNames ?? "ask");
-    const unanswered = await clashesIn(
-      folder,
-      [...staged.values()].filter((item) => choice(item.name) === undefined),
-    );
-    if (unanswered.length > 0) {
-      const names = unanswered.map((clash) => `\`${clash.name}\``).join(", ");
-      throw new UploadError(
-        "upload-clash",
-        `Unable to upload: ${names} ${unanswered.length === 1 ? "is" : "are"} already taken.`,
-        unanswered,
+    const places = [...staged.keys()].map((name) => nestPath(folder, name));
+    const place = options.place ?? ((_places, step) => step());
+    return await place(places, async () => {
+      const choice = (name: string) =>
+        ifNameTaken(plan.choices[name], options.duplicateNames ?? "ask");
+      const unanswered = await clashesIn(
+        folder,
+        [...staged.values()].filter((item) => choice(item.name) === undefined),
       );
-    }
-
-    for (const item of staged.values()) {
-      const existing = await takenBy(folder, item.name);
-      if (plan.choices[item.name] === "merge" && existing !== null) {
-        if (item.kind !== "folder" || existing !== "folder") {
-          throw new UploadError(
-            "invalid-upload",
-            `Unable to merge \`${item.name}\`: only a folder merges into a folder`,
-          );
-        }
-      }
-    }
-
-    const items: UploadedItem[] = [];
-    const failed: UploadFailedItem[] = [];
-    const replaced: ReplacedItem[] = [];
-    const changes: UploadChanges = { replaced, added: [], mergeAdded: 0 };
-    // Only an upload that replaced something, or whose Merge added something, is recorded, and
-    // can be undone; its record lists everything it added, so the undo removes all of it.
-    const recorded = () => replaced.length > 0 || changes.mergeAdded > 0;
-    const stillToPlace = new Set(staged.keys());
-    let outcome: "complete" | "failed" = "failed";
-    const recordId = createId();
-    try {
-      // One item that can't land doesn't stop the others.
-      for (const item of staged.values()) {
-        stillToPlace.delete(item.name);
-        try {
-          const placed = await placeItem(
-            folder,
-            item,
-            choice(item.name),
-            stillToPlace,
-            changes,
-            { nestRoot: folder.rootPath, authority: options.authority, journal, now },
-            failed,
-          );
-          if (placed) items.push(placed);
-        } catch (error) {
-          failed.push(uploadFailure(item.name, error));
-        }
-      }
-      if (failed.length === 0) outcome = "complete";
-    } finally {
-      if (recorded()) {
-        // The catalog catches up once with everything Replace and Merge moved to trash; one that
-        // fails doesn't undo the upload, and the next refresh catches up.
-        await refreshNestCatalog(folder.rootPath, { source: "nido-operation", now }).catch(
-          () => undefined,
+      if (unanswered.length > 0) {
+        const names = unanswered.map((clash) => `\`${clash.name}\``).join(", ");
+        throw new UploadError(
+          "upload-clash",
+          `Unable to upload: ${names} ${unanswered.length === 1 ? "is" : "are"} already taken.`,
+          unanswered,
         );
-        await writeUploadRecord(folder.rootPath, {
-          schema: "nido.upload-audit.v2",
-          id: recordId,
-          principal: "local-owner",
-          authority: options.authority,
-          folder: folder.relativePath,
-          startedAt,
-          completedAt: now().toISOString(),
-          outcome,
-          replaced,
-          added: changes.added,
-        });
       }
-    }
-    for (const name of cancelled) {
-      items.push({ name, path: nestPath(folder, name), outcome: "cancelled" });
-    }
-    if (failed.length > 0) throw new UploadIncompleteError(items, failed);
-    return { result: { items }, changeId: recorded() ? recordId : null };
+
+      for (const item of staged.values()) {
+        const existing = await takenBy(folder, item.name);
+        if (plan.choices[item.name] === "merge" && existing !== null) {
+          if (item.kind !== "folder" || existing !== "folder") {
+            throw new UploadError(
+              "invalid-upload",
+              `Unable to merge \`${item.name}\`: only a folder merges into a folder`,
+            );
+          }
+        }
+      }
+
+      const items: UploadedItem[] = [];
+      const failed: UploadFailedItem[] = [];
+      const replaced: ReplacedItem[] = [];
+      const changes: UploadChanges = { replaced, added: [], mergeAdded: 0 };
+      // Only an upload that replaced something, or whose Merge added something, is recorded, and
+      // can be undone; its record lists everything it added, so the undo removes all of it.
+      const recorded = () => replaced.length > 0 || changes.mergeAdded > 0;
+      const stillToPlace = new Set(staged.keys());
+      let outcome: "complete" | "failed" = "failed";
+      const recordId = createId();
+      try {
+        // One item that can't land doesn't stop the others.
+        for (const item of staged.values()) {
+          stillToPlace.delete(item.name);
+          try {
+            const placed = await placeItem(
+              folder,
+              item,
+              choice(item.name),
+              stillToPlace,
+              changes,
+              { nestRoot: folder.rootPath, authority: options.authority, journal, now },
+              failed,
+            );
+            if (placed) items.push(placed);
+          } catch (error) {
+            failed.push(uploadFailure(item.name, error));
+          }
+        }
+        if (failed.length === 0) outcome = "complete";
+      } finally {
+        if (recorded()) {
+          // The catalog catches up once with everything Replace and Merge moved to trash; one that
+          // fails doesn't undo the upload, and the next refresh catches up.
+          await refreshNestCatalog(folder.rootPath, { source: "nido-operation", now }).catch(
+            () => undefined,
+          );
+          await writeUploadRecord(folder.rootPath, {
+            schema: "nido.upload-audit.v2",
+            id: recordId,
+            principal: "local-owner",
+            authority: options.authority,
+            folder: folder.relativePath,
+            startedAt,
+            completedAt: now().toISOString(),
+            outcome,
+            replaced,
+            added: changes.added,
+          });
+        }
+      }
+      for (const name of cancelled) {
+        items.push({ name, path: nestPath(folder, name), outcome: "cancelled" });
+      }
+      if (failed.length > 0) throw new UploadIncompleteError(items, failed);
+      return { result: { items }, changeId: recorded() ? recordId : null };
+    });
   } finally {
     await removeStaged();
     await journal.close();

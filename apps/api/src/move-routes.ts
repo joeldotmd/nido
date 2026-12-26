@@ -1,4 +1,4 @@
-import { resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import {
   createId,
   executeContentTransfer,
@@ -27,6 +27,7 @@ import {
   type MovePreviews,
   type MoveRun,
 } from "./move-previews.js";
+import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readDuplicateNames } from "./web-settings.js";
 
@@ -35,6 +36,7 @@ type MoveRoutesOptions = {
   previews: MovePreviews;
   /** The Nests with a move or a finish running, shared with the transfer routes. */
   movingNests: Set<string>;
+  moves?: NestQueue;
   idMaps: Pick<KeptIdMaps, "forget">;
   /** Core's plan. Tests pass one that throws. */
   plan?: typeof planContentTransfer;
@@ -207,6 +209,7 @@ export async function registerMoveRoutes(
     homePath,
     previews,
     movingNests,
+    moves = new NestQueue(),
     idMaps,
     plan = planContentTransfer,
     execute = executeContentTransfer,
@@ -298,7 +301,18 @@ export async function registerMoveRoutes(
         movingNests.add(nest.id);
         const run: MoveRun = {};
         preview.run = run;
-        void execute(planned, { confirmed: true, planId: planned.id, authority: "local-api" })
+        // The dialog marks this Nest as busy before its move starts. Earlier moves and title saves
+        // still run first.
+        const source = relative(
+          resolve(nest.rootPath),
+          resolve(planned.sourceRootPath, planned.sourcePath),
+        );
+        void moves
+          .run(
+            nest.id,
+            () => execute(planned, { confirmed: true, planId: planned.id, authority: "local-api" }),
+            [source.split(sep).join("/") || "."],
+          )
           .then(
             (result) => {
               run.result = result;

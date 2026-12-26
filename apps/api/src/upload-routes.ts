@@ -9,10 +9,11 @@ import {
   type UploadItem,
 } from "@nido/core";
 import type { FastifyInstance } from "fastify";
+import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readDuplicateNames } from "./web-settings.js";
 
-type UploadRoutesOptions = { homePath: string };
+type UploadRoutesOptions = { homePath: string; moves?: NestQueue };
 
 type ClashesBody = { folder: string; items: UploadItem[] };
 
@@ -96,7 +97,7 @@ export async function registerUploadRoutes(
   app: FastifyInstance,
   options: UploadRoutesOptions,
 ): Promise<void> {
-  const { homePath } = options;
+  const { homePath, moves = new NestQueue() } = options;
 
   app.post<{ Params: NestParams; Body: ClashesBody }>(
     "/v1/nests/:nestId/uploads/clashes",
@@ -135,10 +136,17 @@ export async function registerUploadRoutes(
           } catch {
             throw new UploadError("invalid-upload", "Unable to read the upload's plan.");
           }
-          return receiveUpload(nest.rootPath, parseUploadPlan(plan), uploadedFiles(parts), {
-            authority: "local-api",
-            duplicateNames: await readDuplicateNames(homePath),
-          });
+          const parsed = parseUploadPlan(plan);
+          const duplicateNames = await readDuplicateNames(homePath);
+          // While files arrive, block moves of the destination folder and its ancestors. Queue
+          // final placement as a separate move.
+          return moves.stage(nest.id, parsed.folder, () =>
+            receiveUpload(nest.rootPath, parsed, uploadedFiles(parts), {
+              authority: "local-api",
+              duplicateNames,
+              place: (places, step) => moves.run(nest.id, step, places),
+            }),
+          );
         }),
     );
   });

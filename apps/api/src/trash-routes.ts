@@ -21,6 +21,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { errorReply } from "./error-reply.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
+import { NestQueue } from "./nest-queue.js";
 import {
   nestParamsSchema,
   pathSchema,
@@ -33,6 +34,7 @@ import { readDuplicateNames, readTrashRetention, type TrashRetention } from "./w
 type TrashRoutesOptions = {
   homePath: string;
   idMaps: Pick<KeptIdMaps, "forget">;
+  moves?: NestQueue;
 };
 
 /**
@@ -132,7 +134,7 @@ export async function registerTrashRoutes(
   app: FastifyInstance,
   options: TrashRoutesOptions,
 ): Promise<void> {
-  const { homePath, idMaps } = options;
+  const { homePath, idMaps, moves = new NestQueue() } = options;
 
   app.post<{ Params: NestParams; Body: PathQuery }>(
     "/v1/nests/:nestId/trash",
@@ -143,9 +145,11 @@ export async function registerTrashRoutes(
         request.params.nestId,
         reply,
         async (nest): Promise<{ status: "trashed"; nestId: string; entry: TrashEntry }> => {
-          const entry = await moveToTrash(nest.rootPath, request.body.path, {
-            authority: "local-api",
-          });
+          const entry = await moves.run(
+            nest.id,
+            () => moveToTrash(nest.rootPath, request.body.path, { authority: "local-api" }),
+            [request.body.path],
+          );
           // The item and what it held have left the Nest: drop what's kept about them.
           idMaps.forget(nest.id);
           return { status: "trashed", nestId: nest.id, entry };
@@ -204,11 +208,19 @@ export async function registerTrashRoutes(
         reply,
         async (nest): Promise<{ status: "restored"; nestId: string } & TrashRestoreResult> => {
           try {
-            const result = await restoreFromTrash(nest.rootPath, request.params.entryId, {
-              authority: "local-api",
-              // Without a choice, the Duplicate names setting decides.
-              ifTaken: ifNameTaken(request.body.ifTaken, await readDuplicateNames(homePath)),
-            });
+            // Without a choice, the Duplicate names setting decides.
+            const ifTaken = ifNameTaken(request.body.ifTaken, await readDuplicateNames(homePath));
+            const result = await moves.run(
+              nest.id,
+              () =>
+                restoreFromTrash(nest.rootPath, request.params.entryId, {
+                  authority: "local-api",
+                  ifTaken,
+                }),
+              // Only a restore that replaces an existing item can displace an upload folder. Other
+              // restores can proceed while files arrive.
+              ifTaken === "replace" ? undefined : [],
+            );
             return { status: "restored", nestId: nest.id, ...result };
           } finally {
             // The item and what it holds are back, and a replaced item has left. A restore that
@@ -259,10 +271,15 @@ export async function registerTrashRoutes(
         reply,
         async (nest): Promise<{ status: "deleted"; nestId: string } & DeleteItemResult> => {
           try {
-            const result = await deleteItem(nest.rootPath, request.body.path, {
-              authority: "local-api",
-              confirmed: request.body.confirmed,
-            });
+            const result = await moves.run(
+              nest.id,
+              () =>
+                deleteItem(nest.rootPath, request.body.path, {
+                  authority: "local-api",
+                  confirmed: request.body.confirmed,
+                }),
+              [request.body.path],
+            );
             return { status: "deleted", nestId: nest.id, ...result };
           } finally {
             // The item and what it held are gone, or part of it when the delete stops part of the
