@@ -70,6 +70,9 @@ export class AgentInstalls {
   async adapter(agentId: string): Promise<AgentAdapter | null> {
     if (supportedAgent(agentId) === null) return null;
     const places = chatsStatePlaces(this.options.stateFolder);
+    // Check before reading the files. If the install finishes during those reads, the files may
+    // still show the old version or no installation at all.
+    const installing = this.#running.has(agentId);
     const [recorded, command, registry] = await Promise.all([
       currentAdapter(places.agents, agentId),
       installedAdapterCommand(this.options.stateFolder, agentId),
@@ -79,7 +82,7 @@ export class AgentInstalls {
     const listed = registry === null ? null : listedAdapter(agentId, registry);
     const installed = current === null ? "not-installed" : "installed";
     return {
-      state: this.#running.has(agentId) ? "installing" : installed,
+      state: installing ? "installing" : installed,
       version: current?.version ?? null,
       listedVersion: listed?.ok ? listed.adapter.version : null,
       installedAt: current?.installedAt ?? null,

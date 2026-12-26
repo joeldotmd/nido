@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,6 +9,7 @@ import { ChatsRequestError } from "../threads/request-error";
 import { installAdapter } from "./adapter-install";
 import { AgentInstalls, type AgentInstallsOptions } from "./agent-installs";
 import { readInstalledAdapters, recordInstalledAdapter } from "./installed-adapters";
+import * as installedAdapters from "./installed-adapters";
 import {
   bundledFakeAgent,
   fakeAdapterPackage,
@@ -17,6 +18,9 @@ import {
   type FakePackage,
   type FakeServers,
 } from "./test-registries";
+
+// Keep the original exports so the mock can call the real currentAdapter without calling itself.
+const realInstalledAdapters = { ...installedAdapters };
 
 const adapterName = "@sample-scope/sample-agent-acp";
 const programName = "@sample-scope/sample-agent-program";
@@ -194,6 +198,38 @@ test("installs the listed version, showing it as installing until it's done", as
     askedBy: "agent",
   });
   expect(await agentFolder()).toEqual(["3.1.0"]);
+}, 30_000);
+
+test("a read that starts while an install runs says it's installing, even when the install ends first", async () => {
+  // Delay just this read's result until the install finishes. That reproduces a slow read of
+  // agents.json without slowing down the install itself.
+  const hold = Promise.withResolvers<void>();
+  let holding = false;
+  mock.module("./installed-adapters", () => ({
+    ...realInstalledAdapters,
+    currentAdapter: async (...args: Parameters<typeof realInstalledAdapters.currentAdapter>) => {
+      const held = holding;
+      const answer = await realInstalledAdapters.currentAdapter(...args);
+      if (held) await hold.promise;
+      return answer;
+    },
+  }));
+  const installs = agentInstalls();
+  const end = Promise.withResolvers<void>();
+  installs.follow((event) => {
+    if (event.type === "install-ended") end.resolve();
+  });
+  await installs.install("claude-code", "agent");
+  holding = true;
+  const reading = installs.adapter("claude-code");
+  holding = false;
+  await end.promise;
+  hold.resolve();
+  expect((await reading)?.state).toBe("installing");
+  expect(await installs.adapter("claude-code")).toMatchObject({
+    state: "installed",
+    version: "3.1.0",
+  });
 }, 30_000);
 
 test("a second request while one runs joins it, so the adapter downloads once", async () => {
