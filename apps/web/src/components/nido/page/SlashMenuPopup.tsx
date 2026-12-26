@@ -15,9 +15,11 @@ import { useAppWindow } from "../app-window";
 import { ariaShortcut, useShortcutHint } from "../keyboard-shortcuts";
 import { isMacPlatform } from "../use-show-hidden";
 import { PHONE_BAR_HEIGHT } from "./phone-bar";
+import { blockLabel } from "./callout-kinds";
 import {
   blockTypesOpen,
   closeSlashMenu,
+  inCallout,
   pickSlashRow,
   slashMenuOf,
   type SlashMenuState,
@@ -27,7 +29,7 @@ import {
   BLOCK_TYPE_GROUPS,
   HEADING_ROWS,
   HEADINGS_ROW,
-  SLASH_ROWS,
+  slashGroups,
   slashMatches,
   type SlashBlockRow,
   type SlashRow,
@@ -107,7 +109,7 @@ function useRowKey(row: SlashRow): { hint: string; aria: string } | null {
   return { hint, aria: ariaShortcut(command, isMacPlatform(), appWindow) };
 }
 
-/** One row: its icon, its name, and at its right end its key on desktop, or the headings' chevron. */
+/** A row shows its icon and name, with a chevron for Headings or a shortcut where available on desktop. */
 function Row({
   id,
   row,
@@ -135,11 +137,13 @@ function Row({
   const key = useRowKey(row);
   const chevron =
     phone || below ? (open ? "ui.scroll.up" : "ui.dropdown.indicator") : "ui.menu.submenu";
+  // "Callout" found by a kind's name says the kind it adds after its name.
+  const kind = "kind" in row && row.kind ? blockLabel(row.kind) : null;
   return (
     <div
       id={id}
       role="option"
-      aria-label={row.name}
+      aria-label={kind === null ? row.name : `${row.name}, ${kind}`}
       aria-keyshortcuts={key?.aria}
       aria-selected={active}
       aria-haspopup={headings ? "listbox" : undefined}
@@ -156,6 +160,7 @@ function Row({
     >
       <UiIcon icon={row.icon} size={18} className="text-muted-foreground" />
       <RowName row={row} />
+      {kind === null ? null : <span className="text-muted-foreground -ms-0.5">{kind}</span>}
       {headings ? (
         <span className="text-muted-foreground ms-auto inline-flex ps-4">
           <UiIcon icon={chevron} size={16} />
@@ -190,10 +195,11 @@ function startOf(state: SlashMenuState, rows: SlashRow[]): Place {
 }
 
 /**
- * The "/" menu `editor`'s Page opens (`SlashMenu`): eight text blocks, then Table after a line, the six headings behind
+ * The "/" menu `editor`'s Page opens (`SlashMenu`): eight text blocks, then Table and Callout after a
+ * line (no Callout inside a callout), the six headings behind
  * "Headings", or while letters are typed the rows they find (`slashMatches`), each heading
- * directly. Each row has its icon and its name drawn the way its block looks, and on desktop its
- * key at the right end. On desktop it opens under the "/", and "Headings" opens the six at its
+ * directly. Each row shows its icon and a name styled like its block. Desktop rows show
+ * shortcuts where available. The desktop menu opens under the "/", and "Headings" opens the six at its
  * right, or in place under it where there's no room there, with Right arrow, Enter or a click;
  * Left arrow or Escape closes them. While an on-screen
  * keyboard is open it lies full width above it, in two columns, no taller than 236px, and a tap on
@@ -235,8 +241,10 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
   const filtered = state.query.trim() !== "";
   /** The rows, in the order the arrow keys go through them. */
   // The phone bar's block-type list leaves out the last group, whose blocks change no block's type.
-  const groups = state.current === null ? SLASH_ROWS : BLOCK_TYPE_GROUPS;
-  const rows: SlashRow[] = filtered ? slashMatches(state.query) : groups.flat();
+  // Inside a callout, the "/" menu has no "Callout".
+  const [inside] = useState(() => inCallout(editor.state, state.range.from));
+  const groups = state.current === null ? slashGroups(inside) : BLOCK_TYPE_GROUPS;
+  const rows: SlashRow[] = filtered ? slashMatches(state.query, inside) : groups.flat();
   const headingsAt = rows.indexOf(HEADINGS_ROW);
   const [place, setPlace] = useState<Place>(() => startOf(state, rows));
   // On desktop the six open at the side of "Headings" where there's room, and in place under it
