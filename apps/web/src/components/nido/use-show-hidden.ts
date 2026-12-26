@@ -30,6 +30,12 @@ function setShowHidden(showHidden: boolean) {
   for (const listener of listeners) listener();
 }
 
+/** Stories call this after clearing storage to refresh the cached choice and notify listeners. */
+export function resetShowHiddenForTests() {
+  current = readStored(STORAGE_KEY, isBoolean) ?? false;
+  for (const listener of listeners) listener();
+}
+
 /** The peek as this browser has it now, for reads started outside React. */
 export function showsHidden(): boolean {
   return current;
