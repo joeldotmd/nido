@@ -628,7 +628,11 @@ export const ChatAsking: Story = {
     const card = await canvas.findByRole("region", { name: "Permission request" }, loaded);
     await expect(within(card).getByRole("button", { name: "Allow once" })).toBeVisible();
     await expect(within(card).getByRole("button", { name: "Deny" })).toBeVisible();
-    const waiting = canvas.getByText("Waiting for permission").closest("li");
+    // The status line above the box says it too, so the row is found among the reply's steps.
+    const waiting = canvas
+      .getAllByText("Waiting for permission")
+      .map((words) => words.closest("li"))
+      .find((row) => row !== null);
     await expect(waiting).toHaveTextContent("Waiting for permissionEdit .env");
     await expect(canvas.queryByText("Editing")).toBeNull();
   },

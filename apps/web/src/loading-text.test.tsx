@@ -1,6 +1,7 @@
 import { composeStories } from "@storybook/react-vite";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import * as chatView from "./components/chats/ChatView.stories";
 import * as contentsGrid from "./components/nido/ContentsGrid.stories";
 import * as contentsTable from "./components/nido/ContentsTable.stories";
 import * as fileCard from "./components/nido/preview/FileCard.stories";
@@ -18,6 +19,7 @@ const loadingStories = {
   ...prefixed("SidebarRows", composeStories(sidebarRowsSkeleton)),
   ...prefixed("Text", composeStories(textSkeleton)),
   ...prefixed("Source", composeStories(sourceViewerPlaceholder)),
+  ChatViewLoading: composeStories(chatView).Loading,
   ContentsGridLoading: composeStories(contentsGrid).Loading,
   ContentsTableLoading: composeStories(contentsTable).Loading,
   FileCardLoading: composeStories(fileCard).Loading,
