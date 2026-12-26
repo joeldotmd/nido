@@ -173,11 +173,37 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+      # GitHub had no job logs for the runs that froze. Keep separate files so we can
+      # compare story times with memory use and the five largest processes by RSS (KiB).
+      - name: Watch memory
+        run: |
+          echo "NIDO_STORY_EVENTS=$RUNNER_TEMP/story-events.log" >> "$GITHUB_ENV"
+          nohup bash -c 'while true; do free -m | awk "/^Mem:/ { print \$3, \$2 }"
+            echo "top at $(date +%T):" $(ps -eo rss=,comm= --sort=-rss | head -n 5); sleep 5; done' \
+            > "$RUNNER_TEMP/memory.log" 2>&1 &
+      # Passing jobs took 7m to 14m. Stop the tests at 25m to leave time for the upload.
       # `scripts/already-tested.ts` reads this step's name and conclusion from a pull request run.
       - name: Run the tests
+        timeout-minutes: 25
         uses: ./.github/actions/check
         with:
           part: stories
+      # Try to upload both logs even if the test step times out.
+      - name: Keep the memory and story logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: story-logs-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/memory.log
+            ${{ runner.temp }}/story-events.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Show peak memory
+        if: always()
+        run: >-
+          sort -n "$RUNNER_TEMP/memory.log" | tail -n 1 |
+          awk '{ print "Peak memory in use on this machine (free -m):", $1 "MB of", $2 "MB" }'
 
   # Playwright keeps each file together within a screen size. Different sizes can land
   # on different shards. Let all three shards finish even if one fails.

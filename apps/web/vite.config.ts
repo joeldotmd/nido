@@ -16,6 +16,7 @@ import {
 import { collectIconThemeAssetPaths } from "./src/lib/vscode-icon-theme-manifest.ts";
 import { nidoIconData } from "./icon-data/icon-data-plugin.ts";
 import { compressedCopiesPlugin } from "./compressed-copies/compressed-copies-plugin.ts";
+import { StoryEvents, storyStarted } from "./.storybook/story-events.ts";
 import { storyTimeout } from "./.storybook/story-limits.ts";
 import { testWorkers } from "./src/test/test-workers.ts";
 
@@ -77,6 +78,11 @@ const workerCap = testWorkers(process.env);
 // project list, so keep the unit project with no matching files and allow an empty run.
 const skipUnitTests = process.env.NIDO_SKIP_WEB_UNIT_TESTS === "1";
 const storyWorkers = workerCap ?? (process.env.CI ? 2 : undefined);
+// Only the Story tests job sets NIDO_STORY_EVENTS. Keep Vitest's usual reporters
+// so GitHub still shows test failures alongside the separate story log.
+const storyEvents = process.env.NIDO_STORY_EVENTS;
+const storyEventsSetup = storyEvents ? ["./.storybook/story-events-setup.ts"] : [];
+const storyEventsCommands = storyEvents ? { storyStarted: storyStarted(storyEvents) } : undefined;
 const browserTestProjects: TestProjectInlineConfiguration[] =
   process.env.NIDO_SKIP_BROWSER_TESTS === "1"
     ? []
@@ -93,8 +99,10 @@ const browserTestProjects: TestProjectInlineConfiguration[] =
             name: "storybook",
             testTimeout: STORY_TIMEOUT,
             maxWorkers: storyWorkers,
+            setupFiles: storyEventsSetup,
             browser: {
               enabled: true,
+              commands: storyEventsCommands,
               headless: true,
               provider: playwright({ contextOptions: { reducedMotion: "reduce" } }),
               instances: [{ browser: "chromium" }],
@@ -113,8 +121,10 @@ const browserTestProjects: TestProjectInlineConfiguration[] =
             name: "storybook-motion",
             testTimeout: STORY_TIMEOUT,
             maxWorkers: storyWorkers,
+            setupFiles: storyEventsSetup,
             browser: {
               enabled: true,
+              commands: storyEventsCommands,
               headless: true,
               provider: playwright({}),
               instances: [{ browser: "chromium" }],
@@ -257,6 +267,9 @@ export default defineConfig({
   },
   test: {
     passWithNoTests: skipUnitTests,
+    reporters: storyEvents
+      ? [...configDefaults.reporters, new StoryEvents(storyEvents)]
+      : configDefaults.reporters,
     projects: [
       {
         extends: true,
