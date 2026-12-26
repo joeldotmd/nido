@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
@@ -76,6 +77,34 @@ describe("the built Web app", () => {
     expect(response.headers["content-type"]).toContain("javascript");
     expect(response.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
     expect(response.body).toBe(SCRIPT);
+  });
+
+  test("sends a script's compressed copy to a browser that accepts it", async () => {
+    const script = join(webAppPath, "assets", "index-Ab12Cd34.js");
+    await writeFile(`${script}.br`, brotliCompressSync(SCRIPT));
+    await writeFile(`${script}.gz`, gzipSync(SCRIPT));
+    const app = await start();
+    const url = "/assets/index-Ab12Cd34.js";
+    const decoders = { br: brotliDecompressSync, gzip: gunzipSync };
+    for (const [accept, encoding] of [
+      ["gzip, deflate, br", "br"],
+      ["gzip", "gzip"],
+    ] as const) {
+      const response = await get(app, url, { "accept-encoding": accept });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["content-encoding"]).toBe(encoding);
+      expect(response.headers["content-type"]).toContain("javascript");
+      expect(response.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+      expect(String(response.headers.vary).toLowerCase()).toBe("accept-encoding");
+      expect(decoders[encoding](response.rawPayload).toString("utf8")).toBe(SCRIPT);
+    }
+    const plain = await get(app, url);
+    expect(plain.headers["content-encoding"]).toBeUndefined();
+    expect(plain.body).toBe(SCRIPT);
+    const page = await get(app, "/n/Personal", { "accept-encoding": "gzip, br" });
+    expect(page.headers["content-encoding"]).toBeUndefined();
+    expect(page.headers["cache-control"]).toBe("no-cache");
+    expect(page.body).toBe(INDEX);
   });
 
   test("keeps /v1 as it was: the routes, and the same JSON 404 for an unknown address", async () => {
