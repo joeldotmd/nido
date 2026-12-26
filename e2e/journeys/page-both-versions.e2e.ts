@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { editorSelection, endOf, openPage, saved } from "../support/page-typing.js";
+import { endOf, openPage, saved, selectBlock } from "../support/page-typing.js";
 import { openSidebar } from "../support/workspace.js";
 import { expect, layout, test } from "../support/fixtures.js";
 
@@ -30,8 +30,7 @@ async function bothChange(
   });
   let text = opened;
   for (const { words, mine, theirs } of changes) {
-    await endOf(page, words);
-    await page.keyboard.press("Shift+Home");
+    await selectBlock(page, words);
     await page.keyboard.type(mine);
     text = text.replace(words, theirs);
   }
@@ -177,18 +176,6 @@ test("two pairs: one toast each, the pair with the cursor in front and bordered"
   const text = await saved(page, file);
   expect(text).toContain("One is at six.\n\nBetween.\n\nTwo is at ten.\n\nEnd.\n");
 });
-
-// An editor update can undo Shift+Home. Check the editor’s selection before replacing the text.
-async function selectBlock(page: Page, words: string) {
-  await expect(async () => {
-    await endOf(page, words);
-    await page.keyboard.press("Shift+Home");
-    expect(await editorSelection(page)).toEqual({
-      from: { text: words, offset: 0 },
-      to: { text: words, offset: words.length },
-    });
-  }).toPass({ timeout: 10_000 });
-}
 
 // Type the second edit while the first save waits. Keeping both versions of the first
 // paragraph shifts the remaining paragraphs down one position.

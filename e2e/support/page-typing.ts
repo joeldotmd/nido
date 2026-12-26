@@ -79,6 +79,21 @@ export async function endOf(page: Page, words: string) {
   }).toPass({ timeout: 10_000 });
 }
 
+/** Select the entire block and check the selection in the editor before typing. */
+export async function selectBlock(page: Page, words: string) {
+  // An editor update can undo Shift+Home before the editor registers the selection.
+  // Poll briefly before pressing the keys again. A one-second pause between edits
+  // can cause the first change to save on its own.
+  const whole = { from: { text: words, offset: 0 }, to: { text: words, offset: words.length } };
+  await expect(async () => {
+    await endOf(page, words);
+    await page.keyboard.press("Shift+Home");
+    await expect
+      .poll(() => editorSelection(page), { timeout: 1_000, intervals: [10, 20, 50] })
+      .toEqual(whole);
+  }).toPass({ timeout: 10_000 });
+}
+
 /** Puts the cursor at the start of the block saying `words`, as the editor has it. */
 export async function startOf(page: Page, words: string) {
   await endOf(page, words);
