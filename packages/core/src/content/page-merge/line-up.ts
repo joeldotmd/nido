@@ -17,9 +17,10 @@ export type StartPieceResult =
    */
   | { status: "deleted-outside"; after: number | null }
   /**
-   * New pieces are where it was, but which one it became isn't certain. `current` lists them, and
-   * they're in `PageLineUp.added` too. `inItsPlace` is set only when as many pieces arrived as
-   * left and each pair, in order, is surely one block's two versions (`allSure`).
+   * The new pieces in this stretch appear in both `current` and `PageLineUp.added`. When every
+   * original piece has a clear match in order, `inItsPlace` identifies its other version.
+   * `allSure` checks equal counts. `sureAmongMore` allows extra pieces between matches or at
+   * either end.
    */
   | { status: "cant-place"; after: number | null; current: number[]; inItsPlace?: number };
 
@@ -205,13 +206,34 @@ export function lineUpKeys(
         gone.map((index) => startKeys[index]!),
         fresh.map((index) => currentKeys[index]!),
       );
+    // With equal counts, matches line up by position. An insertion can shift the matches,
+    // so use their actual positions when the new stretch is longer.
+    const partners = sure
+      ? gone.map((_, order) => order)
+      : !limitReached &&
+          gone.length === left.length &&
+          fresh.length === came.length &&
+          gone.length > 0 &&
+          gone.length < fresh.length &&
+          fresh.length <= MAX_SURE_RUN
+        ? sureAmongMore(
+            gone.map((index) => startKeys[index]!),
+            fresh.map((index) => currentKeys[index]!),
+            (from, to) => sameKind(gone[from]!, fresh[to]!),
+          )
+        : null;
     gone.forEach((index, order) => {
       const place = limitReached ? foundBefore[index]! : after;
       results[index] =
         fresh.length === 0
           ? { status: "deleted-outside", after: place }
-          : sure
-            ? { status: "cant-place", after: place, current: fresh, inItsPlace: fresh[order]! }
+          : partners
+            ? {
+                status: "cant-place",
+                after: place,
+                current: fresh,
+                inItsPlace: fresh[partners[order]!]!,
+              }
             : { status: "cant-place", after: place, current: fresh };
     });
   }
@@ -264,6 +286,54 @@ function allSure(left: string[], right: string[]): boolean {
         row === column || wordsAlike(words, other, Math.min(own[row]!, own[column]!)) === 0,
     ),
   );
+}
+
+/**
+ * Return the new index of each original piece, in order. Each needs exactly one candidate
+ * of the same kind that shares at least half the longer version's words in order. Return null
+ * for the whole stretch if any match is missing, ambiguous, out of order, or tied or beaten
+ * by another pairing.
+ */
+function sureAmongMore(
+  left: string[],
+  right: string[],
+  sameKind: (left: number, right: number) => boolean,
+): number[] | null {
+  // Only the pieces' own words: their kind, in the key, would be a word alike in every pair.
+  const textWords = (key: string) => wordsOf(key.slice(key.indexOf("\u0000") + 1));
+  const leftWords = left.map(textWords);
+  const rightWords = right.map(textWords);
+  const partners: number[] = [];
+  const own: number[] = [];
+  for (const [row, words] of leftWords.entries()) {
+    let partner: number | null = null;
+    let score = 0;
+    for (const [column, other] of rightWords.entries()) {
+      if (!sameKind(row, column)) continue;
+      const half = Math.ceil(Math.max(words.length, other.length) / 2);
+      const alike = half === 0 ? 0 : wordsAlike(words, other, half);
+      if (alike === 0) continue;
+      if (partner !== null) return null;
+      partner = column;
+      score = alike;
+    }
+    if (partner === null || partner <= (partners[partners.length - 1] ?? -1)) return null;
+    partners.push(partner);
+    own.push(score);
+  }
+  const ownOf = (column: number) => {
+    const row = partners.indexOf(column);
+    return row < 0 ? Infinity : own[row]!;
+  };
+  return leftWords.every((words, row) =>
+    rightWords.every(
+      (other, column) =>
+        column === partners[row] ||
+        wordsAlike(words, other, Math.min(own[row]!, ownOf(column))) === 0,
+    ),
+  )
+    ? partners
+    : null;
 }
 
 /**

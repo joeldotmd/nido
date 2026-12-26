@@ -140,6 +140,48 @@ describe("lining up two versions of a Page", () => {
     }
   });
 
+  test("matches edited paragraphs and list items even when new text appears beside them", () => {
+    const start = page("Top", "One is at eight in the hall.", "End");
+    for (const current of [
+      page("Top", "Top note.", "One is at six in the hall.", "End"),
+      page("Top", "One is at six in the hall.", "Below note.", "End"),
+      page("Top", "# Plan", "Another line.", "One is at six in the hall.", "Below.", "End"),
+    ]) {
+      const { results, current: pieces } = lineUpPage(start, current);
+      const result = results[1];
+      if (result?.status !== "cant-place" || result.inItsPlace === undefined) {
+        throw new Error(`not named in ${JSON.stringify(current)}: ${JSON.stringify(result)}`);
+      }
+      expect(pieces[result.inItsPlace]!.text).toBe("One is at six in the hall.");
+    }
+    const items = lineUpPage(
+      "- Alpha stays.\n- One is at eight in the hall.\n- End.\n",
+      "- Alpha stays.\n- New item.\n- One is at six in the hall.\n- End.\n",
+    );
+    expect(items.results[1]).toMatchObject({ status: "cant-place", inItsPlace: 2 });
+  });
+
+  test("leaves the stretch unmatched after a tie, a split, or a neighboring deletion", () => {
+    const two = lineUpPage(
+      page("Top", "One is at eight in the hall.", "End"),
+      page("Top", "One is at six in the hall.", "One is at five in the hall.", "End"),
+    );
+    expect(two.results[1]).not.toHaveProperty("inItsPlace");
+    // Neither part of the split sentence shares enough words with the original.
+    const split = lineUpPage(
+      page("Top", "One is at eight in the hall.", "End"),
+      page("Top", "One is at six.", "In the hall.", "End"),
+    );
+    expect(split.results[1]).not.toHaveProperty("inItsPlace");
+    // Deleting the neighboring paragraph leaves two originals and only one possible match.
+    const gone = lineUpPage(
+      page("Alpha stays here.", "One is at eight in the hall.", "End"),
+      page("One is at six in the hall.", "End"),
+    );
+    expect(gone.results[0]).not.toHaveProperty("inItsPlace");
+    expect(gone.results[1]).not.toHaveProperty("inItsPlace");
+  });
+
   test("names no piece in a run where one of them isn't sure", () => {
     const { results } = lineUpPage(
       page("One is at eight in the hall.", "Two is at nine in the yard."),
@@ -268,14 +310,14 @@ describe("lining up two versions of a Page", () => {
     expect(added).toEqual([1]);
   });
 
-  test("can't place several pieces replaced by several", () => {
+  test("matches both edited paragraphs when a third paragraph is added", () => {
     const { results, added } = lineUpPage(
       page("Top", "One", "Two", "End"),
       page("Top", "One, edited", "Two, edited", "Three", "End"),
     );
     expect(results.slice(1, 3)).toEqual([
-      { status: "cant-place", after: 0, current: [1, 2, 3] },
-      { status: "cant-place", after: 0, current: [1, 2, 3] },
+      { status: "cant-place", after: 0, current: [1, 2, 3], inItsPlace: 1 },
+      { status: "cant-place", after: 0, current: [1, 2, 3], inItsPlace: 2 },
     ]);
     expect(added).toEqual([1, 2, 3]);
   });

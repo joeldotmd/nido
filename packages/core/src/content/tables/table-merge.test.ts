@@ -214,6 +214,28 @@ describe("a table changed on both sides, row by row", () => {
     expect(result.report.tableRows[0]!.rows.every((row) => row.kind === "kept")).toBe(true);
   });
 
+  test("pairs both versions of the edited row when another row is inserted above it", () => {
+    const lines = START.split("\n");
+    lines.splice(2, 1, "| fig   | 9   | sweet |", "| apple | 5   | red   |");
+    const current = lines.join("\n");
+    const result = merge(
+      START,
+      current,
+      tableEdit(START, "b0", [0, { keep: 1, change: { 1: "10" } }, 2, 3]),
+    );
+    expect(result.text).toBe(`| Fruit | Qty | Note  |
+| ----- | --- | ----- |
+| fig   | 9   | sweet |
+| apple | 5   | red   |
+| apple | 10  | red   |
+| pear  | 2   | green |
+| plum  | 3   | dark  |
+`);
+    expect(result.report.tableRows).toEqual([
+      { table: "b0", rows: [{ kind: "kept-both", theirs: 2, mine: 3 }] },
+    ]);
+  });
+
   test("a row gone and another come next to mine: mine kept quietly, no row named", () => {
     const start = `| Name | Topic  | Day     |
 | ---- | ------ | ------- |
