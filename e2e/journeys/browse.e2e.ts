@@ -262,6 +262,29 @@ test("resizes the left panel from its edge and keeps its width after a reload", 
   expect((await panel.boundingBox())!.width).toBe(before + 32);
 });
 
+test("lets the left panel expand until the main panel reaches its minimum width", async ({
+  page,
+  nido,
+}) => {
+  await page.goto(nido.nestPath);
+  const panel = page.getByRole("complementary", { name: "Left panel" });
+  const main = page.locator('section[data-panel="main"]');
+  await expect(panel).toBeVisible();
+  // End takes all the room the main panel can give: there's no largest width.
+  await panel.getByRole("separator", { name: "Left panel width" }).focus();
+  await page.keyboard.press("End");
+  await expect.poll(async () => Math.round((await main.boundingBox())!.width)).toBe(240);
+  const widest = (await panel.boundingBox())!.width;
+  expect(widest).toBeGreaterThan(480);
+  // Home narrows it to that same smallest width.
+  await page.keyboard.press("Home");
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBe(240);
+  await page.keyboard.press("End");
+  await page.reload();
+  await expect(panel).toBeVisible();
+  expect((await panel.boundingBox())!.width).toBe(widest);
+});
+
 test(
   "switches contexts on the activity bar, the list and the main panel with them",
   layout,

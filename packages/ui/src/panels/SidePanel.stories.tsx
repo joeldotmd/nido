@@ -4,7 +4,7 @@ import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import { Button } from "../components/button";
 import { UiIcon } from "../icons/UiIcon";
 import { cn } from "../cn";
-import { SIDE_PANEL_WIDTH, SidePanel, type SidePanelPosition } from "./SidePanel";
+import { PANEL_MIN_WIDTH, SIDE_PANEL_WIDTH, SidePanel, type SidePanelPosition } from "./SidePanel";
 
 /**
  * A side panel beside a main panel, with a button that opens it again once it's closed: its top
@@ -81,7 +81,7 @@ const meta = {
       story: { inline: false, height: "28rem" },
       description: {
         component:
-          "A panel at the left or right edge of the window (`position`), beside the main panel, such as the Explorer on the left and an item's details on the right. Its top row holds its toggle at the panel's outer end and the shown view's header; below it, its activity bar sits at its outer edge beside the view. Maximized, it fills the window, with no resize edge and no toggle. Beside the main panel it keeps the width it's given; dragging its inner edge resizes it, as do the arrow keys, Home and End once the edge has focus. It never takes more than half the window. On narrow screens (`beside` off) it slides in from its own edge over a dimmed page, as a dialog, and on a phone it fills the screen: Escape, its toggle or a tap on the dimmed page closes it. Screen readers call it \"Left panel\" or \"Right panel\" either way.",
+          "A panel at the left or right edge of the window (`position`), beside the main panel, such as the Explorer on the left and an item's details on the right. Its top row holds its toggle at the panel's outer end and the shown view's header; below it, its activity bar sits at its outer edge beside the view. Maximized, it fills the window, with no resize edge and no toggle. Beside the main panel it keeps the width it's given; dragging its inner edge resizes it, as do the arrow keys, Home and End once the edge has focus. Side-by-side panels each keep at least 240 px. A side panel can expand until the main panel reaches that minimum. On narrow screens (`beside` off) it slides in from its own edge over a dimmed page, as a dialog, and on a phone it fills the screen: Escape, its toggle or a tap on the dimmed page closes it. Screen readers call it \"Left panel\" or \"Right panel\" either way.",
       },
     },
   },
@@ -112,11 +112,11 @@ export const CloseAndOpen: Story = {
 };
 
 /**
- * The arrow keys move the inner edge, widening the panel toward the main panel, and Home and End
- * give the smallest and largest widths.
+ * The arrow keys move the inner edge, widening the panel toward the main panel. Home gives the
+ * smallest width, and End the largest the room allows: all of it but one panel's smallest width.
  */
 function resizeWithKeys(position: SidePanelPosition): Story["play"] {
-  const { min, initial, max } = SIDE_PANEL_WIDTH[position];
+  const { min, initial } = SIDE_PANEL_WIDTH[position];
   const [wider, narrower] =
     position === "right" ? ["{ArrowLeft}", "{ArrowRight}"] : ["{ArrowRight}", "{ArrowLeft}"];
   return async ({ canvasElement }) => {
@@ -132,7 +132,10 @@ function resizeWithKeys(position: SidePanelPosition): Story["play"] {
     // With reduced motion every change still takes 1ms, so the width settles a moment later.
     await waitFor(() => expect(panel.getBoundingClientRect().width).toBe(min));
     await userEvent.keyboard("{End}");
-    await expect(edge).toHaveAttribute("aria-valuenow", String(max));
+    const room = panel.parentElement!.clientWidth;
+    await expect(edge).toHaveAttribute("aria-valuenow", String(room - PANEL_MIN_WIDTH));
+    await expect(edge).toHaveAttribute("aria-valuemax", String(room - PANEL_MIN_WIDTH));
+    await waitFor(() => expect(panel.getBoundingClientRect().width).toBe(room - PANEL_MIN_WIDTH));
   };
 }
 

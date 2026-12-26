@@ -318,8 +318,17 @@
   --bar-mode-padding-x: calc(var(--size-unit) * 2);
   --bar-mode-gap: calc(var(--size-unit) * 1);
   --bar-status-gap: calc(var(--size-unit) * 1);
-  /* The room the main panel always keeps between the side panels, which give way to it. */
-  --main-panel-min-width: calc(var(--fixed-unit) * 80);
+  /*
+   * Scrollbars: a thin rounded thumb, wider while the pointer is on it, in a strip that stays
+   * wide enough to grab, with a faint track then. They're the text color, faint, so they suit
+   * light and dark.
+   */
+  --scrollbar-size: calc(var(--fixed-unit) * 2.5);
+  --scrollbar-thumb-size: calc(var(--fixed-unit) * 1);
+  --scrollbar-thumb-size-hover: calc(var(--fixed-unit) * 2);
+  --scrollbar-thumb: color-mix(in oklch, var(--foreground) 25%, transparent);
+  --scrollbar-thumb-hover: color-mix(in oklch, var(--foreground) 40%, transparent);
+  --scrollbar-track: color-mix(in oklch, var(--foreground) 6%, transparent);
   /* The side panels: a header row, the edge, and the Details in the right one. */
   --panel-header-height: calc(var(--fixed-unit) * 10);
   --panel-header-padding-start: calc(var(--fixed-unit) * 4);
