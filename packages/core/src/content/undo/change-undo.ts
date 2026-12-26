@@ -8,6 +8,8 @@ import { TrashError } from "../trash-types.js";
 import { executeContentTransfer, planContentTransfer } from "../transfer.js";
 import { hashFile } from "../transfer-filesystem.js";
 import { snapshotDigestAt } from "../transfer-snapshot.js";
+import { readPageTitleAndName, retitlePage, type RetitleRecord } from "../page-retitle.js";
+import type { TitleAndName } from "../page-title-write.js";
 import { transferCanBeUndone } from "../transfer-state.js";
 import type { ContentTransferConflict, TransferAuthority } from "../transfer-types.js";
 import { findChange, type Change, type ChangeKind } from "./change-lookup.js";
@@ -60,6 +62,26 @@ async function assertInTrash(context: UndoContext, entryId: string, path: string
 
 type TransferRecord = Extract<Change, { kind: "transfer" }>["record"];
 
+/** Refuse undo if the saved title or folder name has changed since this edit. */
+async function assertTitleUnchanged(context: UndoContext, path: string, record: RetitleRecord) {
+  const now = await readPageTitleAndName(context.nestRoot, path).catch(() => null);
+  if (now?.title !== record.after.title || now?.name !== record.after.name) {
+    throw new UndoError("changed", undoText.changed(path));
+  }
+}
+
+/** Return the move's title change, or null if the move has no linked title change. */
+async function renameRetitle(
+  record: TransferRecord,
+  context: UndoContext,
+): Promise<RetitleRecord | null> {
+  if (!record.retitleId) return null;
+  const change = await findChange(context.nestRoot, record.retitleId);
+  if (change?.kind !== "retitle")
+    throw new UndoError("changed", undoText.changed(record.targetPath));
+  return change.record;
+}
+
 /**
  * Refuses a transfer that can't be undone. One finished by recovery is refused, since its record
  * can't say whether a Replace moved something to trash, unless `replacedNothing`: an undo's own
@@ -92,19 +114,28 @@ async function checkTransfer(
   if (record.replacedTrashEntryId) {
     await assertInTrash(context, record.replacedTrashEntryId, record.targetPath);
   }
+  const retitle = await renameRetitle(record, context);
+  if (retitle) await assertTitleUnchanged(context, record.targetPath, retitle);
 }
 
 /** Each kind of change knows its undo: the opposite action, until history can restore it exactly. */
 export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind: K }>> } = {
   transfer: {
     check: ({ record }, context) => checkTransfer(record, context, false),
-    // A copy goes to the trash. A move goes back. Then what a Replace moved to trash comes back.
-    async plan({ record }) {
+    // Trash a copy or reverse a move, including any linked title change. Then restore any item that
+    // Replace sent to the trash.
+    async plan({ record }, context) {
       const actions: UndoAction[] = [];
       if (record.operation === "copy") {
         actions.push({ action: "trash", path: record.targetPath });
       } else if (record.source.scope === "nest") {
-        actions.push({ action: "move", from: record.targetPath, to: record.source.path });
+        const retitle = await renameRetitle(record, context);
+        actions.push({
+          action: "move",
+          from: record.targetPath,
+          to: record.source.path,
+          ...(retitle ? { retitle: retitle.before } : {}),
+        });
       } else {
         throw new UndoError("other-nest", undoText.otherNest(record.targetPath));
       }
@@ -193,6 +224,12 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
       return actions;
     },
   },
+  retitle: {
+    check: ({ record }, context) => assertTitleUnchanged(context, record.path, record),
+    async plan({ record }) {
+      return [{ action: "retitle", path: record.path, ...record.before }];
+    },
+  },
   delete: {
     async check({ record }) {
       throw new UndoError("deleted", undoText.deleted(record.path));
@@ -226,6 +263,8 @@ export function checkChange(change: Change, context: UndoContext): Promise<void>
       return CHANGE_UNDO.undo.check(change, context);
     case "delete":
       return CHANGE_UNDO.delete.check(change, context);
+    case "retitle":
+      return CHANGE_UNDO.retitle.check(change, context);
   }
 }
 
@@ -243,6 +282,8 @@ export function planChange(change: Change, context: UndoContext): Promise<UndoAc
       return CHANGE_UNDO.undo.plan(change, context);
     case "delete":
       return CHANGE_UNDO.delete.plan(change, context);
+    case "retitle":
+      return CHANGE_UNDO.retitle.plan(change, context);
   }
 }
 
@@ -300,29 +341,60 @@ export async function runAction(action: UndoAction, context: UndoContext): Promi
     }
     return { action: "restore", id: result.changeId, path: result.path };
   }
-  return move(context, action.from, action.to);
+  if (action.action === "retitle") {
+    const { title, name } = action;
+    const record = await retitlePage(context.nestRoot, action.path, { title, name }, options).catch(
+      (error: unknown) => {
+        throw refusal(error);
+      },
+    );
+    return { action: "retitle", id: record.id, path: record.path };
+  }
+  return move(context, action.from, action.to, action.retitle);
 }
 
 /** Moves the item at `from` to `to`, as `nido move` does, links updated again. */
-async function move(context: UndoContext, from: string, to: string): Promise<UndoStep> {
+async function move(
+  context: UndoContext,
+  from: string,
+  to: string,
+  retitle?: TitleAndName,
+): Promise<UndoStep> {
   const source = absolute(context.nestRoot, from);
+  // Restore the title before moving the folder so the move includes the restored metadata.
+  const retitled = retitle
+    ? await retitlePage(context.nestRoot, from, retitle, context).catch((error: unknown) => {
+        throw refusal(error);
+      })
+    : null;
+  const putBack = async () => {
+    if (retitled) {
+      await retitlePage(context.nestRoot, from, retitled.before, context).catch(() => undefined);
+    }
+  };
   const plan = await planContentTransfer(
     "move",
     dirname(source),
     basename(source),
     context.nestRoot,
     to,
-  ).catch((error: unknown) => {
+  ).catch(async (error: unknown) => {
+    await putBack();
     throw refusal(error);
   });
   const [conflict] = plan.conflicts;
-  if (conflict) throw new UndoError("refused", undoText.refused(conflictReason(conflict)));
+  if (conflict) {
+    await putBack();
+    throw new UndoError("refused", undoText.refused(conflictReason(conflict)));
+  }
   const result = await executeContentTransfer(plan, {
     confirmed: true,
     planId: plan.id,
     authority: context.authority,
+    ...(retitled ? { retitleId: retitled.id } : {}),
   });
   if (result.status === "blocked") {
+    await putBack();
     const [blocked] = result.conflicts;
     throw new UndoError(
       "refused",
@@ -332,7 +404,10 @@ async function move(context: UndoContext, from: string, to: string): Promise<Und
   if (result.status === "interrupted") {
     const message = undoText.refused(`moving \`${from}\` back stopped: ${result.message}`);
     // Rolled back, nothing moved. Otherwise it's partway, and recovery finishes it.
-    if (result.recovery === "rolled-back") throw new UndoError("refused", message);
+    if (result.recovery === "rolled-back") {
+      await putBack();
+      throw new UndoError("refused", message);
+    }
     throw new UndoMoveStopped(result.id, message);
   }
   return { action: "move", id: result.id, from, to };

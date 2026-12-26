@@ -5,13 +5,25 @@ import { TransferAuthoritySchema, type TransferAuthority } from "../transfer-typ
 const IdSchema = z.string().refine(isValidUuidv7, "Expected UUIDv7");
 
 /**
- * One opposite action an undo plans before it starts: move an item, move one to the trash, or
- * restore a trash entry. Paths are Nest-relative.
+ * One opposite action an undo plans before it starts: move an item, move one to the trash, restore
+ * a trash entry, or put a page's saved title and name back. Paths are Nest-relative.
  */
 export const UndoActionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("move"), from: z.string(), to: z.string() }),
+  z.object({
+    action: z.literal("move"),
+    from: z.string(),
+    to: z.string(),
+    /** Restore these values just before moving the folder back. */
+    retitle: z.object({ title: z.string().nullable(), name: z.string().nullable() }).optional(),
+  }),
   z.object({ action: z.literal("trash"), path: z.string() }),
   z.object({ action: z.literal("restore"), entryId: IdSchema, path: z.string() }),
+  z.object({
+    action: z.literal("retitle"),
+    path: z.string(),
+    title: z.string().nullable(),
+    name: z.string().nullable(),
+  }),
 ]);
 export type UndoAction = z.infer<typeof UndoActionSchema>;
 
@@ -23,6 +35,7 @@ export const UndoStepSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("move"), id: IdSchema, from: z.string(), to: z.string() }),
   z.object({ action: z.literal("trash"), id: IdSchema, path: z.string() }),
   z.object({ action: z.literal("restore"), id: IdSchema, path: z.string() }),
+  z.object({ action: z.literal("retitle"), id: IdSchema, path: z.string() }),
 ]);
 export type UndoStep = z.infer<typeof UndoStepSchema>;
 

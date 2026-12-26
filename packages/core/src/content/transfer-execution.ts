@@ -506,7 +506,7 @@ async function runPlannedTransfer(
 
   const startedAt = now();
   const tx: TransferTransaction = {
-    schema: "nido.transfer-transaction.v4",
+    schema: "nido.transfer-transaction.v5",
     id: plan.id,
     operation: plan.operation,
     stage: "copying",
@@ -530,6 +530,7 @@ async function runPlannedTransfer(
     linkFiles: plan.links?.files ?? [],
     linkOutcomes: [],
     pendingLinkFile: null,
+    retitleId: approval.retitleId ?? null,
   };
   await refreshTransferRootCatalogs(fs, tx, "on-demand");
   await claimTransfer(tx);

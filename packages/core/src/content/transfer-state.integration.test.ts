@@ -48,6 +48,7 @@ function transaction(nestRootPath: string): TransferTransaction {
     linkFiles: [],
     linkOutcomes: [],
     pendingLinkFile: null,
+    retitleId: null,
   };
 }
 
