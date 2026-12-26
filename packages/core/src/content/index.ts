@@ -301,6 +301,31 @@ export type {
   NewProjectTemplate,
 } from "./content-contract.js";
 export { parseReferenceFile, type ParsedReferenceFile } from "./reference.js";
+export { readCollection, type Collection } from "./fields/collection.js";
+export {
+  FILTER_OPS,
+  RELATIVE_DATES,
+  VIEW_LAYOUTS,
+  viewNameProblem,
+  type CollectionView,
+  type FilterCondition,
+  type FilterGroup,
+  type FilterOp,
+  type RelativeDate,
+  type ViewLayout,
+  type ViewSort,
+} from "./fields/collection-views.js";
+export {
+  FIELD_TYPES,
+  STATUS_GROUPS,
+  type FieldChoice,
+  type FieldDefinition,
+  type FieldIssue,
+  type FieldShow,
+  type FieldType,
+  type StatusGroup,
+} from "./fields/field-definitions.js";
+export { readPageFields, type FieldValue, type PageField } from "./fields/page-fields.js";
 export {
   createNidoPageDocument,
   readNidoPageMetadata,
