@@ -1,0 +1,386 @@
+// A Collection's views, under `nido.collection.views`, in the order they're written:
+//
+//   - name: This week
+//     layout: list
+//     filter:
+//       all:
+//         - {field: due, is: this-week}
+//         - {field: status, not-in-group: done}
+//     sort: [{field: due, order: ascending}]
+//     group: status
+//     show: [status, priority, due]
+//
+// A view, condition, sort or shown field that can't be read is left out with an issue; the file
+// stays as it is.
+
+import { isPlainObject } from "../../settings/settings-evaluate.js";
+import {
+  anyOf,
+  anyOfCode,
+  choiceName,
+  groupList,
+  isCalendarDate,
+  STATUS_GROUPS,
+  type FieldDefinition,
+  type FieldIssue,
+} from "./field-definitions.js";
+import type { Spelling } from "./spelling.js";
+
+export type ViewLayout = "list" | "table" | "board";
+export const VIEW_LAYOUTS: readonly ViewLayout[] = ["list", "table", "board"];
+
+export type FilterOp = "is" | "is-not" | "has" | "in-group" | "not-in-group";
+export const FILTER_OPS: readonly FilterOp[] = ["is", "is-not", "has", "in-group", "not-in-group"];
+
+/** Dates relative to today, for `is` and `is-not` on a date field. */
+export type RelativeDate = "today" | "this-week" | "overdue";
+export const RELATIVE_DATES: readonly RelativeDate[] = ["today", "this-week", "overdue"];
+
+export interface FilterCondition {
+  field: string;
+  op: FilterOp;
+  /** A choice or a status group by name, a date, a relative date, a number or `true`/`false`. */
+  value: string | number | boolean;
+}
+
+/** "All of these" or "Any of these", which can hold groups of their own. */
+export interface FilterGroup {
+  match: "all" | "any";
+  parts: (FilterCondition | FilterGroup)[];
+}
+
+export interface ViewSort {
+  field: string;
+  order: "ascending" | "descending";
+}
+
+export interface CollectionView {
+  name: string;
+  layout: ViewLayout;
+  filter: FilterGroup | null;
+  sort: ViewSort[];
+  /** The status or single choice field a board's columns, or a list's groups, come from. */
+  group: string | null;
+  /** The fields shown, besides the title, in order. */
+  show: string[];
+}
+
+/** What in a name keeps it from naming a view, as "has … in its name" says it. */
+const NAME_FAULTS = [
+  { has: ",", what: "a comma" },
+  { has: '"', what: "a double quote" },
+  { has: "-->", what: "`-->`" },
+  { has: "\n", what: "a line break" },
+  { has: "\r", what: "a line break" },
+];
+
+/**
+ * Why `name` can't name a view, or null when it can. A page's collection block lists its views by
+ * name in an HTML comment, between double quotes and split at commas.
+ */
+export function viewNameProblem(name: string): string | null {
+  if (name.trim() === "") return "A view needs a name.";
+  const fault = NAME_FAULTS.find((known) => name.includes(known.has));
+  return fault ? `A view's name can't have ${fault.what}.` : null;
+}
+
+const isOneOf = <Value extends string>(values: readonly Value[], value: unknown): value is Value =>
+  values.some((known) => known === value);
+
+/**
+ * The conditions and groups one filter can hold. An alias can use a group again and again, so a
+ * short file can hold more than there's time to read.
+ */
+const MAX_FILTER_PARTS = 1000;
+
+/** Reads one view's parts, pushing an issue for each part left out. */
+class ViewReader {
+  private filterParts = 0;
+
+  constructor(
+    private readonly view: string,
+    private readonly fields: readonly FieldDefinition[],
+    private readonly spelling: Spelling,
+    private readonly issues: FieldIssue[],
+  ) {}
+
+  private problem(message: string) {
+    this.issues.push({
+      kind: "view",
+      name: this.view,
+      message: `The view ${this.view} ${message}`,
+    });
+  }
+
+  /**
+   * The field that `holder[key]` names. YAML reads a field's own name as text but `show: [2026]`
+   * as a number, so a number or `true`/`false` here is the text it would be as a name.
+   */
+  private field(holder: object, key: string | number, doing: string): FieldDefinition | null {
+    const written: unknown = Object.getOwnPropertyDescriptor(holder, key)?.value;
+    const name = typeof written === "string" ? written : choiceName(written);
+    if (name === null) {
+      this.problem(`${doing} ${this.spelling.shown(holder, key)}, which isn't a field's name.`);
+      return null;
+    }
+    const field = this.fields.find((known) => known.name === name);
+    if (!field) this.problem(`${doing} \`${name}\`, which the Collection doesn't have.`);
+    return field ?? null;
+  }
+
+  /** Whether `name` is already in `taken`, with an issue when it is. */
+  private twice(name: string, taken: readonly string[], doing: string): boolean {
+    if (!taken.includes(name)) return false;
+    this.problem(`${doing} \`${name}\` twice; the first is kept.`);
+    return true;
+  }
+
+  /**
+   * What `condition[op]` is as `field` reads it, for `is` or `is-not`: a choice or a status by its
+   * name, text as text. Or the issue's wording when it doesn't fit.
+   */
+  private conditionValue(
+    field: FieldDefinition,
+    condition: Record<string, unknown>,
+    op: FilterOp,
+  ): { value: string | number | boolean } | string {
+    const value = condition[op];
+    const text = this.spelling.text(condition, op);
+    const shown = this.spelling.shown(condition, op);
+    switch (field.type) {
+      case "text":
+      case "url":
+        return text === null ? `${shown}, which isn't text` : { value: text };
+      case "number":
+        return typeof value === "number" && Number.isFinite(value)
+          ? { value }
+          : `${shown}, which isn't a number`;
+      case "checkbox":
+        return typeof value === "boolean"
+          ? { value }
+          : `${shown}, which isn't \`true\` or \`false\``;
+      case "date":
+        return isOneOf(RELATIVE_DATES, value) || isCalendarDate(value)
+          ? { value }
+          : `${shown}, which isn't ${anyOf(["a date", ...RELATIVE_DATES])}`;
+      case "single-choice":
+      case "status": {
+        const name = choiceName(text);
+        if (name !== null && field.choices.some((choice) => choice.name === name)) {
+          return { value: name };
+        }
+        return `${shown}, which isn't one of its ${field.type === "status" ? "statuses" : "choices"}`;
+      }
+      case "multi-choice":
+        return `${shown}, which takes \`has\``;
+    }
+  }
+
+  private condition(written: Record<string, unknown>): FilterCondition | null {
+    const ops = FILTER_OPS.filter((op) => Object.hasOwn(written, op));
+    const field = this.field(written, "field", "filters on");
+    if (!field) return null;
+    const [op] = ops;
+    if (op === undefined || ops.length > 1 || Object.keys(written).length !== 2) {
+      this.problem(
+        `has a condition on \`${field.name}\` that needs one of ${anyOfCode(FILTER_OPS)}.`,
+      );
+      return null;
+    }
+    const value = written[op];
+    const looks = `looks for \`${field.name}\``;
+    if (op === "in-group" || op === "not-in-group") {
+      if (field.type !== "status") {
+        this.problem(`${looks} with \`${op}\`, which only a status field takes.`);
+        return null;
+      }
+      if (!isOneOf(STATUS_GROUPS, value)) {
+        const text = this.spelling.text(written, op);
+        const group = text === null ? this.spelling.shown(written, op) : `the group ${text}`;
+        this.problem(`${looks} in ${group}, which isn't ${groupList}.`);
+        return null;
+      }
+      return { field: field.name, op, value };
+    }
+    if (op === "has") {
+      const name = choiceName(this.spelling.text(written, op));
+      if (field.type !== "multi-choice") {
+        this.problem(`${looks} with \`has\`, which only a multi choice field takes.`);
+        return null;
+      }
+      if (name === null || !field.choices.some((choice) => choice.name === name)) {
+        this.problem(
+          `${looks} to have ${this.spelling.shown(written, op)}, which isn't one of its choices.`,
+        );
+        return null;
+      }
+      return { field: field.name, op, value: name };
+    }
+    if (field.type === "multi-choice") {
+      this.problem(`${looks} with \`${op}\`; a multi choice field takes \`has\`.`);
+      return null;
+    }
+    const read = this.conditionValue(field, written, op);
+    if (typeof read === "string") {
+      this.problem(`${looks} to be ${read}.`);
+      return null;
+    }
+    return { field: field.name, op, value: read.value };
+  }
+
+  filter(written: unknown): FilterGroup | null {
+    this.filterParts = 0;
+    const before = this.issues.length;
+    const read = this.filterGroup(written, []);
+    if (this.filterParts <= MAX_FILTER_PARTS) return read;
+    this.issues.length = before;
+    this.problem(`has a filter with more than ${MAX_FILTER_PARTS} conditions.`);
+    return null;
+  }
+
+  /** `holders` are the groups `written` is in: an alias can put one inside itself. */
+  private filterGroup(written: unknown, holders: readonly object[]): FilterGroup | null {
+    if (!isPlainObject(written)) {
+      this.problem("has a filter that isn't `all:` or `any:` with a list of conditions.");
+      return null;
+    }
+    const keys = Object.keys(written);
+    const [match] = keys;
+    const parts = match === undefined ? undefined : written[match];
+    if (keys.length !== 1 || (match !== "all" && match !== "any") || !Array.isArray(parts)) {
+      this.problem("has a filter that isn't `all:` or `any:` with a list of conditions.");
+      return null;
+    }
+    const read: FilterGroup["parts"] = [];
+    const within = [...holders, written];
+    for (const part of parts) {
+      this.filterParts += 1;
+      if (this.filterParts > MAX_FILTER_PARTS) return null;
+      if (isPlainObject(part) && ("all" in part || "any" in part)) {
+        if (within.includes(part)) {
+          this.problem("has a filter with a group that holds itself.");
+          continue;
+        }
+        const group = this.filterGroup(part, within);
+        if (group) read.push(group);
+      } else if (isPlainObject(part) && "field" in part) {
+        const condition = this.condition(part);
+        if (condition) read.push(condition);
+      } else {
+        this.problem("has a condition that isn't `{field: …, is: …}`.");
+      }
+    }
+    return { match, parts: read };
+  }
+
+  sort(written: unknown): ViewSort[] {
+    if (written === undefined || written === null) return [];
+    if (!Array.isArray(written)) {
+      this.problem("has a sort that isn't a list, such as `[{field: due}]`.");
+      return [];
+    }
+    const sorts: ViewSort[] = [];
+    for (const sort of written) {
+      if (!isPlainObject(sort)) {
+        this.problem("has a sort that isn't `{field: …, order: …}`.");
+        continue;
+      }
+      const field = this.field(sort, "field", "sorts by");
+      if (!field) continue;
+      const sorted = sorts.map((kept) => kept.field);
+      if (this.twice(field.name, sorted, "sorts by")) continue;
+      const order = sort.order ?? "ascending";
+      if (order !== "ascending" && order !== "descending") {
+        this.problem(
+          `sorts \`${field.name}\` ${this.spelling.text(sort, "order") ?? `by ${this.spelling.shown(sort, "order")}`}, which isn't \`ascending\` or \`descending\`.`,
+        );
+        continue;
+      }
+      sorts.push({ field: field.name, order });
+    }
+    return sorts;
+  }
+
+  group(view: Record<string, unknown>): string | null {
+    if (view.group === undefined || view.group === null) return null;
+    const field = this.field(view, "group", "groups by");
+    if (!field) return null;
+    if (field.type !== "status" && field.type !== "single-choice") {
+      this.problem(`groups by \`${field.name}\`, which isn't a status or single choice field.`);
+      return null;
+    }
+    return field.name;
+  }
+
+  show(written: unknown): string[] {
+    if (written === undefined || written === null) return [];
+    if (!Array.isArray(written)) {
+      this.problem("has a `show` that isn't a list of fields.");
+      return [];
+    }
+    const shown: string[] = [];
+    for (const at of written.keys()) {
+      const field = this.field(written, at, "shows");
+      if (field && !this.twice(field.name, shown, "shows")) shown.push(field.name);
+    }
+    return shown;
+  }
+}
+
+/** The views in `written`, a `views:` value, checked against the Collection's `fields`. */
+export function readCollectionViews(
+  written: unknown,
+  fields: readonly FieldDefinition[],
+  spelling: Spelling,
+): { views: CollectionView[]; issues: FieldIssue[] } {
+  const views: CollectionView[] = [];
+  const issues: FieldIssue[] = [];
+  const issue = (name: string | null, message: string) =>
+    issues.push({ kind: "view", name, message });
+  if (written === undefined || written === null) return { views, issues };
+  if (!Array.isArray(written)) {
+    issue(null, "The Collection's `views` aren't a list of views.");
+    return { views, issues };
+  }
+  for (const view of written) {
+    if (!isPlainObject(view)) {
+      issue(null, "A view isn't a list of settings, such as `{name: All, layout: table}`.");
+      continue;
+    }
+    // A name that reads as a number or `true`/`false` is its text; spaces at its ends aren't kept.
+    const name = (choiceName(spelling.text(view, "name")) ?? "").trim();
+    if (name === "") {
+      issue(null, "A view has no name.");
+      continue;
+    }
+    const fault = NAME_FAULTS.find((known) => name.includes(known.has));
+    if (fault) {
+      issue(name, `The view “${name}” has ${fault.what} in its name.`);
+      continue;
+    }
+    const { layout } = view;
+    if (!isOneOf(VIEW_LAYOUTS, layout)) {
+      issue(
+        name,
+        layout === undefined || layout === null
+          ? `The view ${name} has no layout: ${anyOfCode(VIEW_LAYOUTS)}.`
+          : `The view ${name} has ${spelling.setting(view, "layout")}, which isn't ${anyOfCode(VIEW_LAYOUTS)}.`,
+      );
+      continue;
+    }
+    if (views.some((kept) => kept.name === name)) {
+      issue(name, `The view ${name} is named twice; the first is kept.`);
+      continue;
+    }
+    const reader = new ViewReader(name, fields, spelling, issues);
+    views.push({
+      name,
+      layout,
+      group: reader.group(view),
+      filter: view.filter === undefined || view.filter === null ? null : reader.filter(view.filter),
+      sort: reader.sort(view.sort),
+      show: reader.show(view.show),
+    });
+  }
+  return { views, issues };
+}
