@@ -175,6 +175,54 @@ describe("the lock around a file's swap", () => {
     expect(await readdir(join(dir, "real"))).toEqual(["plan.md"]);
   });
 
+  test("isn't removed once another writer has taken it over and holds its own", async () => {
+    await mkdir(join(dir, "real"));
+    await symlink(join(dir, "real"), join(dir, "linked"), "junction");
+    const { path, read } = await file(join("real", "plan.md"), "old\n");
+    await writeFile(
+      fileLockPath(path),
+      `${JSON.stringify({ pid: finishedPid(), startedAt: "2026-01-01T00:00:00.000Z" })}\n`,
+    );
+    let renaming!: () => void;
+    const inRename = new Promise<void>((resolve) => (renaming = resolve));
+    let letGo!: () => void;
+    const gate = new Promise<void>((resolve) => (letGo = resolve));
+    const slow: ReplaceFileSystem = {
+      ...nodeFileSystem,
+      rename: async (from, to) => {
+        renaming();
+        await gate;
+        return nodeFileSystem.rename(from, to);
+      },
+    };
+    let first: Promise<string> | undefined;
+    const late: ReplaceFileSystem = {
+      ...nodeFileSystem,
+      writeTextExclusive: async (target, content, mode) => {
+        // This writer has found the old lock. Before it can clear it, the first writer, which
+        // spells the folder another way, clears it, takes its own lock and starts its swap.
+        if (target === fileLockTakeoverPath(path) && !first) {
+          first = outcome(replaceFileText(slow, join(dir, "linked", "plan.md"), "first\n", read));
+          await Promise.race([inRename, first]);
+        }
+        return nodeFileSystem.writeTextExclusive(target, content, mode);
+      },
+    };
+    const second = await outcome(
+      replaceFileText(late, path, "second\n", read, {
+        // It has to wait for the first writer's lock, so only then does that swap finish.
+        wait: async () => {
+          letGo();
+          await first;
+        },
+      }),
+    );
+    letGo();
+    expect([await first, second]).toEqual(["written", "changed"]);
+    expect(await readFile(path, "utf8")).toBe("first\n");
+    expect(await readdir(join(dir, "real"))).toEqual(["plan.md"]);
+  });
+
   test("and a takeover left by a process that stopped are both cleared", async () => {
     const { path, read } = await file("plan.md", "old\n");
     const left = `${JSON.stringify({ pid: finishedPid(), startedAt: "2026-01-01T00:00:00.000Z" })}\n`;
