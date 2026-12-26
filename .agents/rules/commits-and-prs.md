@@ -30,26 +30,27 @@ Before committing, check that the subject matches the actual diff. Change the gr
 | Avoid: subjects that name layers    | Prefer: a subject that names the behavior      |
 | ----------------------------------- | ---------------------------------------------- |
 | `feat(core): add version restore`   |                                                |
-| `feat(api): expose version restore` | `feat(history): restore earlier Page versions` |
+| `feat(api): expose version restore` | `feat(history): restore earlier page versions` |
 | `feat(web): add restore button`     |                                                |
 
 `change-discipline.md` says when a split like this is still right.
 
-Write the subject like this:
+### Commit subjects and PR titles
 
-- **Subject line only**: no body, no footers. The subject alone should tell the story in `git log --oneline`.
-- **Active verb, exact target**: lead with the verb, and name the exact thing that changed: the function, component, file, setting, or message.
-- **Plain words**: no idioms, vague nouns, or lists of nouns without a verb.
-- **The change, not the process**: don't mention review items ("T-14") or how the change came about ("per review").
-- **Same words for the same change**: use them in every area the change touches.
-- **Short**: aim for 72 characters. Commitlint rejects anything over 100.
+Write one line. Commits have no body or footers. Leave out review IDs and process notes.
 
-| Avoid                                                                   | Prefer                                                                    |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `refactor(core): prep atomic text writes logic for sharing`             | `refactor(core): extract writeTextAtomic to its own file`                 |
-| `refactor(web): keep UiIconSource in step with Core's icon source type` | `refactor(web): check that Web and Core icon types match`                 |
-| `feat(web): share one settings status, the notice and inline code`      | `feat(web): share one settings status, and style commands as inline code` |
-| `fix(web): use the Nido symbol as the browser tab icon`                 | `fix(web): replace favicon with the Nido symbol`                          |
+- Start with an imperative verb. Write a headline that names one main result for the person or caller. Leave other results and implementation details for the description. Name a function, type, or file only when the change is about it.
+- Read it aloud. Use everyday words. Avoid idioms and vague nouns. Drop articles wherever the title reads naturally without them. Avoid possessives and apostrophes.
+- Cut trailing explanations. Keep a condition if dropping it would change the meaning.
+- Use the same words for similar changes. Follow “Interface Text” in `.agents/rules/writing-style.md` for capitalization and menu names.
+- Count the whole line, including the prefix. Stay within 72 characters, usually under 60.
+
+| Avoid                                                                   | Prefer                                                                |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `feat(web): add callouts and remove them without losing the text`       | `feat(web): add callouts to block menu`                               |
+| `feat(chats): show what the agent is doing and for how long`            | `feat(chats): show agent steps and duration`                          |
+| `fix(core): keep a paragraph above a list when adding a new first item` | `fix(core): keep paragraphs above lists when adding a new first item` |
+| `feat(core): read a page's fields and a Collection's fields and views`  | `feat(core): read page fields and Collection fields and views`        |
 
 ## Pull Requests
 
@@ -72,7 +73,7 @@ Write the subject like this:
 
 - **Title**: the same format and wording rules as a commit subject (`type(scope): subject`).
 - **Description**: fill in `.github/pull_request_template.md`. The template says what goes in each section.
-- **Voice**: write the title and description in the tone, style, and guidelines described in `writing-style.md`. Casual and direct, like you're explaining the change to a teammate: plain words, short sentences, active verbs, and exact technical names. No filler intros, marketing words, or formal phrasing.
+- **Voice**: write the title and description in the tone, style, and guidelines described in `writing-style.md`. Casual and direct, like you're explaining the change to a teammate: plain words, short sentences, and active verbs. Use exact technical names in descriptions. No filler intros, marketing words, or formal phrasing.
 - **Write for someone who only has the repository**: reviewers and review tools see the code, the commits and the PR, nothing else. Leave out internal plan names (milestones, run labels, review-finding IDs), private notes and paths outside the repository, names of unmerged branches, and roadmap items. Describe the change in terms of the code.
 - **Describe each feature by what it does**: Don't mention or compare with other products, except in cited sources and technical facts such as file formats, libraries, or platforms. Naming a method or standard, such as PARA or Markdown, is fine. The same rule covers commit subjects and code comments.
   - Avoid: "Show headings in a side panel, like most editors." Prefer: "Show headings in a side panel, so you can jump around a long page."
