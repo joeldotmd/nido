@@ -1,0 +1,98 @@
+// Naming rules apply to the folder. The page keeps its original title.
+
+import { MAX_NAME_BYTES } from "../filesystem/nest-exclusions.js";
+import { replaceControlCharacters } from "../utils/control-characters.js";
+
+/** Word separator and capitalization for folder names. */
+export type PageNaming = { separator: "-" | "_" | "." | " "; lowercase: boolean };
+
+export const DEFAULT_PAGE_NAMING: PageNaming = { separator: "-", lowercase: true };
+
+// Replace control characters with spaces before removing characters that file systems disallow.
+const REFUSED = /[/\\:*?"<>|]/gu;
+
+// Reserved names still match with an extension or different capitalization, as in `CON.txt`.
+const RESERVED = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/iu;
+
+/** Whether Windows reserves this file or folder name. */
+export function isReservedName(name: string): boolean {
+  return RESERVED.test(name);
+}
+
+/** Trim whole code points from `name` until the result and `suffix` fit the byte limit. */
+function fitBytes(name: string, suffix = ""): string {
+  // UTF-8 needs at least one byte per UTF-16 code unit. Trim the excess up front so the loop never
+  // recounts an entire long title.
+  const characters = Array.from(name.slice(0, 2 * MAX_NAME_BYTES));
+  while (characters.length > 0 && Buffer.byteLength(characters.join("") + suffix) > MAX_NAME_BYTES)
+    characters.pop();
+  return characters.join("");
+}
+
+function trimEnds(name: string, separator: string): string {
+  // A leading dot hides the folder. Windows drops trailing dots and spaces.
+  let start = 0;
+  let end = name.length;
+  const loose = (character: string) =>
+    character === separator || character === "." || character === " ";
+  while (start < end && loose(name[start]!)) start += 1;
+  while (end > start && loose(name[end - 1]!)) end -= 1;
+  return name.slice(start, end);
+}
+
+/**
+ * Apply the case and separator settings, replace control characters with spaces, and remove
+ * disallowed characters. Trim dots, spaces, and separators from both ends before and after
+ * shortening to 255 bytes. Return null for an empty result. Leave reserved names for the caller to
+ * number or reject.
+ */
+export function nameFromTitle(
+  title: string,
+  naming: PageNaming = DEFAULT_PAGE_NAMING,
+): string | null {
+  const { separator } = naming;
+  const cased = naming.lowercase ? title.toLowerCase() : title;
+  const joined = replaceControlCharacters(cased.normalize("NFC"))
+    .replace(REFUSED, "")
+    .split(/\s+/u)
+    .filter((word) => word !== "")
+    .join(separator);
+  const name = trimEnds(fitBytes(trimEnds(joined, separator)), separator);
+  return name === "" ? null : name;
+}
+
+/**
+ * Insert the number before a reserved name's first period so the base name changes too. Use a dash
+ * there if the separator is a period.
+ */
+function numbered(name: string, number: number, separator: string): string {
+  const dot = name.indexOf(".");
+  if (isReservedName(name) && dot > 0) {
+    const suffix = `${separator === "." ? "-" : separator}${number}`;
+    const rest = name.slice(dot);
+    return `${fitBytes(name.slice(0, dot), suffix + rest)}${suffix}${rest}`;
+  }
+  const suffix = `${separator}${number}`;
+  return fitBytes(name, suffix) + suffix;
+}
+
+const MAX_NUMBER = 10_000;
+
+/**
+ * Try the original name, then numbers 2 through 9999 with the chosen separator. Skip reserved names
+ * and return null if no candidate is free.
+ */
+export async function freePageName(
+  name: string,
+  isTaken: (candidate: string) => Promise<boolean>,
+  naming: PageNaming = DEFAULT_PAGE_NAMING,
+): Promise<string | null> {
+  const free = async (candidate: string) =>
+    !isReservedName(candidate) && !(await isTaken(candidate));
+  if (await free(name)) return name;
+  for (let number = 2; number < MAX_NUMBER; number += 1) {
+    const candidate = numbered(name, number, naming.separator);
+    if (await free(candidate)) return candidate;
+  }
+  return null;
+}
