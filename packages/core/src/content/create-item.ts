@@ -13,12 +13,12 @@ import { recordCreatedPaths, removeCreatedPaths } from "./created-paths.js";
 import { createContainer, createFile } from "./filesystem-creation.js";
 import { ProtectedContentPathError, resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { readPageHead } from "./page-head-cache.js";
-import { createPage } from "./page-lifecycle.js";
+import { createTitledPage, PageNameError, type PageCreationResult } from "./page-lifecycle.js";
+import type { PageNaming } from "./page-names.js";
 import { createProject } from "./project-lifecycle.js";
-import { freeCopyName, UploadError } from "./upload-names.js";
 
-/** The name a new Page gets when none is typed; a taken one is numbered, `Untitled (2)`. */
-export const UNTITLED_PAGE_NAME = "Untitled";
+/** Default page title. With the default settings, its folder is `untitled`. */
+export const UNTITLED_PAGE_TITLE = "Untitled";
 
 /** The templates a new Project can start from, the default first. */
 export const NEW_PROJECT_TEMPLATES = [
@@ -58,12 +58,17 @@ async function createProjectOrNothing(
   rootPath: string,
   path: string,
   template: NewProjectTemplate,
-  fs: CreateItemFileSystem,
+  options: { fs: CreateItemFileSystem; naming: PageNaming | undefined },
   warn: (message: string) => void,
-): Promise<void> {
+): Promise<PageCreationResult> {
+  const { fs } = options;
   const recorded = recordCreatedPaths(fs);
   try {
-    await createProject(rootPath, path, { fs: recorded.fs, subtype: template });
+    return await createProject(rootPath, path, {
+      fs: recorded.fs,
+      subtype: template,
+      naming: options.naming,
+    });
   } catch (error) {
     const failed = await removeCreatedPaths(fs, recorded.created);
     if (failed.length > 0) {
@@ -132,15 +137,47 @@ function checkName(name: string): void {
     throw new CreateItemError("invalid-name", `Unable to create \`${name}\`: not a valid name`);
 }
 
+/** Create a page or project and translate naming errors into `CreateItemError`. */
+async function createNamedPage(
+  title: string,
+  create: () => Promise<PageCreationResult>,
+): Promise<{ path: string }> {
+  try {
+    return { path: (await create()).page.path };
+  } catch (error) {
+    if (error instanceof PageNameError) {
+      throw new CreateItemError(
+        error.code === "no-name" ? "invalid-name" : "name-taken",
+        error.message,
+      );
+    }
+    if (error instanceof ProtectedContentPathError) throw error;
+    // Another item took the name after we checked it.
+    if (fileErrorCode(error) === "EEXIST") {
+      throw new CreateItemError(
+        "name-taken",
+        `Unable to create \`${title}\`: another item took the folder name. Try again.`,
+      );
+    }
+    throw fileFailure(`\`${title}\``, error);
+  }
+}
+
 /**
- * Returns the Nest path. Pages use a folder with `page.md`. Projects default to `general` and roll
- * back on failure, warning if cleanup fails. Writes under `.nido` or `.git` throw
+ * Return the new item's path in the Nest. For pages and projects, use `item.name` as the title and
+ * create a folder containing `page.md`. The default project template is `general`. Roll back a
+ * failed project creation and warn if cleanup fails. Writes under `.nido` or `.git` throw
  * `ProtectedContentPathError`.
  */
 export async function createItem(
   rootPath: string,
   item: NewItem,
-  options: { fs?: CreateItemFileSystem; warn?: (message: string) => void } = {},
+  options: {
+    fs?: CreateItemFileSystem;
+    warn?: (message: string) => void;
+    /** Settings for naming page and project folders from their titles. */
+    naming?: PageNaming;
+  } = {},
 ): Promise<{ path: string }> {
   const fs = options.fs ?? nodeFileSystem;
   const noFolder = () =>
@@ -169,23 +206,30 @@ export async function createItem(
       throw fileFailure(inFolder, error);
     })) !== null;
 
-  let name = item.name;
+  const naming = { fs, naming: options.naming };
+  if (item.kind === "page") {
+    const title = item.name ?? UNTITLED_PAGE_TITLE;
+    return createNamedPage(title, () =>
+      createTitledPage(rootPath, folder.relativePath, title, naming),
+    );
+  }
+  const name = item.name;
   if (name === undefined) {
-    if (item.kind !== "page") {
-      throw new CreateItemError("invalid-name", "Unable to create: a name is needed");
-    }
-    name = (await isTaken(UNTITLED_PAGE_NAME))
-      ? await freeCopyName(UNTITLED_PAGE_NAME, true, isTaken).catch(async (error: unknown) => {
-          // Every numbered name is taken too.
-          throw error instanceof UploadError
-            ? new CreateItemError(
-                "name-taken",
-                `Unable to create \`${UNTITLED_PAGE_NAME}\`: the name is taken`,
-                await existing(UNTITLED_PAGE_NAME),
-              )
-            : error;
-        })
-      : UNTITLED_PAGE_NAME;
+    throw new CreateItemError("invalid-name", "Unable to create: enter a name");
+  }
+  if (item.kind === "project") {
+    // A slash would treat part of the project title as a parent folder.
+    checkName(name);
+    const template = item.template ?? "general";
+    return createNamedPage(name, () =>
+      createProjectOrNothing(
+        rootPath,
+        pathOf(name),
+        template,
+        naming,
+        options.warn ?? console.warn,
+      ),
+    );
   }
   checkName(name);
   const path = pathOf(name);
@@ -202,11 +246,7 @@ export async function createItem(
   if (await isTaken(name)) throw await taken();
 
   try {
-    if (item.kind === "page") await createPage(rootPath, path, { fs });
-    else if (item.kind === "project") {
-      const template = item.template ?? "general";
-      await createProjectOrNothing(rootPath, path, template, fs, options.warn ?? console.warn);
-    } else if (item.kind === "folder") await createContainer(rootPath, path, { fs });
+    if (item.kind === "folder") await createContainer(rootPath, path, { fs });
     else await createFile(rootPath, path, { fs });
   } catch (error) {
     // Something took the name between the check and the write.

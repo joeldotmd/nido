@@ -44,8 +44,8 @@ test("makes a Page, a folder and a file from Contents' +", async ({ page, nido }
     await openInExplorer(page, "new-from-add");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("menuitem", { name: "New page" }).click();
-    await expect(page).toHaveURL(/\/p\/Untitled-/);
-    expect((await readdir(nido.at(folder))).sort()).toEqual(["Untitled", "tickets", "todo.txt"]);
+    await expect(page).toHaveURL(/\/p\/untitled-/);
+    expect((await readdir(nido.at(folder))).sort()).toEqual(["tickets", "todo.txt", "untitled"]);
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

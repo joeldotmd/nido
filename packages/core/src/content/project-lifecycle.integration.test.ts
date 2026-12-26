@@ -35,10 +35,12 @@ describe("Project lifecycle", () => {
     async (subtype) => {
       const root = await mkdtemp(join(tmpdir(), "nido-project-title-"));
       try {
-        await createProject(root, "Garden", { subtype });
-        const raw = await readFile(join(root, "Garden", "page.md"), "utf8");
+        const created = await createProject(root, "Garden Plan", { subtype });
+        expect(created.page.path).toBe("garden-plan");
+        const raw = await readFile(join(root, "garden-plan", "page.md"), "utf8");
         const { data, content } = parseFrontmatter(raw);
-        expect(data.title).toBe("Garden");
+        expect(data.title).toBe("Garden Plan");
+        expect(readNidoPageMetadata(raw)).toMatchObject({ name: "garden-plan" });
         expect(content).toStartWith("## ");
         expect(raw).not.toMatch(/Project Name|Research Project/u);
       } finally {

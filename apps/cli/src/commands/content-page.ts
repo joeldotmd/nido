@@ -1,6 +1,6 @@
 import {
   createChildPage,
-  createPage,
+  createTitledPage,
   inspectContent,
   materializePage,
   promoteProjectRoot,
@@ -9,7 +9,9 @@ import {
   type PageCreationResult,
   type PageLifecycleOptions,
   type ProjectPromotionResult,
+  type TitledPageOptions,
 } from "@nido/core";
+import { posix } from "node:path";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger, secondary, success, successStrong } from "../ui/style.js";
 import {
@@ -46,20 +48,27 @@ function printCreatedPage(
   print(`${secondary("ID:")} ${secondary(result.id)}`);
 }
 
+/**
+ * `inputPath`'s last part is the new Page's title, which names its folder; the parts before it are
+ * the folder it goes in, which must exist.
+ */
 export async function runCreatePageCommand(
   inputPath: string,
   deps: PageCommandDeps & {
     create?: (
       rootPath: string,
-      inputPath: string,
-      options?: PageLifecycleOptions,
+      folderPath: string,
+      title: string,
+      options?: TitledPageOptions,
     ) => Promise<PageCreationResult>;
   },
 ): Promise<boolean> {
   try {
-    const create = deps.create ?? createPage;
+    const create = deps.create ?? createTitledPage;
+    const slash = inputPath.lastIndexOf("/");
+    const folder = slash === -1 ? "." : posix.normalize(inputPath.slice(0, slash) || ".");
     printCreatedPage(
-      await create(deps.rootPath, inputPath),
+      await create(deps.rootPath, folder, inputPath.slice(slash + 1)),
       deps.print,
       deps.rootPath,
       deps.iconMode,
@@ -199,8 +208,8 @@ export async function runCreateChildPageCommand(
     createChild?: (
       rootPath: string,
       parentPath: string,
-      childName: string,
-      options?: PageLifecycleOptions,
+      title: string,
+      options?: TitledPageOptions,
     ) => Promise<ChildPageCreationResult>;
   },
 ): Promise<boolean> {

@@ -103,7 +103,7 @@ export {
   createItem,
   CreateItemError,
   NEW_PROJECT_TEMPLATES,
-  UNTITLED_PAGE_NAME,
+  UNTITLED_PAGE_TITLE,
 } from "./create-item.js";
 export { UploadError, UploadIncompleteError, type UploadErrorCode } from "./upload-names.js";
 export {
@@ -371,11 +371,15 @@ export {
 export {
   createChildPage,
   createPage,
+  createTitledPage,
   materializePage,
+  PageNameError,
   type ChildPageCreationResult,
   type PageCreationResult,
   type PageLifecycleOptions,
+  type TitledPageOptions,
 } from "./page-lifecycle.js";
+export { DEFAULT_PAGE_NAMING, nameFromTitle, type PageNaming } from "./page-names.js";
 export {
   createChildProject,
   createProject,

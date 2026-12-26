@@ -19,8 +19,9 @@ const newItemSchema = {
 
 /**
  * `POST /v1/nests/:nestId/items/create`, a new Page, folder, empty file or Project in a folder, as
- * a list's "New" action makes it. Answers the new item's `path`. A Page with no `name` is
- * `Untitled`, numbered when taken. A Project needs a `name`, and starts from its `template`
+ * a list's "New" action makes it. Answers the new item's `path`. A Page's `name` is its title,
+ * "Untitled" when none is given, and its folder is named from it, numbered when taken. A Project
+ * needs a `name`, and starts from its `template`
  * (`general` when none is given).
  */
 export async function registerCreateRoutes(
