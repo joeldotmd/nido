@@ -6,12 +6,11 @@ import type { LinkFragment, LinkTarget } from "./content-contract.js";
 import type { IdMap } from "./id-map.js";
 import { inspectContent } from "./inspect.js";
 import { schemeLinkTarget } from "./link-schemes.js";
+import { nidoTitleId, type LinkReference } from "./link-reference.js";
 import { addTo } from "./pages.js";
 import { ContentInspectError } from "./types.js";
 
-/** A link as a Page writes it. */
-export type LinkReference =
-  { kind: "markdown"; href: string; title: string | null } | { kind: "wiki"; target: string };
+export { nidoTitleId, type LinkReference };
 
 export type ResolveLinkOptions = {
   nestId: string;
@@ -20,14 +19,7 @@ export type ResolveLinkOptions = {
   fs?: Pick<FileSystem, "stat" | "readText">;
 };
 
-const NIDO_TITLE = /^nido:(.+)$/u;
 const MARKDOWN_EXTENSION = /\.md$/iu;
-
-/** The ID in a `nido:<UUIDv7>` link title, which Nido writes and never shows. */
-export function nidoTitleId(title: string | null): string | null {
-  const id = title === null ? undefined : NIDO_TITLE.exec(title)?.[1];
-  return id !== undefined && isValidUuidv7(id) ? id : null;
-}
 
 /** The ID map turned around: each path's ID, and the paths by Page name. */
 type PathIndex = { idAt: Map<string, string>; pathsByName: Map<string, string[]> };

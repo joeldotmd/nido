@@ -13,6 +13,7 @@
     "./item-modes": "./src/content/item-modes.ts",
     "./move-review": "./src/content/move-review.ts",
     "./markdown-reader": "./src/content/markdown-reader.ts",
+    "./page-text": "./src/content/page-text.ts",
     "./trash-text": "./src/content/trash-text.ts",
     "./durations": "./src/durations.ts",
     "./trash-shows": "./src/content/trash-shows.ts",

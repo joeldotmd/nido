@@ -277,6 +277,20 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "viewer",
   },
+  "ui.action.copy-contents": {
+    title: "Copy contents",
+    keywords: ["copy", "contents", "formatting", "markdown", "clipboard"],
+    default: { library: "hugeicons", name: "Copy01Icon" },
+    hasActiveState: false,
+    group: "viewer",
+  },
+  "ui.action.copy-plain-text": {
+    title: "Copy as plain text",
+    keywords: ["copy", "plain", "text", "words", "clipboard"],
+    default: { library: "hugeicons", name: "TextIcon" },
+    hasActiveState: false,
+    group: "viewer",
+  },
   "ui.action.copy": {
     title: "Copy",
     keywords: ["copy", "clipboard", "duplicate"],

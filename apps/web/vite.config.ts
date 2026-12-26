@@ -219,6 +219,9 @@ export default defineConfig({
   // Imports Vite only finds mid-run; optimizing them then reloads the browser tests.
   optimizeDeps: {
     include: [
+      "@nido/core > get-east-asian-width",
+      "@nido/core > github-slugger",
+      "@nido/core > mdast-util-to-markdown",
       "@nido/ui > @solar-icons/react/lib/IconBase",
       "@tanstack/react-query",
       "pdfjs-dist",

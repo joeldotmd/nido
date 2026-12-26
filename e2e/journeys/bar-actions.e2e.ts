@@ -39,6 +39,8 @@ test(
           "Copy link",
           "Copy path",
           "Copy full path",
+          "Copy Page contents",
+          "Copy as plain text",
           "Rename",
           "Move",
           "Download",
@@ -51,6 +53,8 @@ test(
         await expect(items).toHaveText([
           "Copy path",
           "Copy full path",
+          "Copy Page contents",
+          "Copy as plain text",
           "Rename",
           "Move",
           "Download",
