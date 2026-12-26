@@ -687,9 +687,8 @@ export const ChatAnsweredOnPhone: Story = {
 };
 
 /**
- * The denied demo chat, as an agent whose deny ends the turn would leave it: the record row says
- * the agent stopped this reply, and no reply follows. The denied edit has no step row of its own. Its timeline is the recorded one, with the
- * reply taken out and the record marked as ending the turn.
+ * This version of the demo chat ends when the edit is denied. Remove the final answer and
+ * mark the denial as ending the turn. Only the earlier read counts toward the summary.
  */
 const deniedAndStopped = (() => {
   const { timeline } = chatsAnswers.chats["CONV-000000000000000000000006"];
@@ -720,7 +719,9 @@ export const ChatDeniedAndStopped: Story = {
       "Denied:Edit .env· Fake agent stopped this reply",
     );
     await expect(canvas.queryByText(/The edit was refused/)).toBeNull();
-    await expect(canvas.getByText("Read")).toBeVisible();
+    // The denial stays visible while the read folds into the summary.
+    await expect(canvas.getByRole("button", { name: /^Worked for .+, 1 step$/ })).toBeVisible();
+    await expect(canvas.queryByText("Read")).toBeNull();
     await expect(canvas.queryByText("Edited")).toBeNull();
     await expect(canvas.queryByRole("img", { name: "Failed" })).toBeNull();
   },

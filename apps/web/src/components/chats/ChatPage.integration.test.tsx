@@ -385,6 +385,9 @@ describe("a request in a chat", () => {
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Permission request" })).toBeNull(),
     );
+    // The summary hides the permission decision along with the steps.
+    expect(screen.queryByText("Allowed once:")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Worked for / }));
     expect(screen.getByText("Allowed once:")).toBeInTheDocument();
   });
 

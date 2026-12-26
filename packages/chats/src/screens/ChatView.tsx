@@ -1,19 +1,33 @@
 import { Skeleton, UiIcon } from "@nido/ui";
-import { useId, useState } from "react";
+import { type FocusEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type FinishedReplies,
+  type ReplyFold,
+  replyFolds,
+  summaryWords,
+} from "../client/reply-folds";
 import type { ChatStatus } from "../client/status-words";
-import type { TimelineItem } from "../contract";
+import type { TimelineItem, TurnRecord } from "../contract";
+import { RecordRow } from "./RecordRow";
 import { ReplyText } from "./ReplyText";
 import { type ActivityIndicator, StatusLine } from "./StatusLine";
 import { type LoadStep, StepBlock, type StepLoadError, StepSheet } from "./StepDetail";
 import { StepRow } from "./StepRow";
+import { SummaryRow } from "./SummaryRow";
 import { ThinkingRow } from "./ThinkingRow";
 
 const column = "mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
 const bubble =
   "bg-muted text-ui-base ml-auto max-w-[82%] rounded-multiline px-4 py-2.5 break-words whitespace-pre-wrap max-sm:max-w-[88%]";
-/** A record row's words, before the request's title. */
-const recordLabels = { "allow-once": "Allowed once:", deny: "Denied:" } as const;
-const recordIcons = { "allow-once": "ui.chats.allowed", deny: "ui.chats.denied" } as const;
+/** Step lists and expanded summaries share a left border. */
+const runList = "border-divider ml-2 flex flex-col border-l pl-3";
+
+/** Steps and thoughts share a list. */
+type RunItem = Extract<TimelineItem, { kind: "step" | "thinking" }>;
+/** A row of the chat, or a fold drawn in place of the rows it hides. */
+type Part = TimelineItem | ReplyFold;
+const inRun = (part: Part | undefined): part is RunItem =>
+  part !== undefined && !("whole" in part) && (part.kind === "step" || part.kind === "thinking");
 
 /**
  * A chat's conversation, oldest first, in a 768px column (the whole width on a phone): each of
@@ -40,6 +54,11 @@ const recordIcons = { "allow-once": "ui.chats.allowed", deny: "ui.chats.denied" 
  * the same list item. Several steps can stay open. On phones, tapping a step opens `StepSheet`
  * at that step. A cross marks a failed step, which stays closed until opened. If loading fails,
  * `stepLoadError` appears in place of the details.
+ *
+ * When a reply with steps ends, `finishedReplies` determines whether one summary includes
+ * the notes or each group of steps gets its own summary. The answer, errors, and any denial
+ * that stopped the reply stay visible. A summary expands inline unless the phone can show
+ * step details, in which case it opens the Summary sheet for the entire reply.
  */
 export function ChatView({
   items,
@@ -51,6 +70,8 @@ export function ChatView({
   phone = false,
   loadStep,
   stepLoadError = () => null,
+  turns,
+  finishedReplies = "answer-only",
 }: {
   items: readonly TimelineItem[] | null;
   /** Whether the agent is still answering. */
@@ -67,13 +88,30 @@ export function ChatView({
   phone?: boolean;
   loadStep?: LoadStep;
   stepLoadError?: StepLoadError;
+  /** The chat's turns, which say when each reply ended. Without them no reply folds. */
+  turns?: readonly TurnRecord[];
+  /** Whether notes stay visible when steps fold. */
+  finishedReplies?: FinishedReplies;
 }) {
   const ids = useId();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(new Set());
+  // Map each hidden item to its summary button so focus can follow it when the reply ends.
+  const foldRows = useRef(new Map<string, HTMLButtonElement>());
+  const focused = useRef<{ itemId: string; element: Element } | null>(null);
+  // Move focus only if folding removed the focused element and nothing else took focus.
+  useLayoutEffect(() => {
+    const was = focused.current;
+    if (!was || was.element.isConnected) return;
+    focused.current = null;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    foldRows.current.get(was.itemId)?.focus();
+  });
   const [sheet, setSheet] = useState<{
     turnId: string | null;
     stepId: string | null;
-    /** The row that opened it, which has focus again when it closes. */
+    /** Return focus here on close if the button is still in the chat. */
     opener: HTMLButtonElement;
   } | null>(null);
   if (items === null) {
@@ -95,110 +133,159 @@ export function ChatView({
       !(item.kind === "step" && item.status === "denied") &&
       !(item.kind === "thinking" && item.endedAt !== null && item.text === ""),
   );
+  const folds = turns ? replyFolds(shown, turns, finishedReplies) : [];
+  const foldOf = new Map(folds.flatMap((fold) => fold.items.map((item) => [item.id, fold])));
+  // Render each summary once, in place of its first item.
+  const parts = shown.flatMap((item): Part[] => {
+    const fold = foldOf.get(item.id);
+    if (!fold) return [item];
+    return fold.items[0]?.id === item.id ? [fold] : [];
+  });
+  // The Summary sheet needs a loader for step details.
+  const inSheet = phone && loadStep !== undefined;
+
+  const drawFold = (fold: ReplyFold) => {
+    const id = fold.summary.id;
+    const unfolded = !inSheet && openFolds.has(id);
+    return (
+      <div key={id} className="flex min-w-0 flex-col gap-1">
+        <SummaryRow
+          ref={(row) => {
+            if (!row) return;
+            for (const item of fold.items) foldRows.current.set(item.id, row);
+            return () => {
+              for (const item of fold.items) {
+                if (foldRows.current.get(item.id) === row) foldRows.current.delete(item.id);
+              }
+            };
+          }}
+          words={summaryWords(fold)}
+          open={unfolded}
+          controls={`${ids}-${id}`}
+          opens={inSheet ? "dialog" : "below"}
+          onOpen={(row) => {
+            if (inSheet) setSheet({ turnId: fold.summary.turnId, stepId: null, opener: row });
+            else setOpenFolds((was) => toggled(was, id));
+          }}
+        />
+        {unfolded ? (
+          <div id={`${ids}-${id}`} className={`${runList} gap-4`}>
+            {draw(fold.items, true)}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  /** Nested step lists share the expanded summary’s left border. */
+  const draw = (list: readonly Part[], nested: boolean) => {
+    // Use the first item’s ID to find the summary for a focused list or note.
+    const tracksFocus = (itemId: string) => ({
+      onFocus: (event: FocusEvent) => {
+        if (!nested) focused.current = { itemId, element: event.target };
+      },
+      onBlur: (event: FocusEvent) => {
+        // Once focus leaves the group, folding it should leave focus alone.
+        const to = event.relatedTarget;
+        if (to && !event.currentTarget.contains(to)) focused.current = null;
+      },
+    });
+    return list.map((item, index) => {
+      if ("whole" in item) return drawFold(item);
+      if (inRun(item)) {
+        // A run of steps is drawn once, at its first row.
+        if (inRun(list[index - 1])) return null;
+        const run = list.slice(index, firstOutsideRun(list, index));
+        return (
+          <ul
+            key={item.id}
+            className={nested ? "flex flex-col" : runList}
+            {...tracksFocus(item.id)}
+          >
+            {run.map((step) => {
+              if (!inRun(step)) return null;
+              if (step.kind === "thinking") return <ThinkingRow key={step.id} item={step} />;
+              if (!loadStep) return <StepRow key={step.id} step={step} />;
+              const blockId = `${ids}-${step.id}`;
+              const opened = !phone && open.has(step.id);
+              const toggle = (row: HTMLButtonElement) => {
+                if (phone) setSheet({ turnId: step.turnId, stepId: step.id, opener: row });
+                else setOpen((was) => toggled(was, step.id));
+              };
+              return (
+                <StepRow
+                  key={step.id}
+                  step={step}
+                  open={opened}
+                  onOpen={toggle}
+                  controls={blockId}
+                  opens={phone ? "dialog" : "below"}
+                >
+                  {opened ? (
+                    <StepBlock id={blockId} step={step} load={loadStep} loadError={stepLoadError} />
+                  ) : null}
+                </StepRow>
+              );
+            })}
+          </ul>
+        );
+      }
+      if (item.kind === "message") {
+        return (
+          <p key={item.id} dir="auto" className={bubble}>
+            {item.text}
+          </p>
+        );
+      }
+      if (item.kind === "record") {
+        return (
+          <RecordRow
+            key={item.id}
+            record={item}
+            stopped={item.endedTurn ? `${agentName(item.turnId)} stopped this reply` : undefined}
+          />
+        );
+      }
+      if (item.kind === "notice" && item.tone === "error") {
+        return (
+          <p
+            key={item.id}
+            className="text-ui-sm text-muted-foreground flex min-w-0 items-start gap-2 py-1"
+          >
+            <UiIcon
+              icon="ui.status.error"
+              size={16}
+              className="text-status-error-foreground mt-0.5 shrink-0"
+            />
+            <span dir="auto" className="min-w-0 break-words">
+              {item.text.startsWith("Unable to ") ? null : (
+                <>
+                  <span className="text-foreground font-medium">
+                    Unable to finish this reply with {agentName(item.turnId)}:
+                  </span>{" "}
+                </>
+              )}
+              <CodeInText text={item.text} />
+            </span>
+          </p>
+        );
+      }
+      // A reply's row arrives empty and grows with its text.
+      if (item.kind === "reply-text" && item.text !== "") {
+        const streaming = working && item.id === shown.at(-1)?.id;
+        return (
+          <div key={item.id} className="contents" {...tracksFocus(item.id)}>
+            <ReplyText text={item.text} streaming={streaming} />
+          </div>
+        );
+      }
+      return null;
+    });
+  };
+
   return (
     <div className={column}>
-      {shown.map((item, index) => {
-        if (inRun(item)) {
-          // A run of steps is drawn once, at its first row.
-          const before = shown[index - 1];
-          if (before && inRun(before)) return null;
-          const run = shown.slice(index, firstOutsideRun(shown, index));
-          return (
-            <ul key={item.id} className="border-divider ml-2 flex flex-col border-l pl-3">
-              {run.map((step) => {
-                if (step.kind === "thinking") return <ThinkingRow key={step.id} item={step} />;
-                if (step.kind !== "step") return null;
-                if (!loadStep) return <StepRow key={step.id} step={step} />;
-                const blockId = `${ids}-${step.id}`;
-                const opened = !phone && open.has(step.id);
-                const toggle = (row: HTMLButtonElement) => {
-                  if (phone) setSheet({ turnId: step.turnId, stepId: step.id, opener: row });
-                  else setOpen((was) => toggled(was, step.id));
-                };
-                return (
-                  <StepRow
-                    key={step.id}
-                    step={step}
-                    open={opened}
-                    onOpen={toggle}
-                    controls={blockId}
-                    opens={phone ? "dialog" : "below"}
-                  >
-                    {opened ? (
-                      <StepBlock
-                        id={blockId}
-                        step={step}
-                        load={loadStep}
-                        loadError={stepLoadError}
-                      />
-                    ) : null}
-                  </StepRow>
-                );
-              })}
-            </ul>
-          );
-        }
-        if (item.kind === "message") {
-          return (
-            <p key={item.id} dir="auto" className={bubble}>
-              {item.text}
-            </p>
-          );
-        }
-        if (item.kind === "record") {
-          return (
-            <p
-              key={item.id}
-              className={`text-ui-sm text-muted-foreground flex min-h-7.5 min-w-0 items-center gap-2 max-sm:min-h-9 ${item.endedTurn ? "max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1" : ""}`}
-            >
-              <UiIcon icon={recordIcons[item.answer]} size={16} />
-              <span className="text-foreground font-medium whitespace-nowrap">
-                {recordLabels[item.answer]}
-              </span>
-              <span className="min-w-0 truncate font-mono text-[12.5px] max-sm:flex-1 max-sm:basis-0">
-                {item.title}
-              </span>
-              {/* On a phone the note takes its own line, under the title, so the title keeps its room. */}
-              {item.endedTurn ? (
-                <span className="shrink-0 whitespace-nowrap max-sm:basis-full max-sm:pl-6">
-                  <span className="max-sm:hidden">· </span>
-                  {agentName(item.turnId)} stopped this reply
-                </span>
-              ) : null}
-            </p>
-          );
-        }
-        if (item.kind === "notice" && item.tone === "error") {
-          return (
-            <p
-              key={item.id}
-              className="text-ui-sm text-muted-foreground flex min-w-0 items-start gap-2 py-1"
-            >
-              <UiIcon
-                icon="ui.status.error"
-                size={16}
-                className="text-status-error-foreground mt-0.5 shrink-0"
-              />
-              <span dir="auto" className="min-w-0 break-words">
-                {item.text.startsWith("Unable to ") ? null : (
-                  <>
-                    <span className="text-foreground font-medium">
-                      Unable to finish this reply with {agentName(item.turnId)}:
-                    </span>{" "}
-                  </>
-                )}
-                <CodeInText text={item.text} />
-              </span>
-            </p>
-          );
-        }
-        // A reply's row arrives empty and grows with its text.
-        if (item.kind === "reply-text" && item.text !== "") {
-          const streaming = working && index === shown.length - 1;
-          return <ReplyText key={item.id} text={item.text} streaming={streaming} />;
-        }
-        return null;
-      })}
+      {draw(parts, false)}
       <StatusLine status={status} replied={replied} indicator={indicator} />
       {sheet && loadStep ? (
         <StepSheet
@@ -206,7 +293,14 @@ export function ChatView({
           stepId={sheet.stepId}
           onShow={(stepId) => setSheet({ ...sheet, stepId })}
           onClose={() => setSheet(null)}
-          returnFocus={sheet.opener}
+          returnFocus={() => {
+            if (sheet.opener.isConnected) return sheet.opener;
+            // The opener is gone. Use the first available summary for this reply.
+            const rows = replyWork(shown, sheet.turnId).map((item) =>
+              foldRows.current.get(item.id),
+            );
+            return rows.find((row) => row !== undefined) ?? null;
+          }}
           load={loadStep}
           loadError={stepLoadError}
         />
@@ -245,22 +339,24 @@ function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
   return next;
 }
 
-/** A reply's steps and the notes between them: its text before its last step. */
+/**
+ * The phone sheet covers the whole reply, even when notes separate several summaries.
+ * Exclude the final answer and any denial that stopped the reply.
+ */
 function replyWork(items: readonly TimelineItem[], turnId: string | null): TimelineItem[] {
   const turn = items.filter((item) => item.turnId === turnId);
   const lastStep = turn.findLastIndex((item) => item.kind === "step");
   return turn.filter(
-    (item, index) => item.kind === "step" || (item.kind === "reply-text" && index < lastStep),
+    (item, index) =>
+      item.kind === "step" ||
+      item.kind === "thinking" ||
+      (item.kind === "record" && !item.endedTurn) ||
+      (item.kind === "reply-text" && index < lastStep),
   );
 }
 
-/** Whether an item is drawn in a run of steps: a step, or a thought. */
-function inRun(item: TimelineItem): boolean {
-  return item.kind === "step" || item.kind === "thinking";
-}
-
-/** The place of the first item after `start` that isn't in a run of steps, or the end. */
-function firstOutsideRun(items: readonly TimelineItem[], start: number): number {
-  const at = items.findIndex((item, index) => index > start && !inRun(item));
-  return at === -1 ? items.length : at;
+/** The exclusive end of the list of consecutive steps and thoughts. */
+function firstOutsideRun(parts: readonly Part[], start: number): number {
+  const at = parts.findIndex((part, index) => index > start && !inRun(part));
+  return at === -1 ? parts.length : at;
 }

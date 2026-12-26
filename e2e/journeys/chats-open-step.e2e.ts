@@ -2,7 +2,7 @@ import { chatsTest as test, expect, layout } from "../support/fixtures.js";
 import { openSidebar } from "../support/workspace.js";
 
 test(
-  "opens a step's request and response: under its row, or in a sheet on a phone",
+  "opens step details from a finished reply’s summary inline on desktop and in a sheet on a phone",
   layout,
   async ({ page, nido }) => {
     await page.goto(nido.nestPath);
@@ -23,15 +23,19 @@ test(
     const box = page.getByRole("textbox", { name: "Message Fake agent" });
     await box.fill("steps");
     await box.press("Enter");
-    const run = page.getByRole("button", { name: /^Ran ?bun test/ });
-    await expect(run).toBeVisible();
+    // Once the reply ends, its steps fold to one row above its answer.
+    const summary = page.getByRole("button", { name: /^Worked for .+, 2 steps$/ });
+    await expect(summary).toBeVisible();
+    await expect(page.getByText("The tests pass.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
 
     const phone = (page.viewportSize()?.width ?? 1280) < 640;
-    await run.click();
+    await summary.click();
     if (phone) {
-      // A sheet on the step, with Request and Response; Back lists the reply's steps.
+      // Select a step to see its request and response in the same sheet.
       const sheet = page.getByRole("dialog");
+      await expect(sheet.getByText("Summary")).toBeVisible();
+      await sheet.getByRole("button", { name: /^Ran ?bun test/ }).click();
       await expect(sheet.getByText("Command")).toBeVisible();
       await expect(sheet.getByText("Run the tests")).toBeVisible();
       await expect(sheet.getByText(/1 pass\s+0 fail/)).toBeVisible();
@@ -41,9 +45,13 @@ test(
       await expect(sheet.getByText("File path")).toBeVisible();
       await sheet.getByRole("button", { name: "Close" }).click();
       await expect(sheet).toBeHidden();
+      await expect(summary).toBeFocused();
       return;
     }
-    // Desktop: a block under the row, the command and its output as a terminal shows them.
+    // On desktop, the command and its output appear below the step.
+    await expect(summary).toHaveAttribute("aria-expanded", "true");
+    const run = page.getByRole("button", { name: /^Ran ?bun test/ });
+    await run.click();
     await expect(run).toHaveAttribute("aria-expanded", "true");
     const block = page.getByRole("region", { name: "Ran bun test" });
     await expect(block).toContainText("$ bun test");
@@ -55,5 +63,8 @@ test(
     await run.click();
     await expect(block).toBeHidden();
     await expect(read).toBeVisible();
+    // Folding the reply again hides its steps.
+    await summary.click();
+    await expect(read).toBeHidden();
   },
 );

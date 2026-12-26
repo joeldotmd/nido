@@ -397,7 +397,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
           {
             id: "chats.conversation",
             label: "Conversation",
-            blocks: [{ kind: "setting", setting: "chats.conversation.activityIndicator" }],
+            blocks: [
+              { kind: "setting", setting: "chats.conversation.activityIndicator" },
+              { kind: "setting", setting: "chats.conversation.finishedReplies" },
+            ],
           },
         ],
       },

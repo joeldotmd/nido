@@ -319,6 +319,17 @@ describe("setting choices", () => {
     ]);
   });
 
+  test("lists Answer only before Answer and notes in Finished replies", () => {
+    expect(SETTING_TEXT["chats.conversation.finishedReplies"]).toEqual({
+      title: "Finished replies",
+      description: "Choose which sections stay expanded after an agent finishes.",
+    });
+    expect(SETTING_CHOICES["chats.conversation.finishedReplies"]).toEqual([
+      { value: "answer-only", label: "Answer only" },
+      { value: "answer-and-notes", label: "Answer and notes" },
+    ]);
+  });
+
   test("words the Maximize setting as the owner wrote it", () => {
     expect(SETTING_TEXT["maximize.hide"]).toEqual({
       title: "Elements to hide when maximizing",

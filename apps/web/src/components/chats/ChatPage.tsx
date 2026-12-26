@@ -36,6 +36,7 @@ import { useBottomStaysPut } from "./use-bottom-stays-put";
  * A failed load offers Try again. If the event history is lost and reloading fails, the error
  * appears above the chat and updates pause until the user retries.
  * A step opens its details from the steps route: under its row, or on a phone in a sheet.
+ * The Finished replies setting determines whether notes stay visible when steps fold.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -76,8 +77,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
     ) ?? null;
   const status = timeline === null ? null : chatStatus(timeline, turnAgentName);
   const replied = repliedWords(timeline?.turns.at(-1), turnAgentName);
-  const indicator =
-    useSettings().snapshot?.values["chats.conversation.activityIndicator"] ?? "morphing-mark";
+  const settings = useSettings().snapshot?.values;
+  const indicator = settings?.["chats.conversation.activityIndicator"] ?? "morphing-mark";
+  const finishedReplies = settings?.["chats.conversation.finishedReplies"] ?? "answer-only";
 
   const stop = () => {
     // A stop that fails leaves Stop showing, to press again.
@@ -158,6 +160,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
             stepLoadError={(stepError, retryStep) => (
               <LoadError subject="step" error={stepError} onRetry={retryStep} />
             )}
+            turns={timeline?.turns}
+            finishedReplies={finishedReplies}
           />
         </>
       )}

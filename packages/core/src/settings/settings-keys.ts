@@ -10,6 +10,7 @@ import {
 import {
   ACTIVITY_CONTEXT_IDS,
   ACTIVITY_INDICATOR_VALUES,
+  FINISHED_REPLIES_VALUES,
   AUDIO_ARTWORK_VALUES,
   AUDIO_CONTROL_IDS,
   AUDIO_CONTROLS_DEFAULT,
@@ -230,6 +231,12 @@ const settingsShape = {
     .default("morphing-mark")
     .describe(
       "What a chat's status line shows while the agent works, before its words: a shape that turns and changes shape (morphing-mark), or a pulsing dot (dot). Both hold still with reduced motion.",
+    ),
+  "chats.conversation.finishedReplies": z
+    .enum(FINISHED_REPLIES_VALUES)
+    .default("answer-only")
+    .describe(
+      "For finished replies with steps, fold the notes, thoughts, steps, and permission decisions into one summary (answer-only), or keep notes visible and fold each group of steps separately (answer-and-notes). The final answer, errors, and any denial that stopped the reply stay visible.",
     ),
   "maximize.hide": z
     .enum(MAXIMIZE_HIDE_VALUES)

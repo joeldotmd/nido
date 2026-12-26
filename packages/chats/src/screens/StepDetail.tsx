@@ -3,7 +3,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import { cutWords, requestFields, responseText } from "../client/step-detail";
 import { stepWords } from "../client/step-words";
 import type { StepDetail, TimelineItem } from "../contract";
+import { RecordRow } from "./RecordRow";
 import { StepRow } from "./StepRow";
+import { ThinkingRow } from "./ThinkingRow";
 
 type StepItem = Extract<TimelineItem, { kind: "step" }>;
 
@@ -181,11 +183,9 @@ function Note({ text }: { text: string }) {
 }
 
 /**
- * A reply's work on a phone, in a sheet that rises from the bottom. Titled "Summary", it lists the
- * reply's notes as plain lines with a dot and its steps as rows; tapping a step that has ended
- * shows its "Request" and "Response" in the same sheet, titled with the step, with a back arrow to
- * the list. `stepId` is the step shown, or null for the list. It closes with its close button, a
- * tap outside or Escape.
+ * The phone sheet shows the Summary list when `stepId` is null. Tap a completed step to
+ * see its request and response in the same sheet. Back returns to the list. Close the sheet
+ * with the close button, a tap outside, or Escape.
  */
 export function StepSheet({
   items,
@@ -196,15 +196,17 @@ export function StepSheet({
   loadError,
   returnFocus,
 }: {
-  /** The reply's steps and its notes, in order. */
+  /** Steps, thoughts, notes, and permission decisions in timeline order. */
   items: readonly TimelineItem[];
   stepId: string | null;
   onShow: (stepId: string | null) => void;
   onClose: () => void;
   load: LoadStep;
   loadError: StepLoadError;
-  /** The row that opened the sheet, which has focus again when it closes. */
-  returnFocus?: HTMLElement | null;
+  /**
+   * Resolve the focus target on close because a summary may have replaced the opener.
+   */
+  returnFocus?(): HTMLElement | null;
 }) {
   const shown = items.find((item): item is StepItem => item.kind === "step" && item.id === stepId);
   const words = shown ? stepWords(shown) : null;
@@ -212,9 +214,10 @@ export function StepSheet({
     <Sheet open onOpenChange={(open) => (open ? undefined : onClose())}>
       <SheetContent
         onCloseAutoFocus={(event) => {
-          if (!returnFocus?.isConnected) return;
+          const back = returnFocus?.();
+          if (!back?.isConnected) return;
           event.preventDefault();
-          returnFocus.focus();
+          back.focus();
         }}
         side="bottom"
         className="rounded-t-sheet max-h-[85dvh] gap-0 px-0 pt-2 pb-[env(safe-area-inset-bottom)]"
@@ -256,6 +259,12 @@ export function StepSheet({
               {items.map((item) =>
                 item.kind === "step" ? (
                   <StepRow key={item.id} step={item} opens="here" onOpen={() => onShow(item.id)} />
+                ) : item.kind === "thinking" ? (
+                  <ThinkingRow key={item.id} item={item} />
+                ) : item.kind === "record" ? (
+                  <li key={item.id} className="px-1">
+                    <RecordRow record={item} />
+                  </li>
                 ) : item.kind === "reply-text" && item.text.trim() !== "" ? (
                   <Note key={item.id} text={item.text} />
                 ) : null,
