@@ -126,12 +126,12 @@ export const Renamed: Story = {
 export const RenamedDark: Story = { ...Renamed, ...dark };
 
 export const StoppedUndone: Story = {
-  args: { shown: { toast: "stopped", error: interruptedError(interrupted("rolled-back"), true) } },
+  args: { shown: { toast: "stopped", error: interruptedError(interrupted("rolled-back")) } },
 };
 export const StoppedUndoneDark: Story = { ...StoppedUndone, ...dark };
 
 export const StoppedToFinish: Story = {
-  args: { shown: { toast: "stopped", error: interruptedError(interrupted("required"), true) } },
+  args: { shown: { toast: "stopped", error: interruptedError(interrupted("required")) } },
 };
 export const StoppedToFinishDark: Story = { ...StoppedToFinish, ...dark };
 
@@ -149,7 +149,6 @@ export const AnotherMoveRunning: Story = {
           },
           "Conflict",
         ),
-        renameNotes.from,
         true,
       )!,
     },
@@ -162,7 +161,7 @@ export const CantFollow: Story = {
   args: {
     shown: {
       toast: "stopped",
-      error: requestError(new Error("The move's record can't be read."), renameNotes.from, true)!,
+      error: requestError(new Error("The move's record can't be read."), true)!,
     },
   },
 };

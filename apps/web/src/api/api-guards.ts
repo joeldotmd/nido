@@ -354,7 +354,13 @@ export function isMoveStarted(value: unknown): value is { id: string } {
 }
 
 function isMoveConflict(value: unknown): value is MovePreviewConflict {
-  return isRecord(value) && isString(value.code) && isString(value.message) && isString(value.path);
+  return (
+    isRecord(value) &&
+    isString(value.code) &&
+    isString(value.message) &&
+    isString(value.path) &&
+    (value.reason === undefined || isString(value.reason))
+  );
 }
 
 function isTransferProgress(value: unknown): value is TransferProgressReport {
@@ -434,7 +440,10 @@ const isUploadedItem = (value: unknown): value is UploadedItem =>
   isRecord(value) && isString(value.name) && isString(value.path) && isString(value.outcome);
 
 const isUploadFailedItem = (value: unknown): value is UploadFailedItem =>
-  isRecord(value) && isString(value.name) && isString(value.reason);
+  isRecord(value) &&
+  isString(value.name) &&
+  isString(value.reason) &&
+  (value.path === undefined || isString(value.path));
 
 const isUploadClash = (value: unknown): value is UploadClash =>
   isRecord(value) &&

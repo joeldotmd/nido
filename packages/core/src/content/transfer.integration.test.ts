@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
+import { currentPlanConflicts } from "./transfer-plan.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { writeGitRepository } from "../testing/git-repository.js";
 import { createId } from "../utils/id.js";
@@ -1331,6 +1332,60 @@ describe("safe content transfer", () => {
       expect(await readdir(join(nest, "notes"))).toEqual([]);
     } finally {
       await rm(nest, { recursive: true, force: true });
+    }
+  });
+
+  test("says which check stopped a move after review", async () => {
+    const root = await tempNest("move-checks-");
+    try {
+      const archive = join(root, "archive");
+      const file = join(root, "notes.txt");
+      await mkdir(archive);
+      await writeFile(file, "before");
+      const plan = await planContentTransfer("move", root, "notes.txt", root, "archive/notes.txt");
+      expect(plan.status).toBe("ready");
+      const reasons = async (fs = nodeFileSystem) =>
+        (await currentPlanConflicts(plan, fs)).map((item) => item.reason);
+      expect(await reasons()).toEqual([]);
+      expect(
+        await executeContentTransfer(plan, {
+          confirmed: true,
+          planId: "old",
+          authority: "local-scripted",
+        }),
+      ).toMatchObject({ conflicts: [{ reason: "approval-mismatch" }] });
+      const incomplete = { ...plan, snapshot: null };
+      expect(await currentPlanConflicts(incomplete, nodeFileSystem)).toMatchObject([
+        { reason: "plan-incomplete" },
+      ]);
+      expect(
+        await reasons({ ...nodeFileSystem, isWritable: async (path) => path !== root }),
+      ).toContain("source-read-only");
+      expect(
+        await reasons({ ...nodeFileSystem, isWritable: async (path) => path !== archive }),
+      ).toContain("target-read-only");
+      expect(
+        await reasons({
+          ...nodeFileSystem,
+          stat: async (path) => {
+            if (path === file) throw new Error("read failed");
+            return nodeFileSystem.stat(path);
+          },
+        }),
+      ).toContain("source-unreadable");
+      await writeFile(file, "after");
+      expect(await reasons()).toContain("source-changed");
+      await rm(file);
+      expect(await reasons()).toContain("source-missing");
+      await writeFile(file, "before");
+      await writeFile(join(archive, "notes.txt"), "taken");
+      expect(await reasons()).toContain("target-taken");
+      await mkdir(join(archive, ".nido"));
+      expect(await reasons()).toContain("target-nest");
+      await rm(archive, { recursive: true });
+      expect(await reasons()).toContain("target-parent-missing");
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 

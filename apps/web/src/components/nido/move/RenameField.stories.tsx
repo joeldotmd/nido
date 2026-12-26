@@ -3,7 +3,6 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import { demoItem } from "../../../../.storybook/demo-items";
 import { blockedPreview, renameNotes } from "../../../../.storybook/move-previews";
 import {
-  changedAfterPreview,
   conflictError,
   failedError,
   joinErrors,
@@ -16,12 +15,12 @@ const notes = demoItem("resources/samples/notes.txt");
 const samples = demoItem("resources/samples");
 
 /** A conflict's sentence, as Rename words it for renaming `notes.txt`. */
-function conflict(code: string, message: string, folder = false) {
+function conflict(code: string, message: string) {
   const preview = blockedPreview(code, message);
   if (preview.state !== "blocked") throw new Error("Not a blocked preview.");
   const [found] = preview.conflicts;
   if (!found) throw new Error("No conflict.");
-  return conflictError(found, { ...renameNotes, rename: true, folder }).message;
+  return conflictError(found, { ...renameNotes, rename: true }).message;
 }
 
 const meta = {
@@ -120,14 +119,14 @@ export const NameTaken: Story = {
     const field = within(context.canvasElement).getByRole("textbox", { name: "Name" });
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toHaveAccessibleDescription(
-      "Unable to rename: another file with this name (meeting-notes.txt) already exists in this folder.",
+      "A file or folder named meeting-notes.txt already exists at this location. Choose a different name.",
     );
   },
 };
 export const NameTakenDark: Story = { ...NameTaken, ...dark };
 
 export const FolderNameTaken: Story = {
-  ...withError(conflict("target-exists", "The target already exists.", true), samples),
+  ...withError(conflict("target-exists", "The target already exists."), samples),
   play: typed("meeting-notes.txt"),
 };
 export const FolderNameTakenDark: Story = { ...FolderNameTaken, ...dark };
@@ -160,7 +159,7 @@ export const NamedGit: Story = {
         path: "resources/samples/.git",
         protectedName: { name: ".git", ownName: true },
       },
-      { ...renameNotes, rename: true, folder: false },
+      { ...renameNotes, rename: true },
     ).message,
   ),
   play: typed(".git"),
@@ -174,13 +173,17 @@ export const OtherConflict: Story = {
 };
 export const OtherConflictDark: Story = { ...OtherConflict, ...dark };
 
+const linkChanged = (path: string) =>
+  conflictError(
+    { code: "stale-links", reason: "links-changed", message: "", path },
+    { ...renameNotes, rename: true },
+  );
+
 /** One line per file that changed. */
 export const ChangedJustNow: Story = {
   ...withError(
-    joinErrors([
-      changedAfterPreview(true, "resources/reading-list.md"),
-      changedAfterPreview(true, "projects/nido/plan.md"),
-    ])!.message,
+    joinErrors([linkChanged("resources/reading-list.md"), linkChanged("projects/nido/plan.md")])!
+      .message,
   ),
   play: typed("meeting-notes.txt"),
 };
@@ -193,10 +196,7 @@ export const TookTooLong: Story = {
 export const TookTooLongDark: Story = { ...TookTooLong, ...dark };
 
 export const Failed: Story = {
-  ...withError(
-    failedError(renameNotes.from, { code: "internal", message: "The disk is read-only." }, true)
-      .message,
-  ),
+  ...withError(failedError({ code: "internal", message: "The disk is read-only." }).message),
   play: typed("meeting-notes.txt"),
 };
 export const FailedDark: Story = { ...Failed, ...dark };

@@ -35,7 +35,23 @@ export type ContentTransferConflictCode =
   /** A file with pending link edits changed after the move or copy was planned. */
   | "stale-links";
 
+/** Which check failed between reviewing a transfer and running it. */
+export type TransferCheckFailure =
+  | "plan-incomplete"
+  | "approval-mismatch"
+  | "source-changed"
+  | "source-missing"
+  | "source-unreadable"
+  | "source-read-only"
+  | "target-taken"
+  | "target-parent-missing"
+  | "target-read-only"
+  | "target-nest"
+  | "links-changed"
+  | "links-missing";
+
 export type ContentTransferConflict = {
+  reason?: TransferCheckFailure;
   code: ContentTransferConflictCode;
   message: string;
   path: string;

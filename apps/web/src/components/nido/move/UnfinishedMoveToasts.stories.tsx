@@ -133,7 +133,7 @@ export const AnotherMoveRunning: Story = {
       {
         state: "stopped",
         transfer: stoppedMove,
-        error: "Unable to move: another move is running in this Nest.",
+        error: "Another move is running in this Nest.",
       },
     ],
   },

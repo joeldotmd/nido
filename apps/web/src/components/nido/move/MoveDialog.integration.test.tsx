@@ -252,7 +252,7 @@ describe("Move", () => {
           .map((one) => one.textContent),
       ).toEqual(["Keep both", "Replace", "Cancel"]);
       await waitFor(() => expect(button(question, "Cancel")).toHaveFocus());
-      expect(screen.queryByText(/^Unable to move/)).toBeNull();
+      expect(screen.queryByText(/^A file or folder named/)).toBeNull();
       expect(runs).toEqual([]);
     });
 
@@ -354,11 +354,7 @@ describe("Move", () => {
     fireEvent.click(await within(destination).findByRole("button", { name: "inbox" }));
     fireEvent.click(button(dialog, "Move"));
     expect(
-      await screen.findByText(
-        "Unable to move: a folder can't go inside itself.",
-        {},
-        { timeout: 3000 },
-      ),
+      await screen.findByText("A folder can't be moved into itself.", {}, { timeout: 3000 }),
     ).toBeDefined();
     expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
   });
@@ -380,32 +376,25 @@ describe("Move", () => {
     fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
     fireEvent.click(button(dialog, "Move"));
     expect(
-      await screen.findByText(
-        "Unable to move: another move is running in this Nest.",
-        {},
-        { timeout: 3000 },
-      ),
+      await screen.findByText("Another move is running in this Nest.", {}, { timeout: 3000 }),
     ).toBeDefined();
     expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
   });
 
   it("says in the toast when the move stops once it has started", async () => {
-    answerMoves(
-      moved(readyPreview),
-      moved(runningPreview(progressAt("copying"))),
-      moved(blockedPreview("stale-target", "The target changed.")),
-    );
+    answerMoves(moved(readyPreview), moved(runningPreview(progressAt("copying"))), {
+      ...moveNotes,
+      id: moveId,
+      state: "blocked",
+      conflicts: [{ code: "stale-target", message: "The target changed.", path: moveNotes.to }],
+    });
     answerRuns();
     const { dialog, destination } = await openMove();
     fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
     fireEvent.click(button(dialog, "Move"));
-    expect(
-      await screen.findByText(
-        "Unable to move: something changed just now. Try again.",
-        {},
-        { timeout: 3000 },
-      ),
-    ).toBeDefined();
+    expect(await screen.findByText(/has changed on disk/, {}, { timeout: 3000 })).toHaveTextContent(
+      "resources/notes.txt has changed on disk. Try again.",
+    );
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull();
   });
@@ -466,11 +455,7 @@ describe("Move", () => {
     fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
     fireEvent.click(button(dialog, "Move"));
     expect(
-      await screen.findByText(
-        "Unable to move: another move is running in this Nest.",
-        {},
-        { timeout: 3000 },
-      ),
+      await screen.findByText("Another move is running in this Nest.", {}, { timeout: 3000 }),
     ).toBeDefined();
     act(() => toast.close());
 

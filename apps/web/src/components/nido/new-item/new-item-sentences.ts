@@ -1,21 +1,13 @@
 import type { CreateItemExisting } from "@nido/core/content-contract";
 import { ApiError } from "@/api/api-client";
 import { baseName } from "@/lib/nest-path";
+import { reasonSentence } from "../reason-sentence";
 
 // Why "New" didn't make its item, for the Explorer's name field or a toast: short sentences with
 // no "Unable to create" (`writing-style.md`, "Error Messages"). Names are in backticks for
 // `InlineCodeText`.
 
 const code = (path: string) => `\`${path}\``;
-
-/**
- * Core's reason as a sentence of its own: without Core's "Unable to create …:" start, with a
- * capital and a full stop.
- */
-function reasonSentence(message: string): string {
-  const reason = message.replace(/^Unable to [^`:]*(?:`[^`]*`[^`:]*)*: /u, "").replace(/\.$/, "");
-  return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`;
-}
 
 /**
  * Core's reasons that read better in other words: a full disk or quota, which it names by the file

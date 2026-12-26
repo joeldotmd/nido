@@ -24,15 +24,7 @@ import {
   type RenameState,
   type Renaming,
 } from "./move-actions";
-import {
-  conflictError,
-  failedError,
-  interruptedError,
-  joinErrors,
-  NAME_HAS_SLASH,
-  requestError,
-  type MoveError,
-} from "./move-sentences";
+import { previewError, NAME_HAS_SLASH, requestError, type MoveError } from "./move-sentences";
 import { showTrashed } from "../trash/trash-toasts";
 import { useRestore } from "../trash/use-restore";
 import { MoveDialog } from "./MoveDialog";
@@ -96,30 +88,6 @@ function nameTaken(answer: Extract<MovePreview, { state: "blocked" }>): boolean 
     answer.conflicts.length > 0 &&
     answer.conflicts.every((conflict) => conflict.code === "target-exists")
   );
-}
-
-/** Why Core won't rename or move, from its preview: one sentence a line. */
-function previewError(answer: MovePreview, item: ItemSummary, rename: boolean): MoveError | null {
-  switch (answer.state) {
-    case "blocked":
-      return joinErrors(
-        answer.conflicts.map((conflict) =>
-          conflictError(conflict, {
-            from: answer.from,
-            to: answer.to,
-            rename,
-            folder: item.kind === "container",
-            page: item.kind === "page",
-          }),
-        ),
-      );
-    case "failed":
-      return failedError(answer.from, answer.error, rename);
-    case "interrupted":
-      return interruptedError(answer, rename);
-    default:
-      return null;
-  }
 }
 
 /**
@@ -227,7 +195,7 @@ export function RenameProvider({ children }: { children: ReactNode }) {
           if (attempt.current !== sent) return;
           update({
             busy: false,
-            error: requestError(error, shown.item.path, true)?.message ?? null,
+            error: requestError(error, true)?.message ?? null,
           });
         },
       },
@@ -258,7 +226,7 @@ export function RenameProvider({ children }: { children: ReactNode }) {
       setMoveId(null);
       update({
         busy: false,
-        error: requestError(readError, shown.item.path, true)?.message ?? null,
+        error: requestError(readError, true)?.message ?? null,
       });
       return;
     }
@@ -278,7 +246,7 @@ export function RenameProvider({ children }: { children: ReactNode }) {
       return;
     }
     setMoveId(null);
-    update({ busy: false, error: previewError(answer, shown.item, true)?.message ?? null });
+    update({ busy: false, error: previewError(answer, true)?.message ?? null });
   }, [answer, readError, close]);
 
   const onTaken = useCallback((run: Run, to: string) => {
@@ -434,7 +402,7 @@ function MoveRun({
       { from: item.path, to, ifTaken },
       {
         onSuccess: ({ id }) => setId(id),
-        onError: (error) => end(null, requestError(error, item.path, false)),
+        onError: (error) => end(null, requestError(error, false)),
       },
     );
   }, [to, ifTaken, item.path, startMove, end]);
@@ -456,7 +424,7 @@ function MoveRun({
     forget.current = onRun?.({ from: item.path, to: answer?.to ?? item.path }) ?? null;
     runMove.mutate(ready, {
       onSuccess: () => setRan(true),
-      onError: (error) => end(null, requestError(error, item.path, rename)),
+      onError: (error) => end(null, requestError(error, rename)),
     });
   }, [ready, answer?.to, item.path, rename, runMove, end, onRun]);
 
@@ -471,7 +439,7 @@ function MoveRun({
   useEffect(() => {
     if (ended.current || id === null) return;
     if (readError && !lost) {
-      end(null, requestError(readError, item.path, rename));
+      end(null, requestError(readError, rename));
       return;
     }
     // Until the run's first read, the preview may still say ready.
@@ -504,7 +472,7 @@ function MoveRun({
       onDone(answer.to);
       return;
     }
-    end(null, previewError(answer, item, rename));
+    end(null, previewError(answer, rename));
     // A run that stopped after Replace, and couldn't put the item back.
     if (replaced) onReplaced(replaced);
   }, [

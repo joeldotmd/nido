@@ -14,7 +14,11 @@ import { entryKindForFile } from "./catalog-scan.js";
 import type { CatalogEntryKind, ItemIdentityRecord } from "./catalog-types.js";
 import { findNestStateRoot, isPathInside } from "./transfer-path.js";
 import { freeCopyName, UploadError } from "./upload-names.js";
-import { scanTransferSnapshot, snapshotsEqual } from "./transfer-snapshot.js";
+import {
+  MissingTransferSource,
+  scanTransferSnapshot,
+  snapshotsEqual,
+} from "./transfer-snapshot.js";
 import {
   TransferredRecordKindSchema,
   type ContentTransferConflict,
@@ -51,8 +55,9 @@ export function transferConflict(
   code: ContentTransferConflictCode,
   message: string,
   path: string,
+  reason?: ContentTransferConflict["reason"],
 ): ContentTransferConflict {
-  return { code, message, path };
+  return reason ? { code, message, path, reason } : { code, message, path };
 }
 
 function domainRelative(root: string, absolute: string): string {
@@ -526,6 +531,7 @@ export async function currentPlanConflicts(
         "stale-source",
         "Transfer plan is missing executable snapshot state",
         plan.sourcePath,
+        "plan-incomplete",
       ),
     ];
   }
@@ -536,7 +542,12 @@ export async function currentPlanConflicts(
     const currentSource = await scanTransferSnapshot(fs, source);
     if (!snapshotsEqual(currentSource, plan.snapshot)) {
       conflicts.push(
-        transferConflict("stale-source", "Transfer source changed after review", plan.sourcePath),
+        transferConflict(
+          "stale-source",
+          "Transfer source changed after review",
+          plan.sourcePath,
+          "source-changed",
+        ),
       );
     }
   } catch (error) {
@@ -545,6 +556,7 @@ export async function currentPlanConflicts(
         "stale-source",
         error instanceof Error ? error.message : String(error),
         plan.sourcePath,
+        error instanceof MissingTransferSource ? "source-missing" : "source-unreadable",
       ),
     );
   }
@@ -558,6 +570,7 @@ export async function currentPlanConflicts(
           "stale-source",
           error instanceof Error ? error.message : String(error),
           plan.sourcePath,
+          "source-read-only",
         ),
       );
     }
@@ -565,7 +578,12 @@ export async function currentPlanConflicts(
 
   if (!replacing && (await fs.stat(target.absolutePath))) {
     conflicts.push(
-      transferConflict("stale-target", "Transfer destination now exists", plan.targetPath),
+      transferConflict(
+        "stale-target",
+        "Transfer destination now exists",
+        plan.targetPath,
+        "target-taken",
+      ),
     );
   }
   const parentPath = dirname(target.absolutePath);
@@ -576,6 +594,7 @@ export async function currentPlanConflicts(
         "stale-target",
         "Transfer destination parent is no longer a directory",
         plan.targetPath,
+        "target-parent-missing",
       ),
     );
   } else {
@@ -587,6 +606,7 @@ export async function currentPlanConflicts(
           "stale-target",
           error instanceof Error ? error.message : String(error),
           plan.targetPath,
+          "target-read-only",
         ),
       );
     }
@@ -600,6 +620,7 @@ export async function currentPlanConflicts(
         "stale-target",
         "Transfer Nest ownership changed after review",
         plan.targetPath,
+        "target-nest",
       ),
     );
   }
@@ -614,6 +635,7 @@ export async function currentPlanConflicts(
           "stale-links",
           `A file that has links pending updates changed after the preview. Run the ${plan.operation} again to see the new changes.`,
           file.path,
+          sha256 === null ? "links-missing" : "links-changed",
         ),
       );
     }

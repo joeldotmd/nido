@@ -2,6 +2,7 @@ import type { UnreadableTransfer } from "@nido/core/move-review";
 import { ApiError } from "@/api/api-client";
 import type { ListedTransfer } from "@/api/transfer-queries";
 import { baseName, parentPath } from "@/lib/nest-path";
+import { reasonSentence } from "../reason-sentence";
 import { renamed } from "./move-sentences";
 
 // The sentences of the unfinished moves' toasts. Paths are from the Nest's top, in backticks, which
@@ -75,14 +76,13 @@ export const recoveryError = (transfer: ListedTransfer, message: string) =>
 /**
  * Why the API refused a press, or null to show nothing. A lost connection shows nothing because the
  * page's `ConnectionNotice` says so. A transfer already finished, or being finished, shows nothing
- * either: the list is read again and says which. Another move running gets the API's own sentence.
+ * either: the list is read again and says which.
  */
 export function pressError(error: unknown, transfer: ListedTransfer): string | null {
   if (error instanceof ApiError) {
     if (error.kind === "unreachable") return null;
     if (error.code === "transfer-not-found" || error.code === "transfer-running") return null;
-    // Already a whole sentence: "Unable to move: another move is running in this Nest."
-    if (error.code === "move-running") return error.message;
+    if (error.code === "move-running") return reasonSentence(error.message);
   }
   return recoveryError(transfer, error instanceof Error ? error.message : String(error));
 }

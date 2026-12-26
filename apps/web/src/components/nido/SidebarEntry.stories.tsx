@@ -319,7 +319,7 @@ export const RenamingDark: Story = { ...Renaming, ...dark };
 /** A refused name: why shows under the field, over the row after it. */
 export const RenameRefused: Story = {
   render: () => (
-    <RenamingEntries error="Unable to rename: another file with this name (roadmap.md) already exists in this folder." />
+    <RenamingEntries error="A file or folder named `roadmap.md` already exists at this location. Choose a different name." />
   ),
   play: async ({ canvasElement }) => {
     const [alert] = within(canvasElement).getAllByRole("alert");

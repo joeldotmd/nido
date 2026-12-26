@@ -208,6 +208,7 @@ describe("a copied file that changes", () => {
           message:
             "A file that has links pending updates changed after the preview. Run the copy again to see the new changes.",
           path: "projects/nido/plan.md",
+          reason: "links-changed",
         },
       ]),
     });
@@ -273,6 +274,16 @@ describe("links left as written", () => {
 });
 
 describe("files that change", () => {
+  test("names a missing file whose links would be updated", async () => {
+    const root = await nestWith(NEST);
+    const planned = await plan(root);
+    await rm(join(root, "other.md"));
+    expect(await run(planned)).toMatchObject({
+      status: "blocked",
+      conflicts: [{ code: "stale-links", path: "other.md", reason: "links-missing" }],
+    });
+  });
+
   test("a file edited after the preview stops the move before anything changes", async () => {
     const root = await nestWith(NEST);
     const planned = await plan(root);
@@ -283,6 +294,7 @@ describe("files that change", () => {
       conflicts: [
         {
           code: "stale-links",
+          reason: "links-changed",
           message:
             "A file that has links pending updates changed after the preview. Run the move again to see the new changes.",
           path: "other.md",

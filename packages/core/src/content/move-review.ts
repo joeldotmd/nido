@@ -235,6 +235,8 @@ export type MovePreviewFile = Omit<MoveReviewFile, "edits">;
 
 /** Something that stops a move, from Core's plan. `path` is from the Nest's top. */
 export type MovePreviewConflict = {
+  /** The check that failed, when the move stopped after review. */
+  reason?: string;
   code: string;
   message: string;
   path: string;

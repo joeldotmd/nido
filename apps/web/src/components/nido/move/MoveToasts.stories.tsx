@@ -59,11 +59,11 @@ const dark = { globals: { theme: "dark" } };
 const body = () => within(document.body);
 
 /** The sentence for the check's `code`, moving notes.txt up to `resources`. */
-const conflict = (code: string, path: string = moveNotes.to, folder = false): Shown => ({
+const conflict = (code: string, path: string = moveNotes.to, reason?: string): Shown => ({
   toast: "stopped",
   error: conflictError(
-    { code, message: "Core's message.", path },
-    { ...moveNotes, rename: false, folder },
+    { code, message: "Core's message.", path, ...(reason && { reason }) },
+    { ...moveNotes, to: path, rename: false },
   ),
 });
 
@@ -107,37 +107,33 @@ export const MovedDark: Story = { ...Moved, ...dark };
 
 export const NameTaken: Story = {
   args: { shown: conflict("target-exists") },
-  play: says(
-    "Unable to move: another file with this name (notes.txt) already exists in this folder.",
-  ),
+  play: says("A file or folder named notes.txt already exists in the destination folder."),
 };
 export const NameTakenDark: Story = { ...NameTaken, ...dark };
 
 export const FolderNameTaken: Story = {
-  args: { shown: conflict("target-exists", moveNotes.to, true) },
-  play: says(
-    "Unable to move: another folder with this name (notes.txt) already exists in this folder.",
-  ),
+  args: { shown: conflict("target-exists", "resources/photos") },
+  play: says("A file or folder named photos already exists in the destination folder."),
 };
 
 export const SourceGone: Story = {
   args: { shown: conflict("source-not-found") },
-  play: says("Unable to move: notes.txt was moved or deleted."),
+  play: says("notes.txt was moved or deleted."),
 };
 
 export const ChangedJustNow: Story = {
-  args: { shown: conflict("stale-links", "resources/plan.md") },
-  play: says("Unable to move: resources/plan.md changed just now. Try again."),
+  args: { shown: conflict("stale-links", "resources/plan.md", "links-changed") },
+  play: says("resources/plan.md has changed on disk. Try again."),
 };
 
-export const SomethingChanged: Story = {
-  args: { shown: conflict("stale-target") },
-  play: says("Unable to move: something changed just now. Try again."),
+export const NameTakenAfterPreview: Story = {
+  args: { shown: conflict("stale-target", moveNotes.to, "target-taken") },
+  play: says("A file or folder named notes.txt already exists in the destination folder."),
 };
 
 export const TookTooLong: Story = {
   args: { shown: { toast: "stopped", error: previewGone(false) } },
-  play: says("Unable to move: it took too long to start. Try again."),
+  play: says("The move took too long to start. Try again."),
 };
 
 /** Moved into `.nido`: Core names the folder. */
@@ -152,28 +148,28 @@ export const Protected: Story = {
           path: ".nido/notes.txt",
           protectedName: { name: ".nido", ownName: false },
         },
-        { ...moveNotes, rename: false, folder: false },
+        { ...moveNotes, rename: false },
       ),
     },
   },
-  play: says("Unable to move: Items can't be moved into .nido."),
+  play: says("Items can't be moved into .nido."),
 };
 export const ProtectedDark: Story = { ...Protected, ...dark };
 
 /** The item is itself in `.nido` or a `.git`. */
 export const ProtectedItem: Story = {
   args: { shown: conflict("source-protected", ".nido/notes.txt") },
-  play: says("Unable to move: Items in .nido or .git can't be moved."),
+  play: says("Items in .nido or .git can't be moved."),
 };
 
 export const IntoItself: Story = {
-  args: { shown: conflict("source-target-overlap", moveNotes.to, true) },
-  play: says("Unable to move: a folder can't go inside itself."),
+  args: { shown: conflict("source-target-overlap", moveNotes.from + "/child") },
+  play: says("A folder can't be moved into itself."),
 };
 
 export const FolderMissing: Story = {
   args: { shown: conflict("target-parent-missing") },
-  play: says("Unable to move: the folder resources doesn't exist."),
+  play: says("The folder resources doesn't exist."),
 };
 
 export const AnotherMoveRunning: Story = {
@@ -190,11 +186,10 @@ export const AnotherMoveRunning: Story = {
           },
           "Conflict",
         ),
-        moveNotes.from,
         false,
       )!,
     },
   },
-  play: says("Unable to move: another move is running in this Nest."),
+  play: says("Another move is running in this Nest."),
 };
 export const AnotherMoveRunningDark: Story = { ...AnotherMoveRunning, ...dark };

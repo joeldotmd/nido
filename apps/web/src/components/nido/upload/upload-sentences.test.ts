@@ -49,16 +49,45 @@ describe("upload sentences", () => {
     );
   });
 
-  it("names a Merge's folder once, however many of its files were left out", () => {
-    const leftOut = (path: string) => ({
+  it("names both skipped files and the folder in its place", () => {
+    const failed = ["Docs/photos/notes", "Docs/photos/trip/map"].map((path) => ({
       name: "photos",
       reason: "folder-in-place" as const,
-      path: `Docs/photos/${path}`,
-    });
-    expect(
-      incomplete(["photos", "notes.md"], ["notes.md"], ["a", "b", "c", "d", "e"].map(leftOut)),
-    ).toBe("1 of 2 items uploaded. “photos” didn't: a folder has the name of a file in it.");
+      path,
+    }));
+    expect(incomplete(["photos", "other.txt"], ["other.txt"], failed)).toBe(
+      "1 of 2 items uploaded.",
+    );
+    expect(failureMessages(failed)).toEqual([
+      "A folder named `notes` already exists in `Docs/photos`.",
+      "A folder named `map` already exists in `Docs/photos/trip`.",
+    ]);
+    expect(incomplete(["photos"], [], [{ name: "photos", reason: "folder-in-place" }])).toContain(
+      "a folder",
+    );
   });
+
+  it.each([
+    [3, ""],
+    [4, "1 more file wasn't uploaded."],
+    [5, "2 more files weren't uploaded."],
+    [12, "9 more files weren't uploaded."],
+  ] as const)(
+    "names at most three of %i skipped files and keeps unrelated errors",
+    (count, summary) => {
+      const skipped = Array.from({ length: count }, (_, i) => ({
+        name: "photos",
+        reason: "folder-in-place" as const,
+        path: `docs/photos/file${i}`,
+      }));
+      const other = { name: "other", reason: "other" as const, message: "Another error." };
+      expect(failureMessages([...skipped, other])).toEqual([
+        ...failureMessages(skipped.slice(0, 3)),
+        "Another error.",
+        ...(summary ? [summary] : []),
+      ]);
+    },
+  );
 
   it("leaves Core's own sentences to failureMessages, once each", () => {
     const busy = "Unable to move `Docs/photos/a.jpg` to trash: it is being used by another app.";

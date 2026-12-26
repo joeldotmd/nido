@@ -103,7 +103,7 @@ describe("the unfinished moves' sentences", () => {
         conflict("move-running", "Unable to move: another move is running in this Nest."),
         stoppedMove,
       ),
-    ).toBe("Unable to move: another move is running in this Nest.");
+    ).toBe("Another move is running in this Nest.");
     expect(pressError(new Error("Permission denied."), stoppedMove)).toBe(
       "Unable to finish the move: Permission denied.",
     );
