@@ -3,6 +3,7 @@ import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { refreshNestCatalog, type CatalogIntent } from "./catalog.js";
+import { loadIdentityRecords, saveItemIdentityRecord } from "./item-identity-records.js";
 import { ProtectedContentPathError, resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { restoredName } from "./page-edit/page-file-restore.js";
 import {
@@ -146,6 +147,25 @@ function restoreIntents(entry: TrashEntry | null, path: string): CatalogIntent[]
 }
 
 /**
+ * Reactivate missing ID records at their restored paths before the catalog scans the files.
+ * A copied Page can still contain the original Page's ID. Its active record takes precedence.
+ */
+async function activateRestoredRecords(
+  fs: Parameters<typeof saveItemIdentityRecord>[2] & Parameters<typeof loadIdentityRecords>[1],
+  nestRoot: string,
+  intents: CatalogIntent[],
+): Promise<void> {
+  const restored = new Map<string, string>();
+  for (const intent of intents) if (intent.type === "restore") restored.set(intent.id, intent.path);
+  if (restored.size === 0) return;
+  for (const record of await loadIdentityRecords(nestRoot, fs)) {
+    const path = restored.get(record.id);
+    if (path === undefined || record.status !== "missing") continue;
+    await saveItemIdentityRecord(nestRoot, { ...record, path, status: "active" }, fs);
+  }
+}
+
+/**
  * Puts a trashed item back where it was, by one rename, with its IDs: the catalog refresh after it
  * is told where each one is now. Folders above the place that are gone are made again. An entry
  * whose record can't be read comes back to the Nest's top folder under its name. When the name is
@@ -247,11 +267,13 @@ export async function restoreFromTrash(
     restoredTo: place.relativePath,
     endedAuthority: options.authority,
   }).catch(() => undefined);
+  const intents = restoreIntents(record, place.relativePath);
+  await activateRestoredRecords(fs, nestRoot, intents).catch(() => undefined);
   await refreshNestCatalog(nestRoot, {
     fs,
     source: "nido-operation",
     now,
-    intents: restoreIntents(record, place.relativePath),
+    intents,
   }).catch(() => undefined);
 
   return { entryId, path: place.relativePath, beside: attempt > 0, replaced };
