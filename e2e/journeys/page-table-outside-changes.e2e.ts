@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { editorSelection, endOf, openPage, saved } from "../support/page-typing.js";
+import { editorSelection, endOf, openPage, saved, selectBlock } from "../support/page-typing.js";
 import { expect, layout, test } from "../support/fixtures.js";
 
 const TABLE = [
@@ -41,8 +41,7 @@ async function bothChange(
   });
   let text = opened;
   for (const { words, mine, theirs } of changes) {
-    await endOf(page, words);
-    await page.keyboard.press("Shift+Home");
+    await selectBlock(page, words);
     await page.keyboard.type(mine);
     text = text.replace(new RegExp(`\\|\\s*${words}\\s*\\|`), `| ${theirs} |`);
   }
