@@ -361,6 +361,12 @@ export function usePageSaving(
         confirming.current = null;
         return;
       }
+      // Wait for composition to end or typing to pause before showing the merged file.
+      // Once the held save response is applied, the editor requests a fresh read.
+      if (held.current && revision === queue.start.answer?.revision) {
+        confirming.current = null;
+        return;
+      }
       // An earlier revision of the Page's own, with nothing waiting, is read once more. A late read
       // of an earlier save then comes back at the newest revision; a file put back to those bytes
       // comes back here again, a change from outside to take.
@@ -395,7 +401,7 @@ export function usePageSaving(
     if (!first) {
       // The blocks Core kept against an edit elsewhere, when this read is of the save that did.
       const { answer, revision } = queue.start;
-      const ofThatSave = revision === saving.document.revision;
+      const ofThatSave = (answer?.revision ?? revision) === saving.document.revision;
       take(editor, content, {
         kept: new Set(ofThatSave ? answer?.kept : undefined),
         keptBoth: ofThatSave ? answer?.keptBoth : undefined,
@@ -492,6 +498,7 @@ export function usePageSaving(
         // Each answer's revision is the Page's own as soon as it comes, also when its keys wait. A
         // change from outside it merged is taken once it goes ahead, not under a composition.
         ownRevisions.current.add(start.revision);
+        if (start.answer !== null) ownRevisions.current.add(start.answer.revision);
         if (start.answer?.fromOutside === true) heldOutside.current = true;
         const typing = TYPING_PAUSE_MS - (Date.now() - typedAt.current);
         if (editor.view.composing || typing > 0) {

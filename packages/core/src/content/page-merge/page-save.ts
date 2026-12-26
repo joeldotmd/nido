@@ -33,6 +33,18 @@ export type PageTextOutcome =
       change: TextChange;
       retake: RetakeStretch[];
       report: MergeReport;
+      /**
+       * After a merge, preserve the editor’s version separately from the file written to disk.
+       * The revision uses the starting text’s byte order mark. `retake` identifies the ranges
+       * where Core parsed the editor’s changes differently.
+       */
+      own?: {
+        revision: string;
+        change: TextChange;
+        text: string;
+        bom: boolean;
+        retake: RetakeStretch[];
+      };
     }
   /** The file changed since the start revision: send the same save again with the start text. */
   | { status: "send-start-text" }
@@ -55,8 +67,26 @@ export function savePageText(
   }
   const result = mergePageEdits(startText, file.text, request.edits, options);
   if (!result.ok) return { status: "refused", refused: result.refused };
-  const { text, retake, report } = result;
-  return { status: "saved", text, change: textChange(startText, text), retake, report };
+  const { text, retake, report, own } = result;
+  const saved: Extract<PageTextOutcome, { status: "saved" }> = {
+    status: "saved",
+    text,
+    change: textChange(startText, text),
+    retake,
+    report,
+  };
+  if (own === undefined) return saved;
+  const startBom = unchanged ? file.bom : (request.startBom ?? false);
+  return {
+    ...saved,
+    own: {
+      revision: textRevision(own.text, startBom),
+      change: textChange(startText, own.text),
+      text: own.text,
+      bom: startBom,
+      retake: own.retake,
+    },
+  };
 }
 
 /** The one stretch of `before` that `after` replaces: what's between their common start and end. */

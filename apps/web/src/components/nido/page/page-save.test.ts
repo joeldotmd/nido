@@ -35,6 +35,7 @@ import {
 import { boxedListsAsTasks } from "./list-joins";
 import { PartialSave } from "../save-queue";
 import { keyOf, startChildBlocks } from "./tiptap-to-page-blocks";
+import { tablePage } from "./table-test-helpers";
 
 const schema = getSchema(pageExtensions());
 const links: PageLinks = {
@@ -1565,3 +1566,251 @@ describe("savePage", () => {
     expect(items).toEqual(["1~b0.0", "1~b0.1"]);
   });
 });
+
+// The next edit refers to the blocks the editor sent, even if the file now has more or fewer blocks.
+describe("saving further edits after a merge", () => {
+  const pageText = "one\n\ntwo\n\nthree\n";
+  const read = () =>
+    startFor(pageOf([p("b0", "one"), p("b1", "two"), p("b2", "three")], "r0", pageText));
+  const ownText = "one\n\ntwo!\n\nthree\n";
+
+  /** The merged file has revision `file`. The editor’s version is in `own`. */
+  const merged = (
+    file: string,
+    fileText: string,
+    own: { revision: string; text: string; start?: string } | null,
+    start = pageText,
+  ): Extract<PageSaveAnswer, { status: "saved" }> => ({
+    ...saved(file),
+    change: textChangeOf(start, fileText),
+    report: { ...saved(file).report, fromOutside: true },
+    ...(own === null
+      ? {}
+      : { own: { revision: own.revision, change: textChangeOf(start, own.text), retake: [] } }),
+  });
+
+  const retyped = (index: number, words: string) => ({
+    parent: null,
+    from: index,
+    to: index + 1,
+    blocks: [
+      {
+        kind: "new",
+        data: { type: "paragraph", inline: [{ type: "text", value: words }] },
+        continues: `b${index}`,
+        children: [],
+      },
+    ],
+  });
+
+  it.each([
+    ["a block came in above", "top\n\none\n\ntwo!\n\nthree\n"],
+    ["the block above was removed", "two!\n\nthree\n"],
+  ])(
+    "keeps text typed during a save in the intended paragraph when %s",
+    async (_case, fileText) => {
+      const start = read();
+      const sentDoc = typedIn(start.doc, 1, "!");
+      // Typed in "three" while the save was on its way.
+      const editor = typedIn(sentDoc, 2, "?");
+      const next = await savePage(
+        sentDoc,
+        start,
+        start,
+        scripted([merged("f1", fileText, { revision: "own1", text: ownText })]).io,
+      );
+      expect(next.revision).toBe("own1");
+      expect(next.text).toBe(ownText);
+      expect(next.answer).toMatchObject({ revision: "f1", fromOutside: true });
+      expect(shown(next.doc)).toEqual(["b0 one", "b1 two!", "b2 three"]);
+
+      // Core can’t read this revision from disk. Include the text in the first request.
+      const again = scripted([saved("f2")]);
+      await savePage(editor, next, next, again.io);
+      expect(again.sent).toHaveLength(1);
+      expect(again.sent[0]).toMatchObject({
+        revision: "own1",
+        startText: ownText,
+        startBom: false,
+        edits: [retyped(2, "three?")],
+      });
+    },
+  );
+
+  it("bases each of three consecutive saves on the previous local edits", async () => {
+    const start = read();
+    const firstDoc = typedIn(start.doc, 1, "!");
+    const first = await savePage(
+      firstDoc,
+      start,
+      start,
+      scripted([merged("f1", "top\n\n" + ownText, { revision: "own1", text: ownText })]).io,
+    );
+    const secondText = "one\n\ntwo!\n\nthree?\n";
+    const secondDoc = typedIn(firstDoc, 2, "?");
+    const second = scripted([
+      merged("f2", "top\n\n" + secondText, { revision: "own2", text: secondText }, ownText),
+    ]);
+    const afterSecond = await savePage(secondDoc, first, first, second.io);
+    expect(second.sent[0]).toMatchObject({ revision: "own1", edits: [retyped(2, "three?")] });
+    expect(afterSecond.text).toBe(secondText);
+    const third = scripted([saved("f3")]);
+    await savePage(typedIn(secondDoc, 0, "+"), afterSecond, afterSecond, third.io);
+    expect(third.sent[0]).toMatchObject({
+      revision: "own2",
+      startText: secondText,
+      edits: [retyped(0, "one+")],
+    });
+  });
+
+  it.each<[string, PageSaveAnswer]>([
+    ["fails", { status: "not-permitted" }],
+    ["gets another 409", { status: "changed-again" }],
+  ])("retries with the same starting text when a save %s", async (_case, answer) => {
+    const start = read();
+    const sentDoc = typedIn(start.doc, 1, "!");
+    const next = await savePage(
+      sentDoc,
+      start,
+      start,
+      scripted([merged("f1", "top\n\n" + ownText, { revision: "own1", text: ownText })]).io,
+    );
+    const editor = typedIn(sentDoc, 2, "?");
+    const failing = scripted(
+      answer.status === "changed-again" ? [answer, answer, answer] : [answer],
+    );
+    await expect(savePage(editor, next, next, failing.io)).rejects.toBeInstanceOf(PageSaveError);
+    const again = scripted([saved("f2")]);
+    await savePage(editor, next, next, again.io);
+    for (const body of [...failing.sent, ...again.sent]) {
+      expect(body).toMatchObject({ revision: "own1", edits: [retyped(2, "three?")] });
+    }
+  });
+
+  it("applies Undo to the editor’s version after a merge", async () => {
+    const start = read();
+    let state = EditorState.create({ doc: start.doc, plugins: [history()] });
+    state = state.apply(state.tr.insertText("!", start.doc.child(0).nodeSize + 4));
+    const next = await savePage(
+      state.doc,
+      start,
+      start,
+      scripted([merged("f1", "top\n\n" + ownText, { revision: "own1", text: ownText })]).io,
+    );
+    undo(state, (transaction) => {
+      state = state.apply(transaction);
+    });
+    const again = scripted([saved("f2")]);
+    await savePage(state.doc, next, next, again.io);
+    expect(again.sent[0]).toMatchObject({ revision: "own1", edits: [retyped(1, "two")] });
+  });
+
+  it("uses the merged file when an older server omits own", async () => {
+    const start = read();
+    const fileText = "top\n\n" + ownText;
+    const next = await savePage(
+      typedIn(start.doc, 1, "!"),
+      start,
+      start,
+      scripted([merged("f1", fileText, null)]).io,
+    );
+    expect(next.revision).toBe("f1");
+    expect(next.text).toBe(fileText);
+    // The file already has this revision, so Core can read the starting text from disk.
+    const again = scripted([saved("f2")]);
+    await savePage(typedIn(next.doc, 2, "?"), next, next, again.io);
+    expect(again.sent[0]?.startText).toBeUndefined();
+  });
+
+  it("uses the returned document for replacement blocks without reading the file", async () => {
+    const start = read();
+    const sentDoc = typedIn(start.doc, 1, "!");
+    const answer = merged("f1", "top\n\n" + ownText, { revision: "own1", text: ownText });
+    const ownDocument = pageOf(
+      [p("b0", "one"), p("b1", "two"), p("b2", "!"), p("b3", "three")],
+      "own1",
+      ownText,
+    );
+    const { io } = scripted([
+      {
+        ...answer,
+        own: {
+          ...answer.own!,
+          retake: [{ parent: null, from: 1, to: 3, sent: 1 }],
+          document: ownDocument,
+        },
+      },
+    ]);
+    const next = await savePage(sentDoc, start, start, io);
+    expect(shown(next.doc)).toEqual(["1~b0 one", "1~b1 two", "1~b2 !", "1~b3 three"]);
+    expect(next.revision).toBe("own1");
+  });
+
+  it("falls back to the merged file when replacement blocks need a missing document", async () => {
+    const start = read();
+    const fileText = "top\n\n" + ownText;
+    const answer = merged("f1", fileText, { revision: "own1", text: ownText });
+    const fileDocument = pageOf(
+      [p("b0", "top"), p("b1", "one"), p("b2", "two!"), p("b3", "three")],
+      "f1",
+      fileText,
+    );
+    const { io } = scripted(
+      [{ ...answer, own: { ...answer.own!, retake: [{ parent: null, from: 1, to: 2, sent: 1 }] } }],
+      [fileDocument],
+    );
+    const next = await savePage(typedIn(start.doc, 1, "!"), start, start, io);
+    expect(next.revision).toBe("f1");
+    expect(next.text).toBe(fileText);
+  });
+
+  it("sends only the cell edited while the first save was pending", async () => {
+    const document = tablePage();
+    const start = startFor(document);
+    const sentDoc = typedInText(start.doc, "21", "0");
+    const editor = typedInText(sentDoc, "31", "5");
+    const ownTable = document.text.replace("| 21 |", "| 210 |");
+    const next = await savePage(
+      sentDoc,
+      start,
+      start,
+      scripted([
+        merged("f1", "new\n\n" + ownTable, { revision: "own1", text: ownTable }, document.text),
+      ]).io,
+    );
+    const again = scripted([saved("f2")]);
+    await savePage(editor, next, next, again.io);
+    expect(again.sent[0]).toMatchObject({
+      revision: "own1",
+      edits: [{ parent: null, from: 1, to: 2, blocks: [{ kind: "new", continues: "b1" }] }],
+    });
+    // The first save already included "210". Only the later cell edit is new.
+    expect(JSON.stringify(again.sent[0]?.edits)).toContain('"315"');
+    expect(JSON.stringify(again.sent[0]?.edits)).not.toContain("210");
+  });
+});
+
+/** `doc` with `add` put after the first text that says `words`. */
+function typedInText(doc: ProseMirrorNode, words: string, add: string): ProseMirrorNode {
+  let at: number | null = null;
+  doc.descendants((node, position) => {
+    if (at === null && node.isText && node.text === words) at = position + words.length;
+    return at === null;
+  });
+  if (at === null) throw new Error(`No "${words}"`);
+  return new Transform(doc).insert(at, schema.text(add)).doc;
+}
+
+/** The one stretch of `before` that `after` replaces, as Core answers it. */
+function textChangeOf(before: string, after: string) {
+  let start = 0;
+  while (start < Math.min(before.length, after.length) && before[start] === after[start]) start++;
+  let end = 0;
+  while (
+    end < Math.min(before.length, after.length) - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  ) {
+    end++;
+  }
+  return { from: start, to: before.length - end, text: after.slice(start, after.length - end) };
+}

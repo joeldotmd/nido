@@ -14,6 +14,7 @@ import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap"
 import { pageExtensions } from "./page-schema";
 import { PageTyping } from "./page-typing";
 import { notSavedCount } from "./not-saved-marks";
+import { pairsOf } from "./kept-pairs";
 import { keyOf } from "./tiptap-to-page-blocks";
 import { pageSaveQueues, TYPING_PAUSE_MS, usePageSaving, type PageSaving } from "./use-page-saving";
 
@@ -91,7 +92,16 @@ let pages = 0;
  * A Page open for typing, saved through its queue. Each save is recorded and waits until the test
  * answers it with the next revision or, with `refuse`, as Core refusing its first edit.
  */
-async function openForTyping({ fromOutside = false, refuse = false } = {}) {
+async function openForTyping({
+  fromOutside = false,
+  refuse = false,
+  answerWith,
+}: {
+  fromOutside?: boolean;
+  refuse?: boolean;
+  /** Each save's answer, by its count from 1, instead of `saved`. */
+  answerWith?: (count: number, path: string) => PageSaveAnswer;
+} = {}) {
   pages++;
   const path = `notes-${pages}.md`;
   const sent: unknown[] = [];
@@ -108,6 +118,7 @@ async function openForTyping({ fromOutside = false, refuse = false } = {}) {
         const refused = [{ edit: 0, reason: "malformed" as const, message: "No." }];
         return HttpResponse.json({ status: "refused", refused } satisfies PageSaveAnswer);
       }
+      if (answerWith) return HttpResponse.json(answerWith(sent.length, path));
       return HttpResponse.json(saved(`r${sent.length}`, fromOutside, path));
     }),
   );
@@ -278,6 +289,81 @@ describe("a save's answer", () => {
     expect(keys(shown)[0]).toBe("1~b0");
     expect(readAgain).toHaveBeenCalled();
   });
+});
+
+// Match the saved file by its revision even when the next edit starts from the editor’s version.
+describe("reading a merged Page after a save", () => {
+  it("marks both versions when the file revision matches the last save", async () => {
+    const { shown, queue, save, saving, hook, readAgain } = await openForTyping({
+      answerWith: (count, path) => ({
+        ...saved(`r${count}`, true, path),
+        report: { ...saved("", true).report, keptBoth: [{ theirs: ["b1"], mine: ["b2"] }] },
+        own: { revision: `own${count}`, change: { from: 7, to: 7, text: "\nMore\n" }, retake: [] },
+      }),
+    });
+    addParagraph(shown, "More");
+    await save();
+    await vi.advanceTimersByTimeAsync(TYPING_PAUSE_MS);
+    expect(queue.start.revision).toBe("own1");
+    expect(queue.start.text).toBe("Words.\n\nMore\n");
+    expect(readAgain).toHaveBeenCalled();
+
+    const merged = {
+      ...document_,
+      revision: "r1",
+      blocks: [...document_.blocks, p("b1", "From outside."), p("b2", "More")],
+    };
+    hook.rerender({ shownSaving: { ...saving, document: merged, readAt: 1 } });
+    expect(shown.state.doc.textContent).toBe("Words.From outside.More");
+    expect(pairsOf(shown.state)).toHaveLength(1);
+    expect(queue.start.revision).toBe("r1");
+  });
+});
+
+// A file watcher can report the merged revision while the editor is still handling input.
+describe("receiving a merged Page during text input", () => {
+  it.each(["a composition", "the typing pause"])(
+    "waits until after %s to display the merged file",
+    async (during) => {
+      const composing = during === "a composition";
+      const { shown, save, saving, hook, readAgain } = await openForTyping({
+        answerWith: (count, path) => ({
+          ...saved(`r${count}`, true, path),
+          own: {
+            revision: `own${count}`,
+            change: { from: 7, to: 7, text: "\nMore\n" },
+            retake: [],
+          },
+        }),
+      });
+      addParagraph(shown, "More");
+      if (composing) {
+        shown.view.dom.dispatchEvent(new CompositionEvent("compositionstart"));
+        compose(shown, "か");
+      }
+      // Save immediately so the response arrives before the typing pause ends.
+      await save();
+      const words = composing ? "Moreか" : "More";
+      const merged = {
+        ...document_,
+        revision: "r1",
+        blocks: [...document_.blocks, p("b1", words), p("b2", "From outside.")],
+      };
+      // Simulate two reads of the saved file before the editor finishes handling input.
+      hook.rerender({ shownSaving: { ...saving, document: merged, readAt: 1 } });
+      hook.rerender({ shownSaving: { ...saving, document: merged, readAt: 2 } });
+      expect(shown.state.doc.textContent).toBe(`Words.${words}`);
+
+      readAgain.mockClear();
+      if (composing) {
+        shown.view.dom.dispatchEvent(new CompositionEvent("compositionend", { data: "か" }));
+      }
+      await vi.advanceTimersByTimeAsync(TYPING_PAUSE_MS);
+      expect(readAgain).toHaveBeenCalled();
+      hook.rerender({ shownSaving: { ...saving, document: merged, readAt: 3 } });
+      expect(shown.state.doc.textContent).toBe(`Words.${words}From outside.`);
+    },
+  );
 });
 
 describe("the Page a save goes to", () => {

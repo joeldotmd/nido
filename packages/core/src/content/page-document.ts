@@ -132,6 +132,24 @@ export async function readPageDocument(
 }
 
 /**
+ * The document the Page at `path` would have with `text`, without reading or writing its file.
+ */
+export async function pageDocumentOfText(
+  nestRoot: string,
+  path: string,
+  text: string,
+  bom: boolean,
+  options: ReadPageDocumentOptions,
+): Promise<PageDocument> {
+  // After a merge, the editor may need Core’s interpretation of its edits alone.
+  // Parse the supplied text because the file also contains outside changes.
+  const pagePath = await pageFilePath(nestRoot, path);
+  const bytes = new TextEncoder().encode((bom ? "\uFEFF" : "") + text);
+  const revision = createHash("sha256").update(bytes).digest("hex");
+  return documentOf(path, { pagePath, bytes, revision }, options);
+}
+
+/**
  * Cheaper than the document, so a view can call it again when a file a link names is made or
  * renamed. Links come in source order, with the ranges and targets the document gives them.
  */

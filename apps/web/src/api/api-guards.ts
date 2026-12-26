@@ -277,6 +277,15 @@ const isRetakeStretch = (value: unknown) =>
   typeof value.to === "number" &&
   typeof value.sent === "number";
 
+// Older servers omit `own`. A merge needs a document only for blocks Core parsed differently.
+const isOwnEdits = (value: unknown) =>
+  isRecord(value) &&
+  isString(value.revision) &&
+  isTextChange(value.change) &&
+  Array.isArray(value.retake) &&
+  value.retake.every(isRetakeStretch) &&
+  (value.document === undefined || isPageDocument(value.document));
+
 /**
  * A save's answer: each status Core sends, with what the editor reads from it. A refusal's edits
  * and the merge report past `fromOutside` aren't read yet, so they're left unchecked.
@@ -293,7 +302,8 @@ export function isPageSaveAnswer(value: unknown): value is PageSaveAnswer {
         Array.isArray(value.retake) &&
         value.retake.every(isRetakeStretch) &&
         isRecord(value.report) &&
-        typeof value.report.fromOutside === "boolean"
+        typeof value.report.fromOutside === "boolean" &&
+        (value.own === undefined || isOwnEdits(value.own))
       );
     case "refused":
       return Array.isArray(value.refused);
