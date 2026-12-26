@@ -50,6 +50,12 @@ export async function registerTransferRoutes(
     { schema: { params: nestParamsSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        // A move can finish after Core reads its record but before the list comes back.
+        // Remember which moves we were finishing so the page checks again instead of
+        // leaving the Finish move button on screen.
+        const finishing = new Set(
+          [...finishes].filter(([, finish]) => finish.running).map(([name]) => name),
+        );
         const { transfers, unreadable } = await listUnfinishedTransfers(nest.rootPath);
         const listed = new Set(transfers.map((transfer) => key(nest.id, transfer.id)));
         for (const [name, finish] of finishes) {
@@ -61,7 +67,10 @@ export async function registerTransferRoutes(
           transfers: await Promise.all(
             transfers.map(async (transfer) => {
               const finish = finishes.get(key(nest.id, transfer.id));
-              const running = transfer.running || finish?.running === true;
+              const running =
+                transfer.running ||
+                finish?.running === true ||
+                finishing.has(key(nest.id, transfer.id));
               // Read progress from the record so CLI moves, finishes and moves started before a
               // reload all show progress. If the record is unreadable, return null progress and
               // still serve the list.

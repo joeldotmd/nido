@@ -155,6 +155,27 @@ describe("a transfer's runner", () => {
     expect(await recoverContentTransfer(nest, plan.id)).toMatchObject({ status: "complete" });
   });
 
+  // Finish the move after reading its record but before checking whether it’s running.
+  // The first read still returns the old record.
+  test("a transfer that finishes while the list reads it isn't listed", async () => {
+    await nestWithFolder();
+    const id = await stoppedMove();
+    let finished = false;
+    const fs = {
+      ...nodeFileSystem,
+      async readText(path: string) {
+        const text = await nodeFileSystem.readText(path);
+        if (!finished && path === recordPath(id)) {
+          finished = true;
+          expect(await recoverContentTransfer(nest, id)).toMatchObject({ status: "complete" });
+        }
+        return text;
+      },
+    };
+    expect(await listUnfinishedTransfers(nest, { fs })).toEqual({ transfers: [], unreadable: [] });
+    expect(finished).toBe(true);
+  });
+
   test("a move whose process is gone can be recovered", async () => {
     await nestWithFolder();
     const id = await stoppedMove();
