@@ -39,13 +39,17 @@ const OPEN_AT_FIRST = { left: true, right: false } as const;
 
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 
+/** Whether a side panel starts open: beside the main panel, as the browser remembers; else closed. */
+export function startsOpen(position: SidePanelPosition, beside: boolean): boolean {
+  return beside && (readStored(OPEN_KEYS[position], isBoolean) ?? OPEN_AT_FIRST[position]);
+}
+
 /**
  * Whether a side panel is open. Beside the main panel, the browser remembers it; over the page,
  * it starts closed. Crossing that width starts it the new layout's way.
  */
 function useStoredOpen(position: SidePanelPosition, beside: boolean) {
-  const startOpen = () =>
-    beside && (readStored(OPEN_KEYS[position], isBoolean) ?? OPEN_AT_FIRST[position]);
+  const startOpen = () => startsOpen(position, beside);
   const [state, setState] = useState(() => ({ beside, open: startOpen() }));
   if (state.beside !== beside) setState({ beside, open: startOpen() });
   const setOpen = useCallback(

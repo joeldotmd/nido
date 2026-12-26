@@ -120,11 +120,16 @@ export function useNests() {
   });
 }
 
-export function useNest(nestId: string) {
-  return useQuery({
+/** A Nest's own answer, for `useNest` and for the first screen's reads (`first-reads.ts`). */
+export function nestQuery(nestId: string) {
+  return queryOptions({
     queryKey: contentKeys.details(nestId),
     queryFn: ({ signal }) => apiGet(nestPath(nestId, ""), isNestSummary, { signal }),
   });
+}
+
+export function useNest(nestId: string) {
+  return useQuery(nestQuery(nestId));
 }
 
 /** A folder's listing, for `useFolder` and for the sidebar's `useQueries` over its open folders. */
@@ -158,13 +163,17 @@ export function useFolder(
   return useQuery({ ...folderQuery(nestId, path, { showHidden, pagesOnly, entry }), enabled });
 }
 
-export function useItemById(id: string, { enabled = true } = {}) {
-  return useQuery({
+/** An item's lookup by ID, for `useItemById` and for the first screen's reads. */
+export function itemByIdQuery(id: string) {
+  return queryOptions({
     queryKey: contentKeys.itemById(id),
     queryFn: ({ signal }) =>
       apiGet(`/v1/items/${encodeURIComponent(id)}`, isItemDetails, { signal }),
-    enabled,
   });
+}
+
+export function useItemById(id: string, { enabled = true } = {}) {
+  return useQuery({ ...itemByIdQuery(id), enabled });
 }
 
 /**
@@ -201,19 +210,23 @@ export function useItemsByIds(ids: readonly string[]) {
   });
 }
 
-export function useItemByPath(
-  nestId: string,
-  path: string,
-  { enabled = true, entry }: FromEntry & { enabled?: boolean } = {},
-) {
-  return useQuery({
+/** An item's lookup by path, for `useItemByPath` and for the first screen's reads. */
+export function itemByPathQuery(nestId: string, path: string, { entry }: FromEntry = {}) {
+  return queryOptions({
     queryKey: entryKey(contentKeys.itemByPath(nestId, path), entry),
     queryFn: ({ signal }) =>
       apiGet(nestPath(nestId, "/items/by-path", { path, entry: entry ?? false }), isItemSummary, {
         signal,
       }),
-    enabled,
   });
+}
+
+export function useItemByPath(
+  nestId: string,
+  path: string,
+  { enabled = true, entry }: FromEntry & { enabled?: boolean } = {},
+) {
+  return useQuery({ ...itemByPathQuery(nestId, path, { entry }), enabled });
 }
 
 /** `force` reads a file above the warning size. */

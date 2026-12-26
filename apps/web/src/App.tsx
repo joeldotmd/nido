@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { DataSourceProvider } from "@/api/data-source";
@@ -18,6 +18,7 @@ import { useChosenIconsReady } from "@/components/icons/chosen-icons";
 import { ChosenIconsProvider } from "@/components/icons/ChosenIconsProvider";
 import { defaultIconProviders, IconProvidersProvider } from "@/components/nido/IconProviders";
 import { SettingsWindowProvider } from "@/components/settings/SettingsWindowProvider";
+import { startFirstReads } from "@/routes/first-reads";
 import { createNidoRouter } from "@/routes/router";
 import { useSettings } from "@/settings/settings-context";
 import { SettingsProvider } from "@/settings/SettingsProvider";
@@ -50,6 +51,12 @@ function AppContent({ isDemo, startDemo }: { isDemo: boolean; startDemo: () => P
   const chosenIconsReady = useChosenIconsReady(settings);
   const demoStart = useDemoStart(isDemo, startDemo);
   const [router] = useState(() => createNidoRouter({ basepath: isDemo ? DEMO_BASE : undefined }));
+  const queryClient = useQueryClient();
+  // The address's reads start now, beside the settings; only the drawing waits for them. The
+  // demo's worker isn't answering yet, so the demo's pages start their own.
+  useEffect(() => {
+    if (!isDemo) startFirstReads(queryClient, router);
+  }, [isDemo, queryClient, router]);
   const home = useHomeAnswer({ enabled: !isDemo });
   const themeId = settings.snapshot?.values["appearance.theme"];
   const chosenTheme = themeId !== undefined && isColorThemeChoice(themeId) ? themeId : undefined;
