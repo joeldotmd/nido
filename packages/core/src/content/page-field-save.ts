@@ -110,7 +110,7 @@ function itemFolder(pagePath: string): string | null {
  * The Collection the folder of the page at `pagePath` is, or null when it isn't one. "unreadable"
  * when the folder's `page.md` isn't text or its frontmatter can't be parsed, so nothing tells.
  */
-async function collectionOf(
+export async function collectionOf(
   nestRoot: string,
   pagePath: string,
   fs: PageFileSystem,
@@ -142,10 +142,10 @@ const UNREADABLE = "The page's frontmatter can't be read, so its fields aren't e
 const COLLECTION_UNREADABLE =
   "The folder's `page.md` can't be read, so its fields' types aren't known.";
 
-const NO_FRONTMATTER: Frontmatter = { data: {}, matter: "" };
+export const NO_FRONTMATTER: Frontmatter = { data: {}, matter: "" };
 
 /** The text's frontmatter as parsed, or null when it can't be read. */
-function frontmatterOf(text: string): Frontmatter | null {
+export function frontmatterOf(text: string): Frontmatter | null {
   try {
     const { data, matter } = parseFrontmatter(text);
     return { data, matter };
@@ -154,13 +154,42 @@ function frontmatterOf(text: string): Frontmatter | null {
   }
 }
 
-/** What the field named `name` is written as in `text`, or undefined when it isn't there. */
-function writtenValue(text: string, name: string): unknown {
-  const data = frontmatterOf(text)?.data;
-  return isPlainObject(data) && Object.hasOwn(data, name) ? data[name] : undefined;
+/** What the key at `path` from the frontmatter's top is written as, or undefined when it isn't there. */
+function writtenAt(text: string, path: readonly string[]): unknown {
+  let value = frontmatterOf(text)?.data;
+  for (const key of path) {
+    if (!isPlainObject(value) || !Object.hasOwn(value, key)) return undefined;
+    value = value[key];
+  }
+  return value;
 }
 
-function fieldsOf(text: string, collection: Collection | null) {
+/** What a change made against an older revision needs: the start text, and the same keys. */
+export type StartedFrom = Pick<PageFieldSaveRequest, "revision" | "startText" | "startBom">;
+
+/**
+ * Null when a change can be made to the file as it is now: it hasn't changed since `request`'s
+ * revision, or the keys at `paths` still read the same. Else what to answer, as a page save does.
+ */
+export function changedSince(
+  file: PageSaveFile,
+  request: StartedFrom,
+  paths: readonly (readonly string[])[],
+): { status: "send-start-text" | "start-text-mismatch" | "field-changed" } | null {
+  if (textRevision(file.text, file.bom) === request.revision) return null;
+  const { startText } = request;
+  if (startText === undefined) return { status: "send-start-text" };
+  if (textRevision(startText, request.startBom ?? false) !== request.revision) {
+    return { status: "start-text-mismatch" };
+  }
+  const same = paths.every((path) =>
+    isDeepStrictEqual(writtenAt(startText, path), writtenAt(file.text, path)),
+  );
+  return same ? null : { status: "field-changed" };
+}
+
+/** The page's fields as `text` gives them, with its Collection's types. */
+export function fieldsOf(text: string, collection: Collection | null) {
   return readPageFields(frontmatterOf(text) ?? NO_FRONTMATTER, collection);
 }
 
@@ -208,16 +237,9 @@ export function savePageFieldText(
   if (!isField(name) || isChatsOwnField(frontmatterOf(file.text)?.data, name)) {
     return answer({ status: "refused", reason: "not-a-field" });
   }
-  if (textRevision(file.text, file.bom) !== request.revision) {
-    const { startText } = request;
-    if (startText === undefined) return answer({ status: "send-start-text", added: [] });
-    if (textRevision(startText, request.startBom ?? false) !== request.revision) {
-      return answer({ status: "start-text-mismatch" });
-    }
-    if (!isDeepStrictEqual(writtenValue(startText, name), writtenValue(file.text, name))) {
-      return answer({ status: "field-changed", added: [] });
-    }
-  }
+  const changed = changedSince(file, request, [[name]]);
+  if (changed?.status === "start-text-mismatch") return answer({ status: changed.status });
+  if (changed) return answer({ status: changed.status, added: [] });
   // The field's type, from its Collection or the page's own definitions.
   const type = fieldsOf(file.text, collection).fields.find((each) => each.name === name)?.definition
     ?.type;

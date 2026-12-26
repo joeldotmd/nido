@@ -14,8 +14,8 @@ export interface FlowSpelling {
   isEmpty: (text: string) => boolean;
 }
 
-/** A value's place in the text; one between brackets also has its entries. */
-type FlowValue = { from: number; to: number; entries?: FlowEntry[]; isMap?: boolean };
+/** A value's place in the text, as `readFlow` finds it; one between brackets also has its entries. */
+export type FlowValue = { from: number; to: number; entries?: FlowEntry[]; isMap?: boolean };
 
 /** An item or a `key: value` pair. `next` is past its comma, or its end when it has none. */
 type FlowEntry = {
@@ -26,12 +26,16 @@ type FlowEntry = {
   value: FlowValue;
 };
 
+/** What YAML reads as blank. Any other space, such as a no-break space, is part of a text. */
+const BLANK = /[ \t\r\n]/u;
+export const isBlank = (text: string) => /^[ \t\r\n]*$/u.test(text);
+
 /** Past the spaces, line breaks and comments from `at`. */
 function pastGap(text: string, at: number): number {
   let i = at;
   while (i < text.length) {
-    if (/\s/u.test(text[i]!)) i++;
-    else if (text[i] === "#" && /\s/u.test(text[i - 1] ?? " ")) {
+    if (BLANK.test(text[i]!)) i++;
+    else if (text[i] === "#" && BLANK.test(text[i - 1] ?? " ")) {
       while (i < text.length && text[i] !== "\n") i++;
     } else break;
   }
@@ -49,9 +53,9 @@ function singleEnd(text: string, at: number): number | null {
   for (let i = at; i < text.length; i++) {
     const char = text[i]!;
     if (/[,[\]{}]/u.test(char)) break;
-    if (char === ":" && /[\s,[\]{}]/u.test(text[i + 1] ?? " ")) break;
-    if (char === "#" && /\s/u.test(text[i - 1] ?? " ")) break;
-    if (!/\s/u.test(char)) end = i + 1;
+    if (char === ":" && /[ \t\r\n,[\]{}]/u.test(text[i + 1] ?? " ")) break;
+    if (char === "#" && BLANK.test(text[i - 1] ?? " ")) break;
+    if (!BLANK.test(char)) end = i + 1;
   }
   return end;
 }
@@ -109,7 +113,7 @@ function withEntry(text: string, value: FlowValue, added: string, eol: string): 
   const end = last?.next ?? value.from + 1;
   const hasComma = last !== undefined && last.next > last.to;
   const closeLine = lineStart(text, close);
-  if (closeLine > end && text.slice(closeLine, close).trim() === "") {
+  if (closeLine > end && isBlank(text.slice(closeLine, close))) {
     // The indent of the last entry's line, unless the opening bracket is on that line.
     const start = last ? lineStart(text, last.from) : 0;
     const indent =
@@ -130,43 +134,37 @@ function withoutEntry(text: string, entries: FlowEntry[], at: number): string {
   const start = lineStart(text, entry.from);
   const end = lineEnd(text, entry.next);
   const ownLine =
-    text.slice(start, entry.from).trim() === "" &&
-    /^[ \t]*(?:#.*)?\r?\n?$/u.test(text.slice(entry.next, end));
+    isBlank(text.slice(start, entry.from)) &&
+    /^[ \t]*(?:#[^\n]*)?\r?\n?$/u.test(text.slice(entry.next, end));
   if (ownLine) return replaceAt(text, start, end, "");
   const next = entries[at + 1];
   if (next) {
     const between = text.slice(entry.next, next.from);
-    return replaceAt(text, entry.from, between.trim() === "" ? next.from : entry.next, "");
+    return replaceAt(text, entry.from, isBlank(between) ? next.from : entry.next, "");
   }
   const previous = entries[at - 1];
   // Without a comment between them, the comma before the last entry goes with it.
   const from =
-    previous && text.slice(previous.next, entry.from).trim() === "" ? previous.to : entry.from;
+    previous && isBlank(text.slice(previous.next, entry.from)) ? previous.to : entry.from;
   return replaceAt(text, from, entry.next, "");
 }
 
-/**
- * `text` with `change` made at `path` in the value that starts at `at`, or null when it can't be:
- * the value is written in a way this doesn't read, or YAML can't hold the new one.
- */
-export function editFlow(
-  text: string,
-  at: number,
-  path: NidoPath,
-  change: KeyChange,
-  eol: string,
-  spelling: FlowSpelling,
-): string | null {
+/** The value that starts at `at`, or null when it's written in a way this doesn't read. */
+export function readFlow(text: string, at: number): FlowValue | null {
   const root = valueAt(text, pastGap(text, at));
   if (root && root.entries === undefined) {
     // A single value on its key's line ends with the line; only one between brackets goes on.
-    const line = text.slice(root.from, lineEnd(text, root.from)).trimEnd();
+    const line = text.slice(root.from, lineEnd(text, root.from)).replace(/[ \t\r\n]+$/u, "");
     root.to = Math.min(root.to, root.from + line.length);
   }
-  return root && editValue(text, root, path, change, eol, spelling);
+  return root;
 }
 
-function editValue(
+/**
+ * `text` with `change` made at `path` in `value`, or null when it can't be: a value on the way is
+ * written in a way this doesn't read, or YAML can't hold the new one.
+ */
+export function editFlow(
   text: string,
   value: FlowValue,
   path: NidoPath,
@@ -182,7 +180,7 @@ function editValue(
     const made = newValue(path, change);
     const written = made && spelling.value(made.value);
     if (written === null) return null;
-    const space = /\s/u.test(text[value.from - 1] ?? "") ? "" : " ";
+    const space = BLANK.test(text[value.from - 1] ?? "") ? "" : " ";
     return replaceAt(text, value.from, value.to, space + written);
   }
 
@@ -228,7 +226,7 @@ function editValue(
     return null;
   }
   if (rest.length > 0 || change.kind === "append" || change.kind === "order") {
-    return editValue(text, entry.value, rest, change, eol, spelling);
+    return editFlow(text, entry.value, rest, change, eol, spelling);
   }
   if (change.kind === "remove") return withoutEntry(text, entries, place);
   if (change.kind === "rename") {

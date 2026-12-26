@@ -12,7 +12,13 @@ import { isPlainObject } from "../settings/settings-evaluate.js";
 import { parseFrontmatter } from "../utils/frontmatter.js";
 import { isCalendarDate } from "./fields/field-definitions.js";
 import { frontmatterBounds } from "./frontmatter-bounds.js";
-import { editFlow, type FlowSpelling } from "./frontmatter-flow.js";
+import {
+  editFlow,
+  isBlank,
+  readFlow,
+  type FlowSpelling,
+  type FlowValue,
+} from "./frontmatter-flow.js";
 
 /** A top-level value: text, a number, `true` or `false`, a date, or a list of words. */
 export type FrontmatterValue = string | number | boolean | { date: string } | readonly string[];
@@ -34,6 +40,8 @@ export type FrontmatterEdit =
   | { kind: "rename-field"; name: string; to: string }
   /** Any value YAML can hold, such as a field's definition. */
   | { kind: "set-nido"; path: NidoPath; value: unknown }
+  /** The same value at each path, in the order they're written: a key of several items of a list. */
+  | { kind: "set-nido-each"; paths: readonly NidoPath[]; value: unknown }
   | { kind: "remove-nido"; path: NidoPath }
   | { kind: "rename-nido"; path: NidoPath; to: string }
   /** Adds an item at the end of the list at `path`, which is made when there is none. */
@@ -124,14 +132,24 @@ function markText(lines: Line[]) {
 }
 
 const indentOf = (line: string) => /^[ \t]*/u.exec(line)?.[0].length ?? 0;
-const isBlank = (line: string) => line.trim() === "";
-const isComment = (line: string) => line.trim().startsWith("#");
+const isComment = (line: string) => /^[ \t]*#/u.test(line);
 /** Whether a line holds nothing YAML reads: a blank line or a comment, outside a text. */
 const isGap = (line: Line) => !line.inText && (isBlank(line.text) || isComment(line.text));
 
 /** A mapping key at the line's start, written plain, in double quotes or in single quotes. */
 const KEY =
-  /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|([^\s#"'?:,[\]{}&*!|>%@`-][^\r\n]*?|-[^\s\r\n][^\r\n]*?))[ \t]*:(?=[ \t]|$)/u;
+  /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|([^ \t\r\n#"'?:,[\]{}&*!|>%@`-][^\r\n]*?|[-?:][^ \t\r\n][^\r\n]*?))[ \t]*:(?=[ \t]|$)/u;
+
+/** The key that `text` reads as, with YAML's own escapes, such as `\_`; null when it's no key. */
+function readKey(text: string): string | null {
+  // Below another key: alone, a name such as `\u00a0#a` is taken for a comment.
+  const keys = dataOf(`---\nk:\n  ${text}: x\n---\n`)?.data.k;
+  return isPlainObject(keys) ? (Object.keys(keys)[0] ?? null) : null;
+}
+
+/** Whether YAML writes `key` on its value's line. A longer key takes `? ` on a line of its own. */
+const isLineKey = (key: string) =>
+  key.length < 200 || yamlLines({ [key]: null })?.[0]?.startsWith("? ") === false;
 
 /** The key a line starts at `indent` with, as YAML reads it, and where the key's text ends. */
 function keyOf(line: string, indent: number): { key: string; keyEnd: number } | null {
@@ -139,13 +157,11 @@ function keyOf(line: string, indent: number): { key: string; keyEnd: number } | 
   const match = KEY.exec(line.slice(indent));
   if (!match) return null;
   const [whole, doubled, single, plain] = match;
-  let key = plain?.trimEnd() ?? "";
+  let key = plain ?? "";
   if (doubled !== undefined) {
-    try {
-      key = String(JSON.parse(`"${doubled}"`));
-    } catch {
-      return null;
-    }
+    const read = doubled.includes("\\") ? readKey(`"${doubled}"`) : doubled;
+    if (read === null) return null;
+    key = read;
   } else if (single !== undefined) {
     key = single.replaceAll("''", "'");
   }
@@ -253,7 +269,7 @@ function flowValue(value: unknown): string | null {
 const FLOW_SPELLING: FlowSpelling = {
   key: writtenKey,
   value: flowValue,
-  readKey: (text) => Object.keys(dataOf(`---\n${text}: x\n---\n`)?.data ?? {})[0] ?? null,
+  readKey,
   isEmpty: (text) => readAlone(` ${text}`) === null,
 };
 
@@ -275,7 +291,7 @@ function readAlone(value: string): unknown {
 function trailingComment(line: string, keyEnd: number, oneLine: boolean): string {
   const rest = line.slice(keyEnd + 1);
   // A text over several lines can start with `|` or `>` on the key's line, before the comment.
-  if (!oneLine) return /^(?:[ \t]*[|>][-+\d]*)?([ \t]+#.*)$/u.exec(rest)?.[1] ?? "";
+  if (!oneLine) return /^(?:[ \t]*[|>][-+\d]*)?([ \t]+#[^\n]*)$/u.exec(rest)?.[1] ?? "";
   const whole = readAlone(rest);
   for (const { index } of rest.matchAll(/[ \t]+#/gu)) {
     const value = rest.slice(0, index);
@@ -337,8 +353,11 @@ function changedAt(data: unknown, path: NidoPath, change: KeyChange): unknown {
   return next;
 }
 
+/** An edit at one place. */
+type OneEdit = Exclude<FrontmatterEdit, { kind: "set-nido-each" }>;
+
 /** The path from the top of the frontmatter, and the change at its end. */
-function pathOf(edit: FrontmatterEdit): { path: NidoPath; change: KeyChange } {
+function pathOf(edit: OneEdit): { path: NidoPath; change: KeyChange } {
   switch (edit.kind) {
     case "set-field":
       return { path: [edit.name], change: { kind: "set", value: expected(edit.value) } };
@@ -357,12 +376,6 @@ function pathOf(edit: FrontmatterEdit): { path: NidoPath; change: KeyChange } {
     case "order-nido-items":
       return { path: ["nido", ...edit.path], change: { kind: "order", order: edit.order } };
   }
-}
-
-/** The frontmatter's data with the edit made, as the result must read. */
-function editedData(data: Record<string, unknown>, edit: FrontmatterEdit): unknown {
-  const { path, change } = pathOf(edit);
-  return changedAt(data, path, change);
 }
 
 /** The value at `path` in `data`, or undefined. */
@@ -440,19 +453,21 @@ function splice(
   return text.slice(0, start) + added.map((line) => line + eol).join("") + text.slice(end);
 }
 
-/** The edit made to the text, before it's checked, or why it can't be. */
+/**
+ * The edit made to the text, before it's checked, or why it can't be. The rest is what was
+ * read of the frontmatter before any edit: `text` can have edits, but only after this one's place.
+ */
 function editText(
   text: string,
-  edit: FrontmatterEdit,
-  eol: string,
-  data: Record<string, unknown>,
+  edit: OneEdit,
+  { bounds, top, ...read }: ReadContext,
 ): FrontmatterEditResult {
   const done = (next: string): FrontmatterEditResult => ({ ok: true, text: next });
   const refused = (reason: FrontmatterEditRefusal): FrontmatterEditResult => ({
     ok: false,
     reason,
   });
-  const bounds = frontmatterBounds(text);
+  const { eol, lines } = read;
   if (!bounds) {
     if (needsNido(edit)) return refused("no-nido-block");
     if (edit.kind !== "set-field") return done(text);
@@ -460,16 +475,14 @@ function editText(
     if (value === null) return refused("value");
     return done(`---${eol}${writtenKey(edit.name)}: ${value}${eol}---${eol}${text}`);
   }
-  const opening = text.indexOf("\n") + 1;
-  const lines = linesBetween(text, opening, bounds.closingAt);
   const closing = { start: bounds.closingAt };
-  const top = keysAt(lines, 0);
   const nido = top.find((key) => key.key === "nido");
 
   if (edit.kind === "set-field" || edit.kind === "remove-field") {
     const field = top.find((key) => key.key === edit.name);
     if (edit.kind === "remove-field") {
-      return done(field ? splice(text, lines, field.from, field.to, [], eol) : text);
+      if (!field) return done(text);
+      return done(splice(text, lines, field.from, withItsComments(lines, field.to, 0), [], eol));
     }
     const value = writtenValue(edit.value);
     if (value === null) return refused("value");
@@ -495,16 +508,15 @@ function editText(
   if (!nido) return needsNido(edit) ? refused("no-nido-block") : done(text);
   if (!isBlockKey(lines[nido.from]!.text, nido.keyEnd)) return refused("nido-on-one-line");
   const { path, change } = pathOf(edit);
-  return editInside({ text, lines, eol, data }, below(lines, nido), path.slice(1), change);
+  return editInside({ ...read, text }, below(lines, nido), path.slice(1), change);
 }
 
 /** Whether an edit adds to the `nido:` block, so a file needs one first. */
-const needsNido = (edit: FrontmatterEdit) =>
-  edit.kind === "set-nido" || edit.kind === "add-nido-item";
+const needsNido = (edit: OneEdit) => edit.kind === "set-nido" || edit.kind === "add-nido-item";
 
 /** Whether a key's line has nothing after its colon but a comment, so its value is below it. */
 const isBlockKey = (line: string, keyEnd: number) =>
-  /^[ \t]*(?:#.*)?$/u.test(line.slice(keyEnd + 1));
+  /^[ \t]*(?:#[^\n]*)?$/u.test(line.slice(keyEnd + 1));
 
 /** The key's line with the key renamed to `to`, the rest of the line kept. */
 function renamed(text: string, lines: Line[], key: KeySpan, to: string, eol: string): string {
@@ -515,19 +527,39 @@ function renamed(text: string, lines: Line[], key: KeySpan, to: string, eol: str
 
 /** The text with `change` made at `path` in the value that starts at `at`, on its key's line. */
 function flowEdit(
-  { text, eol }: EditContext,
+  { text, eol, flows }: EditContext,
   at: number,
   path: NidoPath,
   change: KeyChange,
 ): FrontmatterEditResult {
-  const next = editFlow(text, at, path, change, eol, FLOW_SPELLING);
+  const value = flows.get(at) ?? readFlow(text, at);
+  if (value) flows.set(at, value);
+  const next = value && editFlow(text, value, path, change, eol, FLOW_SPELLING);
   return next === null ? { ok: false, reason: "value" } : { ok: true, text: next };
 }
 
 type KeySpan = { key: string; keyEnd: number; from: number; to: number };
 
-/** The text being edited, its frontmatter's lines and line ending, and its data as read. */
-type EditContext = { text: string; lines: Line[]; eol: string; data: Record<string, unknown> };
+/**
+ * The text being edited, its frontmatter's lines and line ending, its data, and what was read of it
+ * so far: the values between brackets by where they start, and a mapping's keys and a list's items
+ * by their first line.
+ */
+type EditContext = {
+  text: string;
+  lines: Line[];
+  eol: string;
+  data: Record<string, unknown>;
+  flows: Map<number, FlowValue>;
+  keys: Map<number, { depth: number; keys: KeySpan[] }>;
+  items: Map<number, ReturnType<typeof itemsOf>>;
+};
+
+/** A text's frontmatter, read once for all of its edits. */
+type ReadContext = Omit<EditContext, "text"> & {
+  bounds: ReturnType<typeof frontmatterBounds>;
+  top: KeySpan[];
+};
 
 /**
  * Where a mapping's keys are written: the lines below a key (`owner`), or a list item's own lines,
@@ -542,6 +574,19 @@ const below = (lines: Line[], key: KeySpan): Container => ({
   depth: indentOf(lines[key.from]!.text) + 2,
   owner: key,
 });
+
+/** A mapping's keys, with the lines each takes, and their indent. */
+function keysIn(lines: Line[], container: Container): { depth: number; keys: KeySpan[] } {
+  const inside = lines.slice(container.from, container.to + 1);
+  const first = inside.find((line) => !isGap(line));
+  const depth = first ? indentOf(first.text) : container.depth;
+  const keys = keysAt(inside, depth).map((each) => ({
+    ...each,
+    from: each.from + container.from,
+    to: each.to + container.from,
+  }));
+  return { depth, keys };
+}
 
 /** `lines` written after a key's line instead of the key itself: `k:` dropped, indented at `depth`. */
 function placed(lines: string[], from: number, depth: number): string[] {
@@ -569,7 +614,7 @@ function withItsComments(lines: Line[], to: number, indent: number): number {
   let last = to;
   for (let i = to + 1; i < lines.length && isGap(lines[i]!); i++) {
     const { text } = lines[i]!;
-    if (text.trim() === "") continue;
+    if (isBlank(text)) continue;
     if (!isComment(text) || indentOf(text) <= indent) break;
     last = i;
   }
@@ -623,14 +668,8 @@ function editInside(
   const refused: FrontmatterEditResult = { ok: false, reason: "value" };
   const [key = "", ...rest] = path;
   if (typeof key === "number") return refused;
-  const inside = lines.slice(container.from, container.to + 1);
-  const first = inside.find((line) => !isGap(line));
-  const depth = first ? indentOf(first.text) : container.depth;
-  const keys = keysAt(inside, depth).map((each) => ({
-    ...each,
-    from: each.from + container.from,
-    to: each.to + container.from,
-  }));
+  const { depth, keys } = context.keys.get(container.from) ?? keysIn(lines, container);
+  context.keys.set(container.from, { depth, keys });
   const found = keys.find((each) => each.key === key);
   // An entry of a mapping under `nido:` is written on one line, as `budget: {type: number}`.
   const oneLine = parentPath.length > 1 || rest.length > 0;
@@ -660,8 +699,22 @@ function editInside(
   const keyPath = [...parentPath, key];
   const isBlock = isBlockKey(lines[found.from]!.text, found.keyEnd);
   // A comment on the key's line stays on its first line when the value is written again.
-  const comment = trailingComment(lines[found.from]!.text, found.keyEnd, found.from === found.to);
-  const commented = (replaced: string[]) => [replaced[0] + comment, ...replaced.slice(1)];
+  const commented = ([first, ...others]: string[]) => {
+    const { text: line } = lines[found.from]!;
+    return [first + trailingComment(line, found.keyEnd, found.from === found.to), ...others];
+  };
+  const inner = valueAt(context.data, keyPath);
+  if (change.kind === "set" && rest.length > 0 && isPlainObject(inner)) {
+    // An empty mapping on one line, `fields: {}`, takes its first key on the line below, one key a
+    // line. One over several lines may hold comments, so it's changed inside.
+    if (!isBlock && found.from === found.to && Object.keys(inner).length === 0) {
+      const replaced = written("k", changedAt(inner, rest, change), rest.length + 1);
+      if (replaced === null) return refused;
+      const name = lines[found.from]!.text.slice(0, found.keyEnd);
+      replaced[0] = name + replaced[0]!.slice(depth + "k".length);
+      return done(splice(text, lines, found.from, found.to, commented(replaced), eol));
+    }
+  }
   if (!isBlock && (rest.length > 0 || changesList(change))) {
     // A value written on its key's line is changed inside, every other character kept.
     const at = lines[found.from]!.start + found.keyEnd + 1;
@@ -701,7 +754,7 @@ function editInside(
  */
 function isInlineItem(lines: Line[], item: { from: number; to: number }, indent: number) {
   const spaced = `${" ".repeat(indent + 1)}${lines[item.from]!.text.slice(indent + 1)}`;
-  const empty = spaced.trim() === "" || isComment(spaced);
+  const empty = isBlank(spaced) || isComment(spaced);
   return item.from === item.to && !empty && keyOf(spaced, indentOf(spaced)) === null;
 }
 
@@ -722,7 +775,9 @@ function editList(
   const done = (next: string): FrontmatterEditResult => ({ ok: true, text: next });
   const refused: FrontmatterEditResult = { ok: false, reason: "value" };
   const keyIndent = indentOf(lines[list.from]!.text);
-  const found = itemsOf(lines, below(lines, list));
+  const inList = below(lines, list);
+  const found = context.items.get(inList.from) ?? itemsOf(lines, inList);
+  context.items.set(inList.from, found);
   if (found === null) return refused;
   const { indent, items } = found;
   const last = withItsComments(lines, list.to, indent);
@@ -780,7 +835,7 @@ function editList(
   const line = lines[item.from]!;
   const dash = line.start + indent;
   const afterDash = line.text.slice(indent + 1);
-  if (afterDash.trim() === "" || isComment(afterDash)) {
+  if (isBlank(afterDash) || isComment(afterDash)) {
     // A mapping that starts on the line below its `- `.
     const container = { from: item.from + 1, to: item.to, depth: indent + 2, owner: null };
     return editInside(context, container, rest, change, itemPath);
@@ -821,39 +876,76 @@ const NIDO_OWNED = new Set(["schema", "id"]);
  * BOM.
  */
 export function editFrontmatter(text: string, edit: FrontmatterEdit): FrontmatterEditResult {
-  const eol = /^[^\n]*\r\n/u.test(text) ? "\r\n" : "\n";
-  const { path, change } = pathOf(edit);
-  const nidoEdit = path.length > 1;
-  const owned = nidoEdit ? NIDO_OWNED.has(String(path[1])) : path[0] === "nido";
-  if (owned || (change.kind === "rename" && !nidoEdit && change.to === "nido")) {
-    return { ok: false, reason: "nido-owned" };
-  }
-  const before = dataOf(text);
-  // Text the reader finds frontmatter in, where this writer finds none, is left alone.
-  if (before === null || (!frontmatterBounds(text) && before.content !== text)) {
-    return { ok: false, reason: "unreadable" };
-  }
-  const nido = before.data.nido;
-  if (nidoEdit && nido !== undefined) {
-    if (nido !== null && !isPlainObject(nido)) return { ok: false, reason: "nido-on-one-line" };
-    if (nido?.schema !== "nido.page.v1") return { ok: false, reason: "unknown-schema" };
-  }
-  const problem = pathProblem(before.data, path, change);
-  if (problem) return { ok: false, reason: problem };
-  if (change.kind === "rename" && change.to !== path.at(-1)) {
-    const parent = valueAt(before.data, path.slice(0, -1));
-    if (isPlainObject(parent) && Object.hasOwn(parent, change.to)) {
-      return { ok: false, reason: "name-taken" };
+  const edits: OneEdit[] =
+    edit.kind === "set-nido-each"
+      ? edit.paths.map((path) => ({ kind: "set-nido", path, value: edit.value }))
+      : [edit];
+  for (const each of edits) {
+    const { path, change } = pathOf(each);
+    const nidoEdit = path.length > 1;
+    const owned = nidoEdit ? NIDO_OWNED.has(String(path[1])) : path[0] === "nido";
+    if (owned || (change.kind === "rename" && !nidoEdit && change.to === "nido")) {
+      return { ok: false, reason: "nido-owned" };
     }
   }
-  if (isDeepStrictEqual(before.data, editedData(before.data, edit))) return { ok: true, text };
-  const made = editText(text, edit, eol, before.data);
-  if (!made.ok) return made;
-  const next = made.text;
-  const after = dataOf(next);
+  const before = dataOf(text);
+  const bounds = frontmatterBounds(text);
+  // Text the reader finds frontmatter in, where this writer finds none, is left alone.
+  if (before === null || (!bounds && before.content !== text)) {
+    return { ok: false, reason: "unreadable" };
+  }
+  // The data as the result must read, and the edits that change it.
+  let expectedData: unknown = before.data;
+  const changing: OneEdit[] = [];
+  for (const each of edits) {
+    const { path, change } = pathOf(each);
+    const { nido } = before.data;
+    if (path.length > 1 && nido !== undefined) {
+      if (nido !== null && !isPlainObject(nido)) return { ok: false, reason: "nido-on-one-line" };
+      if (nido?.schema !== "nido.page.v1") return { ok: false, reason: "unknown-schema" };
+    }
+    const named = change.kind === "rename" ? [change.to] : change.kind === "remove" ? [] : path;
+    if (named.some((key) => typeof key === "string" && !isLineKey(key))) {
+      return { ok: false, reason: "value" };
+    }
+    const problem = pathProblem(expectedData, path, change);
+    if (problem) return { ok: false, reason: problem };
+    const holder = path.slice(0, -1);
+    const parent = valueAt(expectedData, holder);
+    if (change.kind === "rename" && change.to !== path.at(-1)) {
+      if (isPlainObject(parent) && Object.hasOwn(parent, change.to)) {
+        return { ok: false, reason: "name-taken" };
+      }
+    }
+    const next = changedAt(expectedData, path, change);
+    if (isDeepStrictEqual(parent, valueAt(next, holder))) continue;
+    expectedData = next;
+    changing.push(each);
+  }
+  if (changing.length === 0) return { ok: true, text };
+  const eol = /^[^\n]*\r\n/u.test(text) ? "\r\n" : "\n";
+  const lines = bounds ? linesBetween(text, text.indexOf("\n") + 1, bounds.closingAt) : [];
+  const read: ReadContext = {
+    eol,
+    data: before.data,
+    bounds,
+    lines,
+    top: keysAt(lines, 0),
+    flows: new Map(),
+    keys: new Map(),
+    items: new Map(),
+  };
+  let edited = text;
+  // The last first, so the places of the others stay as they were read.
+  for (const each of changing.reverse()) {
+    const made = editText(edited, each, read);
+    if (!made.ok) return made;
+    edited = made.text;
+  }
+  const after = dataOf(edited);
   const same =
     after !== null &&
     after.content === before.content &&
-    isDeepStrictEqual(after.data, editedData(before.data, edit));
-  return same ? { ok: true, text: next } : { ok: false, reason: "changes-more" };
+    isDeepStrictEqual(after.data, expectedData);
+  return same ? { ok: true, text: edited } : { ok: false, reason: "changes-more" };
 }
