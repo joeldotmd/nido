@@ -47,10 +47,12 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
     "The user wants one word back.",
   );
 
-  // A reply that reads a file and runs the tests: one quiet row per step, each with its check.
+  // Open the summary to check that both the file read and the test run succeeded.
   await box.fill("steps");
   await box.press("Enter");
   await expect(page.getByText("The tests pass.", { exact: true })).toBeVisible();
+  const summary = page.getByRole("button", { name: /^Worked for .+, 2 steps$/ });
+  await summary.click();
   const doneSteps = page
     .getByRole("listitem")
     .filter({ has: page.getByRole("img", { name: "Done" }) });
@@ -75,8 +77,9 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
     page.getByRole("list", { name: "Chats" }).getByRole("listitem").first(),
   ).toContainText("Say pong, please");
 
-  // The steps and the thought read the same after a reload, from what the server saved.
+  // After reload, the steps fold again. The earlier reply with just a thought and an answer stays open.
   await page.reload();
+  await summary.click();
   await expect(doneSteps).toHaveText([/^Read\s*answer\.ts/, /^Ran\s*bun test/]);
   await expect(thought).toBeVisible();
 });

@@ -42,6 +42,7 @@ describe("createSettingsJsonSchema", () => {
       "appearance.theme",
       "appearance.toastPosition",
       "chats.conversation.activityIndicator",
+      "chats.conversation.finishedReplies",
       "contents.folderLayouts",
       "contents.layout",
       "editor.openInNewTab",
@@ -136,6 +137,17 @@ describe("createSettingsJsonSchema", () => {
         "chats.conversation.activityIndicator": {
           enum: ["morphing-mark", "dot"],
           default: "morphing-mark",
+        },
+      },
+    });
+  });
+
+  test("defaults Finished replies to answer-only in the settings schema", () => {
+    expect(createSettingsJsonSchema()).toMatchObject({
+      properties: {
+        "chats.conversation.finishedReplies": {
+          enum: ["answer-only", "answer-and-notes"],
+          default: "answer-only",
         },
       },
     });

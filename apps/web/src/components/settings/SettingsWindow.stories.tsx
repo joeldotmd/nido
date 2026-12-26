@@ -303,7 +303,10 @@ export const Features: Story = {
   },
 };
 
-/** Features → Chats: Conversation's Activity indicator, with the morphing mark chosen. */
+/**
+ * In Chats → Conversation, the defaults are “Morphing mark” for Activity indicator and
+ * “Answer only” for Finished replies.
+ */
 export const Chats: Story = {
   decorators: Features.decorators,
   play: async () => {
@@ -317,6 +320,16 @@ export const Chats: Story = {
     await expect(within(indicator).getByRole("radio", { name: "Dot" })).not.toBeChecked();
     await expect(
       within(conversation).getByText("Choose how agent activity is displayed."),
+    ).toBeVisible();
+    const finished = within(conversation).getByRole("radiogroup", { name: "Finished replies" });
+    await expect(within(finished).getByRole("radio", { name: "Answer only" })).toBeChecked();
+    await expect(
+      within(finished).getByRole("radio", { name: "Answer and notes" }),
+    ).not.toBeChecked();
+    await expect(
+      within(conversation).getByText(
+        "Choose which sections stay expanded after an agent finishes.",
+      ),
     ).toBeVisible();
   },
 };

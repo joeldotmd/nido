@@ -50,6 +50,9 @@ export const MAXIMIZE_HIDE_VALUES = ["other-panels", "panels-and-tabs", "everyth
 // What a chat's status line shows while the agent works. The default comes first.
 export const ACTIVITY_INDICATOR_VALUES = ["morphing-mark", "dot"] as const;
 
+// Whether notes stay visible when a reply’s steps fold. The default comes first.
+export const FINISHED_REPLIES_VALUES = ["answer-only", "answer-and-notes"] as const;
+
 // Which tabs show a close button. The default comes first.
 export const TAB_CLOSE_BUTTONS_VALUES = ["all", "current-and-hover"] as const;
 
@@ -241,6 +244,10 @@ export const SETTING_CHOICES = {
   "chats.conversation.activityIndicator": choices(ACTIVITY_INDICATOR_VALUES, {
     "morphing-mark": "Morphing mark",
     dot: "Dot",
+  }),
+  "chats.conversation.finishedReplies": choices(FINISHED_REPLIES_VALUES, {
+    "answer-only": "Answer only",
+    "answer-and-notes": "Answer and notes",
   }),
   "maximize.hide": choices(MAXIMIZE_HIDE_VALUES, {
     "other-panels": "Other panels",
@@ -549,6 +556,10 @@ export const SETTING_TEXT = {
   "chats.conversation.activityIndicator": {
     title: "Activity indicator",
     description: "Choose how agent activity is displayed.",
+  },
+  "chats.conversation.finishedReplies": {
+    title: "Finished replies",
+    description: "Choose which sections stay expanded after an agent finishes.",
   },
   "maximize.hide": {
     title: "Elements to hide when maximizing",

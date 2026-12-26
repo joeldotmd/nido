@@ -222,9 +222,15 @@ describe("the Features categories", () => {
       ],
     ]);
   });
-  it("puts the chat's Activity indicator in Conversation", () => {
+  it("lists Activity indicator and Finished replies under Chats → Conversation", () => {
     expect(sections("chats")).toEqual([
-      ["Conversation", [{ kind: "setting", setting: "chats.conversation.activityIndicator" }]],
+      [
+        "Conversation",
+        [
+          { kind: "setting", setting: "chats.conversation.activityIndicator" },
+          { kind: "setting", setting: "chats.conversation.finishedReplies" },
+        ],
+      ],
     ]);
   });
 });
