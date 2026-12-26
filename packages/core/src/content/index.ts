@@ -84,6 +84,16 @@ export {
 export { openFolderArchive, type FolderArchive } from "./folder-archive.js";
 export { ifNameTaken, transferIfNameTaken, type DuplicateNames } from "./duplicate-names.js";
 export { findUploadClashes } from "./upload-clashes.js";
+export { listUnfinishedUndos, recoverUndo, undoChange } from "./undo/undo.js";
+export { undoText } from "./undo/undo-text.js";
+export {
+  UndoError,
+  type UndoChangeOptions,
+  type UndoErrorCode,
+  type UndoResult,
+  type UndoStep,
+  type UnfinishedUndo,
+} from "./undo/undo-types.js";
 export {
   createItem,
   CreateItemError,
@@ -106,6 +116,7 @@ export {
 } from "./upload-journal.js";
 export {
   UPLOAD_RECORDS_RELATIVE_DIR,
+  type AddedItem,
   type ReplacedItem,
   type UploadRecord,
 } from "./upload-record.js";
@@ -152,6 +163,7 @@ export {
 export {
   restoreFromTrash,
   restoreFromTrashAt,
+  restoreTrashEntry,
   type RestoreFromTrashOptions,
 } from "./trash-restore.js";
 export {
@@ -219,6 +231,7 @@ export {
   type TrashAuditRecord,
   type TrashEntry,
   type TrashErrorCode,
+  type RecordedTrashRestore,
   type TrashRestoreResult,
 } from "./trash-types.js";
 export {

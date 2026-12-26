@@ -1,0 +1,95 @@
+import { join, posix } from "node:path";
+import type { z } from "zod";
+import { fileErrorCode } from "../../filesystem/file-errors.js";
+import { readRegularFile } from "../../filesystem/regular-file.js";
+import { isValidUuidv7 } from "../../utils/id.js";
+import { DELETE_RECORDS_RELATIVE_DIR } from "../delete-record.js";
+import { RESTORE_RECORDS_RELATIVE_DIR, RestoreRecordSchema } from "../trash-restore-record.js";
+import { TRASH_AUDIT_RELATIVE_DIR } from "../trash-state.js";
+import { DeleteRecordSchema, TrashAuditRecordSchema } from "../trash-types.js";
+import { auditRelativePath } from "../transfer-state.js";
+import { TransferAuditRecordSchema } from "../transfer-types.js";
+import { UPLOAD_RECORDS_RELATIVE_DIR, UploadRecordSchema } from "../upload-record.js";
+import { UndoRecordSchema } from "./undo-types.js";
+
+export const UNDO_RECORDS_RELATIVE_DIR = posix.join(".nido", "audit", "undos");
+
+/**
+ * A change found by its ID, with its record: a transfer (a move, which a rename is too, or a
+ * copy), a move to trash, a restore, an upload that replaced something, an undo, or a delete.
+ */
+export type Change =
+  | { kind: "transfer"; record: z.infer<typeof TransferAuditRecordSchema> }
+  | { kind: "trash"; record: z.infer<typeof TrashAuditRecordSchema> }
+  | { kind: "restore"; record: z.infer<typeof RestoreRecordSchema> }
+  | { kind: "upload"; record: z.infer<typeof UploadRecordSchema> }
+  | { kind: "undo"; record: z.infer<typeof UndoRecordSchema> }
+  | { kind: "delete"; record: z.infer<typeof DeleteRecordSchema> };
+
+export type ChangeKind = Change["kind"];
+
+/** Where each kind's record is, by the change's ID. */
+const RECORD_PATHS: { [K in ChangeKind]: (id: string) => string } = {
+  transfer: auditRelativePath,
+  trash: (id) => posix.join(TRASH_AUDIT_RELATIVE_DIR, `${id}.json`),
+  restore: (id) => posix.join(RESTORE_RECORDS_RELATIVE_DIR, `${id}.json`),
+  upload: (id) => posix.join(UPLOAD_RECORDS_RELATIVE_DIR, `${id}.json`),
+  undo: (id) => posix.join(UNDO_RECORDS_RELATIVE_DIR, `${id}.json`),
+  delete: (id) => posix.join(DELETE_RECORDS_RELATIVE_DIR, `${id}.json`),
+};
+
+const KINDS: ChangeKind[] = ["transfer", "trash", "restore", "upload", "undo", "delete"];
+
+function parsed<K extends ChangeKind, T>(
+  kind: K,
+  schema: z.ZodType<T>,
+  json: unknown,
+): { kind: K; record: T } | null {
+  const result = schema.safeParse(json);
+  return result.success ? { kind, record: result.data } : null;
+}
+
+/** The record read as its kind's, or null when it isn't one. */
+function parseChange(kind: ChangeKind, json: unknown): Change | null {
+  switch (kind) {
+    case "transfer":
+      return parsed(kind, TransferAuditRecordSchema, json);
+    case "trash":
+      return parsed(kind, TrashAuditRecordSchema, json);
+    case "restore":
+      return parsed(kind, RestoreRecordSchema, json);
+    case "upload":
+      return parsed(kind, UploadRecordSchema, json);
+    case "undo":
+      return parsed(kind, UndoRecordSchema, json);
+    case "delete":
+      return parsed(kind, DeleteRecordSchema, json);
+  }
+}
+
+/**
+ * The change in the Nest with this ID, from its record, or null when none has it. IDs are UUIDv7s,
+ * so a record's name never leaves its folder. A record that's a symlink, or that can't be parsed,
+ * counts as none.
+ */
+export async function findChange(nestRoot: string, id: string): Promise<Change | null> {
+  if (!isValidUuidv7(id)) return null;
+  for (const kind of KINDS) {
+    let text: string;
+    try {
+      text = await readRegularFile(join(nestRoot, ...RECORD_PATHS[kind](id).split("/")));
+    } catch (error) {
+      if (["ENOENT", "ENOTDIR"].includes(fileErrorCode(error) ?? "")) continue;
+      return null;
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    const change = parseChange(kind, json);
+    return change && change.record.id === id ? change : null;
+  }
+  return null;
+}

@@ -57,6 +57,12 @@ export type TrashRestoreResult = {
   replaced: TrashEntry | null;
 };
 
+/**
+ * A restore with its own ID, to undo it by: null when its record couldn't be written. The CLI and
+ * undo use it; `restoreFromTrash`, which the API answers with, leaves the ID out.
+ */
+export type RecordedTrashRestore = TrashRestoreResult & { changeId: string | null };
+
 /** The audit record of one trashed item, `.nido/audit/trash/<entry id>.json`. Never its content. */
 export const TrashAuditRecordSchema = z.object({
   schema: z.literal("nido.trash-audit.v1"),

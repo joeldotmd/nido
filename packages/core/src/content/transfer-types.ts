@@ -126,6 +126,12 @@ export type ContentTransferExecutionResult =
       recovered: boolean;
       /** What a move did to the links that reach what moved. Null for a copy. */
       links: TransferLinkResult | null;
+      /**
+       * The Nest whose `nido undo <id>` undoes it, and whether its source was elsewhere (only a
+       * copy's can be). Null when it can't be undone: a move from another Nest or from outside one,
+       * or a transfer finished by recovery.
+       */
+      undo: { nestRootPath: string; fromOtherNest: boolean } | null;
       replaced?: TrashEntry;
     }
   | { status: "blocked"; conflicts: ContentTransferConflict[]; replaced?: TrashEntry }
@@ -346,3 +352,30 @@ export const TransferProgressSchema = z
   .strict();
 
 export type TransferProgress = Omit<z.infer<typeof TransferProgressSchema>, "at">;
+
+/**
+ * What undo reads of a transfer's audit record, `.nido/audit/transfers/<id>.json`. v3 adds how the
+ * transfer left things, so its undo can tell whether they changed since; a v2 record, from before
+ * undo, can't be undone.
+ */
+export const TransferAuditRecordSchema = z.object({
+  schema: z.enum(["nido.transfer-audit.v2", "nido.transfer-audit.v3"]),
+  id: z.string(),
+  operation: z.enum(["copy", "move"]),
+  source: z.discriminatedUnion("scope", [
+    z.object({ scope: z.literal("nest"), relation: z.enum(["same", "other"]), path: z.string() }),
+    z.object({ scope: z.literal("external"), name: z.string() }),
+  ]),
+  /** From the top of the Nest that holds the record. */
+  targetPath: z.string(),
+  outcome: z.enum(["complete", "interrupted", "rolled-back"]),
+  /** Finished by `nido recover`: it doesn't know what a Replace moved to trash, if anything. */
+  recovered: z.boolean().default(false),
+  /** The target's snapshot digest once done, as `scanTransferSnapshot` gives it. */
+  digest: z.string().nullable().default(null),
+  /** Files outside the target whose links changed. A null SHA-256 means the read failed. */
+  editedFiles: z.array(z.object({ path: z.string(), sha256: z.string().nullable() })).default([]),
+  /** The trash entry of the item its Replace moved out of the target. */
+  replacedTrashEntryId: z.string().nullable().default(null),
+});
+export type TransferAuditRecord = z.infer<typeof TransferAuditRecordSchema>;

@@ -19,9 +19,10 @@ const replacedSchema = z.object({
   items: z.number().optional(),
   by: z.enum(["replace", "merge"]),
   trashEntryId: z.string().optional(),
+  digest: z.string().nullable().optional(),
 });
 const uploadRecordSchema = z.object({
-  schema: z.literal("nido.upload-audit.v1"),
+  schema: z.literal("nido.upload-audit.v2"),
   id: z.string(),
   principal: z.literal("local-owner"),
   authority: z.enum(["local-interactive", "local-scripted", "local-api", "local-cli"]),
@@ -30,6 +31,7 @@ const uploadRecordSchema = z.object({
   completedAt: z.string(),
   outcome: z.enum(["complete", "failed"]),
   replaced: z.array(replacedSchema),
+  added: z.array(z.object({ path: z.string(), digest: z.string().nullable() })),
 });
 
 let dir = "";
@@ -187,13 +189,16 @@ describe("merging an uploaded folder into a folder", () => {
     expect(await read("docs/photos/2026/.git/HEAD")).toBe("ref");
     expect(await namesIn("docs")).toEqual(["photos", "report.pdf"]);
     const trashEntryId = expect.any(String);
-    expect((await records())[0]?.replaced).toEqual([
+    const digest = expect.any(String);
+    const [record] = await records();
+    expect(record?.replaced).toEqual([
       {
         path: "docs/photos/2026/beach.png",
         kind: "file",
         size: "old beach".length,
         by: "merge",
         trashEntryId,
+        digest,
       },
       {
         path: "docs/photos/old.png",
@@ -201,7 +206,13 @@ describe("merging an uploaded folder into a folder", () => {
         size: "old photo".length,
         by: "merge",
         trashEntryId,
+        digest,
       },
+    ]);
+    // What it added, for its undo: the folder `empty` and the file `new.png`.
+    expect(record?.added).toEqual([
+      { path: "docs/photos/empty", digest },
+      { path: "docs/photos/new.png", digest },
     ]);
   });
 
@@ -244,7 +255,15 @@ describe("merging an uploaded folder into a folder", () => {
     expect(await namesIn("docs/photos/notes")).toEqual([".git", "inner.txt"]);
     expect(await read("docs/photos/notes/.git/HEAD")).toBe("ref");
     expect(await read("docs/photos/new.png")).toBe("new");
-    expect(await records()).toEqual([]);
+    // The Merge stopped partway: its record lists everything the upload added, though nothing
+    // was replaced.
+    expect(await records()).toMatchObject([
+      {
+        outcome: "failed",
+        replaced: [],
+        added: [{ path: "docs/photos/new.png" }, { path: "docs/other.txt" }],
+      },
+    ]);
   });
 
   test("a Merge that only meets a folder with a file isn't partial", async () => {

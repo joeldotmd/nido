@@ -1004,6 +1004,16 @@ describe("@nido/cli", () => {
     expect(calls).toEqual([undefined, "transfer-1"]);
   });
 
+  it("routes undo with a change ID", async () => {
+    const calls: string[] = [];
+    const cli = createCli(testDeps({ undo: (id) => void calls.push(id) }));
+
+    cli.parse(["bun", "nido", "undo", "019a4b2e-0000-7000-8000-0000000000a1"], { run: false });
+    await cli.runMatchedCommand();
+
+    expect(calls).toEqual(["019a4b2e-0000-7000-8000-0000000000a1"]);
+  });
+
   it("routes trash add, list, restore and empty, and refuses any other action", async () => {
     const calls: string[] = [];
     const errors: string[] = [];
@@ -1285,6 +1295,7 @@ describe("@nido/cli", () => {
       "copy",
       "move",
       "recover",
+      "undo",
       "trash",
       "delete",
       "links",

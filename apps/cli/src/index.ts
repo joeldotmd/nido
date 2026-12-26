@@ -26,6 +26,7 @@ import {
 import { contentTree } from "./commands/content-tree";
 import { contentCopy, contentMove } from "./commands/content-transfer";
 import { transferRecover } from "./commands/transfer-recover";
+import { undoCommand } from "./commands/undo";
 import { deleteCommand } from "./commands/delete";
 import { trashAdd, trashEmpty, trashList, trashRestore } from "./commands/trash";
 import { linksBroken } from "./commands/links";
@@ -135,6 +136,7 @@ const cli = createCli({
   copy: contentCopy,
   move: contentMove,
   recover: transferRecover,
+  undo: undoCommand,
   trashAdd,
   trashList,
   trashRestore,

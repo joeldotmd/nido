@@ -44,7 +44,8 @@ const TOP_LEVEL_COMMANDS = [
   ["convert <target> <type>", "Convert existing content"],
   ["copy <source> <target>", "Copy content safely"],
   ["move <source> <target>", "Move content safely"],
-  ["recover [id]", "Finish an interrupted move or copy"],
+  ["recover [id]", "Finish an interrupted move, copy or undo"],
+  ["undo <id>", "Undo a change by its ID"],
   ["trash <action> [path]", "Manage the current Nest's trash"],
   ["delete <path>", "Delete an item permanently"],
   null,
@@ -243,9 +244,15 @@ const COMMAND_HELP: Record<
   },
   recover: {
     description:
-      "Finish an interrupted move or copy, or list the current Nest's unfinished transfers.",
+      "Finish an interrupted move, copy or undo, or list the current Nest's unfinished transfers and undos.",
     usage: "nido recover [id] [...flags]",
-    arguments: [["[id]", "Transfer ID (default: list the unfinished transfers)"]],
+    arguments: [["[id]", "Transfer or undo ID (default: list the unfinished transfers and undos)"]],
+  },
+  undo: {
+    description:
+      "Use the change ID to undo a move, rename, copy, move to trash, or restore in the current Nest. You can also undo an upload that replaced items or added them through Merge, but only Core returns its ID. Undoing an undo redoes the change.",
+    usage: "nido undo <id> [...flags]",
+    arguments: [["<id>", "The change's ID"]],
   },
   delete: {
     description: "Delete an item permanently.",
