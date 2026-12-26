@@ -137,16 +137,16 @@ jobs:
         with:
           part: ${{ matrix.part }}
 
-  # On pull requests, filter stories in a separate job so GitHub can skip allocating
-  # a runner for Story tests. If the filter fails, the tests still run.
-  # Each journey shard filters its own tests and reports any skip in its summary.
-  story-changes:
-    name: Check what the story tests need
+  # Check each suite before GitHub assigns runners to Story tests or the three journey shards.
+  # Only an explicit false skips a suite here. The job summary explains each decision.
+  browser-changes:
+    name: Check what the browser tests need
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      run: ${{ steps.changes.outputs.run }}
+      stories: ${{ steps.stories.outputs.run }}
+      journeys: ${{ steps.journeys.outputs.run }}
     steps:
       # Two commits deep: on a pull request, HEAD is GitHub's merge commit and HEAD^1 the base.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -154,16 +154,19 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - name: Check what this pull request can affect
-        id: changes
+      - name: Check what this pull request can affect in the story tests
+        id: stories
         run: bun scripts/browser-test-changes.ts stories
+      - name: Check what this pull request can affect in the journeys
+        id: journeys
+        run: bun scripts/browser-test-changes.ts journeys
 
   stories:
     name: Story tests
-    needs: [tested, story-changes]
+    needs: [tested, browser-changes]
     if: >-
       ${{ !cancelled() && needs.tested.outputs.stories != 'true'
-      && needs.story-changes.outputs.run != 'false' }}
+      && needs.browser-changes.outputs.stories != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -180,8 +183,10 @@ jobs:
   # on different shards. Let all three shards finish even if one fails.
   journeys:
     name: Journeys (${{ matrix.shard }})
-    needs: tested
-    if: ${{ !cancelled() && needs.tested.outputs.journeys != 'true' }}
+    needs: [tested, browser-changes]
+    if: >-
+      ${{ !cancelled() && needs.tested.outputs.journeys != 'true'
+      && needs.browser-changes.outputs.journeys != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -189,27 +194,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      # Two commits deep: on a pull request, HEAD is GitHub's merge commit and HEAD^1 the base.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - name: Check what this pull request can affect
-        id: changes
-        run: bun scripts/browser-test-changes.ts journeys
       # The journeys run 2 Playwright workers at once, each with a browser and its own servers.
       # Sample the machine's memory in use every 5s while they run, and log the peak afterwards.
       # `free -m` counts the whole machine.
       - name: Watch memory
-        if: steps.changes.outputs.run == 'true' && runner.os == 'Linux'
+        if: runner.os == 'Linux'
         run: |
           nohup bash -c 'while true; do free -m | awk "/^Mem:/ { print \$3, \$2 }"; sleep 5; done' \
             > "$RUNNER_TEMP/memory.log" 2>&1 &
       # `scripts/already-tested.ts` reads this step's name and conclusion from a pull request run.
       - name: Run the tests
         uses: ./.github/actions/check
-        if: steps.changes.outputs.run == 'true'
         with:
           part: journeys
           shard: ${{ matrix.shard }}
@@ -218,7 +216,7 @@ jobs:
       # can upload its own artifact.
       # Upload even when the job passes so we keep the first attempt's trace after a retry.
       - name: Keep the failed journeys' traces
-        if: ${{ !cancelled() && steps.changes.outputs.run == 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: journeys-failures-shard-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
@@ -229,7 +227,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Show peak memory
-        if: ${{ !cancelled() && steps.changes.outputs.run == 'true' && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: >-
           sort -n "$RUNNER_TEMP/memory.log" | tail -n 1 |
           awk '{ print "Peak memory in use on this machine (free -m):", $1 "MB of", $2 "MB" }'
