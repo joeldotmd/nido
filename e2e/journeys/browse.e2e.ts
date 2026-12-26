@@ -885,7 +885,6 @@ test("jumps to a heading from a link in the Page", layout, async ({ page, nido }
   await page.goto(tourAddress(nido));
   await closeSidebarOverlay(page);
   await page.getByRole("link", { name: "the goals" }).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "Open" }).click();
   await expect(page.getByRole("heading", { name: "Goals" })).toBeInViewport();
   expect(await editorScroll(page)).toBeGreaterThan(0);
 });

@@ -35,6 +35,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { linkAtCursor, linkPlace } from "./page-link-popup";
 import { PhoneTableMenus } from "./PhoneTableMenus";
 import { deleteTable } from "./table-add-delete";
 import { pickRow } from "./table-cell-view";
@@ -492,11 +493,20 @@ function CellMenu({ editor }: { editor: Editor }) {
     const onContextMenu = (event: MouseEvent) => {
       if (pointer.current === "touch" || pointer.current === "pen" || !mayShow(editor)) return;
       const { target } = event;
+      // A link Nido opens shows its own popup (`PageEditor`), for the Menu key as for a
+      // right-click, which go to the link under the cursor or the button.
+      const showsLinkPopup = (under: EventTarget | null) => {
+        const link = under instanceof Element ? under.closest("a[data-link]") : null;
+        return (
+          link instanceof HTMLAnchorElement && !event.shiftKey && linkPlace(link, dom) !== null
+        );
+      };
       let inside: number;
       let x = event.clientX;
       let y = event.clientY;
       if (pointer.current === "keyboard") {
         if (!(target instanceof Node) || !dom.contains(target)) return;
+        if (showsLinkPopup(linkAtCursor(editor.view))) return;
         // The Menu key: the cell with the cursor, the menu under the cursor.
         inside = editor.state.selection.from;
         const caret = editor.view.coordsAtPos(inside);
@@ -510,9 +520,11 @@ function CellMenu({ editor }: { editor: Editor }) {
           const found = under instanceof Element ? under.closest("td, th") : null;
           return found !== null && dom.contains(found) ? found : null;
         };
-        const shown = cellOf(pressed.current) ?? cellOf(target);
+        const under = cellOf(pressed.current) ? pressed.current : target;
+        const shown = cellOf(under);
         pressed.current = null;
         if (shown === null) return;
+        if (showsLinkPopup(under)) return;
         inside = editor.view.posAtDOM(shown, 0);
         // A right click with no place given opens under its cell.
         if (x === 0 && y === 0) {

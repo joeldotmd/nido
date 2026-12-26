@@ -92,6 +92,13 @@ export type WorkspaceContextValue = {
    * other tab. An item has one tab, so it's never drawn twice.
    */
   showHeldTab?(target: TabTarget): boolean;
+  /**
+   * Open `target` at `href`. If it already has a tab, "Open in new tab" (`newTab`) shows it
+   * where it is. "Open in…" moves it to the chosen panel. For a new item, the main panel
+   * follows the usual tab settings unless `newTab` requests a new tab. The right panel adds
+   * a tab at the end of its row. This action is unavailable on phones.
+   */
+  openInPanel?(target: TabTarget, href: string, panel: "main" | "right", newTab: boolean): void;
   /** The open tab keyed `key`, an item's ID or, while it has none, its path; else null. */
   tabFor(key: string): WorkspaceTab | null;
   /** Whether a closed tab can be reopened. */

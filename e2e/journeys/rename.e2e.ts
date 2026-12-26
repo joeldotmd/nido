@@ -31,7 +31,6 @@ test("renames a Page from its menu, and a link to it still opens it", async ({ p
 
   await openInExplorer(page, "resources", "rename-linker.md");
   await page.getByRole("link", { name: "the target" }).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "Open" }).click();
   await expect(page).toHaveURL(/\/p\/renamed-target-md-[0-9a-f]{32}/);
   await expect(page.getByRole("heading", { name: "Rename target", exact: true })).toBeVisible();
 });

@@ -3,7 +3,7 @@ import { Editor } from "@tiptap/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
 import { LinkTint, tintedLink, tintLink } from "./link-tint";
-import { allowed, linkPlace, linkRange, removeLink } from "./page-link-popup";
+import { allowed, linkPlace, linkRange, removeLink, selectedIn } from "./page-link-popup";
 import { pageExtensions } from "./page-schema";
 import { PageTyping } from "./page-typing";
 
@@ -140,6 +140,43 @@ describe("linkPlace", () => {
     );
     // Another app opens it: no popup yet.
     expect(linkPlace(anchor("phone"), root)).toBeNull();
+  });
+});
+
+describe("selectedIn", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+    document.getSelection()?.removeAllRanges();
+  });
+
+  /** A paragraph with a link, and the selection set from `start` to `end` in its text nodes. */
+  function select(start: [number, number], end: [number, number]) {
+    const paragraph = document.createElement("p");
+    paragraph.innerHTML =
+      'Book the <a data-link="external" href="https://example.com">tram tickets</a> today.';
+    document.body.append(paragraph);
+    const [before, link, after] = [...paragraph.childNodes];
+    const nodes = [before, link?.firstChild, after];
+    const at = ([node, offset]: [number, number]): [Node, number] => [
+      nodes[node] ?? paragraph,
+      offset,
+    ];
+    document.getSelection()?.setBaseAndExtent(...at(start), ...at(end));
+    return paragraph.querySelector("a") ?? paragraph;
+  }
+
+  it("is true for text selected inside the link, either way", () => {
+    expect(selectedIn(select([1, 0], [1, 4]))).toBe(true);
+    expect(selectedIn(select([1, 7], [1, 2]))).toBe(true);
+  });
+
+  it("is false for a cursor in the link, with nothing selected", () => {
+    expect(selectedIn(select([1, 3], [1, 3]))).toBe(false);
+  });
+
+  it("is false for a selection that runs past the link's start or end", () => {
+    expect(selectedIn(select([0, 5], [1, 4]))).toBe(false);
+    expect(selectedIn(select([1, 4], [2, 3]))).toBe(false);
   });
 });
 

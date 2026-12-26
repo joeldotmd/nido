@@ -3,6 +3,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   UiIcon,
 } from "@nido/ui";
 import { useEffect, useId, useRef } from "react";
@@ -10,6 +13,7 @@ import { useItemByPath } from "@/api/content-queries";
 import { baseName } from "@/lib/nest-path";
 import { ItemIcon } from "../ItemIcon";
 import { ItemIconSkeleton } from "../ItemIconSkeleton";
+import { MOVE_TO_PANELS } from "../TabMenus";
 import { contentKind } from "../item-labels";
 import { useWorkspace } from "../workspace-context";
 
@@ -63,15 +67,21 @@ function Place({ place, id }: { place: LinkPlace; id: string }) {
 }
 
 /**
- * The popup a click or tap on a Page's link shows: where the link goes, then Open, Edit and
- * Remove. On a broken link Open is dimmed and the top line gives the reason. Without `onEdit` and
- * `onRemove`, for a link the Page can't change, Edit and Remove aren't offered. Edit opens the Link
- * box (`LinkBox.tsx`). It opens under the link, lined up with its start.
+ * The popup a right-click, a long press or a drag inside a Page's link shows, and a click on a
+ * broken link: where the link goes, then Open, Edit and Remove. A link to an item also offers
+ * Open in new tab (`onOpenNewTab`) and, but on phones, "Open in…" with the panels a tab's "Move
+ * to…" lists (`onOpenIn`). A web link's Open has the new tab icon, as it opens a browser tab; a
+ * link within Nido's has an arrow. On a broken link Open is dimmed and the top line gives the
+ * reason. Without `onEdit` and `onRemove`, for a link the Page can't change, Edit and Remove
+ * aren't offered. Edit opens the Link box (`LinkBox.tsx`). It opens under the link, lined up with
+ * its start.
  */
 export function LinkPopup({
   place,
   anchor,
   onOpen,
+  onOpenNewTab,
+  onOpenIn,
   onEdit,
   onRemove,
   onClose,
@@ -79,6 +89,8 @@ export function LinkPopup({
   place: LinkPlace;
   anchor: LinkAnchor;
   onOpen: () => void;
+  onOpenNewTab?: () => void;
+  onOpenIn?: (panel: (typeof MOVE_TO_PANELS)[number]["position"]) => void;
   onEdit?: () => void;
   onRemove?: () => void;
   onClose: () => void;
@@ -93,7 +105,8 @@ export function LinkPopup({
     return () => cancelAnimationFrame(frame);
   }, []);
   return (
-    // Not modal: a click on another link closes this popup and opens that link's.
+    // Not modal: a click on another link closes this popup and opens the link, and a right-click
+    // shows that link's popup.
     <DropdownMenu
       open
       modal={false}
@@ -120,9 +133,37 @@ export function LinkPopup({
           aria-describedby={broken ? placeId : undefined}
           onSelect={onOpen}
         >
-          <UiIcon icon="ui.action.open-new-tab" />
+          <UiIcon
+            icon={
+              place.kind === "item" || place.kind === "heading"
+                ? "ui.action.open"
+                : "ui.action.open-new-tab"
+            }
+          />
           Open
         </DropdownMenuItem>
+        {onOpenNewTab ? (
+          <DropdownMenuItem onSelect={onOpenNewTab}>
+            <UiIcon icon="ui.action.open-new-tab" />
+            Open in new tab
+          </DropdownMenuItem>
+        ) : null}
+        {onOpenIn ? (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <UiIcon icon="ui.panel.right-toggle" />
+              Open in…
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {MOVE_TO_PANELS.map(({ position, label }) => (
+                <DropdownMenuItem key={position} onSelect={() => onOpenIn(position)}>
+                  {label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        ) : null}
+        {onOpenNewTab && (onEdit || onRemove) ? <DropdownMenuSeparator /> : null}
         {onEdit ? (
           <DropdownMenuItem onSelect={onEdit}>
             <UiIcon icon="ui.action.rename" />

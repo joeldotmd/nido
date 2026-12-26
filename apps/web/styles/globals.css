@@ -333,6 +333,10 @@
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
+  /* A long press on a Page's link shows its popup, not the phone's own preview of the link. */
+  .nido-page-content :where(a[data-link]) {
+    -webkit-touch-callout: none;
+  }
   .nido-markdown :where(.nido-link-broken) {
     color: var(--color-destructive-text);
     text-decoration-style: wavy;

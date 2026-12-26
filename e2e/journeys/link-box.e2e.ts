@@ -166,14 +166,14 @@ test("a box closed by a change from outside leaves the next popup to close as us
   nido,
 }) => {
   const file = await openPage(page, nido, "box-outside-popup");
-  await link(page, "old map").click();
+  await link(page, "old map").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit" }).click();
   await expect(field(page)).toBeFocused();
   const text = await readFile(file, "utf8");
   await writeFile(file, text.replace("[old map](https://example.com/old)", "old map"));
   await expect(box(page)).toBeHidden();
 
-  await link(page, "packing list").click();
+  await link(page, "packing list").click({ button: "right" });
   await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toBeHidden();
@@ -183,7 +183,7 @@ test("a box closed by a change from outside leaves the next popup to close as us
 
 test("the popup's Edit changes a web link's address", async ({ page, nido }) => {
   const file = await openPage(page, nido, "box-edit");
-  await link(page, "old map").click();
+  await link(page, "old map").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit" }).click();
   await expect(field(page)).toBeFocused();
   await expect(field(page)).toHaveValue("https://example.com/old");
@@ -201,7 +201,7 @@ test("Edit on a link to a Page shows its name as a chip, which the cross clears"
   nido,
 }) => {
   const file = await openPage(page, nido, "box-chip");
-  await link(page, "packing list").click();
+  await link(page, "packing list").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit" }).click();
   await expect(box(page)).toContainText("packing-list.md");
   await expect(apply(page)).toBeEnabled();
