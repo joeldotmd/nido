@@ -136,7 +136,7 @@ function resizeWithKeys(position: SidePanelPosition): Story["play"] {
     await expect(edge).toHaveAttribute("aria-valuenow", String(initial - 16));
     await userEvent.keyboard("{Home}");
     await expect(edge).toHaveAttribute("aria-valuenow", String(min));
-    // With reduced motion every change still takes 1ms, so the width settles a moment later.
+    // Check that the rendered width matches the minimum reported by the separator.
     await waitFor(() => expect(panel.getBoundingClientRect().width).toBe(min));
     await userEvent.keyboard("{End}");
     const room = panel.parentElement!.clientWidth;

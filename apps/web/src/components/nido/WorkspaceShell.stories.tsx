@@ -313,7 +313,7 @@ export const ItemDetails: Story = {
     const edge = within(details).getByRole("separator", { name: "Right panel width" });
     edge.focus();
     await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
-    // With reduced motion every change still takes 1ms, so the width settles a moment later.
+    // Each press of the left arrow key widens the right panel by 16px.
     await waitFor(() =>
       expect(details.getBoundingClientRect().width).toBe(SIDE_PANEL_WIDTH.right.initial + 32),
     );
@@ -1860,7 +1860,7 @@ export const MaximizeSidePanels: Story = {
     await expect(mainPanel(canvasElement)).not.toBeVisible();
     await expect(within(left).queryByRole("button", { name: "Close left panel" })).toBeNull();
     await expect(within(left).queryByRole("separator")).toBeNull();
-    // With reduced motion every change still takes 1ms, so the width settles a moment later.
+    // The maximized panel should reach the right edge of the window.
     await waitFor(() =>
       expect(Math.round(left.getBoundingClientRect().right)).toBe(window.innerWidth),
     );
