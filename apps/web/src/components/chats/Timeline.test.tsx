@@ -1,0 +1,198 @@
+import type { TimelineItem, TurnRecord } from "@nido/chats/contract";
+import { ChatView, type TimelineHandle, type TurnReply } from "@nido/chats/screens";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { type ComponentProps, createRef } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const at = (seconds: number) => new Date(Date.UTC(2026, 11, 23, 9, 0, seconds)).toISOString();
+
+function turn(id: string, change: Partial<TurnRecord> = {}): TurnRecord {
+  return {
+    id,
+    parent: null,
+    agent: "claude-code",
+    adapterVersion: null,
+    model: null,
+    effort: null,
+    mode: null,
+    status: "finished",
+    startedAt: at(0),
+    endedAt: at(9),
+    stopReason: "end_turn",
+    context: null,
+    cost: null,
+    checkpointBefore: null,
+    checkpointAfter: null,
+    files: [],
+    agentFiles: [],
+    editOf: null,
+    ...change,
+  };
+}
+
+const message = (turnId: string, text: string): TimelineItem => ({
+  id: `${turnId}:0`,
+  turnId,
+  kind: "message",
+  text,
+  sentAt: at(0),
+});
+const reply = (turnId: string, place: number, text: string): TimelineItem => ({
+  id: `${turnId}:${place}`,
+  turnId,
+  kind: "reply-text",
+  text,
+});
+const step = (turnId: string, place: number): TimelineItem => ({
+  id: `${turnId}:${place}`,
+  turnId,
+  kind: "step",
+  stepKind: "read",
+  title: `Read ${turnId}.ts`,
+  status: "finished",
+  startedAt: at(1),
+  endedAt: at(2),
+});
+
+const items = [
+  message("A", "Check the sign-in code."),
+  reply("A", 1, "First the *notes*."),
+  step("A", 2),
+  reply("A", 3, "All good."),
+  message("B", "Thanks"),
+  reply("B", 1, "You're welcome."),
+];
+
+function draw(props: Partial<ComponentProps<typeof ChatView>>) {
+  return render(
+    <ChatView
+      items={items}
+      agentName={() => "Claude Code"}
+      turns={[turn("A"), turn("B")]}
+      loadStep={() => new Promise(() => {})}
+      {...props}
+    />,
+  );
+}
+
+const inOrder = (first: Element, second: Element) =>
+  (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+describe("the slot after a turn", () => {
+  const footer = ({ turn: { id, status, stopReason }, text, last }: TurnReply) => (
+    <pre data-testid={id}>{JSON.stringify({ text, status, stopReason, last })}</pre>
+  );
+  const given = (id: string): unknown => JSON.parse(screen.getByTestId(id).textContent ?? "");
+
+  it("comes after the turn's last row and gets the reply as written", async () => {
+    draw({ turnFooter: footer });
+    expect(inOrder(await screen.findByText("All good."), screen.getByTestId("A"))).toBe(true);
+    expect(inOrder(screen.getByTestId("A"), screen.getByText("Thanks"))).toBe(true);
+    expect(inOrder(await screen.findByText("You're welcome."), screen.getByTestId("B"))).toBe(true);
+    expect(given("A")).toEqual({
+      text: "First the *notes*.\n\nAll good.",
+      status: "finished",
+      stopReason: "end_turn",
+      last: false,
+    });
+    expect(given("B")).toMatchObject({ text: "You're welcome.", last: true });
+  });
+
+  it("stays outside the fold when the turn ends with steps", () => {
+    draw({
+      items: [message("A", "Check"), step("A", 1)],
+      turns: [turn("A", { status: "stopped", stopReason: "cancelled" })],
+      turnFooter: footer,
+    });
+    const summary = screen.getByRole("button", { name: /^Worked for/ });
+    expect(summary).toHaveAttribute("aria-expanded", "false");
+    expect(inOrder(summary, screen.getByTestId("A"))).toBe(true);
+    expect(given("A")).toMatchObject({ text: "", status: "stopped", stopReason: "cancelled" });
+  });
+
+  it("shows for a turn with no rows, after the turn before it", () => {
+    draw({ turns: [turn("A"), turn("B"), turn("C", { status: "failed" })], turnFooter: footer });
+    expect(inOrder(screen.getByTestId("B"), screen.getByTestId("C"))).toBe(true);
+    expect(given("B")).toMatchObject({ last: false });
+    expect(given("C")).toEqual({ text: "", status: "failed", stopReason: "end_turn", last: true });
+  });
+
+  it("separates the steps of two turns with no message between them", () => {
+    const thought: TimelineItem = {
+      id: "A:1",
+      turnId: "A",
+      kind: "thinking",
+      text: "Checking",
+      startedAt: at(1),
+      endedAt: at(2),
+    };
+    draw({
+      items: [message("A", "Check"), thought, step("B", 0)],
+      turns: [turn("A", { status: "stopped" }), turn("B", { status: "running", endedAt: null })],
+      working: true,
+      turnFooter: footer,
+    });
+    expect(inOrder(screen.getByRole("button", { name: /^Thought/ }), screen.getByTestId("A"))).toBe(
+      true,
+    );
+    expect(
+      inOrder(screen.getByTestId("A"), screen.getByRole("button", { name: /^Read B\.ts/ })),
+    ).toBe(true);
+  });
+});
+
+it("draws the end slot after the status line, in the same column", () => {
+  draw({
+    working: true,
+    status: { words: "Running tests", since: at(1) },
+    end: <p>Waiting message</p>,
+  });
+  const end = screen.getByText("Waiting message");
+  const line = screen.getByText("Running tests", { selector: "[dir=auto]" });
+  expect(inOrder(line, end)).toBe(true);
+  expect(end.parentElement).toBe(screen.getByText("Thanks").parentElement);
+});
+
+describe("showing one row", () => {
+  it.each([
+    { where: "on desktop", phone: false },
+    { where: "on a phone, without the sheet", phone: true },
+  ])("opens the fold, scrolls to the row and colors it $where", async ({ phone }) => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const user = userEvent.setup();
+    const ref = createRef<TimelineHandle>();
+    const { container } = draw({ ref, phone });
+    expect(screen.queryByText("notes")).toBeNull();
+
+    act(() => ref.current?.showRow("A:1", { colored: true }));
+    const row = container.querySelector('[data-row-id="A:1"]');
+    expect(row).toContainElement(await screen.findByText("notes"));
+    expect(row?.className).toContain("--status-warning");
+    expect(scrolled.mock.contexts).toEqual([row]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    act(() => ref.current?.clearColor());
+    expect(row?.className).not.toContain("--status-warning");
+
+    // The reader can still close the fold.
+    await user.click(screen.getByRole("button", { name: /^Worked for/ }));
+    expect(screen.queryByText("notes")).toBeNull();
+  });
+
+  it("scrolls to a message again without coloring it", () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const ref = createRef<TimelineHandle>();
+    draw({ ref });
+    act(() => ref.current?.showRow("B:0"));
+    act(() => ref.current?.showRow("B:0"));
+    const bubble = screen.getByText("Thanks");
+    expect(scrolled.mock.contexts).toEqual([bubble, bubble]);
+    expect(bubble).toHaveClass("bg-muted");
+  });
+});

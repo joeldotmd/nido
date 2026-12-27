@@ -28,7 +28,7 @@ const marks = {
  * One step of a reply, as one quiet row: an icon for its kind, the verb, the detail in the code
  * font, how long it took when that was a second or more, and a check, a cross or a stop mark. While
  * it runs the verb says so ("Running") and no mark shows. A kind with no verb shows the agent's own
- * title. It's an item of the list `ChatView` puts a reply's steps in.
+ * title. It's an item of the list `Timeline` puts a reply's steps in.
  *
  * With `onOpen`, a finished step becomes a button. `opens` determines where the details appear.
  * - `below` (desktop) uses `aria-expanded` to report whether the step is open. The chevron
