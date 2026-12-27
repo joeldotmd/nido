@@ -116,7 +116,11 @@ export class SpeechInstalls {
     const state = await readJsonFile(this.#places.state, StateSchema, stateVersion).catch(
       () => null,
     );
-    return state?.inUse ? this.installed(state.inUse) : null;
+    let id = state?.inUse ?? null;
+    // An update can remove the saved model from the catalog. Looking it up would throw.
+    if (id !== null && !Object.hasOwn(this.#models, id))
+      id = (await this.#installedIds())[0] ?? null;
+    return id === null ? null : this.installed(id);
   }
 
   /** Returns null unless both the model and runtime are installed on a supported platform. */
@@ -139,7 +143,7 @@ export class SpeechInstalls {
     if (this.#platform === null) {
       throw new ChatsRequestError(
         "speech-not-supported",
-        "Unable to install: dictation has no package for this computer",
+        "Dictation isn't supported on this computer.",
       );
     }
     if (this.#running.has(id) || (await this.installed(id))) return;
@@ -291,7 +295,7 @@ export class SpeechInstalls {
         await moveInto(runtime, this.#runtimeFolder());
       }
       await moveInto(model, this.#places.model(id));
-      if ((await this.inUse()) === null) await this.#use(id);
+      await this.#use((await this.inUse())?.id ?? id);
       return { kind: "installed" };
     } finally {
       await removeAll(temporary);

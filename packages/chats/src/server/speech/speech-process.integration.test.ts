@@ -118,7 +118,7 @@ test("refuses to start after shutdown or without a model or enough memory", asyn
   const low = speech({ availableMemory: async () => 1_499_999_999 });
   expect(await kind(low)).toMatchObject({
     kind: "not-enough-memory",
-    message: "Unable to start dictation: not enough memory",
+    message: "There isn't enough free memory for dictation.",
   });
   expect(low.pid).toBeNull();
   expect(await kind(speech({ availableMemory: async () => 1_500_000_000 }))).toBeNull();

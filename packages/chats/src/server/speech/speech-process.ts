@@ -27,7 +27,7 @@ export class SpeechError extends Error {
   constructor(readonly kind: SpeechErrorKind) {
     super(
       kind === "not-enough-memory"
-        ? "Unable to start dictation: not enough memory"
+        ? "There isn't enough free memory for dictation."
         : "Unable to turn the sound into text.",
     );
     this.name = "SpeechError";

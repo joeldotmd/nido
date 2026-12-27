@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chatsStatePlaces } from "@nido/core";
@@ -119,6 +119,22 @@ test("shares the runtime until the last model is removed", async () => {
   expect(await states(installs)).toEqual(["not-installed", "not-installed"]);
   expect((await installs.answer()).inUse).toBeNull();
   expect(await names(places().folder)).not.toContain("runtime");
+});
+
+test("uses an installed model when the saved model is no longer in the catalog", async () => {
+  const installs = speechInstalls();
+  const save = async () => {
+    await mkdir(places().folder, { recursive: true });
+    await writeFile(places().state, JSON.stringify({ version: 1, inUse: "older-model" }));
+  };
+  await save();
+  expect((await installs.answer()).inUse).toBeNull();
+  expect(endOf(await install(installs))).toEqual({ kind: "installed" });
+  expect((await installs.answer()).inUse).toBe(testModel);
+  expect(JSON.parse(await readFile(places().state, "utf8")).inUse).toBe(testModel);
+  // Simulate the same update with another model already installed.
+  await save();
+  expect((await installs.answer()).inUse).toBe(testModel);
 });
 
 test("rejects unknown models and unsupported platforms before downloading", async () => {
