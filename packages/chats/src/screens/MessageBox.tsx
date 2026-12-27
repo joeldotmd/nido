@@ -193,6 +193,8 @@ export function MessageBox({
     // On-screen keyboards rarely offer an easy way to press Shift+Enter.
     if (onScreenKeyboard) return;
     event.preventDefault();
+    // Picking a model focuses this field, so holding Enter could send the draft.
+    if (event.repeat) return;
     send();
   };
 

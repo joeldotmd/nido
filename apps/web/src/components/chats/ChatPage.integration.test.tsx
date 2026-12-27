@@ -434,6 +434,10 @@ describe("writing in a chat", () => {
     fireEvent.change(box, { target: { value: "Hello" } });
     expect(fireEvent.keyDown(box, { key: "Enter", shiftKey: true })).toBe(true);
     expect(sent).toEqual([]);
+    // Holding Enter must leave the draft unsent and prevent the browser from adding a newline.
+    expect(fireEvent.keyDown(box, { key: "Enter", repeat: true })).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toEqual([]);
     expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(false);
     await waitFor(() => expect(sent).toEqual([{ key: expect.any(String), text: "Hello" }]));
     await waitFor(() => expect(box).toHaveValue(""));
