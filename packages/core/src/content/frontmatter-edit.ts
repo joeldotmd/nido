@@ -6,10 +6,9 @@
 // as is refused. Comments aren't read, so that check can't see them; they are
 // kept by writing only the edited lines. Works on text only; the caller reads and writes the file.
 
-import matter from "@11ty/gray-matter";
 import { isDeepStrictEqual } from "node:util";
 import { isPlainObject } from "../settings/settings-evaluate.js";
-import { parseFrontmatter } from "../utils/frontmatter.js";
+import { frontmatterLines, parseFrontmatter } from "../utils/frontmatter.js";
 import { isCalendarDate } from "./fields/field-definitions.js";
 import { frontmatterBounds } from "./frontmatter-bounds.js";
 import {
@@ -213,9 +212,9 @@ const YAML_OPTIONS = { language: "yaml", lineWidth: -1, noRefs: true };
 function yamlLines(data: Record<string, unknown>, blockLevels?: number): string[] | null {
   if (Object.values(data).includes(undefined)) return null;
   const options =
-    blockLevels === undefined ? YAML_OPTIONS : { ...YAML_OPTIONS, flowLevel: blockLevels };
+    blockLevels === undefined ? YAML_OPTIONS : { ...YAML_OPTIONS, flowLevel: blockLevels + 2 };
   try {
-    return matter.stringify("", data, options).split("\n").slice(1, -3);
+    return frontmatterLines(data, options);
   } catch {
     return null;
   }

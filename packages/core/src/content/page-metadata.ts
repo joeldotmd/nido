@@ -1,6 +1,5 @@
 import { fileErrorCode, plainFileErrorReason } from "../filesystem/file-errors.js";
-import { parseFrontmatter } from "../utils/frontmatter.js";
-import matter from "@11ty/gray-matter";
+import { frontmatterDocument, parseFrontmatter } from "../utils/frontmatter.js";
 import { z } from "zod";
 import { isValidUuidv7 } from "../utils/id.js";
 
@@ -34,7 +33,7 @@ export function createNidoPageDocument(
     id,
     ...metadata,
   });
-  return matter.stringify(body, title === undefined ? { nido } : { title, nido });
+  return frontmatterDocument(title === undefined ? { nido } : { title, nido }, body);
 }
 
 /**
@@ -124,5 +123,5 @@ export function updateNidoPageMetadata(raw: string, patch: Partial<NidoPageMetad
   const current = nidoMetadataFrom(parsed.data);
   if (!current) throw new Error("Expected canonical Nido page metadata");
   const nido = NidoPageMetadataSchema.parse({ ...current, ...patch });
-  return matter.stringify(parsed.content, { ...parsed.data, nido });
+  return frontmatterDocument({ ...parsed.data, nido }, parsed.content);
 }

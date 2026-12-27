@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { parseFrontmatter } from "../utils/frontmatter.js";
 import { createId } from "../utils/id.js";
 import { readPageFieldsAt, savePageField, type PageFieldSaveRequest } from "./page-field-save.js";
 
@@ -188,6 +189,27 @@ describe("setting a field's value", () => {
     });
     expect(await save("shared.md", { name: "count", value: 4 })).toMatchObject({ status: "saved" });
     expect(await read("shared.md")).toContain("due: '2027-02-01'\ncount: 4\n");
+  });
+});
+
+describe("a value that ends with a full-width space", () => {
+  test("is saved as typed, as text, a choice, and one of several choices", async () => {
+    await write("tasks/page.md", TASKS);
+    await write("tasks/fix-login.md", ITEM);
+    const words = "東京\u3000";
+    for (const [name, value] of [
+      ["note", words],
+      ["status", words],
+      ["tags", ["login", words]],
+    ] satisfies [string, string | string[]][]) {
+      expect((await save("tasks/fix-login.md", { name, value })).status).toBe("saved");
+      expect(parseFrontmatter(await read("tasks/fix-login.md")).data[name]).toEqual(value);
+    }
+    const { fields } = await readPageFieldsAt(nest, "tasks/fix-login.md");
+    expect(fields.find((field) => field.name === "status")).toMatchObject({
+      value: { kind: "choice", choice: words },
+      definition: { choices: [{ name: "To do" }, { name: "Done" }, { name: words }] },
+    });
   });
 });
 
