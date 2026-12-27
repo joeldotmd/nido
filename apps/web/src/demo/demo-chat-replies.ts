@@ -259,6 +259,7 @@ export function takeBackDemoMessage(thread: string, key: string): string | null 
   const chat = liveChat(thread);
   if (text === null || !chat) return null;
   chat.queue = chat.queue.filter((message) => message.key !== key);
+  chat.sent.delete(key);
   publishHead(chat, thread);
   return text;
 }

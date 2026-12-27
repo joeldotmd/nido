@@ -214,8 +214,9 @@ export class Chat {
 
   /**
    * Puts a message in the chat's queue, and answers once it's stored in the thread state, so the
-   * device can let go of it. The device supplies the key. Reusing it returns the first answer
-   * without sending another message, even if the text changed or the message was taken back.
+   * device can let go of it. Its turn starts once every turn before it has ended. The device makes
+   * the key: a key sent again gets the first answer, whatever its text, and sends nothing. Once a
+   * message is taken back, reusing its key queues a new message.
    */
   async send({ key, text }: SendMessageBody): Promise<SentMessage> {
     KeySchema.parse(key);
@@ -223,8 +224,13 @@ export class Chat {
       throw new Error(`A message needs 1 to ${ChatsLimits.textChars} characters.`);
     }
     this.#keepWarm.touch();
+    // Wait for Undo send to finish. If it fails, the original send still counts.
+    const takenBack = this.#takenBack.get(key);
+    if (takenBack) await takenBack.catch(() => undefined);
     const known = this.#sent.get(key) ?? this.#sentEarlier(key);
     if (known) return known;
+    // Discard the previous undo result so the next undo returns the new text.
+    this.#takenBack.delete(key);
     return this.#store({ key, turnId: Bun.randomUUIDv7(), text });
   }
 
@@ -320,6 +326,7 @@ export class Chat {
         end?.reject(error);
       } finally {
         this.#turn = null;
+        this.#release(message.turnId);
       }
     });
   }
@@ -367,8 +374,8 @@ export class Chat {
   }
 
   /**
-   * A key sent before the chat opened keeps its answer even if the message was taken back.
-   * In that case there's no turn in the transcript, so `ended` rejects.
+   * The answer to a key sent before the chat opened, or undefined when it's new. Its turn ended,
+   * or ends behind what the queue holds now.
    */
   #sentEarlier(key: string): Promise<SentMessage> | undefined {
     const answer = this.#state.sent.find((sent) => sent.key === key);
@@ -443,11 +450,12 @@ export class Chat {
   }
 
   /** Return the text only after saving the updated queue. */
-  async #removeWaiting({ turnId, text }: StoredMessage): Promise<string> {
+  async #removeWaiting({ key, turnId, text }: StoredMessage): Promise<string> {
     this.#taken.add(turnId);
     try {
       await this.#updateState((state) => ({
         ...state,
+        sent: state.sent.filter((sent) => sent.key !== key),
         queue: state.queue.filter((queued) => queued.turnId !== turnId),
       }));
     } catch (error) {
@@ -456,10 +464,17 @@ export class Chat {
       this.#addTurn(Promise.resolve());
       throw error;
     }
+    this.#sent.delete(key);
+    this.#release(turnId);
     this.#ends.get(turnId)?.reject(new Error("The message was taken back."));
     this.#ends.delete(turnId);
     this.#publishHead();
     return text;
+  }
+
+  /** Keep the claim until the message leaves the stored queue so it cannot be claimed twice. */
+  #release(turnId: string): void {
+    if (this.#state.queue.every((queued) => queued.turnId !== turnId)) this.#taken.delete(turnId);
   }
 
   #waitingMessage(key: string): StoredMessage | undefined {

@@ -330,6 +330,58 @@ describe("a chat in its tab", () => {
     expect(asked).toBe(2);
   });
 
+  it("disables Undo send while pending and shows why it failed", async () => {
+    const answers: (() => void)[] = [];
+    const waiting = [
+      {
+        key: "waiting-key-2",
+        turnId: "00000000-0000-7000-8000-0000000000e2",
+        text: "First",
+        cut: false,
+      },
+    ];
+    const thread = { ...recorded.head.thread, state: "running", waiting };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id", () => HttpResponse.json({ thread })),
+      http.delete("/v1/nests/:nestId/chats/threads/:id/queue/:key", async () => {
+        await new Promise<void>((resolve) => answers.push(resolve));
+        return HttpResponse.json(
+          {
+            error: { code: "message-not-waiting", message: "That message isn't waiting anymore." },
+          },
+          { status: 409 },
+        );
+      }),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const bubble = await screen.findByRole("group", { name: "Waiting message, First" }, firstPage);
+    const openMenu = async () => {
+      fireEvent.contextMenu(bubble);
+      return screen.findByRole("menuitem", { name: "Undo send" });
+    };
+    fireEvent.click(await openMenu());
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    const off = await openMenu();
+    expect(off).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(off);
+    fireEvent.keyDown(off, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(answers).toHaveLength(1);
+
+    answers[0]!();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Unable to undo send: That message isn't waiting anymore.",
+    );
+    expect(screen.getByRole("textbox", { name: /^Message / })).toHaveValue("");
+    // Trying again clears the previous error until the request finishes.
+    fireEvent.click(await openMenu());
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(screen.queryByRole("alert")).toBeNull();
+    answers[1]!();
+    await screen.findByRole("alert");
+  });
+
   it("returns the full demo message on read and undo, then rejects a second undo", async () => {
     renderNido(`${nest}/chats/${chatId}`);
     await screen.findByRole("textbox", { name: /^Message / }, firstPage);

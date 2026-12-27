@@ -1168,7 +1168,28 @@ describe("messages that wait", () => {
     expect((await readThreadState(places()))?.queue).toEqual([]);
   });
 
-  test("a message sent as the last reply ends is never shown as waiting", async () => {
+  test("after undo, resending with the same key queues one message that can be undone", async () => {
+    const { chat, events } = await openChat("slow");
+    const started = nextEvent(chat, (event) => event.type === "text");
+    await send(chat, "Take your time");
+    await within(started);
+    const message = { key: "message-key-again", text: "Fix the test" };
+    const first = await chat.send(message);
+    expect(await chat.takeBack(message.key)).toBe("Fix the test");
+    const [second, repeated] = await Promise.all([chat.send(message), chat.send(message)]);
+    expect(second.turnId).not.toBe(first.turnId);
+    expect(repeated.turnId).toBe(second.turnId);
+    expect(headWaiting(events)).toEqual(["Fix the test"]);
+
+    expect(await chat.takeBack(message.key)).toBe("Fix the test");
+    expect(headWaiting(events)).toEqual([]);
+    const saved = await readThreadState(places());
+    expect(saved?.queue).toEqual([]);
+    expect(saved?.sent.map(({ key }) => key)).not.toContain(message.key);
+    chat.stop();
+  });
+
+  test("a message sent just as the previous reply ends never appears on the waiting list", async () => {
     const { chat, events } = await openChat("reply");
     const first = await send(chat, "Ping");
     await within(

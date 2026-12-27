@@ -10,8 +10,13 @@ import type { WaitingMessage } from "../contract";
 import { writeClipboard } from "./MessageActions";
 import { MessageBubble } from "./Timeline";
 
+/** While Undo send is pending, `failure` is null. On failure, it holds the reason. */
+export type UndoState = { failure: string | null };
+
 export type WaitingMessagesProps = {
   messages: readonly WaitingMessage[];
+  /** Undo state by message key. A pending request disables Undo send for that message. */
+  undos?: ReadonlyMap<string, UndoState>;
   /** Takes the message out of the queue and puts its text back in the box. */
   onUndo: (message: WaitingMessage) => void;
   /** Loads the full text for Copy message when the bubble shows only a preview. */
@@ -19,17 +24,26 @@ export type WaitingMessagesProps = {
 };
 
 /** Shows waiting messages in queue order at the end of the timeline. */
-export function WaitingMessages({ messages, ...actions }: WaitingMessagesProps) {
+export function WaitingMessages({ messages, undos, ...actions }: WaitingMessagesProps) {
   return messages.map((message) => (
-    <WaitingBubble key={message.key} message={message} {...actions} />
+    <WaitingBubble
+      key={message.key}
+      message={message}
+      undo={undos?.get(message.key)}
+      {...actions}
+    />
   ));
 }
 
 function WaitingBubble({
   message,
+  undo,
   onUndo,
   loadText,
-}: { message: WaitingMessage } & Omit<WaitingMessagesProps, "messages">) {
+}: { message: WaitingMessage; undo: UndoState | undefined } & Omit<
+  WaitingMessagesProps,
+  "messages" | "undos"
+>) {
   const row = useRef<HTMLDivElement>(null);
   const selects = useRef(false);
   // A new object reruns the selection effect even if some text is still selected.
@@ -70,6 +84,11 @@ function WaitingBubble({
             <UiIcon icon="ui.chats.waiting" size={14} />
             Waiting
           </p>
+          {undo !== undefined && undo.failure !== null ? (
+            <p role="alert" className="text-ui-sm text-destructive-text pr-1 text-end">
+              Unable to undo send: {undo.failure}
+            </p>
+          ) : null}
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent
@@ -81,7 +100,12 @@ function WaitingBubble({
           setSelected({});
         }}
       >
-        <ContextMenuItem onSelect={() => onUndo(message)}>Undo send</ContextMenuItem>
+        <ContextMenuItem
+          disabled={undo !== undefined && undo.failure === null}
+          onSelect={() => onUndo(message)}
+        >
+          Undo send
+        </ContextMenuItem>
         {canCopy ? (
           <ContextMenuItem
             onSelect={() => {
