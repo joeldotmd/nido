@@ -149,7 +149,12 @@ const COMMAND_HELP: Record<
   "create page": {
     description: "Create a Nido page.",
     usage: "nido create page <name> [...flags]",
-    arguments: [["<name>", "Page name or target path"]],
+    arguments: [
+      [
+        "<name>",
+        'The page title gives the folder its name. To use an existing folder, include its path, as in `"docs/Trip plan"`.',
+      ],
+    ],
   },
   "create project": {
     description: "Create a semantic Nido Project.",

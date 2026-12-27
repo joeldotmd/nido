@@ -34,14 +34,14 @@ test("opens a new Page made where a trashed Page of the same name was", async ({
     await expect(bar).toContainText("This item is in the trash.");
 
     // The new Page takes the trashed one's name, and its tab shows it, not the trashed one.
-    // The trashed Page's address starts with Untitled- too, so wait for the new one's file.
+    // Both addresses start with the same prefix. Wait for the new page's file.
     const trashedUrl = page.url();
     await newPage.click();
     await expect(page).not.toHaveURL(trashedUrl);
-    await expect(page).toHaveURL(/\/p\/Untitled-/);
+    await expect(page).toHaveURL(/\/p\/untitled-/);
     await expect
       .poll(async () => (await readdir(nido.at(folder))).sort())
-      .toEqual(["Untitled", seed]);
+      .toEqual([seed, "untitled"].sort());
     await expect(page.getByRole("button", { name: "More actions", exact: true })).toBeVisible();
     await expect(bar).toHaveCount(0);
   } finally {
@@ -77,10 +77,10 @@ test("makes a new Page inside the open Page and shows it in the tree", async ({ 
 
     // Exact: the seed's title, "New Page Inside Seed", holds the words too.
     await page.getByRole("button", { name: "New page", exact: true }).click();
-    await expect(page).toHaveURL(/\/p\/Untitled-/);
+    await expect(page).toHaveURL(/\/p\/untitled-/);
     await expect
       .poll(async () => (await readdir(nido.at(folder, seed))).sort())
-      .toEqual(["Untitled", "page.md"]);
+      .toEqual(["page.md", "untitled"]);
 
     // The new Page is the shown row in the list, inside its Page, opened in the tree, and in the
     // Explorer the Page it went in is open.
@@ -91,7 +91,8 @@ test("makes a new Page inside the open Page and shows it in the tree", async ({ 
       "aria-expanded",
       "true",
     );
-    await expect(explorer.getByRole("button", { name: "Untitled", exact: true })).toBeVisible();
+    // Explorer shows the folder name derived from the title.
+    await expect(explorer.getByRole("button", { name: "untitled", exact: true })).toBeVisible();
   } finally {
     await rm(nido.at(folder), { recursive: true, force: true });
   }

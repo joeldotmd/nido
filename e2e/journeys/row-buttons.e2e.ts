@@ -50,10 +50,10 @@ test("a row's + makes a Page inside it at once, its hover offers the rest, and â
 
     // Its click makes a Page inside the row at once, opens it, and shows it in the row.
     await plus.click();
-    await expect(page).toHaveURL(/\/p\/Untitled-/);
+    await expect(page).toHaveURL(/\/p\/untitled-/);
     await expect
       .poll(async () => (await readdir(nido.at(folder, seed))).sort())
-      .toEqual(["Untitled", "page.md"]);
+      .toEqual(["page.md", "untitled"]);
     await expect(pages.locator('[aria-current="page"]')).toHaveText("Untitled");
 
     // â‹¯ opens the row's right-click menu.
@@ -120,7 +120,7 @@ test("a quick click on a row's + makes the Page, and no menu opens after it", as
       .getByRole("button", { name: `New page in ${folder}`, exact: true });
     // The pointer arrives and clicks at once, well before the menu's delay.
     await plus.click();
-    await expect(page).toHaveURL(/\/p\/Untitled-/);
+    await expect(page).toHaveURL(/\/p\/untitled-/);
     // Longer than the menu's delay, with the pointer still on the +.
     await page.waitForTimeout(800);
     await expect(page.getByRole("menu", { name: `New page in ${folder}` })).toHaveCount(0);
@@ -146,7 +146,7 @@ test("after Enter on a row's +, resting the pointer on it opens the menu", async
     await plus.focus();
     await page.mouse.move(0, 0);
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/p\/Untitled-/);
+    await expect(page).toHaveURL(/\/p\/untitled-/);
 
     // The pointer then comes onto it and rests: the menu opens.
     await hoverInExplorer(page, folder);

@@ -31,6 +31,8 @@ import {
   MOUSE_DOUBLE_CLICK_VALUES,
   MOUSE_WHEEL_VALUES,
   OPENING_ZOOM_VALUES,
+  PAGE_NAME_CASE_VALUES,
+  PAGE_NAME_SEPARATOR_VALUES,
   PDF_CONTROL_IDS,
   PDF_OPENING_ZOOM_VALUES,
   PDF_PAGE_COLORS_VALUES,
@@ -514,6 +516,14 @@ const settingsShape = {
     .boolean()
     .default(true)
     .describe("Underline misspelled words while editing a page. The browser checks the spelling."),
+  "pages.nameSeparator": z
+    .enum(PAGE_NAME_SEPARATOR_VALUES)
+    .default("dash")
+    .describe("Choose how spaces in a title like “Trip Plan” appear in the folder name."),
+  "pages.nameCase": z
+    .enum(PAGE_NAME_CASE_VALUES)
+    .default("lowercase")
+    .describe("Choose whether a title like “iPhone” keeps its capital letters in the folder name."),
 };
 
 export const NidoSettingsSchema = z.strictObject(settingsShape);

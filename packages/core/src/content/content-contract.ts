@@ -830,7 +830,10 @@ export type NewItem = {
   kind: NewItemKind;
   /** The Nest path of the folder it goes in; `.` for the Nest's top. */
   folder: string;
-  /** Its name. A Page with none is `Untitled`, numbered when taken. */
+  /**
+   * Item name. For pages and projects, use it as the title and derive the folder name from it. The
+   * default page title is “Untitled”.
+   */
   name?: string;
   /** A Project's template; `general` when none is given. Only with `kind: "project"`. */
   template?: NewProjectTemplate;

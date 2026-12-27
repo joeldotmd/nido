@@ -4,6 +4,7 @@ import { createId } from "../utils/id.js";
 import { inspectContent } from "./inspect.js";
 import { resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { createNidoPageDocument, type NidoPageMetadataInput } from "./page-metadata.js";
+import { DEFAULT_PAGE_NAMING, freePageName, nameFromTitle, type PageNaming } from "./page-names.js";
 import type { PageNode } from "./types.js";
 
 type PageLifecycleFileSystem = Pick<
@@ -107,6 +108,63 @@ export async function createPage(
   };
 }
 
+/** No usable folder name remains, or all numbered alternatives are taken. */
+export class PageNameError extends Error {
+  constructor(
+    readonly code: "no-name" | "name-taken",
+    message: string,
+  ) {
+    super(message);
+    this.name = "PageNameError";
+  }
+}
+
+function titleName(title: string, naming: PageNaming): string {
+  const name = nameFromTitle(title, naming);
+  if (name === null) {
+    throw new PageNameError(
+      "no-name",
+      `Unable to create \`${title}\`: the folder name would be empty`,
+    );
+  }
+  return name;
+}
+
+export type TitledPageOptions = Omit<PageLifecycleOptions, "title"> & { naming?: PageNaming };
+
+/**
+ * Save `title` as typed and store the folder name in `nido.name`. Number taken or reserved names.
+ * Throw `PageNameError` if the title yields no name or the numbered alternatives run out.
+ */
+export async function createTitledPage(
+  rootPath: string,
+  folderPath: string,
+  title: string,
+  options: TitledPageOptions = {},
+): Promise<PageCreationResult> {
+  const { naming = DEFAULT_PAGE_NAMING, ...pageOptions } = options;
+  const fs = pageOptions.fs ?? nodeFileSystem;
+  const typed = titleName(title, naming);
+  const folder = await resolveSafeContentMutationTarget(fs, rootPath, folderPath);
+  const name = await freePageName(
+    typed,
+    async (candidate) => (await fs.stat(join(folder.absolutePath, candidate))) !== null,
+    naming,
+  );
+  if (name === null) {
+    throw new PageNameError(
+      "name-taken",
+      `Unable to create \`${typed}\`: no folder name was available after trying numbers 2 through 9999`,
+    );
+  }
+  const path = folder.relativePath === "." ? name : posix.join(folder.relativePath, name);
+  return createPage(rootPath, path, {
+    ...pageOptions,
+    title,
+    metadata: { ...pageOptions.metadata, name },
+  });
+}
+
 export async function materializePage(
   rootPath: string,
   folderPath: string,
@@ -187,25 +245,24 @@ async function convertStandalonePageToContainer(
 }
 
 function validateChildName(childName: string): void {
-  if (
-    childName.length === 0 ||
-    childName === "." ||
-    childName === ".." ||
-    childName === ".nido" ||
-    childName.includes("/") ||
-    childName.includes("\\")
-  ) {
+  if (childName.includes("/") || childName.includes("\\")) {
     throw new Error(`Invalid child page name: "${childName}"`);
   }
 }
 
+/**
+ * Create a child with `createTitledPage`. If the parent is a standalone Markdown file, convert it
+ * to a folder with `page.md` first.
+ */
 export async function createChildPage(
   rootPath: string,
   parentPath: string,
-  childName: string,
-  options: PageLifecycleOptions = {},
+  title: string,
+  options: TitledPageOptions = {},
 ): Promise<ChildPageCreationResult> {
-  validateChildName(childName);
+  validateChildName(title);
+  // Check the title before converting the parent so an invalid title leaves it untouched.
+  titleName(title, options.naming ?? DEFAULT_PAGE_NAMING);
   const fs = options.fs ?? nodeFileSystem;
   const parent = await inspectContent(rootPath, parentPath, { fs });
 
@@ -229,9 +286,7 @@ export async function createChildPage(
     structuralParentPath = resolvedParent.relativePath;
   }
 
-  const childPath =
-    structuralParentPath === "." ? childName : posix.join(structuralParentPath, childName);
-  const created = await createPage(rootPath, childPath, options);
+  const created = await createTitledPage(rootPath, structuralParentPath, title, options);
   return {
     ...created,
     parentPath: structuralParentPath,

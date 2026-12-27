@@ -12,6 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { updateSettings } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
@@ -19,12 +20,14 @@ import { createApiApp } from "./app.js";
 let dir = "";
 let nest: SampleNest;
 let app: FastifyInstance;
+let homePath = "";
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "nido-api-create-"));
   const home = await buildSampleHome(dir, { variant: "demo" });
   nest = home.nests[0]!;
-  app = await createApiApp({ homePath: home.homePath });
+  homePath = home.homePath;
+  app = await createApiApp({ homePath });
 });
 
 afterEach(async () => {
@@ -36,14 +39,28 @@ const create = (body: object, nestId = nest.id) =>
   app.inject({ method: "POST", url: `/v1/nests/${nestId}/items/create`, payload: body });
 
 describe("POST /v1/nests/:nestId/items/create", () => {
-  test("makes an Untitled Page, then Untitled (2)", async () => {
+  test("makes an Untitled Page, then another, each named from the title", async () => {
     const first = await create({ kind: "page", folder: "." });
     expect(first.statusCode).toBe(201);
-    expect(first.json()).toMatchObject({ path: "Untitled" });
-    expect(await readFile(join(nest.path, "Untitled/page.md"), "utf8")).toContain("nido:");
+    expect(first.json()).toMatchObject({ path: "untitled" });
+    expect(await readFile(join(nest.path, "untitled/page.md"), "utf8")).toContain(
+      "title: Untitled",
+    );
     expect((await create({ kind: "page", folder: "." })).json()).toMatchObject({
-      path: "Untitled (2)",
+      path: "untitled-2",
     });
+  });
+
+  test("names a new Page's and Project's folder with the name settings", async () => {
+    await updateSettings(homePath, {
+      set: { "pages.nameSeparator": "underscore", "pages.nameCase": "keep" },
+    });
+    expect((await create({ kind: "page", folder: ".", name: "Trip Plan" })).json()).toMatchObject({
+      path: "Trip_Plan",
+    });
+    expect(
+      (await create({ kind: "project", folder: ".", name: "Garden Plan" })).json(),
+    ).toMatchObject({ path: "Garden_Plan" });
   });
 
   test("makes a folder and a file", async () => {
@@ -77,8 +94,8 @@ describe("POST /v1/nests/:nestId/items/create", () => {
     async (template) => {
       const reply = await create({ kind: "project", folder: ".", name: "Trip", template });
       expect(reply.statusCode).toBe(201);
-      expect(reply.json()).toMatchObject({ path: "Trip" });
-      const page = await readFile(join(nest.path, "Trip/page.md"), "utf8");
+      expect(reply.json()).toMatchObject({ path: "trip" });
+      const page = await readFile(join(nest.path, "trip/page.md"), "utf8");
       expect(page).toContain("role: project");
     },
   );
@@ -87,21 +104,27 @@ describe("POST /v1/nests/:nestId/items/create", () => {
     const page = (await create({ kind: "page", folder: ".", name: "Plans" })).json();
     const reply = await create({ kind: "project", folder: page.path, name: "Trip" });
     expect(reply.statusCode).toBe(201);
-    expect(reply.json()).toMatchObject({ path: "Plans/Trip" });
-    expect(await readdir(join(nest.path, "Plans/Trip"))).toContain("planning");
+    expect(reply.json()).toMatchObject({ path: "plans/trip" });
+    expect(await readdir(join(nest.path, "plans/trip"))).toContain("planning");
   });
 
   test("answers why it refuses a Project", async () => {
     const unnamed = await create({ kind: "project", folder: "." });
     expect(unnamed.statusCode).toBe(400);
     expect(unnamed.json()).toMatchObject({
-      error: { code: "invalid-name", message: "Unable to create: a name is needed" },
+      error: { code: "invalid-name", message: "Unable to create: enter a name" },
     });
-    await create({ kind: "project", folder: ".", name: "Trip" });
-    const taken = await create({ kind: "project", folder: ".", name: "Trip" });
-    expect(taken.statusCode).toBe(409);
-    expect(taken.json()).toMatchObject({
-      error: { code: "name-taken", message: "Unable to create `Trip`: the name is taken" },
+    await create({ kind: "project", folder: ".", name: "Garden Plan" });
+    const again = await create({ kind: "project", folder: ".", name: "Garden Plan" });
+    expect(again.statusCode).toBe(201);
+    expect(again.json()).toMatchObject({ path: "garden-plan-2" });
+    const empty = await create({ kind: "project", folder: ".", name: "..." });
+    expect(empty.statusCode).toBe(400);
+    expect(empty.json()).toMatchObject({
+      error: {
+        code: "invalid-name",
+        message: "Unable to create `...`: the folder name would be empty",
+      },
     });
     const gone = await create({ kind: "project", folder: "gone", name: "Trip" });
     expect(gone.statusCode).toBe(400);
@@ -126,7 +149,7 @@ describe("POST /v1/nests/:nestId/items/create", () => {
       expect(reply.statusCode).toBe(400);
       expect(reply.json()).toMatchObject({ error: { code: "invalid-request" } });
     }
-    expect(await stat(join(nest.path, "Other")).catch(() => null)).toBeNull();
+    expect(await stat(join(nest.path, "other")).catch(() => null)).toBeNull();
     expect(await stat(join(nest.path, "photos")).catch(() => null)).toBeNull();
   });
 

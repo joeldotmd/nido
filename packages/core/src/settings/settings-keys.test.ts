@@ -61,6 +61,8 @@ describe("createSettingsJsonSchema", () => {
       "files.hideGitIgnored",
       "maximize.hide",
       "pages.checkSpelling",
+      "pages.nameCase",
+      "pages.nameSeparator",
       "pages.plusClick",
       "pages.sortOrder",
       "pages.warnAboveBlocks",

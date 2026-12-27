@@ -1,6 +1,8 @@
 import {
   createChildProject,
   createProject,
+  pageNamingFromSettings,
+  type PageNaming,
   type ProjectCreationResult,
   type ProjectLifecycleOptions,
   type ProjectSubtype,
@@ -8,9 +10,12 @@ import {
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger, secondary, successStrong } from "../ui/style.js";
 import { formatCliPath, formatTypeAnnotation } from "./content-format.js";
+import { cliSettings } from "./content-view.js";
 
 type ProjectCommandDeps = {
   rootPath: string;
+  /** How a new Project's title becomes its folder's name; the defaults when left out. */
+  naming?: PageNaming;
   print(line: string): void;
   printError(line: string): void;
   iconMode?: CliIconMode;
@@ -55,7 +60,7 @@ export async function runCreateProjectCommand(
 ): Promise<boolean> {
   try {
     const create = deps.create ?? createProject;
-    const result = await create(deps.rootPath, inputPath, { subtype });
+    const result = await create(deps.rootPath, inputPath, { subtype, naming: deps.naming });
     printCreatedProject(result, deps.print, deps.rootPath, deps.iconMode);
     return true;
   } catch (error) {
@@ -86,7 +91,10 @@ export async function runCreateChildProjectCommand(
 ): Promise<boolean> {
   try {
     const createChild = deps.createChild ?? createChildProject;
-    const result = await createChild(deps.rootPath, parentPath, childName, { subtype });
+    const result = await createChild(deps.rootPath, parentPath, childName, {
+      subtype,
+      naming: deps.naming,
+    });
     printCreatedProject(result, deps.print, deps.rootPath, deps.iconMode);
     deps.print(
       `${secondary("In:")} ${iconValue(
@@ -116,6 +124,7 @@ async function runDefaultProjectCreate(
 ): Promise<void> {
   const deps = {
     rootPath: process.cwd(),
+    naming: pageNamingFromSettings(await cliSettings(process.env)),
     print: (line: string) => console.log(line),
     printError: (line: string) => console.error(line),
     iconMode,

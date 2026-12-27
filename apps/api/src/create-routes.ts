@@ -1,6 +1,7 @@
 import { createItem, NEW_PROJECT_TEMPLATES, type NewItem } from "@nido/core";
 import type { FastifyInstance } from "fastify";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
+import { readPageNaming } from "./web-settings.js";
 
 const newItemSchema = {
   type: "object",
@@ -19,8 +20,9 @@ const newItemSchema = {
 
 /**
  * `POST /v1/nests/:nestId/items/create`, a new Page, folder, empty file or Project in a folder, as
- * a list's "New" action makes it. Answers the new item's `path`. A Page with no `name` is
- * `Untitled`, numbered when taken. A Project needs a `name`, and starts from its `template`
+ * a list's "New" action makes it. Answers the new item's `path`. A Page's `name` is its title,
+ * "Untitled" when none is given, and its folder is named from it, numbered when taken. A Project
+ * needs a `name`, and starts from its `template`
  * (`general` when none is given).
  */
 export async function registerCreateRoutes(
@@ -32,7 +34,9 @@ export async function registerCreateRoutes(
     { schema: { params: nestParamsSchema, body: newItemSchema } },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
-        const created = await createItem(nest.rootPath, request.body);
+        const created = await createItem(nest.rootPath, request.body, {
+          naming: await readPageNaming(options.homePath),
+        });
         return reply.code(201).send(created);
       }),
   );

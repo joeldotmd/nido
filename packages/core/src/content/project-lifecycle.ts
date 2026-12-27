@@ -9,7 +9,13 @@ import type { NidoTemplate, ProjectSubtype } from "../templates/types.js";
 import { createId } from "../utils/id.js";
 import { inspectContent } from "./inspect.js";
 import { resolveSafeContentMutationTarget } from "./mutation-safety.js";
-import { createPage, materializePage, type PageCreationResult } from "./page-lifecycle.js";
+import {
+  createPage,
+  createTitledPage,
+  materializePage,
+  type PageCreationResult,
+} from "./page-lifecycle.js";
+import type { PageNaming } from "./page-names.js";
 import { readNidoPageMetadata, updateNidoPageMetadata } from "./page-metadata.js";
 
 type ProjectFileSystem = Pick<
@@ -24,10 +30,13 @@ export type ProjectLifecycleOptions = {
   templates?: NidoTemplate[];
   subtype?: ProjectSubtype;
   /**
-   * The new Project's `title:`: its name as given when left out, such as "Garden" for
-   * `projects/Garden`. Null saves none, so its title is made from its name.
+   * By default, use the last path segment as the project title. For example, `projects/Garden Plan`
+   * becomes `projects/garden-plan` with the title “Garden Plan”. Pass null to keep the original
+   * path and derive the display title from the folder name.
    */
   title?: string | null;
+  /** Settings for naming the project folder from its title. */
+  naming?: PageNaming;
 };
 
 export type ProjectCreationResult = PageCreationResult & {
@@ -67,14 +76,21 @@ export async function createProject(
   const template = requireProjectTemplate(options.templates ?? loadBuiltinTemplates(), subtype);
   // The template's own title, such as "Project Name", stays with the template.
   const starterBody = readTemplatePageBody(template, "page.md") ?? "";
-  const title = options.title === undefined ? basename(inputPath) : options.title;
-  const created = await createPage(rootPath, inputPath, {
+  const page = {
     fs,
     idFactory: options.idFactory,
     body: starterBody,
     metadata: projectMetadata(template),
-    title: title ?? undefined,
-  });
+  };
+  const created =
+    options.title === null
+      ? await createPage(rootPath, inputPath, page)
+      : await createTitledPage(
+          rootPath,
+          posix.dirname(inputPath),
+          options.title ?? basename(inputPath),
+          { ...page, naming: options.naming },
+        );
 
   const resolved = await resolveSafeContentMutationTarget(fs, rootPath, created.page.path);
   await materializeTemplateWithFileSystem(template, resolved.absolutePath, {
