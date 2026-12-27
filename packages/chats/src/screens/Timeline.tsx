@@ -30,8 +30,10 @@ import { ThinkingRow } from "./ThinkingRow";
 import { TodoList } from "./TodoList";
 
 // ChatView shares the column and bubble shape so its loading outline lines up with the chat.
+// Keep absolutely positioned screen reader text inside the chat scroller.
+// Without `relative`, it can make the whole app scroll and hide the breadcrumbs.
 export const timelineColumn =
-  "mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
+  "relative mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
 export const bubbleShape =
   "text-ui-base ml-auto max-w-[82%] rounded-multiline px-4 py-2.5 break-words whitespace-pre-wrap max-sm:max-w-[88%]";
 // Keep this color in sync with ordinary search matches in SourceViewer (`.cm-searchMatch`).
