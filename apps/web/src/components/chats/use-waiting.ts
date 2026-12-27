@@ -35,6 +35,19 @@ async function untilAnswered<T>(ask: () => Promise<T>): Promise<T> {
  */
 const onTheirWay = new Set<string>();
 
+/**
+ * The service can remove a message even if every Undo send response is lost. Keep the full text
+ * in memory by `<chat>/<key>` until we know the outcome or the page reloads. Restore it to the
+ * box if the message leaves the queue without its turn starting.
+ */
+const unsure = new Map<string, WaitingMessage>();
+
+/** Clears the record of pending requests and saved messages between tests. */
+export function resetUndos(): void {
+  onTheirWay.clear();
+  unsure.clear();
+}
+
 /** Lists messages still waiting and handles Copy message and Undo send. */
 export function useWaiting(
   host: ChatsHost,
@@ -56,29 +69,59 @@ export function useWaiting(
       else next.set(key, state);
       return next;
     });
+  const waiting = timeline?.head?.waiting ?? [];
   // Hide the waiting bubble if the sent message arrives before the updated head.
   const started = new Set(timeline?.items.map(({ turnId }) => turnId));
+  const restore = (text: string) => {
+    const box = latest.current;
+    box.append(box.text === "" ? text : `\n\n${text}`);
+  };
+  useEffect(() => {
+    if (!timeline?.head || timeline.stale) return;
+    for (const [undo, { key, turnId, text }] of unsure) {
+      if (undo !== `${chatId}/${key}` || onTheirWay.has(undo)) continue;
+      if (waiting.some((message) => message.key === key)) continue;
+      unsure.delete(undo);
+      setUndo(key, null);
+      if (!started.has(turnId) && !timeline.turns.some(({ id }) => id === turnId)) restore(text);
+    }
+  });
+  const loadText = async ({ key }: WaitingMessage) => (await waitingText(host, chatId, key)).text;
   return {
-    messages: timeline?.head?.waiting?.filter(({ turnId }) => !started.has(turnId)) ?? [],
+    messages: waiting.filter(({ turnId }) => !started.has(turnId)),
     undos,
-    loadText: async ({ key }: WaitingMessage) => (await waitingText(host, chatId, key)).text,
-    onUndo: ({ key }: WaitingMessage) => {
+    loadText,
+    onUndo: (message: WaitingMessage) => {
+      const { key } = message;
       const undo = `${chatId}/${key}`;
       if (onTheirWay.has(undo)) return;
       onTheirWay.add(undo);
       setUndo(key, { failure: null });
-      const asked = untilAnswered(() => takeBackMessage(host, chatId, key));
-      asked
+      const takeBack = async () => {
+        // Fetch the full text for previews before asking the service to remove the message.
+        if (!unsure.has(undo)) {
+          const text = message.cut ? await untilAnswered(() => loadText(message)) : message.text;
+          unsure.set(undo, { ...message, text });
+        }
+        return untilAnswered(() => takeBackMessage(host, chatId, key));
+      };
+      takeBack()
         .finally(() => onTheirWay.delete(undo))
         .then(
           ({ text }) => {
+            unsure.delete(undo);
             setUndo(key, null);
-            const box = latest.current;
-            box.append(box.text === "" ? text : `\n\n${text}`);
+            restore(text);
             boxRef.current?.focus();
           },
           // Keep the draft unchanged if the service rejects the request or retries run out.
-          (error: unknown) => setUndo(key, { failure: reasonOf(error) }),
+          (error: unknown) => {
+            // message-not-waiting means the turn has started, so discard the saved text.
+            if (error instanceof ApiError && error.code === "message-not-waiting") {
+              unsure.delete(undo);
+            }
+            setUndo(key, { failure: reasonOf(error) });
+          },
         );
     },
   };

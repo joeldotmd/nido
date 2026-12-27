@@ -155,7 +155,7 @@ export class Chat {
   /** Each key sent since the chat opened, with its answer once the message is stored. */
   readonly #sent = new Map<string, Promise<SentMessage>>();
   readonly #retries = new Map<string, Promise<SentMessage>>();
-  /** Counts pending and running steps, including waits, so a send knows whether to report `queued`. */
+  /** How many turns and waits are in the queue, running or not, so a send knows it waits. */
   #queued = 0;
   readonly #places: ChatsThreadPlaces;
   /** Ends the wait for an orphaned agent when the chat closes. */
@@ -484,7 +484,10 @@ export class Chat {
     );
   }
 
-  /** The last reply has ended and nothing is ahead, so the message only waits for its cleanup. */
+  /**
+   * The previous reply can still count toward `#queued` after it ends. If nothing is ahead
+   * of this message, announcing it as waiting would briefly show “Waiting” on every device.
+   */
   #startsNext(key: string): boolean {
     const next = this.#state.queue[0];
     const working = this.#headState === "running" || this.#headState === "waiting";

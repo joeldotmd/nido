@@ -12,6 +12,7 @@ import { firstPage, renderNido } from "@/test/render-nido";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { resetDrafts } from "./use-draft";
+import { resetUndos } from "./use-waiting";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
 const chatId = "CONV-000000000000000000000001";
@@ -79,6 +80,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "clipboard");
   resetInstallProgress();
   resetDrafts();
+  resetUndos();
   localStorage.clear();
   sessionStorage.clear();
   vi.unstubAllGlobals();
@@ -380,6 +382,50 @@ describe("a chat in its tab", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     answers[1]!();
     await screen.findByRole("alert");
+  });
+
+  it("restores only the unsent message when Undo send returns errors", async () => {
+    const own = { key: "waiting-key-3", turnId: "00000000-0000-7000-8000-0000000000e3" };
+    const ran = { key: "waiting-key-4", turnId: "00000000-0000-7000-8000-0000000000e4" };
+    const waiting = [
+      { ...own, text: "Fir", cut: true },
+      { ...ran, text: "Second", cut: false },
+    ];
+    const thread = { ...recorded.head.thread, state: "running", waiting };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id", () => HttpResponse.json({ thread })),
+      http.get("/v1/nests/:nestId/chats/threads/:id/queue/:key", () =>
+        HttpResponse.json({ text: "First, whole" }),
+      ),
+      http.delete("/v1/nests/:nestId/chats/threads/:id/queue/:key", () =>
+        HttpResponse.json(
+          { error: { code: "internal-error", message: "Unable to answer." } },
+          { status: 500 },
+        ),
+      ),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const bubbles = await screen.findAllByRole("group", { name: /^Waiting message, / }, firstPage);
+    for (const [place, bubble] of bubbles.entries()) {
+      fireEvent.contextMenu(bubble);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Undo send" }));
+      await waitFor(() => expect(screen.queryAllByRole("alert")).toHaveLength(place + 1));
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    }
+    const box = screen.getByRole("textbox", { name: /^Message / });
+    expect(box).toHaveValue("");
+
+    // Both messages left the queue, but only the second turn started.
+    const stream = await chatStream();
+    const { seq, turns } = recorded.timeline;
+    const turn = { ...turns[0]!, id: ran.turnId, status: "running", endedAt: null };
+    const { waiting: _, ...head } = thread;
+    act(() => {
+      stream.emit("chats", { thread: chatId, seq: seq + 1, type: "turn", turn });
+      stream.emit("chats", { thread: chatId, seq: seq + 2, type: "thread", head });
+    });
+    await waitFor(() => expect(box).toHaveValue("First, whole"));
+    expect(screen.queryByRole("group", { name: /^Waiting message, / })).toBeNull();
   });
 
   it("returns the full demo message on read and undo, then rejects a second undo", async () => {

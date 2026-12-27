@@ -475,7 +475,8 @@ describe("demo chat replies", () => {
     await stream.close();
     expect(messages(events)).toEqual(["First", "Second"]);
     expect(texts(events)).toEqual([...replyText, ...replyText]);
-    // The first event adds "Second" to the waiting list. "First" hasn't started yet.
+    // The first event still says "idle" because "Second" joins the queue before
+    // the reply to "First" starts.
     expect(heads(events)).toEqual(["idle", "running", "idle", "running", "idle"]);
     const secondStart = events.find(
       (event) => event.type === "turn" && event.turn.id === second.turnId,

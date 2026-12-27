@@ -31,7 +31,7 @@ export const SendMessageBodySchema = z.strictObject({
 });
 export type SendMessageBody = z.infer<typeof SendMessageBodySchema>;
 
-/** The same key always gets the original answer. `queued` says whether the message had to wait. */
+/** The same key always gets the same answer. `queued` when another turn is still running. */
 export const SendMessageAnswerSchema = z.strictObject({
   key: KeySchema,
   turnId: TurnIdSchema,

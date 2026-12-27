@@ -27,7 +27,7 @@ export const WaitingMessageSchema = z.strictObject({
 });
 export type WaitingMessage = z.infer<typeof WaitingMessageSchema>;
 
-/** A summary of one chat without its timeline. */
+/** One chat's head: what the list and the chat's top bar show, without its timeline. */
 export const ThreadHeadSchema = z.strictObject({
   id: ConversationIdSchema,
   title: z.string().min(1).max(ChatsLimits.titleChars),
