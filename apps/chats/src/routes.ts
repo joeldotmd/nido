@@ -27,6 +27,7 @@ import type { ChatsServiceAgent } from "./agents.js";
 import { registerAttachmentsRoute } from "./attachments-route.js";
 import { checked } from "./checked.js";
 import { registerSearchRoute } from "./search-route.js";
+import { registerRetryRoute } from "./retry-route.js";
 
 type ChatsRoutesOptions = {
   threads: ChatThreads;
@@ -47,8 +48,8 @@ const retryMs = 2_000;
 const heartbeatMs = 25_000;
 
 /**
- * The routes the API passes Chats' requests to, under the same paths as its own: a Nest's chats
- * under `/v1/nests/:nestId/chats/`, and the agents under `/v1/chats/agents`.
+ * The service shares the API's route paths and validates requests again at the socket.
+ * The chat decides whether a turn can still be retried when the request arrives.
  */
 export function registerChatsRoutes(
   app: FastifyInstance,
@@ -105,6 +106,8 @@ export function registerChatsRoutes(
     const { nestId, id } = checked(ThreadParamsSchema, request.params);
     return threads.send(nestId, id, checked(SendMessageBodySchema, request.body));
   });
+
+  registerRetryRoute(app, threads);
 
   app.post(`${nestPath}/threads/:id/stop`, async (request) => {
     const { nestId, id } = checked(ThreadParamsSchema, request.params);

@@ -33,6 +33,7 @@ import { listEntry, rowId } from "../index/records";
 import {
   sentKeys,
   writeThreadState,
+  type AgentSessionState,
   type StoredMessage,
   type ThreadStateFile,
 } from "../thread-state/state";
@@ -43,6 +44,7 @@ import type { TranscriptFile } from "../transcript/transcript-file";
 import { AgentConnection } from "./connection";
 import type { ChatEvents } from "./events";
 import { handOffEvent, handOffPrompt, handsOff, isHandOffRow, readsOnlyInside } from "./hand-off";
+import { messageOf, nothingToHandOff, retryMessage } from "./retry";
 import { KeepWarm } from "./idle";
 import {
   AgentQuitError,
@@ -132,7 +134,7 @@ function startFailure(agent: EngineAgent, error: unknown): string {
 
 /**
  * One chat in the engine. Messages wait in one ordered queue, and each runs as a turn, one at a
- * time: the "before" checkpoint, the agent's session and settings, the message in the transcript,
+ * time: the "before" checkpoint, the agent's session and settings, the turn marker,
  * the prompt with its events and requests, then the "after" checkpoint, the changed lines and the
  * end marker. The agent keeps running between turns, until the chat is idle; opening the
  * chat or sending a message starts it again.
@@ -146,12 +148,13 @@ export class Chat {
   #stateWrites: Promise<unknown> = Promise.resolve();
   /** Each key sent since the chat opened, with its answer once the message is stored. */
   readonly #sent = new Map<string, Promise<SentMessage>>();
+  readonly #retries = new Map<string, Promise<SentMessage>>();
   /** How many turns and waits are in the queue, running or not, so a send knows it waits. */
   #queued = 0;
   readonly #places: ChatsThreadPlaces;
   /** Ends the wait for an orphaned agent when the chat closes. */
   readonly #closing = new AbortController();
-  /** How many sent messages haven't started their turn yet. */
+  /** Count a message until storage finishes so a retry can't slip in before its turn. */
   #waiting = 0;
   /** Stops the agent once the chat is idle. */
   readonly #keepWarm: KeepWarm;
@@ -207,7 +210,39 @@ export class Chat {
     this.#keepWarm.touch();
     const known = this.#sent.get(key) ?? this.#sentEarlier(key);
     if (known) return known;
-    const message = { key, turnId: Bun.randomUUIDv7(), text };
+    return this.#store({ key, turnId: Bun.randomUUIDv7(), text });
+  }
+
+  /**
+   * Send the last turn's message again in a new turn, keeping the earlier attempt.
+   * The same key or a second request for the same turn gets the first answer without
+   * starting another turn. Otherwise return null unless the last reply ended early
+   * and no other turn is running or waiting.
+   */
+  async retry(turnId: string, key: string): Promise<SentMessage | null> {
+    KeySchema.parse(key);
+    this.#keepWarm.touch();
+    const known = this.#sent.get(key) ?? this.#sentEarlier(key) ?? this.#retried(turnId);
+    if (known) return known;
+    const text = retryMessage(this.parts.file.transcript.turns, turnId);
+    const another = this.#waiting > 0 || (this.#turn !== null && this.#turn.id !== turnId);
+    if (text === null || another) return null;
+    const sent = this.#store({ key, turnId: Bun.randomUUIDv7(), text, retryOf: turnId });
+    this.#retries.set(turnId, sent);
+    sent.catch(() => this.#retries.delete(turnId));
+    return sent;
+  }
+
+  #retried(turnId: string): Promise<SentMessage> | undefined {
+    const running = this.#retries.get(turnId);
+    if (running) return running;
+    const retry = this.parts.file.transcript.turns.find(({ record }) => record.retryOf === turnId);
+    const answer = this.#state.sent.find((sent) => sent.turnId === retry?.record.id);
+    return answer && (this.#sent.get(answer.key) ?? this.#sentEarlier(answer.key));
+  }
+
+  #store(message: StoredMessage): Promise<SentMessage> {
+    const { key } = message;
     const answer = { key, turnId: message.turnId, queued: this.#queued > 0 };
     const stored = this.#updateState((state) => ({
       ...state,
@@ -233,12 +268,11 @@ export class Chat {
    * Runs `message` as a turn once every turn before it has ended. A message that wasn't stored
    * doesn't run. Resolves with the turn's last record.
    */
-  #enqueue({ turnId, text, key }: StoredMessage, stored: Promise<void>): Promise<TurnRecord> {
+  #enqueue(message: StoredMessage, stored: Promise<void>): Promise<TurnRecord> {
     this.#waiting += 1;
     const ended = this.#append(async () => {
-      this.#waiting -= 1;
-      await stored;
-      return this.#run(turnId, text, key).finally(() => (this.#turn = null));
+      await stored.finally(() => (this.#waiting -= 1));
+      return this.#run(message).finally(() => (this.#turn = null));
     });
     // Its sender may not wait for the end: a restored message has none.
     ended.catch(() => undefined);
@@ -324,7 +358,9 @@ export class Chat {
         queued: true,
       };
       const ended = this.#enqueue(message, Promise.resolve());
-      this.#remember(message.key, Promise.resolve({ ...answer, ended }));
+      const sent = Promise.resolve({ ...answer, ended });
+      this.#remember(message.key, sent);
+      if (message.retryOf !== undefined) this.#retries.set(message.retryOf, sent);
     }
   }
 
@@ -458,29 +494,29 @@ export class Chat {
       } catch {
         return await this.#interrupt(turn, saved, false);
       }
-      const message = turn.rows[0];
+      const turns = this.parts.file.transcript.turns;
+      const message = messageOf(turns, turn);
       // The hand-off's event line is Chats' own: it doesn't say the agent got the message. It
       // names the agent as the turn's heading does, which an older name may have written.
       const handOff = (row: TranscriptRow) => isHandOffRow(row, turn.agentName);
-      const written = turn.rows.slice(1);
+      const written = turn.rows.filter(({ kind }) => kind !== "message");
       const later = arrivedRows(turn, saved);
       const arrived = [...written, ...later].some((row) => !handOff(row));
-      if (!connection.replayed || message?.kind !== "message" || arrived) {
+      if (!connection.replayed || message === null || arrived) {
         return await this.#interrupt(turn, saved, arrived && connection.how !== "new");
       }
       // A turn that handed off sends the linked transcript again, though its session is resumed
       // now. That's decided from the saved session, not the event line, which a stop may have
       // kept from the transcript and the events log.
       const session = this.#state.sessions.find(({ agent }) => agent === connection.agentId);
-      const turns = this.parts.file.transcript.turns;
-      const handedOff = handsOff(turns, turn.record.id, "new", session)
+      const handedOff = this.#handsOff(turn.record.id, "new", session)
         ? { written: written.some(handOff), agentName: turn.agentName }
         : null;
       return await this.#prompt(
         running,
         { ...turn.record, checkpointBefore: null, checkpointAfter: null, agentFiles: [] },
         { agent, connection, checkpoints: null },
-        message.text,
+        message,
         key,
         handedOff,
       );
@@ -524,7 +560,7 @@ export class Chat {
     await this.#backgroundWrites;
   }
 
-  async #run(turnId: string, message: string, key: string): Promise<TurnRecord> {
+  async #run({ turnId, text: message, key, retryOf }: StoredMessage): Promise<TurnRecord> {
     // Only a chat that closed while an orphaned agent held its last turn gets here with it open.
     if (isOpenTurn(this.parts.file.transcript.turns.at(-1))) {
       throw new Error("The chat's last turn hasn't ended.");
@@ -553,9 +589,10 @@ export class Chat {
       files: [],
       agentFiles: [],
       editOf: null,
+      ...(retryOf === undefined ? {} : { retryOf }),
     };
 
-    // Steps 2 to 4. A failure here still keeps the message: the turn ends as failed, with why.
+    // Steps 2 to 4. Even if startup fails, record the attempt and why it failed.
     let checkpoints: FolderCheckpoints | null = null;
     let connection: AgentConnection | null = null;
     let notStarted: string | null = null;
@@ -590,26 +627,32 @@ export class Chat {
     const agentName = agent?.name ?? agentId;
     await this.#written(
       turnId,
-      this.parts.file.begin({ record: indexedTurn(record), agentName, message }),
+      this.parts.file.begin({
+        record: indexedTurn(record),
+        agentName,
+        message: retryOf === undefined ? message : null,
+      }),
     );
-    // The transcript holds the message now. A failed write leaves it queued too, and a restart
-    // finds its turn in the transcript and drops it then.
+    // If the queue update fails, recovery recognizes the turn by its ID in the transcript
+    // and skips it, even when a retry has no rows.
     await this.#updateState((state) => ({
       ...state,
       queue: state.queue.filter((queued) => queued.turnId !== turnId),
     })).catch(() => undefined);
     this.#index();
     this.events.publish({ type: "turn", turn: record });
-    this.events.publish({
-      type: "item",
-      item: {
-        id: rowId(turnId, 0),
-        turnId,
-        kind: "message",
-        text: message,
-        sentAt: record.startedAt,
-      },
-    });
+    if (retryOf === undefined) {
+      this.events.publish({
+        type: "item",
+        item: {
+          id: rowId(turnId, 0),
+          turnId,
+          kind: "message",
+          text: message,
+          sentAt: record.startedAt,
+        },
+      });
+    }
     this.#publishHead("running");
     if (!agent || !connection) {
       const timeline = new TurnTimeline(
@@ -619,6 +662,7 @@ export class Chat {
         this.parts.file,
         this.options.log,
         () => {},
+        retryOf === undefined ? 1 : 0,
       );
       if (notStarted) timeline.notice("error", notStarted);
       return this.#end(record, "failed", null, null, timeline.finish(), false);
@@ -659,6 +703,7 @@ export class Chat {
         this.events.publish({ type: "turn", turn: record });
         this.#publishHead(waiting ? "waiting" : "running");
       },
+      record.retryOf === undefined ? 1 : 0,
     );
     const handOff = await this.#handOff(turnId, connection, message, handedOff !== null);
     // A turn stopped before this point ends without its prompt.
@@ -726,9 +771,9 @@ export class Chat {
   }
 
   /**
-   * The hand-off's prompt for `message`, or null when the turn needs none: a session new to a chat
-   * with earlier turns gets the transcript linked first. When the transcript can't be
-   * found, the message goes alone. `again` sends it for a turn that handed off before a restart.
+   * A new session gets a transcript link if there's earlier conversation to read.
+   * Return null to send the message alone when no hand-off is needed or the file can't be
+   * found. `again` repeats a hand-off after a restart.
    */
   async #handOff(
     turnId: string,
@@ -737,14 +782,28 @@ export class Chat {
     again = false,
   ): Promise<PromptPart[] | null> {
     const session = this.#state.sessions.find(({ agent }) => agent === connection.agentId);
-    const turns = this.parts.file.transcript.turns;
-    if (!again && !handsOff(turns, turnId, connection.how, session)) return null;
+    if (!again && !this.#handsOff(turnId, connection.how, session)) return null;
     try {
       return handOffPrompt(message, await this.#transcript());
     } catch {
       this.options.log({ event: "chats.engine.hand_off_not_sent", thread: this.id, turn: turnId });
       return null;
     }
+  }
+
+  #handsOff(
+    turnId: string,
+    how: AgentConnection["how"],
+    session: AgentSessionState | undefined,
+  ): boolean {
+    const turns = this.parts.file.transcript.turns;
+    const unanswered = nothingToHandOff(turns, turnId);
+    return handsOff(
+      turns.filter(({ record }) => !unanswered.has(record.id)),
+      turnId,
+      how,
+      session,
+    );
   }
 
   /** The transcript's full path, from its Nest's folder. A failed look is tried again next time. */

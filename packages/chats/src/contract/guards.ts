@@ -135,7 +135,8 @@ export function isTurnRecord(value: unknown): value is TurnRecord {
     isStringOrNull(value.checkpointAfter) &&
     isArrayOf(value.files, isFileChange) &&
     isArrayOf(value.agentFiles, isString) &&
-    isStringOrNull(value.editOf)
+    isStringOrNull(value.editOf) &&
+    (value.retryOf === undefined || isString(value.retryOf))
   );
 }
 

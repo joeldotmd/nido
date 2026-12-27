@@ -3,6 +3,7 @@ export {
   answerRequest,
   checkFolder,
   newMessageKey,
+  retryTurn,
   sendMessage,
   startChat,
   stopChat,
@@ -26,6 +27,7 @@ export {
   type ChatTimeline,
 } from "./timeline";
 export {
+  canRetry,
   chatStatus,
   repliedWords,
   replyEnd,

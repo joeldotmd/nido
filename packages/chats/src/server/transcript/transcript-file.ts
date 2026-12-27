@@ -10,7 +10,7 @@ export type TurnStart = {
   record: IndexedTurn;
   /** The reply's heading, such as "Claude Code". */
   agentName: string;
-  message: string;
+  message: string | null;
 };
 
 export type TurnEnd = Pick<
@@ -33,7 +33,7 @@ function copyOf({ head, turns }: Transcript): Transcript {
 
 /**
  * One chat's transcript in its Nest. It writes the whole file through the host's transcript
- * writer when the user's message is sent, at the end of each step, and when the turn ends, and
+ * writer when a turn starts, at the end of each step, and when the turn ends, and
  * never on a timer: each write is a change the Nest's monitor catalogs. The live text between
  * writes stays in the thread's `events.jsonl`. Writes run one at a time, in the order asked.
  */
@@ -57,17 +57,23 @@ export class TranscriptFile {
     return copyOf(this.#transcript);
   }
 
-  /** Adds a turn with the user's message. The chat's first message makes the file. */
+  /** The first turn creates the file. Pass `null` for the message only on a retry. */
   async begin({ record, agentName, message }: TurnStart): Promise<void> {
     const turns = this.#transcript.turns;
     if (!isOpen({ record, agentName, rows: [] })) throw new Error("A new turn must be running.");
     if (isOpen(turns.at(-1))) throw new Error("The last turn hasn't ended.");
     if (!oneLine(agentName)) throw new Error("A turn needs its agent's name.");
-    if (!trimBlankLines(message)) throw new Error("A turn needs a message.");
+    if (record.retryOf === undefined ? !trimBlankLines(message ?? "") : message !== null) {
+      throw new Error("A turn needs a message, and a retry has none.");
+    }
     if (turns.some((turn) => turn.record.id === record.id)) {
       throw new Error(`Turn ${record.id} is already in the transcript.`);
     }
-    turns.push({ record: { ...record }, agentName, rows: [{ kind: "message", text: message }] });
+    turns.push({
+      record: { ...record },
+      agentName,
+      rows: message === null ? [] : [{ kind: "message", text: message }],
+    });
     return this.#write();
   }
 

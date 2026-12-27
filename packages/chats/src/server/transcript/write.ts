@@ -16,10 +16,17 @@ export function transcriptText({ head, turns }: Transcript): string {
   return `${blocks.join("\n\n")}\n`;
 }
 
+/** A retry carries `retry-of` on the turn marker and leaves the message text out. */
 function turnBlocks({ record, agentName, rows }: TranscriptTurn): string[] {
-  const [message, ...replyRows] = rows;
-  const messageText = message?.kind === "message" ? trimBlankLines(message.text) : "";
-  if (!messageText) throw new Error(`Turn ${record.id} doesn't start with a message.`);
+  const message = rows[0]?.kind === "message" ? rows[0] : null;
+  const messageText = message ? trimBlankLines(message.text) : "";
+  if (record.retryOf === undefined && !messageText) {
+    throw new Error(`Turn ${record.id} doesn't start with a message.`);
+  }
+  if (record.retryOf !== undefined && message) {
+    throw new Error(`Turn ${record.id} is a retry and can't have a message.`);
+  }
+  const replyRows = message ? rows.slice(1) : rows;
   if (!oneLine(agentName)) throw new Error(`Turn ${record.id} has no agent name.`);
   const blocks = [
     `## User\n${markerLine("turn", {
@@ -27,8 +34,9 @@ function turnBlocks({ record, agentName, rows }: TranscriptTurn): string[] {
       parent: record.parent ?? "none",
       at: record.startedAt,
       "edit-of": record.editOf,
+      "retry-of": record.retryOf ?? null,
     })}`,
-    escapeText(messageText),
+    ...(messageText ? [escapeText(messageText)] : []),
     `## ${oneLine(agentName)}\n${markerLine("reply", {
       turn: record.id,
       agent: record.agent,

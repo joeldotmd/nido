@@ -27,7 +27,7 @@ type ReplyRow = Exclude<TranscriptRow, { kind: "message" }>;
 type StepItem = Extract<TimelineItem, { kind: "step" }>;
 type ThinkingItem = Extract<TimelineItem, { kind: "thinking" }>;
 
-/** A row of the reply, at its place in the turn. The message is place 0. */
+/** A reply row. The chat publishes the message separately when the turn has one. */
 type Row =
   | { kind: "reply-text"; text: string }
   | { kind: "step"; stepId: string }
@@ -103,6 +103,9 @@ export class TurnTimeline {
     private readonly log: EngineLog,
     /** Called when the turn starts or stops waiting for the user. */
     private readonly onWaiting: (waiting: boolean) => void,
+    // Match the row IDs a reload gives the reply. A retry has no message in row 0,
+    // so its reply starts at 0. Other replies start at 1.
+    private readonly firstPlace: 0 | 1 = 1,
   ) {}
 
   /** The files the agent named in the steps that change files. */
@@ -457,9 +460,8 @@ export class TurnTimeline {
     }
     this.events.publish({
       type: "item",
-      // The message is row 0, so the reply's rows count from 1.
       item: {
-        id: rowId(this.turnId, place + 1),
+        id: rowId(this.turnId, place + this.firstPlace),
         turnId: this.turnId,
         kind: "plan",
         entries: shown,
@@ -509,9 +511,9 @@ export class TurnTimeline {
     this.#rows.push(row);
   }
 
-  /** The newest row's ID. The message is row 0, so the reply's rows count from 1. */
+  /** The newest reply row's ID in the full turn. */
   #lastRowId(): string {
-    return rowId(this.turnId, this.#rows.length);
+    return rowId(this.turnId, this.#rows.length - 1 + this.firstPlace);
   }
 
   #appendText(itemId: string, text: string): void {

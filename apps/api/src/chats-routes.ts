@@ -38,6 +38,7 @@ import {
 import { registerChatsAttachmentsRoute } from "./chats-attachments-route.js";
 import { acceptByteBodies } from "./chats-byte-body.js";
 import { registerChatsSearchRoute } from "./chats-search-route.js";
+import { registerChatsRetryRoute } from "./chats-retry-route.js";
 import { withRegisteredNest } from "./registered-nest.js";
 
 export type PassToChats = (
@@ -125,10 +126,9 @@ async function withService<Result>(
 const segment = encodeURIComponent;
 
 /**
- * Chats' routes: a Nest's chats under `/v1/nests/:nestId/chats/`, and the agents under
- * `/v1/chats/agents`. Each checks its request with the contract's schemas and passes it to the
- * Chats service over its socket, which runs the agents, so a restart of the API leaves them
- * running. Without the service they answer 503 `chats-not-running`.
+ * The API validates requests and forwards them over the socket. The Chats service runs the
+ * agents, so they survive an API restart. If the service is unavailable, the routes return
+ * 503 `chats-not-running`.
  */
 export async function registerChatsRoutes(
   app: FastifyInstance,
@@ -247,6 +247,8 @@ export async function registerChatsRoutes(
       );
     },
   );
+
+  registerChatsRetryRoute(app, chats, pass);
 
   app.post("/v1/nests/:nestId/chats/threads/:id/stop", async (request, reply) => {
     const params = checked(ThreadParamsSchema, request.params, reply);

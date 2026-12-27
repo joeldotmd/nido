@@ -103,6 +103,21 @@ const live: ChatsEvent[] = [
 ];
 
 describe("timelineWindow", () => {
+  test("keeps a retry that ended with no rows while the turn above it shows", () => {
+    const [done] = transcript.turns;
+    if (!done) throw new Error("The sample has no turn.");
+    const retry = {
+      record: { ...turn(second, true), status: "stopped" as const, retryOf: first },
+      agentName: "Claude Code",
+      rows: [],
+    };
+    const chat = { transcript: { ...transcript, turns: [done, retry] }, events: [], seq: 7 };
+    const newest = timelineWindow(chat, [], { limit: 1 });
+    expect(newest.turns.map(({ id }) => id)).toEqual([first, second]);
+    expect(newest.turns[1]?.retryOf).toBe(first);
+    expect(newest.items.map(({ turnId }) => turnId)).toEqual([first]);
+  });
+
   test("gives the transcript's rows newest first, with their step details", () => {
     const window = timelineWindow({ transcript, events: [], seq: 7 }, [step], { limit: 50 });
     expect(window.items.map(({ id }) => id)).toEqual([

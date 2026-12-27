@@ -1,10 +1,11 @@
-import type {
-  ChatsEvent,
-  PendingRequest,
-  TimelineItem,
-  TimelineQuery,
-  TimelineWindow,
-  TurnRecord,
+import {
+  ChatsLimits,
+  type ChatsEvent,
+  type PendingRequest,
+  type TimelineItem,
+  type TimelineQuery,
+  type TimelineWindow,
+  type TurnRecord,
 } from "../../contract";
 import { rowId } from "../index/records";
 import type { StepRecord } from "../thread-state/steps";
@@ -77,11 +78,16 @@ export function timelineWindow(
   const cutTurn = items.at(-1)?.turnId;
   const cutList = older.find(({ kind, turnId }) => kind === "plan" && turnId === cutTurn);
   const shown = new Set(items.map(({ turnId }) => turnId));
+  // A retry stopped before anything arrived has no rows. Include it with the nearest
+  // turn above it that has rows so its status survives a reload.
+  const reached = turns.filter(({ record, rows }, at) => {
+    if (rows.length > 0) return shown.has(record.id);
+    const above = turns.slice(0, at).findLast((turn) => turn.rows.length > 0);
+    return above !== undefined && shown.has(above.record.id);
+  });
   return {
     items: cutList ? [...items, cutList] : items,
-    turns: turns
-      .filter(({ record }) => shown.has(record.id))
-      .map(({ record }) => turnRecord(record)),
+    turns: reached.slice(-ChatsLimits.windowItems).map(({ record }) => turnRecord(record)),
     requests: openRequests(events),
     hasMore: items.length > 0 && (olderTurns || older.length > 0),
     seq: live ? live.seq - 1 : seq,
@@ -170,8 +176,8 @@ function thoughtsByTurn(steps: readonly StepRecord[]): Map<string, Thought[]> {
 }
 
 /**
- * Puts a turn's thoughts among its rows: after the step each came after, or after the user's
- * message. A thought whose step the transcript doesn't have goes at the turn's end.
+ * Initial thoughts follow the message or come first on a retry. Later thoughts follow
+ * their step, or go at the end if the transcript lacks that step.
  */
 function placeThoughts(items: TimelineItem[], thoughts: readonly Thought[]): TimelineItem[] {
   if (thoughts.length === 0) return items;

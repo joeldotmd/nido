@@ -112,8 +112,11 @@ function addMarker(turns: OpenTurn[], marker: Marker, heading: string, region: s
   const { name, values } = marker;
   if (name === "turn") {
     const text = textOf(region);
-    if (!text) throw new TranscriptReadError("A turn has no message.");
-    turns.push({ start: values, agentName: "", rows: [{ kind: "message", text }] });
+    // Only a retry can go straight from the turn marker to the reply heading.
+    const retry = values["retry-of"] !== undefined;
+    if (!text && !retry) throw new TranscriptReadError("A turn has no message.");
+    if (text && retry) throw new TranscriptReadError("A retry has a message of its own.");
+    turns.push({ start: values, agentName: "", rows: text ? [{ kind: "message", text }] : [] });
     return;
   }
   const turn = turns.at(-1);
@@ -209,6 +212,7 @@ function closeTurn({ start, reply = {}, end, agentName, rows }: OpenTurn): Trans
     cost: end?.cost ?? null,
     files: end?.files ?? [],
     editOf: start["edit-of"] ?? null,
+    retryOf: start["retry-of"],
   } satisfies Record<keyof IndexedTurn, unknown>);
   if (!record.success) {
     throw new TranscriptReadError(`The markers of turn ${String(start.id)} aren't valid.`);

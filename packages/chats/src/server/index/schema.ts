@@ -2,9 +2,9 @@ import { Database } from "bun:sqlite";
 
 /**
  * The index's shape, kept in SQLite's `user_version`. The index is derived from the transcripts,
- * so a file with any other version is rebuilt, never migrated.
+ * so a version mismatch triggers a one-time rebuild. Version 2 adds `retry_of`.
  */
-export const chatIndexVersion = 1;
+export const chatIndexVersion = 2;
 
 // Every table is keyed by the IDs the transcripts give and has no hidden rowid, so indexing the
 // same transcripts in any order, or rebuilding them, gives the same rows.
@@ -47,6 +47,7 @@ CREATE TABLE turns (
   -- A JSON array of { path, added, removed }.
   files TEXT NOT NULL,
   edit_of TEXT,
+  retry_of TEXT,
   PRIMARY KEY (chat_id, id),
   UNIQUE (chat_id, position)
 ) WITHOUT ROWID;

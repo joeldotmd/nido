@@ -16,6 +16,7 @@ import {
   type NewThreadBody,
   type RequestAnswer,
   type RequestAnswered,
+  type RetryTurnBody,
   type SendMessageAnswer,
   type SendMessageBody,
   type StepAnswer,
@@ -282,6 +283,22 @@ export class ChatThreads {
     const effort = levels.some((level) => level.id === next.effort) ? next.effort : null;
     await chat.choose({ model: next.model, effort });
     return this.head(nestId, id);
+  }
+
+  /** The route returns 409 `retry-not-offered` if the chat can no longer retry this turn. */
+  async retry(
+    nestId: string,
+    id: string,
+    turnId: string,
+    { key }: RetryTurnBody,
+  ): Promise<SendMessageAnswer> {
+    const chat = await this.#open(nestId, id);
+    const sent = await chat.retry(turnId, key);
+    if (!sent) {
+      throw new ChatsRequestError("retry-not-offered", "That reply can't be tried again.");
+    }
+    const { ended: _, ...answer } = sent;
+    return answer;
   }
 
   /** Stops the running turn. */

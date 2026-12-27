@@ -8,8 +8,8 @@ export type TranscriptHead = Pick<
 >;
 
 /**
- * One row of a turn, as the transcript keeps it. The turn's first row is always its message. A
- * step's raw request and response, and thinking, stay in thread state.
+ * A turn starts with its message unless it's a retry. A retry has only reply rows and can
+ * be empty. Raw step requests, responses, and thinking stay in thread state.
  */
 export type TranscriptRow =
   | { kind: "message"; text: string }

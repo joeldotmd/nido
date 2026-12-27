@@ -33,8 +33,8 @@ export type TurnStatus = z.infer<typeof TurnStatusSchema>;
 const CommitIdSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
 /**
- * One message and its reply. The transcript's markers carry it, and the index mirrors it; the
- * checkpoints and `agentFiles` live in thread state only.
+ * One attempt to answer a message. The index mirrors the transcript markers.
+ * Checkpoints and `agentFiles` live in thread state only.
  */
 export const TurnRecordSchema = z.strictObject({
   id: TurnIdSchema,
@@ -66,5 +66,7 @@ export const TurnRecordSchema = z.strictObject({
   agentFiles: z.array(PathSchema).max(ChatsLimits.filesPerTurn),
   /** Set on an edit of another turn. Turns that share it read "1 / 2". */
   editOf: TurnIdSchema.nullable(),
+  /** The previous attempt at the same message. Omitted unless this turn is a retry. */
+  retryOf: TurnIdSchema.optional(),
 });
 export type TurnRecord = z.infer<typeof TurnRecordSchema>;

@@ -730,7 +730,7 @@ test.each(versions)(
 
 test("Stop before the prompt is sent ends the turn without sending it", async () => {
   const { chat } = await openChat("reply");
-  // The turn's first event comes once the message is in the transcript, just before the prompt.
+  // The first turn event follows the transcript write and precedes the prompt.
   chat.events.subscribe((event) => {
     if (event.type === "turn") chat.stop();
   });
@@ -1002,7 +1002,7 @@ test(
 test("the same key sent twice sends once and gets the same answer", async () => {
   const { chat } = await openChat("reply");
   const message = { key: "message-key-1", text: "Ping" };
-  // A retry while the first send is still being stored, and one after its turn ended.
+  // Repeat the send with the same key during storage and again after the turn ends.
   const [first, retried] = await within(Promise.all([chat.send(message), chat.send(message)]));
   const record = await within(first.ended);
   const late = await chat.send({ ...message, text: "Ping, changed" });
@@ -1110,6 +1110,93 @@ test("a session error after Stop leaves the reply stopped with no error row", as
   const rows = (await readNestTranscript()).turns[0]?.rows ?? [];
   expect(rows.filter(({ kind }) => kind === "notice")).toEqual([]);
   expect(logged).toContainEqual(expect.objectContaining({ event: "chats.engine.turn_failed" }));
+});
+
+describe("Retry on the chat's last reply", () => {
+  test("runs the message again as a turn of its own, with one message in the chat", async () => {
+    const { chat, events } = await openChat("crash", "reply");
+    const first = await within((await send(chat, "Ping")).ended);
+    expect(first.status).toBe("interrupted");
+
+    // Two devices request a retry. Both get the same answer and only one attempt starts.
+    const [one, two] = await Promise.all([
+      chat.retry(first.id, "retry-key-1"),
+      chat.retry(first.id, "retry-key-2"),
+    ]);
+    if (!one || !two) throw new Error("The retry was refused.");
+    expect(two.turnId).toBe(one.turnId);
+    const second = await within(one.ended);
+    expect(second).toMatchObject({ status: "finished", retryOf: first.id, parent: first.id });
+
+    const transcript = await readNestTranscript();
+    expect(transcript.turns.map(({ record, rows }) => [record.id, rows])).toEqual([
+      [
+        first.id,
+        [
+          { kind: "message", text: "Ping" },
+          { kind: "reply-text", text: "Starting" },
+        ],
+      ],
+      [
+        second.id,
+        [
+          // The agent that died had no saved session, so a new one reads the first attempt.
+          { kind: "event", text: "Claude Code was asked to read the transcript first." },
+          { kind: "reply-text", text: "pong" },
+        ],
+      ],
+    ]);
+    // The live rows have the IDs a reload gives them.
+    const live = events.flatMap((event) =>
+      event.type === "item" && event.item.kind !== "thinking" ? [event.item.id] : [],
+    );
+    const window = timelineWindow({ transcript, events: [], seq: 0 }, [], { limit: 50 });
+    expect(live).toEqual(window.items.map(({ id }) => id).reverse());
+    expect(live).toEqual([`${first.id}:0`, `${first.id}:1`, `${second.id}:0`, `${second.id}:1`]);
+
+    // A third device gets the same answer. The new reply finished normally, so retrying it fails.
+    expect(await chat.retry(first.id, "retry-key-3")).toMatchObject({ turnId: second.id });
+    expect(await chat.retry(second.id, "retry-key-4")).toBeNull();
+  });
+
+  test("goes back to the first message through every attempt, and leaves older turns alone", async () => {
+    const { chat } = await openChat("crash", "error", "reply");
+    const first = await within((await send(chat, "Ping")).ended);
+    const again = await chat.retry(first.id, "retry-key-1");
+    const second = await within(again?.ended ?? Promise.reject(new Error("Refused.")));
+    expect(second.status).toBe("failed");
+    const last = await chat.retry(second.id, "retry-key-2");
+    await within(last?.ended ?? Promise.reject(new Error("Refused.")));
+    const { turns } = await readNestTranscript();
+    expect(turns.flatMap(({ rows }) => rows).filter(({ kind }) => kind === "message")).toEqual([
+      { kind: "message", text: "Ping" },
+    ]);
+
+    await within((await send(chat, "Ping again")).ended);
+    const { turns: now } = await readNestTranscript();
+    expect(await chat.retry(now.at(-2)?.record.id ?? "", "retry-key-3")).toBeNull();
+  });
+
+  test("starts a message whose agent couldn't start, without asking it to read the chat", async () => {
+    await writeNewThreadState();
+    let starts = 0;
+    const works = fakeAgent(["reply"]);
+    const agent: EngineAgent = {
+      ...works,
+      start: async (cwd) => {
+        starts += 1;
+        if (starts === 1) throw new AgentStartError("Unable to start Claude Code: no program");
+        return works.start(cwd);
+      },
+    };
+    const { chat } = await startEngine(agent, { head, turns: [] });
+    const first = await within((await send(chat, "Ping")).ended);
+    expect(first.status).toBe("failed");
+    const again = await chat.retry(first.id, "retry-key-1");
+    await within(again?.ended ?? Promise.reject(new Error("Refused.")));
+    const { turns } = await readNestTranscript();
+    expect(turns.at(-1)?.rows).toEqual([{ kind: "reply-text", text: "pong" }]);
+  });
 });
 
 /** The folder the fake agent saves its sessions in, so they outlive its program. */

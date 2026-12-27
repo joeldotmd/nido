@@ -146,6 +146,18 @@ export function repliedWords(
 /** ACP's stop reasons for a reply the agent cut at its own limit. */
 const limitReasons: readonly (string | null)[] = ["max_tokens", "max_turn_requests"];
 
+/**
+ * The server and screens count a reply cut short by the agent's own limit as ending early,
+ * even if its status is `finished`. The server also checks the queue and turn order.
+ */
+export function canRetry({
+  status,
+  endedAt,
+  stopReason,
+}: Pick<TurnRecord, "status" | "endedAt" | "stopReason">): boolean {
+  return endedAt !== null && (status !== "finished" || limitReasons.includes(stopReason));
+}
+
 /** The icon and text for the line under a reply that ended early. */
 export type ReplyEnd = { icon: "stopped" | "refused"; words: string };
 
