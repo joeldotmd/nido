@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, test } from "bun:test";
-import { cp, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
@@ -11,6 +11,9 @@ import { buildIdMap, type IdMap } from "./id-map.js";
 import { createItem } from "./create-item.js";
 import { ensureItemId } from "./item-identity.js";
 import { findItemById, findItemByPath } from "./item-lookup.js";
+import { executeContentTransfer } from "./transfer-execution.js";
+import { planContentTransfer } from "./transfer-plan.js";
+import { recoverContentTransfer } from "./transfer-recovery.js";
 import { createNidoPageDocument } from "./page-metadata.js";
 import { moveToTrash } from "./trash.js";
 
@@ -276,5 +279,207 @@ describe("finding items by ID", () => {
       expect(await findItemById(home.homePath, id, { refresh })).toMatchObject({ missing: true });
       expect(refreshed).toEqual([]);
     });
+  });
+});
+
+describe("looking up a page by ID during a move", () => {
+  /** Move `areas/notes` to `areas/journal` using `fs` and keep the ID map from before the move. */
+  async function moveNotes(fs?: ReturnType<typeof failingAt>) {
+    const id = nest.pageIds["areas/notes"]!;
+    // Cache the original path before starting the move.
+    const made = await buildIdMap(nest.path);
+    expect(made.get(id)).toBe("areas/notes");
+    const plan = await planContentTransfer(
+      "move",
+      nest.path,
+      "areas/notes",
+      nest.path,
+      "areas/journal",
+    );
+    const result = await executeContentTransfer(
+      plan,
+      { confirmed: true, planId: plan.id, authority: "local-cli" },
+      fs ? { fs } : {},
+    );
+    // Simulate a scan that saw both files and found the original first. Even the refreshed map
+    // still points to the old path.
+    const find = () =>
+      findItemById(home.homePath, id, {
+        idMaps: new Map([[nest.id, made]]),
+        freshIdMap: async () => made,
+      });
+    // After the move, let the lookup rebuild the map from disk.
+    const findAfter = () => findItemById(home.homePath, id, { idMaps: new Map([[nest.id, made]]) });
+    return { id, result, find, findAfter };
+  }
+
+  /** Fail the first call to `method` for `path` and let later calls reach the file system. */
+  function failingAt(method: "removeFile" | "removeDirectory" | "copyFileExclusive", path: string) {
+    let failed = false;
+    const fail = (at: string) => {
+      if (failed || at !== path) return;
+      failed = true;
+      throw new Error("simulated stop");
+    };
+    return {
+      ...nodeFileSystem,
+      async removeFile(at: string) {
+        if (method === "removeFile") fail(at);
+        await nodeFileSystem.removeFile!(at);
+      },
+      async removeDirectory(at: string) {
+        if (method === "removeDirectory") fail(at);
+        await nodeFileSystem.removeDirectory!(at);
+      },
+      async copyFileExclusive(from: string, to: string) {
+        if (method === "copyFileExclusive") fail(from);
+        await copyFile(from, to);
+      },
+    };
+  }
+
+  test("finds the page at the original path while both files exist", async () => {
+    // Interrupt the move before it removes the original file.
+    const fs = failingAt("removeFile", join(nest.path, "areas/notes/page.md"));
+    const { id, result, find } = await moveNotes(fs);
+    expect(result).toMatchObject({ status: "interrupted", recovery: "required" });
+    expect(await find()).toMatchObject({ summary: { id, path: "areas/notes" } });
+  });
+
+  test("finds the page at the destination as soon as the original file is gone", async () => {
+    // Stop after removing the original `page.md` but before removing its folder.
+    const fs = failingAt("removeDirectory", join(nest.path, "areas/notes"));
+    const { id, result, find } = await moveNotes(fs);
+    expect(result).toMatchObject({ status: "interrupted", recovery: "required" });
+    expect(await find()).toMatchObject({ summary: { id, path: "areas/journal" } });
+  });
+
+  test("finds the page at its new path after the move finishes but before the catalog updates", async () => {
+    const { id, result, findAfter } = await moveNotes();
+    expect(result).toMatchObject({ status: "complete" });
+    // The cached ID map and catalog still point to the old path.
+    expect(await findAfter()).toMatchObject({ summary: { id, path: "areas/journal" } });
+  });
+
+  test("finds the page at the destination both before and after recovery", async () => {
+    const fs = failingAt("removeDirectory", join(nest.path, "areas/notes"));
+    const { id, result, find, findAfter } = await moveNotes(fs);
+    if (result.status !== "interrupted") throw new Error("Expected the move to stop");
+    expect(await find()).toMatchObject({ summary: { id, path: "areas/journal" } });
+    expect(await recoverContentTransfer(nest.path, result.id)).toMatchObject({
+      status: "complete",
+    });
+    expect(await findAfter()).toMatchObject({ summary: { id, path: "areas/journal" } });
+  });
+
+  test("finds the page at the destination if the original file is removed while it is read", async () => {
+    const fs = failingAt("removeFile", join(nest.path, "areas/notes/page.md"));
+    const { id, result } = await moveNotes(fs);
+    expect(result).toMatchObject({ status: "interrupted", recovery: "required" });
+    const made = await buildIdMap(nest.path);
+    // Simulate a move that removes `page.md` after lookup finds its folder.
+    const old = join(nest.path, "areas/notes/page.md");
+    const readGone = new Proxy(nodeFileSystem, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver);
+        if (typeof value !== "function" || !String(key).startsWith("read")) return value;
+        return (at: unknown, ...rest: unknown[]) => {
+          if (at === old) throw Object.assign(new Error("ENOENT: gone"), { code: "ENOENT" });
+          return value.call(target, at, ...rest);
+        };
+      },
+    });
+    const found = await findItemById(home.homePath, id, {
+      idMaps: new Map([[nest.id, made]]),
+      freshIdMap: async () => made,
+      fs: readGone,
+    });
+    expect(found).toMatchObject({ summary: { id, path: "areas/journal" } });
+  });
+
+  test("finds the page through a newer unfinished move when an older one left from the same path", async () => {
+    // Interrupt the first move after it removes `areas/notes/page.md` but before it removes the
+    // folder.
+    await moveNotes(failingAt("removeDirectory", join(nest.path, "areas/notes")));
+    // Reuse `areas/notes` for a different page and interrupt its move to `areas/later` at the same
+    // step.
+    await rm(join(nest.path, "areas/notes"), { recursive: true, force: true });
+    const id = createId();
+    await mkdir(join(nest.path, "areas/notes"), { recursive: true });
+    await writeFile(join(nest.path, "areas/notes/page.md"), createNidoPageDocument(id, "Later\n"));
+    const before = await buildIdMap(nest.path, { fresh: true });
+    expect(before.get(id)).toBe("areas/notes");
+    const plan = await planContentTransfer(
+      "move",
+      nest.path,
+      "areas/notes",
+      nest.path,
+      "areas/later",
+    );
+    const moved = await executeContentTransfer(
+      plan,
+      { confirmed: true, planId: plan.id, authority: "local-cli" },
+      { fs: failingAt("removeDirectory", join(nest.path, "areas/notes")) },
+    );
+    expect(moved).toMatchObject({ status: "interrupted" });
+    const found = await findItemById(home.homePath, id, {
+      idMaps: new Map([[nest.id, before]]),
+      freshIdMap: async () => before,
+    });
+    expect(found).toMatchObject({ summary: { id, path: "areas/later" } });
+  });
+
+  test("finds the page at the original path after rollback", async () => {
+    const fs = failingAt("copyFileExclusive", join(nest.path, "areas/notes/page.md"));
+    const { id, result, find } = await moveNotes(fs);
+    expect(result).toMatchObject({ status: "interrupted", recovery: "rolled-back" });
+    expect(await find()).toMatchObject({ summary: { id, path: "areas/notes" } });
+  });
+
+  test("keeps the original page at its path and finds the copy by its own ID", async () => {
+    const id = nest.pageIds["areas/notes"]!;
+    const made = await buildIdMap(nest.path);
+    const plan = await planContentTransfer(
+      "copy",
+      nest.path,
+      "areas/notes",
+      nest.path,
+      "areas/copy",
+    );
+    const copied = await executeContentTransfer(plan, {
+      confirmed: true,
+      planId: plan.id,
+      authority: "local-cli",
+    });
+    expect(copied).toMatchObject({ status: "complete" });
+    const idMaps = new Map([[nest.id, made]]);
+    expect(await findItemById(home.homePath, id, { idMaps })).toMatchObject({
+      summary: { id, path: "areas/notes" },
+    });
+    const copy = await findItemByPath(nest.path, "areas/copy");
+    expect(copy.id).not.toBe(id);
+    expect(await findItemById(home.homePath, copy.id!, { idMaps })).toMatchObject({
+      summary: { id: copy.id, path: "areas/copy" },
+    });
+  });
+
+  test("reports a deleted page as missing without scanning the Nest during an unrelated move", async () => {
+    const id = nest.pageIds["projects/software-project"]!;
+    const made = await buildIdMap(nest.path);
+    // Leave a different page's move unfinished before deleting this page.
+    const fs = failingAt("removeDirectory", join(nest.path, "areas/notes"));
+    const { result } = await moveNotes(fs);
+    expect(result).toMatchObject({ status: "interrupted" });
+    await rm(join(nest.path, "projects/software-project"), { recursive: true, force: true });
+
+    const fsCounting = countingReaddirs();
+    const found = await findItemById(home.homePath, id, {
+      idMaps: new Map([[nest.id, made]]),
+      freshIdMap: async () => made,
+      fs: fsCounting,
+    });
+    expect(found).toMatchObject({ missing: true });
+    // The lookup may read the folder of unfinished transfers once. It shouldn't scan the Nest.
+    expect(fsCounting.readdirs).toBeLessThanOrEqual(1);
   });
 });

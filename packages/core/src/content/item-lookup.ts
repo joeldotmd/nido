@@ -1,4 +1,5 @@
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
+import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isInternal, type CatalogItemsFileSystem } from "./catalog-items.js";
 import { loadRegisteredNests, type RegisteredNest } from "./catalog-home.js";
@@ -12,6 +13,9 @@ import { listedItem, recordIds } from "./listing.js";
 import { ancestorPaths } from "./pages.js";
 import type { PageHeadCache } from "./page-head-cache.js";
 import { ContentInspectError } from "./types.js";
+import { requireTransferFs, type ExecutableTransferFileSystem } from "./transfer-filesystem.js";
+import { isPathInside } from "./transfer-path.js";
+import { listTransferTransactionIds, peekTransferTransaction } from "./transfer-state.js";
 
 export type ItemLookupFileSystem = CatalogItemsFileSystem;
 
@@ -86,8 +90,45 @@ async function summaryAt(
     return await findItemByPath(nestRoot, path, options);
   } catch (error) {
     if (error instanceof ContentInspectError && error.code === "not-found") return null;
+    // A move can remove `page.md` or its parent after lookup finds the folder.
+    const code = fileErrorCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
     throw error;
   }
+}
+
+/**
+ * The ID map can still point to the source after a move. Collect matching destinations in this
+ * Nest, oldest first, because different pages can reuse the same path. If a record can't be read,
+ * return the paths collected so far.
+ */
+async function pathsAfterUnfinishedMoves(
+  nestRoot: string,
+  path: string,
+  fs: ItemLookupFileSystem,
+): Promise<string[]> {
+  const paths: string[] = [];
+  const root = resolve(nestRoot);
+  const at = resolve(root, path);
+  try {
+    const transferFs = fs as unknown as ExecutableTransferFileSystem;
+    requireTransferFs(transferFs);
+    for (const transferId of await listTransferTransactionIds(transferFs, root)) {
+      const tx = await peekTransferTransaction(transferFs, root, transferId);
+      if (tx?.operation !== "move") continue;
+      const source = resolve(tx.sourceRootPath, tx.sourcePath);
+      const target = resolve(tx.targetRootPath, tx.targetPath);
+      if (!isPathInside(root, target) || !isPathInside(source, at)) continue;
+      paths.push(
+        relative(root, join(target, relative(source, at)))
+          .split(sep)
+          .join("/") || ".",
+      );
+    }
+  } catch {
+    // If the move records are unreadable, continue the normal ID lookup.
+  }
+  return paths;
 }
 
 /**
@@ -122,6 +163,15 @@ export async function findItemById(
       // A stale map can name a path that now holds another item.
       if (path && summary?.id === id)
         return { nestId: nest.id, summary, ancestorPaths: ancestorPaths(path) };
+      // The move may have removed the original file. Check the ID at the destination before
+      // reporting the item missing.
+      if (path && summary?.id !== id) {
+        for (const moved of await pathsAfterUnfinishedMoves(nest.rootPath, path, fs)) {
+          const there = await summaryAt(nest.rootPath, moved, { ...options, fs });
+          if (there?.id === id)
+            return { nestId: nest.id, summary: there, ancestorPaths: ancestorPaths(moved) };
+        }
+      }
     }
   }
 
