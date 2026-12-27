@@ -234,7 +234,6 @@ export function AgentMenu({
           aria-label={model ? `Model: ${model.name}` : "Model"}
         >
           <span className="truncate">{model?.name ?? "Model"}</span>
-          <UiIcon icon="ui.dropdown.indicator" />
         </Button>
       )}
       {phone ? (
@@ -257,7 +256,7 @@ export function AgentMenu({
         <Popover
           anchor={buttonRef}
           side="top"
-          align={button === "agent" ? "start" : "end"}
+          align="start"
           onClose={() => close()}
           aria-label="Agent and model"
           className="flex max-h-(--available-height) w-max max-w-[min(500px,calc(100vw-20px))] min-w-[min(360px,calc(100vw-20px))] flex-col overflow-y-auto"

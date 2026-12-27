@@ -38,7 +38,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. While the agent works, the empty box shows Stop and hides Send. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. When the agent lists models, the expanded box shows a model button in `picker`. Only the stories supply `leading`, `above`, `voice`, and `hasFiles`.",
+          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. While the agent works, the empty box shows Stop and hides Send. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. When the agent lists models, the expanded box shows the model button on the left of the bottom row. The button shows only the model name, without an arrow. Only the stories supply `leading`, `above`, `voice`, and `hasFiles`.",
       },
     },
   },
@@ -196,15 +196,29 @@ export const Controls: Story = {
   },
 };
 
-/** The box stays expanded when focus moves from the field to the picker. */
+/**
+ * The picker appears just after the leading control on the left. The box stays expanded
+ * when the picker takes focus. Click the empty space to its right to focus the field again.
+ */
 export const ControlsInUse: Story = {
   args: controls,
   play: async ({ canvasElement }) => {
     await userEvent.click(box(canvasElement));
     const picker = await within(canvasElement).findByRole("button", { name: "Picker" });
+    const rect = (element: Element) => element.getBoundingClientRect();
+    const leading = rect(within(canvasElement).getByRole("button", { name: "Leading" }));
+    const send = rect(within(canvasElement).getByRole("button", { name: "Send" }));
+    // The wide gap belongs between Picker and Send.
+    await expect(rect(picker).left - leading.right).toBeLessThan(10);
+    await expect(send.left - rect(picker).right).toBeGreaterThan(50);
     await userEvent.click(picker);
     await expect(picker).toHaveFocus();
     await expect(isTall(canvasElement)).toBe(true);
+    // Clicking the frame directly would miss an element covering the gap.
+    const between = document.elementFromPoint((rect(picker).right + send.left) / 2, send.top + 5);
+    if (!between) throw new Error("There's nothing between the controls.");
+    await userEvent.click(between);
+    await expect(box(canvasElement)).toHaveFocus();
   },
 };
 
