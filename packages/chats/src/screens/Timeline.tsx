@@ -381,10 +381,17 @@ export function Timeline({
         );
       }
       if (item.kind === "notice" && item.tone === "error") {
+        // Like other lines that end a reply, an error sits 8px below its last row.
+        // Keep the usual gap when the error follows the message directly.
+        const above = list[index - 1];
+        const underReply = above && ("whole" in above || above.kind !== "message");
         return (
           <p
             key={item.id}
-            className="text-ui-sm text-muted-foreground flex min-w-0 items-start gap-2 py-1"
+            className={cn(
+              "text-ui-sm text-muted-foreground flex min-w-0 items-start gap-2 py-1",
+              underReply && "-mt-4",
+            )}
           >
             <UiIcon
               icon="ui.status.error"
