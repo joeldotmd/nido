@@ -363,6 +363,15 @@ export {
   type PageFieldSaveRequest,
 } from "./page-field-save.js";
 export {
+  changePageField,
+  type FieldChoiceInput,
+  type PageFieldChange,
+  type PageFieldChangeOutcome,
+  type PageFieldChangeRefusal,
+  type PageFieldChangeRequest,
+  type UnreadableChoice,
+} from "./page-own-fields.js";
+export {
   createNidoPageDocument,
   readNidoPageMetadata,
   NidoPageMetadataSchema,

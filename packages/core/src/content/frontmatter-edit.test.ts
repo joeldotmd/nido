@@ -680,8 +680,10 @@ describe("text over several lines", () => {
             if (below.startsWith("  #") && (above.includes("|") || !value.startsWith('"')))
               continue;
             const file = lines(`---\n${above}note: ${value}\n${below}---\nBody\n`);
+            // An indented comment is about the field above it, so it goes with it.
+            const left = below.replace(/^ +#.*\n/u, "");
             expect(edited(file, { kind: "remove-field", name: "note" })).toBe(
-              lines(`---\n${above}${below}---\nBody\n`),
+              lines(`---\n${above}${left}---\nBody\n`),
             );
             const hint = value.startsWith("| #") ? " # hint" : "";
             expect(edited(file, { kind: "set-field", name: "note", value: "new" })).toBe(
@@ -958,6 +960,7 @@ describe("a value written on one line, or between brackets over several", () => 
       ["{ # start\n      a: 1, c: 3\n      }", "{ # start\n      a: 1, c: 3,\n      b: 2\n      }"],
       ["{a: 1\n    }", "{a: 1,\n      b: 2\n    }"],
       ["{\n    }", "{\n      b: 2\n    }"],
+      ["{\n    # none yet\n    }", "{\n    # none yet\n      b: 2\n    }"],
     ] as [string, string][]) {
       const text = page(`  fields: ${before}\n`);
       expect(edited(text, { kind: "set-nido", path: ["fields", "b"], value: 2 })).toBe(
@@ -1035,6 +1038,27 @@ describe("a comment below an item or a key, indented deeper, is about it", () =>
       page(keys).replace(`views:\n${keys}`, "views: {}\n"),
     );
   });
+
+  test("so it goes when a page's own field is cleared, and stays when the field is set", () => {
+    for (const eol of ["\n", "\r\n"]) {
+      const file = (inside: string) =>
+        `---\ntitle: T\n${inside}# About next\nnext: 1.50\n---\nBody\n`.replaceAll("\n", eol);
+      for (const value of [" Open", "\n  - a", " |\n  text\n  # text too"]) {
+        const field = `status:${value}\n # about status\n\n  # and more\n`;
+        expect(edited(file(field), { kind: "remove-field", name: "status" })).toBe(file(""));
+        // A comment that isn't indented isn't the field's.
+        expect(edited(file(`${field}# Not its\n`), { kind: "remove-field", name: "status" })).toBe(
+          file("# Not its\n"),
+        );
+      }
+      const set: FrontmatterEdit = { kind: "set-field", name: "status", value: "Done" };
+      expect(edited(file("status: Open\n  # about status\n"), set)).toBe(
+        file("status: Done\n  # about status\n"),
+      );
+    }
+    const last = "---\ntitle: T\nstatus: Open\n  # about status\n---\n";
+    expect(edited(last, { kind: "remove-field", name: "status" })).toBe("---\ntitle: T\n---\n");
+  });
 });
 
 describe("putting a list's items in a new order", () => {
@@ -1053,5 +1077,86 @@ describe("putting a list's items in a new order", () => {
         order: [2, 1, 0],
       }),
     ).toBe(page(more + closed + open + after));
+  });
+});
+
+describe("one value set in several places", () => {
+  const page = (choices: string, eol = "\n") =>
+    `---\ntitle: T\nnido:\n  schema: nido.page.v1\n  fields:\n    mood:\n      choices:${choices}\n      show: always\n---\nBody\n`.replaceAll(
+      "\n",
+      eol,
+    );
+  const groups = (...places: number[]): FrontmatterEdit => ({
+    kind: "set-nido-each",
+    paths: places.map((place) => ["fields", "mood", "choices", place, "group"]),
+    value: "to-do",
+  });
+
+  test("changes the same text as one edit after another, however the list is written", () => {
+    for (const eol of ["\n", "\r\n"]) {
+      for (const choices of [
+        " [{name: a}, {name: b, group: done}, {name: c}] # on it",
+        " [\n        {name: a}, # one\n        {name: b},\n        {name: c, note: x}\n        ]",
+        "\n        # First\n        - {name: a} # one\n        - name: b # two\n          group: null\n          # below b\n        -\n          name: c",
+        "\n      - name: a\n      - {name: b}\n\n      - name: c\n        note: |\n          # not a comment",
+      ]) {
+        const text = page(choices, eol);
+        const oneByOne = [0, 1, 2].reduce((made, place) => edited(made, groups(place)), text);
+        expect(oneByOne.split("group: to-do")).toHaveLength(4);
+        expect(edited(text, groups(0, 1, 2))).toBe(oneByOne);
+      }
+    }
+  });
+
+  test("is refused whole when one place can't be set", () => {
+    const text = page(" [{name: a}, b]");
+    expect(edited(text, groups(0, 1))).toBe("refused: value");
+    expect(edited(text, groups(0, 2))).toBe("refused: value");
+    expect(edited(text, groups())).toBe(text);
+    expect(
+      edited(text, { kind: "set-nido-each", paths: [["fields", "x"], ["id"]], value: "y" }),
+    ).toBe("refused: nido-owned");
+  });
+});
+
+describe("spaces that YAML reads as text", () => {
+  // A no-break space, an em space, a line separator and a byte order mark: blank to JavaScript.
+  const SPACES = ["\u00a0", "\u2003", "\u2028", "\ufeff"];
+  const file = (name: string, value = "v") =>
+    `---\n${name}: ${value}\nnext: 1\nnido:\n  schema: nido.page.v1\n  fields:\n    ${name}: {type: text}\n    flow: {${name}: ${value}, z: [${value}, b]}\n---\nBody\n`;
+
+  test("stay part of a name or a value at its start, middle and end", () => {
+    for (const space of SPACES) {
+      for (const name of [`${space}ab`, `a${space}b`, `ab${space}`, `${space}#ab`]) {
+        const text = file(name);
+        const edits: [FrontmatterEdit, string, string][] = [
+          [{ kind: "rename-field", name, to: "x" }, `---\n${name}: v`, "---\nx: v"],
+          [{ kind: "remove-field", name }, `---\n${name}: v\n`, "---\n"],
+          [{ kind: "set-field", name, value: "w" }, `---\n${name}: v`, `---\n${name}: w`],
+          [{ kind: "rename-nido", path: ["fields", name], to: "x" }, `    ${name}: {`, "    x: {"],
+          [{ kind: "remove-nido", path: ["fields", name] }, `    ${name}: {type: text}\n`, ""],
+          [
+            { kind: "set-nido", path: ["fields", "flow", name], value: "w" },
+            `{${name}: v`,
+            `{${name}: w`,
+          ],
+        ];
+        for (const [edit, from, to] of edits)
+          expect(edited(text, edit)).toBe(replaced(text, from, to));
+        // The value has the space.
+        const valued = file("k", name);
+        expect(
+          edited(valued, { kind: "set-nido", path: ["fields", "flow", "z", 0], value: "w" }),
+        ).toBe(replaced(valued, `[${name},`, "[w,"));
+        expect(
+          edited(valued, { kind: "set-nido", path: ["fields", "flow", "k"], value: "w" }),
+        ).toBe(replaced(valued, `{k: ${name},`, "{k: w,"));
+      }
+      // A comment goes on past it.
+      const noted = `---\nk: | # one${space}two\n  text\nnext: 1\n---\n`;
+      expect(edited(noted, { kind: "set-field", name: "k", value: "w" })).toBe(
+        `---\nk: w # one${space}two\nnext: 1\n---\n`,
+      );
+    }
   });
 });
