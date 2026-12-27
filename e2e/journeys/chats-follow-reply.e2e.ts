@@ -29,6 +29,13 @@ test(
     const newest = page.getByText("Working on it", { exact: true });
     await expect(jump).toHaveCount(0);
 
+    // Closing the thought at the end should let the chat follow the next reply.
+    const thought = page.getByRole("button", { name: /^Thought/ }).last();
+    await thought.click();
+    await expect(thought).toHaveAttribute("aria-expanded", "true");
+    await thought.click();
+    await expect(thought).toHaveAttribute("aria-expanded", "false");
+
     // The fake agent pauses mid-reply for "slow" so we can scroll away while it works.
     await box.fill("slow");
     await box.press("Enter");

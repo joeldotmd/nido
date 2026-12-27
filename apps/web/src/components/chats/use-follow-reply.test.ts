@@ -106,6 +106,8 @@ describe("useFollowReply", () => {
     grow(20);
     expect(scroller.scrollTop).toBe(600);
     touch("touchend");
+    // Browsers also send a click after a tap.
+    scroller.click();
     grow(20);
     expect(scroller.scrollTop).toBe(640);
   });
@@ -122,10 +124,29 @@ describe("useFollowReply", () => {
 
   it("leaves a row the reader opened where it is", () => {
     const { scroller, hook, grow } = showChat();
-    scroller.dispatchEvent(new Event("click"));
+    const row = document.createElement("button");
+    row.setAttribute("aria-expanded", "false");
+    scroller.append(row);
+    row.click();
     grow(300);
     expect(scroller.scrollTop).toBe(600);
     expect(hook.result.current.away).toBe(true);
+    // Closing the row puts the chat back at the end without a scroll event.
+    act(() => vi.advanceTimersByTime(1000));
+    row.click();
+    grow(-300);
+    expect(hook.result.current.away).toBe(false);
+    act(() => vi.advanceTimersByTime(1000));
+    grow(50);
+    expect(scroller.scrollTop).toBe(650);
+  });
+
+  it("keeps following after a click on nothing that opens", () => {
+    const { scroller, grow } = showChat();
+    scroller.append(document.createElement("p"));
+    scroller.querySelector("p")?.click();
+    grow(300);
+    expect(scroller.scrollTop).toBe(900);
   });
 
   it("scrolls the chat from an empty message box, and leaves a written one alone", () => {

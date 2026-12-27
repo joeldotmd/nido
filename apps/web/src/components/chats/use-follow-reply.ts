@@ -28,7 +28,8 @@ export function useFollowReply(
     if (!ready || !scroller) return;
     let top = scroller.scrollTop;
     let settled = !returning;
-    let clickedAt = -Infinity;
+    let openedAt = -Infinity;
+    let height = scroller.scrollHeight;
     let touch: { top: number; followed: boolean } | null = null;
     const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
     const update = () => setAway(settled && !following.current && fromEnd() > NEAR_END);
@@ -70,15 +71,21 @@ export function useFollowReply(
       if (fromEnd() <= (still ? NEAR_END : 1)) following.current = true;
       update();
     };
-    const onClick = () => {
-      clickedAt = performance.now();
+    const onClick = ({ target }: MouseEvent) => {
+      if (target instanceof Element && target.closest("[aria-expanded]")) {
+        openedAt = performance.now();
+      }
     };
     // Scroll events run before resize observers in the same frame, so a scroll up wins.
     const observer = new ResizeObserver(() => {
       // A hidden tab is 0 high.
       if (!settled || scroller.clientHeight === 0) return;
-      // Treat growth within 200ms of a click as a row the reader opened. Keep it in view.
-      if (fromEnd() > 1 && performance.now() - clickedAt < OPENED_MS) following.current = false;
+      // Keep an opened row in view. A tap elsewhere can coincide with the agent writing.
+      if (fromEnd() > 1 && performance.now() - openedAt < OPENED_MS) following.current = false;
+      const shrank = scroller.scrollHeight < height;
+      height = scroller.scrollHeight;
+      // Closing a row can leave us at the end without a scroll event or a visible jump button.
+      if (shrank && touch === null && fromEnd() <= 1) following.current = true;
       if (following.current) {
         scroller.scrollTop = scroller.scrollHeight;
         top = scroller.scrollTop;
