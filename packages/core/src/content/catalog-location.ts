@@ -1,19 +1,13 @@
 import { join, posix } from "node:path";
-import { z } from "zod";
 import type { FileSystem } from "../filesystem/filesystem.js";
 import { isProcessAlive } from "../filesystem/process-liveness.js";
+import { ProcessLockSchema } from "../filesystem/process-lock.js";
 import { readRecordText, type RecordFileSystem } from "../filesystem/regular-file.js";
 
 /** The Nest's catalog folder: the index of everything in the Nest, its pending state and lock. */
 export const CATALOG_RELATIVE_DIR = posix.join(".nido", "catalog");
 /** Where older Nido kept the catalog: moved to the new folder, and read only until then. */
 export const LEGACY_CATALOG_RELATIVE_DIR = posix.join(".nido", "reconciliation");
-
-export const CatalogLockSchema = z.object({
-  token: z.string().min(1),
-  pid: z.number().int().positive(),
-  startedAt: z.string().datetime({ offset: true }),
-});
 
 type CatalogLocationFileSystem = RecordFileSystem & Pick<FileSystem, "rename">;
 
@@ -29,7 +23,7 @@ export async function readCatalogLockHolder(
 ): Promise<number | undefined> {
   try {
     const text = await readRecordText(fs, lockPath);
-    return text === null ? undefined : CatalogLockSchema.parse(JSON.parse(text)).pid;
+    return text === null ? undefined : ProcessLockSchema.parse(JSON.parse(text)).pid;
   } catch {
     return undefined;
   }
