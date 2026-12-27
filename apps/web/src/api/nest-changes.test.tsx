@@ -9,9 +9,11 @@ import type { SettingsStreamState } from "@/settings/settings-stream";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import { apiConnection } from "./api-connection";
+import { collectionKeys } from "./collection-queries";
 import { contentKeys } from "./content-queries";
 import { DataSourceProvider } from "./data-source";
 import { isStaleAfter, useNestChanges, useSettingsChanges } from "./nest-changes";
+import { pageFieldKeys } from "./page-field-queries";
 
 const nestId = "0192f0e0-0000-7000-8000-000000000001";
 
@@ -172,6 +174,38 @@ describe("what a change makes stale", () => {
     expect(
       isStaleAfter(nestId, { type: "moved", id: other, fromPath: "a", path: "b" }, keys.byId),
     ).toBe(true);
+  });
+
+  it("a page's fields: a change to its file, or to its folder's Collection", () => {
+    const fieldKeys = {
+      folderPage: pageFieldKeys.fields(nestId, "notes/plan"),
+      filePage: pageFieldKeys.fields(nestId, "notes/todo.md"),
+    };
+    // Its own page.md, and the Collection's page.md beside the file.
+    expect(staleKeys({ type: "folder-changed", path: "notes/plan" }, fieldKeys)).toEqual([
+      "folderPage",
+    ]);
+    expect(staleKeys({ type: "folder-changed", path: "notes" }, fieldKeys)).toEqual([
+      "folderPage",
+      "filePage",
+    ]);
+    expect(staleKeys({ type: "folder-changed", path: "notes/plan/old" }, fieldKeys)).toEqual([]);
+    expect(staleKeys({ type: "folder-changed", path: "inbox" }, fieldKeys)).toEqual([]);
+    expect(staleKeys({ type: "reset" }, fieldKeys)).toEqual(["folderPage", "filePage"]);
+  });
+
+  it("a Collection's view: its page.md, an item, or an item's own folder", () => {
+    const view = collectionKeys.view(nestId, "notes", { view: "Board", today: "2027-01-14" });
+    const stale = (event: NestChangeEvent) => isStaleAfter(nestId, event, view);
+    expect(stale({ type: "folder-changed", path: "notes" })).toBe(true);
+    expect(stale({ type: "item-changed", path: "notes/todo.md", id: null })).toBe(true);
+    // A page folder item's page.md.
+    expect(stale({ type: "folder-changed", path: "notes/plan" })).toBe(true);
+    expect(stale({ type: "deleted", path: "notes/plan", id: null })).toBe(true);
+    expect(stale({ type: "folder-changed", path: "notes/plan/old" })).toBe(false);
+    expect(stale({ type: "folder-changed", path: "inbox" })).toBe(false);
+    expect(stale({ type: "catalog-changed" })).toBe(false);
+    expect(stale({ type: "reset" })).toBe(true);
   });
 
   it("reset: everything about the Nest", () => {

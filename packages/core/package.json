@@ -7,6 +7,7 @@
     "./settings-contract": "./src/settings/settings-contract.ts",
     "./content-contract": "./src/content/content-contract.ts",
     "./daemon-contract": "./src/daemon/daemon-contract.ts",
+    "./fields-contract": "./src/content/fields-contract.ts",
     "./icon-roles": "./src/icons/icon-roles.ts",
     "./setting-choices": "./src/settings/setting-choices.ts",
     "./addresses": "./src/addresses/item-address.ts",

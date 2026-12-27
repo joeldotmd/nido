@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 // The Web may use Core's settings and content types and its browser-safe data and pure functions,
 // never code that reads the user's files on the server. Two forms are allowed: `import type` from
-// `@nido/core/settings-contract`, `@nido/core/content-contract` and `@nido/core/daemon-contract`
-// (erased from the bundle), and
+// `@nido/core/settings-contract`, `@nido/core/content-contract`, `@nido/core/daemon-contract` and
+// `@nido/core/fields-contract` (erased from the bundle), and
 // imports or re-exports from `@nido/core/icon-roles`, `@nido/core/setting-choices`,
 // `@nido/core/addresses`, `@nido/core/item-modes`, `@nido/core/move-review`, `@nido/core/durations`, `@nido/core/trash-text`
 // and `@nido/core/trash-shows`, modules that import
@@ -18,7 +18,7 @@ const sources = import.meta.glob<string>("/src/**/*.{ts,tsx}", {
 });
 
 const ALLOWED_CORE_IMPORTS = [
-  /import\s+type\s+\{[^}]*\}\s+from\s+["']@nido\/core\/(?:settings|content|daemon)-contract["'];?/g,
+  /import\s+type\s+\{[^}]*\}\s+from\s+["']@nido\/core\/(?:settings|content|daemon|fields)-contract["'];?/g,
   /(?:import|export)\s+(?:type\s+)?\{[^}]*\}\s+from\s+["']@nido\/core\/(?:icon-roles|setting-choices|addresses|item-modes|move-review|durations|trash-text|trash-shows|markdown-reader|page-text)["'];?/g,
 ];
 
@@ -39,7 +39,7 @@ describe("Core contract boundary", () => {
     expect(remainingCoreReferences('import type { NidoSettings } from "@nido/core";')).toBe(true);
   });
 
-  it("allows only type imports of @nido/core/content-contract and @nido/core/daemon-contract", () => {
+  it("allows only type imports of @nido/core/content-contract, daemon-contract and fields-contract", () => {
     expect(
       remainingCoreReferences('import type { ItemSummary } from "@nido/core/content-contract";'),
     ).toBe(false);
@@ -51,6 +51,12 @@ describe("Core contract boundary", () => {
     ).toBe(false);
     expect(
       remainingCoreReferences('import { type HomeAnswer } from "@nido/core/daemon-contract";'),
+    ).toBe(true);
+    expect(
+      remainingCoreReferences('import type { PageFieldsAt } from "@nido/core/fields-contract";'),
+    ).toBe(false);
+    expect(
+      remainingCoreReferences('import { type PageFieldsAt } from "@nido/core/fields-contract";'),
     ).toBe(true);
   });
 
