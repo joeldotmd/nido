@@ -39,16 +39,24 @@ export function claudeVersion(answer: string): string | null {
   return /^\s*(\d+\.\d+\.\d+)\b/.exec(answer)?.[1] ?? null;
 }
 
-/** Asks the `claude` at `programPath` for its version. */
+/**
+ * Keep the agent listed even if `claude --version` fails. If the agent can't start,
+ * Chats shows the error with the message so the user can retry.
+ */
 export async function readClaudeProgram(programPath: string): Promise<ClaudeProgram> {
-  const run = Bun.spawn([programPath, "--version"], {
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "ignore",
-    timeout: 10_000,
-  });
-  const [answer, code] = await Promise.all([new Response(run.stdout).text(), run.exited]);
-  return { path: programPath, version: code === 0 ? claudeVersion(answer) : null };
+  const unknown = { path: programPath, version: null };
+  try {
+    const run = Bun.spawn([programPath, "--version"], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      timeout: 10_000,
+    });
+    const [answer, code] = await Promise.all([new Response(run.stdout).text(), run.exited]);
+    return code === 0 ? { path: programPath, version: claudeVersion(answer) } : unknown;
+  } catch {
+    return unknown;
+  }
 }
 
 /**

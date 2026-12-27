@@ -1223,6 +1223,85 @@ describe("Retry on the chat's last reply", () => {
     const { turns } = await readNestTranscript();
     expect(turns.at(-1)?.rows).toEqual([{ kind: "reply-text", text: "pong" }]);
   });
+
+  describe.each([
+    ["the program can't be opened", "opened"],
+    ["the agent requires sign-in", "sign-in"],
+    ["the program quits", "quit"],
+    ["the program isn't installed", "installed"],
+  ] as const)("when %s", (_, cause) => {
+    /** Keep the same failure across retries and restarts until the test clears `broken`. */
+    const startsOnceFixed = () => {
+      const works = fakeAgent(["reply"]);
+      const agent = {
+        ...works,
+        broken: true,
+        start: async (cwd: string) => {
+          if (!agent.broken) return works.start(cwd);
+          if (cause === "installed") {
+            throw new AgentStartError("Unable to start Claude Code: `claude` isn't installed");
+          }
+          const program =
+            cause === "opened"
+              ? { command: path.join(root, "no-such-program"), args: [] }
+              : fakeAgentCommand("reply", { refuseNewSession: cause });
+          return startAgentProcess({ ...program, cwd, log: () => {} });
+        },
+      };
+      return agent;
+    };
+    const pong = { kind: "reply-text", text: "pong" } as const;
+
+    test.each([
+      ["", false],
+      [", even after a service restart", true],
+    ] as const)("answers the original message once the agent can start%s", async (_, restarts) => {
+      await writeNewThreadState();
+      const agent = startsOnceFixed();
+      let { chat } = await startEngine(agent, { head, turns: [] });
+      const first = await within((await send(chat, "Ping")).ended);
+      expect(first.status).toBe("failed");
+      const still = await chat.retry(first.id, "retry-key-1");
+      const second = await within(still?.ended ?? Promise.reject(new Error("Refused.")));
+      expect(second.status).toBe("failed");
+      if (restarts) {
+        await engine.close();
+        closeIndex();
+        ({ chat } = await startEngine(agent, await readNestTranscript()));
+      }
+      agent.broken = false;
+      const again = await chat.retry(second.id, "retry-key-2");
+      const last = await within(again?.ended ?? Promise.reject(new Error("Refused.")));
+      expect(last.status).toBe("finished");
+      const { turns } = await readNestTranscript();
+      expect(turns.map(({ rows }) => rows)).toEqual([
+        [{ kind: "message", text: "Ping" }, expect.objectContaining({ kind: "notice" })],
+        [expect.objectContaining({ kind: "notice" })],
+        [pong],
+      ]);
+    });
+
+    test("gives each queued message its own turn after a failure", async () => {
+      await writeNewThreadState();
+      const agent = startsOnceFixed();
+      const { chat } = await startEngine(agent, { head, turns: [] });
+      const [first, second, third] = await Promise.all(
+        ["One", "Two", "Three"].map((text) => send(chat, text)),
+      );
+      if (!first || !second || !third) throw new Error("A message wasn't sent.");
+      expect((await within(first.ended)).status).toBe("failed");
+      agent.broken = false;
+      await within(third.ended);
+      const { turns } = await readNestTranscript();
+      expect(turns.map(({ rows }) => rows[0])).toEqual([
+        { kind: "message", text: "One" },
+        { kind: "message", text: "Two" },
+        { kind: "message", text: "Three" },
+      ]);
+      expect(turns.at(-1)?.record.status).toBe("finished");
+      expect(turns.at(-1)?.rows).toContainEqual(pong);
+    });
+  });
 });
 
 /** The folder the fake agent saves its sessions in, so they outlive its program. */

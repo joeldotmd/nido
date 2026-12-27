@@ -304,6 +304,14 @@ describe("the machine's claude", () => {
     },
   );
 
+  test("has no known version when its interpreter is missing", async () => {
+    const program = path.join(await folder(), "claude");
+    // The script is executable, but the system can't start it without its interpreter.
+    await writeFile(program, "#!/no/such/interpreter\n");
+    await chmod(program, 0o755);
+    expect(await readClaudeProgram(program)).toEqual({ path: program, version: null });
+  });
+
   test("is missing when it's in neither place", async () => {
     expect(findClaudeProgram({ PATH: await folder() }, await folder())).toBeNull();
   });
