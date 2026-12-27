@@ -52,8 +52,10 @@ function phoneTextLimit(covered: number): CSSProperties {
  * field grows to eight lines. At either limit, the text scrolls.
  *
  * With the on-screen keyboard open, Enter starts a new line. Tap Send to send the message.
- * On a hardware keyboard, Enter sends and Shift+Enter starts a new line. While the agent
- * works, Stop replaces Send and Enter on a hardware keyboard queues the message.
+ * On a hardware keyboard, Enter sends and Shift+Enter starts a new line.
+ *
+ * While the agent works, an empty box shows only Stop. Text or a file makes Send appear
+ * to the right of Stop. Send and Enter on a hardware keyboard both queue the message.
  * Setting `canSend` to false blocks both ways to send.
  * If sending fails, the error stays below the box until a send succeeds.
  *
@@ -100,7 +102,8 @@ export function MessageBox({
   const [failure, setFailure] = useState<string | null>(null);
   // One send at a time, so a held Enter or a double click doesn't send twice.
   const sending = useRef(false);
-  const sendOff = (text.trim() === "" && !hasFiles) || !canSend;
+  const empty = text.trim() === "" && !hasFiles;
+  const sendOff = empty || !canSend;
   const failureId = useId();
   // The field requests an overlay on focus so other fields keep the browser's
   // own keyboard handling, and the box sits above it by the height the keyboard reports.
@@ -260,7 +263,17 @@ export function MessageBox({
           {working ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button size="icon" className="rounded-full" aria-label="Stop" onClick={onStop}>
+                <Button
+                  size="icon"
+                  // Give Stop a soft gray fill so Send stands out.
+                  className={cn(
+                    "rounded-full",
+                    !empty &&
+                      "bg-foreground/8 text-foreground hover:bg-foreground/12 active:bg-foreground/12",
+                  )}
+                  aria-label="Stop"
+                  onClick={onStop}
+                >
                   <UiIcon icon="ui.chats.stop" />
                 </Button>
               </TooltipTrigger>
@@ -273,7 +286,8 @@ export function MessageBox({
                 </span>
               </TooltipContent>
             </Tooltip>
-          ) : (
+          ) : null}
+          {working && empty ? null : (
             <Button
               size="icon"
               // Off, it keeps Stop's filled circle, dimmed, rather than the muted fill that matches

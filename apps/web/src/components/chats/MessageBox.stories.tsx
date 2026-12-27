@@ -38,7 +38,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. While the agent works, Stop replaces Send and Enter on a hardware keyboard queues the message. If sending fails, the draft stays in the box and the error appears below it. Only the stories supply `leading`, `above`, `picker`, `voice`, and `hasFiles`.",
+          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. While the agent works, an empty box shows only Stop. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. Only the stories supply `leading`, `above`, `picker`, `voice`, and `hasFiles`.",
       },
     },
   },
@@ -78,7 +78,8 @@ const focusedElement = () =>
 
 /** Checks whether Send or Stop sits below the text field. */
 const isTall = (canvasElement: HTMLElement) => {
-  const send = within(canvasElement).getByRole("button", { name: /^(Send|Stop)$/ });
+  const [send] = within(canvasElement).getAllByRole("button", { name: /^(Send|Stop)$/ });
+  if (!send) throw new Error("The message box has no Send or Stop");
   return (
     box(canvasElement).getBoundingClientRect().bottom <= send.getBoundingClientRect().top + 0.5
   );
@@ -312,6 +313,26 @@ export const Working: Story = {
     await expect(await screen.findByRole("tooltip")).toHaveTextContent("StopCtrl+.");
     await userEvent.click(stop);
     await expect(args.onStop).toHaveBeenCalledOnce();
+  },
+};
+
+/** Type while the agent works to see Send to the right of Stop. Select Send to queue the message. */
+export const WorkingWithText: Story = {
+  args: { working: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("button", { name: "Send" })).toBeNull();
+    await userEvent.type(box(canvasElement), "Also update the README");
+    const stop = canvas.getByRole("button", { name: "Stop" });
+    const send = canvas.getByRole("button", { name: "Send" });
+    await expect(stop.getBoundingClientRect().right).toBeLessThan(
+      send.getBoundingClientRect().left,
+    );
+    await userEvent.click(send);
+    await expect(args.onSend).toHaveBeenCalledOnce();
+    await expect(args.onStop).not.toHaveBeenCalled();
+    await waitFor(() => expect(canvas.queryByRole("button", { name: "Send" })).toBeNull());
+    await expect(stop).toBeVisible();
   },
 };
 
