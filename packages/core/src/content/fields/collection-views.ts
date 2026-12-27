@@ -8,6 +8,7 @@
 //         - {field: status, not-in-group: done}
 //     sort: [{field: due, order: ascending}]
 //     group: status
+//     hidden-groups: [Done, null]
 //     show: [status, priority, due]
 //     checkbox: true
 //
@@ -63,6 +64,12 @@ export interface CollectionView {
   sort: ViewSort[];
   /** The status or single choice field a board's columns, or a list's groups, come from. */
   group: string | null;
+  /**
+   * Columns to hide on a board. Use null for items with no value and omit
+   * the setting when all columns are visible. Keep values that have no items
+   * yet, as they may appear again. Running the view returns every group.
+   */
+  hiddenGroups?: (string | null)[];
   /** The fields shown, besides the title, in order. */
   show: string[];
   /**
@@ -70,6 +77,21 @@ export interface CollectionView {
    * the setting for a switch back to list layout.
    */
   checkbox?: boolean;
+}
+
+/**
+ * Use the selected status or single-choice field if available. Otherwise
+ * try the first status field, then the first single-choice field.
+ * Return null if neither exists.
+ */
+export function groupedBy(group: string | null, fields: readonly FieldDefinition[]) {
+  const named = fields.find((field) => field.name === group);
+  if (named?.type === "status" || named?.type === "single-choice") return named;
+  return (
+    fields.find((field) => field.type === "status") ??
+    fields.find((field) => field.type === "single-choice") ??
+    null
+  );
 }
 
 /** What in a name keeps it from naming a view, as "has … in its name" says it. */
@@ -357,6 +379,25 @@ class ViewReader {
     return field.name;
   }
 
+  hiddenGroups(view: Record<string, unknown>): (string | null)[] {
+    const written = view["hidden-groups"];
+    if (written === undefined || written === null) return [];
+    if (!Array.isArray(written)) {
+      this.problem("has a `hidden-groups` that isn't a list of values.");
+      return [];
+    }
+    const hidden = new Set<string | null>();
+    for (const [at, value] of written.entries()) {
+      if (!this.limit.take(value)) break;
+      if (typeof value === "object" && value !== null) {
+        this.problem(`hides ${this.spelling.shown(written, at)}, which isn't a value.`);
+      } else {
+        hidden.add(choiceName(this.spelling.text(written, at)));
+      }
+    }
+    return [...hidden];
+  }
+
   checkbox(view: Record<string, unknown>): boolean {
     const { checkbox } = view;
     if (typeof checkbox === "boolean") return checkbox;
@@ -445,6 +486,8 @@ export function readCollectionViews(
       sort: reader.sort(view.sort),
       show: reader.show(view.show),
     };
+    const hiddenGroups = reader.hiddenGroups(view);
+    if (hiddenGroups.length > 0) read.hiddenGroups = hiddenGroups;
     if (reader.checkbox(view)) read.checkbox = true;
     if (limit.reached) break;
     views.push(read);

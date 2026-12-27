@@ -104,6 +104,15 @@ describe("a page that repeats too much through aliases", () => {
     }
   });
 
+  test("many views that share a list of hidden columns stop the read", () => {
+    const read = collection(
+      `    views:\n      - {name: v, layout: list, hidden-groups: &s ${listOf(8000, () => "b")}}\n${lines(700, (name) => `      - {name: ${name}, layout: list, hidden-groups: *s}`)}`,
+    );
+    expect(read?.views[0]?.name).toBe("v");
+    expect(messages(read)).toEqual([REST_VIEWS]);
+    expect(size(read)).toBeLessThan(MOST);
+  });
+
   test("many views that share a filter or a sort stop the read", () => {
     const long = "x".repeat(20_000);
     for (const shared of [

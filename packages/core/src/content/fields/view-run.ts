@@ -15,7 +15,12 @@
 // - A board's groups: one per choice in that order. On a choice field, then one per unlisted value
 //   and the empty one; on a status field, those two come first, so Done's statuses come last.
 
-import type { CollectionView, FilterCondition, FilterGroup } from "./collection-views.js";
+import {
+  groupedBy,
+  type CollectionView,
+  type FilterCondition,
+  type FilterGroup,
+} from "./collection-views.js";
 import {
   calendarDay,
   isCalendarDate,
@@ -336,11 +341,7 @@ function sortItems<Item extends ViewItem>(
 function groupField(view: CollectionView, fields: readonly FieldDefinition[]) {
   if (view.group !== null) return fields.find((field) => field.name === view.group) ?? null;
   if (view.layout !== "board") return null;
-  return (
-    fields.find((field) => field.type === "status") ??
-    fields.find((field) => field.type === "single-choice") ??
-    null
-  );
+  return groupedBy(null, fields);
 }
 
 function groupItems<Item extends ViewItem>(field: FieldDefinition, items: Item[]): ViewGroup[] {
