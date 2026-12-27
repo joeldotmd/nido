@@ -13,8 +13,15 @@ import { Compartment, EditorSelection, EditorState, type StateEffect } from "@co
 import { drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { bundledThemes } from "@nido/ui";
 import { syntaxHighlighter } from "@nido/ui/syntax";
-import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import { createPortal, flushSync } from "react-dom";
 import { useAppearanceMode } from "@/appearance/appearance-mode";
 import { useInPanel } from "./in-panel";
 import { useCommandShortcuts } from "./keyboard-shortcuts";
@@ -27,6 +34,7 @@ import {
   SOURCE_PADDING_TOP,
 } from "./source-viewer-metrics";
 import type { TabPlace } from "./tab-places";
+import { isMacPlatform } from "./use-show-hidden";
 import { useWrapLines } from "./use-wrap-lines";
 
 /** Save the selection for each tab and the scroll position after the first scroll. */
@@ -43,7 +51,10 @@ const theme = EditorView.theme({
     fontFamily: "var(--font-editor-family)",
     lineHeight: `${SOURCE_LINE_HEIGHT}px`,
   },
-  ".cm-content": { padding: `${SOURCE_PADDING_TOP}px 0 ${SOURCE_PADDING_BOTTOM}px` },
+  // Leave room above the first line so the search row cannot hide a match.
+  ".cm-content": {
+    padding: `calc(${SOURCE_PADDING_TOP}px + var(--source-search-room, 0px)) 0 ${SOURCE_PADDING_BOTTOM}px`,
+  },
   ".cm-line": { padding: "0 var(--source-text-gap)" },
   ".cm-gutters": {
     backgroundColor: "var(--canvas)",
@@ -115,18 +126,25 @@ export function matchStarts(typed: string, text: string): number[] {
   return Array.from(text.matchAll(pattern), ({ index }) => index);
 }
 
-/** Search the focused Source view, then fall back to the main panel or the first visible view. */
 const shownViews = new Map<EditorView, { inPanel: boolean; open(): void }>();
 
-function openSearch(): void {
-  const views = [...shownViews];
-  const [, shown] =
-    views.find(([view]) => view.dom.contains(document.activeElement)) ??
-    views.find(([, { inPanel }]) => !inPanel) ??
-    views[0] ??
-    [];
-  shown?.open();
+/**
+ * Search the main panel unless a focused side panel holds a page. Lists and Details
+ * still use the main panel. If the chosen panel has no Source view, let the browser handle Find.
+ */
+function openSearch(): boolean {
+  const focused = document.activeElement?.closest("[data-panel]") ?? null;
+  const inHeldPage = focused?.matches("aside") && focused.querySelector("[data-held-page]");
+  const found = [...shownViews].find(([view, { inPanel }]) =>
+    inHeldPage ? focused.contains(view.dom) : !inPanel && view.dom.getClientRects().length > 0,
+  );
+  found?.[1].open();
+  return found !== undefined;
 }
+
+/** Option+Z can type a letter in a text field on macOS. Source itself is read-only. */
+const typesText = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea"));
 
 /**
  * Read-only text fills the parent with syntax colors from `loadSourceLanguage`. Alt+Z switches
@@ -167,6 +185,9 @@ export function SourceViewer({
       const { anchor, head } = created.state.selection.main;
       place?.keep({ anchor, head, scroll: scroll as SourcePlace["scroll"] });
     };
+    // Without a query, F3 and Ctrl/Cmd+G use the selection just like Ctrl/Cmd+F.
+    const next = (shown: EditorView) => step(shown, findNext);
+    const previous = (shown: EditorView) => step(shown, findPrevious);
     const created: EditorView = new EditorView({
       parent,
       state: EditorState.create({
@@ -194,8 +215,8 @@ export function SourceViewer({
             },
           }),
           keymap.of([
-            { key: "F3", run: findNext, shift: findPrevious, preventDefault: true },
-            { key: "Mod-g", run: findNext, shift: findPrevious, preventDefault: true },
+            { key: "F3", run: next, shift: previous, preventDefault: true },
+            { key: "Mod-g", run: next, shift: previous, preventDefault: true },
             { key: "Escape", run: closeSearchPanel },
             ...standardKeymap,
           ]),
@@ -248,12 +269,32 @@ export function SourceViewer({
 
   /** Use a single-line selection of up to 100 characters. Otherwise reuse the last query. */
   const open = useEffectEvent((shown: EditorView) => {
-    openSearchPanel(shown);
+    // Render the row before scrolling to the match so its height counts.
+    flushSync(() => openSearchPanel(shown));
     const { from, to } = shown.state.selection.main;
     const picked = to - from > 100 ? "" : shown.state.sliceDoc(from, to);
     find(shown, picked !== "" && !picked.includes("\n") ? picked : query);
     fieldRef.current?.select();
   });
+  const step = useEffectEvent((shown: EditorView, find: (shown: EditorView) => boolean) => {
+    if (query !== "") return find(shown);
+    open(shown);
+    return true;
+  });
+
+  // Scroll by the change in top padding to keep the text in place as search opens and closes.
+  useLayoutEffect(() => {
+    if (!view || !searchRoom) return;
+    const { scrollDOM } = view;
+    const room = searchRoom.getBoundingClientRect().bottom - scrollDOM.getBoundingClientRect().top;
+    const make = (space: number, by: number) => {
+      scrollDOM.style.setProperty("--source-search-room", `${space}px`);
+      scrollDOM.scrollTop += by;
+      view.requestMeasure();
+    };
+    make(room, room);
+    return () => make(0, -room);
+  }, [view, searchRoom]);
 
   useEffect(() => {
     if (!view) return;
@@ -293,7 +334,10 @@ export function SourceViewer({
 
   useCommandShortcuts({
     "source.search": openSearch,
-    "source.wrapLines": () => toggle?.(),
+    "source.wrapLines": (event) => {
+      if (isMacPlatform() && typesText(event.target)) return false;
+      toggle?.();
+    },
   });
 
   const current = selected.from === selected.to ? 0 : starts.indexOf(selected.from) + 1;

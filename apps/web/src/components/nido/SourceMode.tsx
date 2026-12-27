@@ -103,7 +103,17 @@ export function SourceMode({
   const heading = title !== null ? <h1 className="sr-only">{title}</h1> : null;
   const waiting = placeholders || loading;
 
-  if (waiting || read.data?.kind === "text") {
+  // Check for errors first. A failed reload leaves the old text in `read.data`.
+  if (!waiting && read.isError) {
+    return (
+      <div className={viewportClass}>
+        {heading}
+        <LoadError subject="file" error={read.error} onRetry={() => void read.refetch()} />
+      </div>
+    );
+  }
+
+  if (waiting || !read.data || read.data.kind === "text") {
     return (
       // `WorkspacePage` leaves no room for its own scrollbar when Source fills the panel.
       <div data-fills-area className="relative h-full w-full">
@@ -128,20 +138,16 @@ export function SourceMode({
   return (
     <div className={viewportClass}>
       {heading}
-      {read.isError ? (
-        <LoadError subject="file" error={read.error} onRetry={() => void read.refetch()} />
-      ) : (
-        <FileCard
-          item={item}
-          downloadPath={path}
-          message={notShownMessage(read.data)}
-          actions={
-            read.data.kind === "large" ? (
-              <Button onClick={() => setForcedPath(path)}>Open anyway</Button>
-            ) : null
-          }
-        />
-      )}
+      <FileCard
+        item={item}
+        downloadPath={path}
+        message={notShownMessage(read.data)}
+        actions={
+          read.data.kind === "large" ? (
+            <Button onClick={() => setForcedPath(path)}>Open anyway</Button>
+          ) : null
+        }
+      />
     </div>
   );
 }

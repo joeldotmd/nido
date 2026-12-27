@@ -299,6 +299,19 @@ describe("useCommandShortcuts", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it("lets the browser handle Ctrl/Cmd+F and repeats when search returns false", () => {
+    const find = vi.fn<() => boolean>(() => false);
+    renderHook(() => useCommandShortcuts({ "source.search": find }));
+    const primary = isMacPlatform() ? { metaKey: true } : { ctrlKey: true };
+    const init = { code: "KeyF", key: "f", ...primary, bubbles: true, cancelable: true };
+    expect(pressOn(window, init).defaultPrevented).toBe(false);
+    expect(pressOn(window, { ...init, repeat: true }).defaultPrevented).toBe(false);
+    find.mockReturnValue(true);
+    expect(pressOn(window, init).defaultPrevented).toBe(true);
+    expect(pressOn(window, { ...init, repeat: true }).defaultPrevented).toBe(true);
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
   it("does nothing while focus is in a dialog", () => {
     const close = vi.fn();
     renderHook(() => useCommandShortcuts({ "tabs.close": close }));

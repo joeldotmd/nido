@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { SettingsContext } from "@/settings/settings-context";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
+import { InPanel } from "./in-panel";
 import { SourceViewer } from "./SourceViewer";
 
 const longLine = `export const names = [${Array.from({ length: 60 }, (_, index) => `"name-${index}"`).join(", ")}];\n`;
@@ -115,6 +116,11 @@ export const LongLinesUnwrapped: Story = {
   },
 };
 
+const pressSearch = () =>
+  userEvent.keyboard(
+    /^mac/i.test(navigator.platform) ? "{Meta>}[KeyF]{/Meta}" : "{Control>}[KeyF]{/Control}",
+  );
+
 /** Ctrl/Cmd+F opens search from anywhere. Escape closes it. */
 export const Search: Story = {
   args: {
@@ -124,8 +130,7 @@ export const Search: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const text = await textOf(canvasElement);
-    const mac = /^mac/i.test(navigator.platform);
-    await userEvent.keyboard(mac ? "{Meta>}[KeyF]{/Meta}" : "{Control>}[KeyF]{/Control}");
+    await pressSearch();
     const field = await canvas.findByRole("textbox", { name: "Search text" });
     await waitFor(() => expect(field).toHaveFocus());
 
@@ -146,5 +151,106 @@ export const Search: Story = {
     await userEvent.keyboard("{Escape}");
     await expect(canvas.queryByRole("search")).toBeNull();
     await expect(text).toHaveFocus();
+  },
+};
+
+/** A match on the first line stays visible below the search row. */
+export const SearchOnFirstLine: Story = {
+  args: {
+    language: "",
+    source: `first ${"word ".repeat(400)}`.concat("\nlast line".repeat(60)),
+  },
+  decorators: [
+    (Story) => (
+      <div className="h-96 w-80">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await textOf(canvasElement);
+    await pressSearch();
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search text" }), "first");
+    const row = canvas.getByRole("search");
+    await expect(within(row).getByText("1 of 1")).toBeVisible();
+    await waitFor(() => {
+      const match = canvasElement.querySelector(".cm-searchMatch")!.getBoundingClientRect();
+      return expect(match.top).toBeGreaterThanOrEqual(row.getBoundingClientRect().bottom);
+    });
+
+    // After scrolling down, closing search should keep the text in place.
+    const view = scroller(canvasElement);
+    view.scrollTop = 500;
+    const firstLine = () => canvasElement.querySelector(".cm-line")!.getBoundingClientRect().top;
+    const before = firstLine();
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.queryByRole("search")).toBeNull();
+    await expect(Math.abs(firstLine() - before)).toBeLessThan(2);
+  },
+};
+
+/** F3 searches for the selected text. Press it again to find the next match. */
+export const SearchWithF3: Story = {
+  args: { language: "", source: "alpha beta alpha gamma alpha" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const text = await textOf(canvasElement);
+    await userEvent.tab();
+    await userEvent.keyboard("{Shift>}{ArrowRight>5/}{/Shift}");
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".cm-selectionBackground")).not.toBeNull(),
+    );
+    await userEvent.keyboard("{F3}");
+    await expect(await canvas.findByRole("textbox", { name: "Search text" })).toHaveValue("alpha");
+    const row = canvas.getByRole("search");
+    await expect(within(row).getByText("1 of 3")).toBeVisible();
+    text.focus();
+    await userEvent.keyboard("{F3}");
+    await expect(within(row).getByText("2 of 3")).toBeVisible();
+  },
+};
+
+/** Ctrl/Cmd+F searches the file only when the right panel has focus. */
+export const SearchInSidePanel: Story = {
+  decorators: [
+    (Story) => (
+      <div className="flex">
+        <section data-panel="main">
+          <button type="button">In the page</button>
+        </section>
+        <aside data-panel="right" aria-label="Right panel" className="flex-1">
+          <div data-held-page>
+            <button type="button">In the panel</button>
+            <InPanel value>
+              <Story />
+            </InPanel>
+          </div>
+        </aside>
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await textOf(canvasElement);
+    const cancelled: boolean[] = [];
+    const record = (event: KeyboardEvent) => {
+      if (event.code !== "KeyF") return;
+      cancelled.push(event.defaultPrevented);
+      // Keep the browser's find closed in this story.
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", record);
+    try {
+      canvas.getByRole("button", { name: "In the page" }).focus();
+      await pressSearch();
+      await expect(canvas.queryByRole("search")).toBeNull();
+      canvas.getByRole("button", { name: "In the panel" }).focus();
+      await pressSearch();
+      await expect(await canvas.findByRole("search")).toBeVisible();
+      await expect(cancelled).toEqual([false, true]);
+    } finally {
+      window.removeEventListener("keydown", record);
+    }
   },
 };

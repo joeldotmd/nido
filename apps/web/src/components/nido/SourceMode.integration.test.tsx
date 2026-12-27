@@ -140,4 +140,25 @@ describe("Source", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(reads).toBe(2));
   });
+
+  it("replaces the old text with an error and lets you retry a failed reload", async () => {
+    answerText(() => ({ kind: "text", text: "export {};\n", size: 11, revision: "r" }));
+    const { queryClient } = openSource("resources/samples/script.ts");
+    expect(await screen.findByText("export {};", {}, { timeout: 10_000 })).toBeInTheDocument();
+
+    server.use(
+      http.get("/v1/nests/:nestId/items/text", () =>
+        HttpResponse.json({ error: { code: "internal", message: "No." } }, { status: 500 }),
+      ),
+    );
+    void queryClient.invalidateQueries();
+    expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
+      "Unable to load this file. Nido ran into a problem.",
+    );
+    expect(screen.queryByText("export {};")).not.toBeInTheDocument();
+
+    answerText(() => ({ kind: "text", text: "export default 1;\n", size: 18, revision: "s" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("export default 1;")).toBeInTheDocument();
+  });
 });

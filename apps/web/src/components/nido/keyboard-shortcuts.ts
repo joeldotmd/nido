@@ -13,12 +13,14 @@ type Modifier = "primary" | "control" | "alt" | "shift";
  * A key that runs a command: a physical key (`KeyboardEvent.code`) and the modifiers pressed with
  * it. `appWindow` keys work only in an app window (`useAppWindow()`), since a browser tab keeps
  * them for itself. A key with a `system` works only on macOS (`mac`) or only elsewhere (`other`).
+ * With `passes`, the browser handles the key if the command returns false.
  */
 type Shortcut = {
   code: string;
   modifiers: readonly Modifier[];
   appWindow?: true;
   system?: "mac" | "other";
+  passes?: true;
 };
 
 /**
@@ -92,9 +94,10 @@ export const COMMAND_SHORTCUTS = {
   "chats.stop": [{ code: "Period", modifiers: ["primary"] }],
   // Saves an open Page now, wherever the focus is (`PageMode.tsx`).
   "page.save": [{ code: "KeyS", modifiers: ["primary"] }],
-  // These work anywhere while `SourceViewer` shows a file, regardless of focus.
-  "source.search": [{ code: "KeyF", modifiers: ["primary"] }],
-  "source.wrapLines": [{ code: "KeyZ", modifiers: ["alt"] }],
+  // Let the browser handle Ctrl/Cmd+F when the chosen panel has no Source view.
+  // On macOS, leave Option+Z to text fields because some layouts use it to type a letter.
+  "source.search": [{ code: "KeyF", modifiers: ["primary"], passes: true }],
+  "source.wrapLines": [{ code: "KeyZ", modifiers: ["alt"], passes: true }],
 } as const satisfies Record<string, readonly Shortcut[]>;
 
 export type ShortcutCommand = keyof typeof COMMAND_SHORTCUTS;
@@ -362,7 +365,8 @@ export const inDialog = (target: EventTarget | null) =>
 
 /**
  * A command a shortcut runs, given the key pressed. It returns false when it had nothing to do,
- * so an app window key goes on to the window: Ctrl+W with no tab open closes it.
+ * so the browser can handle `appWindow` and `passes` keys. For example, Ctrl+W closes the app
+ * window when no tabs are open.
  */
 type ShortcutRun = (event: KeyboardEvent) => boolean | void;
 
@@ -380,6 +384,8 @@ export function useCommandShortcuts(commands: Partial<Record<ShortcutCommand, Sh
   });
   useEffect(() => {
     const mac = isMacPlatform();
+    // Let the browser handle repeats if it handled the first press of a `passes` key.
+    let passed = false;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const { commands, appWindow } = latest.current;
@@ -389,8 +395,12 @@ export function useCommandShortcuts(commands: Partial<Record<ShortcutCommand, Sh
         if (!shortcut) continue;
         if (inDialog(event.target)) {
           if (shortcut.appWindow) event.preventDefault();
-        } else if (event.repeat || run(event) !== false || !shortcut.appWindow) {
-          event.preventDefault();
+        } else if (event.repeat) {
+          if (!passed) event.preventDefault();
+        } else {
+          const done = run(event) !== false;
+          passed = !done && shortcut.passes === true;
+          if (done || !(shortcut.appWindow || shortcut.passes)) event.preventDefault();
         }
         return;
       }

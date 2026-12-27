@@ -7,6 +7,7 @@ import { SettingsContext } from "@/settings/settings-context";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import { EditorActions } from "./EditorActions";
+import { SourceViewer } from "./SourceViewer";
 import { WorkspaceContext } from "./workspace-context";
 
 const { saveSettings } = vi.hoisted(() => ({ saveSettings: vi.fn(async () => {}) }));
@@ -15,6 +16,7 @@ vi.mock("@/settings/settings-api", () => ({ saveSettings }));
 afterEach(() => {
   cleanup();
   saveSettings.mockClear();
+  vi.restoreAllMocks();
 });
 
 /** Settings as the API sends them, with wrap on or off. */
@@ -91,5 +93,29 @@ describe("Wrap lines", () => {
     expect(wrapRow()).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(wrapRow());
     expect(saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("lets text fields handle Option+Z on macOS and toggles wrapping elsewhere", () => {
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    const show = () =>
+      render(
+        <SettingsContext value={settings(true)}>
+          <input aria-label="Search files" />
+          <SourceViewer source="text" />
+        </SettingsContext>,
+      );
+    // `fireEvent` returns false if the handler prevents the default action.
+    const pressOn = (target: Element) => fireEvent.keyDown(target, { code: "KeyZ", altKey: true });
+    show();
+    expect(pressOn(screen.getByRole("textbox", { name: "Search files" }))).toBe(true);
+    expect(saveSettings).not.toHaveBeenCalled();
+    expect(pressOn(screen.getByLabelText("Source viewer"))).toBe(false);
+    expect(saveSettings).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    platform.mockReturnValue("Linux");
+    show();
+    expect(pressOn(screen.getByRole("textbox", { name: "Search files" }))).toBe(false);
+    expect(saveSettings).toHaveBeenCalledTimes(2);
   });
 });
