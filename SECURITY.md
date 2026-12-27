@@ -23,9 +23,11 @@ Another program on this computer can take a dev port and relay the pairing chall
 
 Serve nothing else under the same hostname, even on another port. Browsers send cookies across ports. Another server that receives the cookie can reuse it by supplying its own request headers.
 
-The API stops live updates within 30s after the browser session ends or the API key used to open the stream is replaced. On Unix, if other accounts could write to the sign-in folder, Nido signs all browsers out and replaces the local program key, even if the API restarts first.
+Open **Settings › Devices** to see which browsers are signed in, add a device, or sign out a browser you no longer trust. Signing out a browser cancels its unused links and codes and closes its live update streams immediately. The API closes a stream within 30s if its browser session ends for any other reason or if the API key used to open it is replaced.
 
-Settings can't sign browsers out yet. To sign out every browser, delete `access.json` from your Home's sign-in folder. This also cancels unused links and codes. Look for the folder under the account that runs the Web app.
+On Unix, if other accounts could write to the sign-in folder, Nido signs all browsers out and replaces the local program key, even if the API restarts first.
+
+If you have no signed-in browser available and need to sign out every browser, delete `access.json` from your Home's sign-in folder. This also cancels all unused links and codes. Look for the folder under the account that runs the Web app.
 
 - Linux: `~/.local/state/nido/access/<home key>/`
 - macOS: `~/Library/Application Support/nido/access/<home key>/`
@@ -33,4 +35,4 @@ Settings can't sign browsers out yet. To sign out every browser, delete `access.
 
 The 16-character folder name matches the one the background monitor uses for the same Home. Nido ignores `XDG_STATE_HOME` for sign-ins.
 
-If you lose access, run `nido web pair` in a terminal as the account that owns the Home and [sign in again](docs/development.md#sign-a-browser-in). Report ways to bypass the address or sign-in checks.
+Run `nido web pair` in a terminal as the account that owns the Home and [sign in again](docs/development.md#sign-a-browser-in). Report ways to bypass the address or sign-in checks.

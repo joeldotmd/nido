@@ -29,17 +29,17 @@ Keep `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`,
 
 ### Protecting sign-ins
 
-Before creating a pairing, send a random challenge to `GET /v1/health`. Require proof that the API shares the CLI's program key. Never send the key or follow redirects. A valid reply doesn't identify the program listening on that port. Another local program can relay the challenge to the API. Check only the port specified by `--port`. Without it, check only 6436 for an installed copy.
+Before the CLI creates a pairing, send a random challenge to `GET /v1/health`. Require proof that the API shares the CLI's program key. Never send the key or follow redirects. A valid reply doesn't identify the program listening on that port. Another local program can relay the challenge to the API. Check only the port specified by `--port`. Without it, check only 6436 for an installed copy.
 
-Keep the random token in an `HttpOnly`, `SameSite=Strict` cookie. HTTPS also requires `Secure` and the `__Host-` prefix. Hash the host and port into the name to avoid collisions across ports. Core expires sessions after 30 days of inactivity even though the cookie requests 400 days.
+Keep the random token in an `HttpOnly`, `SameSite=Strict` cookie. HTTPS also requires `Secure` and the `__Host-` prefix. Hash the host and port into the name to avoid collisions across ports. The cookie requests 400 days. Core enforces the Home's inactivity limit (`devices.signOutAfter`) independently. Apply the old limit before the new one so expired sessions stay expired.
 
-Close each live update stream within 30s after its browser session ends or the API key that opened it is replaced.
+When a browser signs out, cancel the unused links and codes it created and close its live update streams immediately. Keep the sign-out response open so it can clear the current browser's cookie. Close a stream within 30s if its browser session ends for any other reason or if the API key used to open it is replaced.
 
 Count code attempts by the last IP in `X-Forwarded-For` (the tunnel's entry), or `unknown` if invalid or missing. Count IPv6 visitors by /64 and IPv4 visitors by address, including IPv4-mapped IPv6 addresses. Loopback hosts share one count. Five wrong codes pause that visitor for 1m. Count each wrong guess against every pending code. Disable each code at 20 misses across visitors. Leave its link usable. Give used, expired, and invalid links the same refusal.
 
 Keep `nido/access/<home key>/` in this computer's default state folder, outside the synced Home. Ignore `XDG_STATE_HOME` so the CLI and service share sign-ins. Store only hashes of links, codes, and session tokens in `access.json`. Keep `api-key` private to the account. On Unix, replace a key found accessible to others and discard sign-ins found writable by others. Check the parent folder before tightening its permissions, including at startup. If others could write to it, discard all sign-ins and replace the key. Windows skips Unix ownership and mode checks.
 
-Record replacements, sign-outs, pairing, sign-in, and failed attempts in `record.jsonl`. Create it with mode `0600` on Unix so only this account can read or write it. Use the session ID for sign-ins. Never record a link, code, token, or key. Each API process logs up to 10 failed attempts per hour and one notice when it skips more. Once the file exceeds 1 MiB, the next append rotates it to `record.1.jsonl`.
+Record replacements, sign-outs, changes to Automatic sign-out, pairing, sign-in, and failed attempts in `record.jsonl`. Create it with mode `0600` on Unix so only this account can read or write it. Use the session ID for sign-ins. Never record a link, code, token, or key. Each API process logs up to 10 failed attempts per hour and one notice when it skips more. Once the file exceeds 1 MiB, the next append rotates it to `record.1.jsonl`.
 
 ### Protected changes
 
