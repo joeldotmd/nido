@@ -1,0 +1,364 @@
+// Runs a Collection's view over its items: the filter, then the sort, then the groups. Reading
+// only; nothing here writes.
+//
+// - `is-not` keeps every item `is` leaves out, empty ones included. A value that doesn't fit its
+//   field's type matches no `is`, `has` or `in-group`.
+// - An empty filter group keeps every item, so a filter whose conditions couldn't be read hides
+//   nothing.
+// - Dates relative to today: `today`, `this-week` (the week starts on Monday, `WEEK_STARTS_ON`),
+//   and `overdue`, before today whatever the status.
+// - Empty values sort last, ascending or descending, but an empty checkbox sorts as unchecked.
+//   Choices sort in their field's order, and statuses by group (To do, In progress, Done), then in
+//   their field's order. Unlisted ones come after the listed. Ties go to the title, then the path.
+// - Values that don't fit their field sort after those that do, by their text. A list or a group of
+//   values counts as no text, so those tie.
+// - A board's groups: one per choice in that order. On a choice field, then one per unlisted value
+//   and the empty one; on a status field, those two come first, so Done's statuses come last.
+
+import type { CollectionView, FilterCondition, FilterGroup } from "./collection-views.js";
+import {
+  isCalendarDate,
+  STATUS_GROUPS,
+  type FieldChoice,
+  type FieldDefinition,
+} from "./field-definitions.js";
+import type { FieldValue, PageField } from "./page-fields.js";
+
+/** The day `this-week` starts on: 0 for Sunday to 6 for Saturday. Monday, as ISO 8601 has it. */
+export const WEEK_STARTS_ON = 1;
+
+/** What a view needs of an item. */
+export interface ViewItem {
+  /** Nest-relative path, for a steady order between items with the same title. */
+  path: string;
+  title: string;
+  fields: PageField[];
+}
+
+export interface ViewGroup {
+  /** The choice's name, or null for the items with no value. */
+  value: string | null;
+  /** The field's choice; null for an unlisted value and for the empty group. */
+  choice: FieldChoice | null;
+  listed: boolean;
+  /** Its items' paths, in the view's order. Each item is once in the run's `items`. */
+  paths: string[];
+}
+
+export interface ViewRun<Item extends ViewItem> {
+  /** The items the filter keeps, in the view's order. */
+  items: Item[];
+  /** The groups, for a board or a view with `group`; null otherwise. */
+  group: { field: string; groups: ViewGroup[] } | null;
+  /** A board with no status or single choice field to group by asks which field to use. */
+  needsGroupField: boolean;
+}
+
+export interface RunViewOptions {
+  /** The day the view runs on, as `2027-01-14`, in the reader's own time zone. */
+  today: string;
+  weekStartsOn?: number;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const dayOf = (date: string) => new Date(`${date}T00:00:00Z`);
+const dateOf = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+/** Throws a `RangeError` unless `weekStartsOn` is a whole day from 0, Sunday, to 6, Saturday. */
+function checkWeekStart(weekStartsOn: number) {
+  if (!Number.isInteger(weekStartsOn) || weekStartsOn < 0 || weekStartsOn > 6) {
+    throw new RangeError(`The week can't start on day ${weekStartsOn}: use 0, Sunday, to 6.`);
+  }
+}
+
+/**
+ * Throws a `RangeError` unless `today` is a calendar date as `2027-01-14` and the week starts on a
+ * day from 0 to 6.
+ */
+export function checkRunOptions(options: RunViewOptions) {
+  if (!isCalendarDate(options.today)) {
+    throw new RangeError(`"${options.today}" isn't a date as 2027-01-14.`);
+  }
+  // Only a missing day means Monday: null, from outside TypeScript, is refused.
+  checkWeekStart(options.weekStartsOn === undefined ? WEEK_STARTS_ON : options.weekStartsOn);
+}
+
+/** The first and last day of the week `date` is in. */
+export function weekOf(date: string, weekStartsOn = WEEK_STARTS_ON) {
+  checkWeekStart(weekStartsOn);
+  const day = dayOf(date);
+  const back = (day.getUTCDay() - weekStartsOn + 7) % 7;
+  const first = day.getTime() - back * DAY_MS;
+  return { first: dateOf(first), last: dateOf(first + 6 * DAY_MS) };
+}
+
+/** The field named `name` on `item`, or an empty value when the item has none. */
+function valueOf(item: ViewItem, name: string): FieldValue {
+  return item.fields.find((field) => field.name === name)?.value ?? { kind: "empty" };
+}
+
+function matchesDate(date: string, wanted: string, options: RunViewOptions): boolean {
+  if (wanted === "today") return date === options.today;
+  if (wanted === "overdue") return date < options.today;
+  if (wanted === "this-week") {
+    const week = weekOf(options.today, options.weekStartsOn);
+    return date >= week.first && date <= week.last;
+  }
+  return date === wanted;
+}
+
+/** Whether `value` is what an `is` condition looks for. */
+function isValue(value: FieldValue, wanted: FilterCondition["value"], options: RunViewOptions) {
+  switch (value.kind) {
+    case "text":
+      return value.text === wanted;
+    case "url":
+      return value.url === wanted;
+    case "number":
+      return value.number === wanted;
+    case "checkbox":
+      return value.checked === wanted;
+    case "date":
+      return typeof wanted === "string" && matchesDate(value.date, wanted, options);
+    case "choice":
+      return value.choice === wanted;
+    case "empty":
+      // An empty checkbox is unchecked.
+      return wanted === false;
+    case "choices":
+    case "written":
+      return false;
+  }
+}
+
+function statusGroup(field: FieldDefinition | undefined, value: FieldValue) {
+  if (value.kind !== "choice") return null;
+  return field?.choices.find((choice) => choice.name === value.choice)?.group ?? null;
+}
+
+function matches(
+  item: ViewItem,
+  part: FilterCondition | FilterGroup,
+  fields: readonly FieldDefinition[],
+  options: RunViewOptions,
+): boolean {
+  if ("match" in part) {
+    if (part.parts.length === 0) return true;
+    const test = (inner: FilterCondition | FilterGroup) => matches(item, inner, fields, options);
+    return part.match === "all" ? part.parts.every(test) : part.parts.some(test);
+  }
+  const value = valueOf(item, part.field);
+  const field = fields.find((known) => known.name === part.field);
+  switch (part.op) {
+    case "is":
+      return isValue(value, part.value, options);
+    case "is-not":
+      return !isValue(value, part.value, options);
+    case "has":
+      return value.kind === "choices" && value.choices.includes(String(part.value));
+    case "in-group":
+      return statusGroup(field, value) === part.value;
+    case "not-in-group":
+      return statusGroup(field, value) !== part.value;
+  }
+}
+
+/** Text in order, numbers read as numbers, case ignored. */
+export const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/** `field`'s choices in order: a status field's by group, then as written in each group. */
+function orderedChoices(field: FieldDefinition): FieldChoice[] {
+  if (field.type !== "status") return [...field.choices];
+  const rank = (choice: FieldChoice) =>
+    choice.group === null ? STATUS_GROUPS.length : STATUS_GROUPS.indexOf(choice.group);
+  // The sort is stable, so each group keeps its choices as written.
+  return [...field.choices].sort((a, b) => rank(a) - rank(b));
+}
+
+// Each field's choices to their place in order, so a sort doesn't order them at each comparison.
+const ranks = new WeakMap<FieldDefinition, Map<string, number>>();
+
+/** Where `choice` is in `field`'s ordered choices; unlisted ones come after the listed. */
+function choiceRank(field: FieldDefinition | undefined, choice: string): number {
+  if (field === undefined) return Number.POSITIVE_INFINITY;
+  let rank = ranks.get(field);
+  if (rank === undefined) {
+    rank = new Map();
+    // A name written twice keeps its first place.
+    for (const [at, known] of orderedChoices(field).entries()) {
+      if (!rank.has(known.name)) rank.set(known.name, at);
+    }
+    ranks.set(field, rank);
+  }
+  return rank.get(choice) ?? Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Where a value goes whichever way the sort runs: 0 for most, 1 for an unlisted choice or a value
+ * that doesn't fit its type, 2 for an empty one.
+ */
+function place(field: FieldDefinition | undefined, value: FieldValue): number {
+  if (value.kind === "empty") return 2;
+  if (value.kind === "written") return 1;
+  const first =
+    value.kind === "choice" ? value.choice : value.kind === "choices" ? value.choices[0] : null;
+  return first !== null &&
+    first !== undefined &&
+    choiceRank(field, first) === Number.POSITIVE_INFINITY
+    ? 1
+    : 0;
+}
+
+/** Compares two values of `field` in the same place, as the ascending order has them. */
+function compareValues(field: FieldDefinition | undefined, a: FieldValue, b: FieldValue): number {
+  if (place(field, a) !== 0) return collator.compare(textOf(a), textOf(b));
+  if (a.kind === "number" && b.kind === "number") return a.number - b.number;
+  if (a.kind === "checkbox" && b.kind === "checkbox") return Number(a.checked) - Number(b.checked);
+  if (a.kind === "date" && b.kind === "date") return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+  if (a.kind === "choice" && b.kind === "choice") {
+    return choiceRank(field, a.choice) - choiceRank(field, b.choice);
+  }
+  if (a.kind === "choices" && b.kind === "choices") {
+    // Choice by choice, in the field's order; an unlisted one after the listed.
+    for (let index = 0; index < Math.min(a.choices.length, b.choices.length); index += 1) {
+      const difference =
+        choiceRank(field, a.choices[index]!) - choiceRank(field, b.choices[index]!);
+      if (difference !== 0 && !Number.isNaN(difference)) return Math.sign(difference);
+    }
+    return a.choices.length - b.choices.length;
+  }
+  return collator.compare(textOf(a), textOf(b));
+}
+
+/**
+ * A written value's text, or none for a list or a group of values. Those aren't written out: with
+ * YAML's aliases, one can hold itself, or a short file can repeat one millions of times.
+ */
+function plainText(written: unknown): string {
+  return typeof written === "string" || typeof written === "number" || typeof written === "boolean"
+    ? String(written)
+    : "";
+}
+
+function textOf(value: FieldValue): string {
+  switch (value.kind) {
+    case "text":
+      return value.text;
+    case "url":
+      return value.url;
+    case "number":
+      return String(value.number);
+    case "checkbox":
+      return String(value.checked);
+    case "date":
+      return value.date;
+    case "choice":
+      return value.choice;
+    case "choices":
+      return value.choices.join(", ");
+    case "written":
+      return plainText(value.written);
+    case "empty":
+      return "";
+  }
+}
+
+/**
+ * The value an item sorts by: an empty checkbox is unchecked, as in a filter, whether the
+ * Collection or the item itself defines the field.
+ */
+function sortValue(item: ViewItem, field: FieldDefinition | undefined, name: string): FieldValue {
+  const own = item.fields.find((known) => known.name === name);
+  const value = own?.value ?? { kind: "empty" };
+  const type = field?.type ?? own?.definition?.type;
+  return value.kind === "empty" && type === "checkbox"
+    ? { kind: "checkbox", checked: false }
+    : value;
+}
+
+function sortItems<Item extends ViewItem>(
+  items: Item[],
+  view: CollectionView,
+  fields: readonly FieldDefinition[],
+): Item[] {
+  return [...items].sort((a, b) => {
+    for (const sort of view.sort) {
+      const field = fields.find((known) => known.name === sort.field);
+      const [left, right] = [sortValue(a, field, sort.field), sortValue(b, field, sort.field)];
+      const placed = place(field, left) - place(field, right);
+      if (placed !== 0) return placed;
+      if (left.kind === "empty") continue;
+      const compared = compareValues(field, left, right);
+      if (compared !== 0) return sort.order === "ascending" ? compared : -compared;
+    }
+    return collator.compare(a.title, b.title) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  });
+}
+
+/** The field a view's items are grouped by: its `group`, else a board's first status field. */
+function groupField(view: CollectionView, fields: readonly FieldDefinition[]) {
+  if (view.group !== null) return fields.find((field) => field.name === view.group) ?? null;
+  if (view.layout !== "board") return null;
+  return (
+    fields.find((field) => field.type === "status") ??
+    fields.find((field) => field.type === "single-choice") ??
+    null
+  );
+}
+
+function groupItems<Item extends ViewItem>(field: FieldDefinition, items: Item[]): ViewGroup[] {
+  const listed: ViewGroup[] = orderedChoices(field).map((choice) => ({
+    value: choice.name,
+    choice,
+    listed: true,
+    paths: [],
+  }));
+  const unlisted = new Map<string, ViewGroup>();
+  const empty: ViewGroup = { value: null, choice: null, listed: false, paths: [] };
+  for (const item of items) {
+    const value = valueOf(item, field.name);
+    // A value that isn't one choice, such as a list, goes with the empty ones.
+    if (value.kind !== "choice") {
+      empty.paths.push(item.path);
+      continue;
+    }
+    const group = listed.find((known) => known.value === value.choice);
+    if (group) {
+      group.paths.push(item.path);
+      continue;
+    }
+    const found = unlisted.get(value.choice) ?? {
+      value: value.choice,
+      choice: null,
+      listed: false,
+      paths: [],
+    };
+    found.paths.push(item.path);
+    unlisted.set(value.choice, found);
+  }
+  const others = [...unlisted.values()].sort((a, b) =>
+    collator.compare(a.value ?? "", b.value ?? ""),
+  );
+  return field.type === "status" ? [empty, ...others, ...listed] : [...listed, ...others, empty];
+}
+
+/** `view` run over `items`, with `fields` as the Collection defines them. */
+export function runView<Item extends ViewItem>(
+  view: CollectionView,
+  fields: readonly FieldDefinition[],
+  items: readonly Item[],
+  options: RunViewOptions,
+): ViewRun<Item> {
+  checkRunOptions(options);
+  const { filter } = view;
+  const kept =
+    filter === null ? [...items] : items.filter((item) => matches(item, filter, fields, options));
+  const sorted = sortItems(kept, view, fields);
+  const field = groupField(view, fields);
+  return {
+    items: sorted,
+    group: field === null ? null : { field: field.name, groups: groupItems(field, sorted) },
+    needsGroupField: field === null && view.layout === "board",
+  };
+}
