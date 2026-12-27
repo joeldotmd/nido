@@ -36,8 +36,8 @@ type Loaded = { timeline: ChatTimeline | null; error: unknown; loads: number };
  *
  * Concurrent calls to `loadOlder(limit?)` share one request. On success it resolves once the
  * older window is in the timeline. We discard the result if the oldest row changed meanwhile.
- * `older` reports progress or failure. The app can wrap the state update with `drawOlder`
- * to keep the reader's place as the rows appear.
+ * `drawOlder` wraps every update to `older` so the app can keep the reader's place when
+ * placeholders, an error row, or older messages replace one another.
  */
 export function useChatStream(
   host: ChatsHost,
@@ -142,7 +142,7 @@ export function useChatStream(
         const { signal } = closed.current;
         const before = current.current?.hasMore ? oldestRowId(current.current) : null;
         if (before === null) return;
-        setOlder({ loading: true, error: null });
+        latest.current.drawOlder(() => setOlder({ loading: true, error: null }));
         try {
           const window = await loadOlderWindow(host, threadId, before, signal, limit);
           const now = current.current;
@@ -155,12 +155,17 @@ export function useChatStream(
             setOlder(IDLE);
           });
         } catch (error) {
-          if (!signal.aborted) setOlder({ loading: false, error });
+          if (signal.aborted) return;
+          latest.current.drawOlder(() => setOlder({ loading: false, error }));
         }
       };
-      loadingOlder.current ??= load().finally(() => {
-        loadingOlder.current = null;
-      });
+      // Start in a microtask so loadingOlder.current holds the promise before drawOlder
+      // runs synchronously. Otherwise the draw can trigger a second request.
+      loadingOlder.current ??= Promise.resolve()
+        .then(load)
+        .finally(() => {
+          loadingOlder.current = null;
+        });
       return loadingOlder.current;
     },
     [host, threadId],
