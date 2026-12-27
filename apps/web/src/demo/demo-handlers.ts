@@ -21,6 +21,7 @@ import {
 import {
   changeDemoChat,
   followDemoChat,
+  retryDemoTurn,
   sendDemoMessage,
   startDemoChat,
   startedDemoChat,
@@ -376,6 +377,24 @@ export const demoHandlers = [
     const answer = typeof params.id === "string" ? sendDemoMessage(params.id, key, text) : null;
     return answer ? HttpResponse.json(answer) : notFound("thread-not-found");
   }),
+  http.post(
+    "/v1/nests/:nestId/chats/threads/:id/turns/:turnId/retry",
+    async ({ request, params }) => {
+      if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+      const { id, turnId } = params;
+      const body = await bodyOf(request);
+      const key = typeof body === "object" && body !== null ? Reflect.get(body, "key") : undefined;
+      if (typeof key !== "string") return invalidRequest();
+      if (typeof id !== "string" || typeof turnId !== "string") return notFound("thread-not-found");
+      const answer = retryDemoTurn(id, turnId, key);
+      if (answer === null) return notFound("thread-not-found");
+      if (answer !== false) return HttpResponse.json(answer);
+      return HttpResponse.json(
+        { error: { code: "retry-not-offered", message: "That reply can't be tried again." } },
+        { status: 409 },
+      );
+    },
+  ),
   http.post("/v1/nests/:nestId/chats/threads/:id/stop", ({ params }) => {
     if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
     const answer = typeof params.id === "string" ? stopDemoChat(params.id) : null;

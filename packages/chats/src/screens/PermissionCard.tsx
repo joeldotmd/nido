@@ -2,8 +2,8 @@ import { Button, UiIcon } from "@nido/ui";
 import { useId, useRef, useState } from "react";
 import type { PendingRequest, RequestAnswer } from "../contract";
 
-/** Why an answer failed, in the server's or the app's own words. */
-const reasonOf = (error: unknown) =>
+/** Show the original error message unless it’s empty or missing. */
+export const reasonOf = (error: unknown) =>
   error instanceof Error && error.message !== "" ? error.message : "Something went wrong.";
 
 const pill = "rounded-full max-sm:h-11 max-sm:flex-1";

@@ -137,6 +137,61 @@ describe("a chat in its tab", () => {
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
+  it("offers Retry under the last reply alone, and keeps its key when a retry fails", async () => {
+    const [turn] = recorded.timeline.turns;
+    const second = "00000000-0000-7000-8000-0000000000f2";
+    const stopped = { ...turn!, status: "stopped", stopReason: "cancelled" };
+    const keys: unknown[] = [];
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+        HttpResponse.json({
+          ...recorded.timeline,
+          // The retry stopped before its first row arrived. Its footer still needs to appear.
+          turns: [stopped, { ...stopped, id: second, retryOf: turn!.id }],
+        }),
+      ),
+      http.post("/v1/nests/:nestId/chats/threads/:id/turns/:turnId/retry", async (sent) => {
+        expect(sent.params.turnId).toBe(second);
+        keys.push(await sent.request.json());
+        return HttpResponse.json(
+          { error: { code: "internal-error", message: "Unable to write the chat." } },
+          { status: 500 },
+        );
+      }),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const retry = await screen.findByRole("button", { name: "Retry" }, firstPage);
+    expect(screen.getAllByText("Stopped")).toHaveLength(2);
+    fireEvent.click(retry);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Unable to send: Unable to write the chat.",
+    );
+    expect(keys).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[1]).toEqual(keys[0]);
+  });
+
+  it("stops a demo reply and retries it as a new reply to the same message", async () => {
+    renderNido(`${nest}/chats/${chatId}`);
+    const box = await screen.findByRole("textbox", { name: /^Message / }, firstPage);
+    const stream = await chatStream();
+    expect(stream).toBeDefined();
+    const threads = `/v1/nests/${demoAnswers.nest.id}/chats/threads/${chatId}`;
+    const post = async (path: string, body: object) =>
+      (await fetch(`${threads}${path}`, { method: "POST", body: JSON.stringify(body) })).json();
+    expect(box).toBeInTheDocument();
+    const sent = await post("/messages", { key: "demo-key-1", text: "Ping" });
+    expect(await post(`/turns/${sent.turnId}/retry`, { key: "demo-key-2" })).toMatchObject({
+      error: { code: "retry-not-offered" },
+    });
+    await post("/stop", {});
+    const retried = await post(`/turns/${sent.turnId}/retry`, { key: "demo-key-2" });
+    expect(retried).toMatchObject({ key: "demo-key-2", queued: false });
+    const again = await post(`/turns/${sent.turnId}/retry`, { key: "demo-key-3" });
+    expect(again).toEqual(retried);
+  });
+
   it("says when the window can't load again after a resync, and picks up from Try again", async () => {
     let reads = 0;
     server.use(

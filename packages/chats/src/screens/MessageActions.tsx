@@ -74,3 +74,13 @@ export function CopyReply({ text }: { text: string | (() => Promise<string>) }) 
     </>
   );
 }
+
+/** Resends the original message when the last reply ends early. */
+export function RetryReply({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Button variant="outline" size="sm" onClick={onRetry}>
+      <UiIcon icon="ui.chats.retry" />
+      Retry
+    </Button>
+  );
+}

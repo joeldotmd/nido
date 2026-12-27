@@ -49,18 +49,30 @@ test("a reply that fails after some text keeps the text, and says why after it",
   ).toBeVisible();
 });
 
-test("a reply whose agent dies keeps its text, and says the connection broke", async ({
+test("a reply whose agent dies keeps its text, and says why, and Retry answers the message", async ({
   page,
   nido,
 }) => {
   await page.goto(nido.nestPath);
   await startChat(page, nido.at("resources"), "crash");
-  // The visible line comes before the screen reader announcement.
-  const line = page
-    .getByText("Connection interrupted. Check your connection and try again.", { exact: true })
-    .first();
+  const line = page.getByText("Connection interrupted. Check your connection and try again.", {
+    exact: true,
+  });
   await expect(page.getByText("Starting", { exact: true })).toBeVisible();
-  await expect(line).toBeVisible();
+  // The visible line comes before the screen reader announcement.
+  await expect(line.first()).toBeVisible();
+
+  // Both attempts share one message. Once the second reply finishes, neither offers Retry.
+  const retry = page.getByRole("button", { name: "Retry" });
+  await retry.click();
+  const twoAttempts = async () => {
+    await expect(page.getByText("pong", { exact: true })).toBeVisible();
+    await expect(page.getByText("Starting", { exact: true })).toBeVisible();
+    await expect(line).toHaveCount(1);
+    await expect(retry).toHaveCount(0);
+    await expect(page.getByRole("paragraph").filter({ hasText: /^crash$/ })).toHaveCount(1);
+  };
+  await twoAttempts();
   await page.reload();
-  await expect(line).toBeVisible();
+  await twoAttempts();
 });

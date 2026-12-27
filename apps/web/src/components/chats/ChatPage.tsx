@@ -1,11 +1,15 @@
 import {
   answerRequest,
+  canRetry,
   chatStatus,
   liveTodoList,
   loadStep,
+  newMessageKey,
   repliedWords,
+  retryTurn,
   sendMessage,
   stopChat,
+  type ChatsHost,
 } from "@nido/chats/client";
 import { agentInstalled } from "@nido/chats/client";
 import {
@@ -33,15 +37,17 @@ import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useDraft } from "./use-draft";
 
 /**
- * A chat in its own tab, named after the chat and kept live while it shows (`useChatStream`), with
- * a message box at the bottom. The status line above it shows the agent's activity with the
- * indicator chosen in Settings. Pending requests appear above the box, oldest first.
- * A failed load offers Try again. If the event history is lost and reloading fails, the error
- * appears above the chat and updates pause until the user retries.
- * A step opens its details from the steps route: under its row, or on a phone in a sheet.
- * The Finished replies setting determines whether notes stay visible when steps fold.
- * While the agent works, the page can show the list above the message box or show
- * a strip there and keep the list in the reply.
+ * Keeps the chat live while its tab is visible. If the last reply ended early, Retry sends
+ * the same message again and shows the new reply below the first attempt.
+ *
+ * Try again reloads a chat that failed to load. If the stream loses its history and the reload
+ * fails, the error appears above the chat and updates pause until the reload succeeds.
+ *
+ * The status line uses the activity indicator chosen in Settings. The oldest pending request
+ * appears above the message box. While the agent works, the to-do list can appear there or
+ * stay in the reply with a progress strip above the box.
+ * Step details open below the step or in a sheet on phones. The Finished replies setting
+ * controls whether notes stay visible when steps collapse.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -69,7 +75,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
     return turnAgent === null ? "The agent" : nameOf(turnAgent);
   };
   // Loading only the newest rows can cut off the start of the oldest visible reply.
-  // Without row 0 (the user's message), pass null to avoid copying a partial reply.
+  // Hide Copy until row 0 is loaded. On a retry, that row belongs to the reply itself.
   const startsLoaded = (turnId: string) =>
     timeline?.items.some(({ id }) => id === `${turnId}:0`) ?? false;
   /** When a denied request ends the reply, its row names the agent that stopped it. */
@@ -77,6 +83,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
     timeline?.items.some(
       (item) => item.turnId === turnId && item.kind === "record" && item.endedTurn,
     ) ?? false;
+  const retryReply = useRetryReply(host, chatId);
   const draft = useDraft(chatId);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
@@ -199,13 +206,14 @@ export function ChatPage({ chatId }: { chatId: string }) {
               <LoadError subject="step" error={stepError} onRetry={retryStep} />
             )}
             turns={timeline?.turns}
-            turnFooter={({ turn, text }) => (
+            turnFooter={({ turn, text, last }) => (
               <TurnFooter
                 text={startsLoaded(turn.id) ? text : null}
                 status={turn.status}
                 stopReason={turn.stopReason}
                 agentName={turnAgentName(turn.id)}
                 explained={turn.status === "stopped" && denyStopped(turn.id)}
+                onRetry={last && canRetry(turn) ? () => retryReply(turn.id) : undefined}
               />
             )}
             finishedReplies={finishedReplies}
@@ -216,6 +224,19 @@ export function ChatPage({ chatId }: { chatId: string }) {
       )}
     </WorkspacePage>
   );
+}
+
+/**
+ * Reuse the same key for each retry of a turn in case the server started the reply
+ * but its response was lost. Let the footer show any error from the request.
+ */
+function useRetryReply(host: ChatsHost, chatId: string) {
+  const keys = useRef(new Map<string, string>());
+  return async (turnId: string) => {
+    const key = keys.current.get(turnId) ?? newMessageKey();
+    keys.current.set(turnId, key);
+    await retryTurn(host, chatId, turnId, key);
+  };
 }
 
 /** What takes keys of its own: a field, a button, a link, a menu, a list, the tabs, a dialog. */

@@ -36,7 +36,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The footer stays hidden while the turn runs or waits. If the reply ends early, a line above Copy explains why. Copy puts the reply’s Markdown on the clipboard, including notes and code blocks but excluding steps. When there’s no text or the browser withholds clipboard access, the line can still appear on its own.",
+          "The footer stays hidden while the agent works or waits. If a reply ends early, the footer explains why. Only the last reply can offer Retry. If the request fails, the reason appears below Retry. Copy includes notes and code blocks in the reply’s Markdown and leaves out steps. If there’s no text or clipboard access, Copy stays hidden.",
       },
     },
   },
@@ -159,6 +159,52 @@ export const Interrupted: Story = {
 export const OutputLimit: Story = {
   args: { text: cut, status: "finished", stopReason: "max_tokens" },
   play: showsLine("Output limit reached. Try asking Claude Agent to continue."),
+};
+
+const onRetry = fn(() => Promise.resolve());
+
+/** Tab to Retry and press Enter to resend the message. Tab again to reach Copy. */
+export const Retry: Story = {
+  args: { ...Interrupted.args, onRetry },
+  play: async ({ canvasElement }) => {
+    onRetry.mockClear();
+    const retry = within(canvasElement).getByRole("button", { name: "Retry" });
+    while (document.activeElement !== retry) await userEvent.tab();
+    await userEvent.keyboard("{Enter}");
+    await expect(onRetry).toHaveBeenCalledTimes(1);
+    await userEvent.tab();
+    await expect(within(canvasElement).getByRole("button", { name: "Copy" })).toHaveFocus();
+  },
+};
+
+/** On a phone, Retry and Copy appear side by side below the interruption message. */
+export const RetryOnPhone: Story = { ...Retry, globals: { viewport: { value: "phone" } } };
+
+/** Chats couldn’t reach the server. Press Retry again to clear the error and resend the request. */
+export const RetryNotSent: Story = {
+  args: {
+    ...Interrupted.args,
+    onRetry: fn(() => Promise.reject(new Error("Unable to connect to the server."))),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Unable to send: Unable to connect to the server.",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    await expect(args.onRetry).toHaveBeenCalledTimes(2);
+  },
+};
+
+/** The agent refused the request before sending any text. You can retry it, but there’s nothing to copy. */
+export const RetryWithoutCopy: Story = {
+  args: { text: "", status: "refused", stopReason: "refusal", onRetry },
+  play: async ({ canvasElement }) => {
+    const buttons = within(canvasElement).getAllByRole("button");
+    await expect(buttons).toHaveLength(1);
+    await expect(buttons[0]).toHaveAccessibleName("Retry");
+  },
 };
 
 /** The agent refused the request before sending any text, so there’s nothing to copy. */

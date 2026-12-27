@@ -1,5 +1,6 @@
 // The demo's live chats: each message you send gets the one recorded reply, and Stop ends it as the
 // recording's stopped reply ended. Nothing is kept past the page's life.
+import { canRetry } from "@nido/chats/client";
 import type {
   AgentChoice,
   ChatsEvent,
@@ -20,23 +21,29 @@ type LiveReply = {
   turnId: string;
   /** The turn before it, as the reply started. */
   parent: string | null;
+  retryOf?: string;
   /** The reply's turn, once its first turn event played. */
   turn: TurnRecord | null;
   stop(): void;
 };
+
+/** A retry leaves `text` empty because the original turn already shows the message. */
+type Waiting = { turnId: string; text: string; retryOf?: string };
 
 type LiveChat = {
   /** The events sent live, after the recorded ones. */
   log: ChatsEvent[];
   seq: number;
   head: ThreadHead;
-  /** The last turn's ID, the next one's parent. */
-  lastTurn: string | null;
+  /** The next turn’s parent. Only this turn can be retried. */
+  lastTurn: TurnRecord | null;
   playing: LiveReply | null;
   /** Messages sent while a reply plays, in order. */
-  queue: { turnId: string; text: string }[];
+  queue: Waiting[];
   /** Each send's answer, by its key. */
   sent: Map<string, SendMessageAnswer>;
+  /** Requests for the same turn share one retry, even with different keys. */
+  retries: Map<string, SendMessageAnswer>;
   listeners: Set<(event: ChatsEvent) => void>;
 };
 
@@ -52,10 +59,10 @@ function liveChat(thread: string): LiveChat | null {
   if (!start) return null;
   const recorded = demoChatStreams[thread] ?? [];
   let head = start;
-  let lastTurn: string | null = null;
+  let lastTurn: TurnRecord | null = null;
   for (const event of recorded) {
     if (event.type === "thread") head = event.head;
-    if (event.type === "turn") lastTurn = event.turn.id;
+    if (event.type === "turn") lastTurn = event.turn;
   }
   const chat: LiveChat = {
     log: [],
@@ -65,6 +72,7 @@ function liveChat(thread: string): LiveChat | null {
     playing: null,
     queue: [],
     sent: new Map(),
+    retries: new Map(),
     listeners: new Set(),
   };
   chats.set(thread, chat);
@@ -129,6 +137,7 @@ export function startDemoChat(
     playing: null,
     queue: [],
     sent: new Map(),
+    retries: new Map(),
     listeners: new Set(),
   };
   chats.set(head.id, chat);
@@ -136,7 +145,7 @@ export function startDemoChat(
   const answer: NewThreadAnswer = { thread: head, message: { key, turnId, queued: false } };
   chat.sent.set(key, answer.message);
   started.unshift({ head, key, answer });
-  play(chat, head.id, turnId, text);
+  play(chat, head.id, { turnId, text });
   return answer;
 }
 
@@ -222,7 +231,7 @@ function publish(chat: LiveChat, event: ChatsEvent) {
   chat.seq = sent.seq;
   chat.log.push(sent);
   if (sent.type === "thread") chat.head = sent.head;
-  if (sent.type === "turn") chat.lastTurn = sent.turn.id;
+  if (sent.type === "turn") chat.lastTurn = sent.turn;
   for (const listener of chat.listeners) listener(sent);
 }
 
@@ -230,10 +239,10 @@ const recordedTurnOf = (events: readonly ChatsEvent[]) =>
   events.find((event) => event.type === "turn")?.turn.id ?? "";
 
 /** Plays the recorded reply for `turnId` in `thread`, then the next message waiting. */
-function play(chat: LiveChat, thread: string, turnId: string, text: string) {
+function play(chat: LiveChat, thread: string, { turnId, text, retryOf }: Waiting) {
   const first = demoChatReply.events.find((event) => event.type === "turn");
-  const parent = chat.lastTurn;
-  const events = placed(demoChatReply.events, {
+  const parent = chat.lastTurn?.id ?? null;
+  const message = placed(demoChatReply.events, {
     thread,
     chat,
     turnId,
@@ -241,7 +250,8 @@ function play(chat: LiveChat, thread: string, turnId: string, text: string) {
     text,
     from: first?.type === "turn" ? Date.parse(first.turn.startedAt) : 0,
   });
-  const reply: LiveReply = { turnId, parent, turn: null, stop: () => {} };
+  const events = retryOf === undefined ? message : asRetry(message, retryOf);
+  const reply: LiveReply = { turnId, parent, retryOf, turn: null, stop: () => {} };
   chat.playing = reply;
   const last = events.at(-1);
   reply.stop = replayEvents(events, (event) => {
@@ -251,11 +261,49 @@ function play(chat: LiveChat, thread: string, turnId: string, text: string) {
   });
 }
 
+/**
+ * A retry shares the original message. Drop the recorded message row and renumber the
+ * remaining rows from 0, including references to them in text events.
+ */
+function asRetry(events: readonly ChatsEvent[], retryOf: string): ChatsEvent[] {
+  const placeBefore = (id: string) =>
+    id.replace(/:(\d+)$/, (_, place: string) => `:${Number(place) - 1}`);
+  return events.flatMap((event): ChatsEvent[] => {
+    if (event.type === "turn") return [{ ...event, turn: { ...event.turn, retryOf } }];
+    if (event.type === "text") return [{ ...event, itemId: placeBefore(event.itemId) }];
+    if (event.type !== "item") return [event];
+    if (event.item.kind === "message") return [];
+    return [{ ...event, item: { ...event.item, id: placeBefore(event.item.id) } }];
+  });
+}
+
+/**
+ * Replay the recorded reply if the last attempt ended early. Repeated requests return the
+ * same answer. Return `null` for a missing chat and `false` when Retry is unavailable.
+ */
+export function retryDemoTurn(
+  thread: string,
+  turnId: string,
+  key: string,
+): SendMessageAnswer | false | null {
+  const chat = liveChat(thread);
+  if (!chat) return null;
+  const known = chat.sent.get(key) ?? chat.retries.get(turnId);
+  if (known) return known;
+  const last = chat.lastTurn;
+  if (chat.playing || last?.id !== turnId || !canRetry(last)) return false;
+  const answer: SendMessageAnswer = { key, turnId: newTurnId(), queued: false };
+  chat.sent.set(key, answer);
+  chat.retries.set(turnId, answer);
+  play(chat, thread, { turnId: answer.turnId, text: "", retryOf: turnId });
+  return answer;
+}
+
 /** The reply ended: plays the next message waiting, if any. */
 function next(chat: LiveChat, thread: string) {
   chat.playing = null;
   const waiting = chat.queue.shift();
-  if (waiting) play(chat, thread, waiting.turnId, waiting.text);
+  if (waiting) play(chat, thread, waiting);
 }
 
 /**
@@ -275,7 +323,7 @@ export function sendDemoMessage(
   const answer: SendMessageAnswer = { key, turnId, queued: chat.playing !== null };
   chat.sent.set(key, answer);
   if (answer.queued) chat.queue.push({ turnId, text });
-  else play(chat, thread, turnId, text);
+  else play(chat, thread, { turnId, text });
   return answer;
 }
 
@@ -318,7 +366,8 @@ export function stopDemoChat(thread: string): StopAnswer | null {
     text: "",
     from: end ? Date.parse(end) : 0,
   };
-  for (const event of placed(ending, placing)) {
+  const events = placed(ending, placing);
+  for (const event of reply.retryOf === undefined ? events : asRetry(events, reply.retryOf)) {
     // The turn keeps the time it started.
     publish(
       chat,
