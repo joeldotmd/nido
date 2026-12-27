@@ -195,7 +195,7 @@ class ViewReader {
         return typeof value === "boolean"
           ? { value }
           : `${shown}, which isn't \`true\` or \`false\``;
-      // Filter by the calendar day. For a range, use the start day.
+      // Filter by the calendar day. A range matches on each of its days.
       case "date":
       case "date-time":
       case "date-range":
