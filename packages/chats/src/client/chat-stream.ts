@@ -28,16 +28,21 @@ export function followChat(
   threadId: string,
   seq: () => number,
   onEvent: (event: ChatsEvent) => void,
+  onConnection?: (open: boolean) => void,
 ): { close(): void } {
-  return host.follow(() => `/chats/events?${chatsEventsQuery(new Map([[threadId, seq()]]))}`, {
-    chats(data) {
-      let event: unknown;
-      try {
-        event = JSON.parse(data);
-      } catch {
-        return;
-      }
-      if (isChatsEvent(event)) onEvent(event);
+  return host.follow(
+    () => `/chats/events?${chatsEventsQuery(new Map([[threadId, seq()]]))}`,
+    {
+      chats(data) {
+        let event: unknown;
+        try {
+          event = JSON.parse(data);
+        } catch {
+          return;
+        }
+        if (isChatsEvent(event)) onEvent(event);
+      },
     },
-  });
+    onConnection,
+  );
 }

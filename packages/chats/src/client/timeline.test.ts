@@ -95,6 +95,11 @@ describe("a chat's timeline", () => {
   test("asks for the window again when the server has lost the events after it", () => {
     expect(play([{ thread, seq: 3, type: "resync" }]).stale).toBe(true);
   });
+
+  test("marks the timeline stale even when a resync has a lower event number", () => {
+    const held = { ...play([]), seq: 12 };
+    expect(applyChatsEvent(held, { thread, seq: 1, type: "resync" }).stale).toBe(true);
+  });
 });
 
 test("the stream continues each chat after its last number", () => {

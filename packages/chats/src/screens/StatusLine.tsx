@@ -39,11 +39,13 @@ const shapeVariables: Record<`--status-mark-${string}`, string> = {
 const markShapes: CSSProperties = shapeVariables;
 
 /**
- * Update the clock at whole-second intervals relative to the server timestamp.
+ * Update the clock at whole-second intervals relative to the server timestamp. After a pause,
+ * the next tick includes the time spent on hold.
  */
-function useNow(since: string): number {
+function useNow(since: string, held: boolean): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
+    if (held) return;
     let timer: ReturnType<typeof setTimeout>;
     const next = () => {
       const elapsed = Date.now() - Date.parse(since);
@@ -55,7 +57,7 @@ function useNow(since: string): number {
     };
     next();
     return () => clearTimeout(timer);
-  }, [since]);
+  }, [since, held]);
   return now;
 }
 
@@ -94,8 +96,6 @@ export function StatusLine({
 }
 
 function VisibleLine({ status, indicator }: { status: ChatStatus; indicator: ActivityIndicator }) {
-  const now = useNow(status.since);
-  const time = statusTime(status.since, now);
   return (
     <p
       aria-hidden="true"
@@ -106,10 +106,17 @@ function VisibleLine({ status, indicator }: { status: ChatStatus; indicator: Act
       <span dir="auto" className="text-foreground min-w-0 truncate">
         {status.words}
       </span>
-      <span className="shrink-0 tabular-nums">
-        · <span>{time.text}</span>
-      </span>
+      {status.since !== null ? <Elapsed since={status.since} held={status.held ?? false} /> : null}
     </p>
+  );
+}
+
+function Elapsed({ since, held }: { since: string; held: boolean }) {
+  const now = useNow(since, held);
+  return (
+    <span className="shrink-0 tabular-nums">
+      · <span>{statusTime(since, now).text}</span>
+    </span>
   );
 }
 

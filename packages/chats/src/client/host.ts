@@ -25,6 +25,11 @@ export type ChatsHost = {
   /**
    * Follows the server-sent events at the path `path()` gives, read again each time the stream
    * opens anew, until closed. Each named event's data goes to its handler as sent.
+   * Call `onConnection` with `true` whenever the stream opens and `false` on each error.
    */
-  follow(path: () => string, events: Record<string, (data: string) => void>): { close(): void };
+  follow(
+    path: () => string,
+    events: Record<string, (data: string) => void>,
+    onConnection?: (open: boolean) => void,
+  ): { close(): void };
 };

@@ -96,6 +96,45 @@ describe("a chat in its tab", () => {
     expect(await screen.findByText("pong")).toBeInTheDocument();
   });
 
+  it("shows Reconnecting… and displays the full reply once when updates resume", async () => {
+    // Stop just before the last text event so the reply is still in progress.
+    const half = events.findLastIndex((event) => event.type === "text");
+    renderNido(`${nest}/chats/${chatId}`);
+    const stream = await chatStream();
+    for (const event of events.slice(0, half)) act(() => stream.emit("chats", event));
+    await screen.findByText("Writing", { selector: "span" });
+
+    // Reopen immediately, then wait past 1s to catch a delayed Reconnecting… message.
+    act(() => stream.fail(0));
+    act(() => stream.emit("open", ""));
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(screen.queryByText("Reconnecting…")).toBeNull();
+
+    act(() => stream.fail(2));
+    const words = await screen.findByText("Reconnecting…", { selector: "span" }, { timeout: 3000 });
+    expect(words.parentElement?.textContent).toBe("Reconnecting…");
+
+    // Check the resume point, then replay earlier events to catch duplicate text.
+    const again = await chatStream();
+    expect(again).not.toBe(stream);
+    expect(after(again)).toBe(`${chatId}:${events[half - 1]?.seq}`);
+    act(() => again.emit("open", ""));
+    expect(screen.queryByText("Reconnecting…")).toBeNull();
+    for (const event of events) act(() => again.emit("chats", event));
+    expect(await screen.findByText("pong")).toBeInTheDocument();
+  });
+
+  it("shows Reconnecting… when a chat opens mid-reply without live updates", async () => {
+    const thread = { ...recorded.head.thread, state: "running" };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id", () => HttpResponse.json({ thread })),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const stream = await chatStream();
+    act(() => stream.fail(2));
+    await screen.findByText("Reconnecting…", { selector: "span" }, { timeout: 3000 });
+  });
+
   it("loads the window again when the server has lost the events after its number", async () => {
     let reads = 0;
     server.use(

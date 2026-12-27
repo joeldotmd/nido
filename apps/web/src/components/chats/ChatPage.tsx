@@ -2,6 +2,7 @@ import {
   answerRequest,
   canRetry,
   chatStatus,
+  connectionStatus,
   liveTodoList,
   loadStep,
   newMessageKey,
@@ -24,6 +25,7 @@ import {
 } from "@nido/chats/screens";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
+import { useApiConnection } from "@/api/api-connection";
 import { installableAgents, isChatsNotRunning, useChatAgents } from "@/api/chats-queries";
 import { WithoutTab } from "@/routes/WithoutTab";
 import { useSettings } from "@/settings/settings-context";
@@ -52,7 +54,7 @@ import { useDraft } from "./use-draft";
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
   const host = useChatsHost(nest.id);
-  const { timeline, error, retry } = useChatStream(host, chatId);
+  const { timeline, error, retry, streamDown } = useChatStream(host, chatId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
@@ -96,7 +98,11 @@ export function ChatPage({ chatId }: { chatId: string }) {
       (each) =>
         each.id === agent && (!agentInstalled(each) || progress(each.id).kind === "running"),
     ) ?? null;
-  const status = timeline === null ? null : chatStatus(timeline, turnAgentName);
+  const serverDown = useApiConnection() === "unreachable";
+  const status =
+    timeline === null
+      ? null
+      : connectionStatus(chatStatus(timeline, turnAgentName), { working, serverDown, streamDown });
   const replied = repliedWords(timeline?.turns.at(-1), turnAgentName);
   const settings = useSettings().snapshot?.values;
   const indicator = settings?.["chats.conversation.activityIndicator"] ?? "morphing-mark";

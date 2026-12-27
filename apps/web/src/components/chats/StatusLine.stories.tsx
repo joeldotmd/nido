@@ -102,6 +102,18 @@ export const LongWordsOnPhone: Story = {
   },
 };
 
+/** When only live updates drop, the chat shows “Reconnecting…” without a timer. */
+export const Reconnecting: Story = {
+  args: { status: { words: "Reconnecting…", since: null } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const words = canvas.getByText("Reconnecting…", { selector: "span" });
+    await expect(words).toBeVisible();
+    await expect(words.parentElement).toHaveTextContent(/^Reconnecting…$/);
+    await expect(canvas.getByRole("status")).toHaveTextContent(/^Reconnecting…$/);
+  },
+};
+
 /** Not working: nothing shows, and the status region is empty. */
 export const NotWorking: Story = {
   args: { status: null, replied: "Claude Code replied" },

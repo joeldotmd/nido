@@ -65,4 +65,30 @@ describe("StatusLine", () => {
     );
     expect(screen.getByText("0s")).toBeInTheDocument();
   });
+
+  it("freezes the timer, then includes the pause in the elapsed time", () => {
+    vi.useFakeTimers({ now: Date.parse(since) + 12_000 });
+    const line = (held: boolean) => (
+      <StatusLine status={{ words: "Writing", since, held }} replied={null} indicator="dot" />
+    );
+    const { rerender } = render(line(false));
+    expect(screen.getByText("12s")).toBeInTheDocument();
+    rerender(line(true));
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(screen.getByText("12s")).toBeInTheDocument();
+    rerender(line(false));
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(screen.getByText("43s")).toBeInTheDocument();
+  });
+
+  it("hides the timer when the status has no start time", () => {
+    const { container } = render(
+      <StatusLine
+        status={{ words: "Reconnecting…", since: null }}
+        replied={null}
+        indicator="dot"
+      />,
+    );
+    expect(container.querySelector("[data-indicator]")?.textContent).toBe("Reconnecting…");
+  });
 });
