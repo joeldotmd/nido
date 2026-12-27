@@ -79,6 +79,18 @@ export async function ensureManagedDirectory(
   return current;
 }
 
+/** Ignore new files in this folder without overwriting an existing `.gitignore`. */
+export async function ensureUntrackedDirectory(
+  fs: CatalogStateFileSystem,
+  nestRoot: string,
+  relativeDir: string,
+): Promise<string> {
+  const folder = await ensureManagedDirectory(fs, nestRoot, relativeDir);
+  const ignore = join(folder, ".gitignore");
+  if (!(await fs.stat(ignore))) await writeTextAtomic(fs, ignore, "*\n");
+  return folder;
+}
+
 /** Another process held the catalog lock for longer than the wait allows. */
 export class CatalogBusyError extends Error {
   constructor(nestRoot: string) {

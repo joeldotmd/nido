@@ -5,6 +5,7 @@ import {
   catalogLockPath,
   fileErrorCode,
   loadRegisteredNests,
+  nestChangesPath,
   plainFileErrorReason,
 } from "@nido/core";
 
@@ -47,14 +48,15 @@ export async function copyNestRecords(
   for (const nest of await loadRegisteredNests(homePath)) {
     const records = join(nest.rootPath, ".nido");
     if (!(await isFolder(records))) continue;
-    const lock = catalogLockPath(nest.rootPath);
+    // A ticket can disappear between listing and copying it, which would fail the copy.
+    const left = [catalogLockPath(nest.rootPath), nestChangesPath(nest.rootPath)];
     try {
       const release = await acquireCatalogLock(nest.rootPath, undefined, catalogWaitMs);
       try {
         await cp(records, join(target, nest.id), {
           recursive: true,
           verbatimSymlinks: true,
-          filter: (source) => source !== lock,
+          filter: (source) => !left.includes(source),
         });
       } finally {
         await release();

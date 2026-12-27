@@ -11,7 +11,11 @@ import {
 import { readRecordText } from "../filesystem/regular-file.js";
 import { createId, isValidUuidv7 } from "../utils/id.js";
 import type { CatalogItemsFileSystem } from "./catalog-items.js";
-import { ensureManagedDirectory, type CatalogStateFileSystem } from "./catalog-state.js";
+import {
+  ensureManagedDirectory,
+  ensureUntrackedDirectory,
+  type CatalogStateFileSystem,
+} from "./catalog-state.js";
 import type { TrashListItem } from "./content-contract.js";
 import {
   TrashAuditRecordSchema,
@@ -52,15 +56,9 @@ export async function trashFolderState(
   return found.kind === "directory" ? "folder" : "damaged";
 }
 
-/**
- * Makes the trash folder and its `.gitignore` when they're missing, so a Nest under Git never
- * commits what's in the trash. A `.gitignore` already there is left as it is.
- */
-export async function ensureTrashFolder(fs: TrashFileSystem, nestRoot: string): Promise<string> {
-  const folder = await ensureManagedDirectory(fs, nestRoot, TRASH_RELATIVE_DIR);
-  const ignore = join(folder, ".gitignore");
-  if (!(await fs.stat(ignore))) await writeTextAtomic(fs, ignore, "*\n");
-  return folder;
+/** Create the trash folder and its `.gitignore` if missing. */
+export function ensureTrashFolder(fs: TrashFileSystem, nestRoot: string): Promise<string> {
+  return ensureUntrackedDirectory(fs, nestRoot, TRASH_RELATIVE_DIR);
 }
 
 /** An entry's folder, its record and the folder that holds its item. */

@@ -46,6 +46,22 @@ Nido never writes in `.nido` or a `.git` on the user's behalf. One exception: wh
 
 Repository references and physical repository location are separate concerns.
 
+## Taking turns in a Nest
+
+**Current State**
+
+No program takes a Nest turn yet. The API uses Core's ordering rule in its own in-memory queue. The CLI and the background monitor don't share that queue.
+
+**Target Direction**
+
+Use Core's `withNestTurn` around the whole action, never in a helper another action calls. Only programs that ask for a turn on the same computer coordinate with each other. Use `takeNestTurn` when holding a turn for another process and release it in `finally`.
+
+Inside a `withNestTurn` or `withNestTurns` callback, requesting another turn throws unless an upload is placing files inside its receiving folder. For several Nests, use `withNestTurns` so every caller takes turns in the same order.
+
+Take the turn first, then the transfer or trash entry lock, the item ID lock, the catalog lock, and the file lock. Never ask for a turn while holding any of those locks.
+
+Never take a turn away from a live process, even if it hangs. Once the process exits, the next change waiting on its ticket removes it. Core sets no time limit and prints no waiting message. Pass an `AbortSignal` to cancel the wait.
+
 ## Atomicity and Recovery
 
 Use atomic/recoverable patterns where feasible:

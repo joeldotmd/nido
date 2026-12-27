@@ -5,8 +5,8 @@ import type { NestTurn } from "./nest-turn-types.js";
 export type QueuedNestTurn = { turn: NestTurn; running: boolean };
 
 /**
- * What each waiting change waits for, or null when it can start now. `queued` is in the order the
- * changes were asked for, and `turn` has clean paths (`cleanNestTurn`).
+ * Map each waiting change to the change blocking it, or null if it can start.
+ * Pass requests in arrival order with paths normalized by `cleanNestTurn`.
  *
  * Later saves can pass a move only while it waits for an upload.
  */
@@ -25,7 +25,7 @@ export function nestTurnWaits<Queued extends QueuedNestTurn>(
     let ahead: Queued | undefined;
     if (turn.kind === "alone") {
       ahead = busy.find(
-        ({ turn: other }) => other.kind === "receive" && affects(turn.paths, other.folder),
+        ({ turn: other }) => other.kind === "receive" && nestTurnAffects(turn.paths, other.folder),
       );
       if (!ahead) {
         ahead = moveAhead ?? busy.find((other) => other.turn.kind !== "receive");
@@ -36,7 +36,7 @@ export function nestTurnWaits<Queued extends QueuedNestTurn>(
       ahead = moveAhead ?? busy.find((other) => other.turn.kind === "alone");
     } else {
       ahead = [...busy, ...movesWaiting].find(
-        ({ turn: other }) => other.kind === "alone" && affects(other.paths, turn.folder),
+        ({ turn: other }) => other.kind === "alone" && nestTurnAffects(other.paths, turn.folder),
       );
     }
     waits.set(waiting, ahead ?? null);
@@ -45,7 +45,7 @@ export function nestTurnWaits<Queued extends QueuedNestTurn>(
   return waits;
 }
 
-/** The same turn with its paths as `nestTurnWaits` compares them. */
+/** Normalize paths before comparing moves with upload destinations. */
 export function cleanNestTurn(turn: NestTurn): NestTurn {
   if (turn.kind === "alone") return { kind: "alone", paths: turn.paths?.map(clean) };
   if (turn.kind === "receive") return { kind: "receive", folder: clean(turn.folder) };
@@ -65,7 +65,7 @@ function clean(path: string): string {
  * Check whether the move affects `folder` or an ancestor. Missing paths mean any folder could be
  * affected.
  */
-function affects(paths: readonly string[] | undefined, folder: string): boolean {
+export function nestTurnAffects(paths: readonly string[] | undefined, folder: string): boolean {
   if (paths === undefined) return true;
   return paths.some((path) => path === "." || folder === path || folder.startsWith(`${path}/`));
 }

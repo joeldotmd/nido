@@ -62,6 +62,22 @@ function isInUse(error: unknown, platform: NodeJS.Platform): boolean {
   return platform === "win32" && IN_USE_CODES.has(fileErrorCode(error));
 }
 
+/** Retry briefly on Windows while the file is in use. */
+export async function retryWhileInUse<Result>(
+  action: () => Promise<Result>,
+  platform: NodeJS.Platform = process.platform,
+): Promise<Result> {
+  const started = Date.now();
+  while (true) {
+    try {
+      return await action();
+    } catch (error) {
+      if (!isInUse(error, platform) || Date.now() - started > IN_USE_GRACE_MS) throw error;
+      await sleep(LOCK_POLL_MS);
+    }
+  }
+}
+
 /** What a lock file holds: its holder, nothing readable, or no file. */
 type LockRead =
   | { kind: "gone" }
@@ -95,21 +111,30 @@ async function readLock(
   }
 }
 
+/** Check the PID on each poll. Check the start time less often to detect PID reuse. */
+export function holderWatch(holder: ProcessIdentity): () => Promise<boolean> {
+  let askAt = Date.now() + FIRST_START_CHECK_MS;
+  let stopped = false;
+  return async () => {
+    if (stopped || !isProcessAlive(holder.pid)) return false;
+    if (Date.now() >= askAt) {
+      stopped = !(await isProcessRunning(holder));
+      askAt = Date.now() + START_CHECK_MS;
+    }
+    return !stopped;
+  };
+}
+
 // Track each lock by token so a new holder gets its own start time check.
 function lockWatch(): (found: LockRead) => Promise<boolean> {
-  let last: { token: string; askAt: number; stopped: boolean } | undefined;
+  let last: { token: string; running: () => Promise<boolean> } | undefined;
   return async (found) => {
     if (found.kind === "gone") return false;
     if (found.kind === "unreadable") return found.young;
-    if (!isProcessAlive(found.process.pid)) return false;
     if (last?.token !== found.token) {
-      last = { token: found.token, askAt: Date.now() + FIRST_START_CHECK_MS, stopped: false };
+      last = { token: found.token, running: holderWatch(found.process) };
     }
-    if (!last.stopped && Date.now() >= last.askAt) {
-      last.stopped = !(await isProcessRunning(found.process));
-      last.askAt = Date.now() + START_CHECK_MS;
-    }
-    return !last.stopped;
+    return last.running();
   };
 }
 
@@ -161,18 +186,14 @@ async function removeOwnLock(
   token: string,
   platform: NodeJS.Platform,
 ): Promise<void> {
-  const started = Date.now();
-  while (true) {
-    try {
+  try {
+    await retryWhileInUse(async () => {
       const text = await readRecordText(fs, path);
       if (text === null) return;
       if (ProcessLockSchema.parse(JSON.parse(text)).token === token) await fs.remove(path);
-      return;
-    } catch (error) {
-      // Missing/replaced lock is not ours to remove.
-      if (!isInUse(error, platform) || Date.now() - started > IN_USE_GRACE_MS) return;
-      await sleep(LOCK_POLL_MS);
-    }
+    }, platform);
+  } catch {
+    // Missing/replaced lock is not ours to remove.
   }
 }
 

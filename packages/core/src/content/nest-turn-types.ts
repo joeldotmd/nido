@@ -1,11 +1,33 @@
 /** How a change shares its Nest with other changes. Paths are Nest-relative. */
 export type NestTurn =
   /**
-   * Without other `alone` or `together` changes. `paths` are what it moves or removes; without
-   * them it waits for every upload.
+   * Runs without other `alone` or `together` changes. List the paths this change moves
+   * or removes. Omitting them makes it wait for every upload.
    */
   | { kind: "alone"; paths?: readonly string[] }
-  /** Beside others of its kind, never beside an `alone` change. */
+  /** Can overlap other `together` changes and uploads. */
   | { kind: "together" }
-  /** Receives an upload's files into `folder`. Only a change to it or a folder above it waits. */
+  /** Blocks moves of the upload folder or its ancestors while files arrive. */
   | { kind: "receive"; folder: string };
+
+/** Only show known labels. Ticket text may come from another version. */
+export const CHANGE_WORDS = ["change", "save", "upload"] as const;
+export type ChangeWord = (typeof CHANGE_WORDS)[number];
+
+/** Identifies the change blocking this request. */
+export type ChangeAhead = {
+  /** Null if the label is missing or unknown. */
+  what: ChangeWord | null;
+  /** Null when its ticket can't be read. */
+  pid: number | null;
+};
+
+export type NestTurnOptions = {
+  what: ChangeWord;
+  /** Cancels only the wait. Without a signal, the wait has no time limit. */
+  signal?: AbortSignal;
+  /** Called when a new ticket has to wait. */
+  onWait?: (ahead: ChangeAhead) => void;
+};
+
+export type HeldNestTurn = { release(): Promise<void> };

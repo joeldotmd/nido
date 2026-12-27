@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { cleanNestTurn, nestTurnWaits } from "./nest-turn-rule.js";
 import type { NestTurn } from "./nest-turn-types.js";
 
-/** Changes in one Nest, started by the rule as they're asked for and as others end. */
+/** Recheck the queue whenever a change arrives or finishes. */
 function changes() {
   let queued: { name: string; turn: NestTurn; running: boolean }[] = [];
   const started: string[] = [];
@@ -18,7 +18,6 @@ function changes() {
     next();
   };
   return {
-    /** The names in the order they started. */
     started,
     move: (name: string, paths?: readonly string[]) => ask(name, { kind: "alone", paths }),
     save: (name: string) => ask(name, { kind: "together" }),
@@ -27,7 +26,6 @@ function changes() {
       queued = queued.filter((change) => change.name !== name);
       next();
     },
-    /** The change that `name` waits for. */
     ahead: (name: string) =>
       [...nestTurnWaits(queued)].find(([change]) => change.name === name)?.[1]?.name,
   };
