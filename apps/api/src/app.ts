@@ -9,6 +9,7 @@ import { registerContentRoutes } from "./content-routes.js";
 import { registerCreateRoutes } from "./create-routes.js";
 import { NestQueue } from "./nest-queue.js";
 import { registerPageTitleRoutes } from "./page-title-routes.js";
+import { PathLog } from "./path-log.js";
 import { errorReply } from "./error-reply.js";
 import { registerFileRoutes } from "./file-routes.js";
 import { registerHomeRoutes, type HomeRoutesOptions } from "./home-routes.js";
@@ -69,8 +70,13 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   app.addHook("preClose", async () => {
     hub.close();
   });
-  const catalogs = createKeptCatalogs(hub, headCache);
-  const idMaps = createKeptIdMaps(hub, catalogs);
+  // Share one path log across routes. Each Nest has its own count.
+  // Use the same queue for all routes that write to item folders. See `nest-queue.ts`.
+  const moves = new NestQueue();
+  // Use the same queue so a read can finish even when paths keep changing.
+  const counts = new PathLog({ queue: moves });
+  const catalogs = createKeptCatalogs(hub, headCache, counts);
+  const idMaps = createKeptIdMaps(hub, catalogs, counts);
   // A lookup by ID that misses an item its record says is there refreshes the catalog once.
   const refresh = createLookupRefresh();
   // Move previews live in memory only; a restart forgets them.
@@ -81,26 +87,31 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   await registerHomeRoutes(app, options);
   await registerNestRoutes(app, options);
   await registerContentRoutes(app, options);
-  await registerItemRoutes(app, { homePath: options.homePath, headCache, idMaps, catalogs });
-  // Use the same queue for all routes that write to item folders. See `nest-queue.ts`.
-  const moves = new NestQueue();
+  await registerItemRoutes(app, {
+    homePath: options.homePath,
+    headCache,
+    idMaps,
+    catalogs,
+    counts,
+  });
   await registerItemLookupRoutes(app, {
     homePath: options.homePath,
     headCache,
     idMaps,
     refresh,
     moves,
+    counts,
   });
-  await registerCatalogRoutes(app, { homePath: options.homePath, headCache, catalogs });
+  await registerCatalogRoutes(app, { homePath: options.homePath, headCache, catalogs, counts });
   await registerNestEventRoutes(app, { homePath: options.homePath, hub });
   // Audio details for the files someone opens; rebuildable, so dropped on close.
   const audioDetailsCache = createAudioDetailsCache();
   app.addHook("onClose", async () => {
     audioDetailsCache.clear();
   });
-  await registerFileRoutes(app, { homePath: options.homePath, audioDetailsCache });
+  await registerFileRoutes(app, { homePath: options.homePath, audioDetailsCache, counts });
   await registerPageDocumentRoutes(app, { homePath: options.homePath, idMaps });
-  await registerCollectionRoutes(app, { homePath: options.homePath, idMaps });
+  await registerCollectionRoutes(app, { homePath: options.homePath, idMaps, counts });
   const pageQueue = createPageQueue();
   await registerPageFieldRoutes(app, { homePath: options.homePath, pageQueue, moves });
   await registerCollectionSettingsRoutes(app, {
@@ -108,11 +119,12 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
     idMaps,
     pageQueue,
     moves,
+    counts,
   });
-  await registerUploadRoutes(app, { homePath: options.homePath, moves });
-  await registerTrashRoutes(app, { homePath: options.homePath, idMaps, moves });
-  await registerCreateRoutes(app, { homePath: options.homePath, moves });
-  await registerPageTitleRoutes(app, { homePath: options.homePath, idMaps, moves });
+  await registerUploadRoutes(app, { homePath: options.homePath, moves, counts });
+  await registerTrashRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
+  await registerCreateRoutes(app, { homePath: options.homePath, moves, counts });
+  await registerPageTitleRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
   await registerPageSaveRoutes(app, {
     homePath: options.homePath,
     headCache,
@@ -120,6 +132,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
     refresh,
     moves,
     pageQueue,
+    counts,
   });
   // The Nests with a move or a finish running, one at a time each.
   const movingNests = new Set<string>();
@@ -129,8 +142,15 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
     movingNests,
     idMaps,
     moves,
+    counts,
   });
-  await registerTransferRoutes(app, { homePath: options.homePath, movingNests, idMaps, moves });
+  await registerTransferRoutes(app, {
+    homePath: options.homePath,
+    movingNests,
+    idMaps,
+    moves,
+    counts,
+  });
   await registerSettingsRoutes(app, options);
   await registerChatsRoutes(app, {
     homePath: options.homePath,

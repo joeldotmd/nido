@@ -172,6 +172,60 @@ describe("NestQueue", () => {
     expect(log).toEqual(["upload into x", "move anything"]);
   });
 
+  test("calls a hint function at each scan, so a path a move ahead changed holds back an upload into it", async () => {
+    const queue = new NestQueue();
+    const log: string[] = [];
+    const [rename, upload, title] = ["move shelf", "upload into rack/box", "title shelf/box"].map(
+      (name) => task(log, name),
+    );
+    let box = "shelf/box";
+    void queue.run("nest", rename!.run, ["shelf"]);
+    void queue.stage("nest", "rack/box", upload!.run);
+    void queue.run("nest", title!.run, () => [box]);
+    await settle();
+    expect(log).toEqual(["move shelf", "upload into rack/box"]);
+    // The log has the move before the task ends, so the next scan sees the new path.
+    box = "rack/box";
+    rename!.end();
+    await settle();
+    expect(log).toEqual(["move shelf", "upload into rack/box"]);
+    upload!.end();
+    await settle();
+    expect(log).toEqual(["move shelf", "upload into rack/box", "title shelf/box"]);
+  });
+
+  test("follows a stage's folder until it starts, then keeps the one it started with", async () => {
+    const queue = new NestQueue();
+    const log: string[] = [];
+    const [rename, upload, later] = ["move shelf", "upload", "move rack"].map((name) =>
+      task(log, name),
+    );
+    let folder = "shelf/box";
+    let started = "";
+    void queue.run("nest", rename!.run, ["shelf"]);
+    void queue.stage(
+      "nest",
+      () => folder,
+      (at) => {
+        started = at;
+        return upload!.run();
+      },
+    );
+    await settle();
+    expect(log).toEqual(["move shelf"]);
+    folder = "rack/box";
+    rename!.end();
+    await settle();
+    expect([log, started]).toEqual([["move shelf", "upload"], "rack/box"]);
+    folder = "elsewhere";
+    void queue.run("nest", later!.run, ["rack"]);
+    await settle();
+    expect(log).toEqual(["move shelf", "upload"]);
+    upload!.end();
+    await settle();
+    expect(log.at(-1)).toBe("move rack");
+  });
+
   test("runs moves in different Nests independently", async () => {
     const queue = new NestQueue();
     const log: string[] = [];

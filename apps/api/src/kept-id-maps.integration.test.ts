@@ -14,6 +14,9 @@ import { createKeptCatalogs } from "./kept-catalogs.js";
 import { createKeptIdMaps, type KeptIdMaps } from "./kept-id-maps.js";
 import { createNestChangeHub, type NestChangeHub } from "./nest-change-hub.js";
 import { listenLocally, openEventStream, type EventStream } from "./testing/event-stream.js";
+import { PathLog } from "./path-log.js";
+
+const counts = new PathLog();
 
 /** What writing a file in `inbox` sends. */
 const INBOX_CHANGED = '{"type":"folder-changed","path":"inbox"}';
@@ -29,7 +32,7 @@ beforeEach(async () => {
   const home = await buildSampleHome(dir, { variant: "demo" });
   nest = (await loadRegisteredNests(home.homePath))[0]!;
   hub = createNestChangeHub({ watch: { debounceMs: 20, maxWaitMs: 100, pollMs: 50 } });
-  maps = createKeptIdMaps(hub, createKeptCatalogs(hub, createPageHeadCache()));
+  maps = createKeptIdMaps(hub, createKeptCatalogs(hub, createPageHeadCache(), counts), counts);
   app = Fastify();
   app.addHook("preClose", async () => hub.close());
   app.get("/events", (_request, reply) => hub.subscribe(nest, reply));

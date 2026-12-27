@@ -9,6 +9,7 @@ import type { FastifyInstance } from "fastify";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { ANOTHER_MOVE_RUNNING, fromNestTop, sendError, thrownAnswer } from "./move-routes.js";
 import { NestQueue } from "./nest-queue.js";
+import { PathLog } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 
 type TransferRoutesOptions = {
@@ -17,6 +18,7 @@ type TransferRoutesOptions = {
   movingNests: Set<string>;
   moves?: NestQueue;
   idMaps: Pick<KeptIdMaps, "forget">;
+  counts?: PathLog;
 };
 
 type TransferParams = NestParams & { id: string };
@@ -42,7 +44,13 @@ export async function registerTransferRoutes(
   app: FastifyInstance,
   options: TransferRoutesOptions,
 ): Promise<void> {
-  const { homePath, movingNests, idMaps, moves = new NestQueue() } = options;
+  const {
+    homePath,
+    movingNests,
+    idMaps,
+    moves = new NestQueue(),
+    counts = new PathLog(),
+  } = options;
   // By Nest and ID. Dropped once the transfer is no longer listed.
   const finishes = new Map<string, Finish>();
   const key = (nestId: string, id: string) => `${nestId}/${id}`;
@@ -116,10 +124,21 @@ export async function registerTransferRoutes(
         movingNests.add(nest.id);
         const finish: Finish = { running: true };
         finishes.set(name, finish);
+        // Recovery can complete or undo a move. Mark both paths as uncertain even if recovery
+        // fails.
+        const unsure = [
+          { kind: "unsure" as const, paths: [transfer.sourcePath, transfer.targetPath] },
+        ];
         void moves
-          .run(nest.id, () => recoverContentTransfer(nest.rootPath, id))
+          .run(nest.id, () =>
+            counts.during(nest.id, () => recoverContentTransfer(nest.rootPath, id), {
+              after: () => idMaps.forget(nest.id),
+              changes: () => unsure,
+              failed: () => unsure,
+            }),
+          )
           .then(
-            (result: ContentTransferExecutionResult) => {
+            ({ value: result }: { value: ContentTransferExecutionResult }) => {
               if (result.status === "interrupted" && result.recovery === "required") {
                 finish.error = {
                   code: "transfer-interrupted",

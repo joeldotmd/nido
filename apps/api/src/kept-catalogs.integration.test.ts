@@ -13,6 +13,9 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { createKeptCatalogs, type KeptCatalogs } from "./kept-catalogs.js";
 import { createNestChangeHub, type NestChangeHub } from "./nest-change-hub.js";
 import { listenLocally, openEventStream, type EventStream } from "./testing/event-stream.js";
+import { PathLog } from "./path-log.js";
+
+const counts = new PathLog();
 
 /** What writing a file in `inbox` sends. */
 const INBOX_CHANGED = '{"type":"folder-changed","path":"inbox"}';
@@ -29,7 +32,7 @@ beforeEach(async () => {
   const home = await buildSampleHome(dir, { variant: "demo" });
   nest = (await loadRegisteredNests(home.homePath))[0]!;
   hub = createNestChangeHub({ watch: { debounceMs: 20, maxWaitMs: 100, pollMs: 50 } });
-  catalogs = createKeptCatalogs(hub, createPageHeadCache());
+  catalogs = createKeptCatalogs(hub, createPageHeadCache(), counts);
   app = Fastify();
   app.addHook("preClose", async () => hub.close());
   app.get("/events", (_request, reply) => hub.subscribe(nest, reply));
@@ -86,6 +89,25 @@ describe("createKeptCatalogs", () => {
     await refreshNestCatalog(nest.rootPath, { source: "startup" });
     await stream.readUntil('"type":"catalog-changed"');
     expect(await catalogs.get(nest)).toBe(walked);
+  });
+
+  test("discards catalogs built before or during a title save once the save finishes", async () => {
+    const stream = await watch();
+    const before = await catalogs.get(nest);
+    let during: unknown;
+    await counts.during(
+      nest.id,
+      async () => {
+        during = catalogs.get(nest);
+        await during;
+      },
+      { after: () => {}, changes: () => [], failed: () => [] },
+    );
+    const after = await catalogs.get(nest);
+    expect(after).not.toBe(before);
+    expect(after).not.toBe(await during);
+    expect(await catalogs.get(nest)).toBe(after);
+    await stream.cancel();
   });
 
   test("keeps one Pages-only set per catalog, and a new catalog gets a new one", async () => {

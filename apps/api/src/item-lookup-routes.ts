@@ -33,6 +33,15 @@ import {
   type NestParams,
   type PathQuery,
 } from "./registered-nest.js";
+import {
+  MOVE_COUNT_HEADER,
+  PathLog,
+  PathLogError,
+  READ_TRIES,
+  seenProperty,
+  sendFollowed,
+  type SeenQuery,
+} from "./path-log.js";
 
 type ItemLookupRoutesOptions = {
   homePath: string;
@@ -42,7 +51,12 @@ type ItemLookupRoutesOptions = {
   refresh?: LookupRefresh;
   /** Assigning an ID can write to the item's file, so it must wait for moves. */
   moves?: NestQueue;
+  /** Supplies the move count for item lookups. */
+  counts?: PathLog;
 };
+
+/** An ID lookup returns the item and its Nest’s reading. A missing item has no reading. */
+type Counted = { value: ItemDetails | MissingItem; label: string | null };
 
 type IdParams = {
   id: string;
@@ -70,7 +84,12 @@ const idsQuerySchema = {
 
 const byPathQuerySchema = {
   ...pathSchema,
-  properties: { ...pathSchema.properties, ...entryProperty },
+  properties: { ...pathSchema.properties, ...entryProperty, ...seenProperty },
+} as const;
+
+const identifyBodySchema = {
+  ...pathSchema,
+  properties: { ...pathSchema.properties, ...seenProperty },
 } as const;
 
 const idParamsSchema = {
@@ -101,29 +120,95 @@ export async function registerItemLookupRoutes(
     idMaps,
     refresh = createLookupRefresh(),
     moves = new NestQueue(),
+    counts = new PathLog(),
   } = options;
   // Lookups in progress by ID: a request for an ID already being looked up shares its answer.
-  const finding = new Map<string, Promise<ItemDetails | MissingItem>>();
+  // Share the reading with the result so a later request can't pair an old path with a newer count.
+  const finding = new Map<string, Promise<Counted>>();
   // Each Nest's trashed IDs, read again only once its trash changes: every missing item open in a
   // window asks again after each change to a trash.
   const trashedIds = createTrashedIdIndex();
 
-  async function find(id: string): Promise<ItemDetails | MissingItem> {
-    const lookup = await idMaps.lookup(await loadRegisteredNests(homePath));
-    const found = await findItemById(homePath, id, {
-      idMaps: lookup.idMaps,
-      freshIdMap: lookup.freshIdMap,
-      headCache,
-      refresh,
-    });
+  /** Each ID looked up in every Nest at once, with ID maps of its own. */
+  async function lookUp(ids: readonly string[]): Promise<(ItemDetails | MissingItem)[]> {
+    const nests = await loadRegisteredNests(homePath);
+    const lookup = await idMaps.lookup(nests);
+    // The lookups run at once, so each Nest's map is built here first, not by each of them.
+    if (ids.length > 1) {
+      await Promise.all(
+        nests.map(async (nest) => {
+          if (!lookup.idMaps.has(nest.id)) {
+            lookup.idMaps.set(nest.id, await buildIdMap(nest.rootPath));
+          }
+        }),
+      );
+    }
+    // A missing ID rebuilds each Nest's map from its files; once per Nest is enough for them all.
+    const fresh = new Map<string, Promise<IdMap>>();
+    const freshIdMap = (nest: RegisteredNest) => {
+      const built = fresh.get(nest.id) ?? lookup.freshIdMap(nest);
+      fresh.set(nest.id, built);
+      return built;
+    };
+    const found = await Promise.all(
+      ids.map((id) =>
+        findItemById(homePath, id, { idMaps: lookup.idMaps, freshIdMap, headCache, refresh }),
+      ),
+    );
     lookup.keep();
     return found;
   }
 
-  function findShared(id: string): Promise<ItemDetails | MissingItem> {
+  /**
+   * Look up all IDs together outside the queue. Group retries by Nest so a lookup never holds one
+   * Nest’s queue while waiting for another. Retry missing IDs only if a change finished in at least
+   * one Nest during the lookup.
+   */
+  async function findCounted(ids: readonly string[]): Promise<Map<string, Counted>> {
+    const answers = new Map<string, Counted>();
+    let left = [...ids];
+    for (let tries = 0; left.length > 0; tries += 1) {
+      // Stop retrying if the item keeps moving between Nests.
+      if (tries === READ_TRIES)
+        throw new PathLogError(
+          "reading-stale",
+          "This item moved between Nests while it was loading. Try again.",
+        );
+      const last = tries === READ_TRIES - 1;
+      const mark = counts.mark();
+      const found = await lookUp(left);
+      const again = new Map<string, string[]>();
+      const asked = left;
+      left = [];
+      asked.forEach((id, index) => {
+        const item = found[index]!;
+        if ("missing" in item) {
+          if (last || mark.still()) answers.set(id, { value: item, label: null });
+          else left.push(id);
+        } else if (mark.still(item.nestId)) {
+          answers.set(id, { value: item, label: mark.label(item.nestId) });
+        } else {
+          again.set(item.nestId, [...(again.get(item.nestId) ?? []), id]);
+        }
+      });
+      for (const [nestId, inNest] of again) {
+        const { value, label } = await counts.read(nestId, () => lookUp(inNest));
+        inNest.forEach((id, index) => {
+          const item = value[index]!;
+          if ("missing" in item) answers.set(id, { value: item, label: null });
+          else if (item.nestId === nestId) answers.set(id, { value: item, label });
+          // The item is now in a different Nest, so we need a reading from that Nest.
+          else left.push(id);
+        });
+      }
+    }
+    return answers;
+  }
+
+  function findShared(id: string): Promise<Counted> {
     const pending = finding.get(id);
     if (pending) return pending;
-    const started = find(id);
+    const started = findCounted([id]).then((answers) => answers.get(id)!);
     finding.set(id, started);
     const done = () => {
       if (finding.get(id) === started) finding.delete(id);
@@ -132,22 +217,27 @@ export async function registerItemLookupRoutes(
     return started;
   }
 
-  app.get<{ Params: NestParams; Querystring: PathQuery & EntryQuery }>(
+  app.get<{ Params: NestParams; Querystring: PathQuery & EntryQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/by-path",
     { schema: { params: nestParamsSchema, querystring: byPathQuerySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { path, entry } = request.query;
         if (entry !== undefined) return findTrashedItemByPath(nest.rootPath, entry, path);
+        // If the lookup fails, check the trash at the path we actually tried.
+        let at = path;
         try {
-          return await findItemByPath(nest.rootPath, path, {
-            idMap: await idMaps.get(nest),
-            headCache,
+          return await sendFollowed(reply, counts, nest.id, request.query, async (followed) => {
+            at = followed;
+            return findItemByPath(nest.rootPath, followed, {
+              idMap: await idMaps.get(nest),
+              headCache,
+            });
           });
         } catch (error) {
           if (!(error instanceof ContentInspectError && error.code === "not-found")) throw error;
           // Nothing is there: say when the trash holds it, or a folder it was in.
-          const trashed = await findTrashedAtPath(nest.rootPath, posix.normalize(path));
+          const trashed = await findTrashedAtPath(nest.rootPath, posix.normalize(at));
           if (!trashed) throw error;
           const { status, body } = errorReply(error);
           return reply.code(status).send({ error: { ...body.error, ...trashed } });
@@ -156,15 +246,17 @@ export async function registerItemLookupRoutes(
   );
 
   // A `POST` because it can write the ID into the item's frontmatter or a record.
-  app.post<{ Params: NestParams; Body: PathQuery }>(
+  app.post<{ Params: NestParams; Body: PathQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/identify",
-    { schema: { params: nestParamsSchema, body: pathSchema } },
+    { schema: { params: nestParamsSchema, body: identifyBodySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const idMap = await idMaps.get(nest);
-        const ensured = await moves.share(nest.id, () =>
-          ensureItemId(nest.rootPath, request.body.path, { idMap }),
-        );
+        // Resolve the path before loading the ID map inside the queued task. Otherwise, a rename
+        // can leave the map pointing to the old path and make the page look like a copy.
+        const ensured = await moves.share(nest.id, async () => {
+          const path = counts.follow(nest.id, request.body.path, request.body.seen);
+          return ensureItemId(nest.rootPath, path, { idMap: await idMaps.get(nest) });
+        });
         // The kept map lacks the new ID until the watcher reports the write.
         if (ensured.created) idMaps.forget(nest.id);
         return ensured;
@@ -174,41 +266,19 @@ export async function registerItemLookupRoutes(
   app.get<{ Querystring: IdsQuery }>(
     "/v1/items",
     { schema: { querystring: idsQuerySchema } },
+    // A batch can span Nests, so each item needs its own Nest’s reading.
     async (request): Promise<ItemsById> => {
       const asked = [...new Set(request.query.ids.split(","))];
       // The ID maps hold the lowercase UUIDs Nido writes and match them exactly.
       const uuid = (id: string) => expandId(id) ?? id.toLowerCase();
       const ids = [...new Set(asked.map(uuid))];
-      const nests = await loadRegisteredNests(homePath);
-      const lookup = await idMaps.lookup(nests);
-      // The lookups run at once, so each Nest's map is built here first, not by each of them.
-      await Promise.all(
-        nests.map(async (nest) => {
-          if (!lookup.idMaps.has(nest.id)) {
-            lookup.idMaps.set(nest.id, await buildIdMap(nest.rootPath));
-          }
-        }),
-      );
-      // A missing ID rebuilds each Nest's map from its files; once per Nest is enough for them all.
-      const fresh = new Map<string, Promise<IdMap>>();
-      const freshIdMap = (nest: RegisteredNest) => {
-        const built = fresh.get(nest.id) ?? lookup.freshIdMap(nest);
-        fresh.set(nest.id, built);
-        return built;
-      };
-      const found = await Promise.all(
-        ids.map((id) =>
-          findItemById(homePath, id, { idMaps: lookup.idMaps, freshIdMap, headCache, refresh }),
-        ),
-      );
-      const foundById = new Map(ids.map((id, index) => [id, found[index]!]));
+      const answers = await findCounted(ids);
       // Each answer under the ID as the caller wrote it, in the order asked.
       const items: ItemsById["items"] = {};
       for (const id of asked) {
-        const item = foundById.get(uuid(id))!;
-        items[id] = "missing" in item ? null : item;
+        const { value, label } = answers.get(uuid(id))!;
+        items[id] = "missing" in value ? null : { ...value, seen: label! };
       }
-      lookup.keep();
       return { items };
     },
   );
@@ -217,8 +287,8 @@ export async function registerItemLookupRoutes(
     "/v1/items/:id",
     { schema: { params: idParamsSchema } },
     async (request, reply) => {
-      const found = await findShared(request.params.id);
-      if (!("missing" in found)) return found;
+      const { value: found, label } = await findShared(request.params.id);
+      if (!("missing" in found)) return reply.header(MOVE_COUNT_HEADER, label!).send(found);
       // Where it was last seen, so the Web app can offer its nearest folder.
       const lastSeen: ItemLastSeen | null =
         found.nestId === null

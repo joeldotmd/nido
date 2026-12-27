@@ -6,12 +6,14 @@ import type { KeptCatalogs } from "./kept-catalogs.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebListSettings, showHiddenProperty, type ShowHiddenQuery } from "./web-settings.js";
+import { sendLabelled, type PathLog } from "./path-log.js";
 
 type ItemRoutesOptions = {
   homePath: string;
   headCache: PageHeadCache;
   idMaps: KeptIdMaps;
   catalogs: KeptCatalogs;
+  counts: PathLog;
 };
 
 /** Here the peek also browses inside `.nido` and `.git`. */
@@ -48,28 +50,30 @@ export async function registerItemRoutes(
     "/v1/nests/:nestId/items",
     { schema: { params: nestParamsSchema, querystring: itemsQuerySchema } },
     async (request, reply) =>
-      withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
-        const showHidden = request.query.showHidden ?? false;
-        const settings = await readWebListSettings(options.homePath, showHidden);
-        const { entry } = request.query;
-        if (entry !== undefined) {
-          return listTrashedItems(nest.rootPath, entry, request.query.path ?? ".", {
+      withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) =>
+        sendLabelled(reply, options.counts, nest.id, async () => {
+          const showHidden = request.query.showHidden ?? false;
+          const settings = await readWebListSettings(options.homePath, showHidden);
+          const { entry } = request.query;
+          if (entry !== undefined) {
+            return listTrashedItems(nest.rootPath, entry, request.query.path ?? ".", {
+              hidden: settings.hidden,
+              sortOrder: settings.explorerSortOrder,
+            });
+          }
+          const pagesOnly = request.query.pagesOnly
+            ? await options.catalogs.pageFolders(nest, await options.catalogs.get(nest))
+            : undefined;
+          return listItems(nest.rootPath, request.query.path ?? ".", {
             hidden: settings.hidden,
             sortOrder: settings.explorerSortOrder,
+            includeSystem: showHidden,
+            includeRepositoryInternal: showHidden,
+            idMap: await options.idMaps.get(nest),
+            headCache: options.headCache,
+            pagesOnly,
           });
-        }
-        const pagesOnly = request.query.pagesOnly
-          ? await options.catalogs.pageFolders(nest, await options.catalogs.get(nest))
-          : undefined;
-        return listItems(nest.rootPath, request.query.path ?? ".", {
-          hidden: settings.hidden,
-          sortOrder: settings.explorerSortOrder,
-          includeSystem: showHidden,
-          includeRepositoryInternal: showHidden,
-          idMap: await options.idMaps.get(nest),
-          headCache: options.headCache,
-          pagesOnly,
-        });
-      }),
+        }),
+      ),
   );
 }

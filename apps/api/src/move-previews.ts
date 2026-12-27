@@ -9,6 +9,8 @@ export type MoveRun = {
   result?: ContentTransferExecutionResult;
   /** What the run threw, when it did. */
   error?: unknown;
+  /** Keep the reading from when the move finished so later requests get the same label. */
+  label?: string;
 };
 
 /** A preview the API keeps: its Nest, its paths, and Core's plan once it's made. */
@@ -25,6 +27,16 @@ export type KeptMovePreview = {
   error?: unknown;
   /** Set once it's run, which happens once. */
   run?: MoveRun;
+  /**
+   * Use the reading from the start of the final planning attempt to check both paths before the
+   * move runs.
+   */
+  reading?: string;
+  /**
+   * If both paths resolve to the same place, the move is complete. Keep the reading for that
+   * result.
+   */
+  done?: { label: string };
 };
 
 export type MovePreviews = {

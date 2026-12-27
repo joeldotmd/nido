@@ -26,6 +26,7 @@ import { registerPageFieldRoutes } from "./page-field-routes.js";
 import * as queues from "./page-queue.js";
 import { createPageQueue, type PageQueue } from "./page-queue.js";
 import { registerPageSaveRoutes } from "./page-save-routes.js";
+import { PathLog } from "./path-log.js";
 
 const TRIP = [
   "---",
@@ -331,7 +332,8 @@ describe("POST /v1/nests/:nestId/items/fields/value", () => {
     const headCache = createPageHeadCache();
     const hub = createNestChangeHub();
     app.addHook("preClose", async () => hub.close());
-    const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache));
+    const counts = new PathLog();
+    const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache, counts), counts);
     const queue = createPageQueue();
     const keys: string[] = [];
     const pageQueue: PageQueue = {

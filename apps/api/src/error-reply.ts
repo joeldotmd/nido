@@ -17,6 +17,8 @@ import {
   type PageRenameErrorCode,
   type TrashErrorCode,
 } from "@nido/core";
+import { MovePathsChangedError } from "./path-changes.js";
+import { PathLogError } from "./path-log.js";
 
 export type ErrorReply = {
   status: number;
@@ -92,6 +94,9 @@ export function errorReply(error: unknown): ErrorReply {
     return reply(error.code === "not-found" ? 404 : 400, error.code, error.message);
   }
   if (error instanceof ContentReadError) return reply(400, error.code, error.message);
+  // Return 409 so the client can request fresh paths before trying again.
+  if (error instanceof PathLogError) return reply(409, error.code, error.message);
+  if (error instanceof MovePathsChangedError) return reply(409, error.code, error.message);
   // Nido never writes in `.nido` or `.git`.
   if (error instanceof ProtectedContentPathError) return reply(403, "protected", error.message);
   if (error instanceof FileBytesError) return reply(416, error.code, error.message);

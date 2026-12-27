@@ -1,5 +1,6 @@
 import { buildIdMap, identityRecordsStamp, type IdMap, type RegisteredNest } from "@nido/core";
 import type { KeptCatalogs } from "./kept-catalogs.js";
+import type { PathLog } from "./path-log.js";
 import type { NestChangeHub } from "./nest-change-hub.js";
 
 export type KeptIdMaps = {
@@ -23,7 +24,7 @@ export type KeptIdMaps = {
   forget(nestId: string): void;
 };
 
-type KeptIdMap = { generation: number; recordsStamp: string; idMap: IdMap };
+type KeptIdMap = { generation: number; recordsStamp: string; moves: number; idMap: IdMap };
 
 /**
  * Share ID maps only while watching the Nest. A Nest change or a record written by any process
@@ -31,7 +32,15 @@ type KeptIdMap = { generation: number; recordsStamp: string; idMap: IdMap };
  * If an ID is missing, a map built by walking the Nest already counts as a fresh lookup. Only an
  * indexed map needs another walk before the Nest changes.
  */
-export function createKeptIdMaps(hub: NestChangeHub, catalogs: KeptCatalogs): KeptIdMaps {
+export function createKeptIdMaps(
+  hub: NestChangeHub,
+  catalogs: KeptCatalogs,
+  /**
+   * Reuse an ID map only if no title save has started or finished in this Nest since the map was
+   * built.
+   */
+  counts: Pick<PathLog, "stamp">,
+): KeptIdMaps {
   const kept = new Map<string, KeptIdMap>();
   // The maps built from a walk, not the index.
   const fromScratch = new WeakSet<IdMap>();
@@ -43,6 +52,7 @@ export function createKeptIdMaps(hub: NestChangeHub, catalogs: KeptCatalogs): Ke
     if (!entry) return undefined;
     if (
       entry.generation === hub.state(nest.id)?.generation &&
+      entry.moves === counts.stamp(nest.id) &&
       entry.recordsStamp === (await identityRecordsStamp(nest.rootPath))
     ) {
       return entry.idMap;
@@ -55,6 +65,7 @@ export function createKeptIdMaps(hub: NestChangeHub, catalogs: KeptCatalogs): Ke
   async function snapshot(nests: readonly RegisteredNest[]) {
     const position = hub.position();
     const forgetsBefore = forgets;
+    const moves = new Map(nests.map((nest) => [nest.id, counts.stamp(nest.id)]));
     const stamps = new Map<string, string>();
     for (const nest of nests) stamps.set(nest.id, await identityRecordsStamp(nest.rootPath));
     /**
@@ -69,11 +80,13 @@ export function createKeptIdMaps(hub: NestChangeHub, catalogs: KeptCatalogs): Ke
           generation === undefined ||
           recordsStamp === undefined ||
           generation > position ||
-          forgets !== forgetsBefore
+          forgets !== forgetsBefore ||
+          moves.get(nestId) !== counts.stamp(nestId) ||
+          counts.stamp(nestId) % 2 === 1
         ) {
           kept.delete(nestId);
         } else {
-          kept.set(nestId, { generation, recordsStamp, idMap });
+          kept.set(nestId, { generation, recordsStamp, moves: counts.stamp(nestId), idMap });
         }
       }
     };

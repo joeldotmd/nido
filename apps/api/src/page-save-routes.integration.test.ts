@@ -39,6 +39,9 @@ import {
   PAGE_SAVE_BODY_LIMIT,
   registerPageSaveRoutes,
 } from "./page-save-routes.js";
+import { PathLog } from "./path-log.js";
+
+const counts = new PathLog();
 
 let dir = "";
 let homePath = "";
@@ -1138,7 +1141,7 @@ describe("POST /v1/nests/:nestId/items/document/edits", () => {
       const headCache = createPageHeadCache();
       const hub = createNestChangeHub();
       app.addHook("preClose", async () => hub.close());
-      const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache));
+      const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache, counts), counts);
       await registerPageSaveRoutes(app, {
         homePath,
         headCache,
@@ -1156,7 +1159,7 @@ describe("POST /v1/nests/:nestId/items/document/edits", () => {
       const headCache = createPageHeadCache();
       const hub = createNestChangeHub();
       app.addHook("preClose", async () => hub.close());
-      const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache));
+      const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache, counts), counts);
       await registerPageSaveRoutes(app, {
         homePath,
         headCache,
@@ -1184,7 +1187,7 @@ describe("POST /v1/nests/:nestId/items/document/edits", () => {
       const headCache = createPageHeadCache();
       const hub = createNestChangeHub();
       app.addHook("preClose", async () => hub.close());
-      const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache));
+      const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache, counts), counts);
       await registerPageSaveRoutes(app, {
         homePath,
         headCache,

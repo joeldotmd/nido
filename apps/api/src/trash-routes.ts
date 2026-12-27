@@ -10,6 +10,7 @@ import {
   readTrashedItem,
   restoreFromTrash,
   TRASH_SHOWS,
+  TrashError,
   type ContentReadWithTrash,
   type DeleteItemResult,
   type DeletePreview,
@@ -22,6 +23,15 @@ import type { FastifyInstance } from "fastify";
 import { errorReply } from "./error-reply.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { NestQueue } from "./nest-queue.js";
+import { unsureUnlessNothing } from "./path-changes.js";
+import {
+  hintFor,
+  MOVE_COUNT_HEADER,
+  PathLog,
+  seenProperty,
+  sendFollowed,
+  type SeenQuery,
+} from "./path-log.js";
 import {
   nestParamsSchema,
   pathSchema,
@@ -35,6 +45,7 @@ type TrashRoutesOptions = {
   homePath: string;
   idMaps: Pick<KeptIdMaps, "forget">;
   moves?: NestQueue;
+  counts?: PathLog;
 };
 
 /**
@@ -45,7 +56,13 @@ const trashBodySchema = {
   type: "object",
   additionalProperties: { not: {} },
   required: ["path"],
-  properties: { path: { type: "string", minLength: 1 } },
+  properties: { path: { type: "string", minLength: 1 }, ...seenProperty },
+} as const;
+
+/** Query parameters for a path and its optional reading. */
+const pathSeenSchema = {
+  ...pathSchema,
+  properties: { ...pathSchema.properties, ...seenProperty },
 } as const;
 
 type EntryParams = NestParams & { entryId: string };
@@ -86,7 +103,7 @@ const showQuerySchema = {
 } as const;
 
 type ConfirmedBody = { confirmed?: boolean };
-type DeleteItemBody = ConfirmedBody & { path: string };
+type DeleteItemBody = ConfirmedBody & SeenQuery & { path: string };
 
 /**
  * `confirmed` is a boolean, not `const: true`: a call without it reaches Core, which refuses it
@@ -120,7 +137,11 @@ const deleteItemBodySchema = {
   type: "object",
   additionalProperties: { not: {} },
   required: ["path"],
-  properties: { path: { type: "string", minLength: 1 }, confirmed: { type: "boolean" } },
+  properties: {
+    path: { type: "string", minLength: 1 },
+    confirmed: { type: "boolean" },
+    ...seenProperty,
+  },
 } as const;
 
 /**
@@ -134,9 +155,9 @@ export async function registerTrashRoutes(
   app: FastifyInstance,
   options: TrashRoutesOptions,
 ): Promise<void> {
-  const { homePath, idMaps, moves = new NestQueue() } = options;
+  const { homePath, idMaps, moves = new NestQueue(), counts = new PathLog() } = options;
 
-  app.post<{ Params: NestParams; Body: PathQuery }>(
+  app.post<{ Params: NestParams; Body: PathQuery & SeenQuery }>(
     "/v1/nests/:nestId/trash",
     { schema: { params: nestParamsSchema, body: trashBodySchema } },
     async (request, reply) =>
@@ -145,13 +166,24 @@ export async function registerTrashRoutes(
         request.params.nestId,
         reply,
         async (nest): Promise<{ status: "trashed"; nestId: string; entry: TrashEntry }> => {
-          const entry = await moves.run(
+          const { value: entry, label } = await moves.run(
             nest.id,
-            () => moveToTrash(nest.rootPath, request.body.path, { authority: "local-api" }),
-            [request.body.path],
+            () => {
+              const path = counts.follow(nest.id, request.body.path, request.body.seen);
+              return counts.during(
+                nest.id,
+                () => moveToTrash(nest.rootPath, path, { authority: "local-api" }),
+                {
+                  // The item and what it held have left the Nest: drop what's kept about them.
+                  after: () => idMaps.forget(nest.id),
+                  changes: () => [{ kind: "gone", paths: [path] }],
+                  failed: unsureUnlessNothing(path),
+                },
+              );
+            },
+            hintFor(counts, nest.id, request.body.path, request.body.seen),
           );
-          // The item and what it held have left the Nest: drop what's kept about them.
-          idMaps.forget(nest.id);
+          reply.header(MOVE_COUNT_HEADER, label);
           return { status: "trashed", nestId: nest.id, entry };
         },
       ),
@@ -207,42 +239,63 @@ export async function registerTrashRoutes(
         request.params.nestId,
         reply,
         async (nest): Promise<{ status: "restored"; nestId: string } & TrashRestoreResult> => {
-          try {
-            // Without a choice, the Duplicate names setting decides.
-            const ifTaken = ifNameTaken(request.body.ifTaken, await readDuplicateNames(homePath));
-            const result = await moves.run(
-              nest.id,
-              () =>
-                restoreFromTrash(nest.rootPath, request.params.entryId, {
-                  authority: "local-api",
-                  ifTaken,
-                }),
-              // Only a restore that replaces an existing item can displace an upload folder. Other
-              // restores can proceed while files arrive.
-              ifTaken === "replace" ? undefined : [],
-            );
-            return { status: "restored", nestId: nest.id, ...result };
-          } finally {
-            // The item and what it holds are back, and a replaced item has left. A restore that
-            // fails after Replace has still moved the other item to trash, so forget then too.
-            idMaps.forget(nest.id);
-          }
+          // Without a choice, the Duplicate names setting decides.
+          const ifTaken = ifNameTaken(request.body.ifTaken, await readDuplicateNames(homePath));
+          const { value: result, label } = await moves.run(
+            nest.id,
+            () =>
+              counts.during(
+                nest.id,
+                () =>
+                  restoreFromTrash(nest.rootPath, request.params.entryId, {
+                    authority: "local-api",
+                    ifTaken,
+                  }),
+                {
+                  // The item and what it holds are back, and a replaced item has left. A restore
+                  // that fails after Replace has still moved the other item to trash, so forget
+                  // then too.
+                  after: () => idMaps.forget(nest.id),
+                  // Mark only the replaced item as gone. Use its original path because the restored
+                  // name can differ in case.
+                  changes: (restored) =>
+                    restored.replaced ? [{ kind: "gone", paths: [restored.replaced.path] }] : [],
+                  // If a failed restore identifies the item it sent to the trash, mark that path as
+                  // gone. If Replace may have displaced an unknown item, require fresh readings
+                  // throughout the Nest.
+                  failed: (error) => {
+                    if (error instanceof TrashError && error.replaced !== null) {
+                      return [{ kind: "gone", paths: [error.replaced] }];
+                    }
+                    return ifTaken === "replace" ? unsureUnlessNothing(".")(error) : [];
+                  },
+                },
+              ),
+            // Only a restore that replaces an existing item can displace an upload folder. Other
+            // restores can proceed while files arrive.
+            ifTaken === "replace" ? undefined : [],
+          );
+          reply.header(MOVE_COUNT_HEADER, label);
+          return { status: "restored", nestId: nest.id, ...result };
         },
       ),
   );
 
-  app.get<{ Params: NestParams; Querystring: PathQuery }>(
+  app.get<{ Params: NestParams; Querystring: PathQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/delete-preview",
-    { schema: { params: nestParamsSchema, querystring: pathSchema } },
+    { schema: { params: nestParamsSchema, querystring: pathSeenSchema } },
     async (request, reply) =>
-      withRegisteredNest(
-        homePath,
-        request.params.nestId,
-        reply,
-        async (nest): Promise<{ nestId: string } & DeletePreview> => ({
-          nestId: nest.id,
-          ...(await describeDelete(nest.rootPath, request.query.path)),
-        }),
+      withRegisteredNest(homePath, request.params.nestId, reply, (nest) =>
+        sendFollowed(
+          reply,
+          counts,
+          nest.id,
+          request.query,
+          async (path): Promise<{ nestId: string } & DeletePreview> => ({
+            nestId: nest.id,
+            ...(await describeDelete(nest.rootPath, path)),
+          }),
+        ),
       ),
   );
 
@@ -270,22 +323,30 @@ export async function registerTrashRoutes(
         request.params.nestId,
         reply,
         async (nest): Promise<{ status: "deleted"; nestId: string } & DeleteItemResult> => {
-          try {
-            const result = await moves.run(
-              nest.id,
-              () =>
-                deleteItem(nest.rootPath, request.body.path, {
-                  authority: "local-api",
-                  confirmed: request.body.confirmed,
-                }),
-              [request.body.path],
-            );
-            return { status: "deleted", nestId: nest.id, ...result };
-          } finally {
-            // The item and what it held are gone, or part of it when the delete stops part of the
-            // way: drop what's kept about them either way.
-            idMaps.forget(nest.id);
-          }
+          const { value: result, label } = await moves.run(
+            nest.id,
+            () => {
+              const path = counts.follow(nest.id, request.body.path, request.body.seen);
+              return counts.during(
+                nest.id,
+                () =>
+                  deleteItem(nest.rootPath, path, {
+                    authority: "local-api",
+                    confirmed: request.body.confirmed,
+                  }),
+                {
+                  // The item and what it held are gone, or part of it when the delete stops part
+                  // of the way: drop what's kept about them either way.
+                  after: () => idMaps.forget(nest.id),
+                  changes: () => [{ kind: "gone", paths: [path] }],
+                  failed: unsureUnlessNothing(path),
+                },
+              );
+            },
+            hintFor(counts, nest.id, request.body.path, request.body.seen),
+          );
+          reply.header(MOVE_COUNT_HEADER, label);
+          return { status: "deleted", nestId: nest.id, ...result };
         },
       ),
   );
