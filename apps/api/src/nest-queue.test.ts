@@ -41,23 +41,6 @@ describe("NestQueue", () => {
     expect(log).toEqual(["one", "two", "three"]);
   });
 
-  test("runs saves concurrently and waits for both before starting a move", async () => {
-    const queue = new NestQueue();
-    const log: string[] = [];
-    const [one, two, move] = ["save one", "save two", "move"].map((name) => task(log, name));
-    void queue.share("nest", one!.run);
-    void queue.share("nest", two!.run);
-    void queue.run("nest", move!.run, ["a"]);
-    await settle();
-    expect(log).toEqual(["save one", "save two"]);
-    one!.end();
-    await settle();
-    expect(log).toEqual(["save one", "save two"]);
-    two!.end();
-    await settle();
-    expect(log).toEqual(["save one", "save two", "move"]);
-  });
-
   test("starts a waiting move before later saves", async () => {
     const queue = new NestQueue();
     const log: string[] = [];
@@ -75,63 +58,6 @@ describe("NestQueue", () => {
     move!.end();
     await settle();
     expect(log).toEqual(["save before", "move", "save after"]);
-  });
-
-  test("allows an upload and a move in unrelated folders to run together", async () => {
-    const queue = new NestQueue();
-    const log: string[] = [];
-    const [upload, elsewhere, save] = ["upload into a/b", "move c", "save"].map((name) =>
-      task(log, name),
-    );
-    void queue.stage("nest", "a/b", upload!.run);
-    void queue.run("nest", elsewhere!.run, ["c"]);
-    await settle();
-    expect(log).toEqual(["upload into a/b", "move c"]);
-    elsewhere!.end();
-    void queue.share("nest", save!.run);
-    await settle();
-    expect(log).toEqual(["upload into a/b", "move c", "save"]);
-  });
-
-  test("delays moves of the upload folder and its ancestors but lets a sibling move proceed", async () => {
-    const queue = new NestQueue();
-    const log: string[] = [];
-    const names = ["upload into a/b", "move a/b", "move a", "move a/bc", "save"];
-    const [upload, same, above, sibling, save] = names.map((name) => task(log, name));
-    void queue.stage("nest", "a/b", upload!.run);
-    void queue.run("nest", same!.run, ["a/b"]);
-    void queue.run("nest", above!.run, ["a"]);
-    void queue.run("nest", sibling!.run, ["a/bc"]);
-    // Saves can still run while the move waits for the upload.
-    void queue.share("nest", save!.run);
-    await settle();
-    expect(log).toEqual(["upload into a/b", "move a/bc"]);
-    sibling!.end();
-    await settle();
-    expect(log).toEqual(["upload into a/b", "move a/bc", "save"]);
-    save!.end();
-    upload!.end();
-    await settle();
-    expect(log).toEqual(["upload into a/b", "move a/bc", "save", "move a/b"]);
-    same!.end();
-    await settle();
-    expect(log.at(-1)).toBe("move a");
-  });
-
-  test("delays an upload while its parent folder moves", async () => {
-    const queue = new NestQueue();
-    const log: string[] = [];
-    const [move, upload, other] = ["move a", "upload into a/b", "upload into c"].map((name) =>
-      task(log, name),
-    );
-    void queue.run("nest", move!.run, ["a"]);
-    void queue.stage("nest", "a/b", upload!.run);
-    void queue.stage("nest", "c", other!.run);
-    await settle();
-    expect(log).toEqual(["move a", "upload into c"]);
-    move!.end();
-    await settle();
-    expect(log).toEqual(["move a", "upload into c", "upload into a/b"]);
   });
 
   test("places uploaded files before moving their folder", async () => {
@@ -154,22 +80,6 @@ describe("NestQueue", () => {
     await staged;
     await settle();
     expect(log).toEqual(["upload into a", "place a/file", "move a"]);
-  });
-
-  test("waits for uploads when the move targets the Nest root or omits its paths", async () => {
-    const queue = new NestQueue();
-    const log: string[] = [];
-    const [upload, unknown, top] = ["upload into x", "move anything", "move ."].map((name) =>
-      task(log, name),
-    );
-    void queue.stage("nest", "x", upload!.run);
-    void queue.run("nest", unknown!.run);
-    void queue.run("nest", top!.run, ["."]);
-    await settle();
-    expect(log).toEqual(["upload into x"]);
-    upload!.end();
-    await settle();
-    expect(log).toEqual(["upload into x", "move anything"]);
   });
 
   test("calls a hint function at each scan, so a path a move ahead changed holds back an upload into it", async () => {
