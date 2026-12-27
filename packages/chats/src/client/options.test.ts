@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentOptionsAnswer, RecentChoice } from "../contract";
 import type { ChatsHost } from "./host";
-import { changeChat, currentModel, recentRows, shortModelName, withModel } from "./options";
+import {
+  changeChat,
+  currentEffort,
+  currentModel,
+  recentRows,
+  shortModelName,
+  withModel,
+} from "./options";
 
 const low = { id: "low", name: "Low" };
 const high = { id: "high", name: "High" };
@@ -66,6 +73,23 @@ describe("recent choices", () => {
   test("exclude unavailable models and unknown agents", () => {
     expect(names([choice("gone"), choice("big", null, "two")], choice("small"))).toEqual([]);
   });
+});
+
+test("uses the chosen effort level when available and falls back to the model's default", () => {
+  const levels = [
+    { id: "low", name: "Low" },
+    { id: "high", name: "High" },
+  ];
+  const known = model("known", "Known", levels);
+  expect(currentEffort(known, "high")).toBe("high");
+  expect(currentEffort(known, null)).toBe("low");
+  expect(currentEffort(known, "gone")).toBe("low");
+  expect(currentEffort({ ...known, defaultEffort: null }, null)).toBeNull();
+  const named = model("named", "Named", [{ id: "default", name: "Default" }, ...levels]);
+  expect(currentEffort({ ...named, defaultEffort: null }, null)).toBe("default");
+  expect(currentEffort(model("one", "One", levels.slice(0, 1)), null)).toBeNull();
+  expect(currentEffort(model("none", "None", []), null)).toBeNull();
+  expect(currentEffort(model("unseen", "Unseen", null), null)).toBeNull();
 });
 
 test("sends only the model and effort to the selected chat", async () => {

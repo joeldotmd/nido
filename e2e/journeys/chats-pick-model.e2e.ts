@@ -1,20 +1,22 @@
 import { chatsTest as test, expect } from "../support/fixtures.js";
 
-test("switches models in a chat and reuses the recent choice in a new chat", async ({
+test("changes the model and effort level, then reuses a recent model in a new chat", async ({
   page,
   nido,
 }) => {
   const box = page.getByRole("textbox", { name: "Message Fake agent" });
   const menu = page.getByRole("dialog", { name: "Agent and model" });
-  /** Models recorded for each turn, oldest first. */
-  const models = async () => {
+  /** The model and effort recorded for each turn, oldest first. */
+  const turns = async () => {
     const chat = new URL(page.url()).pathname.split("/").at(-1);
     const timeline = await page.request.get(
       `/v1/nests/${nido.personal.id}/chats/threads/${chat}/timeline`,
     );
-    const { turns }: { turns: { id: string; model: string | null }[] } = await timeline.json();
-    return turns.toSorted((a, b) => a.id.localeCompare(b.id)).map(({ model }) => model);
+    const answer: { turns: { id: string; model: string | null; effort: string | null }[] } =
+      await timeline.json();
+    return answer.turns.toSorted((a, b) => a.id.localeCompare(b.id));
   };
+  const models = async () => (await turns()).map(({ model }) => model);
 
   // Send a message first so the agent can report its models.
   await page.goto(`${nido.nestPath}/chats/new?in=resources`);
@@ -41,6 +43,35 @@ test("switches models in a chat and reuses the recent choice in a new chat", asy
   await box.press("Enter");
   await expect(page.getByText("pong", { exact: true })).toHaveCount(2);
   await expect.poll(async () => (await models()).at(-1)).toBe("mini");
+
+  // Mini has no effort levels. Switch back to Default to check that the slider leaves the menu open.
+  await box.click();
+  await page.getByRole("button", { name: "Model: Mini" }).click();
+  await expect(menu.getByRole("slider", { name: "Effort" })).toHaveCount(0);
+  await menu
+    .getByRole("group", { name: "Model" })
+    .getByRole("button", { name: /^Default/ })
+    .click();
+  await page.getByRole("button", { name: /^Model: Default/ }).click();
+  const effort = menu.getByRole("slider", { name: "Effort" });
+  await expect(effort).toHaveAttribute("aria-valuetext", "Medium");
+  await effort.press("ArrowLeft");
+  await expect(effort).toHaveAttribute("aria-valuetext", "Low");
+  // The slider previews each level before the mouse button is released.
+  const stops = menu.locator('[data-slot="slider-stop"]');
+  await stops.first().hover({ force: true });
+  await page.mouse.down();
+  await stops.last().hover({ force: true });
+  await expect(effort).toHaveAttribute("aria-valuetext", "Medium");
+  await stops.first().hover({ force: true });
+  await expect(effort).toHaveAttribute("aria-valuetext", "Low");
+  await page.mouse.up();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await box.fill("With less effort, please");
+  await box.press("Enter");
+  await expect(page.getByText("pong", { exact: true })).toHaveCount(3);
+  await expect.poll(async () => (await turns()).at(-1)).toMatchObject({ effort: "low" });
 
   // Mini should now appear under Recent in a new chat.
   await page.goto(`${nido.nestPath}/chats/new?in=resources`);

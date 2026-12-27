@@ -51,6 +51,17 @@ export function withModel(choice: ModelChoice, model: AgentModel): ModelChoice {
   return { model: model.id, effort: kept ? choice.effort : null };
 }
 
+/**
+ * Show the chosen effort level or fall back to the model's default. Return null to hide the
+ * slider if neither is available or the model lists fewer than two levels.
+ */
+export function currentEffort(model: AgentModel, chosen: string | null): string | null {
+  if (model.efforts === null || model.efforts.length < 2) return null;
+  const levels = model.efforts.map(({ id }) => id);
+  // Some agents list "default" as a level ID without setting `defaultEffort`.
+  return [chosen, model.defaultEffort, "default"].find((id) => id && levels.includes(id)) ?? null;
+}
+
 export type RecentRow = { choice: RecentChoice; model: string | null; effort: string | null };
 
 /**

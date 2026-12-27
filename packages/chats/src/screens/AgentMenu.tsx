@@ -1,9 +1,16 @@
 import { Button, cn, Popover, Sheet, SheetContent, SheetTitle, UiIcon } from "@nido/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { agentInstalled, type InstallProgress } from "../client/install-view";
-import { currentModel, recentRows, shortModelName } from "../client/options";
+import {
+  currentEffort,
+  currentModel,
+  recentRows,
+  shortModelName,
+  withModel,
+} from "../client/options";
 import type { AgentOptionsAnswer, AgentSummary, RecentChoice } from "../contract";
 import { AgentIcon, AgentLogo, InstallRow, type InstallableAgent } from "./AgentInstall";
+import { EffortSlider } from "./EffortSlider";
 
 /** Why an agent can't take a chat yet, or null when it can. */
 export function agentUnready(agent: Pick<AgentSummary, "status" | "adapter">): string | null {
@@ -19,14 +26,21 @@ export function agentUnready(agent: Pick<AgentSummary, "status" | "adapter">): s
 }
 
 /** The visible heading also names the group for screen readers. */
-function MenuSection({ title, children }: { title: string; children: ReactNode }) {
+function MenuSection({
+  title,
+  children,
+}: {
+  title: string;
+  /** Use the heading ID with `aria-labelledby` to label a control in this section. */
+  children: ReactNode | ((titleId: string) => ReactNode);
+}) {
   const titleId = useId();
   return (
     <div role="group" aria-labelledby={titleId} className="flex flex-col">
       <div id={titleId} className="text-menu-sm text-muted-foreground px-2 py-1.5">
         {title}
       </div>
-      {children}
+      {typeof children === "function" ? children(titleId) : children}
     </div>
   );
 }
@@ -58,7 +72,7 @@ function MenuRow({
  * The agent chip and the model button open the same menu. Hide the model button until
  * the agent lists models. In a new chat, show agents above recent choices and models.
  * Selecting an installed agent keeps the menu open if it has models to choose from.
- * Selecting a model or a recent choice closes the menu.
+ * Selecting a model or a recent choice closes the menu. Moving the effort slider keeps it open.
  *
  * Return focus to the button unless the user clicked elsewhere. On phones, wait for
  * the bottom sheet to close before restoring focus.
@@ -165,12 +179,26 @@ export function AgentMenu({
           <MenuRow
             key={each.id}
             selected={each.id === model?.id}
-            // The model list doesn't show effort levels, so use the model's default effort.
-            onSelect={() => choose({ agent: choice.agent, model: each.id, effort: null })}
+            onSelect={() => choose({ agent: choice.agent, ...withModel(choice, each) })}
           >
             <span className="truncate">{each.name}</span>
           </MenuRow>
         ))}
+      </MenuSection>
+    ) : null;
+  const effort = model ? currentEffort(model, choice?.effort ?? null) : null;
+  const effortSection =
+    modelSection && choice && model?.efforts && effort !== null ? (
+      <MenuSection title="Effort">
+        {(titleId) => (
+          <EffortSlider
+            key={model.id}
+            efforts={model.efforts ?? []}
+            effort={effort}
+            labelledBy={titleId}
+            onChange={(level) => onChange({ agent: choice.agent, model: model.id, effort: level })}
+          />
+        )}
       </MenuSection>
     ) : null;
   const menu = (
@@ -202,6 +230,7 @@ export function AgentMenu({
         <div className={cn("flex flex-col gap-2 p-2", agentRow && "border-t")}>
           {recentSection}
           {modelSection}
+          {effortSection}
         </div>
       ) : null}
     </div>

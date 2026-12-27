@@ -281,6 +281,48 @@ export const Models: Story = {
   },
 };
 
+/** The slider starts at the model's default effort. Changing the level leaves the menu open. */
+export const Effort: Story = {
+  play: async ({ canvasElement, args }) => {
+    const button = within(canvasElement).getByRole("button", { name: "Agent and model" });
+    await userEvent.click(button);
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    const slider = await menu.findByRole("slider", { name: "Effort" });
+    await expect(slider).toHaveAttribute("aria-valuetext", "Medium");
+    slider.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(slider).toHaveAttribute("aria-valuetext", "High");
+    await expect(args.onChoose).toHaveBeenLastCalledWith({
+      agent: "fake",
+      model: "sonnet",
+      effort: "high",
+    });
+    await expect(slider).toHaveFocus();
+    // Mini has no levels, so its menu has no Effort row.
+    await userEvent.click(menu.getByRole("button", { name: "Mini" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(button);
+    const again = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    await waitFor(() => expect(again.getByRole("group", { name: "Model" })).toBeVisible());
+    await expect(again.queryByRole("group", { name: "Effort" })).toBeNull();
+  },
+};
+
+/** The taller track on phones makes the slider easier to drag. */
+export const EffortOnPhone: Story = {
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Agent and model" }));
+    const sheet = await screen.findByRole("dialog", { name: "Agent and model" });
+    await expect(await within(sheet).findByRole("slider", { name: "Effort" })).toHaveAttribute(
+      "aria-valuetext",
+      "Medium",
+    );
+    const thumb = sheet.querySelector('[data-slot="slider-thumb"]');
+    await expect(thumb?.clientHeight).toBe(40);
+  },
+};
+
 /** The empty box stays expanded while the menu is open. On desktop, choosing a model focuses the message field. */
 export const ModelPill: Story = {
   play: async ({ canvasElement, args }) => {
