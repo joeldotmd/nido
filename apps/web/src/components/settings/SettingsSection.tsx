@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, UiIcon } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import type { SettingsBlock, SettingsSection as Section } from "./settings-categories";
+import { DeviceRows } from "./devices/DeviceRows";
 import { LayoutSetting } from "./LayoutSetting";
 import { NumberSetting } from "./NumberSetting";
 import { OpeningZoomSetting } from "./OpeningZoomSetting";
@@ -110,6 +111,8 @@ function SettingsBlocks({
         return <LayoutSetting key="panel-layout" />;
       case "style-template":
         return <StyleTemplateSetting key="style-template" />;
+      case "devices":
+        return <DeviceRows key="devices" />;
       case "group":
         return <SettingsGroup key={index} block={block} />;
       case "subsection":
@@ -118,7 +121,7 @@ function SettingsBlocks({
   });
 }
 
-/** `headingRef` gets the section's heading, which the sidebar focuses when it jumps here. */
+/** Sidebar links focus this heading. A whole-page section has no separate heading. */
 export function SettingsSection({
   section,
   headingRef,
@@ -128,6 +131,13 @@ export function SettingsSection({
 }) {
   const headingId = useId();
   const descriptionId = useId();
+  if (section.wholePage) {
+    return (
+      <div className="divide-border divide-y">
+        <SettingsBlocks blocks={section.blocks} />
+      </div>
+    );
+  }
   return (
     <section aria-labelledby={headingId} className="scroll-mt-2">
       <h4 className="nido-settings-section-heading border-b pb-2">

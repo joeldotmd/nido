@@ -1,0 +1,168 @@
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  toast,
+} from "@nido/ui";
+import { useEffect, useEffectEvent, useId, useState } from "react";
+import {
+  deviceErrorReason,
+  endDeviceCode,
+  makeDeviceCode,
+  type MadeDeviceCode,
+  useDeviceCodeStatus,
+  useRefreshDevices,
+} from "@/api/devices-queries";
+import { useClock } from "@/components/nido/use-minute-clock";
+import { SettingsMessage } from "../SettingsMessage";
+import { deviceAddedText, expiresInText } from "./device-text";
+import { linkQrCode, type QrCode } from "./link-qr-code";
+
+/** Dark squares on white in both themes, since some cameras can't read the reverse. */
+function QrCodePicture({ code }: { code: QrCode }) {
+  const path = code
+    .flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : "")))
+    .join("");
+  return (
+    <span className="rounded-control border-border block w-fit border bg-white p-3">
+      <svg
+        role="img"
+        aria-label="QR code"
+        viewBox={`0 0 ${code.length} ${code.length}`}
+        shapeRendering="crispEdges"
+        className="size-40 fill-black"
+      >
+        <path d={path} />
+      </svg>
+    </span>
+  );
+}
+
+function DeviceCode({
+  code,
+  link,
+  expiresAt,
+  onExpired,
+}: {
+  code: string;
+  link: string | null;
+  expiresAt: number;
+  onExpired: () => void;
+}) {
+  const left = expiresAt - useClock(1_000).getTime();
+  const expired = left <= 0;
+  const expire = useEffectEvent(onExpired);
+  useEffect(() => {
+    if (expired) expire();
+  }, [expired]);
+  const qrCode = link === null ? null : linkQrCode(link);
+  return (
+    <div className="flex flex-col items-center gap-3 text-center">
+      {qrCode && (
+        <>
+          <p className="text-ui-sm">Scan with your camera</p>
+          <QrCodePicture code={qrCode} />
+        </>
+      )}
+      <p className="text-ui-sm">{qrCode ? "Or enter this code" : "Enter this code"}</p>
+      <p className="font-mono text-[1.5rem] leading-none tracking-[0.14em]">{code}</p>
+      <div className="text-ui-xs text-muted-foreground">
+        <p>One-time use code</p>
+        <p>{expiresInText(left)}</p>
+      </div>
+    </div>
+  );
+}
+
+type CodeState = { attempt: number; made?: MadeDeviceCode; error?: unknown };
+
+/** Cancel the code even if the dialog closes before the server returns it. */
+function AddDeviceBody({ onAdded }: { onAdded: (browser: string) => void }) {
+  const errorId = useId();
+  const [attempt, setAttempt] = useState(0);
+  const [{ made, error, attempt: answered }, setState] = useState<CodeState>({ attempt: -1 });
+  const [expiredId, setExpiredId] = useState<string | null>(null);
+  const { data: status } = useDeviceCodeStatus(made?.id);
+
+  useEffect(() => {
+    let gone = false;
+    let madeId: string | null = null;
+    makeDeviceCode().then(
+      (code) => {
+        if (gone) return endDeviceCode(code.id);
+        madeId = code.id;
+        setState({ attempt, made: code });
+      },
+      (reason: unknown) => {
+        if (!gone) setState({ attempt, error: reason });
+      },
+    );
+    return () => {
+      gone = true;
+      if (madeId !== null) endDeviceCode(madeId);
+    };
+  }, [attempt]);
+
+  const added = useEffectEvent(onAdded);
+  const usedBy = status?.status === "used" ? status.browser : null;
+  useEffect(() => {
+    if (usedBy !== null) added(usedBy);
+  }, [usedBy]);
+
+  if (made && status?.status !== "ended" && expiredId !== made.id) {
+    return <DeviceCode key={made.id} {...made} onExpired={() => setExpiredId(made.id)} />;
+  }
+  if (!made && !error) return <div aria-hidden className="h-24" />;
+  return (
+    <div className="flex flex-col items-center gap-3 py-4">
+      {error ? (
+        <SettingsMessage id={errorId} error={deviceErrorReason(error)} />
+      ) : (
+        <p role="status" className="text-ui-base">
+          Code expired
+        </p>
+      )}
+      <Button disabled={answered !== attempt} onClick={() => setAttempt(attempt + 1)}>
+        Get a new code
+      </Button>
+    </div>
+  );
+}
+
+export function AddDevice() {
+  const [open, setOpen] = useState(false);
+  const refresh = useRefreshDevices();
+
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    if (!next) refresh();
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={changeOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm">Add a device</Button>
+      </DialogTrigger>
+      <DialogContent
+        showCloseButton={false}
+        aria-describedby={undefined}
+        className="sm:max-w-[24rem]"
+      >
+        <DialogHeader>
+          <DialogTitle>Add a device</DialogTitle>
+        </DialogHeader>
+        <AddDeviceBody
+          onAdded={(browser) => {
+            changeOpen(false);
+            toast.add({ type: "done", title: deviceAddedText(browser) });
+          }}
+        />
+        <DialogFooter />
+      </DialogContent>
+    </Dialog>
+  );
+}

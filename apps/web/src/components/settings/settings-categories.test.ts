@@ -84,7 +84,7 @@ describe("settingsGroups", () => {
         group.categories.map((category) => category.label),
       ]),
     ).toEqual([
-      ["App", ["General"]],
+      ["App", ["General", "Devices"]],
       ["Workspace", ["Appearance", "Editor"]],
       ["Content", ["Files"]],
       ["Features", ["Explorer", "Pages", "Chats"]],

@@ -101,6 +101,8 @@ export function SignInPage({ linkProblem = null, onSignedIn, send = sendSignIn }
           hidden={!helpOpen}
           className="border-border text-ui-sm mt-3 w-full border-t pt-4 text-left"
         >
+          <p className="font-semibold">On any device you're signed in</p>
+          <p className="text-muted-foreground mb-3">Open Settings › Devices › Add a device.</p>
           <p className="font-semibold">On the computer</p>
           <p className="text-muted-foreground">
             Open the terminal and enter <InlineCode>nido web pair</InlineCode>.

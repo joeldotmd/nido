@@ -15,14 +15,24 @@ import {
   MediaCredits,
   PdfReaderCredits,
 } from "./AboutSettings";
+import { AddDevice } from "./devices/AddDevice";
 import { IconRoleSettings } from "./IconRoleSettings";
 import { ResetFolderLayouts } from "./ResetFolderLayouts";
 import { SETTINGS_HELP, SETTINGS_SECTION } from "../nido/row-buttons/row-buttons-text";
 
 export type SettingsCategoryId =
-  "general" | "appearance" | "editor" | "files" | "explorer" | "pages" | "chats" | "about";
+  | "general"
+  | "devices"
+  | "appearance"
+  | "editor"
+  | "files"
+  | "explorer"
+  | "pages"
+  | "chats"
+  | "about";
 export type SettingsSectionId =
   | "general.sidebarRows"
+  | "devices.list"
   | "appearance.theme"
   | "appearance.style"
   | "appearance.surfaces"
@@ -82,6 +92,7 @@ export type SettingsBlock =
   | { kind: "panel-layout" }
   /** Style template's cards, each with a picture of its template, by `StyleTemplateSetting`. */
   | { kind: "style-template" }
+  | { kind: "devices" }
   /**
    * Blocks that belong together, such as one icon pack: its first block (the pack's row) heads
    * the group, and the subsections after it are indented under it.
@@ -111,6 +122,8 @@ export type SettingsSection = {
   /** Under the heading, and the description of each row that has none of its own. */
   description?: string;
   blocks: readonly SettingsBlock[];
+  /** Use the page title as the only heading and omit the section link in the sidebar. */
+  wholePage?: true;
 };
 
 export type SettingsCategory = {
@@ -120,7 +133,9 @@ export type SettingsCategory = {
   icon: IconRoleId;
   /** Shown above the sections, such as the About page's introduction. */
   Body?: ComponentType;
-  /** In page order; the sidebar lists them in the same order. */
+  /** Shown beside the page title. */
+  Action?: ComponentType;
+  /** Page order also determines the order of sidebar links. */
   sections: readonly SettingsSection[];
 };
 
@@ -156,6 +171,20 @@ export const settingsGroups: readonly SettingsGroup[] = [
               { kind: "setting", setting: "explorer.plusClick" },
               { kind: "setting", setting: "projects.plusClick" },
             ],
+          },
+        ],
+      },
+      {
+        id: "devices",
+        label: "Devices",
+        icon: "ui.settings.devices",
+        Action: AddDevice,
+        sections: [
+          {
+            id: "devices.list",
+            label: "Devices",
+            wholePage: true,
+            blocks: [{ kind: "devices" }, { kind: "setting", setting: "devices.signOutAfter" }],
           },
         ],
       },
@@ -496,6 +525,8 @@ function blockHasSettings(block: SettingsBlock): boolean {
     case "panel-layout":
     case "style-template":
       return true;
+    case "devices":
+      return false;
     case "group":
       return block.blocks.some(blockHasSettings);
     case "subsection":
