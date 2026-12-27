@@ -13,6 +13,7 @@ export function TurnFooter({
   status,
   stopReason,
   agentName,
+  explained = false,
 }: {
   /** The full Markdown, including notes but excluding steps. Pass null if the start is missing. */
   text: string | null;
@@ -24,9 +25,11 @@ export function TurnFooter({
   status: TurnStatus;
   stopReason: string | null;
   agentName: string;
+  /** Omit the status line if a row already explains why the reply ended. */
+  explained?: boolean;
 }) {
   if (status === "running" || status === "waiting") return null;
-  const end = replyEnd({ status, stopReason }, agentName);
+  const end = explained ? null : replyEnd({ status, stopReason }, agentName);
   // Browsers can withhold the clipboard on insecure origins. ReplyText hides Copy
   // for code and tables there too.
   const copy = "clipboard" in navigator ? (text ?? loadText) : undefined;
