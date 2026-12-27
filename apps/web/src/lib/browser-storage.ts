@@ -32,6 +32,15 @@ export function writeStored(key: string, value: unknown, area: StorageArea = "lo
   }
 }
 
+/** Try to remove the stored value without throwing if the browser blocks access. */
+export function removeStored(key: string, area: StorageArea = "localStorage"): void {
+  try {
+    window[area].removeItem(key);
+  } catch {
+    // A previously saved value may still be there when access returns.
+  }
+}
+
 export const isString = (value: unknown): value is string => typeof value === "string";
 
 export const isStringArray = (value: unknown): value is string[] =>

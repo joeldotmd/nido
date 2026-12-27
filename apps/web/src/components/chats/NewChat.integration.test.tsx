@@ -322,6 +322,7 @@ describe("a new chat", () => {
       await waitFor(() => expect(openTabs()).toEqual(["Fix the checkout"]));
       // The chat took the New chat page's place, so Back doesn't lead to it.
       expect(router.history.length).toBe(1);
+      expect(localStorage.getItem(`nido.chatDraft.${demoAnswers.nest.id}:new`)).toBeNull();
       await act(() => router.navigate({ to: `${nest}/chats/new` }));
       expect(await box()).toHaveValue("");
     },
