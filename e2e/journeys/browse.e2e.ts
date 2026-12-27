@@ -1149,8 +1149,21 @@ test(
       await wrapLines.click();
       await expect.poll(scrollsSideways).toBe(false);
 
-      await page.keyboard.press("ControlOrMeta+KeyF");
-      await page.getByRole("textbox", { name: "Search text" }).fill("name-7");
+      // Use Find on phones so the test needs no keyboard shortcut.
+      const field = page.getByRole("textbox", { name: "Search text" });
+      const find = page.getByRole("menuitem", { name: "Find", exact: true });
+      await page.getByRole("button", { name: "More actions" }).last().click();
+      await expect(wrapLines).toBeVisible();
+      if (page.viewportSize()!.width < 640) {
+        await find.click();
+      } else {
+        await expect(find).toHaveCount(0);
+        await page.keyboard.press("Escape");
+        await expect(wrapLines).toBeHidden();
+        await page.keyboard.press("ControlOrMeta+KeyF");
+      }
+      await expect(field).toBeFocused();
+      await field.fill("name-7");
       const search = page.getByRole("search");
       await expect(search).toContainText("1 of 11");
       await page.keyboard.press("Enter");

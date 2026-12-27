@@ -220,7 +220,7 @@ export function EditorActions({
           onShowDetails={onShowDetails}
           item={item}
           viewHiddenFiles={mode === "contents"}
-          wrapLines={mode === "source"}
+          sourceRows={mode === "source"}
           renamePlace="breadcrumb"
           link={link}
           // The menu opens outside the bar, where its container query can't reach, so it asks the

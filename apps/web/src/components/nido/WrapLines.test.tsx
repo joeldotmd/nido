@@ -1,5 +1,6 @@
 import { TooltipProvider } from "@nido/ui";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { demoItem } from "../../../.storybook/demo-items";
 import { storyWorkspace } from "../../../.storybook/story-router";
@@ -17,6 +18,7 @@ afterEach(() => {
   cleanup();
   saveSettings.mockClear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /** Settings as the API sends them, with wrap on or off. */
@@ -34,7 +36,11 @@ const settings = (wrap: boolean): SettingsStreamState => ({
 });
 
 /** Open More actions in `mode` and return the row labels, using "—" for separators. */
-async function openMenu(mode: "source" | "preview", state: SettingsStreamState) {
+async function openMenu(
+  mode: "source" | "preview",
+  state: SettingsStreamState,
+  shown: ReactNode = null,
+) {
   render(
     <SettingsContext value={state}>
       <WorkspaceContext value={storyWorkspace}>
@@ -46,6 +52,7 @@ async function openMenu(mode: "source" | "preview", state: SettingsStreamState) 
             onShowDetails={vi.fn()}
             item={demoItem("resources/samples/script.ts")}
           />
+          {shown}
         </TooltipProvider>
       </WorkspaceContext>
     </SettingsContext>,
@@ -117,5 +124,41 @@ describe("Wrap lines", () => {
     show();
     expect(pressOn(screen.getByRole("textbox", { name: "Search files" }))).toBe(false);
     expect(saveSettings).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Find", () => {
+  const phone = () => {
+    const matchMedia = window.matchMedia.bind(window);
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(max-width: 639px)"
+        ? Object.defineProperty(matchMedia(query), "matches", { value: true })
+        : matchMedia(query),
+    );
+    // happy-dom doesn't calculate layout, so give the viewer a visible rectangle.
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([
+      new DOMRect(0, 0, 1, 1),
+    ] as unknown as DOMRectList);
+  };
+  const viewer = <SourceViewer source="text" />;
+
+  it("appears above Wrap lines on phones and focuses the search field", async () => {
+    phone();
+    const rows = await openMenu("source", settings(true), viewer);
+    const at = rows.indexOf("Find");
+    expect(rows.slice(at - 1, at + 3)).toEqual(["—", "Find", "Wrap linesAlt+Z", "—"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Find" }));
+    // Check focus before the next task. The tap can still open the keyboard here.
+    await Promise.resolve();
+    expect(screen.getByRole("textbox", { name: "Search text" })).toHaveFocus();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(screen.getByRole("textbox", { name: "Search text" })).toHaveFocus();
+  });
+
+  it("stays hidden on wider screens or when Source has no text to show", async () => {
+    expect(await openMenu("source", settings(true), viewer)).not.toContain("Find");
+    cleanup();
+    phone();
+    expect(await openMenu("source", settings(true))).not.toContain("Find");
   });
 });

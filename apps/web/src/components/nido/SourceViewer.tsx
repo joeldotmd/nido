@@ -27,6 +27,7 @@ import { useInPanel } from "./in-panel";
 import { useCommandShortcuts } from "./keyboard-shortcuts";
 import { SearchRow } from "./SearchRow";
 import { loadSourceLanguage } from "./source-language";
+import { openSearch, shownViews } from "./source-search";
 import {
   SOURCE_FONT_SIZE,
   SOURCE_LINE_HEIGHT,
@@ -124,22 +125,6 @@ export function matchStarts(typed: string, text: string): number[] {
   if (typed === "") return [];
   const pattern = new RegExp(searchFor(typed).search, "gimu");
   return Array.from(text.matchAll(pattern), ({ index }) => index);
-}
-
-const shownViews = new Map<EditorView, { inPanel: boolean; open(): void }>();
-
-/**
- * Search the main panel unless a focused side panel holds a page. Lists and Details
- * still use the main panel. If the chosen panel has no Source view, let the browser handle Find.
- */
-function openSearch(): boolean {
-  const focused = document.activeElement?.closest("[data-panel]") ?? null;
-  const inHeldPage = focused?.matches("aside") && focused.querySelector("[data-held-page]");
-  const found = [...shownViews].find(([view, { inPanel }]) =>
-    inHeldPage ? focused.contains(view.dom) : !inPanel && view.dom.getClientRects().length > 0,
-  );
-  found?.[1].open();
-  return found !== undefined;
 }
 
 /** Option+Z can type a letter in a text field on macOS. Source itself is read-only. */
@@ -274,6 +259,8 @@ export function SourceViewer({
     const { from, to } = shown.state.selection.main;
     const picked = to - from > 100 ? "" : shown.state.sliceDoc(from, to);
     find(shown, picked !== "" && !picked.includes("\n") ? picked : query);
+    // Focus during the tap so the phone can open its keyboard. An effect may run too late.
+    fieldRef.current?.focus();
     fieldRef.current?.select();
   });
   const step = useEffectEvent((shown: EditorView, find: (shown: EditorView) => boolean) => {
@@ -298,8 +285,8 @@ export function SourceViewer({
 
   useEffect(() => {
     if (!view) return;
-    shownViews.set(view, { inPanel, open: () => open(view) });
-    return () => void shownViews.delete(view);
+    shownViews.set(view.dom, { inPanel, open: () => open(view) });
+    return () => void shownViews.delete(view.dom);
   }, [view, inPanel]);
 
   useEffect(() => {
@@ -333,7 +320,7 @@ export function SourceViewer({
   }, [searchRoom]);
 
   useCommandShortcuts({
-    "source.search": openSearch,
+    "source.search": () => openSearch(document.activeElement),
     "source.wrapLines": (event) => {
       if (isMacPlatform() && typesText(event.target)) return false;
       toggle?.();
