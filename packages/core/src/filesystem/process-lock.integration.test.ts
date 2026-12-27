@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFileSystem } from "./filesystem.js";
 import { currentProcessIdentity } from "./process-liveness.js";
-import { takeProcessLock } from "./process-lock.js";
+import { takeProcessLock, type ProcessLockFileSystem } from "./process-lock.js";
 
 let folder = "";
 const lockPath = () => join(folder, "lock.json");
@@ -84,5 +84,71 @@ describe("a lock in use", () => {
     );
     expect(ended).toBe(signal.reason);
     expect(await readdir(folder)).toEqual(["lock.json"]);
+  });
+});
+
+function refusing<Args extends unknown[], Result>(
+  call: (...args: Args) => Promise<Result>,
+  code: string,
+  times = Infinity,
+): (...args: Args) => Promise<Result> {
+  let calls = 0;
+  return async (...args) => {
+    calls += 1;
+    if (calls <= times) throw Object.assign(new Error(code), { code });
+    return call(...args);
+  };
+}
+
+describe("a file system that refuses", () => {
+  test("hard links still gives the lock to one caller, and takes over a reused ID", async () => {
+    const fs: ProcessLockFileSystem = {
+      ...nodeFileSystem,
+      linkExclusive: refusing(nodeFileSystem.linkExclusive, "ENOTSUP"),
+    };
+    await writeFile(lockPath(), lockJson(process.pid, "another start time"));
+    const release = await takeProcessLock(lockPath(), { fs, timeoutMs: 3000 });
+    expect(release).not.toBeNull();
+    expect(await takeProcessLock(lockPath(), { fs, timeoutMs: 100 })).toBeNull();
+    await release?.();
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  /** Simulate Windows blocking creation and removal of the lock while allowing temporary files. */
+  function inUse(times: number): ProcessLockFileSystem {
+    const write = refusing(nodeFileSystem.writeTextExclusive, "EPERM", times);
+    const remove = refusing(nodeFileSystem.remove, "EBUSY", times);
+    return {
+      ...nodeFileSystem,
+      linkExclusive: refusing(nodeFileSystem.linkExclusive, "EPERM"),
+      writeTextExclusive: (path, content, mode) =>
+        path === lockPath()
+          ? write(path, content, mode)
+          : nodeFileSystem.writeTextExclusive(path, content, mode),
+      remove: (path) => (path === lockPath() ? remove(path) : nodeFileSystem.remove(path)),
+    };
+  }
+
+  test("a lock Windows still has in use is tried again, for taking and for letting go", async () => {
+    const release = await takeProcessLock(lockPath(), {
+      fs: inUse(3),
+      timeoutMs: 3000,
+      platform: "win32",
+    });
+    expect(release).not.toBeNull();
+    await release?.();
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  test("a lock Windows never allows fails with its own error", async () => {
+    const error = await takeProcessLock(lockPath(), {
+      fs: inUse(Infinity),
+      timeoutMs: 5000,
+      platform: "win32",
+    }).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toMatchObject({ code: "EPERM" });
   });
 });

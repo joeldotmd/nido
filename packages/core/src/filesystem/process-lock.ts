@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { createId } from "../utils/id.js";
 import { fileErrorCode, NO_HARD_LINKS } from "./file-errors.js";
@@ -37,6 +38,7 @@ export type ProcessLockOptions = {
   /** Without a timeout or abort signal, the caller can wait indefinitely. */
   timeoutMs?: number;
   signal?: AbortSignal;
+  platform?: NodeJS.Platform;
 };
 
 /**
@@ -50,6 +52,15 @@ const LOCK_POLL_MS = 25;
 // Each start time lookup runs `ps` on macOS. Skip short waits and limit repeated lookups.
 const FIRST_START_CHECK_MS = 100;
 const START_CHECK_MS = 1000;
+
+// Windows can report these errors while a file is open or a deletion is pending.
+// Limit retries so callers still learn about persistent permission errors.
+const IN_USE_CODES: ReadonlySet<string | undefined> = new Set(["EPERM", "EACCES", "EBUSY"]);
+const IN_USE_GRACE_MS = 1000;
+
+function isInUse(error: unknown, platform: NodeJS.Platform): boolean {
+  return platform === "win32" && IN_USE_CODES.has(fileErrorCode(error));
+}
 
 /** What a lock file holds: its holder, nothing readable, or no file. */
 type LockRead =
@@ -107,15 +118,20 @@ function lockWatch(): (found: LockRead) => Promise<boolean> {
  * record at once. If hard links are unavailable, create the lock exclusively and write it in
  * place. Return false if the path is already taken.
  */
-async function placeLock(fs: ProcessLockFileSystem, path: string, text: string): Promise<boolean> {
+async function placeLock(
+  fs: ProcessLockFileSystem,
+  path: string,
+  text: string,
+  platform: NodeJS.Platform,
+): Promise<boolean> {
   const inPlace = async () => {
     try {
       await fs.writeTextExclusive(path, text);
       return true;
     } catch (error) {
       if (isAlreadyExists(error)) return false;
-      // A lock left half written would hold until it's old.
-      await fs.remove(path).catch(() => undefined);
+      // Clean up partial writes. An in-use file may belong to another caller.
+      if (!isInUse(error, platform)) await fs.remove(path).catch(() => undefined);
       throw error;
     }
   };
@@ -128,9 +144,35 @@ async function placeLock(fs: ProcessLockFileSystem, path: string, text: string):
   } catch (error) {
     if (isAlreadyExists(error)) return false;
     if (!NO_HARD_LINKS.has(fileErrorCode(error))) throw error;
-    return inPlace();
+    // Without `await`, a rejected write can go unhandled while `finally` removes the temp file.
+    return await inPlace();
   } finally {
     await fs.remove(temp).catch(() => undefined);
+  }
+}
+
+/**
+ * Recheck the token on each retry in case another caller has taken the lock.
+ * If removal fails, the lock can block other callers while this process runs.
+ */
+async function removeOwnLock(
+  fs: ProcessLockFileSystem,
+  path: string,
+  token: string,
+  platform: NodeJS.Platform,
+): Promise<void> {
+  const started = Date.now();
+  while (true) {
+    try {
+      const text = await readRecordText(fs, path);
+      if (text === null) return;
+      if (ProcessLockSchema.parse(JSON.parse(text)).token === token) await fs.remove(path);
+      return;
+    } catch (error) {
+      // Missing/replaced lock is not ours to remove.
+      if (!isInUse(error, platform) || Date.now() - started > IN_USE_GRACE_MS) return;
+      await sleep(LOCK_POLL_MS);
+    }
   }
 }
 
@@ -146,9 +188,10 @@ async function takeOver(
   token: string,
   payload: string,
   guardBlocks: (found: LockRead) => Promise<boolean>,
+  platform: NodeJS.Platform,
 ): Promise<boolean> {
   const guard = `${path}.takeover`;
-  if (!(await placeLock(fs, guard, payload))) {
+  if (!(await placeLock(fs, guard, payload, platform))) {
     const held = await readLock(fs, guard, { at: null });
     if (held.kind !== "gone" && !(await guardBlocks(held))) {
       await fs.remove(guard).catch(() => undefined);
@@ -160,9 +203,7 @@ async function takeOver(
     await fs.remove(path);
     return true;
   } finally {
-    const held = await readLock(fs, guard, { at: null });
-    if (held.kind === "holder" && held.token === token)
-      await fs.remove(guard).catch(() => undefined);
+    await removeOwnLock(fs, guard, token, platform);
   }
 }
 
@@ -172,7 +213,7 @@ async function takeOver(
  */
 export async function takeProcessLock(
   path: string,
-  { fs, beforeTry, timeoutMs = Infinity, signal }: ProcessLockOptions,
+  { fs, beforeTry, timeoutMs = Infinity, signal, platform = process.platform }: ProcessLockOptions,
 ): Promise<(() => Promise<void>) | null> {
   const token = createId();
   const started = Date.now();
@@ -186,38 +227,40 @@ export async function takeProcessLock(
   const lockBlocks = lockWatch();
   const guardBlocks = lockWatch();
   const seen: { at: number | null } = { at: null };
-  const wait = () => new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+  let inUseSince: number | null = null;
 
-  while (Date.now() - started <= timeoutMs) {
-    signal?.throwIfAborted();
-    if ((await beforeTry?.()) === "busy") {
-      await wait();
-      continue;
-    }
-    if (await placeLock(fs, path, payload)) {
-      return async () => {
-        try {
-          const text = await readRecordText(fs, path);
-          if (text === null) return;
-          const current = ProcessLockSchema.parse(JSON.parse(text));
-          if (current.token === token) await fs.remove(path);
-        } catch {
-          // Missing/replaced lock is not ours to remove.
-        }
-      };
-    }
+  const tryLock = async (): Promise<"taken" | "again" | "wait"> => {
+    if (await placeLock(fs, path, payload, platform)) return "taken";
     const found = await readLock(fs, path, seen);
-    if (found.kind === "gone") continue;
-    if (await lockBlocks(found)) {
-      await wait();
-      continue;
-    }
+    if (found.kind === "gone") return "again";
+    if (await lockBlocks(found)) return "wait";
     // A holder that stopped, or a lock no one is writing that can't be read.
     const stillStale = (now: LockRead) =>
       found.kind === "holder"
         ? now.kind === "holder" && now.token === found.token
         : now.kind === "unreadable" && !now.young;
-    if (!(await takeOver(fs, path, stillStale, token, payload, guardBlocks))) await wait();
+    const removed = await takeOver(fs, path, stillStale, token, payload, guardBlocks, platform);
+    return removed ? "again" : "wait";
+  };
+
+  while (Date.now() - started <= timeoutMs) {
+    signal?.throwIfAborted();
+    if ((await beforeTry?.()) === "busy") {
+      await sleep(LOCK_POLL_MS);
+      continue;
+    }
+    let outcome: Awaited<ReturnType<typeof tryLock>>;
+    try {
+      outcome = await tryLock();
+      inUseSince = null;
+    } catch (error) {
+      if (!isInUse(error, platform)) throw error;
+      inUseSince ??= Date.now();
+      if (Date.now() - inUseSince > IN_USE_GRACE_MS) throw error;
+      outcome = "wait";
+    }
+    if (outcome === "taken") return () => removeOwnLock(fs, path, token, platform);
+    if (outcome === "wait") await sleep(LOCK_POLL_MS);
   }
   return null;
 }
