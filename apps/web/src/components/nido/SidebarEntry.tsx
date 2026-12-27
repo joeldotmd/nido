@@ -144,10 +144,10 @@ export function SidebarEntry({
       className={cn(
         "group/entry nido-motion-fast rounded-navigation text-navigation flex items-center transition-colors",
         height,
-        // The rename field shows its own focus ring, so the row doesn't draw one around it.
-        !field && "nido-focus-row",
+        // During rename, the whole row shows field focus.
+        field ? "nido-rename-row" : "nido-focus-row",
         tree && "nido-ui-navigation group pr-(--tree-row-padding-end)",
-        active ? "bg-selection text-selection-foreground" : "hover:bg-sidebar-accent",
+        !field && (active ? "bg-selection text-selection-foreground" : "hover:bg-sidebar-accent"),
         rowClassName,
       )}
       style={

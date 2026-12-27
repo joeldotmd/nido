@@ -91,6 +91,8 @@ Follow `accessibility.md`.
 
 Use established primitives for dialogs, popovers, menus, and forms instead of rebuilding focus and keyboard behavior from scratch.
 
+Follow [Keyboard and Focus](accessibility.md#keyboard-and-focus). Use `--field-edge` at rest and `--field-edge-active` when a text field has focus. During rename, draw the edge around the row or card.
+
 The keyboard focus ring follows the shape it outlines. Draw it on the element that carries the corner radius, so a rounded row gets a rounded ring and a pill button a pill ring. A row with several focusable parts uses the shared `nido-focus-row` (`styles/globals.css`): one ring around the whole row, none on its parts.
 
 Anything that expands and collapses (a Settings subsection, an Explorer folder) uses the shadcn Collapsible (`Collapsible` from `@nido/ui`). Give its trigger a fixed name, such as "planning contents" or "Icon overrides", and let `aria-expanded` say whether it's open. Never put "Expand" or "Collapse" in the name.

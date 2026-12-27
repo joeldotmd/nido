@@ -134,7 +134,7 @@ export function ZoomField({
           setDraft(null);
           if (open) setOpen(false);
         }}
-        className="rounded-control hover:bg-accent focus-visible:ring-ring h-(--control-size) w-16 bg-transparent text-center text-sm tabular-nums outline-none focus-visible:ring-(length:--focus-ring-width)"
+        className="rounded-control hover:bg-accent h-(--control-size) w-16 border-(length:--control-border-width) border-transparent bg-transparent text-center text-sm tabular-nums outline-none focus-visible:border-(--field-edge-active)"
       />
       <ul
         id={listId}

@@ -226,10 +226,9 @@ export function MessageBox({
         }}
         className={cn(
           "nido-motion-fast rounded-message-box flex cursor-text flex-wrap items-center gap-1.5 border-(length:--control-border-width) border-(--field-edge) bg-(--field-fill) p-1.5 shadow-(--field-shadow) transition-[color,box-shadow,background-color] outline-none",
-          "has-[textarea:focus-visible]:ring-(length:--focus-ring-width)",
           failure === null
-            ? "has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-ring"
-            : "border-destructive ring-destructive/20 dark:ring-destructive/40",
+            ? "has-[textarea:focus-visible]:border-(--field-edge-active)"
+            : "border-destructive",
         )}
       >
         {above ? <div className="w-full">{above}</div> : null}

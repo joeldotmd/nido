@@ -57,7 +57,7 @@ export function SearchRow({
             onClose();
           }
         }}
-        className="rounded-control focus-visible:ring-ring h-(--control-size) w-48 min-w-0 border-(length:--control-border-width) border-(--field-edge) bg-transparent px-(--viewer-text-padding-x) text-sm outline-none focus-visible:ring-(length:--focus-ring-width)"
+        className="rounded-control h-(--control-size) w-48 min-w-0 border-(length:--control-border-width) border-(--field-edge) bg-transparent px-(--viewer-text-padding-x) text-sm outline-none focus-visible:border-(--field-edge-active)"
       />
       <span className="text-muted-foreground px-(--viewer-text-padding-x) text-sm whitespace-nowrap tabular-nums">
         {count}

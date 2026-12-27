@@ -957,6 +957,17 @@
     outline: none;
   }
 
+  /* An inset outline keeps the name in place when Rename adds the edge. */
+  .nido-rename-row:is([data-rename-field], :has([data-rename-field])) {
+    background-color: var(--field-fill);
+    outline: var(--control-border-width) solid var(--field-edge-active);
+    outline-offset: calc(-1 * var(--control-border-width));
+  }
+
+  .nido-rename-row:has(input[aria-invalid="true"]) {
+    outline-color: var(--destructive);
+  }
+
   /*
    * Where files dragged in from the system would upload: a soft tint of the primary color with a
    * thin outline, over the folder and what shows inside it.
