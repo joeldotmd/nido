@@ -168,6 +168,7 @@ describe("GET /v1/nests/:nestId/items/collection", () => {
     expect(response.body.length).toBeLessThan(5_000_000);
     const { items } = response.json<CollectionAnswer>().run;
     expect(titles(items)).toEqual(["bad.md", "flights.md"]);
+    expect(items.map((item) => item.cut)).toEqual([true, false]);
     expect(items[1]?.fields).toContainEqual({
       name: "budget",
       value: { kind: "written", written: 400 },
@@ -239,6 +240,8 @@ describe("GET /v1/nests/:nestId/items/collection", () => {
       // The server's clock can be in another time zone, so the reader's day is required.
       [{ path: "Tasks" }, "invalid-request"],
       [{ today: "2027-01-14" }, "invalid-request"],
+      [{ path: "", today: "2027-01-14" }, "invalid-request"],
+      [{ path: "Tasks", view: "", today: "2027-01-14" }, "invalid-request"],
     ] satisfies [Record<string, string>, string][]) {
       const response = await collection(query);
       expect(response.statusCode, JSON.stringify(query)).toBe(400);

@@ -19,6 +19,11 @@ export type CollectionAnswerField = {
 
 export type CollectionAnswerItem = Omit<CollectionItem, "fields"> & {
   fields: CollectionAnswerField[];
+  /**
+   * True if the API replaced a value with null or omitted an issue or one of the page's own field
+   * definitions. A null in the original file does not set this flag.
+   */
+  cut: boolean;
 };
 
 /** What `GET /v1/nests/:nestId/items/collection` answers. */
@@ -27,39 +32,49 @@ export type CollectionAnswer = Omit<CollectionViewRun, "run"> & {
 };
 
 /**
- * How much one item can add to an answer, in values and characters. Core reads at most the first
- * 64 KiB of a page, so what a page writes out itself always fits; only aliases can go past it.
+ * Limit each item's fields and issues to about a million JSON characters.
+ * YAML aliases can repeat a long value many times even in a small file.
  */
 const MOST_PER_ITEM = 16 * 64 * 1024;
 
 const isList = (value: object): value is unknown[] => Array.isArray(value);
 
 /**
- * `item` as JSON can hold it. A YAML alias can put a list or a map inside itself, which JSON can't
- * write, or use a value again and again until a few lines fill the memory. So a value is null where
- * it holds itself, and one budget covers all the item's fields and issues: past it, values are null,
- * and definitions and issues are left out. `shared` are the Collection's own definitions, which
- * the answer has once.
+ * Replace circular references, Infinity and NaN with null, since JSON has none
+ * of them. Once the item reaches its limit, use null for further values and
+ * omit any remaining definitions and issues.
+ * Both cases set `cut`. The response lists `shared` definitions once per Collection.
  */
 function answerItem(
   item: CollectionItem,
   shared: ReadonlySet<FieldDefinition>,
 ): CollectionAnswerItem {
   let left = MOST_PER_ITEM;
+  let replaced = false;
   // The lists and maps around the value being copied.
   const holders = new Set<object>();
   const copy = (value: unknown): unknown => {
     if (left < 0) return null;
-    left -= typeof value === "string" ? 1 + value.length : 1;
+    const isHolder = typeof value === "object" && value !== null;
+    // Count a comma and the JSON value. For lists and maps, count only the brackets
+    // or braces here. We count the contents as we copy them.
+    left -= 1 + (isHolder ? 2 : JSON.stringify(value).length);
     if (left < 0) return null;
-    if (typeof value !== "object" || value === null) return value;
-    if (holders.has(value)) return null;
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      replaced = true;
+      return null;
+    }
+    if (!isHolder) return value;
+    if (holders.has(value)) {
+      replaced = true;
+      return null;
+    }
     holders.add(value);
     const copied = isList(value)
       ? value.map(copy)
       : Object.fromEntries(
           Object.entries(value).map(([key, inside]) => {
-            left -= key.length;
+            left -= 1 + JSON.stringify(key).length;
             return [key, copy(inside)];
           }),
         );
@@ -82,7 +97,8 @@ function answerItem(
           : { kind: "written", written: null };
     return own ? { name, definition, value: answered } : { name, value: answered };
   });
-  return { ...item, fields, issues: item.issues.filter(fits) };
+  const issues = item.issues.filter(fits);
+  return { ...item, fields, issues, cut: replaced || left < 0 };
 }
 
 /** `read` as the route answers it. */

@@ -49,8 +49,8 @@ function answered(written: unknown): unknown {
 
 const size = (value: CollectionAnswerItem) => JSON.stringify(value).length;
 
-/** More than an item's whole answer can be, and far less than what the repeats add up to. */
-const MOST = 5_000_000;
+/** Allow extra room above 1,048,576 characters for the item path and field names. */
+const MOST = 1_300_000;
 
 // YAML gives the same list, map or text again for each alias of it, so these share theirs the same
 // way.
@@ -138,6 +138,40 @@ describe("collectionAnswer", () => {
     expect(size(answeredItem(item(typed)))).toBeLessThan(MOST);
     expect(size(answeredItem(item(defined)))).toBeLessThan(MOST);
     expect(size(answeredItem(item([], Array(1000).fill(text))))).toBeLessThan(MOST);
+  });
+
+  test("stops a list of long numbers, or of long keys, that many fields use", () => {
+    const numbers = Array(1000).fill(-1.2345678901234567e-300);
+    const keys = Object.fromEntries(
+      Array.from({ length: 100 }, (_, at) => [`${"k".repeat(200)}${at}`, 1]),
+    );
+    const breaks = "\u0007".repeat(1000);
+    for (const written of [numbers, keys, breaks]) {
+      const fields = Array.from({ length: 2000 }, (_, at) => writtenField(`f${at}`, written));
+      const answer = answeredItem(item(fields));
+      expect(size(answer)).toBeLessThan(MOST);
+      expect(answer.cut).toBe(true);
+    }
+  });
+
+  test("says when it left something out of an item, and only then", () => {
+    const cut = (...fields: PageField[]) => answeredItem(item(fields)).cut;
+    expect(cut()).toBe(false);
+    // A null in the file is a value the API kept.
+    expect(cut(writtenField("a", [null, "x"]))).toBe(false);
+    expect(cut(writtenField("a", "x".repeat(1_000_000)))).toBe(false);
+    expect(cut(writtenField("a", "x".repeat(1_100_000)))).toBe(true);
+    const itself: unknown[] = ["a"];
+    itself.push(itself);
+    expect(cut(writtenField("a", itself))).toBe(true);
+    // JSON has no Infinity or NaN, so the API answers null for them.
+    for (const number of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN]) {
+      const answer = answeredItem(item([writtenField("a", [1, number])]));
+      expect(answer.fields[0]?.value).toEqual({ kind: "written", written: [1, null] });
+      expect(answer.cut).toBe(true);
+    }
+    // Omitting even one issue sets `cut`.
+    expect(answeredItem(item([], ["x".repeat(1_100_000)])).cut).toBe(true);
   });
 
   test("only names a field the Collection defines", () => {
