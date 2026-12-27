@@ -78,8 +78,10 @@ export const AfterTheWait: Story = {
   play: async ({ canvasElement }) => {
     const page = await enter(canvasElement, "K7QF-2MXV");
     await expect(await page.findByRole("alert")).toBeVisible();
-    await waitFor(() => expect(page.getByLabelText("8-character code")).toHaveFocus());
-    await expect(page.queryByRole("alert")).toBeNull();
+    await waitFor(async () => {
+      await expect(page.queryByRole("alert")).toBeNull();
+      await expect(page.getByLabelText("8-character code")).toHaveFocus();
+    });
   },
 };
 
