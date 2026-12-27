@@ -262,6 +262,20 @@ describe("turns in one process", () => {
     await held.release();
   });
 
+  test("a wait cancelled while tickets are being written always ends", async () => {
+    for (let round = 0; round < 60; round++) {
+      const first = takeNestTurn(nest, { kind: "together" }, what);
+      await Bun.sleep(round % 4);
+      const stop = new AbortController();
+      const second = takeNestTurn(nest, { kind: "together" }, { ...what, signal: stop.signal });
+      stop.abort(new Error("cancelled"));
+      expect(await settles(second, 2000)).toBe(true);
+      expect(await reasonOf(second)).toMatchObject({ message: "cancelled" });
+      await (await first).release();
+    }
+    expect(await tickets()).toEqual([]);
+  }, 30_000);
+
   test("a waiting ticket that something else deletes is written again", async () => {
     const held = await takeNestTurn(nest, move("a"), what);
     const waiting = takeNestTurn(nest, move("b"), what);
@@ -331,6 +345,31 @@ describe("the ticket folder", () => {
       expect(await tickets()).toHaveLength(1);
     });
   });
+
+  // This test needs chmod to block writes. Root can still write, and Windows ignores these bits.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "that turns read-only keeps a waiting move behind another process's upload, then lets it fail",
+    async () => {
+      const upload = await holdInChild({ kind: "receive", folder: "a" });
+      let waits = () => {};
+      const waiting = new Promise<void>((done) => (waits = done));
+      const moved = takeNestTurn(nest, move("a"), { ...what, onWait: () => waits() });
+      await waiting;
+      await chmod(nestChangesPath(nest), 0o555);
+      try {
+        const save = takeNestTurn(nest, { kind: "together" }, what);
+        expect(await reasonOf(save)).toBeInstanceOf(NestTurnError);
+        expect(await settles(moved, 400)).toBe(false);
+        upload.kill();
+        await upload.exited;
+        expect(await settles(moved, 5000)).toBe(true);
+        expect(await reasonOf(moved)).toBeInstanceOf(NestTurnError);
+      } finally {
+        await chmod(nestChangesPath(nest), 0o755);
+      }
+    },
+    15_000,
+  );
 
   test("that can't be written fails the change with its own error before it starts", async () => {
     let ran = false;

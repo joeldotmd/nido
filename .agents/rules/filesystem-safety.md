@@ -52,7 +52,9 @@ Repository references and physical repository location are separate concerns.
 
 The API uses Core's turns for saves, uploads, moves, and other whole-Nest changes. The CLI and the background monitor don't take turns yet.
 
-If the API can't find the Nest folder or Core can't write the ticket, run the change through the API's in-memory queue. Fall back on `NestTurnError` only before the callback starts. Once it starts, propagate any error without retrying the change.
+If the Nest lookup fails, use the API's in-memory queue. Otherwise, fall back only if Core rejects the request with `NestTurnError` before the callback starts. Once the callback starts, propagate any error without retrying the change.
+
+A failed ticket or lock write doesn't always end the wait. If Core can still see a live change blocking an existing ticket, let Core keep waiting. In the API's queue, skip changes still waiting in Core to avoid a deadlock.
 
 Use Core's `withNestTurn` around the whole action, never in a helper another action calls. Only programs that ask for a turn on the same computer coordinate with each other. Use `takeNestTurn` when holding a turn for another process and release it in `finally`.
 
@@ -60,7 +62,7 @@ Inside a `withNestTurn` or `withNestTurns` callback, requesting another turn thr
 
 Take the turn first, then the transfer or trash entry lock, the item ID lock, the catalog lock, and the file lock. Never ask for a turn while holding any of those locks.
 
-Never take a turn away from a live process, even if it hangs. Once the process exits, the next change waiting on its ticket removes it. Core sets no time limit and prints no waiting message. Pass an `AbortSignal` to cancel the wait.
+Never take a turn away from a live process, even if it hangs. Once the process exits, the next change waiting on its ticket removes it. Core sets no time limit and prints no waiting message. Pass an `AbortSignal` to cancel the wait. Cancellation rejects the request with the signal's reason.
 
 ## Atomicity and Recovery
 

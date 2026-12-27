@@ -62,8 +62,8 @@ class NestDesk {
   readonly #known: KnownTickets = new Map();
   #asked: Asked[] = [];
   #looking = false;
-  /** Defer cancellation cleanup until the ticket updates finish. */
-  #changing = false;
+  /** Defer cancellation only for this batch. The writer won't see requests that arrive later. */
+  #changing: readonly Asked[] = [];
   #lockWait: AbortController | undefined;
   #woken = false;
   #wakeUp: (() => void) | undefined;
@@ -128,7 +128,7 @@ class NestDesk {
     asked.ended = true;
     this.#asked = this.#asked.filter((other) => other !== asked);
     if (this.#asked.length === 0) this.#lockWait?.abort();
-    if (!this.#changing) void this.#takeOut(asked, asked.options.signal?.reason);
+    if (!this.#changing.includes(asked)) void this.#takeOut(asked, asked.options.signal?.reason);
     this.wake();
   }
 
@@ -150,10 +150,7 @@ class NestDesk {
           if (await this.#move()) quietSince = Date.now();
         }
       } catch (error) {
-        const failed = this.#asked;
-        this.#asked = [];
-        const reason = new NestTurnError(this.#nestRoot, error);
-        await Promise.all(failed.map((asked) => this.#takeOut(asked, reason)));
+        await this.#giveUp(new NestTurnError(this.#nestRoot, error));
       }
       if (this.#asked.length > 0) {
         await this.#rest(Date.now() - quietSince < SLOW_AFTER_MS ? LOOK_MS : SLOW_LOOK_MS);
@@ -161,6 +158,30 @@ class NestDesk {
     }
     this.#looking = false;
     this.#onEmpty();
+  }
+
+  /**
+   * Rejecting a request lets the API run it locally. Keep it waiting if its ticket
+   * still shows a conflict with another live change.
+   */
+  async #giveUp(reason: NestTurnError): Promise<void> {
+    const asked = [...this.#asked];
+    const blocked = await this.#blocked().catch(() => new Set<string>());
+    const failed = asked.filter((one) => this.#asked.includes(one) && !blocked.has(one.id));
+    this.#asked = this.#asked.filter((one) => !failed.includes(one));
+    await Promise.all(failed.map((one) => this.#takeOut(one, reason)));
+  }
+
+  /** Ignore abandoned tickets even when we can't take the lock to remove them. */
+  async #blocked(): Promise<Set<string>> {
+    const mine = new Set(this.#asked.map(({ id }) => id));
+    const held: Ticket[] = [];
+    for (const ticket of await readTickets(this.#folder, this.#known)) {
+      if (mine.has(ticket.id) || !(await isLeftover(ticket))) held.push(ticket);
+    }
+    const blocked = new Set<string>();
+    for (const [{ id }, ahead] of nestTurnWaits(held)) if (ahead && mine.has(id)) blocked.add(id);
+    return blocked;
   }
 
   async #rest(ms: number): Promise<void> {
@@ -208,14 +229,14 @@ class NestDesk {
       if (lockWait.signal.aborted) return false;
       throw error;
     }
-    this.#changing = true;
     const here = [...this.#asked];
+    this.#changing = here;
     const starting = new Set<Asked>();
     try {
       await this.#settle(here, starting);
     } finally {
       await release?.();
-      this.#changing = false;
+      this.#changing = [];
       for (const asked of here) {
         if (asked.ended) void this.#takeOut(asked, asked.options.signal?.reason);
         else if (starting.has(asked)) asked.start();
