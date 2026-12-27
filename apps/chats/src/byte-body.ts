@@ -23,7 +23,10 @@ export async function withByteBody<Result>(
     throw new ChatsRequestError("invalid-request", "Send the length of the bytes.");
   }
   if (length > limit) {
-    throw new ChatsRequestError("too-large", `Larger than ${Math.floor(limit / 1_048_576)} MB.`);
+    throw new ChatsRequestError(
+      "too-large",
+      `The file is larger than ${Math.floor(limit / 1_048_576)} MB.`,
+    );
   }
   // Fastify gives an empty request no body.
   const stream = request.body instanceof Readable ? request.body : Readable.from([]);

@@ -33,7 +33,7 @@ export function byteBody(
     return null;
   }
   if (length > limit) {
-    const message = `Larger than ${Math.floor(limit / 1_048_576)} MB.`;
+    const message = `The file is larger than ${Math.floor(limit / 1_048_576)} MB.`;
     void reply.code(413).send({ error: { code: "too-large", message } });
     return null;
   }

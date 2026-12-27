@@ -179,7 +179,7 @@ describe("apiSendBytes", () => {
 
   it("fails as the other requests do", async () => {
     const refused = failure(apiSendBytes("/v1/x", bytes, isNestList));
-    const error = { code: "too-large", message: "Larger than 20 MB." };
+    const error = { code: "too-large", message: "The file is larger than 20 MB." };
     FakeRequest.last.end("load", 413, JSON.stringify({ error }));
     expect(await refused).toMatchObject({ kind: "refused", status: 413, ...error });
 
