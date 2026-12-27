@@ -333,6 +333,12 @@ export const WorkingWithText: Story = {
     await expect(args.onStop).not.toHaveBeenCalled();
     await waitFor(() => expect(canvas.queryByRole("button", { name: "Send" })).toBeNull());
     await expect(stop).toBeVisible();
+    // Simulate a double-click on Send. Stop is now under the pointer.
+    await userEvent.click(stop);
+    await expect(args.onStop).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await userEvent.click(stop);
+    await expect(args.onStop).toHaveBeenCalledOnce();
   },
 };
 

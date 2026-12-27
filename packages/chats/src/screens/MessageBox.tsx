@@ -37,6 +37,9 @@ function phoneTextLimit(covered: number): CSSProperties {
   return variables;
 }
 
+/** Ignore clicks on Stop for this long after a click on Send. */
+const doubleClickMs = 500;
+
 /**
  * The page owns the draft. Pass its text in `text` and update it through `onTextChange`.
  * The box starts on one row. Focusing the text field, entering text, or setting `hasFiles`
@@ -102,6 +105,8 @@ export function MessageBox({
   const [failure, setFailure] = useState<string | null>(null);
   // One send at a time, so a held Enter or a double click doesn't send twice.
   const sending = useRef(false);
+  // When the box empties, Stop moves under the pointer and can catch the second click.
+  const sendClickedAt = useRef(-Infinity);
   const empty = text.trim() === "" && !hasFiles;
   const sendOff = empty || !canSend;
   const failureId = useId();
@@ -272,7 +277,9 @@ export function MessageBox({
                       "bg-foreground/8 text-foreground hover:bg-foreground/12 active:bg-foreground/12",
                   )}
                   aria-label="Stop"
-                  onClick={onStop}
+                  onClick={() => {
+                    if (performance.now() - sendClickedAt.current > doubleClickMs) onStop();
+                  }}
                 >
                   <UiIcon icon="ui.chats.stop" />
                 </Button>
@@ -295,7 +302,10 @@ export function MessageBox({
               className="disabled:bg-primary disabled:text-primary-foreground rounded-full disabled:opacity-50"
               aria-label="Send"
               disabled={sendOff}
-              onClick={send}
+              onClick={() => {
+                sendClickedAt.current = performance.now();
+                send();
+              }}
             >
               <UiIcon icon="ui.chats.send" />
             </Button>
