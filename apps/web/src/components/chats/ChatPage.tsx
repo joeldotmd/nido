@@ -3,11 +3,9 @@ import {
   chatStatus,
   liveTodoList,
   loadStep,
-  newMessageKey,
   repliedWords,
   sendMessage,
   stopChat,
-  type ChatsHost,
 } from "@nido/chats/client";
 import { agentInstalled } from "@nido/chats/client";
 import {
@@ -32,6 +30,7 @@ import { useMediaQuery } from "../nido/use-media-query";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
+import { useDraft } from "./use-draft";
 
 /**
  * A chat in its own tab, named after the chat and kept live while it shows (`useChatStream`), with
@@ -73,7 +72,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   // Without row 0 (the user's message), pass null to avoid copying a partial reply.
   const startsLoaded = (turnId: string) =>
     timeline?.items.some(({ id }) => id === `${turnId}:0`) ?? false;
-  const send = useSend(host, chatId);
+  const draft = useDraft(chatId);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
@@ -164,7 +163,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 placeholder={`Message ${agentName}`}
                 working={working}
                 stopShortcut={stopShortcut}
-                onSend={send}
+                text={draft.text}
+                onTextChange={draft.setText}
+                onSend={() => draft.send(({ key, text }) => sendMessage(host, chatId, key, text))}
                 onStop={stop}
               />
             </div>
@@ -204,20 +205,6 @@ export function ChatPage({ chatId }: { chatId: string }) {
       )}
     </WorkspacePage>
   );
-}
-
-/**
- * Sends a message to the chat. A message tried again after it failed keeps its key, so one that
- * reached the server before the answer was lost isn't sent twice.
- */
-function useSend(host: ChatsHost, chatId: string) {
-  const failed = useRef<{ text: string; key: string } | null>(null);
-  return async (text: string) => {
-    const key = failed.current?.text === text ? failed.current.key : newMessageKey();
-    failed.current = { text, key };
-    await sendMessage(host, chatId, key, text);
-    failed.current = null;
-  };
 }
 
 /** What takes keys of its own: a field, a button, a link, a menu, a list, the tabs, a dialog. */

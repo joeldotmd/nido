@@ -11,6 +11,7 @@ import { server } from "@/test/msw-server";
 import { firstPage, renderNido } from "@/test/render-nido";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import type { SettingsStreamState } from "@/settings/settings-stream";
+import { resetDrafts } from "./use-draft";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
 const chatId = "CONV-000000000000000000000001";
@@ -58,6 +59,7 @@ afterEach(() => {
   cleanup();
   Reflect.deleteProperty(navigator, "clipboard");
   resetInstallProgress();
+  resetDrafts();
   localStorage.clear();
   sessionStorage.clear();
   vi.unstubAllGlobals();
@@ -352,6 +354,40 @@ describe("writing in a chat", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("keeps the draft across tab switches until the send succeeds", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post("/v1/nests/:nestId/chats/threads/:id/messages", async ({ request }) => {
+        const key = keyOf(await request.json());
+        await answered;
+        return HttpResponse.json({
+          key,
+          turnId: "01900000-0000-7000-8000-000000000001",
+          queued: false,
+        });
+      }),
+    );
+    const router = renderNido(`${nest}/chats/${chatId}`);
+    const findBox = () => screen.findByRole("textbox", { name: "Message Fake agent" }, firstPage);
+    const otherTab = () => act(() => router.navigate({ to: `${nest}/open?path=resources` }));
+    const backToChat = () => act(() => router.navigate({ to: `${nest}/chats/${chatId}` }));
+    fireEvent.change(await findBox(), { target: { value: "Hello" } });
+    await otherTab();
+    await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
+    await backToChat();
+    const box = await findBox();
+    expect(box).toHaveValue("Hello");
+
+    fireEvent.keyDown(box, { key: "Enter" });
+    await otherTab();
+    await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
+    await backToChat();
+    expect(await findBox()).toHaveValue("Hello");
+    await act(async () => answer());
+    await waitFor(async () => expect(await findBox()).toHaveValue(""));
   });
 
   it("moves the focus to the box when you type in the chat, not from another control", async () => {

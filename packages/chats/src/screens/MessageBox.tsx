@@ -1,13 +1,13 @@
+import { Button, cn, takesTyping, Tooltip, TooltipContent, TooltipTrigger, UiIcon } from "@nido/ui";
 import {
-  Button,
-  takesTyping,
-  Textarea,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  UiIcon,
-} from "@nido/ui";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type Ref } from "react";
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { keyboardOverlay, overlayKeyboard } from "../client";
 
 /** Why a send failed, in the server's or the app's own words. */
@@ -15,57 +15,125 @@ const reasonOf = (error: unknown) =>
   error instanceof Error && error.message !== "" ? error.message : "Something went wrong.";
 
 /**
- * The box you write to the agent in, at the bottom of a chat: a plain rounded field that grows with
- * its text to about eight lines, then scrolls, with a round Send button inside on the right, filled
- * like Stop and dimmed while the box is empty. Enter sends and Shift+Enter starts a new line. While
- * the agent works (`working`) the button is Stop, a square, whose tooltip names `stopShortcut`;
- * Enter still sends, and the server queues the message after the turn. A sent message leaves the
- * box; one that fails stays in it, with "Unable to send" and the reason under the box until a send
- * works. While `canSend` is false, as before a new chat has a folder, Send stays off and Enter
- * doesn't send. On a phone, the keyboard opens over the page while the box has focus, and the box
- * moves up to sit right above it, so the tabs and the conversation stay where they are. It goes back
- * to the bottom when the keyboard closes, however it closes.
+ * The page owns the draft. Pass its text in `text` and update it through `onTextChange`.
+ * The box starts on one row. Focusing the text field, entering text, or setting `hasFiles`
+ * moves the controls below the field. The field grows to eight lines, then scrolls.
+ * An empty box stays expanded while a menu opened from a slot has focus or when only
+ * the browser window loses focus.
+ *
+ * To leave a slot empty, omit the prop or pass `null` because a component that renders
+ * nothing still leaves a gap.
+ *
+ * Enter sends and Shift+Enter starts a new line. While the agent works, Stop replaces Send
+ * and Enter still queues a message. Setting `canSend` to false blocks both ways to send.
+ * If sending fails, the error stays below the box until a send succeeds.
+ *
+ * On phones that support keyboard overlays, the box moves above the keyboard so the tabs
+ * and conversation stay in place.
  */
 export function MessageBox({
+  text,
+  onTextChange,
   placeholder,
   working,
   stopShortcut,
   canSend = true,
+  hasFiles = false,
+  leading,
+  above,
+  picker,
+  voice,
   onSend,
   onStop,
   ref,
 }: {
+  text: string;
+  onTextChange(text: string): void;
   placeholder: string;
   working: boolean;
   canSend?: boolean;
+  /** Keeps the box expanded and allows sending a file without text when `canSend` is true. */
+  hasFiles?: boolean;
+  /** Appears before the field on one row and at the left of the controls on two rows. */
+  leading?: ReactNode;
+  /** Content above the text field, such as a file preview. */
+  above?: ReactNode;
+  /** Appears only in the expanded row of controls. */
+  picker?: ReactNode;
+  /** Appears next to Send or Stop. */
+  voice?: ReactNode;
   stopShortcut?: string;
-  /** Sends the text; it rejects with the reason when the send fails. */
-  onSend(text: string): Promise<unknown>;
+  /** Send the current draft. Reject with an Error to show its message below the box. */
+  onSend(): Promise<unknown>;
   onStop(): void;
   ref?: Ref<HTMLTextAreaElement>;
 }) {
-  const [text, setText] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
   // One send at a time, so a held Enter or a double click doesn't send twice.
   const sending = useRef(false);
-  const empty = text.trim() === "";
+  const sendOff = (text.trim() === "" && !hasFiles) || !canSend;
   const failureId = useId();
-  // The keyboard covers the page only while the box has focus, so other fields keep the browser's
+  // The field requests an overlay on focus so other fields keep the browser's
   // own keyboard handling, and the box sits above it by the height the keyboard reports.
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [overlay] = useState(() => keyboardOverlay(overlayKeyboard(), setKeyboardHeight));
   useEffect(() => () => overlay.dispose(), [overlay]);
 
+  // Only the text field triggers expansion on focus. Expanding when a button gets focus
+  // could move it out from under the pointer mid-click.
+  const [inUse, setInUse] = useState(false);
+  const tall = inUse || text !== "" || hasFiles;
+  const frame = useRef<HTMLDivElement>(null);
+  // A menu opened from a slot renders outside the box in the DOM. React still bubbles
+  // its focus and blur events to the box, so we can track focus in both places.
+  const inside = useRef(false);
+  useEffect(() => {
+    // Disabling or removing a focused button can leave the box without a blur event.
+    const focused = document.activeElement;
+    const lost =
+      focused === null ||
+      focused === document.body ||
+      focused === frame.current ||
+      focused.matches(":disabled");
+    if (lost || !inside.current) setInUse(false);
+  }, [working, sendOff]);
+  // Pressing outside the box can move focus before the mouse button is released.
+  // Wait for release so the target above the box stays under the pointer through the click.
+  const pressed = useRef(false);
+  const left = useRef(false);
+  useEffect(() => {
+    if (!inUse) return;
+    const onPress = () => {
+      pressed.current = true;
+    };
+    const onRelease = () => {
+      pressed.current = false;
+      if (!left.current) return;
+      left.current = false;
+      // Let the click after mouseup finish before checking focus.
+      setTimeout(() => {
+        if (!inside.current) setInUse(false);
+      });
+    };
+    window.addEventListener("mousedown", onPress, true);
+    window.addEventListener("mouseup", onRelease, true);
+    window.addEventListener("dragend", onRelease, true);
+    return () => {
+      pressed.current = false;
+      left.current = false;
+      window.removeEventListener("mousedown", onPress, true);
+      window.removeEventListener("mouseup", onRelease, true);
+      window.removeEventListener("dragend", onRelease, true);
+    };
+  }, [inUse]);
+
   const send = () => {
-    if (empty || !canSend || sending.current) return;
+    if (sendOff || sending.current) return;
     sending.current = true;
-    const sent = text;
-    onSend(sent).then(
+    onSend().then(
       () => {
         sending.current = false;
         setFailure(null);
-        // What was typed while it was on its way stays.
-        setText((now) => (now === sent ? "" : now));
       },
       (error: unknown) => {
         sending.current = false;
@@ -87,13 +155,49 @@ export function MessageBox({
       className="flex flex-col gap-1.5"
       style={keyboardHeight > 0 ? { paddingBottom: keyboardHeight } : undefined}
     >
-      <div className="relative">
-        <Textarea
+      <div
+        ref={frame}
+        // Let the frame take focus when the browser doesn't focus a clicked button.
+        tabIndex={-1}
+        onFocus={() => {
+          inside.current = true;
+        }}
+        onBlur={(event) => {
+          // When only the window loses focus, the same element stays active.
+          if (event.target === document.activeElement) return;
+          inside.current = false;
+          if (pressed.current) {
+            left.current = true;
+            return;
+          }
+          // Wait for the next focus event in case focus moves to a menu or back to the box.
+          setTimeout(() => {
+            if (!inside.current) setInUse(false);
+          });
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            event.currentTarget.querySelector("textarea")?.focus();
+          }
+        }}
+        className={cn(
+          "nido-motion-fast rounded-message-box flex cursor-text flex-wrap items-center gap-1.5 border-(length:--control-border-width) border-(--field-edge) bg-(--field-fill) p-1.5 shadow-(--field-shadow) transition-[color,box-shadow,background-color] outline-none",
+          "has-[textarea:focus-visible]:ring-(length:--focus-ring-width)",
+          failure === null
+            ? "has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-ring"
+            : "border-destructive ring-destructive/20 dark:ring-destructive/40",
+        )}
+      >
+        {above ? <div className="w-full">{above}</div> : null}
+        <textarea
           ref={ref}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => onTextChange(event.target.value)}
           onKeyDown={onKeyDown}
-          onFocus={() => overlay.focus()}
+          onFocus={() => {
+            setInUse(true);
+            overlay.focus();
+          }}
           onBlur={(event) =>
             overlay.blur(
               takesTyping(event.relatedTarget instanceof Element ? event.relatedTarget : null),
@@ -104,15 +208,20 @@ export function MessageBox({
           aria-invalid={failure !== null || undefined}
           aria-describedby={failure !== null ? failureId : undefined}
           rows={1}
-          // One line to start, eight at most, then it scrolls; the right padding keeps the text off
-          // the button.
-          className="rounded-field max-h-[calc(8lh+2*var(--multiline-padding-y))] min-h-0 resize-none pr-12"
+          // Match the height of a single line to the buttons so the text stays vertically aligned.
+          className={cn(
+            "text-field placeholder:text-muted-foreground field-sizing-content max-h-[calc(7lh+var(--control-height))] min-w-0 resize-none bg-transparent px-2.5 py-[calc((var(--control-height)-1lh)/2)] outline-none",
+            tall ? "w-full" : "flex-1",
+          )}
         />
-        <div className="absolute right-1.5 bottom-1.5">
+        {leading ? <div className={cn("flex", !tall && "-order-1")}>{leading}</div> : null}
+        <div className="ml-auto flex min-w-0 items-center gap-1.5">
+          {tall ? picker : null}
+          {voice}
           {working ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button size="icon-sm" className="rounded-full" aria-label="Stop" onClick={onStop}>
+                <Button size="icon" className="rounded-full" aria-label="Stop" onClick={onStop}>
                   <UiIcon icon="ui.chats.stop" />
                 </Button>
               </TooltipTrigger>
@@ -127,12 +236,12 @@ export function MessageBox({
             </Tooltip>
           ) : (
             <Button
-              size="icon-sm"
+              size="icon"
               // Off, it keeps Stop's filled circle, dimmed, rather than the muted fill that matches
               // the field and leaves only the arrow.
               className="disabled:bg-primary disabled:text-primary-foreground rounded-full disabled:opacity-50"
               aria-label="Send"
-              disabled={empty || !canSend}
+              disabled={sendOff}
               onClick={send}
             >
               <UiIcon icon="ui.chats.send" />

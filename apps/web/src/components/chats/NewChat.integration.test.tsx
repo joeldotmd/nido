@@ -1,5 +1,6 @@
+import type { NewThreadBody } from "@nido/chats/contract";
 import { compactId } from "@nido/core/addresses";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetInstallProgress } from "@/api/agent-installs";
@@ -10,6 +11,7 @@ import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
 import { firstAgent, recentFolders } from "./NewChat";
+import { resetDrafts } from "./use-draft";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
 const recorded = "~/nido/nests/personal/projects/software-project";
@@ -29,6 +31,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetInstallProgress();
+  resetDrafts();
   resetDemoChatReplies();
   localStorage.clear();
   sessionStorage.clear();
@@ -319,6 +322,8 @@ describe("a new chat", () => {
       await waitFor(() => expect(openTabs()).toEqual(["Fix the checkout"]));
       // The chat took the New chat page's place, so Back doesn't lead to it.
       expect(router.history.length).toBe(1);
+      await act(() => router.navigate({ to: `${nest}/chats/new` }));
+      expect(await box()).toHaveValue("");
     },
   );
 
@@ -361,7 +366,7 @@ describe("a new chat", () => {
   );
 
   it(
-    "keeps a folder chosen in the New chat tab after another tab shows",
+    "keeps the folder and draft when you switch tabs and return to New chat",
     firstPageTest,
     async () => {
       const router = renderNido(`${nest}/open?path=resources`);
@@ -386,14 +391,55 @@ describe("a new chat", () => {
 
       const tab = (name: string) =>
         within(screen.getByRole("tablist", { name: "Open tabs" })).getByRole("tab", { name });
+      fireEvent.change(await box(), { target: { value: "Fix the checkout" } });
       fireEvent.click(tab("resources"));
       await waitFor(() => expect(router.state.location.pathname).not.toBe(`${nest}/chats/new`));
       fireEvent.click(tab("New chat"));
       expect(
         await screen.findByRole("button", { name: "Folder: ~/code/shop-web" }),
       ).toBeInTheDocument();
+      expect(await box()).toHaveValue("Fix the checkout");
     },
   );
+
+  it("reuses the key on retry unless the folder or agent changes", firstPageTest, async () => {
+    const agent = (id: string, name: string) => ({ ...claude(installed), id, name });
+    const asked: { key: string; folder: string; agent: string }[] = [];
+    server.use(
+      http.get("/v1/chats/agents", () =>
+        HttpResponse.json({ agents: [agent("fake", "Fake agent"), agent("other", "Other")] }),
+      ),
+      http.post("/v1/nests/:nestId/chats/threads", async ({ request }) => {
+        const { message, folder, choice } = (await request.json()) as NewThreadBody;
+        asked.push({ key: message.key, folder, agent: choice.agent });
+        return HttpResponse.json({ error: { code: "internal-error" } }, { status: 500 });
+      }),
+    );
+    const router = renderNido(`${nest}/chats/new?folder=~/code/a&agent=fake`);
+    const sendTo = async (folder: string, to: string, times: number) => {
+      await act(() => router.navigate({ to: `${nest}/chats/new`, search: { folder, agent: to } }));
+      await screen.findByRole("button", { name: `Folder: ${folder}` }, firstPage);
+      fireEvent.change(screen.getByRole("textbox", { name: /^Message/ }), {
+        target: { value: "Say pong" },
+      });
+      await waitFor(() => expect(send()).toBeEnabled());
+      fireEvent.click(send());
+      await waitFor(() => expect(asked).toHaveLength(times));
+    };
+    await sendTo("~/code/a", "fake", 1);
+    await sendTo("~/code/a", "fake", 2);
+    await sendTo("~/code/b", "fake", 3);
+    await sendTo("~/code/b", "other", 4);
+    expect(asked.map(({ folder, agent }) => [folder, agent])).toEqual([
+      ["~/code/a", "fake"],
+      ["~/code/a", "fake"],
+      ["~/code/b", "fake"],
+      ["~/code/b", "other"],
+    ]);
+    const [first, again, folder, other] = asked.map(({ key }) => key);
+    expect(again).toBe(first!);
+    expect(new Set([first, folder, other]).size).toBe(3);
+  });
 });
 
 describe("recentFolders and firstAgent", () => {
