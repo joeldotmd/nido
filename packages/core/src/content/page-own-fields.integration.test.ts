@@ -745,3 +745,87 @@ describe("a chat's own fields", () => {
     ).toBe("saved");
   });
 });
+
+describe("renaming or deleting a choice", () => {
+  const PAGE = [
+    "---",
+    "title: Trip",
+    "stage: Not started # soon",
+    "tags: [1.10, home, web]",
+    "nido:",
+    "  schema: nido.page.v1",
+    `  id: ${ID}`,
+    "  fields:",
+    "    stage:",
+    "      type: status",
+    "      choices:",
+    "        # First",
+    "        - {name: Not started, group: to-do, color: gray} # new",
+    "        - {name: Done, group: done}",
+    "    tags: {type: multi-choice, choices: [{name: 1.10}, {name: home, color: red}, {name: web}]}",
+    "    area: {type: single-choice, choices: [{name: Home}]}",
+    "    note: {type: text}",
+    "---",
+    "Body",
+    "",
+  ].join("\n");
+  const made = async (each: PageFieldChange, from = PAGE) => {
+    await write("trip.md", from);
+    const outcome = await change("trip.md", each);
+    const text = await read("trip.md");
+    if (outcome.status !== "saved") expect(text).toBe(from);
+    return outcome.status === "saved" ? text : outcome;
+  };
+
+  test("a renamed one keeps its color, group and place, and the value follows", async () => {
+    expect(
+      await made({ kind: "rename-choice", name: "stage", choice: "Not started", to: " Planned " }),
+    ).toBe(PAGE.replaceAll("Not started", "Planned"));
+    expect(await made({ kind: "rename-choice", name: "tags", choice: "home", to: "house" })).toBe(
+      PAGE.replaceAll("home", "house"),
+    );
+    // The page's value is another one.
+    expect(await made({ kind: "rename-choice", name: "stage", choice: "Done", to: "Over" })).toBe(
+      PAGE.replace("name: Done", "name: Over"),
+    );
+    expect(await made({ kind: "rename-choice", name: "tags", choice: "web", to: "web" })).toBe(
+      PAGE,
+    );
+  });
+
+  test("a deleted one leaves the value, which goes when nothing is left of it", async () => {
+    expect(await made({ kind: "remove-choice", name: "tags", choice: "1.10" })).toBe(
+      PAGE.replace("[1.10, ", "[").replace("{name: 1.10}, ", ""),
+    );
+    expect(await made({ kind: "remove-choice", name: "stage", choice: "Not started" })).toBe(
+      PAGE.replace("stage: Not started # soon\n", "").replace(/ +- \{name: Not started.*\n/u, ""),
+    );
+    const alone = PAGE.replace("[1.10, home, web]", "home");
+    expect(await made({ kind: "remove-choice", name: "tags", choice: "home" }, alone)).toBe(
+      alone.replace("tags: home\n", "").replace("{name: home, color: red}, ", ""),
+    );
+    expect(await made({ kind: "remove-choice", name: "area", choice: "Home" })).toBe(
+      PAGE.replace(", choices: [{name: Home}]", ""),
+    );
+  });
+
+  test("is refused, with nothing written, when it can't be", async () => {
+    const cases: [PageFieldChange, PageFieldChangeRefusal][] = [
+      [{ kind: "rename-choice", name: "stage", choice: "Done", to: "Not started" }, "name-taken"],
+      [{ kind: "rename-choice", name: "stage", choice: "Done", to: "  " }, "bad-name"],
+      [{ kind: "rename-choice", name: "stage", choice: "Done", to: "a\nb" }, "bad-name"],
+      [{ kind: "rename-choice", name: "stage", choice: "Gone", to: "New" }, "no-such-choice"],
+      [{ kind: "remove-choice", name: "stage", choice: "Gone" }, "no-such-choice"],
+      [{ kind: "rename-choice", name: "note", choice: "a", to: "b" }, "choices"],
+      [{ kind: "remove-choice", name: "none", choice: "a" }, "no-such-field"],
+    ];
+    for (const [each, reason] of cases) {
+      expect(await made(each)).toEqual({ status: "refused", reason });
+    }
+    // A status field keeps at least one status, and one nobody can read doesn't count.
+    const one = PAGE.replace("{name: Done, group: done}", "{name: Done, group: later}");
+    expect(
+      await made({ kind: "remove-choice", name: "stage", choice: "Not started" }, one),
+    ).toEqual({ status: "refused", reason: "choices" });
+  });
+});

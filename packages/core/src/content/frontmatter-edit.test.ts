@@ -1192,3 +1192,55 @@ describe("spaces that YAML reads as text", () => {
     }
   });
 });
+
+describe("one item of a field's list", () => {
+  const file = (tags: string) =>
+    `---\ntitle: T\ntags:${tags}\nnext: 1.50 # kept\nnido:\n  schema: nido.page.v1\n---\nBody\n`;
+  const set = (at: number, value: string, name = "tags"): FrontmatterEdit => ({
+    kind: "set-field-item",
+    name,
+    at,
+    value,
+  });
+  const remove = (at: number, name = "tags"): FrontmatterEdit => ({
+    kind: "remove-field-item",
+    name,
+    at,
+  });
+
+  test("is set or removed in place, the others spelled as they were", () => {
+    for (const eol of ["\n", "\r\n"]) {
+      const cases: [string, string | null, string | null][] = [
+        [" [1.10, web, 'a b'] # c", " [1.10, 'x, y', 'a b'] # c", " [1.10, 'a b'] # c"],
+        ["\n  - 1.10\n  - web # w\n  - b", "\n  - 1.10\n  - x, y # w\n  - b", "\n  - 1.10\n  - b"],
+        [
+          "\n- 007\n# on web\n- 'web'\n- b",
+          "\n- 007\n# on web\n- x, y\n- b",
+          "\n- 007\n# on web\n- b",
+        ],
+        ["\n  [\n  1.10, # one\n  web, # w\n  b\n  ]", null, null],
+      ];
+      for (const [before, changed, removed] of cases) {
+        const text = file(before).replaceAll("\n", eol);
+        const want = (tags: string | null) =>
+          tags === null ? "refused: value" : file(tags).replaceAll("\n", eol);
+        expect(edited(text, set(1, "x, y")).replace('"x, y"', "'x, y'")).toBe(want(changed));
+        expect(edited(text, remove(1))).toBe(want(removed));
+      }
+    }
+  });
+
+  test("is refused where there is none, and never touches Nido's own block", () => {
+    expect(edited(file(" [a]"), set(1, "b"))).toBe("refused: value");
+    expect(edited(file(" a"), set(0, "b"))).toBe("refused: value");
+    expect(edited(file(" [a]"), set(0, "b", "none"))).toBe("refused: value");
+    expect(edited(file(" [a]"), set(0, "b", "nido"))).toBe("refused: nido-owned");
+    expect(edited(file(" [a]"), remove(1))).toBe(file(" [a]"));
+    // A page without a `nido:` block has fields too.
+    expect(edited("---\ntags: [a, b]\n---\n", remove(0))).toBe("---\ntags: [b]\n---\n");
+    expect(edited("---\ntags: [a, b]\n---\n", set(0, "c"))).toBe("---\ntags: [c, b]\n---\n");
+    // Tags are still editable when Nido doesn't recognize the schema in `nido:`.
+    const other = "---\ntags: [a, b]\nnido:\n  schema: other\n---\n";
+    expect(edited(other, set(0, "c"))).toBe(other.replace("[a, b]", "[c, b]"));
+  });
+});

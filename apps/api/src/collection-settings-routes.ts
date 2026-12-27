@@ -161,6 +161,7 @@ const ANSWER_STATUS: Record<CollectionChangeOutcome["status"], number> = {
   "changed-again": 409,
   "read-only": 409,
   "items-read-only": 409,
+  "items-have-choice": 409,
   refused: 422,
   "not-permitted": 403,
 };

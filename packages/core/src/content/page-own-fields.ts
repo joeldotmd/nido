@@ -2,8 +2,9 @@
 // its choices and whether it always shows or hides. Each change is one write through the careful
 // frontmatter writer (`frontmatter-edit.ts`), so every other character stays. Renaming or removing
 // a field renames or removes its value in the same write, since a value left alone would still
-// show, as text. Changing a type keeps the value as written: one that doesn't fit gets the field
-// reader's issue until it's changed, and is never converted.
+// show, as text. Renaming or deleting a choice also updates the stored value in the same write.
+// Changing a type keeps the value as written: one that doesn't fit gets the field reader's issue
+// until it's changed, and is never converted.
 
 import { isPlainObject } from "../settings/settings-evaluate.js";
 import { isChatsOwnField } from "./fields/chat-fields.js";
@@ -60,6 +61,9 @@ export type PageFieldChange =
   | { kind: "remove"; name: string }
   | { kind: "type"; name: string; type: FieldType }
   | { kind: "choices"; name: string; choices: FieldChoiceInput[] }
+  /** Rename the choice in stored values and preserve its color, group and position. */
+  | { kind: "rename-choice"; name: string; choice: string; to: string }
+  | { kind: "remove-choice"; name: string; choice: string }
   /** Always show, Always hide, or neither. */
   | { kind: "show"; name: string; show: FieldShow | null };
 
@@ -75,9 +79,10 @@ export type PageFieldChangeRequest = StartedFrom & {
  * break, a name another field or a value already has, a field the page doesn't define itself, a
  * change other than removing its own copy of a field its Collection defines (the Collection's field
  * wins), choices sent that can't be read (one with no name or named twice, a status with no group,
- * none for a status, or a field that doesn't take choices), an invalid change
- * such as an unknown type, or an incomplete or failed read of the folder's
- * `page.md` that leaves us unsure whether the Collection defines this field.
+ * none for a status, or a field that doesn't take choices), an attempt
+ * to rename or delete a choice the field doesn't list, an invalid change such as
+ * an unknown type, or an incomplete or failed read of the folder's `page.md`
+ * that leaves us unsure whether the Collection defines this field.
  */
 export type PageFieldChangeRefusal =
   | FrontmatterEditRefusal
@@ -87,6 +92,7 @@ export type PageFieldChangeRefusal =
   | "no-such-field"
   | "collection-field"
   | "choices"
+  | "no-such-choice"
   | "bad-change"
   | "collection-unreadable";
 
@@ -137,6 +143,75 @@ function writtenChoices(
     written.push(entry);
   }
   return written;
+}
+
+/**
+ * Read the choice name using its original spelling in YAML. Return null for a
+ * missing or blank name.
+ */
+export const choiceAt = (holder: object, key: string | number, spelling: Spelling) =>
+  choiceName(spelling.text(holder, key));
+
+/**
+ * Return edits in reverse order so removals leave earlier indexes intact. A null
+ * destination removes every occurrence. If the new name is already present,
+ * remove the old name without adding a duplicate.
+ */
+export function namesEdits(
+  names: readonly (string | null)[],
+  choice: string,
+  to: string | null,
+): { at: number; to: string | null }[] {
+  const places = names.flatMap((name, at) => (name === choice ? [at] : []));
+  const kept = to === null || names.includes(to) ? undefined : places[0];
+  return places.map((at) => ({ at, to: at === kept ? to : null })).reverse();
+}
+
+/** Return the raw choices, or an empty list if the definition has no list. */
+function choicesOf(definition: unknown): unknown[] {
+  const written = isPlainObject(definition) ? definition.choices : undefined;
+  return Array.isArray(written) ? written : [];
+}
+
+/** Keep the original positions by returning null for each entry without a readable name. */
+export function writtenChoiceNames(definition: unknown, spelling: Spelling): (string | null)[] {
+  return choicesOf(definition).map((choice) =>
+    isPlainObject(choice) ? choiceAt(choice, "name", spelling) : null,
+  );
+}
+
+/** Return the field type if Core recognizes it. */
+export const typeOf = (definition: unknown): FieldType | undefined =>
+  FIELD_TYPES.find((each) => isPlainObject(definition) && each === definition.type);
+
+/**
+ * Rename or remove a choice in the stored value. Remove the entire value if no
+ * choices remain.
+ */
+export function choiceValueEdits(
+  data: Record<string, unknown>,
+  spelling: Spelling,
+  name: string,
+  type: FieldType,
+  choice: string,
+  to: string | null,
+): FrontmatterEdit[] {
+  if (!Object.hasOwn(data, name)) return [];
+  const written = data[name];
+  if (!Array.isArray(written)) {
+    if (choiceAt(data, name, spelling) !== choice) return [];
+    return [to === null ? { kind: "remove-field", name } : { kind: "set-field", name, value: to }];
+  }
+  if (type !== "multi-choice") return [];
+  const names = written.map((_, at) => choiceAt(written, at, spelling));
+  if (to === null && names.length > 0 && names.every((each) => each === choice)) {
+    return [{ kind: "remove-field", name }];
+  }
+  return namesEdits(names, choice, to).map((edit): FrontmatterEdit =>
+    edit.to === null
+      ? { kind: "remove-field-item", name, at: edit.at }
+      : { kind: "set-field-item", name, at: edit.at, value: edit.to },
+  );
 }
 
 /** Field names must fit on one line and contain a nonblank character. */
@@ -203,6 +278,10 @@ export function isFieldChange(change: unknown): boolean {
       return isFieldType(change.type);
     case "choices":
       return areChoices(change.choices);
+    case "rename-choice":
+      return typeof change.choice === "string" && typeof change.to === "string";
+    case "remove-choice":
+      return typeof change.choice === "string";
     case "show":
       return change.show !== undefined && isShow(change.show);
     default:
@@ -219,7 +298,10 @@ export function definitionEdits(
   at: (field: string, ...rest: (string | number)[]) => NidoPath,
   change: PageFieldChange,
   spelling: Spelling,
-): { edits: FrontmatterEdit[] } | { refused: "choices" } | { unreadable: UnreadableChoice } {
+):
+  | { edits: FrontmatterEdit[] }
+  | { refused: "choices" | "bad-name" | "name-taken" | "no-such-choice" }
+  | { unreadable: UnreadableChoice } {
   const { name } = change;
   switch (change.kind) {
     case "add": {
@@ -247,8 +329,7 @@ export function definitionEdits(
       if (change.type === "status") {
         const entry = unreadableChoice(definition, false, spelling);
         if (entry) return { unreadable: entry };
-        const written = isPlainObject(definition) ? definition.choices : undefined;
-        const choices: unknown[] = Array.isArray(written) ? written : [];
+        const choices = choicesOf(definition);
         if (choices.length === 0) {
           const starting = writtenChoices("status", STARTING_STATUSES);
           edits.push({ kind: "set-nido", path: at(name, "choices"), value: starting });
@@ -270,8 +351,7 @@ export function definitionEdits(
       return { edits };
     }
     case "choices": {
-      const written = isPlainObject(definition) ? definition.type : undefined;
-      const type = FIELD_TYPES.find((each) => each === written);
+      const type = typeOf(definition);
       const choices = type ? writtenChoices(type, change.choices) : null;
       if (choices === null) return { refused: "choices" };
       // The list is replaced, so a choice there that can't be read would be lost.
@@ -282,6 +362,44 @@ export function definitionEdits(
           ? { kind: "set-nido", path: at(name, "choices"), value: choices }
           : { kind: "remove-nido", path: at(name, "choices") };
       return { edits: [edit] };
+    }
+    case "rename-choice":
+    case "remove-choice": {
+      const type = typeOf(definition);
+      if (!type || !choiceTypes.has(type)) return { refused: "choices" };
+      const { choice } = change;
+      const names = writtenChoiceNames(definition, spelling);
+      const to = change.kind === "rename-choice" ? change.to.trim() : null;
+      if (to !== null && !goodName(to)) return { refused: "bad-name" };
+      if (!names.includes(choice)) return { refused: "no-such-choice" };
+      if (to === choice) return { edits: [] };
+      // The reader uses the first entry for each name. Update every copy so a
+      // duplicate can't bring the old name back.
+      const places = names.flatMap((name, place) => (name === choice ? [place] : [])).reverse();
+      if (to !== null) {
+        if (names.includes(to)) return { refused: "name-taken" };
+        const edits = places.map((place): FrontmatterEdit => ({
+          kind: "set-nido",
+          path: at(name, "choices", place, "name"),
+          value: to,
+        }));
+        return { edits };
+      }
+      // At least one status with a name and a valid group must remain.
+      const isLeft = (each: unknown, place: number) =>
+        isPlainObject(each) &&
+        names[place] !== null &&
+        names[place] !== choice &&
+        STATUS_GROUPS.some((group) => group === each.group);
+      if (type === "status" && !choicesOf(definition).some(isLeft)) return { refused: "choices" };
+      if (places.length === names.length) {
+        return { edits: [{ kind: "remove-nido", path: at(name, "choices") }] };
+      }
+      const edits = places.map((place): FrontmatterEdit => ({
+        kind: "remove-nido",
+        path: at(name, "choices", place),
+      }));
+      return { edits };
     }
     case "show":
       return {
@@ -307,8 +425,9 @@ function plan(page: Frontmatter, change: PageFieldChange, collection: Collection
   const definedElsewhere = (field: string) =>
     Object.hasOwn(own, field) || (collection?.fields.some((each) => each.name === field) ?? false);
   const at = (field: string, ...rest: (string | number)[]) => ["fields", field, ...rest];
+  const spelling = new Spelling(page);
   const withDefinition = (names: string[], values: FrontmatterEdit[] = []): Planned => {
-    const made = definitionEdits(definition, at, change, new Spelling(page));
+    const made = definitionEdits(definition, at, change, spelling);
     return "edits" in made ? { edits: [...made.edits, ...values], names } : made;
   };
 
@@ -338,6 +457,17 @@ function plan(page: Frontmatter, change: PageFieldChange, collection: Collection
     }
     case "remove":
       return withDefinition([name], [{ kind: "remove-field", name }]);
+    case "rename-choice":
+    case "remove-choice": {
+      const type = typeOf(definition);
+      const to = change.kind === "rename-choice" ? change.to.trim() : null;
+      return withDefinition(
+        [name],
+        type && to !== change.choice
+          ? choiceValueEdits(data, spelling, name, type, change.choice, to)
+          : [],
+      );
+    }
     default:
       return withDefinition([name]);
   }
