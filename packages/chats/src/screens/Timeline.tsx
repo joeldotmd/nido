@@ -1,4 +1,4 @@
-import { UiIcon } from "@nido/ui";
+import { cn, UiIcon } from "@nido/ui";
 import {
   type ComponentProps,
   type FocusEvent,
@@ -34,10 +34,10 @@ export const timelineColumn =
   "mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
 export const bubbleShape =
   "text-ui-base ml-auto max-w-[82%] rounded-multiline px-4 py-2.5 break-words whitespace-pre-wrap max-sm:max-w-[88%]";
-// Match the current search result in SourceViewer (`.cm-searchMatch-selected`).
-// Links and quotes use the text color because their own colors are too faint on this background.
-const matchColor =
-  "bg-[color-mix(in_oklab,var(--status-warning-foreground)_25%,var(--status-warning))] [--color-link:var(--foreground)] [--color-muted-foreground:var(--foreground)]";
+// Keep this color in sync with ordinary search matches in SourceViewer (`.cm-searchMatch`).
+// The highlight fills the whole row, so the darker current match color would leave
+// links and quotes below the WCAG AA contrast threshold.
+const matchColor = "bg-(--status-warning)";
 /** Step lists and expanded summaries share a left border. */
 const runList = "border-divider ml-2 flex flex-col border-l pl-3";
 
@@ -92,7 +92,7 @@ export type TimelineProps = {
   phone?: boolean;
   loadStep?: LoadStep;
   stepLoadError?: StepLoadError;
-  /** The chat's turns, which say when each reply ended. Without them no reply folds. */
+  /** The chat's turns, which say when each reply ended. Without them no reply folds and no footer shows. */
   turns?: readonly TurnRecord[];
   /** Whether notes stay visible when steps fold. */
   finishedReplies?: FinishedReplies;
@@ -438,15 +438,20 @@ export function Timeline({
 
 /**
  * Your message in a soft gray bubble on the right. Other message rows can reuse
- * this bubble to keep the same appearance.
+ * this bubble to keep the same appearance. The caller's `className` merges last.
  */
 export function MessageBubble({
   text,
   colored = false,
+  className,
   ...props
-}: { text: string; colored?: boolean } & Omit<ComponentProps<"p">, "children" | "className">) {
+}: { text: string; colored?: boolean } & Omit<ComponentProps<"p">, "children">) {
   return (
-    <p dir="auto" {...props} className={`${bubbleShape} ${colored ? matchColor : "bg-muted"}`}>
+    <p
+      dir="auto"
+      {...props}
+      className={cn(bubbleShape, colored ? matchColor : "bg-muted", className)}
+    >
       {text}
     </p>
   );
