@@ -33,8 +33,8 @@ export type TurnStatus = z.infer<typeof TurnStatusSchema>;
 const CommitIdSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
 /**
- * One attempt to answer a message. The index mirrors the transcript markers.
- * Checkpoints and `agentFiles` live in thread state only.
+ * One message and its reply. The transcript's markers carry it, and the index mirrors it; the
+ * checkpoints and `agentFiles` live in thread state only.
  */
 export const TurnRecordSchema = z.strictObject({
   id: TurnIdSchema,

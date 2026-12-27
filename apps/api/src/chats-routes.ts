@@ -126,9 +126,10 @@ async function withService<Result>(
 const segment = encodeURIComponent;
 
 /**
- * The API validates requests and forwards them over the socket. The Chats service runs the
- * agents, so they survive an API restart. If the service is unavailable, the routes return
- * 503 `chats-not-running`.
+ * Chats' routes: a Nest's chats under `/v1/nests/:nestId/chats/`, and the agents under
+ * `/v1/chats/agents`. Each checks its request with the contract's schemas and passes it to the
+ * Chats service over its socket, which runs the agents, so a restart of the API leaves them
+ * running. Without the service they answer 503 `chats-not-running`.
  */
 export async function registerChatsRoutes(
   app: FastifyInstance,

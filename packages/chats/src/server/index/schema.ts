@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 
 /**
  * The index's shape, kept in SQLite's `user_version`. The index is derived from the transcripts,
- * so a version mismatch triggers a one-time rebuild. Version 2 adds `retry_of`.
+ * so a file with any other version is rebuilt, never migrated.
  */
 export const chatIndexVersion = 2;
 

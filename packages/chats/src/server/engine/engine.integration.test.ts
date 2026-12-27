@@ -730,7 +730,7 @@ test.each(versions)(
 
 test("Stop before the prompt is sent ends the turn without sending it", async () => {
   const { chat } = await openChat("reply");
-  // The first turn event follows the transcript write and precedes the prompt.
+  // The turn's first event comes once the message is in the transcript, just before the prompt.
   chat.events.subscribe((event) => {
     if (event.type === "turn") chat.stop();
   });
@@ -1002,7 +1002,7 @@ test(
 test("the same key sent twice sends once and gets the same answer", async () => {
   const { chat } = await openChat("reply");
   const message = { key: "message-key-1", text: "Ping" };
-  // Repeat the send with the same key during storage and again after the turn ends.
+  // A retry while the first send is still being stored, and one after its turn ended.
   const [first, retried] = await within(Promise.all([chat.send(message), chat.send(message)]));
   const record = await within(first.ended);
   const late = await chat.send({ ...message, text: "Ping, changed" });
@@ -1175,6 +1175,32 @@ describe("Retry on the chat's last reply", () => {
     await within((await send(chat, "Ping again")).ended);
     const { turns: now } = await readNestTranscript();
     expect(await chat.retry(now.at(-2)?.record.id ?? "", "retry-key-3")).toBeNull();
+  });
+
+  test.each([
+    ["refused", "refusal"],
+    ["finished", "max_tokens"],
+    ["finished", "max_turn_requests"],
+  ] as const)("retries a reply with status %s and stop reason %s", async (status, stopReason) => {
+    const { chat: before } = await openChat("reply");
+    const first = await within((await send(before, "Ping")).ended);
+    await engine.close();
+    closeIndex();
+    // Set the ending in the transcript because the test agent can't refuse or hit either limit.
+    const transcript = await readNestTranscript();
+    const { chat } = await startEngine(fakeAgent(["reply"]), {
+      ...transcript,
+      turns: transcript.turns.map((turn) => ({
+        ...turn,
+        record: { ...turn.record, status, stopReason },
+      })),
+    });
+    const again = await chat.retry(first.id, "retry-key-1");
+    const second = await within(again?.ended ?? Promise.reject(new Error("Refused.")));
+    expect(second).toMatchObject({ status: "finished", retryOf: first.id });
+    const { turns } = await readNestTranscript();
+    expect(turns.map(({ record }) => record.stopReason)).toEqual([stopReason, second.stopReason]);
+    expect(turns[1]?.rows).toContainEqual({ kind: "reply-text", text: "pong" });
   });
 
   test("starts a message whose agent couldn't start, without asking it to read the chat", async () => {

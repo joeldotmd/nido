@@ -33,7 +33,7 @@ function copyOf({ head, turns }: Transcript): Transcript {
 
 /**
  * One chat's transcript in its Nest. It writes the whole file through the host's transcript
- * writer when a turn starts, at the end of each step, and when the turn ends, and
+ * writer when the user's message is sent, at the end of each step, and when the turn ends, and
  * never on a timer: each write is a change the Nest's monitor catalogs. The live text between
  * writes stays in the thread's `events.jsonl`. Writes run one at a time, in the order asked.
  */

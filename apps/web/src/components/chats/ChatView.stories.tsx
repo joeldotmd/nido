@@ -1,7 +1,7 @@
 import { timelineFromWindow } from "@nido/chats/client";
 import { isTimelineWindow } from "@nido/chats/contract/guards";
 import type { TimelineItem, TurnRecord } from "@nido/chats/contract";
-import { ChatView, MessageBubble, type TimelineHandle } from "@nido/chats/screens";
+import { ChatView, MessageBubble, type TimelineHandle, TurnFooter } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ComponentProps, useEffect, useRef } from "react";
 import { expect, waitFor, within } from "storybook/test";
@@ -586,5 +586,59 @@ export const FootersAndEnd: Story = {
     await expect(canvas.getByText("Below the first reply")).toBeVisible();
     await expect(canvas.getByText("Below the last reply")).toBeVisible();
     await expect(canvas.getByText("At the end of the chat")).toBeVisible();
+  },
+};
+
+const firstAttempt: TurnRecord = {
+  ...notesTurn,
+  status: "interrupted",
+  stopReason: null,
+};
+
+/**
+ * Both replies appear under the original message. Each has a Copy button, and the first
+ * still explains why it stopped. Neither offers Retry.
+ */
+export const RetriedReply: Story = {
+  args: {
+    items: [
+      {
+        id: "T:0",
+        turnId: "T",
+        kind: "message",
+        text: "Summarize this week's notes",
+        sentAt: notesTurn.startedAt,
+      },
+      {
+        id: "T:1",
+        turnId: "T",
+        kind: "reply-text",
+        text: "The first two notes are about the upload fix. The third",
+      },
+      {
+        id: "U:0",
+        turnId: "U",
+        kind: "reply-text",
+        text: "The notes cover the upload fix, the new sign-in page and the release date.",
+      },
+    ],
+    turns: [firstAttempt, { ...notesTurn, id: "U", parent: "T", retryOf: "T" }],
+    turnFooter: ({ turn, text }) => (
+      <TurnFooter
+        text={text}
+        status={turn.status}
+        stopReason={turn.stopReason}
+        agentName="Claude Agent"
+      />
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByText("Summarize this week's notes")).toHaveLength(1);
+    await expect(
+      canvas.getAllByText("Connection interrupted. Check your connection and try again."),
+    ).toHaveLength(1);
+    await expect(canvas.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
+    await expect(canvas.queryByRole("button", { name: "Retry" })).toBeNull();
   },
 };

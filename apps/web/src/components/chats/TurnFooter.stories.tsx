@@ -1,6 +1,7 @@
 import { ReplyText, TurnFooter } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { useState } from "react";
+import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from "storybook/test";
 
 const text = `Three things stood out this week:
 
@@ -172,8 +173,37 @@ export const Retry: Story = {
     while (document.activeElement !== retry) await userEvent.tab();
     await userEvent.keyboard("{Enter}");
     await expect(onRetry).toHaveBeenCalledTimes(1);
+    // Retry keeps focus while disabled. Pressing Enter again doesn't send another request.
+    await expect(retry).toHaveAttribute("aria-disabled", "true");
+    await expect(retry).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(onRetry).toHaveBeenCalledTimes(1);
     await userEvent.tab();
     await expect(within(canvasElement).getByRole("button", { name: "Copy" })).toHaveFocus();
+  },
+};
+
+/** When the new reply appears, Retry disappears and Copy takes focus under the first attempt. */
+export const RetryTaken: Story = {
+  args: { ...Interrupted.args },
+  render: (args) => {
+    const [last, setLast] = useState(true);
+    return (
+      <>
+        <TurnFooter {...args} onRetry={last ? () => Promise.resolve() : undefined} />
+        <button type="button" className="sr-only" onClick={() => setLast(false)}>
+          Show new reply
+        </button>
+      </>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "Retry" }).focus();
+    await userEvent.keyboard("{Enter}");
+    fireEvent.click(canvas.getByRole("button", { name: "Show new reply" }));
+    await expect(canvas.queryByRole("button", { name: "Retry" })).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Copy" })).toHaveFocus();
   },
 };
 

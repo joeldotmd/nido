@@ -134,7 +134,7 @@ function startFailure(agent: EngineAgent, error: unknown): string {
 
 /**
  * One chat in the engine. Messages wait in one ordered queue, and each runs as a turn, one at a
- * time: the "before" checkpoint, the agent's session and settings, the turn marker,
+ * time: the "before" checkpoint, the agent's session and settings, the message in the transcript,
  * the prompt with its events and requests, then the "after" checkpoint, the changed lines and the
  * end marker. The agent keeps running between turns, until the chat is idle; opening the
  * chat or sending a message starts it again.
@@ -592,7 +592,7 @@ export class Chat {
       ...(retryOf === undefined ? {} : { retryOf }),
     };
 
-    // Steps 2 to 4. Even if startup fails, record the attempt and why it failed.
+    // Steps 2 to 4. A failure here still keeps the message: the turn ends as failed, with why.
     let checkpoints: FolderCheckpoints | null = null;
     let connection: AgentConnection | null = null;
     let notStarted: string | null = null;
@@ -633,8 +633,8 @@ export class Chat {
         message: retryOf === undefined ? message : null,
       }),
     );
-    // If the queue update fails, recovery recognizes the turn by its ID in the transcript
-    // and skips it, even when a retry has no rows.
+    // The transcript holds the message now. A failed write leaves it queued too, and a restart
+    // finds its turn in the transcript and drops it then.
     await this.#updateState((state) => ({
       ...state,
       queue: state.queue.filter((queued) => queued.turnId !== turnId),
@@ -771,9 +771,9 @@ export class Chat {
   }
 
   /**
-   * A new session gets a transcript link if there's earlier conversation to read.
-   * Return null to send the message alone when no hand-off is needed or the file can't be
-   * found. `again` repeats a hand-off after a restart.
+   * The hand-off's prompt for `message`, or null when the turn needs none: a session new to a chat
+   * with earlier turns gets the transcript linked first. When the transcript can't be
+   * found, the message goes alone. `again` sends it for a turn that handed off before a restart.
    */
   async #handOff(
     turnId: string,

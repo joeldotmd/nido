@@ -1,4 +1,5 @@
-// Request bodies and answers shared by the Chats service, API, and client.
+// The bodies and answers of the routes a first reply needs, under `/v1/nests/:nest/chats/` and
+// `/v1/chats/`. Later routes add theirs here.
 
 import { z } from "zod";
 import {

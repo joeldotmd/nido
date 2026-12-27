@@ -64,7 +64,7 @@ test("a reply whose agent dies keeps its text, and says why, and Retry answers t
 
   // Both attempts share one message. Once the second reply finishes, neither offers Retry.
   const retry = page.getByRole("button", { name: "Retry" });
-  await retry.click();
+  await retry.press("Enter");
   const twoAttempts = async () => {
     await expect(page.getByText("pong", { exact: true })).toBeVisible();
     await expect(page.getByText("Starting", { exact: true })).toBeVisible();
@@ -73,6 +73,8 @@ test("a reply whose agent dies keeps its text, and says why, and Retry answers t
     await expect(page.getByRole("paragraph").filter({ hasText: /^crash$/ })).toHaveCount(1);
   };
   await twoAttempts();
+  // When Retry disappears, focus stays with the first attempt, on its Copy button.
+  await expect(page.getByRole("button", { name: "Copy", exact: true }).first()).toBeFocused();
   await page.reload();
   await twoAttempts();
 });

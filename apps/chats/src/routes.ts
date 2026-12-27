@@ -48,8 +48,8 @@ const retryMs = 2_000;
 const heartbeatMs = 25_000;
 
 /**
- * The service shares the API's route paths and validates requests again at the socket.
- * The chat decides whether a turn can still be retried when the request arrives.
+ * The routes the API passes Chats' requests to, under the same paths as its own: a Nest's chats
+ * under `/v1/nests/:nestId/chats/`, and the agents under `/v1/chats/agents`.
  */
 export function registerChatsRoutes(
   app: FastifyInstance,

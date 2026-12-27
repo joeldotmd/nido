@@ -1,6 +1,6 @@
 import { replyEnd } from "../client/status-words";
 import type { TurnStatus } from "../contract";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { CopyReply, RetryReply } from "./MessageActions";
 import { reasonOf } from "./PermissionCard";
 import { ReplyState } from "./ReplyState";
@@ -8,7 +8,11 @@ import { ReplyState } from "./ReplyState";
 /**
  * Running and waiting turns have no footer. If a reply ends early, the footer explains
  * why even when neither action is available. Retry comes before Copy when both appear.
+ * Restarting the agent can take a few seconds, so Retry grays out as soon as you press it.
+ * It stays disabled until the new reply appears or the request fails.
  * If the request fails, the reason stays below Retry until the next press.
+ * When the new reply appears, focus moves from Retry to Copy under the first attempt,
+ * or to the footer if Copy is unavailable.
  */
 export function TurnFooter({
   text,
@@ -38,17 +42,25 @@ export function TurnFooter({
   onRetry?: () => Promise<void>;
 }) {
   const [failure, setFailure] = useState<string | null>(null);
-  const sending = useRef(false);
+  const [sending, setSending] = useState(false);
+  // The request can succeed before the new reply appears, so wait until the footer hides Retry.
+  if (sending && !onRetry) setSending(false);
+  const footer = useRef<HTMLDivElement>(null);
+  const focusLost = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusLost.current) return;
+    focusLost.current = false;
+    (footer.current?.querySelector("button") ?? footer.current)?.focus();
+  });
   if (status === "running" || status === "waiting") return null;
   const retry = () => {
-    if (!onRetry || sending.current) return;
-    sending.current = true;
+    if (!onRetry || sending) return;
+    setSending(true);
     setFailure(null);
-    onRetry()
-      .catch((error: unknown) => setFailure(reasonOf(error)))
-      .finally(() => {
-        sending.current = false;
-      });
+    onRetry().catch((error: unknown) => {
+      setSending(false);
+      setFailure(reasonOf(error));
+    });
   };
   const end = explained ? null : replyEnd({ status, stopReason }, agentName);
   // Browsers can withhold the clipboard on insecure origins. ReplyText hides Copy
@@ -58,11 +70,17 @@ export function TurnFooter({
   if (end === null && !canCopy && !onRetry) return null;
   return (
     // -mt-4 brings the footer closer to the reply than the column gap allows.
-    <div className="-mt-4 flex min-w-0 flex-col gap-1">
+    <div ref={footer} tabIndex={-1} className="-mt-4 flex min-w-0 flex-col gap-1 outline-none">
       {end !== null ? <ReplyState end={end} /> : null}
       {onRetry || canCopy ? (
         <div className={`flex items-center gap-1.5 ${onRetry ? "" : "-ml-1.5"}`}>
-          {onRetry ? <RetryReply onRetry={retry} /> : null}
+          {onRetry ? (
+            <RetryReply
+              onRetry={retry}
+              sending={sending}
+              onFocusLost={() => (focusLost.current = true)}
+            />
+          ) : null}
           {copy !== undefined && canCopy ? <CopyReply text={copy} /> : null}
         </div>
       ) : null}

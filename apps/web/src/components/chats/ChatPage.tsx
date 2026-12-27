@@ -37,18 +37,17 @@ import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useDraft } from "./use-draft";
 
 /**
- * Keeps the chat live while its tab is visible. If the last reply ended early, Retry sends
- * the same message again and shows the new reply below the previous attempt.
- * While the chat's agent is missing or being installed, Send is disabled and Retry is hidden.
- *
- * Try again reloads a chat that failed to load. If the stream loses its history and the reload
- * fails, the error appears above the chat and updates pause until the reload succeeds.
- *
- * The status line uses the activity indicator chosen in Settings. The oldest pending request
- * appears above the message box. While the agent works, the to-do list can appear there or
- * stay in the reply with a progress strip above the box.
- * Step details open below the step or in a sheet on phones. The Finished replies setting
- * controls whether notes stay visible when steps collapse.
+ * A chat in its own tab, named after the chat and kept live while it shows (`useChatStream`), with
+ * a message box at the bottom. The status line above it shows the agent's activity with the
+ * indicator chosen in Settings. Pending requests appear above the box, oldest first.
+ * A failed load offers Try again. If the event history is lost and reloading fails, the error
+ * appears above the chat and updates pause until the user retries.
+ * A step opens its details from the steps route: under its row, or on a phone in a sheet.
+ * The Finished replies setting determines whether notes stay visible when steps fold.
+ * While the agent works, the page can show the list above the message box or show
+ * a strip there and keep the list in the reply.
+ * If the last reply ended early, Retry resends the message. Both attempts appear below it.
+ * While the agent is missing or being installed, Chats disables Send and hides Retry.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -90,8 +89,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
   const installs = useAgentInstallActions();
-  // The API accepts messages and retries even without the adapter. Until installation
-  // finishes, each retry would add another failed reply.
+  // The chat's agent, when its adapter is missing or being installed: its install row shows above
+  // the box. Keep Send disabled and Retry hidden until installation finishes.
   const missing =
     installableAgents(agents.data?.agents ?? []).find(
       (each) =>

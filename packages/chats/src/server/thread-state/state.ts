@@ -25,7 +25,7 @@ const AgentSessionSchema = z.strictObject({
 });
 export type AgentSessionState = z.infer<typeof AgentSessionSchema>;
 
-/** A pending turn keeps the text to send, even when a retry shares an earlier message. */
+/** A sent message whose turn hasn't started: it isn't in the transcript yet. */
 const QueuedMessageSchema = z.strictObject({
   key: KeySchema,
   turnId: TurnIdSchema,
