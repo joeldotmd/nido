@@ -78,12 +78,14 @@ it("keeps the reader's place when a load fails and when it's tried again", async
   const { result } = renderHook(() => useChatStream(host, thread.id, { drawOlder }));
   await waitFor(() => expect(result.current.timeline?.hasMore).toBe(true));
 
-  await act(() => result.current.loadOlder());
+  let more: boolean | undefined;
+  await act(async () => void (more = await result.current.loadOlder()));
+  expect(more).toBe(false);
   expect(result.current.older.error).toEqual(new Error("Offline"));
   // The first draw shows the placeholders. The second replaces them with a shorter error row.
   expect(drawOlder).toHaveBeenCalledTimes(2);
 
-  await act(() => result.current.loadOlder());
+  await act(async () => void (await result.current.loadOlder()));
   expect(result.current.older.error).toBeNull();
   expect(result.current.timeline?.items).toHaveLength(timeline.items.length);
   // Retrying brings back the placeholders before the older messages replace them.

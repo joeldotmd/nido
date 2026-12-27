@@ -21,13 +21,15 @@ class StandInResizeObserver {
 }
 
 /** A conversation 1000px long in a scroller `height` high. */
-function showConversation(height: number) {
+function showConversation(height: number, initiallyReady = true) {
   const scroller = document.createElement("div");
   let clientHeight = height;
   Object.defineProperty(scroller, "clientHeight", { get: () => clientHeight });
   document.body.append(scroller);
   const scrollRef = { current: scroller };
-  const hook = renderHook(() => useBottomStaysPut(scrollRef));
+  const hook = renderHook(({ ready }) => useBottomStaysPut(scrollRef, ready), {
+    initialProps: { ready: initiallyReady },
+  });
   const resize = (next: number) => {
     clientHeight = next;
     for (const { callback, targets } of observers)
@@ -96,6 +98,16 @@ describe("useBottomStaysPut", () => {
     scroller.scrollTop = 500;
     resize(600);
     expect(scroller.scrollTop).toBe(500);
+  });
+
+  it("leaves a tab's place alone as the box shows up", () => {
+    const { scroller, resize, scrollTo, rerender } = showConversation(600, false);
+    scrollTo(200);
+    resize(534);
+    rerender({ ready: true });
+    expect(scroller.scrollTop).toBe(200);
+    resize(300);
+    expect(scroller.scrollTop).toBe(434);
   });
 
   it("stops when the chat closes", () => {

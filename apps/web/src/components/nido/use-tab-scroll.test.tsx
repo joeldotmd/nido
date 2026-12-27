@@ -1,8 +1,9 @@
 import type { NestSummary } from "@nido/core/content-contract";
 import { cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { scrollPlaces, useTabScroll } from "./use-tab-scroll";
+import { forgetTabPlaces } from "./tab-places";
 import { WorkspaceContext, type WorkspaceTab } from "./workspace-context";
 
 const NEST = "nest-1";
@@ -30,13 +31,14 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   <WorkspaceContext value={workspace}>{children}</WorkspaceContext>
 );
 
-/** A page that scrolls, shown for `tabKey` while it's `busy`. */
-function showPage(tabKey: string | null, busy: boolean) {
+/** Start the page busy to test where it scrolls once its content arrives. */
+function showPage(tabKey: string | null, busy: boolean, startAtEnd = false) {
   const element = document.createElement("div");
   document.body.append(element);
   const scrollRef = { current: element };
   const hook = renderHook(
-    ({ busy: pageBusy }: { busy: boolean }) => useTabScroll(scrollRef, tabKey, pageBusy),
+    ({ busy: pageBusy }: { busy: boolean }) =>
+      useTabScroll(scrollRef, tabKey, pageBusy, startAtEnd),
     { wrapper, initialProps: { busy } },
   );
   return { element, ...hook };
@@ -50,6 +52,8 @@ function scrollTo(element: HTMLElement, top: number) {
 afterEach(() => {
   cleanup();
   document.body.replaceChildren();
+  forgetTabPlaces();
+  vi.restoreAllMocks();
 });
 
 describe("useTabScroll", () => {
@@ -65,6 +69,17 @@ describe("useTabScroll", () => {
     expect(element.scrollTop).toBe(0);
     rerender({ busy: false });
     expect(element.scrollTop).toBe(300);
+  });
+
+  it("opens at the end when asked, and at the tab's place once it has one", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const opened = showPage("tab-1", true, true);
+    expect(opened.element.scrollTop).toBe(0);
+    opened.rerender({ busy: false });
+    expect(opened.element.scrollTop).toBe(900);
+    opened.unmount();
+    scrollPlaces.keep(NEST, "tab-1", { top: 300, anchor: null });
+    expect(showPage("tab-1", false, true).element.scrollTop).toBe(300);
   });
 
   it("keeps nothing for an item without an open tab", () => {

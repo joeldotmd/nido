@@ -332,6 +332,27 @@ describe("a chat in its tab", () => {
     expect(olderReads).toBe(2);
   });
 
+  it("loads window after window while the chat doesn't fill the view", async () => {
+    const { timeline } = recorded;
+    const asked: (string | null)[] = [];
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", ({ request }) => {
+        const before = new URL(request.url).searchParams.get("before");
+        if (before !== null) asked.push(before);
+        const at = timeline.items.findIndex(({ id }) => id === before) + 1;
+        const hasMore = at + 1 < timeline.items.length;
+        return HttpResponse.json({ ...timeline, items: timeline.items.slice(at, at + 1), hasMore });
+      }),
+    );
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    renderNido(`${nest}/chats/${chatId}`);
+    expect(
+      await screen.findByText("Say pong, please", { selector: "[data-row-id]" }, firstPage),
+    ).toBeInTheDocument();
+    expect(asked.length).toBeGreaterThan(1);
+    expect(asked).toEqual(timeline.items.slice(0, -1).map(({ id }) => id));
+  });
+
   it("says when Chats isn't running, in the API's words, with Try again", async () => {
     const message = "Chats isn't running.";
     let running = false;

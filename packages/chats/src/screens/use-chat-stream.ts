@@ -27,15 +27,16 @@ const IDLE: OlderItems = { loading: false, error: null };
 type Loaded = { timeline: ChatTimeline | null; error: unknown; loads: number };
 
 /**
- * Load through `backTo` and follow events after the newest window, drawing at most once
+ * Load from `backTo` and follow events after the newest window, drawing at most once
  * per frame. A hidden browser tab closes the stream to free one of six HTTP/1.1 connections
  * to the API. When visible again, it resumes after the last event it received.
  * If the server has lost that history, pause updates and reload back to the oldest row we
  * hold. `error` reports a failed load or reload. `retry` tries again.
  * `streamDown` becomes true when the stream stays disconnected for 1s in a visible tab.
  *
- * Concurrent calls to `loadOlder(limit?)` share one request. On success it resolves once the
- * older window is in the timeline. We discard the result if the oldest row changed meanwhile.
+ * Call `loadOlder(limit?)` again while it resolves to true. It returns false at the start
+ * of the chat, on failure (see `older.error`), or when the chat closes.
+ * Concurrent calls share one request. We discard its rows if the oldest row changed.
  * `drawOlder` wraps every update to `older` so the app can keep the reader's place when
  * placeholders, an error row, or older messages replace one another.
  */
@@ -129,7 +130,7 @@ export function useChatStream(
     };
   }, [host, threadId, loads, visible]);
 
-  const loadingOlder = useRef<Promise<void> | null>(null);
+  const loadingOlder = useRef<Promise<boolean> | null>(null);
   const closed = useRef(new AbortController());
   useEffect(() => {
     const controller = new AbortController();
@@ -137,16 +138,16 @@ export function useChatStream(
     return () => controller.abort();
   }, [host, threadId]);
   const loadOlder = useCallback(
-    (limit?: number): Promise<void> => {
+    (limit?: number): Promise<boolean> => {
       const load = async () => {
         const { signal } = closed.current;
         const before = current.current?.hasMore ? oldestRowId(current.current) : null;
-        if (before === null) return;
+        if (before === null) return false;
         latest.current.drawOlder(() => setOlder({ loading: true, error: null }));
         try {
           const window = await loadOlderWindow(host, threadId, before, signal, limit);
           const now = current.current;
-          if (signal.aborted) return;
+          if (signal.aborted) return false;
           if (now !== null && oldestRowId(now) === before) {
             current.current = withOlderItems(now, window);
           }
@@ -154,9 +155,10 @@ export function useChatStream(
             setLoaded((state) => ({ ...state, timeline: current.current }));
             setOlder(IDLE);
           });
+          return current.current?.hasMore === true;
         } catch (error) {
-          if (signal.aborted) return;
-          latest.current.drawOlder(() => setOlder({ loading: false, error }));
+          if (!signal.aborted) latest.current.drawOlder(() => setOlder({ loading: false, error }));
+          return false;
         }
       };
       // Start in a microtask so loadingOlder.current holds the promise before drawOlder

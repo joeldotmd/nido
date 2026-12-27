@@ -16,7 +16,7 @@ export type ChatTimeline = {
   requests: readonly PendingRequest[];
   /** Set once a `thread` event arrives; the chat's own route gives the first one. */
   head: ThreadHead | null;
-  /** Older items exist before the first one. */
+  /** More rows are available before the row returned by `oldestRowId`. */
   hasMore: boolean;
   /** The last event number this holds; the stream continues after it. */
   seq: number;
@@ -61,6 +61,29 @@ export function withOlderItems(timeline: ChatTimeline, window: TimelineWindow): 
     items: [...items, ...timeline.items.filter(({ id }) => !itemIds.has(id))],
     turns: [...window.turns.filter(({ id }) => !turnIds.has(id)), ...timeline.turns],
     hasMore: window.hasMore,
+  };
+}
+
+/**
+ * A reload can fetch rows above the saved row. The tab counts pixels from the top,
+ * so it needs the same rows above the reader. Leave the chat intact if the row is missing.
+ */
+export function fromRow(timeline: ChatTimeline, rowId: string): ChatTimeline {
+  const start = timeline.items.findIndex(({ id }) => id === rowId);
+  const row = timeline.items[start];
+  if (row === undefined || start === 0) return timeline;
+  // Match the server when a reply starts partway through its steps, with its to-do list first.
+  const list = timeline.items
+    .slice(0, start)
+    .find(({ kind, turnId }) => kind === "plan" && turnId === row.turnId);
+  const items = timeline.items.slice(start);
+  const turn = timeline.turns.findIndex(({ id }) => id === row.turnId);
+  return {
+    ...timeline,
+    items: list ? [list, ...items] : items,
+    // Even a turn with no rows would add a footer above the saved row.
+    turns: timeline.turns.slice(Math.max(turn, 0)),
+    hasMore: true,
   };
 }
 

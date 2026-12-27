@@ -9,7 +9,7 @@ const oldestRows = tabPart<string>();
 
 /**
  * Follow the live chat and load 50 older items at a time within one view height of the top.
- * Check after each load too, since a short chat may leave no room to scroll.
+ * `returning` means the tab has a saved scroll position.
  */
 export function useOlderMessages(
   host: ChatsHost,
@@ -43,20 +43,27 @@ export function useOlderMessages(
     // offset after we adjust for the new rows above it.
     readyAt.current ??= performance.now() + (returning ? FOLLOW_MS : 0);
     const wait = readyAt.current - performance.now();
+    let active = true;
     const loadNearTop = () => {
-      if (performance.now() < (readyAt.current ?? 0)) return;
-      if (scroller.scrollTop < scroller.clientHeight) void loadOlder();
+      if (!active || performance.now() < (readyAt.current ?? 0)) return;
+      if (scroller.scrollTop >= scroller.clientHeight) return;
+      // During the draw, this effect gets the same pending request. Check again once
+      // it settles because a chat too short to scroll won't fire a scroll event.
+      void loadOlder().then((more) => {
+        if (more) loadNearTop();
+      });
     };
     loadNearTop();
     const timer = wait > 0 ? setTimeout(loadNearTop, wait + 1) : undefined;
     scroller.addEventListener("scroll", loadNearTop, { passive: true });
     return () => {
+      active = false;
       clearTimeout(timer);
       scroller.removeEventListener("scroll", loadNearTop);
     };
   }, [canLoad, oldest, loadOlder, returning, scrollRef]);
 
-  return chat;
+  return { ...chat, returning };
 }
 
 /**

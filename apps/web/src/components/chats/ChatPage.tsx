@@ -60,7 +60,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const footerRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const tabKey = chatTabKey(chatId);
-  const { timeline, error, retry, streamDown, older, loadOlder } = useOlderMessages(
+  const { timeline, error, retry, streamDown, older, loadOlder, returning } = useOlderMessages(
     host,
     chatId,
     scrollRef,
@@ -133,7 +133,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   });
   useTypingGoesToBox(boxRef, [scrollRef, footerRef]);
   const boxShows = timeline !== null && agentName !== null;
-  useBottomStaysPut(scrollRef);
+  useBottomStaysPut(scrollRef, boxShows || !returning);
 
   useEffect(() => {
     if (title === null) return;

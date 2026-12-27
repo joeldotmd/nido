@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { chatsTest as test, expect, layout } from "../support/fixtures.js";
 import { explorerItem, openSidebar } from "../support/workspace.js";
 
@@ -11,6 +11,13 @@ const bubble = (page: Page, text: string) =>
 /** How far a message's bubble is from the window's top. */
 const topOf = async (page: Page, text: string) =>
   (await bubble(page, text).boundingBox())?.y ?? Number.NaN;
+
+/** The wheel event stops scroll restoration. `scrollIntoView` alone doesn't. */
+const scrollTo = (row: Locator) =>
+  row.evaluate((element) => {
+    element.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+    element.scrollIntoView();
+  });
 
 test(
   "opens a long chat at its end and loads older messages while the line you read stays put",
@@ -53,33 +60,33 @@ test(
     await expect(last).toBeInViewport();
     await expect(bubble(page, "Message 1")).toHaveCount(0);
 
-    // Scroll up to a message that loaded with the chat; the rows above it come in by themselves.
+    // This message is in the first batch, close enough to the top to load the next one.
     const reading = `Message ${TURNS - 14}`;
-    await bubble(page, reading).evaluate((row) => row.scrollIntoView());
+    await scrollTo(bubble(page, reading));
+    await expect(bubble(page, reading)).toBeInViewport();
     const before = await topOf(page, reading);
     await expect(bubble(page, `Message ${TURNS - 26}`)).toBeAttached();
     expect(Math.abs((await topOf(page, reading)) - before)).toBeLessThan(2);
 
+    // Switch tabs mid-chat so a reload can fetch extra rows above the saved position.
     const first = bubble(page, "Message 1");
+    if ((page.viewportSize()?.width ?? 1280) >= 1024) {
+      await openSidebar(page);
+      await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+      await expect(last).toHaveCount(0);
+      await page.getByRole("tab", { name: "Message 1", exact: true }).click();
+      await expect
+        .poll(async () => Math.abs((await topOf(page, reading)) - before))
+        .toBeLessThan(2);
+      await expect(first).toHaveCount(0);
+    }
+
     await expect(async () => {
-      await page
-        .locator("p[data-row-id]")
-        .first()
-        .evaluate((row) => row.scrollIntoView());
+      await scrollTo(page.locator("p[data-row-id]").first());
       await expect(first).toBeInViewport({ timeout: 500 });
     }).toPass({ timeout: 30_000 });
     for (const turn of [1, 2, 14, 15, 30, 31, TURNS]) {
       await expect(bubble(page, `Message ${turn}`)).toHaveCount(1);
     }
-
-    // Only desktop widths check that switching tabs preserves the reader's place.
-    if ((page.viewportSize()?.width ?? 1280) < 1024) return;
-    const kept = await topOf(page, "Message 1");
-    await openSidebar(page);
-    await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
-    await expect(first).toHaveCount(0);
-    await page.getByRole("tab", { name: "Message 1", exact: true }).click();
-    await expect(first).toBeInViewport();
-    expect(Math.abs((await topOf(page, "Message 1")) - kept)).toBeLessThan(2);
   },
 );

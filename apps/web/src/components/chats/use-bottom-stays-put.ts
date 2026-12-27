@@ -1,13 +1,14 @@
 import { useEffect, type RefObject } from "react";
 
 /**
- * Keep the last message in view when the phone keyboard opens or the message box appears.
- * A chat opens at its end, so the box can cover the last message as the chat loads.
+ * Keep the same line at the bottom when the phone keyboard opens or the message box appears.
+ * On return, keep `ready` false until the box appears. Otherwise a late box shifts
+ * the restored position down by its height.
  */
-export function useBottomStaysPut(scrollRef: RefObject<HTMLDivElement | null>) {
+export function useBottomStaysPut(scrollRef: RefObject<HTMLDivElement | null>, ready = true) {
   useEffect(() => {
     const scroller = scrollRef.current;
-    if (!scroller) return;
+    if (!ready || !scroller) return;
     let height = scroller.clientHeight;
     // Tracked on scroll, because by the time the observer runs the browser may already have moved
     // it, such as down to its new end.
@@ -18,8 +19,8 @@ export function useBottomStaysPut(scrollRef: RefObject<HTMLDivElement | null>) {
     const observer = new ResizeObserver(() => {
       const before = height;
       height = scroller.clientHeight;
-      // A hidden tab is 0 high and comes back where it was. An unchanged height leaves the place
-      // alone, so a tab's kept place that was just put back stays.
+      // Hiding a tab collapses it to zero. The first observation can also report
+      // the same height after the tab has restored its scroll position.
       if (before === 0 || height === 0 || before === height) return;
       scroller.scrollTop = top + before - height;
     });
@@ -29,5 +30,5 @@ export function useBottomStaysPut(scrollRef: RefObject<HTMLDivElement | null>) {
       scroller.removeEventListener("scroll", onScroll);
       observer.disconnect();
     };
-  }, [scrollRef]);
+  }, [ready, scrollRef]);
 }

@@ -4,6 +4,7 @@ import { isChatsEvent, isThreadAnswer, isTimelineWindow } from "../contract/guar
 import type { ChatsHost } from "./host";
 import {
   chatsEventsQuery,
+  fromRow,
   oldestRowId,
   timelineFromWindow,
   withOlderItems,
@@ -15,9 +16,8 @@ const LARGEST_WINDOW = 200;
 const chatPath = (threadId: string) => `/chats/threads/${encodeURIComponent(threadId)}`;
 
 /**
- * Load the chat's head and newest 50 items. To restore a tab or recover from lost event
- * history, fetch up to 200 older items at a time (the server's limit) until we reach
- * `backTo`. An unknown row ID takes us all the way to the start of the chat.
+ * Load the chat's head and newest 50 items. With `backTo`, fetch up to 200 older items
+ * at a time and return the chat starting at `backTo`. An unknown ID returns the whole chat.
  */
 export async function loadChat(
   host: ChatsHost,
@@ -39,7 +39,7 @@ export async function loadChat(
       await loadOlderWindow(host, threadId, before, signal, LARGEST_WINDOW),
     );
   }
-  return timeline;
+  return backTo === null ? timeline : fromRow(timeline, backTo);
 }
 
 export function loadOlderWindow(

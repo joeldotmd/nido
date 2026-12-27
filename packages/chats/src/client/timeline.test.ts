@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { ChatsEvent, TimelineItem, TimelineWindow } from "../contract";
+import type { ChatsEvent, TimelineItem, TimelineWindow, TurnRecord } from "../contract";
 import { followChat, loadChat, loadOlderWindow } from "./chat-stream";
 import type { ChatsHost } from "./host";
 import {
   applyChatsEvent,
   chatsEventsQuery,
+  fromRow,
   oldestRowId,
   timelineFromWindow,
   withOlderItems,
@@ -256,7 +257,29 @@ describe("older items", () => {
   test("load again back to a row the chat held", async () => {
     const asked: string[] = [];
     const timeline = await loadChat(hostOf(asked), thread, signal, row(1).id);
-    expect(timeline.items).toEqual(rows);
+    // The last request also fetched row 0. It must still be available to load later.
+    expect(timeline.items).toEqual(rows.slice(1));
+    expect(timeline.hasMore).toBe(true);
     expect(asked.at(-1)).toContain("limit=200");
+  });
+
+  test("load back into a reply with its to-do list first, then the rest in order", async () => {
+    const host = hostOf([]);
+    const timeline = await loadChat(host, thread, signal, row(5).id);
+    expect(timeline.items).toEqual([list, ...rows.slice(5)]);
+    const older = await loadOlderWindow(host, thread, row(5).id, signal, 200);
+    expect(withOlderItems(timeline, older).items).toEqual(rows);
+  });
+
+  test("leave out the turns above the row they load back to", () => {
+    const [first, second] = ["A", "B"].map((id) => ({ id }) as TurnRecord);
+    const items = [
+      { ...row(0), turnId: "A" },
+      { ...row(1), turnId: "B" },
+    ];
+    const timeline = { ...timelineFromWindow(window), items, turns: [first!, second!] };
+    expect(fromRow(timeline, row(1).id).turns).toEqual([second!]);
+    expect(fromRow(timeline, row(0).id)).toBe(timeline);
+    expect(fromRow(timeline, "unknown")).toBe(timeline);
   });
 });
