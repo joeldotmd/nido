@@ -150,6 +150,12 @@ test(
     // The Nest's top folder has details too.
     const open = page.getByRole("button", { name: "Show right panel" });
     await expect(open).toBeEnabled();
+    // The button starts disabled. Once the item loads, hover must work on the button itself.
+    if (page.viewportSize()!.width >= 1024) {
+      await open.hover();
+      await expect(page.getByRole("tooltip")).toHaveText("Show right panel");
+      await page.mouse.move(0, 0);
+    }
     await openInExplorer(page, "resources", "syntax-tour");
     await expect(page.getByRole("heading", { name: "Syntax Tour", exact: true })).toBeVisible();
     await open.click();

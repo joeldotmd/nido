@@ -35,7 +35,8 @@ export function InfoTooltip({
   const trigger = wrapTrigger ? <span className="inline-flex">{children}</span> : children;
 
   return (
-    <Tooltip open={open} onOpenChange={onOpenChange}>
+    // Remount the tooltip when the wrapper changes. Otherwise it listens to the old trigger.
+    <Tooltip key={wrapTrigger ? "wrapped" : "plain"} open={open} onOpenChange={onOpenChange}>
       <TooltipTrigger asChild>{trigger}</TooltipTrigger>
       <TooltipContent side={side} sideOffset={7} className="max-w-64">
         {description || shortcut ? (
