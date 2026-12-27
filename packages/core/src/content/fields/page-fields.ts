@@ -13,6 +13,7 @@
 // in the file: `code: 007` reads "007".
 
 import { isPlainObject } from "../../settings/settings-evaluate.js";
+import { isChatsOwnField } from "./chat-fields.js";
 import type { Collection } from "./collection.js";
 import { schemeLinkTarget } from "../link-schemes.js";
 import {
@@ -162,9 +163,10 @@ export function readPageFields(
   for (const field of own) {
     if (!definitions.some((known) => known.name === field.name)) definitions.push(field);
   }
+  // A chat's own fields are Chats', not the person's.
   const names = [
     ...new Set([...definitions.map((field) => field.name), ...Object.keys(data).filter(isField)]),
-  ];
+  ].filter((name) => !isChatsOwnField(data, name));
   const fields = names.map((name): PageField => {
     const definition = definitions.find((field) => field.name === name) ?? null;
     const written = Object.hasOwn(data, name) ? data[name] : undefined;
