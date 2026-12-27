@@ -352,9 +352,8 @@ export const Failed: Story = {
   play: async ({ canvasElement, args }) => {
     const field = box(canvasElement);
     await userEvent.type(field, "Hello{Enter}");
-    await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unable to send: Unable to connect to the server.",
-    );
+    const alert = await within(canvasElement).findByRole("alert");
+    await expect(alert.textContent).toBe("Unable to connect to the server.");
     await expect(field).toHaveValue("Hello");
     await expect(args.onSend).toHaveBeenCalledOnce();
   },

@@ -390,7 +390,7 @@ export const demoHandlers = [
       if (answer === null) return notFound("thread-not-found");
       if (answer !== false) return HttpResponse.json(answer);
       return HttpResponse.json(
-        { error: { code: "retry-not-offered", message: "That reply can't be tried again." } },
+        { error: { code: "retry-not-offered", message: "You can no longer retry that reply." } },
         { status: 409 },
       );
     },

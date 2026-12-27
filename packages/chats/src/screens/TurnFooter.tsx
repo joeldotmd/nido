@@ -86,7 +86,7 @@ export function TurnFooter({
       ) : null}
       {onRetry && failure !== null ? (
         <p role="alert" className="text-ui-sm text-destructive-text">
-          Unable to send: {failure}
+          {failure}
         </p>
       ) : null}
     </div>

@@ -295,7 +295,7 @@ export class ChatThreads {
     const chat = await this.#open(nestId, id);
     const sent = await chat.retry(turnId, key);
     if (!sent) {
-      throw new ChatsRequestError("retry-not-offered", "That reply can't be tried again.");
+      throw new ChatsRequestError("retry-not-offered", "You can no longer retry that reply.");
     }
     const { ended: _, ...answer } = sent;
     return answer;

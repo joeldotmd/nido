@@ -153,19 +153,14 @@ describe("a chat in its tab", () => {
       http.post("/v1/nests/:nestId/chats/threads/:id/turns/:turnId/retry", async (sent) => {
         expect(sent.params.turnId).toBe(second);
         keys.push(await sent.request.json());
-        return HttpResponse.json(
-          { error: { code: "internal-error", message: "Unable to write the chat." } },
-          { status: 500 },
-        );
+        return HttpResponse.json({ error: { code: "internal-error" } }, { status: 500 });
       }),
     );
     renderNido(`${nest}/chats/${chatId}`);
     const retry = await screen.findByRole("button", { name: "Retry" }, firstPage);
     expect(screen.getAllByText("Stopped")).toHaveLength(2);
     fireEvent.click(retry);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to send: Unable to write the chat.",
-    );
+    expect((await screen.findByRole("alert")).textContent).toBe("Something went wrong.");
     expect(keys).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(keys).toHaveLength(2));
@@ -398,9 +393,7 @@ describe("writing in a chat", () => {
     const { box } = await openChat();
     fireEvent.change(box, { target: { value: "Hello" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to send: Chats isn't running.",
-    );
+    expect((await screen.findByRole("alert")).textContent).toBe("Chats isn't running.");
     expect(box).toHaveValue("Hello");
     expect(box).toHaveAttribute("aria-invalid", "true");
     fail = false;

@@ -226,9 +226,8 @@ export const RetryNotSent: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-    await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "Unable to send: Unable to connect to the server.",
-    );
+    const alert = await canvas.findByRole("alert");
+    await expect(alert.textContent).toBe("Unable to connect to the server.");
     await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
     await expect(args.onRetry).toHaveBeenCalledTimes(2);
   },
