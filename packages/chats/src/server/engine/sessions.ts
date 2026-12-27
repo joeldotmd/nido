@@ -23,11 +23,14 @@ export type OpenedSession = AgentSession & {
 };
 
 /**
- * The chosen settings as the session's options name them. A setting the session has no option or
- * no such choice for is left out: the agent would refuse the whole call.
+ * Omit unsupported settings because the agent can reject the entire request.
+ * When switching models, defer effort until the agent lists the new model's levels.
  */
 export function initialConfig(options: ConfigOption[], choice: SessionChoice): InitialConfig[] {
+  const model = options.find(({ category }) => category === choiceCategories.model);
+  const changesModel = choice.model !== null && choice.model !== model?.value;
   return (Object.keys(choiceCategories) as (keyof SessionChoice)[]).flatMap((key) => {
+    if (key === "effort" && changesModel) return [];
     const wanted = choice[key];
     const option = options.find(({ category }) => category === choiceCategories[key]);
     if (wanted === null || option?.type !== "select") return [];

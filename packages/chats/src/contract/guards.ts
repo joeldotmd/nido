@@ -24,6 +24,7 @@ import type {
 import type { AgentChoice, FileChange } from "./basics";
 import type { ChatsEvent } from "./events";
 import type { AgentInstallEvent, InstallEnd, InstallFailureReason, InstallStep } from "./installs";
+import type { AgentEffort, AgentModel, AgentOptionsAnswer, RecentChoice } from "./options";
 import type { ThreadHead, ThreadState } from "./thread";
 import type { PendingRequest, RequestAnswer, TimelineItem } from "./timeline";
 import type { ChatMatch, ChatSearchAnswer } from "./search";
@@ -349,6 +350,39 @@ function isAgentAdapter(value: unknown): value is AgentAdapter {
 
 export function isAgentListAnswer(value: unknown): value is AgentListAnswer {
   return isRecord(value) && isArrayOf(value.agents, isAgentSummary);
+}
+
+function isAgentEffort(value: unknown): value is AgentEffort {
+  return isRecord(value) && isString(value.id) && isString(value.name);
+}
+
+function isAgentModel(value: unknown): value is AgentModel {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isStringOrNull(value.description) &&
+    (value.efforts === null || isArrayOf(value.efforts, isAgentEffort)) &&
+    isStringOrNull(value.defaultEffort)
+  );
+}
+
+function isRecentChoice(value: unknown): value is RecentChoice {
+  return (
+    isRecord(value) &&
+    isString(value.agent) &&
+    isStringOrNull(value.model) &&
+    isStringOrNull(value.effort)
+  );
+}
+
+export function isAgentOptionsAnswer(value: unknown): value is AgentOptionsAnswer {
+  return (
+    isRecord(value) &&
+    isStringOrNull(value.model) &&
+    isArrayOf(value.models, isAgentModel) &&
+    isArrayOf(value.recent, isRecentChoice)
+  );
 }
 
 export function isAgentInstallAnswer(value: unknown): value is AgentInstallAnswer {

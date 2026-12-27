@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { NewThreadAnswer, TimelineWindow } from "@nido/chats/contract";
+import type { AgentOptionsAnswer, NewThreadAnswer, TimelineWindow } from "@nido/chats/contract";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
@@ -44,7 +44,7 @@ const newKey = () => `message-key-${++keys}`;
 const seen: string[] = [];
 
 function api(app: FastifyInstance) {
-  return async (method: "GET" | "POST", url: string, payload?: object) => {
+  return async (method: "GET" | "POST" | "PATCH", url: string, payload?: object) => {
     const response = await app.inject({ method, url, payload });
     seen.push(response.body);
     return response;
@@ -186,6 +186,66 @@ describe("Chats routes, with the service and the fake agent", () => {
     expect(first.json()).toMatchObject({ hasMore: false, items: [{ kind: "message" }] });
     // The turn's two checkpoints run 14 Git processes, which take 100–200 ms each on the macOS
     // runner: past Bun's 5s for a test when the runner is slow.
+  }, 15_000);
+
+  test("lists models and accepts effort levels once the agent reports them", async () => {
+    const { thread } = await newChat("Say pong");
+    const path = `${nestPath()}/threads/${thread.id}`;
+    const head = async () => (await request("GET", path)).json().thread;
+    const idle = (turns: number) =>
+      waitFor(
+        head,
+        (each) => each.state === "idle" && each.turns === turns,
+        "The turn didn't end.",
+      );
+    await idle(1);
+
+    const agent = await request("GET", "/v1/chats/agents/fake/options");
+    expect(agent.statusCode).toBe(200);
+    expect(agent.json()).toMatchObject({
+      model: "default",
+      recent: [{ agent: "fake", model: "default", effort: "medium" }],
+    });
+    expect(agent.json<AgentOptionsAnswer>().models[0]).toEqual({
+      id: "default",
+      name: "Default (recommended)",
+      description: null,
+      efforts: [
+        { id: "low", name: "Low" },
+        { id: "medium", name: "Medium" },
+      ],
+      defaultEffort: "medium",
+    });
+
+    const change = (model: string | null, effort: string | null) =>
+      request("PATCH", path, { next: { model, effort } });
+    // The agent reports Sonnet's effort levels only after a session switches to Sonnet.
+    const changed = await change("sonnet", "high");
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json().thread.next).toEqual({ ...choice, model: "sonnet", effort: null });
+    await request("POST", `${path}/messages`, { key: newKey(), text: "Again" });
+    await idle(2);
+    expect((await request("GET", `${path}/options`)).json()).toMatchObject({ model: "sonnet" });
+    expect((await change("sonnet", "high")).json().thread.next).toMatchObject({ effort: "high" });
+    expect((await change("default", "high")).json().thread.next).toMatchObject({ effort: null });
+
+    // The default model supports Low but lacks Sonnet's High. Mini has no effort levels.
+    expect((await change(null, "low")).json().thread.next).toMatchObject({ effort: "low" });
+    expect((await change(null, "high")).json().thread.next).toMatchObject({ effort: null });
+    await change("mini", null);
+    await request("POST", `${path}/messages`, { key: newKey(), text: "Again" });
+    await idle(3);
+    expect((await change(null, "low")).json().thread.next).toMatchObject({
+      model: null,
+      effort: "low",
+    });
+
+    const refused = await change("no-such-model", null);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: { code: "model-not-offered" } });
+    expect((await request("PATCH", path, { title: "Other" })).statusCode).toBe(400);
+    const unknown = await request("GET", "/v1/chats/agents/no-such-agent/options");
+    expect(unknown.json()).toMatchObject({ error: { code: "agent-not-found" } });
   }, 15_000);
 
   test("streams a running turn, and a reconnect gets what it missed", async () => {

@@ -9,6 +9,7 @@ import {
   installedAdapterCommand,
   type InstallAdapterOptions,
 } from "./adapter-install";
+import { readAgentOptions } from "./agent-options";
 import {
   bundledFakeAgent,
   fakeAdapterPackage,
@@ -117,7 +118,12 @@ test("installs the version the registry lists into the agent's folder, and recor
       command: { command: process.execPath, args: [programFile, "reply"], env: {} },
     },
   });
-  expect(await readdir(agentFolder())).toEqual(["3.1.0"]);
+  expect((await readdir(agentFolder())).sort()).toEqual(["3.1.0", "options.json"]);
+  // The first chat can use the models and effort levels from the startup check.
+  expect((await readAgentOptions(folder, "claude-code"))?.models[0]).toMatchObject({
+    id: "default",
+    efforts: [{ id: "low" }, { id: "medium" }],
+  });
   expect((await readdir(target)).sort()).toEqual(["bun.lock", "node_modules", "package.json"]);
   const record = JSON.parse(await readFile(places().agents, "utf8"));
   expect(record).toEqual({

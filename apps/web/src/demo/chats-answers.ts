@@ -1,11 +1,13 @@
 import type {
   AgentListAnswer,
+  AgentOptionsAnswer,
   ChatsEvent,
   ThreadHead,
   ThreadListAnswer,
 } from "@nido/chats/contract";
 import {
   isAgentListAnswer,
+  isAgentOptionsAnswer,
   isChatsEvent,
   isThreadHead,
   isThreadListAnswer,
@@ -98,3 +100,13 @@ function loadDemoChatAgents(value: unknown): AgentListAnswer {
 }
 
 export const demoChatAgents = loadDemoChatAgents(answers);
+
+/** Reads the fake agent's options from the recorded demo response. */
+function loadDemoChatOptions(value: unknown): AgentOptionsAnswer {
+  if (!isRecord(value) || !isAgentOptionsAnswer(value.options)) {
+    throw new Error("Unable to load the demo chats. Run `bun run demo-answers` to rewrite them.");
+  }
+  return value.options;
+}
+
+export const demoChatOptions = loadDemoChatOptions(answers);

@@ -1,5 +1,6 @@
 import type { ApiErrorBody, PageSaveAnswer } from "@nido/core/content-contract";
 import {
+  ChangeThreadBodySchema,
   NewThreadBodySchema,
   type ChatsEvent,
   type NewThreadBody,
@@ -7,8 +8,15 @@ import {
 } from "@nido/chats/contract";
 import { replayEvents } from "@nido/chats/testing/replay";
 import { bypass, http, HttpResponse, passthrough, type HttpResponseResolver } from "msw";
-import { demoChatAgents, demoChatStarts, demoChatStreams, demoChatThreads } from "./chats-answers";
 import {
+  demoChatAgents,
+  demoChatOptions,
+  demoChatStarts,
+  demoChatStreams,
+  demoChatThreads,
+} from "./chats-answers";
+import {
+  changeDemoChat,
   followDemoChat,
   sendDemoMessage,
   startDemoChat,
@@ -339,6 +347,17 @@ export const demoHandlers = [
     "/v1/nests/:nestId/chats/threads/:id",
     demoChat((thread) => ({ thread })),
   ),
+  http.patch("/v1/nests/:nestId/chats/threads/:id", async ({ request, params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const body = ChangeThreadBodySchema.safeParse(await bodyOf(request));
+    if (!body.success) return invalidRequest();
+    const thread = typeof params.id === "string" ? changeDemoChat(params.id, body.data.next) : null;
+    return thread ? HttpResponse.json({ thread }) : notFound("thread-not-found");
+  }),
+  http.get(
+    "/v1/nests/:nestId/chats/threads/:id/options",
+    demoChat(() => demoChatOptions),
+  ),
   http.get(
     "/v1/nests/:nestId/chats/threads/:id/timeline",
     demoChat(() => ({ items: [], turns: [], requests: [], hasMore: false, seq: 0 })),
@@ -360,6 +379,14 @@ export const demoHandlers = [
     return answer ? HttpResponse.json(answer) : notFound("thread-not-found");
   }),
   http.get("/v1/chats/agents", () => HttpResponse.json(demoChatAgents)),
+  http.get("/v1/chats/agents/:agentId/options", ({ params }) =>
+    demoChatAgents.agents.some(({ id }) => id === params.agentId)
+      ? HttpResponse.json(demoChatOptions)
+      : HttpResponse.json(
+          { error: { code: "agent-not-found", message: "The demo has no such agent." } },
+          { status: 400 },
+        ),
+  ),
   http.get("/v1/items", ({ request }) => {
     const ids = new URL(request.url).searchParams.get("ids")?.split(",") ?? [];
     const items = Object.fromEntries(ids.map((id) => [id, demoAnswers.byId[id] ?? null]));

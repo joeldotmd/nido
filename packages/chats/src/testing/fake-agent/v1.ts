@@ -195,7 +195,7 @@ export function fakeAgentV1(
         const settings = sessions.settings(sessionId);
         return { sessionId, ...settingsAnswer(settings) };
       })
-      // A picked-up session starts on the default settings.
+      // Options show the defaults even when a saved session resumes with a different model.
       .onRequest("session/options", () => settingsAnswer(new SessionSettings()))
       .onRequest("session/resume", ({ params }) => {
         if (!store || !resume) throw RequestError.methodNotFound("session/resume");

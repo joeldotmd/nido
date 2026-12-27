@@ -1,6 +1,7 @@
 import { applyChatsEvent, timelineFromWindow } from "@nido/chats/client";
 import { TurnIdSchema, type ChatsEvent, type TimelineItem } from "@nido/chats/contract";
 import {
+  isAgentOptionsAnswer,
   isChatsEvent,
   isFolderCheckAnswer,
   isNewThreadAnswer,
@@ -581,6 +582,24 @@ describe("demo new chats", () => {
       });
     }
     expect((await post("/chats/folders", { path: ".", in: "elsewhere" })).status).toBe(400);
+  });
+
+  it("list available models and save the selected model for the next turn", async () => {
+    const options = await answer("/v1/chats/agents/fake/options");
+    if (!isAgentOptionsAnswer(options.body)) throw new Error("The demo's options can't be read.");
+    const { models } = options.body;
+    expect(models.length).toBeGreaterThan(1);
+    const { body } = await start("demo-model-1", "Fix the checkout");
+    if (!isNewThreadAnswer(body)) throw new Error("The demo's new chat answer can't be read.");
+    const chat = nestPath(nestId, `/chats/threads/${body.thread.id}`);
+    expect((await answer(`${chat}/options`)).body).toEqual(options.body);
+    const next = { model: models[1]?.id ?? null, effort: null };
+    const changed = await answer(chat, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ next }),
+    });
+    expect(isThreadAnswer(changed.body) && changed.body.thread.next).toMatchObject(next);
   });
 
   it("start a chat titled by its first line, first in the list, and play the reply in it", async () => {

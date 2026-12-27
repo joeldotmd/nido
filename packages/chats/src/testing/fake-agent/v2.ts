@@ -206,7 +206,7 @@ export function fakeAgentV2(
         },
         authMethods: [],
       }))
-      // A resumed session starts on the default settings.
+      // Options show the defaults even when a saved session resumes with a different model.
       .onRequest("session/options", () => ({
         configOptions: new SessionSettings().configOptionsV2(),
       }))

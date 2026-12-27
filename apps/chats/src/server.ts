@@ -25,6 +25,7 @@ const errorStatus: Record<ChatsRequestErrorCode, number> = {
   "step-not-found": 404,
   "answer-not-offered": 409,
   "agent-not-found": 400,
+  "model-not-offered": 409,
   "program-not-installed": 409,
   "folder-not-found": 400,
   "invalid-request": 400,

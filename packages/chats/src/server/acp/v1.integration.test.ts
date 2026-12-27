@@ -192,6 +192,8 @@ describe("the version 1 driver's settings", () => {
       choices: [
         { value: "default", name: "Default (recommended)", description: null },
         { value: "haiku", name: "Haiku", description: null },
+        { value: "sonnet", name: "Sonnet", description: null },
+        { value: "mini", name: "Mini", description: null },
       ],
     });
   });

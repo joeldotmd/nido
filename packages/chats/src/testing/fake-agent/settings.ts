@@ -16,15 +16,24 @@ const choices = {
   model: [
     { value: "default", name: "Default (recommended)" },
     { value: "haiku", name: "Haiku" },
+    { value: "sonnet", name: "Sonnet" },
+    { value: "mini", name: "Mini" },
   ],
   effort: [
     { value: "low", name: "Low" },
     { value: "medium", name: "Medium" },
+    { value: "high", name: "High" },
   ],
   mode: modes.map(({ id, name, description }) => ({ value: id, name, description })),
 } as const;
 
 type SelectId = keyof typeof choices;
+
+/** Models omitted here support Low and Medium. An empty list disables effort selection. */
+const modelEfforts: Record<string, readonly string[]> = {
+  sonnet: ["low", "medium", "high"],
+  mini: [],
+};
 
 function isSelectId(id: string): id is SelectId {
   return Object.hasOwn(choices, id);
@@ -38,6 +47,10 @@ export class SessionSettings {
     mode: "default",
   };
   #fast = false;
+
+  get model(): string {
+    return this.#values.model;
+  }
 
   get mode(): string {
     return this.#values.mode;
@@ -56,6 +69,12 @@ export class SessionSettings {
     return this.#options();
   }
 
+  /** Preserves the order of levels in `choices.effort`. */
+  #efforts() {
+    const levels = modelEfforts[this.#values.model] ?? ["low", "medium"];
+    return choices.effort.filter(({ value }) => levels.includes(value));
+  }
+
   #options() {
     const select = (configId: SelectId, name: string, category: string) => ({
       configId,
@@ -63,11 +82,11 @@ export class SessionSettings {
       category,
       type: "select" as const,
       currentValue: this.#values[configId],
-      options: [...choices[configId]],
+      options: configId === "effort" ? this.#efforts() : [...choices[configId]],
     });
     return [
       select("model", "Model", "model"),
-      select("effort", "Effort", "thought_level"),
+      ...(this.#efforts().length > 0 ? [select("effort", "Effort", "thought_level")] : []),
       { configId: "fast", name: "Fast mode", type: "boolean" as const, currentValue: this.#fast },
       select("mode", "Mode", "mode"),
     ];
@@ -82,9 +101,14 @@ export class SessionSettings {
     if (
       isSelectId(id) &&
       typeof value === "string" &&
-      choices[id].some((choice) => choice.value === value)
+      (id === "effort" ? this.#efforts() : choices[id]).some((choice) => choice.value === value)
     ) {
       this.#values[id] = value;
+      // Keep the current level if supported. Otherwise, use the last available level.
+      const levels = this.#efforts();
+      if (!levels.some((level) => level.value === this.#values.effort)) {
+        this.#values.effort = levels.at(-1)?.value ?? "medium";
+      }
       return;
     }
     throw RequestError.invalidParams({ configId: id, value }, "Unknown option or value");

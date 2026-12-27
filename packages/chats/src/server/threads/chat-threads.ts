@@ -4,6 +4,8 @@ import path from "node:path";
 import { chatsStatePlaces, type ChatsStatePlaces } from "@nido/core";
 import {
   ChatsLimits,
+  type AgentOptionsAnswer,
+  type ChangeThreadBody,
   type ChatSearchAnswer,
   type ChatSearchQuery,
   type ChatsEvent,
@@ -22,11 +24,11 @@ import {
   type ThreadState,
   type TimelineQuery,
   type TimelineWindow,
-  type TurnStatus,
 } from "../../contract";
+import { readAgentOptions, readRecentChoices } from "../agents/agent-options";
 import type { Chat } from "../engine/chat";
 import type { ChatsEngine } from "../engine/engine";
-import { isOpenTurn } from "../engine/recover";
+import { isOpenTurn, stateOf } from "../engine/recover";
 import type { ChatsHost } from "../host";
 import type { ChatIndex } from "../index/chat-index";
 import { openChatIndex } from "../index/open";
@@ -50,16 +52,6 @@ export type ChatThreadsOptions = {
 
 /** Where every transcript of a Nest is, from its top folder: `transcriptPath()` with a pattern. */
 const transcriptPattern = new Bun.Glob("sources/conversations/nido-chats/*/CONV-*/transcript.md");
-
-/** The list's mark for a chat that isn't open, from its last turn. */
-function stateOf(status: TurnStatus | null): ThreadState {
-  return status === "running" ||
-    status === "waiting" ||
-    status === "interrupted" ||
-    status === "failed"
-    ? status
-    : "idle";
-}
 
 /** The ID of the turn that runs now, or null. */
 function runningTurn({ transcript, events }: ChatMoment): string | null {
@@ -206,6 +198,45 @@ export class ChatThreads {
   /** Opens the chat so search includes reply text still arriving from the agent. */
   async search(nestId: string, id: string, query: ChatSearchQuery): Promise<ChatSearchAnswer> {
     return searchChat((await this.#open(nestId, id)).live(), query);
+  }
+
+  /** Lists saved options for a new chat and recent choices across agents in this Home. */
+  async agentOptions(agentId: string): Promise<AgentOptionsAnswer> {
+    if (!this.options.hasAgent(agentId)) {
+      throw new ChatsRequestError("agent-not-found", `Chats has no agent "${agentId}".`);
+    }
+    const { stateFolder } = this.options.host;
+    const [options, recent] = await Promise.all([
+      readAgentOptions(stateFolder, agentId),
+      readRecentChoices(stateFolder),
+    ]);
+    return {
+      model: options?.model ?? null,
+      models: options?.models ?? [],
+      recent: recent.filter(({ agent }) => this.options.hasAgent(agent)),
+    };
+  }
+
+  /** Uses the last known model for this chat when available, otherwise the agent's default. */
+  async threadOptions(nestId: string, id: string): Promise<AgentOptionsAnswer> {
+    const chat = await this.#open(nestId, id);
+    const options = await this.agentOptions(chat.next.agent);
+    return { ...options, model: chat.model ?? options.model };
+  }
+
+  /** Saves the model and effort starting with the next turn. */
+  async change(nestId: string, id: string, { next }: ChangeThreadBody): Promise<ThreadHead> {
+    const chat = await this.#open(nestId, id);
+    // Thread options can report the last model used. A null choice uses the agent's default.
+    const options = await this.agentOptions(chat.next.agent);
+    const listed = (model: string | null) => options.models.find((each) => each.id === model);
+    if (next.model !== null && next.model !== chat.next.model && !listed(next.model)) {
+      throw new ChatsRequestError("model-not-offered", "The agent doesn't offer that model.");
+    }
+    const levels = listed(next.model ?? options.model)?.efforts ?? [];
+    const effort = levels.some((level) => level.id === next.effort) ? next.effort : null;
+    await chat.choose({ model: next.model, effort });
+    return this.head(nestId, id);
   }
 
   /** Stops the running turn. */

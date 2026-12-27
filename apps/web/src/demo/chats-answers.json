@@ -3068,6 +3068,55 @@
       }
     ]
   },
+  "options": {
+    "model": "default",
+    "models": [
+      {
+        "id": "default",
+        "name": "Default (recommended)",
+        "description": null,
+        "efforts": [
+          {
+            "id": "low",
+            "name": "Low"
+          },
+          {
+            "id": "medium",
+            "name": "Medium"
+          }
+        ],
+        "defaultEffort": "medium"
+      },
+      {
+        "id": "haiku",
+        "name": "Haiku",
+        "description": null,
+        "efforts": null,
+        "defaultEffort": null
+      },
+      {
+        "id": "sonnet",
+        "name": "Sonnet",
+        "description": null,
+        "efforts": null,
+        "defaultEffort": null
+      },
+      {
+        "id": "mini",
+        "name": "Mini",
+        "description": null,
+        "efforts": null,
+        "defaultEffort": null
+      }
+    ],
+    "recent": [
+      {
+        "agent": "fake",
+        "model": "default",
+        "effort": "medium"
+      }
+    ]
+  },
   "threads": {
     "threads": [
       {
