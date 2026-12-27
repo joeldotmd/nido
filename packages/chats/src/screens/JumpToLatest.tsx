@@ -3,9 +3,8 @@ import type { ChatStatus } from "../client/status-words";
 import { type ActivityIndicator, ActivityMark, ElapsedTime } from "./StatusLine";
 
 /**
- * The footer holds this button over the chat. Use the message box's field tokens
- * for its fill, border, and shadow. Paint the fill over the chat surface so text
- * underneath can't show through in themes with translucent fields.
+ * Paint the message box's fill over the chat surface so text can't show through.
+ * A thin border and the card shadow keep the button distinct in every theme.
  */
 export function JumpToLatest({
   status,
@@ -21,7 +20,7 @@ export function JumpToLatest({
       type="button"
       // Keyboard clicks have a click count of zero.
       onClick={(event) => onJump({ byKeyboard: event.detail === 0 })}
-      className="nido-motion-fast group text-ui-sm bg-canvas focus-visible:border-ring focus-visible:ring-ring flex h-9 max-w-[80%] min-w-0 items-center gap-2 rounded-full border-(length:--control-border-width) border-(--field-edge) bg-[linear-gradient(var(--field-fill),var(--field-fill))] bg-origin-border pr-2.5 pl-3.5 shadow-(--field-shadow) outline-none focus-visible:ring-(length:--focus-ring-width)"
+      className="nido-motion-fast group text-ui-sm bg-canvas focus-visible:border-ring focus-visible:ring-ring border-border shadow-nido-card flex h-9 max-w-[80%] min-w-0 items-center gap-2 rounded-full border-(length:--control-border-width) bg-[linear-gradient(var(--field-fill),var(--field-fill))] bg-origin-border pr-2.5 pl-3.5 outline-none focus-visible:ring-(length:--focus-ring-width)"
     >
       {status !== null ? (
         <>
