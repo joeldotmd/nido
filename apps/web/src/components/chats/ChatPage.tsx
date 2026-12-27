@@ -201,12 +201,14 @@ export function ChatPage({ chatId }: { chatId: string }) {
     >
       {timeline === null && error !== null ? (
         <WithoutTab>
-          <ChatLoadError error={error} onRetry={retry} />
+          <ChatLoadError error={error} onRetry={retry} className="px-5 pt-6" />
         </WithoutTab>
       ) : (
         <>
           {/* A held chat keeps its tab, so this error isn't in `WithoutTab`. */}
-          {error !== null ? <ChatLoadError error={error} onRetry={retry} /> : null}
+          {error !== null ? (
+            <ChatLoadError error={error} onRetry={retry} className="px-5 pt-6" />
+          ) : null}
           <ChatView
             items={timeline?.items ?? null}
             hasMore={timeline?.hasMore}
@@ -235,7 +237,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
             )}
             start={
               older.error !== null ? (
-                <LoadError subject="chat" error={older.error} onRetry={() => void loadOlder()} />
+                <ChatLoadError error={older.error} onRetry={() => void loadOlder()} />
               ) : timeline?.hasMore ? (
                 <OlderRows loading={older.loading} />
               ) : null
@@ -311,15 +313,23 @@ function useTypingGoesToBox(
 
 const PHONE = "(max-width: 639px)";
 
-function ChatLoadError({ error, onRetry }: { error: unknown; onRetry(): void }) {
+function ChatLoadError({
+  error,
+  onRetry,
+  className,
+}: {
+  error: unknown;
+  onRetry(): void;
+  className?: string;
+}) {
   return (
     <LoadError
       subject="Chat"
       error={error}
-      // Chats not started: the API's own sentence says so.
+      // The API explains when Chats isn't running.
       message={isChatsNotRunning(error) ? error.message : undefined}
       onRetry={onRetry}
-      className="px-5 pt-6"
+      className={className}
     />
   );
 }

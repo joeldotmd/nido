@@ -323,7 +323,9 @@ describe("a chat in its tab", () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
     renderNido(`${nest}/chats/${chatId}`);
     expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    // The chat is already open. Only older messages failed to load.
+    expect(await screen.findByText("Unknown error.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(
       await screen.findByText("Say pong, please", { selector: "[data-row-id]" }),
     ).toBeInTheDocument();

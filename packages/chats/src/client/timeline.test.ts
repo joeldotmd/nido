@@ -223,6 +223,7 @@ describe("older items", () => {
       return answer;
     },
     post: () => Promise.reject(new Error("Nothing to post.")),
+    postBytes: () => Promise.reject(new Error("Nothing to post.")),
     follow: () => ({ close() {} }),
   });
   const { signal } = new AbortController();

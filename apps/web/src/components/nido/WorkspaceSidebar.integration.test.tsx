@@ -456,7 +456,7 @@ describe("the activity bar", () => {
         })[0]!,
       );
       expect(await screen.findByText("Chat not found.")).toBeInTheDocument();
-      // The address shows an error, so the next chat opens in a tab of its own.
+      // The missing chat has no tab, so the next chat opens in its own tab.
       fireEvent.click(await chatRow());
       await waitFor(() => expect(openTabs()).toEqual(["Personal", chat.title]));
     });
