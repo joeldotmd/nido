@@ -17,7 +17,7 @@ permissions:
 jobs:
   # On main, reuse results from the newest passing CI run for the merged PR's head commit
   # only if the trees match. A missing job or skipped test step reruns its whole group.
-  # If the lookup fails, run all checks.
+  # If the lookup fails, run all checks in this workflow. The macOS checks run only on ready PRs.
   tested:
     name: Check what the pull request tested
     if: github.event_name == 'push'
@@ -42,7 +42,7 @@ jobs:
         run: bun scripts/already-tested.ts
 
   # New branches can restore caches from main. When main skips the platform checks,
-  # populate its caches on each OS, including Chromium on Linux.
+  # save the Linux and Windows caches, including Chromium on Linux.
   caches:
     name: Save caches (${{ matrix.os }})
     needs: tested
@@ -54,8 +54,6 @@ jobs:
             part: stories
           - os: windows-latest
             part: checks
-          - os: macos-latest
-            part: checks
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -65,6 +63,21 @@ jobs:
       - uses: ./.github/actions/check
         with:
           part: ${{ matrix.part }}
+          install-only: true
+
+  # The macOS checks never run on main, so save the install cache after every merge.
+  caches-macos:
+    name: Save caches (macos-latest)
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          part: checks
           install-only: true
 
   # Allow time for cold installs and slow runs. Each parallel test job gets the full
@@ -89,8 +102,7 @@ jobs:
         shell: bash
         run: bun scripts/root-tests.ts
 
-  # Windows and macOS run Web unit tests alongside the other checks. A failure in
-  # either job leaves the other running so both report their results.
+  # Run both Windows jobs in parallel and let each finish even if the other fails.
   windows:
     name: ${{ matrix.name }}
     needs: tested
@@ -106,29 +118,6 @@ jobs:
             part: web-unit
     runs-on: windows-latest
     timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/check
-        with:
-          part: ${{ matrix.part }}
-
-  macos:
-    name: ${{ matrix.name }}
-    needs: tested
-    # `!cancelled()` lets it run when `tested` was skipped (a pull request) or failed.
-    if: ${{ !cancelled() && needs.tested.outputs.checks != 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Check (macOS)
-            part: checks
-          - name: Web unit tests (macOS)
-            part: web-unit
-    runs-on: macos-latest
-    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

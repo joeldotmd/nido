@@ -28,8 +28,6 @@ const checkJobs: Job[] = [
   check("Check (Linux)"),
   check("Check (Windows)"),
   check("Web unit tests (Windows)"),
-  check("Check (macOS)"),
-  check("Web unit tests (macOS)"),
 ];
 const journeyShards = ["Journeys (1/3)", "Journeys (2/3)", "Journeys (3/3)"];
 
@@ -74,7 +72,7 @@ describe("what a push to main still has to run after its pull request's CI", () 
   test("main skips all test groups when every job passed and ran its tests", async () => {
     expect(await pushToMain(fakeLookups())).toEqual({
       tested: { checks: true, stories: true, journeys: true },
-      reason: `Skipped the Linux, Windows and macOS checks, the story tests and the journeys: ${same}`,
+      reason: `Skipped the Linux and Windows checks, the story tests and the journeys: ${same}`,
     });
   });
 
@@ -84,7 +82,7 @@ describe("what a push to main still has to run after its pull request's CI", () 
     );
     expect(await pushToMain(fakeLookups({ jobs }))).toEqual({
       tested: { checks: true, stories: false, journeys: true },
-      reason: `Skipped the Linux, Windows and macOS checks and the journeys: ${same} Running what that run didn't test: the story tests.`,
+      reason: `Skipped the Linux and Windows checks and the journeys: ${same} Running what that run didn't test: the story tests.`,
     });
   });
 
@@ -96,7 +94,7 @@ describe("what a push to main still has to run after its pull request's CI", () 
     ];
     expect(await pushToMain(fakeLookups({ jobs }))).toEqual({
       tested: { checks: true, stories: false, journeys: false },
-      reason: `Skipped the Linux, Windows and macOS checks: ${same} Running what that run didn't test: the story tests and the journeys.`,
+      reason: `Skipped the Linux and Windows checks: ${same} Running what that run didn't test: the story tests and the journeys.`,
     });
   });
 
@@ -109,15 +107,15 @@ describe("what a push to main still has to run after its pull request's CI", () 
     });
     const noWindows = everythingRan.filter((job) => job.name !== "Check (Windows)");
     expect((await pushToMain(fakeLookups({ jobs: noWindows }))).tested.checks).toBe(false);
-    const noWebUnit = everythingRan.filter((job) => job.name !== "Web unit tests (macOS)");
+    const noWebUnit = everythingRan.filter((job) => job.name !== "Web unit tests (Windows)");
     expect((await pushToMain(fakeLookups({ jobs: noWebUnit }))).tested.checks).toBe(false);
   });
 
-  test("main reruns all platform jobs if the macOS check is missing", async () => {
-    const noMacOS = everythingRan.filter((job) => job.name !== "Check (macOS)");
-    expect(await pushToMain(fakeLookups({ jobs: noMacOS }))).toEqual({
+  test("main reruns the Linux and Windows checks if the Linux check is missing", async () => {
+    const noLinux = everythingRan.filter((job) => job.name !== "Check (Linux)");
+    expect(await pushToMain(fakeLookups({ jobs: noLinux }))).toEqual({
       tested: { checks: false, stories: true, journeys: true },
-      reason: `Skipped the story tests and the journeys: ${same} Running what that run didn't test: the Linux, Windows and macOS checks.`,
+      reason: `Skipped the story tests and the journeys: ${same} Running what that run didn't test: the Linux and Windows checks.`,
     });
   });
 
@@ -228,7 +226,7 @@ describe("which parts a run's jobs really tested", () => {
     expect(partsTested([noTestsStep, ...otherShards]).journeys).toBe(false);
   });
 
-  test("main skips platform checks only if all five jobs passed", () => {
+  test("main skips the Linux and Windows checks only if all three jobs passed", () => {
     const failed = (name: string): Job[] =>
       checkJobs.map((job) => (job.name === name ? { ...job, conclusion: "failure" } : job));
     expect(partsTested(checkJobs).checks).toBe(true);

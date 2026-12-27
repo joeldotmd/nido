@@ -1,0 +1,43 @@
+name: macOS
+
+# Reserve macOS runners for ready pull requests. A separate workflow lets us start
+# these checks when a pull request leaves draft without repeating the other checks.
+on:
+  pull_request:
+    # Returning to draft starts a run that cancels the previous run and skips both jobs.
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+
+concurrency:
+  group: macos-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Give each job a fixed name. GitHub leaves matrix values blank when it skips a job.
+jobs:
+  checks:
+    name: Check (macOS)
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          part: checks
+
+  web-unit:
+    name: Web unit tests (macOS)
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          part: web-unit

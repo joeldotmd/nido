@@ -1,8 +1,8 @@
-// Decides what a push to `main` still has to run after its pull request's CI.
+// Decide which checks in `ci.yml` a push to `main` can skip.
 //
 // Reuse only the newest passing CI run for the merged pull request's head commit,
 // and only if its tree matches the pushed tree. A failed lookup or missing match
-// runs everything. A missing job reruns its group, including all shards for journeys.
+// runs all three groups. A missing job reruns its group, including all shards for journeys.
 //
 // It finds the jobs and the tests step by name (`jobNames`, `testsStep`). A renamed job or step
 // would only make `main` run it again, so `already-tested.integration.test.ts` checks that the
@@ -23,7 +23,7 @@ export type Job = {
   steps: { name: string; conclusion: string | null }[];
 };
 
-/** What `decide` needs from GitHub. Each lookup may throw; that runs everything. */
+/** What `decide` needs from GitHub. Each lookup may throw; that runs all three groups. */
 export type Lookups = {
   /** The merged pull request whose merge produced `sha`, if any. */
   mergedPullRequest(sha: string): Promise<PullRequest | undefined>;
@@ -41,13 +41,8 @@ export type Decision = { tested: Tested; reason: string };
 
 /** The names of the jobs in `.github/workflows/ci.yml` that a push to `main` may skip, by part. */
 export const jobNames: Record<Part, readonly string[]> = {
-  checks: [
-    "Check (Linux)",
-    "Check (Windows)",
-    "Web unit tests (Windows)",
-    "Check (macOS)",
-    "Web unit tests (macOS)",
-  ],
+  // `main` never runs the macOS checks or reads their results from `macos.yml`.
+  checks: ["Check (Linux)", "Check (Windows)", "Web unit tests (Windows)"],
   stories: ["Story tests"],
   journeys: ["Journeys (1/3)", "Journeys (2/3)", "Journeys (3/3)"],
 };
@@ -56,7 +51,7 @@ export const jobNames: Record<Part, readonly string[]> = {
 export const testsStep = "Run the tests";
 
 const partLabels: Record<Part, string> = {
-  checks: "the Linux, Windows and macOS checks",
+  checks: "the Linux and Windows checks",
   stories: "the story tests",
   journeys: "the journeys",
 };
