@@ -1,7 +1,6 @@
 import type { ItemSummary, ItemMode, PageDocument } from "@nido/core/content-contract";
 import { useEffect, useMemo, type RefObject } from "react";
 import { ApiError } from "@/api/api-client";
-import { useDataSource } from "@/api/data-source";
 import {
   AnotherPageAtPath,
   readForAnother,
@@ -10,26 +9,21 @@ import {
 } from "@/api/content-queries";
 import { parentPath } from "@/lib/nest-path";
 import { cn } from "@/lib/utils";
-import { Alert, AlertDescription, Button } from "@nido/ui";
-import { useSettings } from "@/settings/settings-context";
-import { InlineCodeText } from "./InlineCodeText";
-import { sourcePath } from "./item-labels";
 import { LoadError } from "./LoadError";
-import { countBlocks, pageDocumentToTiptap } from "./page/page-document-to-tiptap";
+import { pageDocumentToTiptap } from "./page/page-document-to-tiptap";
 import { useKeptPage } from "./page/kept-page";
 import { KeptPageContent } from "./page/KeptPageContent";
 import { PageEditor } from "./page/PageEditor";
 import { type PageSaving } from "./page/use-page-saving";
 import { useSaveKey } from "./page/use-save-key";
 import type { SaveTarget } from "./save-queue";
+import { useLargePage } from "./page/use-large-page";
 import { usePageLinks } from "./page/use-page-links";
 import type { KnownItem } from "./known-item";
 import { PagePlaceholder, pagePlaceholderBlocks } from "./page/PagePlaceholder";
 import { usePlaceholders } from "./page-loading";
-import { PageTitle } from "./PageTitle";
-import { PageTitleField } from "./PageTitleField";
-import { FileCard } from "./preview/FileCard";
-import { tabPart, useTabChoice } from "./tab-places";
+import { PageHeading } from "./PageHeading";
+import { PageIssues } from "./PageIssues";
 import { useTrashedPlace } from "./trash/trashed-place";
 import { holdsItems } from "./upload/picked-files";
 import { UploadDropOverlay } from "./upload/UploadDropOverlay";
@@ -37,29 +31,6 @@ import { useUploadDrop } from "./upload/use-upload-drop";
 import { useShowHidden } from "./use-show-hidden";
 import { viewportClass } from "./viewport";
 import { useWorkspace } from "./workspace-context";
-
-const count = new Intl.NumberFormat();
-
-/** The large Page each tab's Page mode was opened anyway for, by its ID, else its path. */
-const openedAnyway = tabPart<string>();
-
-/** Each problem with the Page's metadata, such as an ID that isn't valid, above its body. */
-function MetadataNotice({ document }: { document: PageDocument }) {
-  const { issues } = document.metadata;
-  if (issues.length === 0) return null;
-  return (
-    <Alert role="status" variant="warning" className="mb-[var(--content-block-gap)]">
-      <AlertDescription>
-        {issues.map((issue, index) => (
-          // Every issue here has the same code, so the place in the list tells them apart.
-          <p key={index}>
-            <InlineCodeText message={issue.message} />
-          </p>
-        ))}
-      </AlertDescription>
-    </Alert>
-  );
-}
 
 function PageContent({
   document,
@@ -114,7 +85,6 @@ export function PageMode({
   onModeChange(mode: ItemMode): void;
 }) {
   const { nest } = useWorkspace();
-  const { moves } = useDataSource();
   const [showHidden] = useShowHidden();
   const trashed = useTrashedPlace();
   const kept = useKeptPage();
@@ -127,7 +97,6 @@ export function PageMode({
   const drop = useUploadDrop(() =>
     droppable && dropFolder && holdsItems(dropFolder) ? { folder: dropFolder } : null,
   );
-  const { snapshot } = useSettings();
   const read = usePageDocument(nest.id, item?.path ?? "", {
     enabled: item !== null && !kept,
     entry: trashed?.entryId,
@@ -152,33 +121,11 @@ export function PageMode({
       read.error instanceof AnotherPageAtPath);
   const failed = read.isError && !goneFromPath;
   const placeholders = usePlaceholders(loading);
-  // Open anyway holds for this Page only, so the next large Page asks again. It survives a tab
-  // switch and, for a Page with an ID, a move or rename.
-  const page = item && (item.id ?? item.path);
-  const [forcedPage, setForcedPage] = useTabChoice(openedAnyway, page);
-  const warnAbove = snapshot?.values["pages.warnAboveBlocks"] ?? 0;
-  // Counted only while the limit can apply: a large Page opened anyway isn't walked again.
-  const asks = !failed && read.data !== undefined && warnAbove > 0 && forcedPage !== page;
-  const blocks = asks ? countBlocks(read.data.blocks) : 0;
-  const tooLarge = asks && blocks > warnAbove;
+  const largePage = useLargePage(item, failed ? undefined : read.data, onModeChange);
 
-  // A page in folder form or a file in a Collection has a title; it shows once its item is in.
-  // Only pages stored as folders have editable titles. Show a heading if the page is missing,
-  // trashed, or read-only, if the server can't move it, or if the title belongs to a file in a
-  // Collection.
-  const pageTitle = item?.title ?? null;
-  const titled = item !== null && pageTitle !== null ? { ...item, title: pageTitle } : null;
-  const editable =
-    titled?.pageRepresentation === "page-container" &&
-    moves &&
-    trashed === null &&
-    !kept &&
-    read.data?.writable !== false;
   const top =
-    titled === null ? null : editable ? (
-      <PageTitleField item={titled} />
-    ) : (
-      <PageTitle title={titled.title} length={titled.title.length} />
+    item?.title == null ? null : (
+      <PageHeading item={{ ...item, title: item.title }} writable={read.data?.writable !== false} />
     );
   const textClass = cn("max-w-4xl", top && "mt-[var(--content-title-gap)]");
 
@@ -204,22 +151,8 @@ export function PageMode({
           <LoadError subject="Page" error={read.error} onRetry={() => void read.refetch()} />
         ) : (
           <>
-            <MetadataNotice document={read.data} />
-            {tooLarge ? (
-              <FileCard
-                item={item}
-                downloadPath={sourcePath(item)}
-                message={`This page has ${count.format(blocks)} blocks, over the warning limit (${count.format(warnAbove)}). Opening it may be slow.`}
-                actions={
-                  <>
-                    <Button onClick={() => setForcedPage(item.id ?? item.path)}>Open anyway</Button>
-                    <Button variant="outline" onClick={() => onModeChange("source")}>
-                      Open in Source mode
-                    </Button>
-                  </>
-                }
-              />
-            ) : (
+            <PageIssues messages={read.data.metadata.issues.map(({ message }) => message)} />
+            {largePage ?? (
               <PageContent
                 document={read.data}
                 tabKey={item.id ?? item.path}

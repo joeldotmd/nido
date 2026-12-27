@@ -7,6 +7,8 @@ import { loadBuiltinTemplates } from "../templates/loader.js";
 import { readTemplatePageBody } from "../templates/materialize.js";
 import { parseFrontmatter } from "../utils/frontmatter.js";
 import { createItem, CreateItemError, NEW_PROJECT_TEMPLATES } from "./create-item.js";
+import { runCollectionView } from "./fields/collection-run.js";
+import { listItems } from "./listing.js";
 import { ProtectedContentPathError } from "./mutation-safety.js";
 import { readNidoPageMetadata } from "./page-metadata.js";
 
@@ -104,6 +106,24 @@ describe("createItem", () => {
       message: "Unable to create `?/:`: the folder name would be empty",
     });
     expect((await readdir(join(nest, "docs"))).sort()).toEqual(["notes.md"]);
+  });
+
+  test("makes a Collection with one table view and no fields, named as a Page is", async () => {
+    expect(await createItem(nest, { kind: "collection", folder: "docs" })).toEqual({
+      path: "docs/untitled",
+    });
+    const page = await readFile(join(nest, "docs/untitled/page.md"), "utf8");
+    expect(parseFrontmatter(page).data.title).toBe("Untitled");
+    expect(readNidoPageMetadata(page)).toMatchObject({ name: "untitled" });
+    const { collection, view, run } = await runCollectionView(nest, "docs/untitled");
+    expect(collection).toMatchObject({ fields: [], issues: [] });
+    expect(collection?.views).toEqual([view]);
+    expect(view).toMatchObject({ name: "Table", layout: "table", show: [] });
+    expect(run.items).toEqual([]);
+    expect((await listItems(nest, "docs/untitled")).parent.modes[0]).toBe("collection");
+    expect(
+      await createItem(nest, { kind: "collection", folder: "docs", name: "Reading list" }),
+    ).toEqual({ path: "docs/reading-list" });
   });
 
   test("makes a folder and an empty file at the Nest's top", async () => {

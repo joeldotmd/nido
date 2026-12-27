@@ -14,7 +14,7 @@ const newItemSchema = {
   additionalProperties: false,
   required: ["kind", "folder"],
   properties: {
-    kind: { type: "string", enum: ["page", "folder", "file", "project"] },
+    kind: { type: "string", enum: ["page", "collection", "folder", "file", "project"] },
     folder: { type: "string", minLength: 1 },
     folderSeen: { type: "string", minLength: 1 },
     name: { type: "string" },
@@ -26,11 +26,10 @@ const newItemSchema = {
 } as const;
 
 /**
- * `POST /v1/nests/:nestId/items/create`, a new Page, folder, empty file or Project in a folder, as
- * a list's "New" action makes it. Answers the new item's `path`. A Page's `name` is its title,
- * "Untitled" when none is given, and its folder is named from it, numbered when taken. A Project
- * needs a `name`, and starts from its `template`
- * (`general` when none is given).
+ * `POST /v1/nests/:nestId/items/create` creates a page, Collection, folder, empty file, or project
+ * and returns its `path`. For pages and Collections, `name` supplies the title and defaults to
+ * "Untitled". The folder name comes from the title, with a number added if the name is taken.
+ * Projects require a `name` and use the `general` template unless another is specified.
  */
 export async function registerCreateRoutes(
   app: FastifyInstance,
