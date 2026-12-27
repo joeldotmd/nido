@@ -26,7 +26,8 @@ const isDraft = (value: unknown): value is Draft =>
   (value.tried === null ||
     (isRecord(value.tried) &&
       typeof value.tried.key === "string" &&
-      typeof value.tried.text === "string"));
+      typeof value.tried.text === "string" &&
+      typeof value.tried.to === "string"));
 
 /** Cache each draft so repeated reads return the same object until the draft changes. */
 function read(id: string): Draft {
@@ -39,8 +40,9 @@ function read(id: string): Draft {
 
 function write(id: string, draft: Draft): void {
   drafts.set(id, draft);
-  // The last send attempt can stay in memory even when the box is empty.
-  if (draft.text === "") removeStored(STORAGE_PREFIX + id);
+  // Keep the exact text and last send attempt in memory. A blank message can't be sent,
+  // so there's no draft to restore after a reload.
+  if (draft.text.trim() === "") removeStored(STORAGE_PREFIX + id);
   else writeStored(STORAGE_PREFIX + id, draft);
   notify();
 }
@@ -76,6 +78,7 @@ export const newChatDraft = (nestId: string) => `${nestId}:new`;
 /**
  * Pass the chat ID or the result of `newChatDraft()` for a new chat.
  * Local storage keeps drafts across reloads and shares them with other windows.
+ * Drafts containing only whitespace stay in memory.
  * If the browser blocks storage, drafts last only until the page reloads.
  */
 export function useDraft(id: string) {

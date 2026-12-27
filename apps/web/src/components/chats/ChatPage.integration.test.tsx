@@ -409,11 +409,19 @@ describe("writing in a chat", () => {
     expect(localStorage.getItem("nido.chatDraft.CONV-000000000000000000000002")).not.toBeNull();
   });
 
+  it("removes the saved draft but leaves spaces and line breaks in the box", async () => {
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.change(box, { target: { value: " \n " } });
+    expect(box).toHaveValue(" \n ");
+    expect(localStorage.getItem(`nido.chatDraft.${chatId}`)).toBeNull();
+  });
+
   it("reuses the saved message key when you retry the same text after a reload", async () => {
     const { sent } = posts();
     localStorage.setItem(
       `nido.chatDraft.${chatId}`,
-      JSON.stringify({ text: "Hello", tried: { key: "message-first", text: "Hello" } }),
+      JSON.stringify({ text: "Hello", tried: { key: "message-first", text: "Hello", to: "" } }),
     );
     const { box } = await openChat();
     fireEvent.keyDown(box, { key: "Enter" });
