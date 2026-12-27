@@ -268,6 +268,13 @@ describe("running a Collection's view", () => {
     expect(read.run.items.map((item) => item.name)).toEqual(["tenth.md"]);
   });
 
+  test("the Collection's own page isn't one of its items, even with hidden items shown", async () => {
+    const hidden = { ...DEFAULT_HIDDEN_RULES, showHidden: true };
+    const { run } = await runCollectionView(nest, "Hidden", { view: "Board", hidden });
+    expect(run.items.length).toBeGreaterThan(0);
+    expect(run.items.map((item) => item.path)).not.toContain("Hidden/page.md");
+  });
+
   test("its items are the ones the hidden-file rules show, as a listing gives them", async () => {
     const names = async (hidden?: HiddenRules) =>
       (

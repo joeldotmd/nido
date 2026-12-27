@@ -172,6 +172,8 @@ export async function runCollectionView(
   const items: CollectionItem[] = [];
   for (const summary of listing.items) {
     if (summary.kind !== "page" || summary.pageRepresentation === undefined) continue;
+    // With `showHidden`, the listing has the Collection's own `page.md` too, which isn't an item.
+    if (summary.hidden.revealedBy === "implementation") continue;
     const representation = summary.pageRepresentation;
     const pagePath =
       representation === "page-container" ? posix.join(summary.path, "page.md") : summary.path;

@@ -1,0 +1,158 @@
+import { describe, expect, test } from "bun:test";
+import type { CollectionItem, CollectionView, FieldDefinition, PageField } from "@nido/core";
+import { collectionAnswer, type CollectionAnswerItem } from "./collection-answer.js";
+
+/** An item with `fields`, and the issues with `messages`. */
+function item(fields: PageField[], messages: string[] = []): CollectionItem {
+  return {
+    path: "Trip/a.md",
+    name: "a.md",
+    id: null,
+    representation: "standalone-markdown",
+    title: "A",
+    fields,
+    issues: messages.map((message) => ({ kind: "field", name: null, message })),
+  };
+}
+
+const writtenField = (name: string, written: unknown): PageField => ({
+  name,
+  definition: null,
+  value: { kind: "written", written },
+});
+
+/** `page` as the answer has it, in a Collection that defines `shared`. */
+function answeredItem(page: CollectionItem, shared: FieldDefinition[] = []): CollectionAnswerItem {
+  const view: CollectionView = {
+    name: "All",
+    layout: "table",
+    filter: null,
+    sort: [],
+    group: null,
+    show: [],
+  };
+  const answer = collectionAnswer({
+    collection: { fields: shared, views: [view], issues: [] },
+    views: [view],
+    view,
+    run: { items: [page], group: null, needsGroupField: false },
+    issues: [],
+  });
+  return answer.run.items[0]!;
+}
+
+/** What `written` is in the answer. */
+function answered(written: unknown): unknown {
+  const value = answeredItem(item([writtenField("a", written)])).fields[0]?.value;
+  return value?.kind === "written" ? value.written : undefined;
+}
+
+const size = (value: CollectionAnswerItem) => JSON.stringify(value).length;
+
+/** More than an item's whole answer can be, and far less than what the repeats add up to. */
+const MOST = 5_000_000;
+
+// YAML gives the same list, map or text again for each alias of it, so these share theirs the same
+// way.
+describe("collectionAnswer", () => {
+  test("keeps a value as it's written, and one an alias uses again", () => {
+    const shared = ["x", 2, true, null, { b: ["y"] }];
+    expect(answered({ a: shared, c: shared, d: [shared, shared] })).toEqual({
+      a: ["x", 2, true, null, { b: ["y"] }],
+      c: ["x", 2, true, null, { b: ["y"] }],
+      d: [
+        ["x", 2, true, null, { b: ["y"] }],
+        ["x", 2, true, null, { b: ["y"] }],
+      ],
+    });
+  });
+
+  test("gives null where a list or a map holds itself", () => {
+    const tags: unknown[] = ["a"];
+    tags.push(tags);
+    const map: Record<string, unknown> = { name: "b" };
+    map.inner = [map];
+    expect(answered({ tags, map })).toEqual({
+      tags: ["a", null],
+      map: { name: "b", inner: [null] },
+    });
+  });
+
+  test("keeps all that fits in the 64 KiB read of a page", () => {
+    const list = Array.from({ length: 32_000 }, () => 1);
+    const fields = [writtenField("list", list), writtenField("text", "x".repeat(65_536))];
+    const typed: PageField = {
+      name: "size",
+      definition: { name: "size", type: "number", choices: [], show: null },
+      value: { kind: "number", number: 2 },
+    };
+    const page = item([...fields, typed], ["An issue."]);
+    const answer = answeredItem(page);
+    expect(answer.issues).toEqual(page.issues);
+    expect(answer.fields.map((field) => field.value)).toEqual(page.fields.map((f) => f.value));
+    expect(answer.fields.at(-1)?.definition).toEqual(typed.definition ?? undefined);
+  });
+
+  test("stops lists that repeat lists", () => {
+    // Ten times as many values at each level: 10^12 in all.
+    let level: unknown[] = Array(10).fill("x");
+    for (let at = 1; at < 12; at++) level = Array(10).fill(level);
+    expect(size(answeredItem(item([writtenField("a", level)])))).toBeLessThan(MOST);
+  });
+
+  test("stops a list that repeats a long text", () => {
+    const line = Array(99).fill("x".repeat(30_000));
+    const all = Array(101).fill(line);
+    expect(size(answeredItem(item([writtenField("a", all)])))).toBeLessThan(MOST);
+  });
+
+  test("stops many fields that use the same list or text", () => {
+    const list = Array(1000).fill("x");
+    const text = "x".repeat(30_000);
+    for (const written of [list, text]) {
+      const fields = Array.from({ length: 3000 }, (_, at) => writtenField(`f${at}`, written));
+      expect(size(answeredItem(item(fields)))).toBeLessThan(MOST);
+    }
+  });
+
+  test("stops typed fields, their definitions and issues that repeat a long text", () => {
+    const text = "x".repeat(30_000);
+    const definition = (name: string): FieldDefinition => ({
+      name,
+      type: "text",
+      choices: [],
+      show: null,
+    });
+    const choices = [{ name: text, group: null, color: null }];
+    const names = Array.from({ length: 1000 }, (_, at) => `f${at}`);
+    const typed = names.map((name): PageField => ({
+      name,
+      definition: definition(name),
+      value: { kind: "text", text },
+    }));
+    const defined = names.map((name): PageField => ({
+      name,
+      definition: { name, type: "single-choice", choices, show: null },
+      value: { kind: "empty" },
+    }));
+    expect(size(answeredItem(item(typed)))).toBeLessThan(MOST);
+    expect(size(answeredItem(item(defined)))).toBeLessThan(MOST);
+    expect(size(answeredItem(item([], Array(1000).fill(text))))).toBeLessThan(MOST);
+  });
+
+  test("only names a field the Collection defines", () => {
+    const shared: FieldDefinition = { name: "size", type: "number", choices: [], show: null };
+    const own: FieldDefinition = { name: "nights", type: "number", choices: [], show: null };
+    const value = { kind: "number", number: 2 } as const;
+    const page = item([
+      { name: "size", definition: shared, value },
+      { name: "nights", definition: own, value },
+      { name: "note", definition: null, value: { kind: "written", written: "Hi" } },
+    ]);
+    expect(answeredItem(page, [shared]).fields).toEqual([
+      { name: "size", value },
+      { name: "nights", definition: own, value },
+      { name: "note", value: { kind: "written", written: "Hi" } },
+    ]);
+  });
+});

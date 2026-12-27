@@ -1,4 +1,5 @@
 import {
+  CollectionRunError,
   ContentInspectError,
   ContentReadError,
   CreateItemError,
@@ -10,6 +11,7 @@ import {
   UploadError,
   UploadIncompleteError,
   type ApiErrorBody,
+  type CollectionRunErrorCode,
   type CreateItemErrorCode,
   type TrashErrorCode,
 } from "@nido/core";
@@ -49,6 +51,12 @@ const createStatus = {
   "not-permitted": 403,
   failed: 500,
 } satisfies Record<CreateItemErrorCode, number>;
+
+const collectionRunStatus = {
+  "not-a-page": 400,
+  "unknown-view": 404,
+  "invalid-option": 400,
+} satisfies Record<CollectionRunErrorCode, number>;
 
 // Fastify marks its own request errors (malformed JSON, unsupported content type) with a 4xx
 // `statusCode`.
@@ -94,6 +102,9 @@ export function errorReply(error: unknown): ErrorReply {
     };
   }
   if (error instanceof TrashError) return reply(trashStatus[error.code], error.code, error.message);
+  if (error instanceof CollectionRunError) {
+    return reply(collectionRunStatus[error.code], error.code, error.message);
+  }
   if (error instanceof SettingsError) {
     return reply(error.code === "invalid-edit" ? 400 : 409, error.code, error.message);
   }
