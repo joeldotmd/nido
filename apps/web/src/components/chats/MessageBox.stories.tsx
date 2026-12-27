@@ -1,5 +1,12 @@
 import { MessageBox } from "@nido/chats/screens";
-import { Button, UiIcon } from "@nido/ui";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  UiIcon,
+} from "@nido/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
@@ -66,6 +73,9 @@ const frame = (canvasElement: HTMLElement) => {
   return element;
 };
 
+const focusedElement = () =>
+  document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
 /** Checks whether Send or Stop sits below the text field. */
 const isTall = (canvasElement: HTMLElement) => {
   const send = within(canvasElement).getByRole("button", { name: /^(Send|Stop)$/ });
@@ -130,7 +140,9 @@ export const Focused: Story = {
     await userEvent.click(frame(canvasElement));
     await expect(box(canvasElement)).toHaveFocus();
     await waitFor(() => expect(isTall(canvasElement)).toBe(true));
-    box(canvasElement).blur();
+    // Send is disabled, so Tab moves focus out of the box.
+    await userEvent.tab();
+    await expect(box(canvasElement)).not.toHaveFocus();
     await waitFor(() => expect(isTall(canvasElement)).toBe(false));
     await userEvent.click(box(canvasElement));
     await waitFor(() => expect(isTall(canvasElement)).toBe(true));
@@ -191,6 +203,58 @@ export const ControlsInUse: Story = {
     const picker = await within(canvasElement).findByRole("button", { name: "Picker" });
     await userEvent.click(picker);
     await expect(picker).toHaveFocus();
+    await expect(isTall(canvasElement)).toBe(true);
+  },
+};
+
+const onPick = fn();
+
+/** The empty box stays expanded as focus moves to the menu and back to the picker. */
+export const PickerMenu: Story = {
+  args: {
+    ...controls,
+    picker: (
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>{controls.picker}</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem onSelect={() => onPick()}>First</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    onPick.mockClear();
+    const canvas = within(canvasElement);
+    await userEvent.click(box(canvasElement));
+    const picker = await canvas.findByRole("button", { name: "Picker" });
+    await userEvent.click(picker);
+    const item = await screen.findByRole("menuitem", { name: "First" });
+    await waitFor(() => expect(screen.getByRole("menu")).toContainElement(focusedElement()));
+    // An immediate check could miss a collapse after the blur handler returns.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(isTall(canvasElement)).toBe(true);
+    await userEvent.click(item);
+    await expect(onPick).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(picker).toHaveFocus());
+    await expect(isTall(canvasElement)).toBe(true);
+    await userEvent.tab();
+    await userEvent.tab();
+    await waitFor(() => expect(isTall(canvasElement)).toBe(false));
+  },
+};
+
+/** The empty box stays expanded when the browser window loses focus. */
+export const WindowLosesFocus: Story = {
+  play: async ({ canvasElement }) => {
+    const field = box(canvasElement);
+    await userEvent.click(field);
+    await waitFor(() => expect(isTall(canvasElement)).toBe(true));
+    // Simulate window blur without changing the active element.
+    field.dispatchEvent(new FocusEvent("blur"));
+    field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(document.activeElement).toBe(field);
     await expect(isTall(canvasElement)).toBe(true);
   },
 };

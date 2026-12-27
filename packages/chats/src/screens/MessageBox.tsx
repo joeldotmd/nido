@@ -18,6 +18,11 @@ const reasonOf = (error: unknown) =>
  * The page owns the draft. Pass its text in `text` and update it through `onTextChange`.
  * The box starts on one row. Focusing the text field, entering text, or setting `hasFiles`
  * moves the controls below the field. The field grows to eight lines, then scrolls.
+ * An empty box stays expanded while a menu opened from a slot has focus or when only
+ * the browser window loses focus.
+ *
+ * To leave a slot empty, omit the prop or pass `null` because a component that renders
+ * nothing still leaves a gap.
  *
  * Enter sends and Shift+Enter starts a new line. While the agent works, Stop replaces Send
  * and Enter still queues a message. Setting `canSend` to false blocks both ways to send.
@@ -79,13 +84,18 @@ export function MessageBox({
   const [inUse, setInUse] = useState(false);
   const tall = inUse || text !== "" || hasFiles;
   const frame = useRef<HTMLDivElement>(null);
+  // A menu opened from a slot renders outside the box in the DOM. React still bubbles
+  // its focus and blur events to the box, so we can track focus in both places.
+  const inside = useRef(false);
   useEffect(() => {
     // Disabling or removing a focused button can leave the box without a blur event.
     const focused = document.activeElement;
-    const box = frame.current;
-    if (focused === box || !box?.contains(focused) || focused?.matches(":disabled")) {
-      setInUse(false);
-    }
+    const lost =
+      focused === null ||
+      focused === document.body ||
+      focused === frame.current ||
+      focused.matches(":disabled");
+    if (lost || !inside.current) setInUse(false);
   }, [working, sendOff]);
   // Pressing outside the box can move focus before the mouse button is released.
   // Wait for release so the target above the box stays under the pointer through the click.
@@ -102,7 +112,7 @@ export function MessageBox({
       left.current = false;
       // Let the click after mouseup finish before checking focus.
       setTimeout(() => {
-        if (!frame.current?.contains(document.activeElement)) setInUse(false);
+        if (!inside.current) setInUse(false);
       });
     };
     window.addEventListener("mousedown", onPress, true);
@@ -149,10 +159,21 @@ export function MessageBox({
         ref={frame}
         // Let the frame take focus when the browser doesn't focus a clicked button.
         tabIndex={-1}
+        onFocus={() => {
+          inside.current = true;
+        }}
         onBlur={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget)) return;
-          if (pressed.current) left.current = true;
-          else setInUse(false);
+          // When only the window loses focus, the same element stays active.
+          if (event.target === document.activeElement) return;
+          inside.current = false;
+          if (pressed.current) {
+            left.current = true;
+            return;
+          }
+          // Wait for the next focus event in case focus moves to a menu or back to the box.
+          setTimeout(() => {
+            if (!inside.current) setInUse(false);
+          });
         }}
         onClick={(event) => {
           if (event.target === event.currentTarget) {
