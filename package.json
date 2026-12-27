@@ -13,6 +13,7 @@
     "dev:web": "bun --filter @nido/web dev",
     "dev:api": "bun --filter @nido/api dev",
     "dev:chats": "bun apps/chats/src/main.ts",
+    "long-chat": "bun e2e/support/open-long-chat.ts",
     "build": "bun --filter '*' --if-present build",
     "build:web": "bun --filter @nido/web build",
     "start": "bun apps/api/src/index.ts --web-app apps/web/dist",
