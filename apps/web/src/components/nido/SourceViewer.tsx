@@ -55,6 +55,9 @@ const theme = EditorView.theme({
   // Leave room above the first line so the search row cannot hide a match.
   ".cm-content": {
     padding: `calc(${SOURCE_PADDING_TOP}px + var(--source-search-room, 0px)) 0 ${SOURCE_PADDING_BOTTOM}px`,
+    // Search changes the top padding and scrolls by the same amount. The 1ms transition
+    // for reduced motion delays the padding by one frame, making the text jump.
+    transitionProperty: "none",
   },
   ".cm-line": { padding: "0 var(--source-text-gap)" },
   ".cm-gutters": {

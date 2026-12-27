@@ -184,9 +184,15 @@ export const SearchOnFirstLine: Story = {
     view.scrollTop = 500;
     const firstLine = () => canvasElement.querySelector(".cm-line")!.getBoundingClientRect().top;
     const before = firstLine();
+    // Checking only the final position would miss a one-frame jump with reduced motion.
+    const frames: { scrolled: number; moved: number }[] = [];
+    view.addEventListener("scroll", () =>
+      frames.push({ scrolled: view.scrollTop, moved: Math.abs(firstLine() - before) }),
+    );
     await userEvent.keyboard("{Escape}");
     await expect(canvas.queryByRole("search")).toBeNull();
-    await expect(Math.abs(firstLine() - before)).toBeLessThan(2);
+    await waitFor(() => expect(frames.at(-1)?.scrolled).toBeLessThan(500));
+    await expect(Math.max(...frames.map(({ moved }) => moved))).toBeLessThan(2);
   },
 };
 
