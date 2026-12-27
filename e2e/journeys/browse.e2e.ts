@@ -184,7 +184,7 @@ test(
     await expect(page.locator("#workspace-tabpanel")).toBeVisible();
 
     // A tab with nothing for Details closes it and dims its button, until one with details shows.
-    const views = page.getByRole("tablist", { name: "Contexts" });
+    const views = page.getByRole("tablist", { name: "Left panel views" });
     await views.getByRole("tab", { name: "Projects" }).click();
     await expect(panel).toBeHidden();
     await expect(open).toBeDisabled();
@@ -239,7 +239,7 @@ test(
     const at = (await close.boundingBox())!;
     await closeAtTopOfBar(
       at,
-      page.getByRole("tablist", { name: "Contexts" }),
+      page.getByRole("tablist", { name: "Left panel views" }),
       page.getByRole("button", { name: /^Choose Nest/ }),
       "left",
     );
@@ -349,7 +349,7 @@ test(
   async ({ page, nido }) => {
     await page.goto(nido.nestPath);
     await openSidebar(page);
-    const contexts = page.getByRole("tablist", { name: "Contexts" });
+    const contexts = page.getByRole("tablist", { name: "Left panel views" });
     const width = page.viewportSize()?.width ?? 0;
     // On a phone, the bar and the list fill the screen.
     if (width < 640) {
@@ -410,7 +410,7 @@ test("moves Pages above Explorer by holding it, keeps the order after a reload, 
 }) => {
   await page.goto(nido.nestPath);
   await openSidebar(page);
-  const contexts = page.getByRole("tablist", { name: "Contexts" });
+  const contexts = page.getByRole("tablist", { name: "Left panel views" });
   const shownOrder = () =>
     contexts.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.ariaLabel));
   const pages = contexts.getByRole("tab", { name: "Pages" });

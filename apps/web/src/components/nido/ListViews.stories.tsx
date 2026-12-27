@@ -143,7 +143,7 @@ export const SettingsOnTheBar: Story = {
     const canvas = within(canvasElement);
     const settings = canvas.getByRole("button", { name: "Settings" });
     await expect(canvas.getByRole("tabpanel", { name: "Explorer" })).not.toContainElement(settings);
-    const bar = canvas.getByRole("tablist", { name: "Contexts" }).parentElement!;
+    const bar = canvas.getByRole("tablist", { name: "Left panel views" }).parentElement!;
     await expect(bar).toContainElement(settings);
   },
 };
@@ -157,7 +157,7 @@ export const HeldTab: Story = {
   args: { heldTab: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const bar = canvas.getByRole("tablist", { name: "Contexts" });
+    const bar = canvas.getByRole("tablist", { name: "Left panel views" });
     const held = within(bar).getByRole("tab", { name: "syntax-tour" });
     await expect(held).toHaveAttribute("aria-selected", "true");
     await expect(within(bar).getByRole("tab", { name: "Explorer" })).toHaveAttribute(

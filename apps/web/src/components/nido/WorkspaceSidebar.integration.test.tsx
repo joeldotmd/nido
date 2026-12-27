@@ -170,7 +170,7 @@ describe("the Pages sidebar", () => {
   const pagesList = () => screen.findByRole("navigation", { name: "Pages" });
   const showPages = async () =>
     fireEvent.click(
-      within(await screen.findByRole("tablist", { name: "Contexts" })).getByRole("tab", {
+      within(await screen.findByRole("tablist", { name: "Left panel views" })).getByRole("tab", {
         name: "Pages",
       }),
     );
@@ -237,7 +237,7 @@ describe("the Pages sidebar", () => {
     await within(await pagesList()).findByRole("button", { name: "Manual Page" });
 
     fireEvent.click(
-      within(screen.getByRole("tablist", { name: "Contexts" })).getByRole("tab", {
+      within(screen.getByRole("tablist", { name: "Left panel views" })).getByRole("tab", {
         name: "Explorer",
       }),
     );
@@ -345,7 +345,7 @@ describe("the Search dialog", () => {
 
 describe("the activity bar", () => {
   const context = (name: string) =>
-    within(screen.getByRole("tablist", { name: "Contexts" })).getByRole("tab", { name });
+    within(screen.getByRole("tablist", { name: "Left panel views" })).getByRole("tab", { name });
   const mainHeading = (name: string) =>
     screen.findByRole("heading", { level: 1, name }, { timeout: 3000 });
 
@@ -623,7 +623,7 @@ describe("the activity bar", () => {
       },
     });
     const shownOrder = () =>
-      within(screen.getByRole("tablist", { name: "Contexts" }))
+      within(screen.getByRole("tablist", { name: "Left panel views" }))
         .getAllByRole("tab")
         .map((tab) => tab.getAttribute("aria-label"));
 

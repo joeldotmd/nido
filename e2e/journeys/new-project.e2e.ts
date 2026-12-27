@@ -12,7 +12,7 @@ test("makes a Project from the Projects list, in the folder picked", async ({ pa
   try {
     await page.goto(nido.nestPath);
     await page
-      .getByRole("tablist", { name: "Contexts" })
+      .getByRole("tablist", { name: "Left panel views" })
       .getByRole("tab", { name: "Projects" })
       .click();
     await page.getByRole("button", { name: "New project" }).click();

@@ -45,7 +45,7 @@ function pickTemplate(dialog: HTMLElement, label: string) {
 
 const showProjects = async () =>
   fireEvent.click(
-    within(await screen.findByRole("tablist", { name: "Contexts" })).getByRole("tab", {
+    within(await screen.findByRole("tablist", { name: "Left panel views" })).getByRole("tab", {
       name: "Projects",
     }),
   );

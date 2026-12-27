@@ -251,7 +251,7 @@ describe("what the New rows make", () => {
     const bodies = answerCreates("areas/health/visits");
     renderNido(nest);
     fireEvent.click(
-      within(await screen.findByRole("tablist", { name: "Contexts" })).getByRole("tab", {
+      within(await screen.findByRole("tablist", { name: "Left panel views" })).getByRole("tab", {
         name: "Pages",
       }),
     );

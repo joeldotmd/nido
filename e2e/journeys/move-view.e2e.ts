@@ -12,7 +12,7 @@ const sidePanel = (page: Page, side: Side) =>
 
 const bar = (page: Page, side: Side) =>
   sidePanel(page, side).getByRole("tablist", {
-    name: side === "left" ? "Contexts" : "Right panel views",
+    name: side === "left" ? "Left panel views" : "Right panel views",
   });
 
 const icon = (page: Page, side: Side, name: string) =>

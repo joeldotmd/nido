@@ -45,8 +45,6 @@ type ActivityBarProps<Id extends string> = {
    * it.
    */
   position?: "left" | "right";
-  /** What screen readers call its list of contexts. */
-  label?: string;
   contexts: readonly ActivityBarContext<Id>[];
   /** Fixed below the other contexts, separated by a divider. */
   last?: ActivityBarContext<Id>;
@@ -80,7 +78,6 @@ type ActivityBarProps<Id extends string> = {
  */
 export function ActivityBar<Id extends string>({
   position = "left",
-  label = "Contexts",
   contexts,
   last,
   current,
@@ -280,7 +277,7 @@ export function ActivityBar<Id extends string>({
       <div
         role="tablist"
         aria-orientation="vertical"
-        aria-label={label}
+        aria-label={position === "left" ? "Left panel views" : "Right panel views"}
         className={cn(
           "flex min-h-0 flex-1 flex-col items-center gap-(--activity-bar-gap) overflow-y-auto py-(--activity-bar-padding-y) [scrollbar-width:none] max-sm:pt-(--activity-bar-padding-top-phone)",
           "[mask-image:linear-gradient(to_bottom,#000_calc(100%-36px),transparent)]",

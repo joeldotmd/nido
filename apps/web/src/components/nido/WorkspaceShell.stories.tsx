@@ -465,7 +465,7 @@ export const SidebarCollapsed: Story = {
     await expect(panel.querySelector("button")).toBe(close);
     const closeAt = corner(close);
     await expect(close.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      within(panel).getByRole("tablist", { name: "Contexts" }).getBoundingClientRect().top,
+      within(panel).getByRole("tablist", { name: "Left panel views" }).getBoundingClientRect().top,
     );
 
     await userEvent.click(close);
@@ -1822,7 +1822,7 @@ export const NothingForDetails: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole("complementary", { name: "Right panel" }, loaded);
-    const views = canvas.getByRole("tablist", { name: "Contexts" });
+    const views = canvas.getByRole("tablist", { name: "Left panel views" });
     await userEvent.click(within(views).getByRole("tab", { name: "Projects" }));
     await waitFor(
       () => expect(canvas.queryByRole("complementary", { name: "Right panel" })).toBeNull(),

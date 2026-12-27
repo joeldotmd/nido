@@ -187,7 +187,7 @@ export const MoreThanFit: Story = {
     ],
   },
   play: async ({ canvasElement }) => {
-    const bar = within(canvasElement).getByRole("tablist", { name: "Contexts" });
+    const bar = within(canvasElement).getByRole("tablist", { name: "Left panel views" });
     await expect(bar.scrollHeight).toBeGreaterThan(bar.clientHeight);
     await expect(bar.style.maskImage).not.toBe("none");
   },
@@ -208,7 +208,7 @@ export const WithAction: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const settings = canvas.getByRole("button", { name: "Settings" });
-    const contexts = canvas.getByRole("tablist", { name: "Contexts" });
+    const contexts = canvas.getByRole("tablist", { name: "Left panel views" });
     await expect(contexts).not.toContainElement(settings);
     // Below the contexts, at the bar's bottom.
     const last = canvas.getByRole("tab", { name: "Pages" }).getBoundingClientRect();
@@ -239,7 +239,7 @@ export const WithActionMoreThanFit: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const contexts = canvas.getByRole("tablist", { name: "Contexts" });
+    const contexts = canvas.getByRole("tablist", { name: "Left panel views" });
     await expect(contexts.scrollHeight).toBeGreaterThan(contexts.clientHeight);
     const settings = canvas.getByRole("button", { name: "Settings" }).getBoundingClientRect();
     const bar = contexts.parentElement!.getBoundingClientRect();

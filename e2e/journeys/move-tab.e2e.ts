@@ -61,7 +61,7 @@ const leftHeldTabs = (page: Page) =>
   leftPanel(page).getByRole("tablist", { name: "Open tabs in the left panel" }).getByRole("tab");
 
 /** The left panel's activity bar: its views, then the tabs it holds. */
-const leftBar = (page: Page) => leftPanel(page).getByRole("tablist", { name: "Contexts" });
+const leftBar = (page: Page) => leftPanel(page).getByRole("tablist", { name: "Left panel views" });
 
 /** Opens `name` from the resources folder in a new tab after the one shown. */
 async function openResourceInNewTab(page: Page, name: string) {
@@ -638,7 +638,7 @@ test("opens the left panel on a phone on what it showed last: a tab it holds, or
 
   // Its list, picked there, is what it opens on next.
   await overlay
-    .getByRole("tablist", { name: "Contexts" })
+    .getByRole("tablist", { name: "Left panel views" })
     .getByRole("tab", { name: "Explorer" })
     .click();
   await expect(overlay.getByRole("navigation", { name: "Explorer" })).toBeVisible();

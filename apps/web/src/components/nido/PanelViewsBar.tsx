@@ -111,7 +111,6 @@ export function PanelViewsBar({
   return (
     <ActivityBar<PanelViewId>
       position={position}
-      label={position === "left" ? undefined : "Right panel views"}
       contexts={contexts}
       last={hasDetails && !hideDetails ? details : undefined}
       current={current}
