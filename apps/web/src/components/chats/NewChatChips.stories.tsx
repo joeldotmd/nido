@@ -1,4 +1,5 @@
-import { AgentMenu, FolderChip } from "@nido/chats/screens";
+import type { AgentOptionsAnswer, RecentChoice } from "@nido/chats/contract";
+import { AgentMenu, FolderChip, MessageBox } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { agentLogos } from "@/assets/agent-logos/agent-logos";
@@ -39,28 +40,72 @@ const agents = [
   },
 ];
 
-/** Both chips over a new chat's box, holding what was chosen. */
+const levels = [
+  { id: "low", name: "Low" },
+  { id: "medium", name: "Medium" },
+  { id: "high", name: "High" },
+];
+
+const agentOptions: AgentOptionsAnswer = {
+  model: "sonnet",
+  models: [
+    { id: "sonnet", name: "Sonnet", description: null, efforts: levels, defaultEffort: "medium" },
+    { id: "haiku", name: "Haiku", description: null, efforts: levels, defaultEffort: "low" },
+    { id: "mini", name: "Mini", description: null, efforts: [], defaultEffort: null },
+  ],
+  mode: null,
+  modes: [],
+  recent: [
+    { agent: "fake", model: "sonnet", effort: "medium" },
+    { agent: "fake", model: "haiku", effort: "high" },
+    { agent: "fake", model: "mini", effort: null },
+  ],
+};
+
+/** The agent chip and the model button share the same choice. */
 function Chips({
   folder: startFolder,
   onCheck,
+  options,
+  onChoose,
 }: {
   folder: string | null;
   onCheck(path: string): Promise<string>;
+  /** Models and recent choices for the installed agent. */
+  options: AgentOptionsAnswer;
+  onChoose(choice: RecentChoice): void;
 }) {
   const [folder, setFolder] = useState(startFolder);
-  const [agent, setAgent] = useState("fake");
+  const [choice, setChoice] = useState<RecentChoice>({ agent: "fake", model: null, effort: null });
+  const [text, setText] = useState("");
   const phone = useMediaQuery(PHONE);
+  const menu = {
+    agents,
+    choice,
+    optionsOf: (agent: string) => (agent === "fake" ? options : null),
+    progress: () => ({ kind: "none" as const }),
+    onChange: (next: RecentChoice) => {
+      setChoice(next);
+      onChoose(next);
+    },
+    onInstall: () => {},
+    onCancel: () => {},
+    phone,
+  };
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      <FolderChip folder={folder} recent={recent} onChange={setFolder} onCheck={onCheck} />
-      <AgentMenu
-        agents={agents}
-        agent={agent}
-        progress={() => ({ kind: "none" })}
-        onChange={setAgent}
-        onInstall={() => {}}
-        onCancel={() => {}}
-        phone={phone}
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-1">
+        <FolderChip folder={folder} recent={recent} onChange={setFolder} onCheck={onCheck} />
+        <AgentMenu {...menu} />
+      </div>
+      <MessageBox
+        text={text}
+        onTextChange={setText}
+        placeholder="Message Fake agent"
+        working={false}
+        picker={<AgentMenu {...menu} button="model" />}
+        onSend={async () => {}}
+        onStop={() => {}}
       />
     </div>
   );
@@ -74,19 +119,21 @@ const meta = {
     docs: {
       description: {
         component:
-          'The two chips over a new chat\'s box (`FolderChip` and `AgentMenu`). The folder chip shows the folder\'s name, or "Choose folder" while there\'s none, and opens a menu headed "Folder" with the folders chats worked in lately, each with its path, then "Choose folder…": a dialog with one path field, which the server checks before the folder is taken. The agent chip shows the agent\'s logo and name and opens every agent\'s logo in a row, on a dimmed tile when not installed; picking one of those shows its install row under the logos.',
+          'The folder and agent chips sit above the message box. Open the folder chip to see recent folders and their paths. Select "Choose folder…" to enter a path for the server to check. The agent chip opens a menu with agents at the top, followed by recent choices and the selected agent\'s models. Select a dimmed tile to see how to install that agent. A check marks the current model. Focus the message field to see the model button when models are available. It opens the same menu, which slides up from the bottom on phones.',
       },
     },
   },
   decorators: [
     (Story) => (
-      <div className="mx-auto w-full max-w-[768px] px-5 py-6 max-sm:px-4">
+      <div className="mx-auto flex min-h-[640px] w-full max-w-[768px] flex-col justify-end px-5 py-6 max-sm:px-4">
         <Story />
       </div>
     ),
   ],
   args: {
     folder: "~/code/shop-web",
+    options: agentOptions,
+    onChoose: fn(),
     onCheck: fn(async (path: string) => {
       if (!path.startsWith("~") && !path.startsWith("/")) {
         throw new Error("Folder not found.");
@@ -192,12 +239,99 @@ export const Agents: Story = {
     await expect(
       menu.getByText("Install Claude Code on this computer to use in Chats."),
     ).toBeVisible();
+    // The install prompt replaces the model list. Recent choices stay visible.
+    await expect(menu.getByRole("group", { name: "Recent" })).toBeVisible();
+    await expect(menu.queryByRole("group", { name: "Model" })).toBeNull();
     // The chip keeps the installed agent until the other is installed.
     await expect(chip).toHaveTextContent("Fake agent");
   },
 };
 
-/** Closing the agent menu, by Escape or by picking an agent, gives focus back to the chip. */
+/** The menu lists recent choices above the models. A check marks the current model. */
+export const Models: Story = {
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Agent and model" }));
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    const models = within(menu.getByRole("group", { name: "Model" }));
+    await expect(models.getAllByRole("button").map((row) => row.textContent)).toEqual([
+      "Sonnet",
+      "Haiku",
+      "Mini",
+    ]);
+    await expect(models.getByRole("button", { name: "Sonnet" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // Recent excludes the current choice, even when it matches the defaults.
+    const recentRows = within(menu.getByRole("group", { name: "Recent" }));
+    await expect(recentRows.getAllByRole("button").map((row) => row.textContent)).toEqual([
+      "Fake agent · Haiku · High",
+      "Fake agent · Mini",
+    ]);
+    await userEvent.click(recentRows.getByRole("button", { name: "Fake agent · Haiku · High" }));
+    await expect(args.onChoose).toHaveBeenLastCalledWith({
+      agent: "fake",
+      model: "haiku",
+      effort: "high",
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  },
+};
+
+/** The empty box stays expanded while the menu is open. Picking a model returns focus to the button. */
+export const ModelPill: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("button", { name: /^Model/ })).toBeNull();
+    await userEvent.click(canvas.getByRole("textbox", { name: "Message Fake agent" }));
+    const pill = await canvas.findByRole("button", { name: "Model: Sonnet" });
+    await userEvent.click(pill);
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    await waitFor(() => expect(menu.getByRole("button", { name: "Fake agent" })).toHaveFocus());
+    await expect(pill).toBeVisible();
+    await userEvent.click(menu.getByRole("button", { name: "Mini" }));
+    await expect(args.onChoose).toHaveBeenLastCalledWith({
+      agent: "fake",
+      model: "mini",
+      effort: null,
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await expect(canvas.getByRole("button", { name: "Model: Mini" })).toHaveFocus();
+  },
+};
+
+/** On phones, focus returns to the model button after the sheet closes. */
+export const ModelPillOnPhone: Story = {
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("textbox", { name: "Message Fake agent" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Model: Sonnet" }));
+    const sheet = await screen.findByRole("dialog", { name: "Agent and model" });
+    await expect(sheet).toHaveAttribute("data-slot", "sheet-content");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Haiku" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Model: Haiku" })).toHaveFocus());
+  },
+};
+
+/** With no models or recent choices, the menu shows only agents and the box has no model button. */
+export const NoModelsYet: Story = {
+  args: { options: { model: null, models: [], mode: null, modes: [], recent: [] } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("textbox", { name: "Message Fake agent" }));
+    await expect(canvas.queryByRole("button", { name: /^Model/ })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Agent and model" }));
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    await expect(menu.queryByRole("group")).toBeNull();
+    // Picking an agent with no models closes the menu.
+    await userEvent.click(menu.getByRole("button", { name: "Fake agent" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  },
+};
+
+/** Pressing Escape or picking a model returns focus to the agent chip. */
 export const AgentMenuFocus: Story = {
   play: async ({ canvasElement }) => {
     const chip = within(canvasElement).getByRole("button", { name: "Agent and model" });
@@ -208,7 +342,7 @@ export const AgentMenuFocus: Story = {
       await waitFor(() => expect(menu.getByRole("button", { name: "Fake agent" })).toHaveFocus());
       // The first Escape closes the logo's name, the second the menu.
       if (leave === "escape") await userEvent.keyboard("{Escape}{Escape}");
-      else await userEvent.keyboard("{Enter}");
+      else await userEvent.click(menu.getByRole("button", { name: "Haiku" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await expect(chip).toHaveFocus();
     }
@@ -233,10 +367,11 @@ export const AgentsOnPhone: Story = {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(chip).toHaveFocus());
-    // Picking an installed agent closes it too, with the focus on the chip.
+    // The sheet stays open until the user picks a model.
     await userEvent.click(chip);
     const again = within(await screen.findByRole("dialog", { name: "Agent and model" }));
     await userEvent.click(again.getByRole("button", { name: "Fake agent" }));
+    await userEvent.click(again.getByRole("button", { name: "Mini" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(chip).toHaveFocus());
   },

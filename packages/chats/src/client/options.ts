@@ -1,0 +1,72 @@
+// Model and effort choices for upcoming messages.
+import type {
+  AgentChoice,
+  AgentModel,
+  AgentOptionsAnswer,
+  RecentChoice,
+  ThreadAnswer,
+} from "../contract";
+import { isAgentOptionsAnswer, isThreadAnswer } from "../contract/guards";
+import type { ChatsHost } from "./host";
+
+export type ModelChoice = Pick<AgentChoice, "model" | "effort">;
+
+const chatPath = (threadId: string) => `/chats/threads/${encodeURIComponent(threadId)}`;
+
+/** Loads the agent's models, effort levels, and recent choices for this chat. */
+export function loadChatOptions(
+  host: ChatsHost,
+  threadId: string,
+  signal: AbortSignal,
+): Promise<AgentOptionsAnswer> {
+  return host.get(`${chatPath(threadId)}/options`, isAgentOptionsAnswer, signal);
+}
+
+/** Changes the model and effort starting with the next message. */
+export function changeChat(
+  host: ChatsHost,
+  threadId: string,
+  { model, effort }: ModelChoice,
+): Promise<ThreadAnswer> {
+  return host.patch(chatPath(threadId), { next: { model, effort } }, isThreadAnswer);
+}
+
+/** Falls back to the agent's default model. Returns null if neither model is listed. */
+export function currentModel(options: AgentOptionsAnswer, chosen: string | null) {
+  const listed = (id: string | null) => options.models.find((model) => model.id === id) ?? null;
+  return listed(chosen) ?? listed(options.model);
+}
+
+/** Keeps the effort level only if the new model explicitly lists it. */
+export function withModel(choice: ModelChoice, model: AgentModel): ModelChoice {
+  const kept = model.efforts?.some(({ id }) => id === choice.effort) ?? false;
+  return { model: model.id, effort: kept ? choice.effort : null };
+}
+
+export type RecentRow = { choice: RecentChoice; model: string | null; effort: string | null };
+
+/**
+ * Use the agent's display names for recent choices. Skip the current choice, agents
+ * without loaded options, and models the agent no longer lists.
+ */
+export function recentRows(
+  recent: readonly RecentChoice[],
+  current: RecentChoice,
+  optionsOf: (agent: string) => AgentOptionsAnswer | null,
+): RecentRow[] {
+  /** Apply defaults before comparing choices so an explicit default counts as a match. */
+  const resolved = ({ agent, model, effort }: RecentChoice) => {
+    const options = optionsOf(agent);
+    const used = options && currentModel(options, model);
+    return JSON.stringify([agent, used?.id, effort ?? used?.defaultEffort ?? null]);
+  };
+  const now = resolved(current);
+  return recent.flatMap((choice) => {
+    const options = optionsOf(choice.agent);
+    if (options === null || resolved(choice) === now) return [];
+    const model = currentModel(options, choice.model);
+    if (choice.model !== null && model?.id !== choice.model) return [];
+    const effort = model?.efforts?.find(({ id }) => id === choice.effort) ?? null;
+    return [{ choice, model: model?.name ?? null, effort: effort?.name ?? null }];
+  });
+}

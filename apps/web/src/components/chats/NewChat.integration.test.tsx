@@ -328,6 +328,41 @@ describe("a new chat", () => {
     },
   );
 
+  it("sends the first message with the model picked in the box", firstPageTest, async () => {
+    const started: unknown[] = [];
+    server.use(
+      http.post("/v1/nests/:nestId/chats/threads", async ({ request }) => {
+        started.push(await request.json());
+        return HttpResponse.json(
+          { error: { code: "internal-error", message: "Not now." } },
+          { status: 500 },
+        );
+      }),
+    );
+    const router = renderNido(`${nest}/chats/new`);
+    const field = await box();
+    act(() => field.focus());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Model: Default (recommended)" }, firstPage),
+    );
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    fireEvent.click(menu.getByRole("button", { name: "Sonnet" }));
+    // The page address preserves the choice across tab switches.
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ agent: "fake", model: "sonnet" }),
+    );
+    expect(await screen.findByRole("button", { name: "Model: Sonnet" })).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "Hello" } });
+    fireEvent.click(send());
+    await waitFor(() =>
+      expect(started).toEqual([
+        expect.objectContaining({
+          choice: { agent: "fake", model: "sonnet", effort: null, mode: null },
+        }),
+      ]),
+    );
+  });
+
   it(
     "with no folder yet, reads Choose folder and keeps Send off until one is chosen",
     firstPageTest,
@@ -403,44 +438,54 @@ describe("a new chat", () => {
     },
   );
 
-  it("reuses the key on retry unless the folder or agent changes", firstPageTest, async () => {
-    const agent = (id: string, name: string) => ({ ...claude(installed), id, name });
-    const asked: { key: string; folder: string; agent: string }[] = [];
-    server.use(
-      http.get("/v1/chats/agents", () =>
-        HttpResponse.json({ agents: [agent("fake", "Fake agent"), agent("other", "Other")] }),
-      ),
-      http.post("/v1/nests/:nestId/chats/threads", async ({ request }) => {
-        const { message, folder, choice } = (await request.json()) as NewThreadBody;
-        asked.push({ key: message.key, folder, agent: choice.agent });
-        return HttpResponse.json({ error: { code: "internal-error" } }, { status: 500 });
-      }),
-    );
-    const router = renderNido(`${nest}/chats/new?folder=~/code/a&agent=fake`);
-    const sendTo = async (folder: string, to: string, times: number) => {
-      await act(() => router.navigate({ to: `${nest}/chats/new`, search: { folder, agent: to } }));
-      await screen.findByRole("button", { name: `Folder: ${folder}` }, firstPage);
-      fireEvent.change(screen.getByRole("textbox", { name: /^Message/ }), {
-        target: { value: "Say pong" },
-      });
-      await waitFor(() => expect(send()).toBeEnabled());
-      fireEvent.click(send());
-      await waitFor(() => expect(asked).toHaveLength(times));
-    };
-    await sendTo("~/code/a", "fake", 1);
-    await sendTo("~/code/a", "fake", 2);
-    await sendTo("~/code/b", "fake", 3);
-    await sendTo("~/code/b", "other", 4);
-    expect(asked.map(({ folder, agent }) => [folder, agent])).toEqual([
-      ["~/code/a", "fake"],
-      ["~/code/a", "fake"],
-      ["~/code/b", "fake"],
-      ["~/code/b", "other"],
-    ]);
-    const [first, again, folder, other] = asked.map(({ key }) => key);
-    expect(again).toBe(first!);
-    expect(new Set([first, folder, other]).size).toBe(3);
-  });
+  it(
+    "reuses the key on retry unless the folder, agent, model, or effort changes",
+    firstPageTest,
+    async () => {
+      const agent = (id: string, name: string) => ({ ...claude(installed), id, name });
+      const asked: { key: string; sent: object }[] = [];
+      server.use(
+        http.get("/v1/chats/agents", () =>
+          HttpResponse.json({ agents: [agent("fake", "Fake agent"), agent("other", "Other")] }),
+        ),
+        http.post("/v1/nests/:nestId/chats/threads", async ({ request }) => {
+          const { message, folder, choice } = (await request.json()) as NewThreadBody;
+          const { agent, model, effort } = choice;
+          asked.push({ key: message.key, sent: { folder, agent, model, effort } });
+          return HttpResponse.json({ error: { code: "internal-error" } }, { status: 500 });
+        }),
+      );
+      const router = renderNido(`${nest}/chats/new?folder=~/code/a&agent=fake`);
+      const sendTo = async (search: {
+        folder: string;
+        agent: string;
+        model?: string;
+        effort?: string;
+      }) => {
+        const times = asked.length + 1;
+        await act(() => router.navigate({ to: `${nest}/chats/new`, search }));
+        await screen.findByRole("button", { name: `Folder: ${search.folder}` }, firstPage);
+        fireEvent.change(screen.getByRole("textbox", { name: /^Message/ }), {
+          target: { value: "Say pong" },
+        });
+        await waitFor(() => expect(send()).toBeEnabled());
+        fireEvent.click(send());
+        await waitFor(() => expect(asked).toHaveLength(times));
+        expect(asked.at(-1)?.sent).toEqual({ model: null, effort: null, ...search });
+        return asked.at(-1)?.key;
+      };
+      const first = await sendTo({ folder: "~/code/a", agent: "fake" });
+      expect(await sendTo({ folder: "~/code/a", agent: "fake" })).toBe(first);
+      const keys = [
+        first,
+        await sendTo({ folder: "~/code/b", agent: "fake" }),
+        await sendTo({ folder: "~/code/b", agent: "other" }),
+        await sendTo({ folder: "~/code/b", agent: "other", model: "sonnet" }),
+        await sendTo({ folder: "~/code/b", agent: "other", model: "sonnet", effort: "low" }),
+      ];
+      expect(new Set(keys).size).toBe(keys.length);
+    },
+  );
 });
 
 describe("recentFolders and firstAgent", () => {

@@ -133,6 +133,7 @@ describe("following a chat", () => {
       },
       post: () => Promise.reject(new Error("Not used here")),
       postBytes: () => Promise.reject(new Error("Not used here")),
+      patch: () => Promise.reject(new Error("Not used here")),
       follow(at, events) {
         path = at;
         opened.push(at());
@@ -224,6 +225,7 @@ describe("older items", () => {
     },
     post: () => Promise.reject(new Error("Nothing to post.")),
     postBytes: () => Promise.reject(new Error("Nothing to post.")),
+    patch: () => Promise.reject(new Error("Nothing to post.")),
     follow: () => ({ close() {} }),
   });
   const { signal } = new AbortController();

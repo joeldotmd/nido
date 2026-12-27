@@ -1,7 +1,11 @@
-import type { AgentSummary } from "@nido/chats/contract";
+import type { AgentOptionsAnswer, AgentSummary } from "@nido/chats/contract";
 import type { InstallableAgent } from "@nido/chats/screens";
-import { queryOptions, useQuery } from "@tanstack/react-query";
-import { isAgentListAnswer, isThreadListAnswer } from "@nido/chats/contract/guards";
+import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
+import {
+  isAgentListAnswer,
+  isAgentOptionsAnswer,
+  isThreadListAnswer,
+} from "@nido/chats/contract/guards";
 import { agentLogos } from "@/assets/agent-logos/agent-logos";
 import { ApiError, apiGet } from "./api-client";
 import { contentKeys, nestPath } from "./content-queries";
@@ -43,4 +47,29 @@ export const chatAgentsQuery = queryOptions({
 
 export function useChatAgents() {
   return useQuery(chatAgentsQuery);
+}
+
+/** Cache key for the models, effort levels, and recent choices available in a chat. */
+export const chatOptionsKey = (nestId: string, chatId: string) =>
+  [...contentKeys.nest(nestId), "chats", "options", chatId] as const;
+
+/**
+ * Look up options by agent ID. The lookup returns null until the options load.
+ * Refresh them when the page opens because each turn can change what an agent offers.
+ */
+export function useAgentOptions(
+  agentIds: readonly string[],
+): (agentId: string) => AgentOptionsAnswer | null {
+  const answers = useQueries({
+    queries: agentIds.map((id) => ({
+      queryKey: [...chatAgentsKey, id, "options"] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        apiGet(`/v1/chats/agents/${encodeURIComponent(id)}/options`, isAgentOptionsAnswer, {
+          signal,
+        }),
+      retry: false,
+      staleTime: 0,
+    })),
+  });
+  return (agentId) => answers[agentIds.indexOf(agentId)]?.data ?? null;
 }

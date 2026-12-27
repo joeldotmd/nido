@@ -445,6 +445,100 @@ describe("writing in a chat", () => {
     expect(second).not.toBe(first);
   });
 
+  /** Focus the empty box to reveal the model button. */
+  const pickModel = async (box: HTMLElement, from: string, name: string) => {
+    act(() => box.focus());
+    fireEvent.click(await screen.findByRole("button", { name: `Model: ${from}` }));
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    // A chat keeps the same agent after the first message.
+    expect(menu.queryByRole("button", { name: "Fake agent" })).toBeNull();
+    fireEvent.click(menu.getByRole("button", { name }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+
+  it("shows the model button when a turn starts and ends between renders", async () => {
+    let listed = false;
+    const reads = vi.fn();
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/options", () => {
+        reads();
+        return HttpResponse.json(
+          listed ? chatsAnswers.options : { model: null, models: [], recent: [] },
+        );
+      }),
+    );
+    const { stream, box } = await openChat();
+    if (running?.type !== "thread") throw new Error("The demo chat has no running head.");
+    const { head } = running;
+    act(() => box.focus());
+    // Let the first request return an empty list so only a later request can show the button.
+    await waitFor(() => expect(reads).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole("button", { name: /^Model/ })).toBeNull();
+    listed = true;
+    act(() => {
+      stream.emit("chats", { ...running, seq: last + 1 });
+      stream.emit("chats", {
+        ...running,
+        seq: last + 2,
+        head: { ...head, state: "idle", turns: head.turns + 1 },
+      });
+    });
+    expect(
+      await screen.findByRole("button", { name: "Model: Default (recommended)" }),
+    ).toBeInTheDocument();
+  });
+
+  it("waits for the model change to save before sending the next message", async () => {
+    const { sent } = posts();
+    let save = () => {};
+    const saved = new Promise<void>((resolve) => (save = resolve));
+    const changes: unknown[] = [];
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async ({ request }) => {
+        changes.push(await request.json());
+        await saved;
+        return HttpResponse.json(recorded.head);
+      }),
+    );
+    const { box } = await openChat();
+    await pickModel(box, "Default (recommended)", "Haiku");
+    expect(screen.getByRole("button", { name: "Model: Haiku" })).toHaveFocus();
+    await waitFor(() => expect(changes).toEqual([{ next: { model: "haiku", effort: null } }]));
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toEqual([]);
+    save();
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("shows the error and restores the previous model if saving fails", async () => {
+    const { sent } = posts();
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", () =>
+        HttpResponse.json(
+          { error: { code: "model-not-offered", message: "The agent doesn't offer that model." } },
+          { status: 409 },
+        ),
+      ),
+    );
+    const { box } = await openChat();
+    await pickModel(box, "Default (recommended)", "Haiku");
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Unable to send: The agent doesn't offer that model.",
+    );
+    expect(sent).toEqual([]);
+    expect(
+      screen.getByRole("button", { name: "Model: Default (recommended)" }),
+    ).toBeInTheDocument();
+    // The failed save must not block a retry.
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
   it("shows Stop while the agent works, which stops it, as Ctrl+. does", async () => {
     const { sent, stops } = posts();
     const { stream, box } = await openChat();
