@@ -1,17 +1,12 @@
 import type { ItemSummary, NestSummary } from "@nido/core/content-contract";
+import { defaultPanelLayout, movePanelView } from "@nido/core/setting-choices";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useMatch, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { contentKeys } from "@/api/content-queries";
 import { NewChatShortcut } from "@/components/chats/use-new-chat";
 import { useDataSource } from "@/api/data-source";
-import {
-  ActivityBar,
-  PANEL_MIN_WIDTH,
-  SidePanel,
-  sidePanelWidth,
-  type SidePanelPosition,
-} from "@nido/ui";
+import { PANEL_MIN_WIDTH, SidePanel, sidePanelWidth, type SidePanelPosition } from "@nido/ui";
 import { useAgentInstallEvents } from "@/api/agent-installs";
 import { useNestChanges, useSettingsChanges } from "@/api/nest-changes";
 import { cn } from "@/lib/utils";
@@ -23,7 +18,7 @@ import { NO_TABS_ROUTE, noTabsLink, showsNoTabs } from "@/routes/no-tabs-address
 import { useSettings } from "@/settings/settings-context";
 import type { NidoRouter } from "@/routes/router";
 import { workspaceTabId } from "./AppTabs";
-import { DetailsView, DetailsViewHeader, useTabItem } from "./DetailsView";
+import { DetailsView, DetailsViewHeader, NoDetails, useTabItem } from "./DetailsView";
 import { useCommandShortcuts } from "./keyboard-shortcuts";
 import { MaximizeButton } from "./MaximizeButton";
 import { RenameProvider } from "./move/RenameProvider";
@@ -31,7 +26,9 @@ import { DeleteProvider } from "./trash/DeleteProvider";
 import { MoveToTrashProvider } from "./trash/MoveToTrashProvider";
 import { UploadProvider } from "./upload/UploadProvider";
 import { UnfinishedMoveToasts } from "./move/UnfinishedMoveToasts";
-import { DETAILS_VIEW, PANEL_POSITIONS, panelViews } from "./panel-views";
+import { EmptyPanel } from "./EmptyPanel";
+import { DETAILS_VIEW, panelOfView, type PanelViewId } from "./panel-views";
+import { PanelViewsBar } from "./PanelViewsBar";
 import { PanelTabs } from "./PanelTabs";
 import { heldTabIcons, SidePanelRouter, useShownHeldTab } from "./held-tabs";
 import { openInPanel as openThroughRouter } from "./open-item";
@@ -46,6 +43,7 @@ import { forgetClosedTabs } from "./tab-places";
 import { hiddenRowClasses, MaximizedLayoutContext, useMaximize } from "./use-maximize";
 import { useMediaQuery } from "./use-media-query";
 import { useOpenFolders } from "./use-open-folders";
+import { usePanelLayout } from "./use-panel-layout";
 import { useSidePanels } from "./use-side-panels";
 import { useShowHiddenShortcut } from "./use-show-hidden";
 import { useSideSwipe } from "./use-side-swipe";
@@ -62,13 +60,7 @@ import {
 import type { ActivityContext } from "./workspace-types";
 import { newItemFolder } from "./new-item/new-item-folder";
 import { NewItemProvider } from "./new-item/new-item-rows";
-import {
-  LIST_VIEWS_ID,
-  ListViews,
-  ListViewsBar,
-  ListViewsHeader,
-  useListFilters,
-} from "./ListViews";
+import { ListViews, ListViewsHeader, useListFilters } from "./ListViews";
 
 /**
  * A Nest's workspace: the sidebar, the open tabs with Back and Forward, and the page the address
@@ -88,7 +80,8 @@ import {
  * a swipe from left to right across the page opens it too, and one from right to left across it
  * or the dimmed page closes it. Item details open in the right panel, beside the page at its
  * remembered width, or over it from the right edge where the sidebar opens over it; Maximize hides
- * it like the sidebar. "Move to…" in a tab's menus, on screens 640 px wide and up, moves a tab to
+ * it like the sidebar. Details starts on the right and opens wherever you move it. From 640px up,
+ * “Move to…” moves a view between side panels or a tab from the main panel to
  * either side panel and back. There it has its own tab row, Back and Forward, and an icon under
  * the bar's views; picking a view shows the view, with the tab waiting behind its icon, and the
  * panel goes back to its view once the tab closes or moves out. Both side panels hold tabs the same
@@ -111,7 +104,7 @@ export function WorkspaceShell({
   const queryClient = useQueryClient();
   const { href } = useLocation();
   const sidebarBeside = useMediaQuery(SIDEBAR_BESIDE_PAGE);
-  const { left: leftPanel, right: rightPanel } = useSidePanels(sidebarBeside);
+  const { left: leftPanel, right: rightPanel, picked, pick, unpick } = useSidePanels(sidebarBeside);
   const { setOpen: setRightOpen, close: closeRight } = rightPanel;
   const { setOpen: setLeftOpen, close: closeLeft } = leftPanel;
   // The lists' filters outlive them, while a tab the left panel holds shows in their place.
@@ -168,8 +161,22 @@ export function WorkspaceShell({
     () => setSelection((current) => (current.seen ? current : { ...current, seen: true })),
     [],
   );
-  // Kept here, so the list stays the same when the sidebar closes and opens again.
-  const [context, setContext] = useState<ActivityContext>(() => contextAt(router.state.location));
+  // Remember each panel’s last selection when it reopens. Fall back to its first view.
+  const [panelLayout, setPanelLayout] = usePanelLayout();
+  const [chosenViews, setChosenViews] = useState<PanelViewId[]>(() => [
+    contextAt(router.state.location),
+  ]);
+  const chooseView = useCallback(
+    (view: PanelViewId) =>
+      setChosenViews((chosen) => [view, ...chosen.filter((other) => other !== view)]),
+    [],
+  );
+  const viewIn = (position: SidePanelPosition) =>
+    chosenViews.find((view) => panelLayout[position].includes(view)) ??
+    panelLayout[position][0] ??
+    null;
+  const explorerPanel = panelOfView(panelLayout, "explorer");
+  const detailsPanel = panelOfView(panelLayout, "details");
   useShowHiddenShortcut();
   // A Page's failed saves, tried again and told, also after its view is gone.
   usePageSaveAlerts(pageSaveQueues);
@@ -214,11 +221,6 @@ export function WorkspaceShell({
         onToggle={() => toggleMaximize(position)}
       />
     ) : null;
-  // Opening the sidebar is Restore's job while maximized, as with its button.
-  const openSwipe = useSideSwipe(
-    "right",
-    sidebarBeside || leftPanel.open || maximized !== null ? null : () => leftPanel.setOpen(true),
-  );
   const closeSwipe = useSideSwipe("left", leftPanel.close);
   // As with the sidebar, Maximize closes the right panel where it opens over the page.
   if (!sidebarBeside && maximized !== null && rightPanel.open) rightPanel.close();
@@ -355,12 +357,12 @@ export function WorkspaceShell({
   const revealInExplorer = useCallback(
     (paths: string[]) => {
       if (paths.length === 0) return;
-      setContext("explorer");
-      setLeftTabId(null);
+      chooseView("explorer");
+      (explorerPanel === "left" ? setLeftTabId : setRightTabId)(null);
       revealExplorerFolders([...new Set(paths.flatMap(ancestorPaths))]);
       setSelection({ paths: new Set(paths), while: activePathRef.current, seen: false });
     },
-    [revealExplorerFolders, setLeftTabId],
+    [chooseView, explorerPanel, revealExplorerFolders, setLeftTabId, setRightTabId],
   );
   // Set once `closeTabs` exists, below: a close from the context uses the tabs open then.
   const closeMatchingRef = useRef<WorkspaceContextValue["closeTabsWhere"]>(() => undefined);
@@ -389,16 +391,17 @@ export function WorkspaceShell({
   // Set below, once the shown tab is known; read when a new chat opens.
   const explorerFolderRef = useRef<string | null>(null);
   const explorerFolder = useCallback(() => explorerFolderRef.current, []);
-  // "View details", from a tab in any panel, shows its item in place of a held tab the right panel
+  // “View details” overrides the item that Details normally
   // shows, until the main panel shows another tab; Details then follows the main panel's tab.
   const shownKeyRef = useRef<string | null>(null);
-  const { pick: pickDetails } = rightPanel;
   const showDetails = useCallback(
     (item: ItemSummary) => {
-      setRightTabId(null);
-      pickDetails(item, shownKeyRef.current);
+      pick(item, shownKeyRef.current);
+      chooseView("details");
+      (detailsPanel === "left" ? setLeftTabId : setRightTabId)(null);
+      (detailsPanel === "left" ? setLeftOpen : setRightOpen)(true);
     },
-    [pickDetails, setRightTabId],
+    [chooseView, detailsPanel, pick, setLeftOpen, setLeftTabId, setRightOpen, setRightTabId],
   );
   const openTabs = useCallback(() => tabsNow.current, []);
   // An item held in a side panel shows there when it's opened.
@@ -491,10 +494,12 @@ export function WorkspaceShell({
   explorerFolderRef.current = activePath === null ? null : newFolder;
   const selectedPaths = selection.while === activePath ? selection.paths : NO_PATHS;
   // The tint fades once it has been seen: about 2 seconds after the Explorer draws the first row
-  // with the left panel on screen, which on a phone is once it's opened, or at a click from then.
-  const sidebarShown = leftPanel.open && maximized === null;
+  // while its panel is visible, or sooner if the user clicks.
+  const explorerShown =
+    (explorerPanel === "left" ? leftPanel : rightPanel).open &&
+    (maximized === null || maximized === explorerPanel);
   const tinted = selectedPaths.size > 0;
-  const seen = tinted && selection.seen && sidebarShown;
+  const seen = tinted && selection.seen && explorerShown;
   useEffect(() => {
     // Not yet seen, a click doesn't count: on a phone, it's the one that opens the panel.
     if (!seen) return;
@@ -510,27 +515,40 @@ export function WorkspaceShell({
   shownKeyRef.current = activeKey ?? null;
   // With tabs open but none at this address yet, as a link opens, the item shown stays.
   const tabItem = useTabItem(nest.id, mainTabs.length === 0 ? null : activeTab);
-  const { picked, unpick } = rightPanel;
   // A pick lasts until another tab shows; coming back to its tab then shows that tab's own item.
   if (picked && activeKey !== undefined && picked.tab !== activeKey) unpick();
   const details = picked && picked.tab === (activeKey ?? null) ? picked.item : tabItem;
-  // The tabs the right panel holds, and the one it shows: the one picked on its bar, or the first
-  // when there's nothing for Details.
-  const heldTabs = useMemo(() => tabs.filter((tab) => tabPanel(tab) === "right"), [tabs]);
-  // The tabs the left panel holds, and the one it shows in place of its view, if any.
+  // The tabs each side panel holds.
   const leftHeld = useMemo(() => tabs.filter((tab) => tabPanel(tab) === "left"), [tabs]);
-  const shownLeft = leftHeld.find((tab) => tab.id === leftTabId) ?? null;
-  const shownHeld =
-    heldTabs.find((tab) => tab.id === rightTabId) ??
-    (details === null ? (heldTabs[0] ?? null) : null);
+  const rightHeld = useMemo(() => tabs.filter((tab) => tabPanel(tab) === "right"), [tabs]);
+  // Show the selected tab first. If no view has content, fall back to the first held tab.
+  // With no tabs, a panel without views shows instructions. A panel with only Details stays
+  // closed and its toggle stays disabled until there is an item to show.
+  const sideState = (position: SidePanelPosition) => {
+    const held = position === "left" ? leftHeld : rightHeld;
+    const tabId = position === "left" ? leftTabId : rightTabId;
+    const views = panelLayout[position];
+    const view = viewIn(position);
+    const onlyNoDetails = views.length === 1 && view === "details" && details === null;
+    const shownTab =
+      held.find((tab) => tab.id === tabId) ??
+      (view === null || onlyNoDetails ? (held[0] ?? null) : null);
+    const nothing = onlyNoDetails && shownTab === null;
+    const { open } = position === "left" ? leftPanel : rightPanel;
+    return { held, view, shownTab, onlyNoDetails, nothing, shown: open && !nothing };
+  };
+  const sides = { left: sideState("left"), right: sideState("right") };
   // Picking Details from a held tab shows that tab's item, as "View details" on it would.
-  const heldItem = useTabItem(nest.id, shownHeld);
-  // With nothing for Details and no held tab, the right panel has nothing to show: it stays
-  // closed, and its button is dimmed, until a tab with details shows.
-  const rightShown = rightPanel.open && (details !== null || shownHeld !== null);
-  // A maximized right panel with nothing left to show gives the window back.
-  if (maximized === "right" && !rightShown) restore();
-  const rightBeside = sidebarBeside && rightShown;
+  const heldItem = useTabItem(nest.id, sides[detailsPanel].shownTab);
+  // Restore the other panels when the maximized panel can no longer open.
+  if (maximized !== null && maximized !== "main" && !sides[maximized].shown) restore();
+  // While maximized, use Restore to reopen the sidebar.
+  const openSwipe = useSideSwipe(
+    "right",
+    sidebarBeside || leftPanel.open || sides.left.nothing || maximized !== null
+      ? null
+      : () => leftPanel.setOpen(true),
+  );
   // The main panel's address is a held tab's, as after Back: its page doesn't draw here too.
   const heldHere = tabs.find((tab) => tabPanel(tab) !== "main" && tab.href === href) ?? null;
   const heldHereId = heldHere?.id;
@@ -541,15 +559,21 @@ export function WorkspaceShell({
   }, [heldHereId, showMainInstead]);
   // After a move, focus goes to the moved tab in its new row, once it can take it: over the page,
   // the main panel can't until the side panel has closed. The tab's menu leaves focus alone.
-  const [movedFocus, setMovedFocus] = useState<{ key: string } | null>(null);
+  // Focus follows a moved view to its icon in the new bar.
+  const [movedFocus, setMovedFocus] = useState<{ key: string } | { view: PanelViewId } | null>(
+    null,
+  );
   const movedFromBar = useRef(false);
   const movedTabElement = useRef<() => HTMLElement | null>(() => null);
   movedTabElement.current = () => {
     if (!movedFocus) return null;
+    if ("view" in movedFocus) {
+      return document.querySelector<HTMLElement>(`[data-context="${movedFocus.view}"]`);
+    }
     const moved = tabsNow.current.find((tab) => tab.key === movedFocus.key);
     if (!moved) return null;
     const position = tabPanel(moved);
-    const row = position === "main" ? mainTabs : position === "left" ? leftHeld : heldTabs;
+    const row = position === "main" ? mainTabs : sides[position].held;
     const index = row.findIndex((tab) => tab.key === moved.key);
     return index === -1 ? null : document.getElementById(workspaceTabId(index, position));
   };
@@ -562,6 +586,8 @@ export function WorkspaceShell({
       tab?.focus();
       if ((tab && document.activeElement === tab) || performance.now() > until) {
         setMovedFocus(null);
+        // Focus the page if the new panel stays closed because Details has no item.
+        if (!tab && document.activeElement === document.body) tabPanelRef.current?.focus();
         return;
       }
       frame = requestAnimationFrame(focusMoved);
@@ -615,6 +641,23 @@ export function WorkspaceShell({
     void router.navigate({ href: tab.href, replace: showsNoTabs(router) });
   };
   const onTabMove = phone ? undefined : moveTabTo;
+  // If the selected view moves, select its next neighbor or fall back to the last view.
+  const moveViewTo = (view: PanelViewId, panel: SidePanelPosition) => {
+    const from = panelOfView(panelLayout, view);
+    if (panel === from) return;
+    const next = movePanelView(panelLayout, view, panel);
+    const place = panelLayout[from].indexOf(view);
+    const after = next[from][place] ?? next[from].at(-1);
+    if (after && viewIn(from) === view) chooseView(after);
+    chooseView(view);
+    setPanelLayout(next);
+    (panel === "left" ? setLeftTabId : setRightTabId)(null);
+    if (maximized !== null) restore();
+    // Only one side panel can cover the page at a time.
+    if (!sidebarBeside) (from === "left" ? closeLeft : closeRight)();
+    (panel === "left" ? setLeftOpen : setRightOpen)(true);
+    setMovedFocus({ view });
+  };
   openInPanelRef.current = (target, href, panel, newTab) => {
     // The item as the Nest last said, if it has: a link may name it only by its path, while its
     // tab is keyed by its ID. A new tab's page corrects the name as it shows.
@@ -691,7 +734,7 @@ export function WorkspaceShell({
       onTabsClose={closeTabs}
       canReopen={canReopen}
       onTabsReopen={reopenTabs}
-      panelId={position === "left" ? LIST_VIEWS_ID : RIGHT_VIEW_ID}
+      panelId={SIDE_VIEW_IDS[position]}
       onTabMove={onTabMove}
     />
   );
@@ -798,95 +841,159 @@ export function WorkspaceShell({
     if (activeTab) showActive(activeTab.key);
   }, [activeTab, showActive]);
 
+  /** Show the selected view or instructions for an empty panel. */
+  const sideView = (position: SidePanelPosition) => {
+    const { view } = sides[position];
+    if (view === null || view === "details") {
+      return (
+        <div
+          id={SIDE_VIEW_IDS[position]}
+          role="tabpanel"
+          aria-label={view === null ? "This panel is empty" : DETAILS_VIEW.label}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          {view === null ? (
+            <EmptyPanel
+              onRestore={phone ? () => setPanelLayout(defaultPanelLayout()) : undefined}
+            />
+          ) : details ? (
+            <DetailsView item={details} nestName={nest.displayName} onGone={unpick} />
+          ) : (
+            <NoDetails />
+          )}
+        </div>
+      );
+    }
+    const { close } = position === "left" ? leftPanel : rightPanel;
+    return (
+      <SidebarOverlayContext value={sidebarBeside ? null : close}>
+        <ListViews
+          id={SIDE_VIEW_IDS[position]}
+          context={view}
+          openPaths={openPaths}
+          onFolderOpenChange={setFolderOpen}
+          pageOpenPaths={pageFolders.openPaths}
+          onPageFolderOpenChange={pageFolders.setFolderOpen}
+          activePath={activePath}
+          newItemFolder={newFolder}
+          selectedPaths={selectedPaths}
+          onSelectedShown={markSelectionSeen}
+          filters={listFilters}
+          onFilterChange={setListFilter}
+        />
+      </SidebarOverlayContext>
+    );
+  };
+  const sideViewHeader = (position: SidePanelPosition) => {
+    const { view } = sides[position];
+    // Return null to keep the top row in an empty panel.
+    if (view === null) return null;
+    return (
+      <>
+        {view === "details" ? (
+          <DetailsViewHeader item={details} nestName={nest.displayName} />
+        ) : (
+          <ListViewsHeader maximized={maximized === position} />
+        )}
+        {sideMaximize(position)}
+      </>
+    );
+  };
+  const sidePanel = (position: SidePanelPosition) => {
+    const left = position === "left";
+    const panel = left ? leftPanel : rightPanel;
+    const { held, view, shownTab, onlyNoDetails, shown } = sides[position];
+    const setTabId = left ? setLeftTabId : setRightTabId;
+    return (
+      <SidePanelRouter position={position} tab={shownTab}>
+        {(router) => (
+          <>
+            {router ? (
+              <PassRouter router={router} onRouter={left ? setLeftRouter : setRightRouter} />
+            ) : null}
+            <SidePanel
+              position={position}
+              open={shown}
+              onClose={panel.close}
+              beside={sidebarBeside}
+              width={panel.width}
+              onWidthChange={panel.setWidth}
+              hidden={maximized !== null && maximized !== position}
+              maximized={maximized === position}
+              className={cn(
+                left && "bg-sidebar text-sidebar-foreground border-sidebar-border",
+                // Only list views use the navigation font.
+                !shownTab && view !== null && view !== "details" && "nido-ui-navigation",
+              )}
+              touchHandlers={left ? closeSwipe : closeRightSwipe}
+              onResizeStart={sidePanelRoom(position)}
+              {...(left
+                ? { opener: openSidebarRef }
+                : { returnFocus: () => tabPanelRef.current?.focus(), focusPanelOnOpen: true })}
+              header={
+                shownTab && router
+                  ? heldTabRow(position, router, held, shownTab, setTabId)
+                  : sideViewHeader(position)
+              }
+              toggle={(close) => <PanelToggle position={position} action="close" onClick={close} />}
+              // Match the main panel’s tab row.
+              topRow={sideTopRow(position, shownTab ? "bg-chrome" : undefined)}
+              bar={
+                <PanelViewsBar
+                  position={position}
+                  layout={panelLayout}
+                  onLayoutChange={setPanelLayout}
+                  onMoveTo={phone ? undefined : moveViewTo}
+                  current={view}
+                  onChoose={(chosen) => {
+                    chooseView(chosen);
+                    if (chosen === "details" && shownTab && heldItem) {
+                      pick(heldItem, activeKey ?? null);
+                    }
+                    setTabId(null);
+                  }}
+                  hideDetails={onlyNoDetails && heldItem === null}
+                  controls={SIDE_VIEW_IDS[position]}
+                  tabs={heldTabIcons({
+                    tabs: held,
+                    shown: shownTab?.key,
+                    onClose: (closing) => void closeTabs(closing),
+                    canReopen,
+                    onReopen: () => void reopenTabs(),
+                    onMove: onTabMove,
+                    moving: movedFromBar,
+                  })}
+                  currentTab={shownTab?.id ?? null}
+                  onChooseTab={setTabId}
+                />
+              }
+            >
+              {shownTab && router ? (
+                <div
+                  id={SIDE_VIEW_IDS[position]}
+                  data-held-page
+                  role="tabpanel"
+                  aria-label={shownTab.label}
+                  className="bg-canvas text-foreground flex min-h-0 flex-1 flex-col"
+                >
+                  {heldTabPage(position, router, shownTab)}
+                </div>
+              ) : (
+                sideView(position)
+              )}
+            </SidePanel>
+          </>
+        )}
+      </SidePanelRouter>
+    );
+  };
+
   return (
     <WorkspaceContext value={workspace}>
       <NewChatShortcut />
       <MaybeMoves moves={moves}>
         <main className="bg-chrome text-foreground h-app flex min-h-[520px] overflow-hidden">
-          <SidePanelRouter position="left" tab={shownLeft}>
-            {(leftRouter) => (
-              <>
-                {leftRouter ? <PassRouter router={leftRouter} onRouter={setLeftRouter} /> : null}
-                <SidePanel
-                  position="left"
-                  open={leftPanel.open}
-                  onClose={leftPanel.close}
-                  beside={sidebarBeside}
-                  width={leftPanel.width}
-                  onWidthChange={leftPanel.setWidth}
-                  hidden={maximized !== null && maximized !== "left"}
-                  maximized={maximized === "left"}
-                  // A held tab's page keeps its own type, as in the main panel.
-                  className={cn(
-                    "bg-sidebar text-sidebar-foreground border-sidebar-border",
-                    !shownLeft && "nido-ui-navigation",
-                  )}
-                  touchHandlers={closeSwipe}
-                  opener={openSidebarRef}
-                  onResizeStart={sidePanelRoom("left")}
-                  header={
-                    shownLeft && leftRouter ? (
-                      heldTabRow("left", leftRouter, leftHeld, shownLeft, setLeftTabId)
-                    ) : (
-                      <>
-                        <ListViewsHeader maximized={maximized === "left"} />
-                        {sideMaximize("left")}
-                      </>
-                    )
-                  }
-                  toggle={(close) => <PanelToggle position="left" action="close" onClick={close} />}
-                  // A held tab's row looks like the main panel's.
-                  topRow={sideTopRow("left", shownLeft ? "bg-chrome" : undefined)}
-                  bar={
-                    <ListViewsBar
-                      context={context}
-                      onContextChange={setContext}
-                      tabs={heldTabIcons({
-                        tabs: leftHeld,
-                        shown: shownLeft?.key,
-                        onClose: (closing) => void closeTabs(closing),
-                        canReopen,
-                        onReopen: () => void reopenTabs(),
-                        onMove: onTabMove,
-                        moving: movedFromBar,
-                      })}
-                      currentTab={shownLeft?.id ?? null}
-                      onChooseTab={setLeftTabId}
-                      onShowList={() => setLeftTabId(null)}
-                    />
-                  }
-                >
-                  {shownLeft && leftRouter ? (
-                    <div
-                      id={LIST_VIEWS_ID}
-                      data-held-page
-                      role="tabpanel"
-                      aria-label={shownLeft.label}
-                      className="bg-canvas text-foreground flex min-h-0 flex-1 flex-col"
-                    >
-                      {heldTabPage("left", leftRouter, shownLeft)}
-                    </div>
-                  ) : (
-                    <SidebarOverlayContext value={sidebarBeside ? null : leftPanel.close}>
-                      <ListViews
-                        context={context}
-                        openPaths={openPaths}
-                        onFolderOpenChange={setFolderOpen}
-                        pageOpenPaths={pageFolders.openPaths}
-                        onPageFolderOpenChange={pageFolders.setFolderOpen}
-                        activePath={activePath}
-                        newItemFolder={newFolder}
-                        selectedPaths={selectedPaths}
-                        onSelectedShown={markSelectionSeen}
-                        filters={listFilters}
-                        onFilterChange={setListFilter}
-                      />
-                    </SidebarOverlayContext>
-                  )}
-                </SidePanel>
-              </>
-            )}
-          </SidePanelRouter>
+          {sidePanel("left")}
 
           {/* Beside the side panels, it keeps as much room as they do, and they give way. */}
           <section
@@ -913,20 +1020,21 @@ export function WorkspaceShell({
                 // Opening a side panel is Restore's job while maximized. The left panel's overlay
                 // opener stays, under the overlay, so focus can go back to it when it closes.
                 left:
-                  (sidebarBeside && leftPanel.open) || maximized !== null ? null : (
+                  (sidebarBeside && sides.left.shown) || maximized !== null ? null : (
                     <PanelToggle
                       position="left"
                       action="open"
+                      empty={sides.left.nothing}
                       onClick={() => leftPanel.setOpen(true)}
                       ref={openSidebarRef}
                     />
                   ),
                 right:
-                  (sidebarBeside && rightShown) || maximized !== null ? null : (
+                  (sidebarBeside && sides.right.shown) || maximized !== null ? null : (
                     <PanelToggle
                       position="right"
                       action="open"
-                      empty={details === null && heldTabs.length === 0}
+                      empty={sides.right.nothing}
                       onClick={() => rightPanel.setOpen(true)}
                     />
                   ),
@@ -951,86 +1059,7 @@ export function WorkspaceShell({
               </MaximizedLayoutContext>
             </div>
           </section>
-          {details === null && shownHeld === null ? null : (
-            <SidePanelRouter position="right" tab={shownHeld}>
-              {(router) => (
-                <>
-                  {router ? <PassRouter router={router} onRouter={setRightRouter} /> : null}
-                  <SidePanel
-                    position="right"
-                    open={rightShown}
-                    onClose={rightPanel.close}
-                    beside={sidebarBeside}
-                    width={rightPanel.width}
-                    onWidthChange={rightPanel.setWidth}
-                    hidden={maximized !== null && maximized !== "right"}
-                    maximized={maximized === "right"}
-                    touchHandlers={closeRightSwipe}
-                    onResizeStart={sidePanelRoom("right")}
-                    returnFocus={() => tabPanelRef.current?.focus()}
-                    focusPanelOnOpen
-                    header={
-                      shownHeld && router ? (
-                        heldTabRow("right", router, heldTabs, shownHeld, setRightTabId)
-                      ) : details ? (
-                        <>
-                          <DetailsViewHeader item={details} nestName={nest.displayName} />
-                          {sideMaximize("right")}
-                        </>
-                      ) : null
-                    }
-                    toggle={(close) => (
-                      <PanelToggle position="right" action="close" onClick={close} />
-                    )}
-                    // A held tab's row looks like the main panel's.
-                    topRow={sideTopRow("right", shownHeld ? "bg-chrome" : undefined)}
-                    bar={
-                      <ActivityBar
-                        position="right"
-                        label="Right panel views"
-                        contexts={
-                          details === null && heldItem === null
-                            ? []
-                            : panelViews(PANEL_POSITIONS.right.views)
-                        }
-                        current={PANEL_POSITIONS.right.defaultView}
-                        onChoose={() => {
-                          if (shownHeld && heldItem) pickDetails(heldItem, activeKey ?? null);
-                          setRightTabId(null);
-                        }}
-                        controls={RIGHT_VIEW_ID}
-                        tabs={heldTabIcons({
-                          tabs: heldTabs,
-                          shown: shownHeld?.key,
-                          onClose: (closing) => void closeTabs(closing),
-                          canReopen,
-                          onReopen: () => void reopenTabs(),
-                          onMove: onTabMove,
-                          moving: movedFromBar,
-                        })}
-                        currentTab={shownHeld?.id ?? null}
-                        onChooseTab={setRightTabId}
-                      />
-                    }
-                  >
-                    <div
-                      id={RIGHT_VIEW_ID}
-                      data-held-page={shownHeld ? "" : undefined}
-                      role="tabpanel"
-                      aria-label={shownHeld ? shownHeld.label : DETAILS_VIEW.label}
-                      className="flex min-h-0 flex-1 flex-col"
-                    >
-                      {shownHeld && router ? (
-                        heldTabPage("right", router, shownHeld)
-                      ) : details ? (
-                        <DetailsView item={details} nestName={nest.displayName} onGone={unpick} />
-                      ) : null}
-                    </div>
-                  </SidePanel>
-                </>
-              )}
-            </SidePanelRouter>
-          )}
+          {sidePanel("right")}
           <p role="status" className="sr-only">
             {announcement}
           </p>
@@ -1077,7 +1106,11 @@ function PassRouter({
   return null;
 }
 
-const RIGHT_VIEW_ID = "workspace-right-panel-view";
+/** Views and held tabs share a tab panel ID on each side. */
+const SIDE_VIEW_IDS = {
+  left: "workspace-left-panel-view",
+  right: "workspace-right-panel-view",
+} as const satisfies Record<SidePanelPosition, string>;
 
 /** How long just-uploaded items stay tinted in the Explorer once it's on screen. */
 const UPLOADED_TINT_MS = 2000;

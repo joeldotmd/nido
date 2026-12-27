@@ -1,13 +1,20 @@
 import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { z } from "zod";
 import { isIconRoleId } from "../icons/icon-roles.js";
-import { sourceLimitProblem, sourceLimitRelation, type SourceLimitKey } from "./setting-choices.js";
+import {
+  defaultPanelLayout,
+  sourceLimitProblem,
+  sourceLimitRelation,
+  type SourceLimitKey,
+} from "./setting-choices.js";
 import type { SettingSource, SettingsIssue } from "./settings-contract.js";
 import {
   clientBlockKey,
   isClientOverridableKey,
   isSettingKey,
   NidoSettingsSchema,
+  OLD_ACTIVITY_BAR_ORDER_KEY,
+  OldActivityBarOrderSchema,
   SETTING_CLIENTS,
   SETTING_KEYS,
   settingSchema,
@@ -160,6 +167,25 @@ function acceptedValue(
   return withoutUnknownIconRoles(overrides);
 }
 
+/** Use the old order for the left panel and keep Details on the right. */
+function acceptOldActivityBarOrder(
+  value: unknown,
+  accepted: Record<string, unknown>,
+  issues: SettingsIssue[],
+): void {
+  const result = OldActivityBarOrderSchema.safeParse(value);
+  if (result.success) {
+    accepted["layout.views"] = { ...defaultPanelLayout(), left: result.data };
+    return;
+  }
+  issues.push({
+    severity: "error",
+    code: "invalid-value",
+    key: OLD_ACTIVITY_BAR_ORDER_KEY,
+    message: `${OLD_ACTIVITY_BAR_ORDER_KEY}: ${firstIssueMessage(result.error)}. Using the default.`,
+  });
+}
+
 function sourceLimitsOf(values: NidoSettings): SourceLimits {
   return {
     "source.warnAboveMB": values["source.warnAboveMB"],
@@ -290,6 +316,10 @@ export function evaluateSettingsText(
       }
       const values = clientBlockValues(key, value, issues);
       if (known === client) clientValues = values;
+      continue;
+    }
+    if (key === OLD_ACTIVITY_BAR_ORDER_KEY && !Object.hasOwn(root, "layout.views")) {
+      acceptOldActivityBarOrder(value, accepted, issues);
       continue;
     }
     if (!isSettingKey(key)) {

@@ -112,18 +112,49 @@ export const STYLE_TEMPLATE_VALUES = [
 ] as const;
 
 /**
- * The activity bar's contexts, in their default order from the top. The Web names each one and
- * draws its icon; `activityBar.order` keeps the user's own order.
+ * List views in default order. Web supplies the names and icons.
  */
 export const ACTIVITY_CONTEXT_IDS = ["explorer", "pages", "projects", "chats"] as const;
 export type ActivityContextId = (typeof ACTIVITY_CONTEXT_IDS)[number];
 
+/** Every view a side panel can show. */
+export const PANEL_VIEW_IDS = [...ACTIVITY_CONTEXT_IDS, "details"] as const;
+export type PanelViewId = (typeof PANEL_VIEW_IDS)[number];
+
+/** `layout.views` lists each panel’s views from top to bottom. */
+export type PanelLayout = { left: PanelViewId[]; right: PanelViewId[] };
+
+/** Start with list views on the left and Details on the right. */
+export function defaultPanelLayout(): PanelLayout {
+  return { left: [...ACTIVITY_CONTEXT_IDS], right: ["details"] };
+}
+
 /**
- * Every context, top to bottom: those in `order` first, in its order, then the ones it leaves out
- * in their default order, so a context Nido adds later still shows, at the end.
+ * Append missing views to their default panels so older layouts include new views.
+ * Keep Details last in either panel.
  */
-export function activityContextOrder(order: readonly ActivityContextId[]): ActivityContextId[] {
-  return [...new Set([...order, ...ACTIVITY_CONTEXT_IDS])];
+export function completePanelLayout(saved: PanelLayout): PanelLayout {
+  const listed = new Set([...saved.left, ...saved.right]);
+  const start = defaultPanelLayout();
+  const views = (side: keyof PanelLayout) => {
+    const all = [...saved[side], ...start[side].filter((id) => !listed.has(id))];
+    const lists = all.filter((id) => id !== "details");
+    return lists.length < all.length ? [...lists, "details" as const] : lists;
+  };
+  return { left: views("left"), right: views("right") };
+}
+
+/** Append the view to the destination panel, just above Details if present. */
+export function movePanelView(
+  layout: PanelLayout,
+  view: PanelViewId,
+  to: keyof PanelLayout,
+): PanelLayout {
+  const without = {
+    left: layout.left.filter((id) => id !== view),
+    right: layout.right.filter((id) => id !== view),
+  };
+  return completePanelLayout({ ...without, [to]: [...without[to], view] });
 }
 
 /** The zoom a file opens at, besides a custom percent (`ZOOM_PERCENT_LIMITS`). */
@@ -595,7 +626,7 @@ export const SETTING_TEXT = {
     title: "Notification position",
     description: "Choose where notifications appear on the screen.",
   },
-  "activityBar.order": {
+  "layout.views": {
     title: "Context order",
     description: "Order of the contexts in the activity bar, from the top.",
     note: "You can also press and hold a context, here or in the bar, to move it.",
@@ -836,7 +867,7 @@ export const SETTING_TEXT = {
 /** The settings the Settings window shows by name. */
 export type TitledSettingKey =
   | SimpleSettingKey
-  | "activityBar.order"
+  | "layout.views"
   | "appearance.iconOverrides"
   | "files.hideDotfiles"
   | "files.hideGitIgnored"

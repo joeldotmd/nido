@@ -164,7 +164,7 @@ Owns Nido's look, for every client:
 - the basic components, such as the button, input, switch and tooltip, and the `cn` class helper they use (`@nido/ui`, from `src/components/` and `src/cn.ts`)
 - the icon component `UiIcon`, the icons Nido bundles, and the loader for the drawings of chosen icons it doesn't bundle (`@nido/ui`, from `src/icons/`). The app gives the user's chosen icons and the icon data folder through `UiIconProvider`
 - the side panels around the main panel, one component for either edge (`SidePanel` with its `position`, from `src/panels/`). The app decides what they show and keeps their widths
-- the shell's parts, such as the activity bar on a side panel's outer edge (`ActivityBar` with its `position`, from `src/activity-bar/`). The app passes its contexts and opens what each one shows
+- the shell's parts, including `ActivityBar` in `src/activity-bar/`. Its `position` sets the side. Web supplies the views and their menus through `PanelViewsBar`
 
 **Rules:**
 

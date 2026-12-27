@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import {
   ActivityBar,
@@ -8,6 +8,12 @@ import {
   type ActivityBarTab,
 } from "./ActivityBar";
 import { cn } from "../cn";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "../components/context-menu";
 import { UiIcon } from "../icons/UiIcon";
 import { HOLD_MS } from "./use-hold-to-move";
 
@@ -23,6 +29,7 @@ const CONTEXTS: ActivityBarContext<Context>[] = [
 function ActivityBarExample({
   position = "left",
   contexts = CONTEXTS,
+  last,
   onChoose,
   onReorder,
   actions,
@@ -31,6 +38,8 @@ function ActivityBarExample({
 }: {
   position?: "left" | "right";
   contexts?: ActivityBarContext<string>[];
+  /** A context that stays below the others. */
+  last?: ActivityBarContext<string>;
   onChoose?(id: string): void;
   /** Lets the contexts move, keeping the new order as the Web app keeps the setting. */
   onReorder?(order: string[]): void;
@@ -45,7 +54,7 @@ function ActivityBarExample({
   const shown = order.flatMap((id) => contexts.find((context) => context.id === id) ?? []);
   const label =
     tabs?.find((tab) => tab.id === currentTab)?.label ??
-    contexts.find((context) => context.id === current)?.label;
+    [...contexts, ...(last ? [last] : [])].find((context) => context.id === current)?.label;
   return (
     <div
       className={cn(
@@ -57,6 +66,7 @@ function ActivityBarExample({
       <ActivityBar
         position={position}
         contexts={shown}
+        last={last}
         current={current}
         controls="activity-bar-list"
         actions={actions}
@@ -92,7 +102,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The bar on a side panel's outer edge (`position`): one icon button per context, top to bottom. On the right, its border faces left and its tooltips open to the left, toward the panel's content. Choosing a context shows its list beside the bar; the Web app also opens the context's home view in the main panel. It's a vertical tab list: Tab reaches the current context, the arrow keys, Home and End move focus, and Enter or Space chooses. Each button's tooltip and spoken name is the context's name. It's 48px wide with 36px buttons; on a phone, 52px wide with 44px tap targets. When the contexts don't fit, they scroll and fade at their bottom edge. Actions, such as Settings in the Web app, are plain buttons kept at the bottom of the bar, out of the scroll and outside the tab list; each is its own Tab stop and shows its name the same way. With `onReorder`, a context moves: press and hold it for half a second, with a click or a tap, and it lifts and follows the pointer up and down while the others make room; letting go keeps the new order, and Escape puts it back. A touch that moves before the hold is up scrolls the bar as usual. Alt+Up and Alt+Down move the focused context, which keeps focus. Screen readers hear the keys in each context's description, and where a moved context went.",
+          "The activity bar sits on the outer edge of either panel. Tooltips open toward the panel. Use the arrow keys, Home, or End to move focus and Enter or Space to select a view. Actions stay at the bottom as separate Tab stops. With `onReorder`, hold an icon for 500ms and drag it, or press Alt+Up or Alt+Down. Escape cancels a drag. Screen readers announce the new position. If an icon has a menu, right-click or touch and hold to open it. Dragging closes the menu. The `last` icon stays below the other views.",
       },
     },
   },
@@ -468,6 +478,123 @@ export const MoveWithKeys: Story = {
     await expect(args.onChoose).not.toHaveBeenCalled();
     await userEvent.keyboard("{ArrowDown}");
     await expect(tab("Projects")).toHaveFocus();
+  },
+};
+
+/** Close the menu when dragging starts. */
+function WithMenu({ held, children }: { held: boolean; children: ReactElement }) {
+  const [open, setOpen] = useState(false);
+  if (open && held) setOpen(false);
+  return (
+    <ContextMenu open={open} onOpenChange={setOpen}>
+      <ContextMenuTrigger asChild>
+        <div className="flex">{children}</div>
+      </ContextMenuTrigger>
+      <ContextMenuContent aria-label="Context menu">
+        <ContextMenuItem>Move up</ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+const WITH_MENUS = CONTEXTS.map((context) => ({
+  ...context,
+  wrap: (button: ReactElement, held: boolean) => <WithMenu held={held}>{button}</WithMenu>,
+}));
+
+/**
+ * Touch and hold to open the menu. Release to leave it open or drag to move the icon.
+ */
+export const TouchHoldOpensMenu: Story = {
+  args: { onReorder: fn(), contexts: WITH_MENUS },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const projects = canvas.getByRole("tab", { name: "Projects" });
+    const center = (element: HTMLElement) => {
+      const box = element.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    };
+    const from = center(projects);
+    const to = center(canvas.getByRole("tab", { name: "Pages" }));
+    const send = (type: string, target: EventTarget, y: number) =>
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 21,
+          pointerType: "touch",
+          button: type === "pointermove" ? -1 : 0,
+          buttons: type === "pointerup" ? 0 : 1,
+          clientX: from.x,
+          clientY: y,
+        }),
+      );
+    const menu = () => body.queryByRole("menu", { name: "Context menu" });
+
+    send("pointerdown", projects, from.y);
+    await waitFor(() => expect(menu()).toBeVisible(), { timeout: HOLD_MS * 3 });
+    await expect(projects).not.toHaveAttribute("data-held");
+    send("pointerup", projects, from.y);
+    // A click after touchend would close the menu.
+    const lift = new TouchEvent("touchend", { bubbles: true, cancelable: true });
+    projects.dispatchEvent(lift);
+    await expect(lift.defaultPrevented).toBe(true);
+    await expect(menu()).toBeVisible();
+    await expect(args.onChoose).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(menu()).toBeNull());
+
+    send("pointerdown", projects, from.y);
+    await waitFor(() => expect(menu()).toBeVisible(), { timeout: HOLD_MS * 3 });
+    send("pointermove", document.body, (from.y + to.y) / 2);
+    await waitFor(() => expect(projects).toHaveAttribute("data-held"));
+    await waitFor(() => expect(menu()).toBeNull());
+    send("pointermove", document.body, to.y);
+    send("pointerup", document.body, to.y);
+    await expect(args.onReorder).toHaveBeenCalledWith(["explorer", "pages", "projects"]);
+  },
+};
+
+/** Hold the mouse button to drag. Right-click to open the menu. */
+export const MouseHoldWithMenus: Story = {
+  args: { onReorder: fn(), contexts: WITH_MENUS },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const tab = (name: string) => canvas.getByRole("tab", { name });
+    await holdAndDrag(tab("Pages"), tab("Projects"), "mouse");
+    await expect(args.onReorder).toHaveBeenCalledWith(["pages", "projects", "explorer"]);
+    await userEvent.pointer({ target: tab("Pages"), keys: "[MouseRight]" });
+    await expect(
+      await within(document.body).findByRole("menu", { name: "Context menu" }),
+    ).toBeVisible();
+  },
+};
+
+/** Arrow keys reach `last`, but other views cannot move past it. */
+export const LastContext: Story = {
+  args: {
+    onReorder: fn(),
+    last: { id: "details", label: "Details", icon: "ui.action.details" },
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const tabs = canvas.getAllByRole("tab");
+    await expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual([
+      "Projects",
+      "Explorer",
+      "Pages",
+      "Details",
+    ]);
+    const details = canvas.getByRole("tab", { name: "Details" });
+    canvas.getByRole("tab", { name: "Pages" }).focus();
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await expect(args.onReorder).not.toHaveBeenCalled();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(details).toHaveFocus();
+    await expect(details).not.toHaveAttribute("aria-keyshortcuts");
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("tabpanel", { name: "Details" })).toBeVisible();
   },
 };
 

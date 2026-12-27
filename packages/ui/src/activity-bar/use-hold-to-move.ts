@@ -31,13 +31,15 @@ export function moved<Id>(ids: readonly Id[], id: Id, to: number): Id[] {
  * lifts and follows the pointer, and letting go anywhere runs `onMove` if the order changed. A
  * touch that moves first scrolls as usual; once a button is held, the touch no longer scrolls.
  * Escape or a cancelled pointer puts the button back. `buttons` finds each button by its ID, and
- * `ids` lists them top to bottom, as drawn.
+ * `ids` lists them from top to bottom. With `menuOnTouch`, a touch or pen hold opens the menu.
+ * Dragging starts only after the pointer moves beyond `SLOP`.
  */
 export function useHoldToMove<Id extends string>({
   ids,
   buttons,
   onMove,
   onHold,
+  menuOnTouch = false,
 }: {
   ids: readonly Id[];
   buttons: { readonly current: ReadonlyMap<Id, HTMLElement> };
@@ -45,11 +47,19 @@ export function useHoldToMove<Id extends string>({
   onMove: ((order: Id[], id: Id) => void) | undefined;
   /** Runs as a button lifts. */
   onHold?(): void;
+  /** Open the menu on a touch hold. The caller must close it when dragging starts. */
+  menuOnTouch?: boolean;
 }) {
   const [held, setHeld] = useState<Held<Id> | null>(null);
   const heldNow = useRef<Held<Id> | null>(null);
   // A press not yet held: its timer, and what removes the window's listeners for it.
   const press = useRef<{ timer: number; stop(): void } | null>(null);
+  // Remove the listeners that wait for a drag or release after the menu opens.
+  const menuHold = useRef<(() => void) | null>(null);
+  // Let the contextmenu event dispatched by this hook reach the menu.
+  const openingMenu = useRef(false);
+  // Suppress the click after touchend so the menu stays open.
+  const touchOpenedMenu = useRef(false);
   // A press that became a hold, so the click that ends it doesn't choose the button too.
   const wasHeld = useRef(false);
   // Removes the window's listeners for the held pointer.
@@ -71,6 +81,7 @@ export function useHoldToMove<Id extends string>({
   useEffect(
     () => () => {
       cancelPress();
+      menuHold.current?.();
       unlisten.current?.();
     },
     [],
@@ -81,10 +92,18 @@ export function useHoldToMove<Id extends string>({
   const column = useCallback((element: HTMLElement | null) => {
     if (!element) return;
     const keepStill = (event: TouchEvent) => {
-      if (heldNow.current) event.preventDefault();
+      if (heldNow.current || menuHold.current) event.preventDefault();
+    };
+    const end = (event: TouchEvent) => {
+      if (touchOpenedMenu.current) event.preventDefault();
+      touchOpenedMenu.current = false;
     };
     element.addEventListener("touchmove", keepStill, { passive: false });
-    return () => element.removeEventListener("touchmove", keepStill);
+    element.addEventListener("touchend", end, { passive: false });
+    return () => {
+      element.removeEventListener("touchmove", keepStill);
+      element.removeEventListener("touchend", end);
+    };
   }, []);
 
   const lift = (id: Id, pointerId: number, y: number) => {
@@ -138,6 +157,40 @@ export function useHoldToMove<Id extends string>({
     onHold?.();
   };
 
+  const openMenu = (id: Id, pointerId: number, x: number, y: number) => {
+    cancelPress();
+    wasHeld.current = true;
+    touchOpenedMenu.current = true;
+    openingMenu.current = true;
+    buttons.current
+      .get(id)
+      ?.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+      );
+    openingMenu.current = false;
+    const drags = (event: globalThis.PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      if (Math.hypot(event.clientX - x, event.clientY - y) <= SLOP) return;
+      menuHold.current?.();
+      lift(id, pointerId, y);
+      if (heldNow.current) update({ ...heldNow.current, y: event.clientY });
+    };
+    const ends = (event: globalThis.PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      menuHold.current?.();
+      window.setTimeout(() => (wasHeld.current = false));
+    };
+    window.addEventListener("pointermove", drags);
+    window.addEventListener("pointerup", ends);
+    window.addEventListener("pointercancel", ends);
+    menuHold.current = () => {
+      window.removeEventListener("pointermove", drags);
+      window.removeEventListener("pointerup", ends);
+      window.removeEventListener("pointercancel", ends);
+      menuHold.current = null;
+    };
+  };
+
   /** Where the held button lands: the place nearest its middle, as it is now. */
   const landing = (current: Held<Id>) => {
     const top = current.y - current.grab;
@@ -187,9 +240,11 @@ export function useHoldToMove<Id extends string>({
       ? {
           onPointerDown(event: PointerEvent<HTMLElement>) {
             wasHeld.current = false;
-            if (event.button !== 0 || heldNow.current) return;
+            if (event.button !== 0 || heldNow.current || menuHold.current) return;
             cancelPress();
+            touchOpenedMenu.current = false;
             const { pointerId, clientX: x, clientY: y } = event;
+            const opensMenu = menuOnTouch && event.pointerType !== "mouse";
             // Watch the window: a press that moves more than `SLOP` from where it went down, or is
             // let go anywhere, before the hold is up isn't a hold.
             const strays = (moved: globalThis.PointerEvent) => {
@@ -203,7 +258,10 @@ export function useHoldToMove<Id extends string>({
             window.addEventListener("pointerup", ends);
             window.addEventListener("pointercancel", ends);
             press.current = {
-              timer: window.setTimeout(() => lift(id, pointerId, y), HOLD_MS),
+              timer: window.setTimeout(
+                () => (opensMenu ? openMenu(id, pointerId, x, y) : lift(id, pointerId, y)),
+                HOLD_MS,
+              ),
               stop() {
                 window.removeEventListener("pointermove", strays);
                 window.removeEventListener("pointerup", ends);
@@ -213,7 +271,8 @@ export function useHoldToMove<Id extends string>({
           },
           // A long press on a touch screen can open the browser's menu; a hold keeps it closed.
           onContextMenu(event: { preventDefault(): void }) {
-            if (press.current || heldNow.current) event.preventDefault();
+            if (openingMenu.current) return;
+            if (press.current || heldNow.current || menuHold.current) event.preventDefault();
           },
         }
       : {};

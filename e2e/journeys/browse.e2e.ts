@@ -450,7 +450,7 @@ test("moves Pages above Explorer by holding it, keeps the order after a reload, 
     await page.getByRole("button", { name: "Settings" }).first().click();
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings.getByRole("button", { name: "Appearance" }).click();
-    const order = settings.getByRole("list", { name: "Context order" });
+    const order = settings.getByRole("list", { name: "Left panel" });
     await expect(order.getByRole("listitem")).toHaveText([
       /^Explorer/,
       /^Projects/,
@@ -499,7 +499,7 @@ test("moves Pages above Explorer by holding it, keeps the order after a reload, 
     await page.keyboard.press("Escape");
     await expect.poll(shownOrder).toEqual(["Projects", "Explorer", "Pages", "Chats"]);
   } finally {
-    await request.patch(`${nido.webUrl}/v1/settings`, { data: { unset: ["activityBar.order"] } });
+    await request.patch(`${nido.webUrl}/v1/settings`, { data: { unset: ["layout.views"] } });
   }
 });
 

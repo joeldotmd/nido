@@ -14,8 +14,16 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { UiIcon } from "../icons/UiIcon";
 import { moved, useHoldToMove } from "./use-hold-to-move";
 
-/** One context on the bar: its ID, the name its tooltip and screen readers give, and its icon. */
-export type ActivityBarContext<Id extends string> = { id: Id; label: string; icon: IconRoleId };
+/**
+ * The label names the button for tooltips and screen readers. Use `wrap` to add a menu
+ * that opens on right-click or touch and hold. Close it when `held` becomes true.
+ */
+export type ActivityBarContext<Id extends string> = {
+  id: Id;
+  label: string;
+  icon: IconRoleId;
+  wrap?(button: ReactElement, held: boolean): ReactElement;
+};
 
 /**
  * A tab the panel holds. Its tooltip and screen readers give `label`; `wrap` puts the button in,
@@ -40,8 +48,10 @@ type ActivityBarProps<Id extends string> = {
   /** What screen readers call its list of contexts. */
   label?: string;
   contexts: readonly ActivityBarContext<Id>[];
+  /** Fixed below the other contexts, separated by a divider. */
+  last?: ActivityBarContext<Id>;
   /** The context whose list shows. */
-  current: NoInfer<Id>;
+  current: NoInfer<Id> | null;
   /** Runs when a context is chosen, the current one included. */
   onChoose(id: NoInfer<Id>): void;
   /** The ID of the list the contexts switch. */
@@ -65,12 +75,14 @@ type ActivityBarProps<Id extends string> = {
  * A vertical tab list on a side panel's outer edge. Tab reaches the current context; the arrow
  * keys, Home and End move between contexts, and Enter or Space chooses one. Actions stay at the
  * bottom, out of the scroll, each its own Tab stop. With `onReorder`, a context moves by press and
- * hold then drag, or with Alt+Up and Alt+Down, and screen readers hear where it went.
+ * hold followed by a drag, or with Alt+Up and Alt+Down. Screen readers announce the new
+ * position. Touch and hold to open a menu. Dragging closes it and moves the icon.
  */
 export function ActivityBar<Id extends string>({
   position = "left",
   label = "Contexts",
   contexts,
+  last,
   current,
   onChoose,
   controls,
@@ -85,13 +97,9 @@ export function ActivityBar<Id extends string>({
   // Arrow keys move focus without choosing. The focused button is the Tab stop while focus is in
   // the bar; otherwise Tab reaches the one shown.
   const [focused, setFocused] = useState<string | null>(null);
-  const stops: string[] = [...contexts.map((context) => context.id), ...tabs.map((tab) => tab.id)];
+  const stops: string[] = [...contexts, ...(last ? [last] : []), ...tabs].map(({ id }) => id);
   const tabStop =
-    focused !== null && stops.includes(focused)
-      ? focused
-      : currentTab !== null && stops.includes(currentTab)
-        ? currentTab
-        : current;
+    [focused, currentTab, current].find((id) => id !== null && stops.includes(id)) ?? stops[0];
   // A name shows on hover or keyboard focus, not when a panel opening puts focus on the bar.
   const [named, setNamed] = useState<string | null>(null);
   const showName = (id: string, button: HTMLElement | null | undefined, open: boolean) =>
@@ -108,6 +116,7 @@ export function ActivityBar<Id extends string>({
     buttons,
     onMove: onReorder && ((order, id) => reorder(order, order.indexOf(id))),
     onHold: () => setNamed(null),
+    menuOnTouch: contexts.some((context) => context.wrap),
   });
   // What screen readers hear after a move.
   const [status, setStatus] = useState("");
@@ -177,25 +186,85 @@ export function ActivityBar<Id extends string>({
       return;
     }
     const index = stops.indexOf(from);
-    const last = stops.length - 1;
+    const end = stops.length - 1;
     const to =
       event.key === "ArrowDown"
-        ? index === last
+        ? index === end
           ? 0
           : index + 1
         : event.key === "ArrowUp"
           ? index === 0
-            ? last
+            ? end
             : index - 1
           : event.key === "Home"
             ? 0
             : event.key === "End"
-              ? last
+              ? end
               : null;
     const target = to === null ? undefined : stops[to];
     if (target === undefined) return;
     event.preventDefault();
     (buttons.current.get(target as Id) ?? actionButtons.current.get(target))?.focus();
+  };
+
+  const contextButton = (context: ActivityBarContext<Id>, movable: boolean) => {
+    const selected = currentTab === null && context.id === current;
+    const held = hold.held === context.id;
+    const holdHandlers = movable ? hold.handlers(context.id) : {};
+    const button = (
+      <Tooltip
+        key={context.id}
+        open={named === context.id}
+        onOpenChange={(open) => showName(context.id, buttons.current.get(context.id), open)}
+      >
+        <TooltipTrigger asChild>
+          <button
+            ref={(button) => {
+              if (button) buttons.current.set(context.id, button);
+              else buttons.current.delete(context.id);
+            }}
+            type="button"
+            role="tab"
+            data-nido-part="activity-bar-button"
+            data-context={context.id}
+            aria-label={context.label}
+            aria-selected={selected}
+            aria-controls={selected ? controls : undefined}
+            aria-describedby={movable ? hint : undefined}
+            aria-keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+            tabIndex={context.id === tabStop ? 0 : -1}
+            onFocus={() => setFocused(context.id)}
+            onBlur={() => setFocused(null)}
+            {...holdHandlers}
+            onKeyDown={(event) => onKeyDown(event, context.id)}
+            onClick={() => {
+              if (!hold.endsHold()) onChoose(context.id);
+            }}
+            data-held={held || undefined}
+            style={held ? { transform: `translateY(${hold.offset}px)` } : undefined}
+            className={cn(
+              BUTTON,
+              movable && "touch-manipulation select-none [-webkit-touch-callout:none]",
+              selected ? "bg-accent text-foreground" : "hover:bg-accent/60 hover:text-foreground",
+              held &&
+                "bg-accent text-foreground relative z-10 cursor-grabbing shadow-(--held-row-shadow)",
+            )}
+          >
+            <UiIcon icon={context.icon} active={selected} />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side={tooltipSide} sideOffset={7}>
+          {context.label}
+        </TooltipContent>
+      </Tooltip>
+    );
+    return context.wrap ? (
+      <div key={context.id} className="flex">
+        {context.wrap(button, held)}
+      </div>
+    ) : (
+      button
+    );
   };
 
   return (
@@ -220,60 +289,11 @@ export function ActivityBar<Id extends string>({
       >
         {hold.order.map((id) => {
           const context = contexts.find((each) => each.id === id);
-          if (!context) return null;
-          const selected = currentTab === null && context.id === current;
-          const held = hold.held === context.id;
-          const holdHandlers = hold.handlers(context.id);
-          return (
-            <Tooltip
-              key={context.id}
-              open={named === context.id}
-              onOpenChange={(open) => showName(context.id, buttons.current.get(context.id), open)}
-            >
-              <TooltipTrigger asChild>
-                <button
-                  ref={(button) => {
-                    if (button) buttons.current.set(context.id, button);
-                    else buttons.current.delete(context.id);
-                  }}
-                  type="button"
-                  role="tab"
-                  data-nido-part="activity-bar-button"
-                  aria-label={context.label}
-                  aria-selected={selected}
-                  aria-controls={selected ? controls : undefined}
-                  aria-describedby={onReorder ? hint : undefined}
-                  aria-keyshortcuts={onReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-                  tabIndex={context.id === tabStop ? 0 : -1}
-                  onFocus={() => setFocused(context.id)}
-                  onBlur={() => setFocused(null)}
-                  {...holdHandlers}
-                  onKeyDown={(event) => onKeyDown(event, context.id)}
-                  onClick={() => {
-                    if (!hold.endsHold()) onChoose(context.id);
-                  }}
-                  data-held={held || undefined}
-                  style={held ? { transform: `translateY(${hold.offset}px)` } : undefined}
-                  className={cn(
-                    BUTTON,
-                    onReorder && "touch-manipulation select-none [-webkit-touch-callout:none]",
-                    selected
-                      ? "bg-accent text-foreground"
-                      : "hover:bg-accent/60 hover:text-foreground",
-                    held &&
-                      "bg-accent text-foreground relative z-10 cursor-grabbing shadow-(--held-row-shadow)",
-                  )}
-                >
-                  <UiIcon icon={context.icon} active={selected} />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side={tooltipSide} sideOffset={7}>
-                {context.label}
-              </TooltipContent>
-            </Tooltip>
-          );
+          return context ? contextButton(context, onReorder !== undefined) : null;
         })}
-        {tabs.length > 0 ? <div aria-hidden className="bg-divider my-1 h-px w-5 shrink-0" /> : null}
+        {last && contexts.length > 0 ? DIVIDER : null}
+        {last ? contextButton(last, false) : null}
+        {tabs.length > 0 ? DIVIDER : null}
         {tabs.map((tab) => {
           const selected = tab.id === currentTab;
           const button = (
@@ -371,3 +391,5 @@ export function ActivityBar<Id extends string>({
 
 const BUTTON =
   "nido-motion-fast rounded-icon-button text-muted-foreground focus-visible:ring-ring inline-flex size-(--activity-button-size) shrink-0 items-center justify-center transition-colors outline-none focus-visible:ring-(length:--focus-ring-width) max-sm:size-(--touch-target-size)";
+
+const DIVIDER = <div aria-hidden className="bg-divider my-1 h-px w-5 shrink-0" />;

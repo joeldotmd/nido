@@ -6,10 +6,12 @@ import { withWorkspace } from "../../../.storybook/story-router";
 import { MoveActionsContext } from "./move/move-actions";
 import { NewItemProvider } from "./new-item/new-item-rows";
 import { UploadsContext } from "./upload/UploadProvider";
-import type { ActivityContext } from "./workspace-types";
 import { SIDE_PANEL_WIDTH, SidePanel } from "@nido/ui";
 import { ItemIcon } from "./ItemIcon";
-import { ListViews, ListViewsBar, ListViewsHeader, useListFilters } from "./ListViews";
+import { ListViews, ListViewsHeader, useListFilters } from "./ListViews";
+import type { PanelViewId } from "./panel-views";
+import { PanelViewsBar } from "./PanelViewsBar";
+import { usePanelLayout } from "./use-panel-layout";
 import { PanelToggle } from "./PanelToggle";
 import { resetShowHiddenForTests } from "./use-show-hidden";
 
@@ -21,12 +23,13 @@ function SidebarStory({
   heldTab = false,
 }: {
   activePath?: string | null;
-  initialContext?: ActivityContext;
+  initialContext?: Exclude<PanelViewId, "details">;
   newItemFolder?: string;
   /** Whether the panel holds a tab, a Page, shown in place of the list. */
   heldTab?: boolean;
 }) {
   const [context, setContext] = useState(initialContext);
+  const [layout, setLayout] = usePanelLayout();
   const [heldShown, setHeldShown] = useState(heldTab);
   const [filters, setFilter] = useListFilters();
   const [openPaths, setOpenPaths] = useState(() => new Set<string>());
@@ -44,9 +47,16 @@ function SidebarStory({
         header={<ListViewsHeader />}
         toggle={(close) => <PanelToggle position="left" action="close" onClick={close} />}
         bar={
-          <ListViewsBar
-            context={context}
-            onContextChange={setContext}
+          <PanelViewsBar
+            position="left"
+            layout={layout}
+            onLayoutChange={setLayout}
+            current={context}
+            onChoose={(view) => {
+              if (view !== "details") setContext(view);
+              setHeldShown(false);
+            }}
+            controls="left-panel-view"
             tabs={
               heldTab
                 ? [
@@ -60,7 +70,6 @@ function SidebarStory({
             }
             currentTab={heldShown ? "held" : null}
             onChooseTab={() => setHeldShown(true)}
-            onShowList={() => setHeldShown(false)}
           />
         }
       >
@@ -70,6 +79,7 @@ function SidebarStory({
           </p>
         ) : (
           <ListViews
+            id="left-panel-view"
             context={context}
             openPaths={openPaths}
             selectedPaths={new Set()}

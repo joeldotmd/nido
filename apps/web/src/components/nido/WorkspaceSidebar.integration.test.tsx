@@ -11,7 +11,7 @@ import { stubElementSize } from "@/test/element-size";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
 import { renderNido } from "@/test/render-nido";
-import type { ActivityContext } from "./workspace-types";
+import type { PanelViewId } from "./panel-views";
 
 const nestId = demoAnswers.nest.id;
 const nest = `/n/Personal-${compactId(nestId)}`;
@@ -607,14 +607,17 @@ describe("the activity bar", () => {
   });
 
   describe("its order", () => {
-    const withOrder = (order: ActivityContext[]): SettingsStreamState => ({
+    const withOrder = (
+      left: PanelViewId[],
+      right: PanelViewId[] = ["details"],
+    ): SettingsStreamState => ({
       connection: "live",
       ready: true,
       snapshot: {
         status: "ok",
         revision: "0".repeat(64),
         client: "web",
-        values: { ...DEFAULT_SETTING_VALUES, "activityBar.order": order },
+        values: { ...DEFAULT_SETTING_VALUES, "layout.views": { left, right } },
         sources: DEFAULT_SETTING_SOURCES,
         issues: [],
       },
@@ -624,7 +627,7 @@ describe("the activity bar", () => {
         .getAllByRole("tab")
         .map((tab) => tab.getAttribute("aria-label"));
 
-    it("follows the activityBar.order setting, with a context it leaves out last", async () => {
+    it("shows views omitted from layout.views after the saved views", async () => {
       renderNido(nest, withOrder(["projects"]));
       await row("resources");
       expect(shownOrder()).toEqual(["Projects", "Explorer", "Pages", "Chats"]);
@@ -649,7 +652,12 @@ describe("the activity bar", () => {
       await waitFor(() =>
         expect(saves).toEqual([
           {
-            set: { "activityBar.order": ["pages", "explorer", "projects", "chats"] },
+            set: {
+              "layout.views": {
+                left: ["pages", "explorer", "projects", "chats"],
+                right: ["details"],
+              },
+            },
             client: "web",
           },
         ]),

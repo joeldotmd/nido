@@ -59,6 +59,7 @@ describe("createSettingsJsonSchema", () => {
       "files.hide",
       "files.hideDotfiles",
       "files.hideGitIgnored",
+      "layout.views",
       "maximize.hide",
       "pages.checkSpelling",
       "pages.nameCase",
@@ -219,15 +220,19 @@ describe("createSettingsJsonSchema", () => {
     });
   });
 
-  test("lists the activity bar's contexts, each once, in their default order", () => {
+  test("defines both panels in layout.views and marks activityBar.order as deprecated", () => {
+    const views = {
+      type: "array",
+      items: { enum: ["explorer", "pages", "projects", "chats", "details"] },
+      uniqueItems: true,
+    };
     expect(createSettingsJsonSchema()).toMatchObject({
       properties: {
-        "activityBar.order": {
-          type: "array",
-          items: { enum: ["explorer", "pages", "projects", "chats"] },
-          uniqueItems: true,
-          default: ["explorer", "pages", "projects", "chats"],
+        "layout.views": {
+          properties: { left: views, right: views },
+          default: { left: ["explorer", "pages", "projects", "chats"], right: ["details"] },
         },
+        "activityBar.order": { type: "array", deprecated: true },
       },
     });
   });
@@ -259,18 +264,14 @@ test("the sort value lists hold every SortOrder value", () => {
   expect(Object.keys(folders)).toEqual([...SORT_FOLDERS_VALUES]);
 });
 
-test("takes the activity bar's contexts in any order, each once, and some may be left out", () => {
-  const schema = NidoSettingsSchema.shape["activityBar.order"];
-  expect(defaultSettings()["activityBar.order"]).toEqual([
-    "explorer",
-    "pages",
-    "projects",
-    "chats",
-  ]);
-  expect(schema.safeParse(["pages", "explorer", "projects"]).success).toBe(true);
-  expect(schema.safeParse(["projects"]).success).toBe(true);
-  expect(schema.safeParse(["pages", "pages"]).success).toBe(false);
-  expect(schema.safeParse(["pages", "search"]).success).toBe(false);
+test("allows missing views but rejects duplicates within or across panels", () => {
+  const schema = NidoSettingsSchema.shape["layout.views"];
+  expect(schema.safeParse({ left: ["details", "pages"], right: ["explorer"] }).success).toBe(true);
+  expect(schema.safeParse({ left: [], right: [] }).success).toBe(true);
+  expect(schema.safeParse({ left: ["pages"], right: ["pages"] }).success).toBe(false);
+  expect(schema.safeParse({ left: ["pages", "pages"], right: [] }).success).toBe(false);
+  expect(schema.safeParse({ left: ["search"], right: [] }).success).toBe(false);
+  expect(schema.safeParse({ left: ["pages"] }).success).toBe(false);
 });
 
 test("opens Contents mode as a grid by default, and accepts only grid or list", () => {

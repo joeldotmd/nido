@@ -59,12 +59,13 @@ export function tabMenuItems(tabs: WorkspaceTab[], tab: WorkspaceTab | null): Ta
  * counts as the pointer leaving an item, and the menu takes focus back into itself as it closes, away
  * from the empty panel's title, which takes focus as it shows.
  */
-function useClosingMenu() {
+export function useClosingMenu() {
   const [open, setOpen] = useState(false);
   const ignoreWhileClosing = (event: PointerEvent<HTMLElement>) => {
     if (!open) event.preventDefault();
   };
   return {
+    open,
     onOpenChange: setOpen,
     itemProps: { onPointerMove: ignoreWhileClosing, onPointerLeave: ignoreWhileClosing },
   };
@@ -74,7 +75,7 @@ function useClosingMenu() {
  * "Move to…"'s submenu leaves focus alone as it closes after a move, since the moved tab takes it
  * in its new row; its own item may be gone by then. Any other close puts focus back as usual.
  */
-function useMoveFocus() {
+export function useMoveFocus() {
   const moved = useRef(false);
   return {
     onOpenChange: (open: boolean) => {

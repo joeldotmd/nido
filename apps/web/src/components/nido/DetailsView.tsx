@@ -4,9 +4,11 @@ import { ApiError } from "@/api/api-client";
 import { trashedIn } from "@/api/api-guards";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { contentKeys, useItemById, useItemByPath } from "@/api/content-queries";
+import { UiIcon } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import { InlineCode } from "./code/InlineCode";
 import { ItemIcon } from "./ItemIcon";
+import { DETAILS_VIEW } from "./panel-views";
 import { DetailsCopyMenu } from "./DetailsCopyMenu";
 import { InlineCodeText } from "./InlineCodeText";
 import { useWorkspace, type WorkspaceTab } from "./workspace-context";
@@ -136,18 +138,33 @@ export function useTabItem(
   return next;
 }
 
-/** Details' header in its panel's top row: the item's icon and name. */
+/** The Details header falls back to the view name and icon when no item is selected. */
 export function DetailsViewHeader({
-  item: opened,
+  item,
   nestName,
 }: {
-  item: ItemSummary;
+  item: ItemSummary | null;
   nestName: string;
 }) {
+  return (
+    <h2 className="text-ui-base flex min-w-0 flex-1 items-center gap-(--panel-header-gap) pl-(--details-header-padding-start) font-semibold">
+      {item ? (
+        <DetailsItemName item={item} nestName={nestName} />
+      ) : (
+        <>
+          <UiIcon icon={DETAILS_VIEW.icon} />
+          <span className="truncate">{DETAILS_VIEW.label}</span>
+        </>
+      )}
+    </h2>
+  );
+}
+
+function DetailsItemName({ item: opened, nestName }: { item: ItemSummary; nestName: string }) {
   const { nest } = useWorkspace();
   const { current: item } = useCurrentItem(opened);
   return (
-    <h2 className="text-ui-base flex min-w-0 flex-1 items-center gap-(--panel-header-gap) pl-(--details-header-padding-start) font-semibold">
+    <>
       <ItemIcon
         kind={contentKind(item)}
         name={item.name}
@@ -155,7 +172,16 @@ export function DetailsViewHeader({
         ownIcon={item.path === "." ? nest.icon : null}
       />
       <span className="truncate">{item.path === "." ? nestName : item.name}</span>
-    </h2>
+    </>
+  );
+}
+
+/** Shown when the current tab has no details and the panel has other views. */
+export function NoDetails() {
+  return (
+    <p className="text-muted-foreground text-ui-sm px-(--panel-padding-x) pt-(--panel-section-gap)">
+      Nothing to show for this tab.
+    </p>
   );
 }
 
