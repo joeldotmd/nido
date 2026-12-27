@@ -1,5 +1,5 @@
 import { stepLine } from "../../client/step-words";
-import type { ChatsEvent, TimelineItem } from "../../contract";
+import type { ChatsEvent, ThreadState, TimelineItem, TurnStatus } from "../../contract";
 import { rowId } from "../index/records";
 import type { Transcript, TranscriptRow, TranscriptTurn } from "../transcript/format";
 
@@ -75,4 +75,14 @@ export function newerList(
     if (turn.rows[place]?.kind === "plan") entries = event.item.entries;
   }
   return entries;
+}
+
+/** Derives the thread state from the last turn when no live state is available. */
+export function stateOf(status: TurnStatus | null): ThreadState {
+  return status === "running" ||
+    status === "waiting" ||
+    status === "interrupted" ||
+    status === "failed"
+    ? status
+    : "idle";
 }

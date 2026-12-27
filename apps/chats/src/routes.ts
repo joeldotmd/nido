@@ -1,6 +1,7 @@
 import {
   AgentIdSchema,
   AgentInstallBodySchema,
+  ChangeThreadBodySchema,
   ChatsEventsQuerySchema,
   ConversationIdSchema,
   FolderCheckBodySchema,
@@ -68,6 +69,18 @@ export function registerChatsRoutes(
     return { thread: await threads.head(nestId, id) };
   });
 
+  app.patch(`${nestPath}/threads/:id`, async (request) => {
+    const { nestId, id } = checked(ThreadParamsSchema, request.params);
+    return {
+      thread: await threads.change(nestId, id, checked(ChangeThreadBodySchema, request.body)),
+    };
+  });
+
+  app.get(`${nestPath}/threads/:id/options`, async (request) => {
+    const { nestId, id } = checked(ThreadParamsSchema, request.params);
+    return threads.threadOptions(nestId, id);
+  });
+
   app.get(`${nestPath}/threads/:id/timeline`, async (request) => {
     const { nestId, id } = checked(ThreadParamsSchema, request.params);
     return threads.timeline(nestId, id, checked(TimelineQuerySchema, request.query));
@@ -108,6 +121,11 @@ export function registerChatsRoutes(
       adapter: await installs.adapter(agent.id),
     });
     return { agents: await Promise.all(agents.map(summary)) };
+  });
+
+  app.get("/v1/chats/agents/:agentId/options", async (request) => {
+    const { agentId } = checked(AgentParamsSchema, request.params);
+    return threads.agentOptions(agentId);
   });
 
   /** `agentId`'s adapter, or `agent-not-found` for an agent Chats doesn't install. */

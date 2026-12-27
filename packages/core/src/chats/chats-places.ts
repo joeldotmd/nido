@@ -34,6 +34,10 @@ export type ChatsStatePlaces = {
   registry: string;
   /** Sessions imported by themselves and not opened yet. */
   import: string;
+  /** Recent combinations of agent, model, and effort for this Home. */
+  recent: string;
+  /** The agent's saved models and the known effort levels for each. */
+  agentOptions: (agentId: string) => string;
   /** The adapter installed for one agent and version. */
   agentVersion: (agentId: string, version: string) => string;
   /** One folder's hidden Git database for checkpoints, with its `folder.json`. */
@@ -57,6 +61,8 @@ export function chatsStatePlaces(folder: string): ChatsStatePlaces {
     agents: join(folder, "agents", "agents.json"),
     registry: join(folder, "agents", "registry.json"),
     import: join(folder, "import"),
+    recent: join(folder, "recent.json"),
+    agentOptions: (agentId) => join(folder, "agents", segment(agentId, "agent ID"), "options.json"),
     agentVersion: (agentId, version) =>
       join(folder, "agents", segment(agentId, "agent ID"), segment(version, "agent version")),
     checkpoints: (folderKey) => join(folder, "checkpoints", segment(folderKey, "folder key")),

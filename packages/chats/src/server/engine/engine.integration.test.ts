@@ -13,6 +13,7 @@ import {
   type SavedSession,
 } from "../../testing";
 import { clientInfo, within } from "../acp/test-agents";
+import { readAgentOptions, readRecentChoices } from "../agents/agent-options";
 import { claudeSignInCommand } from "../agents/claude-code";
 import { findClaudeAgent } from "../agents/claude-code-sessions";
 import type { ChatIndex } from "../index/chat-index";
@@ -1083,6 +1084,87 @@ async function choose(next: { effort: string | null; mode: string | null }) {
   await writeThreadState(places(), { ...state, next: { ...state.next, ...next } });
 }
 
+describe("a chat's model and effort", () => {
+  const options = () => readAgentOptions(stateFolder, "claude-code");
+  const levels = async (model: string) =>
+    (await options())?.models.find(({ id }) => id === model)?.efforts?.map(({ id }) => id) ?? null;
+
+  test("saves all models and learns effort levels as the session switches models", async () => {
+    const { chat } = await openChat("reply");
+    await within((await send(chat, "Ping")).ended);
+    expect((await options())?.model).toBe("default");
+    expect((await options())?.models.map(({ id }) => id)).toEqual([
+      "default",
+      "haiku",
+      "sonnet",
+      "mini",
+    ]);
+    expect(await levels("haiku")).toEqual(["low", "medium"]);
+    expect(await levels("sonnet")).toBeNull();
+
+    await chat.choose({ model: "sonnet", effort: null });
+    await within((await send(chat, "Ping")).ended);
+    expect(await levels("sonnet")).toEqual(["low", "medium", "high"]);
+    expect(await levels("haiku")).toEqual(["low", "medium"]);
+    await chat.choose({ model: "mini", effort: null });
+    await within((await send(chat, "Ping")).ended);
+    expect(await levels("mini")).toEqual([]);
+  });
+
+  test("updates the thread head immediately and uses the new settings next turn", async () => {
+    const { chat, events } = await openChat("reply");
+    await within((await send(chat, "Ping")).ended);
+    expect(chat.model).toBe("haiku");
+    await chat.choose({ model: "sonnet", effort: "high" });
+    const head = events.findLast((event) => event.type === "thread")?.head;
+    expect(head).toMatchObject({ state: "idle", next: { model: "sonnet", effort: "high" } });
+    const record = await within((await send(chat, "Ping")).ended);
+    expect(record).toMatchObject({ status: "finished", model: "sonnet", effort: "high" });
+    expect(chat.model).toBe("sonnet");
+  });
+
+  test("finishes the turn even when the model lacks the requested effort level", async () => {
+    const { chat } = await openChat("reply");
+    await chat.choose({ model: "haiku", effort: "high" });
+    const first = await within((await send(chat, "Ping")).ended);
+    expect(first).toMatchObject({ status: "finished", model: "haiku", effort: "medium" });
+    await chat.choose({ model: "mini", effort: "high" });
+    const second = await within((await send(chat, "Ping")).ended);
+    expect(second).toMatchObject({ status: "finished", model: "mini", effort: null });
+  });
+
+  test("clearing both choices restores the agent's defaults", async () => {
+    await writeNewThreadState();
+    const { chat } = await startEngine(fakeAgent(["reply"]), { head, turns: [] });
+    await chat.choose({ model: null, effort: null });
+    await within((await send(chat, "Ping")).ended);
+    await chat.choose({ model: "haiku", effort: "low" });
+    await within((await send(chat, "Ping")).ended);
+    await chat.choose({ model: null, effort: null });
+    const record = await within((await send(chat, "Ping")).ended);
+    expect(record).toMatchObject({ status: "finished", model: "default", effort: "medium" });
+  });
+
+  test("keeps the last three distinct choices, newest first", async () => {
+    const { chat } = await openChat("reply");
+    for (const [model, effort] of [
+      ["haiku", "low"],
+      ["haiku", "medium"],
+      ["sonnet", "high"],
+      ["mini", null],
+      ["haiku", "medium"],
+    ] as const) {
+      await chat.choose({ model, effort });
+      await within((await send(chat, "Ping")).ended);
+    }
+    expect(await readRecentChoices(stateFolder)).toEqual([
+      { agent: "claude-code", model: "haiku", effort: "medium" },
+      { agent: "claude-code", model: "mini", effort: null },
+      { agent: "claude-code", model: "sonnet", effort: "high" },
+    ]);
+  }, 20_000);
+});
+
 describe("a chat that chose no mode", () => {
   // The fake agent starts in "default", so "plan" shows the start mode was set.
   test("runs in its agent's start mode", async () => {
@@ -1164,8 +1246,8 @@ test.each(pickUps)(
       {
         method,
         configOptions: [
+          // The session can report Haiku's effort levels only after the switch.
           { configId: "model", value: "haiku" },
-          { configId: "effort", value: "low" },
           { configId: "mode", value: "plan" },
         ],
         replayed: method === "session/load",

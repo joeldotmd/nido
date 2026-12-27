@@ -15,6 +15,7 @@ import { z } from "zod";
 import type { InstallAsker, InstallStep } from "../../contract";
 import type { ClientInfo } from "../acp/v1";
 import { checkAdapterStarts } from "./adapter-check";
+import { saveAgentOptions } from "./agent-options";
 import { currentAdapterVersion, recordInstalledAdapter } from "./installed-adapters";
 import { readRegistry, readSavedRegistry, type RegistryFailure } from "./registry";
 import {
@@ -181,6 +182,15 @@ async function runInstall(options: InstallAdapterOptions): Promise<InstallResult
     if (command === null) return fail({ kind: "adapter-invalid" });
     const askedBy = options.askedBy ?? "agent";
     await recordInstalledAdapter(places.agents, options.agentId, adapter.version, askedBy);
+    // The startup check uses empty settings, so keep any existing list from the user's sessions.
+    // Saving options for the first chat is optional. A write failure shouldn't block installation.
+    await saveAgentOptions(
+      options.stateFolder,
+      options.agentId,
+      check.config,
+      { model: true, effort: true },
+      { onlyFirst: true },
+    ).catch(() => undefined);
     return { ok: true, adapter: installed(options.agentId, adapter, target, command) };
   } finally {
     await rm(temporary, { recursive: true, force: true });

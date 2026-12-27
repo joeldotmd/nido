@@ -4,6 +4,8 @@ import {
   AgentInstallAnswerSchema,
   AgentInstallBodySchema,
   AgentListAnswerSchema,
+  AgentOptionsAnswerSchema,
+  ChangeThreadBodySchema,
   ChatsEventsQuerySchema,
   ChatsLimits,
   ConversationIdSchema,
@@ -184,6 +186,21 @@ export async function registerChatsRoutes(
     return pass(reply, params.nestId, () => chats.send("GET", path), ThreadAnswerSchema);
   });
 
+  app.patch("/v1/nests/:nestId/chats/threads/:id", async (request, reply) => {
+    const params = checked(ThreadParamsSchema, request.params, reply);
+    const body = params && checked(ChangeThreadBodySchema, request.body, reply);
+    if (!params || !body) return reply;
+    const path = threadRoute(params.nestId, params.id);
+    return pass(reply, params.nestId, () => chats.send("PATCH", path, body), ThreadAnswerSchema);
+  });
+
+  app.get("/v1/nests/:nestId/chats/threads/:id/options", async (request, reply) => {
+    const params = checked(ThreadParamsSchema, request.params, reply);
+    if (!params) return reply;
+    const path = `${threadRoute(params.nestId, params.id)}/options`;
+    return pass(reply, params.nestId, () => chats.send("GET", path), AgentOptionsAnswerSchema);
+  });
+
   app.get("/v1/nests/:nestId/chats/threads/:id/timeline", async (request, reply) => {
     const params = checked(ThreadParamsSchema, request.params, reply);
     const query = params && checked(TimelineQuerySchema, request.query, reply);
@@ -273,6 +290,15 @@ export async function registerChatsRoutes(
       );
     }),
   );
+
+  app.get("/v1/chats/agents/:agentId/options", async (request, reply) => {
+    const params = checked(AgentParamsSchema, request.params, reply);
+    if (!params) return reply;
+    const path = `/v1/chats/agents/${segment(params.agentId)}/options`;
+    return withService(reply, async () =>
+      passOn(reply, await chats.send("GET", path), AgentOptionsAnswerSchema),
+    );
+  });
 
   const installRoute = (agentId: string) => `/v1/chats/agents/${segment(agentId)}/install`;
 

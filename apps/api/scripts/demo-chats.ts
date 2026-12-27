@@ -8,6 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import type {
   AgentListAnswer,
+  AgentOptionsAnswer,
   ChatsEvent,
   NewThreadAnswer,
   RequestAnswer,
@@ -59,6 +60,8 @@ type DemoChats = {
   /** Every chat, by its ID, in the order they were made, so their IDs are numbered that way. */
   chats: Record<string, DemoChat>;
   agents: AgentListAnswer;
+  /** `GET /v1/chats/agents/fake/options`. */
+  options: AgentOptionsAnswer;
   threads: ThreadListAnswer;
   reply: DemoReply;
 };
@@ -304,6 +307,7 @@ export async function recordDemoChats(
         const recorded: DemoChats = {
           chats,
           agents: await answer(app, "GET", "/v1/chats/agents"),
+          options: await answer(app, "GET", `/v1/chats/agents/${choice.agent}/options`),
           threads: await answer(app, "GET", `${nestUrl}/threads`),
           // After the list, which leaves its chat out.
           reply: await recordReply(app, baseUrl, nestUrl, folder, keys),

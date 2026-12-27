@@ -5,6 +5,7 @@ import type {
   DriverHandlers,
   SessionModes,
 } from "../acp/driver";
+import type { AgentOptions, OwnSettings } from "../agents/agent-options";
 import type { AgentSessionState } from "../thread-state/state";
 import { AgentQuitError } from "./options";
 import type { AgentProcess, ProcessMember } from "./processes";
@@ -21,6 +22,8 @@ export type ConnectionChat = {
   idle(): boolean;
   /** The agent's background work changed: the chat looks again whether it's idle. */
   changed(): void;
+  /** Reports session options and flags the settings that reflect the agent's defaults. */
+  reported(config: ConfigOption[], own: OwnSettings): void;
 };
 
 /**
@@ -33,12 +36,15 @@ export class AgentConnection implements ProcessMember {
   #modes: SessionModes | null;
   #background: BackgroundWork[] = [];
   #left = false;
+  /** Tracks which settings to restore when the chat clears a choice. */
+  #chosen: { model: boolean; effort: boolean };
   private turnHandlers: DriverHandlers | null = null;
 
   private constructor(
     readonly agentId: string,
     readonly process: AgentProcess,
     session: OpenedSession,
+    choice: SessionChoice,
     private readonly chat: ConnectionChat,
   ) {
     this.sessionId = session.sessionId;
@@ -46,6 +52,12 @@ export class AgentConnection implements ProcessMember {
     this.#modes = session.modes;
     this.how = session.how;
     this.replayed = session.replayed;
+    const pickedUp = session.how !== "new";
+    this.#chosen = {
+      model: pickedUp && choice.model !== null,
+      effort: pickedUp && choice.effort !== null,
+    };
+    chat.reported(session.config, { model: !this.#chosen.model, effort: !this.#chosen.effort });
   }
 
   readonly sessionId: string;
@@ -81,7 +93,7 @@ export class AgentConnection implements ProcessMember {
       if (quit) throw new AgentQuitError();
       throw error;
     }
-    const connection = new AgentConnection(agentId, process, session, chat);
+    const connection = new AgentConnection(agentId, process, session, saved.choice, chat);
     process.join(connection.sessionId, connection, {
       onEvent: (event) => connection.onAgentEvent(event),
       // A request outside a turn has no one to answer it.
@@ -132,18 +144,48 @@ export class AgentConnection implements ProcessMember {
     return this.#background;
   }
 
-  /** Sets each of the model, effort and mode that is chosen and differs from the session's. */
-  async apply(choice: SessionChoice): Promise<void> {
-    for (const key of ["model", "effort", "mode"] as const) {
-      const wanted = choice[key];
-      if (wanted === null || wanted === this.choice[key]) continue;
-      const option = this.#option(categories[key]);
-      if (option) {
-        this.#config = await this.driver.setConfigOption(this.sessionId, option.id, wanted);
-      } else if (key === "mode" && this.#modes) {
-        await this.driver.setMode(this.sessionId, wanted);
-        this.#modes = { ...this.#modes, current: wanted };
-      }
+  /**
+   * Set the model first because switching models can change the available effort levels.
+   * When the chat clears a choice, restore the agent's default if we know it.
+   */
+  async apply(choice: SessionChoice, known: AgentOptions | null): Promise<void> {
+    const model = choice.model ?? (this.#chosen.model ? (known?.model ?? null) : null);
+    if (model !== null && model !== this.choice.model) {
+      await this.#set("model", model);
+      this.chat.reported(this.#config, { model: false, effort: !this.#chosen.effort });
+    }
+    this.#chosen.model = choice.model !== null;
+
+    const levels = this.#option(categories.effort);
+    const has = (level: string | null) =>
+      level !== null &&
+      levels?.type === "select" &&
+      levels.choices.some(({ value }) => value === level);
+    const own = known?.models.find(({ id }) => id === this.choice.model)?.defaultEffort;
+    // Some models offer a "default" level we can use when the saved default is unknown.
+    const effort = has(choice.effort)
+      ? choice.effort
+      : this.#chosen.effort
+        ? (own ?? "default")
+        : null;
+    if (effort !== null && has(effort) && effort !== this.choice.effort) {
+      // A rejected effort level shouldn't stop the turn. If the agent exited, the prompt will fail.
+      await this.#set("effort", effort).catch(() => undefined);
+    }
+    if (has(choice.effort)) this.#chosen.effort = true;
+    else if (effort !== null && effort === this.choice.effort) this.#chosen.effort = false;
+
+    if (choice.mode !== null && choice.mode !== this.choice.mode)
+      await this.#set("mode", choice.mode);
+  }
+
+  async #set(key: keyof SessionChoice, wanted: string): Promise<void> {
+    const option = this.#option(categories[key]);
+    if (option) {
+      this.#config = await this.driver.setConfigOption(this.sessionId, option.id, wanted);
+    } else if (key === "mode" && this.#modes) {
+      await this.driver.setMode(this.sessionId, wanted);
+      this.#modes = { ...this.#modes, current: wanted };
     }
   }
 
@@ -192,7 +234,10 @@ export class AgentConnection implements ProcessMember {
 
   private onAgentEvent(event: Parameters<DriverHandlers["onEvent"]>[0]): void {
     if (event.sessionId !== this.sessionId) return;
-    if (event.type === "config") this.#config = event.config;
+    if (event.type === "config") {
+      this.#config = event.config;
+      this.chat.reported(event.config, { model: false, effort: false });
+    }
     if (event.type === "background") {
       this.#background = event.work;
       this.chat.changed();

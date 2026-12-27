@@ -5,6 +5,7 @@ import {
   ChatsLimits,
   KeySchema,
   LabelSchema,
+  type AgentChoice,
   type ChatsEvent,
   type RequestAnswer,
   type SendMessageAnswer,
@@ -22,6 +23,7 @@ import {
   type BackgroundWork,
   type PromptPart,
 } from "../acp/driver";
+import { readAgentOptions, saveAgentOptions, saveRecentChoice } from "../agents/agent-options";
 import { openFolderCheckpoints, type FolderCheckpoints } from "../checkpoints/checkpoints";
 import { AgentProgramError } from "../process/agent-process";
 import type { ChatIndex } from "../index/chat-index";
@@ -51,7 +53,7 @@ import {
   type EngineOptions,
 } from "./options";
 import type { AgentProcesses } from "./processes";
-import { arrivedRows, isOpenTurn, newerList } from "./recover";
+import { arrivedRows, isOpenTurn, newerList, stateOf } from "./recover";
 import type { SessionChoice } from "./sessions";
 import { TurnTimeline } from "./timeline";
 
@@ -156,6 +158,8 @@ export class Chat {
   /** Stops the agent once the chat is idle. */
   readonly #keepWarm: KeepWarm;
   #closed = false;
+  /** Closing the chat waits for pending saves of agent options and recent choices. */
+  #backgroundWrites: Promise<unknown> = Promise.resolve();
   /** The transcript's full path, once found. */
   #transcriptPath: Promise<string> | null = null;
 
@@ -348,6 +352,28 @@ export class Chat {
     if (turn.prompted) this.#cancel(turn, turn.prompted.connection);
   }
 
+  /** The agent and settings selected for the next turn. */
+  get next(): AgentChoice {
+    return this.#state.next;
+  }
+
+  /** Without a live session, use this agent's last recorded model in the chat. */
+  get model(): string | null {
+    const { agent } = this.#state.next;
+    if (this.#connection?.agentId === agent) return this.#connection.choice.model;
+    const turns = this.parts.file.transcript.turns;
+    return turns.findLast(({ record }) => record.agent === agent)?.record.model ?? null;
+  }
+
+  /** Publishes the new settings immediately without changing a turn in progress. */
+  async choose(choice: Pick<AgentChoice, "model" | "effort">): Promise<void> {
+    this.#keepWarm.touch();
+    await this.#updateState((state) => ({ ...state, next: { ...state.next, ...choice } }));
+    const head = this.events.since().findLast((event) => event.type === "thread")?.head;
+    const last = this.parts.file.transcript.turns.at(-1);
+    this.#publishHead(head?.state ?? stateOf(last?.record.status ?? null));
+  }
+
   /** What the chat's agent last said still runs apart from a turn. Empty when it isn't running. */
   get background(): BackgroundWork[] {
     return this.#connection?.background ?? [];
@@ -430,7 +456,7 @@ export class Chat {
       let connection: AgentConnection;
       try {
         connection = await this.#connect(turn.record.agent, agent, { replay: true });
-        await connection.apply(this.#choice(agent));
+        await this.#apply(connection, agent);
       } catch {
         return await this.#interrupt(turn, saved, false);
       }
@@ -497,6 +523,7 @@ export class Chat {
     this.#keepWarm.stop();
     await this.#connection?.close();
     this.#connection = null;
+    await this.#backgroundWrites;
   }
 
   async #run(turnId: string, message: string, key: string): Promise<TurnRecord> {
@@ -544,12 +571,16 @@ export class Chat {
       record.checkpointBefore = (await checkpoints.take(this.id)).id;
       starting = true;
       connection = await this.#connect(agentId, agent);
-      await connection.apply(this.#choice(agent));
+      await this.#apply(connection, agent);
       record = {
         ...record,
         adapterVersion: label(connection.driver.agent?.version),
         ...connection.choice,
       };
+      const { model, effort } = record;
+      this.#keep(
+        saveRecentChoice(this.options.host.stateFolder, { agent: agentId, model, effort }),
+      );
     } catch (error) {
       this.options.log({ event: "chats.engine.turn_not_started", thread: this.id, turn: turnId });
       connection = null;
@@ -793,6 +824,17 @@ export class Chat {
     return { model, effort, mode: mode ?? agent.startMode ?? null };
   }
 
+  /** Applies the chat's settings before sending the prompt. */
+  async #apply(connection: AgentConnection, agent: EngineAgent): Promise<void> {
+    const known = await readAgentOptions(this.options.host.stateFolder, connection.agentId);
+    await connection.apply(this.#choice(agent), known);
+  }
+
+  /** Tracks the write until it settles so a failed save won't interrupt the turn. */
+  #keep(write: Promise<void>): void {
+    this.#backgroundWrites = Promise.allSettled([this.#backgroundWrites, write]);
+  }
+
   /**
    * The chat's agent, started when it isn't running. It picks up the agent's saved session, with
    * the chat's model, effort and mode, or opens a new one. With `replay`, a version 2 agent sends
@@ -815,7 +857,12 @@ export class Chat {
       process,
       this.#state.folder,
       { session: saved, choice: this.#choice(agent), replay },
-      { idle: () => this.#keepWarm.idle, changed: () => this.#keepWarm.check() },
+      {
+        idle: () => this.#keepWarm.idle,
+        changed: () => this.#keepWarm.check(),
+        reported: (config, own) =>
+          this.#keep(saveAgentOptions(this.options.host.stateFolder, agentId, config, own)),
+      },
     );
     // An agent that dies between turns is started again by the next one.
     void process.driver.closed.then(() => this.#dropped(connection));

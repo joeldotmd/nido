@@ -279,6 +279,18 @@ export function sendDemoMessage(
   return answer;
 }
 
+/** Publishes the settings for the next turn. Returns null if the chat doesn't exist. */
+export function changeDemoChat(
+  thread: string,
+  next: Pick<AgentChoice, "model" | "effort">,
+): ThreadHead | null {
+  const chat = liveChat(thread);
+  if (!chat) return null;
+  const head = { ...chat.head, next: { ...chat.head.next, ...next } };
+  publish(chat, { type: "thread", thread, seq: 0, head });
+  return head;
+}
+
 /**
  * Ends the reply playing as the recorded stopped reply ended, then starts the next message waiting.
  * A null `turnId` means nothing was playing; a null answer, no such chat.

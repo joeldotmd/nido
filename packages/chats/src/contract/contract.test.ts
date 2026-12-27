@@ -5,6 +5,8 @@ import {
   AgentInstallAnswerSchema,
   AgentInstallEventSchema,
   AgentListAnswerSchema,
+  AgentOptionsAnswerSchema,
+  ChangeThreadBodySchema,
   type ChatsEvent,
   ChatsEventSchema,
   ChatsEventsQuerySchema,
@@ -30,6 +32,7 @@ import {
 } from "./index";
 import {
   isAgentInstallAnswer,
+  isAgentOptionsAnswer,
   isAgentInstallEvent,
   isAgentListAnswer,
   isChatsEvent,
@@ -320,6 +323,25 @@ const cases: Case[] = [
     },
     guard: isAgentInstallAnswer,
   },
+  {
+    name: "agent options answer",
+    schema: AgentOptionsAnswerSchema,
+    value: {
+      model: "opus",
+      models: [
+        {
+          id: "opus",
+          name: "Opus",
+          description: null,
+          efforts: [{ id: "low", name: "Low" }],
+          defaultEffort: "low",
+        },
+        { id: "haiku", name: "Haiku", description: "Quick", efforts: null, defaultEffort: null },
+      ],
+      recent: [{ agent: "claude-code", model: "opus", effort: null }],
+    },
+    guard: isAgentOptionsAnswer,
+  },
   ...installEvents.map((event) => ({
     name: `${event.type} ${"step" in event ? event.step.kind : event.end.kind} event`,
     schema: AgentInstallEventSchema,
@@ -351,6 +373,11 @@ const cases: Case[] = [
       choice: head.next,
       message: { key: "device-key-0001", text: "Hi" },
     },
+  },
+  {
+    name: "change thread body",
+    schema: ChangeThreadBodySchema,
+    value: { next: { model: "opus", effort: null } },
   },
   { name: "request body", schema: RequestAnswerBodySchema, value: { answer: "allow-once" } },
 ];
