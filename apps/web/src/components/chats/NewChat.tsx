@@ -1,5 +1,5 @@
 import type { AgentSummary, ThreadHead } from "@nido/chats/contract";
-import { agentInstalled, checkFolder, newMessageKey, startChat } from "@nido/chats/client";
+import { agentInstalled, checkFolder, startChat } from "@nido/chats/client";
 import { AgentMenu, AgentsCard, FolderChip, MessageBox, agentUnready } from "@nido/chats/screens";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -19,6 +19,7 @@ import { useMediaQuery } from "../nido/use-media-query";
 import { NEW_CHAT_TAB_KEY, useWorkspace } from "../nido/workspace-context";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { useChatsHost } from "./screens-host";
+import { newChatDraft, useDraft } from "./use-draft";
 
 /** How many folders the folder chip's menu offers. */
 const RECENT_FOLDERS = 5;
@@ -119,18 +120,18 @@ export function NewChat({
     if (window.matchMedia("(pointer: fine)").matches) boxRef.current?.focus();
   }, []);
 
-  // A message tried again after it failed keeps its key, as a message in a chat does.
-  const failed = useRef<{ text: string; key: string } | null>(null);
-  const send = async (text: string) => {
+  const draft = useDraft(newChatDraft(nest.id));
+  const send = async () => {
     if (folder === null || agent === null) return;
-    const key = failed.current?.text === text ? failed.current.key : newMessageKey();
-    failed.current = { text, key };
-    const { thread } = await startChat(host, {
-      folder,
-      choice: { agent, model: null, effort: null, mode: null },
-      message: { key, text },
-    });
-    failed.current = null;
+    const { thread } = await draft.send((message) =>
+      startChat(host, {
+        folder,
+        choice: { agent, model: null, effort: null, mode: null },
+        message,
+      }),
+    );
+    // Don't carry edits made while the chat was starting into the next new chat.
+    draft.clear();
     void queryClient.invalidateQueries({ queryKey: chatThreadsKey(nest.id) });
     // The chat takes this tab's place, so Back doesn't return to an empty new chat.
     void router.navigate({ ...chatLink(nestParam, thread.id), replace: true });
@@ -183,6 +184,8 @@ export function NewChat({
             placeholder={agentReady && agentName !== null ? `Message ${agentName}` : "Message"}
             working={false}
             canSend={folder !== null && agentReady}
+            text={draft.text}
+            onTextChange={draft.setText}
             onSend={send}
             onStop={() => {}}
           />

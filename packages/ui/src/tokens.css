@@ -143,6 +143,7 @@
   --radius-control-sm: var(--shape-control-sm);
   --radius-field: var(--shape-field);
   --radius-field-sm: var(--shape-field-sm);
+  --radius-message-box: var(--shape-message-box);
   --radius-tab: var(--shape-tab);
   --radius-icon-button: var(--shape-icon-button);
   --radius-icon-button-sm: var(--shape-icon-button-sm);
@@ -671,6 +672,7 @@
   --shape-control: calc(var(--radius) * 2.6);
   --shape-icon-button: calc(var(--radius) * 2.6);
   --shape-field: calc(var(--radius) * 2.2);
+  --shape-message-box: calc(var(--radius) * 2.6);
   /* Sidebar rows, menu rows and multi-line fields. */
   --shape-navigation: calc(var(--radius) * 1.4);
   --shape-menu-item: calc(var(--radius) * 1.8);
@@ -877,6 +879,7 @@
   --shape-control: calc(var(--radius) * 1.8);
   --shape-icon-button: calc(var(--radius) * 1.8);
   --shape-field: calc(var(--radius) * 1.8);
+  --shape-message-box: var(--shape-field);
   /* Sidebar rows, menu rows and multi-line fields. */
   --shape-navigation: calc(var(--radius) * 1.4);
   --shape-menu-item: calc(var(--radius) * 1.4);
@@ -1083,6 +1086,7 @@
   --shape-control: calc(var(--radius) * 2.6);
   --shape-icon-button: calc(var(--radius) * 2.6);
   --shape-field: calc(var(--radius) * 2.6);
+  --shape-message-box: var(--shape-field);
   /* Sidebar rows, menu rows and multi-line fields. */
   --shape-navigation: var(--radius);
   --shape-menu-item: calc(var(--radius) * 1.4);
@@ -1284,6 +1288,7 @@
   --shape-control: calc(var(--radius) * 0.8);
   --shape-icon-button: calc(var(--radius) * 0.8);
   --shape-field: calc(var(--radius) * 0.8);
+  --shape-message-box: var(--shape-field);
   /* Sidebar rows, menu rows and multi-line fields. */
   --shape-navigation: calc(var(--radius) * 0.8);
   --shape-menu-item: calc(var(--radius) * 0.6);
@@ -1486,6 +1491,7 @@
   --shape-control: var(--radius);
   --shape-icon-button: var(--radius);
   --shape-field: var(--radius);
+  --shape-message-box: var(--shape-field);
   /* Sidebar rows, menu rows and multi-line fields. */
   --shape-navigation: calc(var(--radius) * 0.8);
   --shape-menu-item: calc(var(--radius) * 0.8);
@@ -1688,6 +1694,7 @@
   --shape-control: calc(var(--radius) * 0.8);
   --shape-icon-button: calc(var(--radius) * 0.8);
   --shape-field: calc(var(--radius) * 0.8);
+  --shape-message-box: var(--shape-field);
   /* Sidebar rows, menu rows and multi-line fields. */
   --shape-navigation: calc(var(--radius) * 0.6 + 2px);
   --shape-menu-item: calc(var(--radius) * 0.8);
@@ -1890,6 +1897,7 @@
   --shape-control: 0;
   --shape-icon-button: 0;
   --shape-field: 0;
+  --shape-message-box: var(--shape-field);
   /* Sidebar rows, menu rows and multi-line fields. */
   --shape-navigation: 0;
   --shape-menu-item: 0;

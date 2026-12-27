@@ -1,6 +1,27 @@
 import { MessageBox } from "@nido/chats/screens";
+import { Button, UiIcon } from "@nido/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState, type ComponentProps } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+
+/** The story holds the draft and clears it after a successful send. */
+function BoxWithDraft({ text: start, ...props }: ComponentProps<typeof MessageBox>) {
+  const [text, setText] = useState(start);
+  return (
+    <MessageBox
+      {...props}
+      text={text}
+      onTextChange={(next) => {
+        setText(next);
+        props.onTextChange(next);
+      }}
+      onSend={async () => {
+        await props.onSend();
+        setText("");
+      }}
+    />
+  );
+}
 
 const meta = {
   title: "Chats/MessageBox",
@@ -10,7 +31,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The box you write to the agent in, at the bottom of a chat, in the chat\'s 768px column (the whole width on a phone). A plain rounded field that grows with its text to about eight lines, then scrolls, with a round Send button inside on the right, filled like Stop and dimmed while the box is empty. Enter sends and Shift+Enter starts a new line. While the agent works, the button is Stop, whose tooltip names its shortcut (Ctrl+. or ⌘.); Enter still sends, and the server queues the message. A sent message leaves the box; one that fails stays, with "Unable to send" and the reason under the box until a send works. A new chat with no folder yet keeps Send off. On a phone, the keyboard opens over the page and the box sits right above it.',
+          "The message box starts on one row. Focus the text field or type a message to move the controls below it. The field grows to eight lines, then scrolls. Enter sends and Shift+Enter starts a new line. While the agent works, Stop replaces Send and Enter queues the message. If sending fails, the draft stays in the box and the error appears below it. Only the stories supply `leading`, `above`, `picker`, `voice`, and `hasFiles`.",
       },
     },
   },
@@ -21,7 +42,10 @@ const meta = {
       </div>
     ),
   ],
+  render: (args) => <BoxWithDraft {...args} />,
   args: {
+    text: "",
+    onTextChange: fn(),
     placeholder: "Message Fake agent",
     working: false,
     stopShortcut: "Ctrl+.",
@@ -36,12 +60,47 @@ type Story = StoryObj<typeof meta>;
 const box = (canvasElement: HTMLElement) =>
   within(canvasElement).getByRole("textbox", { name: "Message Fake agent" });
 
-/** Empty: Send is off until there's something to send, still a filled circle, dimmed. */
+const frame = (canvasElement: HTMLElement) => {
+  const element = box(canvasElement).parentElement;
+  if (!element) throw new Error("The message box has no frame");
+  return element;
+};
+
+/** Checks whether Send or Stop sits below the text field. */
+const isTall = (canvasElement: HTMLElement) => {
+  const send = within(canvasElement).getByRole("button", { name: /^(Send|Stop)$/ });
+  return (
+    box(canvasElement).getBoundingClientRect().bottom <= send.getBoundingClientRect().top + 0.5
+  );
+};
+
+/** Sample controls for the optional slots. */
+const controls = {
+  leading: (
+    <Button variant="secondary" size="icon" className="rounded-full" aria-label="Leading">
+      <UiIcon icon="ui.action.add" />
+    </Button>
+  ),
+  picker: (
+    <Button variant="secondary" className="rounded-full">
+      Picker
+      <UiIcon icon="ui.dropdown.indicator" />
+    </Button>
+  ),
+  voice: (
+    <Button variant="secondary" size="icon" className="rounded-full" aria-label="Voice">
+      <UiIcon icon="ui.media.unmute" />
+    </Button>
+  ),
+};
+
+/** The empty box starts on one row with Send dimmed and disabled. */
 export const Empty: Story = {
   play: async ({ canvasElement }) => {
     await expect(box(canvasElement)).toHaveAttribute("placeholder", "Message Fake agent");
     const send = within(canvasElement).getByRole("button", { name: "Send" });
     await expect(send).toBeDisabled();
+    await expect(isTall(canvasElement)).toBe(false);
     // Off, it keeps the fill it has when on, dimmed, so it still reads as a button.
     const off = getComputedStyle(send).backgroundColor;
     await expect(getComputedStyle(send).opacity).toBe("0.5");
@@ -59,8 +118,109 @@ export const Send: Story = {
     await expect(field).toHaveValue("First line\nsecond line");
     await expect(args.onSend).not.toHaveBeenCalled();
     await userEvent.keyboard("{Enter}");
-    await expect(args.onSend).toHaveBeenCalledWith("First line\nsecond line");
+    await expect(args.onSend).toHaveBeenCalledOnce();
     await waitFor(() => expect(field).toHaveValue(""));
+  },
+};
+
+/** Focusing the field expands the box. Leaving it empty and moving focus away collapses it. */
+export const Focused: Story = {
+  play: async ({ canvasElement }) => {
+    // Clicking the space around the field should focus it.
+    await userEvent.click(frame(canvasElement));
+    await expect(box(canvasElement)).toHaveFocus();
+    await waitFor(() => expect(isTall(canvasElement)).toBe(true));
+    box(canvasElement).blur();
+    await waitFor(() => expect(isTall(canvasElement)).toBe(false));
+    await userEvent.click(box(canvasElement));
+    await waitFor(() => expect(isTall(canvasElement)).toBe(true));
+  },
+};
+
+/** The box stays expanded until mouse release so the button above stays under the pointer. */
+export const PressOutside: Story = {
+  render: (args) => (
+    <div className="flex flex-col items-start gap-2">
+      <Button variant="secondary">Above</Button>
+      <div className="w-full">
+        <BoxWithDraft {...args} />
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(box(canvasElement));
+    await waitFor(() => expect(isTall(canvasElement)).toBe(true));
+    const above = within(canvasElement).getByRole("button", { name: "Above" });
+    // Share the pointer state between the press and release.
+    const mouse = userEvent.setup();
+    await mouse.pointer({ keys: "[MouseLeft>]", target: above });
+    await expect(above).toHaveFocus();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await expect(isTall(canvasElement)).toBe(true);
+    await mouse.pointer({ keys: "[/MouseLeft]", target: above });
+    await waitFor(() => expect(isTall(canvasElement)).toBe(false));
+  },
+};
+
+/** A draft keeps the box expanded even when the field has no focus. */
+export const Draft: Story = {
+  args: { text: "Read my notes from this week and turn them into a short summary" },
+  play: async ({ canvasElement }) => {
+    await expect(box(canvasElement)).not.toHaveFocus();
+    await expect(isTall(canvasElement)).toBe(true);
+  },
+};
+
+/** On one row, the leading control comes before the field and the picker stays hidden. */
+export const Controls: Story = {
+  args: controls,
+  play: async ({ canvasElement }) => {
+    await expect(isTall(canvasElement)).toBe(false);
+    await expect(within(canvasElement).queryByRole("button", { name: "Picker" })).toBeNull();
+    const left = (element: Element) => element.getBoundingClientRect().left;
+    const leading = within(canvasElement).getByRole("button", { name: "Leading" });
+    await expect(left(leading)).toBeLessThan(left(box(canvasElement)));
+  },
+};
+
+/** The box stays expanded when focus moves from the field to the picker. */
+export const ControlsInUse: Story = {
+  args: controls,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(box(canvasElement));
+    const picker = await within(canvasElement).findByRole("button", { name: "Picker" });
+    await userEvent.click(picker);
+    await expect(picker).toHaveFocus();
+    await expect(isTall(canvasElement)).toBe(true);
+  },
+};
+
+/** Setting `hasFiles` expands the box and enables Send without text. */
+export const FileWithoutText: Story = {
+  args: {
+    ...controls,
+    hasFiles: true,
+    above: <div className="bg-muted rounded-small size-12" />,
+  },
+  play: async ({ canvasElement, args }) => {
+    await expect(isTall(canvasElement)).toBe(true);
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Send" }));
+    await expect(args.onSend).toHaveBeenCalledOnce();
+  },
+};
+
+/** Clicking Send collapses the empty box. Enter keeps the field focused and the box expanded. */
+export const SentByClick: Story = {
+  play: async ({ canvasElement }) => {
+    const field = box(canvasElement);
+    await userEvent.type(field, "Hello{Enter}");
+    await waitFor(() => expect(field).toHaveValue(""));
+    await expect(field).toHaveFocus();
+    await expect(isTall(canvasElement)).toBe(true);
+    await userEvent.type(field, "Hello");
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(field).toHaveValue(""));
+    await waitFor(() => expect(isTall(canvasElement)).toBe(false));
   },
 };
 
@@ -71,6 +231,11 @@ export const LongText: Story = {
     await userEvent.click(field);
     await userEvent.paste(Array.from({ length: 14 }, (_, line) => `Line ${line + 1}`).join("\n"));
     await waitFor(() => expect(field.scrollHeight).toBeGreaterThan(field.clientHeight));
+    const style = getComputedStyle(field);
+    const lines =
+      (field.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) /
+      parseFloat(style.lineHeight);
+    await expect(Math.round(lines)).toBe(8);
   },
 };
 
