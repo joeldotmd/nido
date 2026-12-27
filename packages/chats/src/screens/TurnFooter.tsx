@@ -50,7 +50,7 @@ export function TurnFooter({
   useLayoutEffect(() => {
     if (!focusLost.current) return;
     focusLost.current = false;
-    (footer.current?.querySelector("button") ?? footer.current)?.focus();
+    (footer.current?.querySelector("button") ?? footer.current)?.focus({ preventScroll: true });
   });
   if (status === "running" || status === "waiting") return null;
   const retry = () => {

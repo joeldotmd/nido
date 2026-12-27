@@ -183,14 +183,17 @@ export const Retry: Story = {
   },
 };
 
-/** When the new reply appears, Retry disappears and Copy takes focus under the first attempt. */
+/** When Retry disappears, focus moves to Copy without scrolling the chat. */
 export const RetryTaken: Story = {
   args: { ...Interrupted.args },
   render: (args) => {
     const [last, setLast] = useState(true);
     return (
       <>
-        <TurnFooter {...args} onRetry={last ? () => Promise.resolve() : undefined} />
+        <div data-testid="chat" className="h-40 overflow-y-auto">
+          <div className="h-96" />
+          <TurnFooter {...args} onRetry={last ? () => Promise.resolve() : undefined} />
+        </div>
         <button type="button" className="sr-only" onClick={() => setLast(false)}>
           Show new reply
         </button>
@@ -201,9 +204,13 @@ export const RetryTaken: Story = {
     const canvas = within(canvasElement);
     canvas.getByRole("button", { name: "Retry" }).focus();
     await userEvent.keyboard("{Enter}");
+    // Scroll up while the agent starts. By default, the browser scrolls Copy into view when it gets focus.
+    const chat = canvas.getByTestId("chat");
+    chat.scrollTop = 0;
     fireEvent.click(canvas.getByRole("button", { name: "Show new reply" }));
     await expect(canvas.queryByRole("button", { name: "Retry" })).toBeNull();
     await expect(canvas.getByRole("button", { name: "Copy" })).toHaveFocus();
+    await expect(chat.scrollTop).toBe(0);
   },
 };
 
