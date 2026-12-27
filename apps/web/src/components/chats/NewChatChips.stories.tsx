@@ -1,7 +1,7 @@
 import type { AgentOptionsAnswer, RecentChoice } from "@nido/chats/contract";
 import { AgentMenu, FolderChip, MessageBox } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { agentLogos } from "@/assets/agent-logos/agent-logos";
 import { PHONE } from "../nido/new-item/NewItemButton";
 import { useMediaQuery } from "../nido/use-media-query";
@@ -79,6 +79,7 @@ function Chips({
   const [choice, setChoice] = useState<RecentChoice>({ agent: "fake", model: null, effort: null });
   const [text, setText] = useState("");
   const phone = useMediaQuery(PHONE);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
   const menu = {
     agents,
     choice,
@@ -91,6 +92,7 @@ function Chips({
     onInstall: () => {},
     onCancel: () => {},
     phone,
+    afterPick: () => boxRef.current?.focus(),
   };
   return (
     <div className="flex flex-col gap-1.5">
@@ -99,6 +101,7 @@ function Chips({
         <AgentMenu {...menu} />
       </div>
       <MessageBox
+        ref={boxRef}
         text={text}
         onTextChange={setText}
         placeholder="Message Fake agent"
@@ -278,7 +281,7 @@ export const Models: Story = {
   },
 };
 
-/** The empty box stays expanded while the menu is open. Picking a model returns focus to the button. */
+/** The empty box stays expanded while the menu is open. On desktop, choosing a model focuses the message field. */
 export const ModelPill: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
@@ -296,7 +299,8 @@ export const ModelPill: Story = {
       effort: null,
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await expect(canvas.getByRole("button", { name: "Model: Mini" })).toHaveFocus();
+    await expect(canvas.getByRole("button", { name: "Model: Mini" })).toBeVisible();
+    await expect(canvas.getByRole("textbox", { name: "Message Fake agent" })).toHaveFocus();
   },
 };
 
@@ -331,7 +335,7 @@ export const NoModelsYet: Story = {
   },
 };
 
-/** Pressing Escape or picking a model returns focus to the agent chip. */
+/** On desktop, Escape returns focus to the agent chip. Choosing a model focuses the message field. */
 export const AgentMenuFocus: Story = {
   play: async ({ canvasElement }) => {
     const chip = within(canvasElement).getByRole("button", { name: "Agent and model" });
@@ -344,7 +348,8 @@ export const AgentMenuFocus: Story = {
       if (leave === "escape") await userEvent.keyboard("{Escape}{Escape}");
       else await userEvent.click(menu.getByRole("button", { name: "Haiku" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      await expect(chip).toHaveFocus();
+      const field = within(canvasElement).getByRole("textbox", { name: "Message Fake agent" });
+      await expect(leave === "escape" ? chip : field).toHaveFocus();
     }
   },
 };

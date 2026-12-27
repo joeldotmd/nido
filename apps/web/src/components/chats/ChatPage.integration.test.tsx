@@ -503,7 +503,9 @@ describe("writing in a chat", () => {
     );
     const { box } = await openChat();
     await pickModel(box, "Default (recommended)", "Haiku");
-    expect(screen.getByRole("button", { name: "Model: Haiku" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Model: Haiku" })).toBeInTheDocument();
+    // With focus on the field, Enter sends the message instead of reopening the menu.
+    expect(box).toHaveFocus();
     await waitFor(() => expect(changes).toEqual([{ next: { model: "haiku", effort: null } }]));
     fireEvent.change(box, { target: { value: "Hello" } });
     fireEvent.keyDown(box, { key: "Enter" });
@@ -513,7 +515,37 @@ describe("writing in a chat", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
   });
 
-  it("shows the error and restores the previous model if saving fails", async () => {
+  it("keeps a waiting message unsent if the model change fails", async () => {
+    const { sent } = posts();
+    let refuse = () => {};
+    const refused = new Promise<void>((resolve) => (refuse = resolve));
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async () => {
+        await refused;
+        return HttpResponse.json(
+          { error: { code: "model-not-offered", message: "The agent doesn't offer that model." } },
+          { status: 409 },
+        );
+      }),
+    );
+    const { box } = await openChat();
+    await pickModel(box, "Default (recommended)", "Haiku");
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    refuse();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Unable to send: The agent doesn't offer that model.",
+    );
+    expect(sent).toEqual([]);
+    expect(
+      screen.getByRole("button", { name: "Model: Default (recommended)" }),
+    ).toBeInTheDocument();
+    // The failed save must not block a retry.
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("shows the error immediately and restores the previous model before sending", async () => {
     const { sent } = posts();
     server.use(
       http.patch("/v1/nests/:nestId/chats/threads/:id", () =>
@@ -525,18 +557,41 @@ describe("writing in a chat", () => {
     );
     const { box } = await openChat();
     await pickModel(box, "Default (recommended)", "Haiku");
-    fireEvent.change(box, { target: { value: "Hello" } });
-    fireEvent.keyDown(box, { key: "Enter" });
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to send: The agent doesn't offer that model.",
+      "Unable to change the model: The agent doesn't offer that model.",
     );
-    expect(sent).toEqual([]);
     expect(
       screen.getByRole("button", { name: "Model: Default (recommended)" }),
     ).toBeInTheDocument();
-    // The failed save must not block a retry.
+    fireEvent.change(box, { target: { value: "Hello" } });
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("saves the default before sending if the agent no longer lists the chosen model", async () => {
+    const { sent } = posts();
+    const changes: unknown[] = [];
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async ({ request }) => {
+        expect(sent).toEqual([]);
+        changes.push(await request.json());
+        return HttpResponse.json(recorded.head);
+      }),
+    );
+    const { stream, box } = await openChat();
+    if (running?.type !== "thread") throw new Error("The demo chat has no running head.");
+    const { head } = running;
+    const next = { ...head.next, model: "retired", effort: "high" };
+    act(() =>
+      stream.emit("chats", { ...running, seq: last + 1, head: { ...head, state: "idle", next } }),
+    );
+    act(() => box.focus());
+    await screen.findByRole("button", { name: "Model: Default (recommended)" });
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(changes).toEqual([{ next: { model: null, effort: null } }]);
   });
 
   it("shows Stop while the agent works, which stops it, as Ctrl+. does", async () => {

@@ -77,7 +77,13 @@ export function ChatPage({ chatId }: { chatId: string }) {
     [host, chatId],
   );
   const agents = useChatAgents();
-  const { options, choice, choose, saved } = useChatChoice(host, nest.id, chatId, head);
+  const {
+    options,
+    choice,
+    choose,
+    saved,
+    error: choiceError,
+  } = useChatChoice(host, nest.id, chatId, head);
   const agent = head?.next.agent ?? null;
   const nameOf = (id: string) => agents.data?.agents.find((each) => each.id === id)?.name ?? id;
   const agentName = agent === null ? null : nameOf(agent);
@@ -207,8 +213,10 @@ export function ChatPage({ chatId }: { chatId: string }) {
                     onInstall={installs.install}
                     onCancel={installs.cancel}
                     phone={phone}
+                    afterPick={() => boxRef.current?.focus()}
                   />
                 }
+                pickerError={choiceError}
                 onSend={() =>
                   draft.send(async ({ key, text }) => {
                     await saved();

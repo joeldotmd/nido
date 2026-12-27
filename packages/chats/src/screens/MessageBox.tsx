@@ -77,6 +77,7 @@ export function MessageBox({
   above,
   picker,
   voice,
+  pickerError = null,
   onSend,
   onStop,
   ref,
@@ -94,6 +95,8 @@ export function MessageBox({
   above?: ReactNode;
   /** Appears only in the expanded row of controls. */
   picker?: ReactNode;
+  /** Show why the model change failed unless a send error already explains the failure. */
+  pickerError?: unknown;
   /** Appears next to Send or Stop. */
   voice?: ReactNode;
   stopShortcut?: string;
@@ -314,6 +317,10 @@ export function MessageBox({
       {failure !== null ? (
         <p id={failureId} role="alert" className="text-ui-sm text-destructive-text px-3">
           {failure}
+        </p>
+      ) : pickerError !== null ? (
+        <p role="alert" className="text-ui-sm text-destructive-text px-3">
+          Unable to change the model: {reasonOf(pickerError)}
         </p>
       ) : null}
     </div>

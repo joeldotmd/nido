@@ -1,7 +1,7 @@
 import { Button, cn, Popover, Sheet, SheetContent, SheetTitle, UiIcon } from "@nido/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { agentInstalled, type InstallProgress } from "../client/install-view";
-import { currentModel, recentRows, withModel } from "../client/options";
+import { currentModel, recentRows } from "../client/options";
 import type { AgentOptionsAnswer, AgentSummary, RecentChoice } from "../contract";
 import { AgentIcon, AgentLogo, InstallRow, type InstallableAgent } from "./AgentInstall";
 
@@ -74,6 +74,7 @@ export function AgentMenu({
   button = "agent",
   agentRow = true,
   phone = false,
+  afterPick,
 }: {
   agents: readonly InstallableAgent[];
   /** The selected agent, model, and effort, or null if no agent is ready to use. */
@@ -89,6 +90,12 @@ export function AgentMenu({
   agentRow?: boolean;
   /** Whether the screen is a phone's, where the menu is a sheet from the bottom. */
   phone?: boolean;
+  /**
+   * Use this callback to focus the message field after a selection so Enter sends the message.
+   * Without it, focus returns to the button. Phones always return focus to the button
+   * because focusing the field would open the keyboard.
+   */
+  afterPick?(): void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -102,7 +109,7 @@ export function AgentMenu({
   const recent = options && recentRows(options.recent, choice, optionsOf);
   if (button === "model" && !options?.models.length) return null;
 
-  const close = () => {
+  const close = (picked = false) => {
     // The menu goes with the focus inside it, which would drop the focus to the page.
     const focused = document.activeElement;
     const inMenu =
@@ -110,7 +117,9 @@ export function AgentMenu({
     setOpen(false);
     setInstalling(null);
     // On phones, the sheet restores focus in `onCloseAutoFocus`.
-    if (inMenu && !phone) buttonRef.current?.focus();
+    if (!inMenu || phone) return;
+    if (picked && afterPick) afterPick();
+    else buttonRef.current?.focus();
   };
   const focusButton = (event: Event) => {
     event.preventDefault();
@@ -123,11 +132,11 @@ export function AgentMenu({
     }
     setInstalling(null);
     if (each.id !== choice?.agent) onChange({ agent: each.id, model: null, effort: null });
-    if (!optionsOf(each.id)?.models.length) close();
+    if (!optionsOf(each.id)?.models.length) close(true);
   };
   const choose = (next: RecentChoice) => {
     onChange(next);
-    close();
+    close(true);
   };
   const nameOf = (id: string) => agents.find((agent) => agent.id === id)?.name ?? id;
 
@@ -156,7 +165,8 @@ export function AgentMenu({
           <MenuRow
             key={each.id}
             selected={each.id === model?.id}
-            onSelect={() => choose({ agent: choice.agent, ...withModel(choice, each) })}
+            // The model list doesn't show effort levels, so use the model's default effort.
+            onSelect={() => choose({ agent: choice.agent, model: each.id, effort: null })}
           >
             <span className="truncate">{each.name}</span>
           </MenuRow>
@@ -248,7 +258,7 @@ export function AgentMenu({
           anchor={buttonRef}
           side="top"
           align={button === "agent" ? "start" : "end"}
-          onClose={close}
+          onClose={() => close()}
           aria-label="Agent and model"
           className="flex max-h-(--available-height) w-max max-w-[min(500px,calc(100vw-20px))] min-w-[min(360px,calc(100vw-20px))] flex-col overflow-y-auto"
         >

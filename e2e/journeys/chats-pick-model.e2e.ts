@@ -27,7 +27,8 @@ test("switches models in a chat and reuses the recent choice in a new chat", asy
   await page.getByRole("button", { name: /^Model: / }).click();
   await menu.getByRole("button", { name: "Mini" }).click();
   await expect(menu).toBeHidden();
-  await expect(page.getByRole("button", { name: "Model: Mini" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Model: Mini" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: /^Message/ })).toBeFocused();
   await box.fill("Again, please");
   await box.press("Enter");
   await expect(page.getByText("pong", { exact: true })).toHaveCount(2);
