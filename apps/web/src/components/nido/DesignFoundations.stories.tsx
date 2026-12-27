@@ -83,6 +83,18 @@ const statusColors = [
   { name: "Information", bg: "bg-status-info", fg: "text-status-info-foreground" },
 ] as const;
 
+const choiceColors = [
+  { name: "Gray", className: "bg-tint-gray text-tint-gray-foreground" },
+  { name: "Brown", className: "bg-tint-brown text-tint-brown-foreground" },
+  { name: "Orange", className: "bg-tint-orange text-tint-orange-foreground" },
+  { name: "Yellow", className: "bg-tint-yellow text-tint-yellow-foreground" },
+  { name: "Green", className: "bg-tint-green text-tint-green-foreground" },
+  { name: "Blue", className: "bg-tint-blue text-tint-blue-foreground" },
+  { name: "Purple", className: "bg-tint-purple text-tint-purple-foreground" },
+  { name: "Pink", className: "bg-tint-pink text-tint-pink-foreground" },
+  { name: "Red", className: "bg-tint-red text-tint-red-foreground" },
+];
+
 const shapeRoles = [
   {
     label: "Buttons / inputs",
@@ -477,6 +489,32 @@ export const StatusFeedback: Story = {
       </div>
     </div>
   ),
+};
+
+export const ChoiceColors: Story = {
+  render: () => (
+    <div className="bg-canvas min-h-screen p-8">
+      <h1 className="text-ui-title mb-2 font-semibold">Choice colors</h1>
+      <p className="text-ui-sm text-muted-foreground mb-6">
+        The nine colors a user can give a tag, a status or another choice. Each is a fill and its
+        text color, such as <code>bg-tint-blue text-tint-blue-foreground</code>.
+      </p>
+      <div className="flex flex-wrap gap-4">
+        {choiceColors.map(({ name, className }) => (
+          <span key={name} className={`${className} text-ui-sm rounded-full px-3 py-1`}>
+            {name}
+          </span>
+        ))}
+      </div>
+    </div>
+  ),
+};
+
+export const DarkChoiceColors: Story = {
+  ...ChoiceColors,
+  globals: { theme: "dark" },
+  // Its own frame in Docs, as for the dark action states below.
+  parameters: { docs: { story: { inline: false, height: "320px" } } },
 };
 
 export const BrandActionStates: Story = {

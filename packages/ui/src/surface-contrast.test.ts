@@ -258,6 +258,30 @@ describe("the red bar", () => {
   });
 });
 
+describe("choice colors", () => {
+  const colors = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
+  // Dark chips were hard to read at 4.5:1, so their text has a higher floor.
+  const textFloors = [
+    { theme: "light", rules: themes.light, floor: 4.5 },
+    { theme: "dark", rules: themes.dark, floor: 7 },
+  ];
+
+  for (const color of colors) {
+    for (const { theme, rules, floor } of textFloors) {
+      it(`keeps ${color} text at ${floor}:1 on its fill in the ${theme} theme`, () => {
+        const text = token(`--tint-${color}-foreground`, rules);
+        const fill = token(`--tint-${color}`, rules);
+        expect(contrast(text, fill)).toBeGreaterThanOrEqual(floor);
+      });
+    }
+
+    it(`keeps the ${color} fill apart from the page in the dark theme`, () => {
+      const fill = token(`--tint-${color}`, themes.dark);
+      expect(contrast(fill, token("--canvas", themes.dark))).toBeGreaterThanOrEqual(1.5);
+    });
+  }
+});
+
 describe("code colors", () => {
   // Page code blocks sit on `--subtle`; the editor sits on `--canvas`.
   const backgrounds = ["--subtle", "--canvas"];
