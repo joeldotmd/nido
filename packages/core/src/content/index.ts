@@ -380,6 +380,13 @@ export {
   type TitledPageOptions,
 } from "./page-lifecycle.js";
 export {
+  PageRenameError,
+  renamePage,
+  type PageRenameErrorCode,
+  type PageRenameOptions,
+  type PageRenameResult,
+} from "./page-rename.js";
+export {
   DEFAULT_PAGE_NAMING,
   nameFromTitle,
   pageNamingFromSettings,

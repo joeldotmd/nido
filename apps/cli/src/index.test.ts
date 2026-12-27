@@ -1302,6 +1302,7 @@ describe("@nido/cli", () => {
       "copy",
       "move",
       "recover",
+      "rename",
       "undo",
       "trash",
       "delete",

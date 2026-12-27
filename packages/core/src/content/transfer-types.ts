@@ -127,6 +127,8 @@ export type ContentTransferApproval = {
   confirmed: true;
   planId: string;
   authority: TransferAuthority;
+  /** ID of the title change to undo with this move. */
+  retitleId?: string;
 };
 
 /**
@@ -304,13 +306,16 @@ export type LinkFileOutcome = z.infer<typeof LinkFileOutcomeSchema>;
 export const TransferTransactionSchema = z.object({
   // v2 keeps its per-entry progress in a separate log (`transfer-state.ts`). v1 has none, so its
   // record alone is the whole state. An older Nido refuses v2 rather than miss the log. v3 adds a
-  // move's link step, which an older Nido would skip. v4 adds a copy's new Page IDs, which an
-  // older Nido would skip too, leaving the copy with the original's IDs.
+  // move's link step, which an older Nido would skip. v4 adds a copy's new Page IDs, which an older
+  // Nido would skip too, leaving the copy with the original's IDs. v5 stores the title change ID
+  // (`retitleId`). Older versions refuse recovery because they would lose that ID when recording
+  // the move.
   schema: z.enum([
     "nido.transfer-transaction.v1",
     "nido.transfer-transaction.v2",
     "nido.transfer-transaction.v3",
     "nido.transfer-transaction.v4",
+    "nido.transfer-transaction.v5",
   ]),
   id: z.string(),
   operation: z.enum(["copy", "move"]),
@@ -346,6 +351,8 @@ export const TransferTransactionSchema = z.object({
   copiedPages: z.array(CopiedPageSchema).default([]),
   /** What the link step did, file by file. */
   linkOutcomes: z.array(LinkFileOutcomeSchema).default([]),
+  /** Carry the title change ID into the move's audit record. */
+  retitleId: z.string().nullable().default(null),
   /** A file being written, with the sha256 it has once written, so recovery knows it's done. */
   pendingLinkFile: LinkFileKeySchema.extend({
     // Where it's written. Older records leave it out: a move edits each file in one place.
@@ -381,10 +388,11 @@ export type TransferProgress = Omit<z.infer<typeof TransferProgressSchema>, "at"
 /**
  * What undo reads of a transfer's audit record, `.nido/audit/transfers/<id>.json`. v3 adds how the
  * transfer left things, so its undo can tell whether they changed since; a v2 record, from before
- * undo, can't be undone.
+ * undo, can't be undone. v4 links the move to its title change through `retitleId`. Older versions
+ * refuse undo because they would restore only the folder name.
  */
 export const TransferAuditRecordSchema = z.object({
-  schema: z.enum(["nido.transfer-audit.v2", "nido.transfer-audit.v3"]),
+  schema: z.enum(["nido.transfer-audit.v2", "nido.transfer-audit.v3", "nido.transfer-audit.v4"]),
   id: z.string(),
   operation: z.enum(["copy", "move"]),
   source: z.discriminatedUnion("scope", [
@@ -402,5 +410,7 @@ export const TransferAuditRecordSchema = z.object({
   editedFiles: z.array(z.object({ path: z.string(), sha256: z.string().nullable() })).default([]),
   /** The trash entry of the item its Replace moved out of the target. */
   replacedTrashEntryId: z.string().nullable().default(null),
+  /** Undo restores this title change before moving the folder back. */
+  retitleId: z.string().nullable().default(null),
 });
 export type TransferAuditRecord = z.infer<typeof TransferAuditRecordSchema>;

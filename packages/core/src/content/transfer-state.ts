@@ -157,7 +157,7 @@ export async function saveTransferTransaction(
   }
   const path = await writeJsonAtomic(fs, tx.nestRootPath, relativePath, {
     ...tx,
-    schema: "nido.transfer-transaction.v4",
+    schema: "nido.transfer-transaction.v5",
   });
   // A crash before this leaves steps that are in the record too. Replaying them changes nothing.
   await removeTransferProgress(fs, tx.nestRootPath, tx.id);
@@ -459,7 +459,7 @@ export async function writeTransferAudit(
   const targetPath = toDomainPath(relative(tx.nestRootPath, targetAbsolute)) || ".";
   const done = outcome === "complete";
   const record: {
-    schema: "nido.transfer-audit.v3";
+    schema: "nido.transfer-audit.v4";
     id: string;
     operation: TransferTransaction["operation"];
     principal: "local-owner";
@@ -474,8 +474,9 @@ export async function writeTransferAudit(
     digest: string | null;
     editedFiles: { path: string; sha256: string | null }[];
     replacedTrashEntryId: string | null;
+    retitleId: string | null;
   } = {
-    schema: "nido.transfer-audit.v3",
+    schema: "nido.transfer-audit.v4",
     id: tx.id,
     operation: tx.operation,
     principal: "local-owner",
@@ -492,6 +493,7 @@ export async function writeTransferAudit(
     editedFiles:
       done && tx.operation === "move" ? await editedFilesOutside(fs, tx, targetPath) : [],
     replacedTrashEntryId,
+    retitleId: tx.retitleId,
   };
   return writeJsonAtomic(fs, tx.nestRootPath, auditRelativePath(tx.id), record);
 }

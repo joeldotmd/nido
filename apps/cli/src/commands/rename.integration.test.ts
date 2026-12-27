@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createItem } from "@nido/core";
+import { buildSampleHome, type SampleNest } from "@nido/core/testing";
+import { configureCliColor } from "../ui/style.js";
+import { runRenameCommand } from "./rename.js";
+import { runUndoCommand } from "./undo.js";
+
+let root = "";
+let nest: SampleNest;
+
+beforeEach(async () => {
+  configureCliColor("never");
+  root = await mkdtemp(join(tmpdir(), "nido-cli-rename-"));
+  const home = await buildSampleHome(join(root, "sample"), { variant: "demo" });
+  nest = home.nests[0]!;
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+function output() {
+  const out: string[] = [];
+  const err: string[] = [];
+  return {
+    out,
+    err,
+    print: (line: string) => out.push(line),
+    printError: (line: string) => err.push(line),
+  };
+}
+
+describe("nido rename", () => {
+  test("saves the title, renames the folder and says how to undo it", async () => {
+    await createItem(nest.path, { kind: "page", folder: "." });
+    const io = output();
+    expect(await runRenameCommand("untitled", "Trip plan", { cwd: nest.path, ...io })).toBe(true);
+    expect(io.out[0]).toBe("Renamed `untitled` to `trip-plan` and set the title to “Trip plan”");
+    const id = /nido undo ([0-9a-f-]{36})/u.exec(io.out[1] ?? "")?.[1];
+    expect(id).toBeDefined();
+    expect(await readFile(join(nest.path, "trip-plan/page.md"), "utf8")).toContain(
+      "title: Trip plan",
+    );
+
+    const undone = output();
+    expect(await runUndoCommand(id!, { nestRootPath: nest.path, ...undone })).toBe(true);
+    expect(undone.out[0]).toBe("Moved `trip-plan` to `untitled`");
+    expect(existsSync(join(nest.path, "untitled/page.md"))).toBe(true);
+    expect(await readFile(join(nest.path, "untitled/page.md"), "utf8")).toContain(
+      "title: Untitled",
+    );
+  });
+
+  test("works from a folder inside the Nest, with a path from there", async () => {
+    await createItem(nest.path, { kind: "page", folder: "inbox" });
+    const io = output();
+    expect(
+      await runRenameCommand("untitled", "Receipts", { cwd: join(nest.path, "inbox"), ...io }),
+    ).toBe(true);
+    expect(io.out[0]).toBe(
+      "Renamed `inbox/untitled` to `inbox/receipts` and set the title to “Receipts”",
+    );
+  });
+
+  test("refuses a taken name and a Markdown file, and says why", async () => {
+    await createItem(nest.path, { kind: "page", folder: ".", name: "Notes" });
+    await createItem(nest.path, { kind: "page", folder: "." });
+    const taken = output();
+    expect(await runRenameCommand("untitled", "Notes", { cwd: nest.path, ...taken })).toBe(false);
+    expect(taken.err).toEqual([
+      "Unable to rename `untitled`: an item named `notes` already exists in this folder",
+    ]);
+
+    await writeFile(join(nest.path, "loose.md"), "# Loose\n");
+    const file = output();
+    expect(await runRenameCommand("loose.md", "Loose", { cwd: nest.path, ...file })).toBe(false);
+    expect(file.err[0]).toContain("use `nido move` to rename a standalone Markdown file");
+  });
+
+  test("refuses outside a Nest", async () => {
+    const io = output();
+    expect(await runRenameCommand("x", "Y", { cwd: root, ...io })).toBe(false);
+    expect(io.err[0]).toContain("outside a registered Nido Nest");
+  });
+});
