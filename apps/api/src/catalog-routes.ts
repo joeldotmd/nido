@@ -20,8 +20,8 @@ type CatalogRoutesOptions = {
 };
 
 /**
- * `pagesOnly`: only the Nido Pages (Pages in folder form) and the folders with one somewhere
- * below, as Core's `pageFolders()` decides from the Nest's catalog.
+ * `pagesOnly`: only the Nido pages (pages in folder form, and the Markdown files in a Collection's
+ * folder, its items) and the folders with one somewhere below, as Core's `pageFolders()` decides.
  */
 export const pagesOnlyProperty = { pagesOnly: { type: "boolean" } } as const;
 
@@ -114,7 +114,9 @@ export async function registerCatalogRoutes(
           nestName,
           headCache,
           catalog,
-          pagesOnly: request.query.pagesOnly ? catalogs.pageFolders(catalog) : undefined,
+          pagesOnly: request.query.pagesOnly
+            ? await catalogs.pageFolders(nest, catalog)
+            : undefined,
         });
         return { groups };
       }),
@@ -133,7 +135,9 @@ export async function registerCatalogRoutes(
           types: searchTypes(request.query.type),
           headCache,
           catalog,
-          pagesOnly: request.query.pagesOnly ? catalogs.pageFolders(catalog) : undefined,
+          pagesOnly: request.query.pagesOnly
+            ? await catalogs.pageFolders(nest, catalog)
+            : undefined,
         });
       }),
   );

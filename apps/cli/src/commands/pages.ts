@@ -19,7 +19,7 @@ export type PagesCommandDeps = {
   iconMode?: CliIconMode;
   /** The hidden-file rules and sort orders for `nestRoot`. Without them, Core's defaults. */
   view?: (nestRoot: string) => Promise<ContentView>;
-  /** Only the Nido Pages: plain Markdown files are left out. */
+  /** Only the Nido pages, a Collection's one-file items included. */
   pagesOnly?: boolean;
 };
 
@@ -31,7 +31,7 @@ export async function runPagesCommand(deps: PagesCommandDeps): Promise<boolean> 
     const groups = await listPagesByFolder(nestRoot, {
       catalog,
       ...(view && { hidden: view.hidden, sortOrder: view.pagesSortOrder }),
-      ...(deps.pagesOnly && { pagesOnly: pageFolders(catalog) }),
+      ...(deps.pagesOnly && { pagesOnly: await pageFolders(nestRoot, catalog) }),
       nestName: await nestDisplayName({ rootPath: nestRoot }),
     });
     for (const line of formatPageGroups(groups, deps.iconMode)) deps.print(line);

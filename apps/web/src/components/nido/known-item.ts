@@ -56,7 +56,7 @@ export function knownItem({
   listingAt?: (path: string) => ItemListing | null;
 }): KnownItem {
   const path = cached?.path ?? tab?.path ?? address.path ?? null;
-  // A tab shows an item's title if it has one, so its label is the name only without a path.
+  // A tab's label may be a title, so it stands in for the name only when no path is known.
   const name =
     cached?.name ?? (path !== null && path !== "." ? baseName(path) : null) ?? tab?.label ?? null;
   return {

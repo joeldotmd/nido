@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSampleHome, temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
@@ -45,6 +45,28 @@ async function list(path: string, flags: ViewFlags & PagesOnlyFlag = {}, rootPat
 
 const names = (lines: string[]) => lines.map((line) => line.split(/\s+/)[1]);
 
+/** Writes a Collection with a one-file item and a folder page with a plain Markdown file, runs
+ * `check`, then takes them away, since the tests share one Home. */
+async function withCollection(nestPath: string, check: () => Promise<void>) {
+  const chores = join(nestPath, "projects", "chores");
+  const trip = join(nestPath, "projects", "trip");
+  await mkdir(chores);
+  await writeFile(
+    join(chores, "page.md"),
+    "---\ntitle: Chores\nnido:\n  schema: nido.page.v1\n  collection:\n    fields: {}\n---\n",
+  );
+  await writeFile(join(chores, "sweep-the-hall.md"), "Sweep.\n");
+  await mkdir(trip);
+  await writeFile(join(trip, "page.md"), "---\ntitle: Trip\n---\n");
+  await writeFile(join(trip, "packing-list.md"), "Socks.\n");
+  try {
+    await check();
+  } finally {
+    await rm(chores, { recursive: true });
+    await rm(trip, { recursive: true });
+  }
+}
+
 describe("nido list --pages-only", () => {
   test("lists only the folders with a Nido Page below", async () => {
     expect(names((await list(".")).out)).toContain("inbox");
@@ -60,6 +82,15 @@ describe("nido list --pages-only", () => {
       "[P]  general-project   (Page)",
       "[P]  software-project  (Page)",
     ]);
+  });
+
+  test("lists a Collection's one-file items, and no other Markdown file", async () => {
+    await withCollection(nestPath, async () => {
+      expect(names((await list("projects/chores", { pagesOnly: true })).out)).toEqual([
+        "sweep-the-hall.md",
+      ]);
+      expect(names((await list("projects/trip", { pagesOnly: true })).out)).toEqual([]);
+    });
   });
 
   test("matches Nest paths from a subfolder", async () => {

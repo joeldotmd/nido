@@ -11,8 +11,11 @@ const entry = (kind: CatalogEntry["kind"], path: string): CatalogEntry => ({
 
 const catalog = (entries: CatalogEntry[]): NestCatalog => ({ entries, repositories: [] });
 
+// No page's head can be read here, so no folder is a Collection.
+const NO_FILES = "/nonexistent-nest";
+
 describe("the folders with a Nido Page", () => {
-  test("a Page in folder form is a Nido Page; a Markdown file isn't", () => {
+  test("a page in folder form is a Nido page; a Markdown file isn't", async () => {
     expect(isNidoPage(entry("page", "areas/health"))).toBe(true);
     expect(isNidoPage(entry("page", "inbox/quick-note.md"))).toBe(false);
     expect(isNidoPage(entry("page", "inbox/LOUD.MD"))).toBe(false);
@@ -22,8 +25,9 @@ describe("the folders with a Nido Page", () => {
     expect(isNidoPage(entry("page", "drafts/notes.md"))).toBe(false);
   });
 
-  test("holds each Nido Page and every folder above it, nested Pages and Projects too", () => {
-    const set = pageFolders(
+  test("holds each Nido page and every folder above it, nested pages and Projects too", async () => {
+    const set = await pageFolders(
+      NO_FILES,
       catalog([
         entry("container", "projects"),
         // A Project is a Page in folder form; its role is in its head, which isn't read.
@@ -51,8 +55,9 @@ describe("the folders with a Nido Page", () => {
     ]);
   });
 
-  test("leaves out folders with only Markdown files, other files or nothing in them", () => {
-    const set = pageFolders(
+  test("leaves out folders with only Markdown files, other files or nothing in them", async () => {
+    const set = await pageFolders(
+      NO_FILES,
       catalog([
         entry("container", "inbox"),
         entry("page", "inbox/quick-note.md"),
@@ -67,8 +72,9 @@ describe("the folders with a Nido Page", () => {
     expect(set.size).toBe(0);
   });
 
-  test("ignores the hidden-file rules: a listing applies them", () => {
-    const set = pageFolders(
+  test("ignores the hidden-file rules: a listing applies them", async () => {
+    const set = await pageFolders(
+      NO_FILES,
       catalog([entry("container", ".archive"), entry("page", ".archive/old-project")]),
     );
     expect([...set].sort()).toEqual([".archive", ".archive/old-project"]);

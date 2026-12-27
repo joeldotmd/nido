@@ -403,9 +403,10 @@ Rules:
   (standalone Markdown) or `reference` (broken ones too). It is repeatable, and an item of any
   of the kinds shows. It works after the hidden-file rules, and what it leaves out isn't counted
   as hidden. Core's `matchesItemTypes` decides, so every client filters the same way.
-- `--pages-only` on `list` shows only the Nido Pages (folders with a `page.md`) and the folders
-  with one somewhere below. Plain Markdown files are left out. Core's `pageFolders` decides,
-  from the Nest's catalog, so it needs a folder inside a Nest; outside one it stops with
+- `--pages-only` on `list` shows only pages in folder form, Markdown files directly inside a
+  Collection, and the folders with one somewhere below. Other standalone Markdown files are left
+  out. Core's `pageFolders` decides, from the Nest's catalog and the heads of its page folders, so
+  it needs a folder inside a Nest; outside one it stops with
   "Content list failed: Current path is not inside a registered Nido Nest". It works with
   `--type` and the hidden-file flags.
 - Dim Git-ignored rows and rows `--show-hidden` reveals. Git-ignored rows also say `Ignored` in the
@@ -471,8 +472,8 @@ projects
 
 - The same hidden-file rules and flags as `list` apply; rows they reveal are dimmed.
 - Align the paths and the opening parenthesis across all groups.
-- `--pages-only` lists only the Nido Pages (folders with a `page.md`): plain Markdown files are
-  left out.
+- `--pages-only` lists only pages in folder form and Markdown files directly inside a Collection.
+  Other standalone Markdown files are left out.
 - With no pages it prints "No pages yet."
 - Outside a Nest, it stops with "Pages failed: Current path is not inside a registered Nido
   Nest".

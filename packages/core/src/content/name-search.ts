@@ -12,7 +12,7 @@ import type { CatalogEntry, CatalogEntryKind } from "./catalog-types.js";
 import type { NameSearchResult, SortOrder } from "./content-contract.js";
 import { compareNames, DEFAULT_SORT_ORDER, sortItems } from "./item-sort.js";
 import { matchesItemTypes, type ItemType } from "./item-types.js";
-import { isNidoPage, type PageFolders } from "./page-folders.js";
+import type { PageFolders } from "./page-folders.js";
 import { readPageHead } from "./page-head-cache.js";
 import { titleFromName } from "./page-title.js";
 
@@ -69,7 +69,10 @@ function textRank(text: string, query: string): number | null {
   return text.includes(query) ? 2 : null;
 }
 
-/** Use the name as a fallback title even if the Page disappears during the search. */
+/**
+ * The titles of the pages among `entries`: page folders, and the one-file items that a pages-only
+ * set holds. Use the name as a fallback title even if the page disappears during the search.
+ */
 async function pageTitles(
   nestRoot: string,
   entries: CatalogEntry[],
@@ -79,16 +82,22 @@ async function pageTitles(
   const root = resolve(nestRoot);
   const run = limiter(TITLE_READS);
   const titles = await Promise.all(
-    entries.filter(isNidoPage).map((entry) =>
-      run(async (): Promise<[string, string]> => {
-        const named = titleFromName(posix.basename(entry.path));
-        const pagePath = join(root, entry.path, "page.md");
-        const details = await fs.describe(pagePath);
-        if (!details) return [entry.path, named];
-        const head = await readPageHead(pagePath, details, fs, options.headCache);
-        return [entry.path, head.title ?? named];
-      }),
-    ),
+    entries
+      .filter((entry) => entry.kind === "page")
+      .map((entry) =>
+        run(async (): Promise<[string, string]> => {
+          const name = posix.basename(entry.path);
+          const found = await fs.describe(join(root, entry.path));
+          // The name can't tell: a page folder may be named like `notes.md`.
+          const folder = found?.kind === "directory";
+          const named = titleFromName(folder ? name : posix.basename(name, posix.extname(name)));
+          const pagePath = folder ? join(root, entry.path, "page.md") : join(root, entry.path);
+          const details = folder ? await fs.describe(pagePath) : found;
+          if (details?.kind !== "file") return [entry.path, named];
+          const head = await readPageHead(pagePath, details, fs, options.headCache);
+          return [entry.path, head.title ?? named];
+        }),
+      ),
   );
   return new Map(titles);
 }

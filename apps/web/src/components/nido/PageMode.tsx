@@ -90,8 +90,8 @@ function PageContent({
 }
 
 /**
- * A Page under its title, which only a Nido Page has and which can't be edited yet. Its text is
- * typed in and saved as it changes, unless Nido can't write the file. `title` is the name a failed
+ * When a page has a title, it appears above the text. The title can't be edited yet. The page's text
+ * is typed in and saved as it changes, unless Nido can't write the file. `title` is the name a failed
  * save's toast gives it. While `item` is null, the Page's shape shows from what's `known`. A Page
  * with more blocks than `pages.warnAboveBlocks` waits for Open anyway or opens in Source; without
  * settings, or at 0, none waits. Files dropped on it upload into its folder and don't change it;

@@ -82,6 +82,24 @@ describe("GET /v1/nests/:nestId/items", () => {
     expect(names((await get("?pagesOnly=true")).json())).not.toContain("archive");
   });
 
+  test("with pagesOnly, lists a Collection's one-file item and no other Markdown file", async () => {
+    const root = home.nests[0]!.path;
+    await mkdir(join(root, "projects", "chores"));
+    await writeFile(
+      join(root, "projects", "chores", "page.md"),
+      "---\ntitle: Chores\nnido:\n  schema: nido.page.v1\n  collection:\n    fields: {}\n---\n",
+    );
+    await writeFile(join(root, "projects", "chores", "sweep.md"), "Sweep.\n");
+    try {
+      expect(names((await get("?path=projects/chores&pagesOnly=true")).json())).toEqual([
+        "sweep.md",
+      ]);
+      expect(names((await get("?path=inbox&pagesOnly=true")).json())).toEqual([]);
+    } finally {
+      await rm(join(root, "projects", "chores"), { recursive: true });
+    }
+  });
+
   test("gives a renamed Page its ID at its new path, though the catalog index is stale", async () => {
     const before: ItemListing = (await get("?path=areas")).json();
     const id = before.items.find((item) => item.path === "areas/health")!.id;

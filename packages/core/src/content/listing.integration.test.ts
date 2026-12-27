@@ -335,7 +335,7 @@ describe("listing items", () => {
 
 describe("listing Pages only", () => {
   const pagesOnly = async () =>
-    pageFolders(await readNestCatalog(nest.path, undefined, { fresh: true }));
+    pageFolders(nest.path, await readNestCatalog(nest.path, undefined, { fresh: true }));
   const names = (listing: ItemListing) => listing.items.map((entry) => entry.name);
 
   test("lists the Nido Pages and the folders with one below, and nothing else", async () => {

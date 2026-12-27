@@ -34,7 +34,7 @@ export type ContentListCommandDeps = {
 /** Whether a path from `rootPath` is in the Nest's Pages-only listing. */
 async function pagesOnlyFilter(rootPath: string): Promise<(path: string) => boolean> {
   const nestRoot = await requireNestRoot(rootPath);
-  const pages = pageFolders(await readNestCatalog(nestRoot));
+  const pages = await pageFolders(nestRoot, await readNestCatalog(nestRoot));
   const base = pathInNest(nestRoot, rootPath);
   return (path) => pages.has(base === "." ? path : posix.join(base, path));
 }

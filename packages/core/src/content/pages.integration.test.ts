@@ -139,7 +139,10 @@ describe("listing Pages by folder", () => {
     const catalog = await readNestCatalog(nest.path, undefined, { fresh: true });
     const all = outline(await listPagesByFolder(nest.path, { catalog }));
     const only = outline(
-      await listPagesByFolder(nest.path, { catalog, pagesOnly: pageFolders(catalog) }),
+      await listPagesByFolder(nest.path, {
+        catalog,
+        pagesOnly: await pageFolders(nest.path, catalog),
+      }),
     );
     expect(all.flatMap((group) => group.pages)).toContain("inbox/quick-note.md");
     // `inbox` and `code/app` hold only Markdown files, so their groups go.
