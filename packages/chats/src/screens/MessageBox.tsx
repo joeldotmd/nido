@@ -1,9 +1,21 @@
-import { Button, cn, takesTyping, Tooltip, TooltipContent, TooltipTrigger, UiIcon } from "@nido/ui";
+import {
+  Button,
+  cn,
+  KEYBOARD_MIN_HEIGHT,
+  takesTyping,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  UiIcon,
+  useOnScreenKeyboard,
+  useOnScreenKeyboardHeight,
+} from "@nido/ui";
 import {
   useEffect,
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
@@ -15,17 +27,34 @@ const reasonOf = (error: unknown) =>
   error instanceof Error && error.message !== "" ? error.message : "Something went wrong.";
 
 /**
+ * Reserve 7rem for the rows at the top and subtract the height of the keyboard (`covered`).
+ * After allowing for controls and padding, leave room for at least two lines of text.
+ */
+function phoneTextLimit(covered: number): CSSProperties {
+  const variables: Record<`--${string}`, string> = {
+    "--phone-text-max": `max(2lh, min(50dvh, 100dvh - ${covered}px - 7rem) - var(--control-height) - 1.25rem)`,
+  };
+  return variables;
+}
+
+/**
  * The page owns the draft. Pass its text in `text` and update it through `onTextChange`.
  * The box starts on one row. Focusing the text field, entering text, or setting `hasFiles`
- * moves the controls below the field. The field grows to eight lines, then scrolls.
+ * moves the controls below the field.
  * An empty box stays expanded while a menu opened from a slot has focus or when only
  * the browser window loses focus.
  *
  * To leave a slot empty, omit the prop or pass `null` because a component that renders
  * nothing still leaves a gap.
  *
- * Enter sends and Shift+Enter starts a new line. While the agent works, Stop replaces Send
- * and Enter still queues a message. Setting `canSend` to false blocks both ways to send.
+ * On phones and whenever an on-screen keyboard is open, the box grows to about half the
+ * screen or the space available above the keyboard, whichever is smaller. Otherwise, the
+ * field grows to eight lines. At either limit, the text scrolls.
+ *
+ * With the on-screen keyboard open, Enter starts a new line. Tap Send to send the message.
+ * On a hardware keyboard, Enter sends and Shift+Enter starts a new line. While the agent
+ * works, Stop replaces Send and Enter on a hardware keyboard queues the message.
+ * Setting `canSend` to false blocks both ways to send.
  * If sending fails, the error stays below the box until a send succeeds.
  *
  * On phones that support keyboard overlays, the box moves above the keyboard so the tabs
@@ -78,6 +107,11 @@ export function MessageBox({
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [overlay] = useState(() => keyboardOverlay(overlayKeyboard(), setKeyboardHeight));
   useEffect(() => () => overlay.dispose(), [overlay]);
+  // An overlay leaves the visual viewport unchanged, so use the reported height too.
+  // The same minimum keeps a short toolbar from counting as an on-screen keyboard.
+  const shortened = useOnScreenKeyboard();
+  const onScreenKeyboard = shortened || keyboardHeight >= KEYBOARD_MIN_HEIGHT;
+  const covered = Math.max(useOnScreenKeyboardHeight(), keyboardHeight);
 
   // Only the text field triggers expansion on focus. Expanding when a button gets focus
   // could move it out from under the pointer mid-click.
@@ -145,6 +179,8 @@ export function MessageBox({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // A key that picks a word in an input method's list isn't a send.
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    // On-screen keyboards rarely offer an easy way to press Shift+Enter.
+    if (onScreenKeyboard) return;
     event.preventDefault();
     send();
   };
@@ -208,9 +244,12 @@ export function MessageBox({
           aria-invalid={failure !== null || undefined}
           aria-describedby={failure !== null ? failureId : undefined}
           rows={1}
+          style={phoneTextLimit(covered)}
           // Match the height of a single line to the buttons so the text stays vertically aligned.
           className={cn(
             "text-field placeholder:text-muted-foreground field-sizing-content max-h-[calc(7lh+var(--control-height))] min-w-0 resize-none bg-transparent px-2.5 py-[calc((var(--control-height)-1lh)/2)] outline-none",
+            "max-sm:max-h-(--phone-text-max)",
+            onScreenKeyboard && "max-h-(--phone-text-max)",
             tall ? "w-full" : "flex-1",
           )}
         />

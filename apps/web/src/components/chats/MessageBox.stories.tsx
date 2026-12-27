@@ -38,7 +38,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The message box starts on one row. Focus the text field or type a message to move the controls below it. The field grows to eight lines, then scrolls. Enter sends and Shift+Enter starts a new line. While the agent works, Stop replaces Send and Enter queues the message. If sending fails, the draft stays in the box and the error appears below it. Only the stories supply `leading`, `above`, `picker`, `voice`, and `hasFiles`.",
+          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. While the agent works, Stop replaces Send and Enter on a hardware keyboard queues the message. If sending fails, the draft stays in the box and the error appears below it. Only the stories supply `leading`, `above`, `picker`, `voice`, and `hasFiles`.",
       },
     },
   },
@@ -359,6 +359,20 @@ class FakeKeyboard extends EventTarget {
 /** The stand-in keyboard of the story running now. */
 let phoneKeyboard = new FakeKeyboard();
 
+/** Returns a cleanup function that restores the original `navigator.virtualKeyboard` after the story. */
+const standInKeyboard = () => {
+  const own = Object.getOwnPropertyDescriptor(navigator, "virtualKeyboard");
+  phoneKeyboard = new FakeKeyboard();
+  Object.defineProperty(navigator, "virtualKeyboard", {
+    value: phoneKeyboard,
+    configurable: true,
+  });
+  return () => {
+    if (own) Object.defineProperty(navigator, "virtualKeyboard", own);
+    else Reflect.deleteProperty(navigator, "virtualKeyboard");
+  };
+};
+
 /**
  * On a phone, the keyboard covers the page only while the box has focus, and the box moves up by
  * the height the keyboard reports, so the page isn't pushed up. The box goes back down when Back or
@@ -367,18 +381,7 @@ let phoneKeyboard = new FakeKeyboard();
  * because Chromium takes `overlaysContent` only from the top frame and stories run in a frame.
  */
 export const PhoneKeyboard: Story = {
-  beforeEach: () => {
-    const own = Object.getOwnPropertyDescriptor(navigator, "virtualKeyboard");
-    phoneKeyboard = new FakeKeyboard();
-    Object.defineProperty(navigator, "virtualKeyboard", {
-      value: phoneKeyboard,
-      configurable: true,
-    });
-    return () => {
-      if (own) Object.defineProperty(navigator, "virtualKeyboard", own);
-      else Reflect.deleteProperty(navigator, "virtualKeyboard");
-    };
-  },
+  beforeEach: standInKeyboard,
   play: async ({ canvasElement }) => {
     const keyboard = phoneKeyboard;
     const field = box(canvasElement);
@@ -406,5 +409,42 @@ export const PhoneKeyboard: Story = {
     await expect(keyboard.overlaysContent).toBe(true);
     keyboard.move(0);
     await expect(keyboard.overlaysContent).toBe(false);
+  },
+};
+
+/** With the on-screen keyboard open, Enter starts a new line. Tap Send to send both lines. */
+export const PhoneKeyboardEnter: Story = {
+  beforeEach: standInKeyboard,
+  play: async ({ canvasElement, args }) => {
+    const field = box(canvasElement);
+    await userEvent.click(field);
+    phoneKeyboard.move(300);
+    await userEvent.type(field, "First line{Enter}second line");
+    await expect(field).toHaveValue("First line\nsecond line");
+    await expect(args.onSend).not.toHaveBeenCalled();
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Send" }));
+    await expect(args.onSend).toHaveBeenCalledOnce();
+    await waitFor(() => expect(field).toHaveValue(""));
+
+    // A short toolbar can appear with a hardware keyboard. Enter should still send.
+    await userEvent.click(field);
+    phoneKeyboard.move(60);
+    await userEvent.type(field, "Hello{Enter}");
+    await expect(args.onSend).toHaveBeenCalledTimes(2);
+  },
+};
+
+/** The box grows to half the screen or the space above the keyboard, whichever is smaller. The text then scrolls. */
+export const PhoneKeyboardLongText: Story = {
+  beforeEach: standInKeyboard,
+  play: async ({ canvasElement }) => {
+    const field = box(canvasElement);
+    await userEvent.click(field);
+    phoneKeyboard.move(200);
+    await userEvent.paste(Array.from({ length: 60 }, (_, line) => `Line ${line + 1}`).join("\n"));
+    await waitFor(() => expect(field.scrollHeight).toBeGreaterThan(field.clientHeight));
+    const room = Math.min(window.innerHeight / 2, window.innerHeight - 200 - 112);
+    const height = () => frame(canvasElement).getBoundingClientRect().height;
+    await waitFor(() => expect(Math.abs(height() - room)).toBeLessThan(4));
   },
 };
