@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { chatsStatePlaces, type ChatsStatePlaces } from "@nido/core";
@@ -75,6 +75,15 @@ async function folderAt(folder: string): Promise<string> {
   return path.resolve(full);
 }
 
+/**
+ * The Nest ID and the first message key determine the chat ID so retries find the same chat
+ * even after the service restarts.
+ */
+function newChatId(nestId: string, key: string): string {
+  const hash = createHash("sha256").update(`${nestId}/${key}`).digest("hex");
+  return `CONV-${hash.slice(0, 24)}`;
+}
+
 /** A chat's title: its first message's first line, cut to fit. */
 function titleOf(text: string): string {
   const line = text.split(/\r?\n/).find((each) => each.trim()) ?? "";
@@ -89,6 +98,8 @@ export class ChatThreads {
   readonly #places: ChatsStatePlaces;
   #indexes = new Map<string, Promise<ChatIndex>>();
   #chats = new Map<string, Promise<Chat>>();
+  /** Requests for the same chat ID wait for each other so only one creates the chat. */
+  #making = new Map<string, Promise<NewThreadAnswer>>();
 
   constructor(private readonly options: ChatThreadsOptions) {
     this.#places = chatsStatePlaces(options.host.stateFolder);
@@ -104,9 +115,38 @@ export class ChatThreads {
     );
   }
 
-  /** Makes a chat in `folder` and sends its first message, which makes its transcript. */
+  /**
+   * Creates a chat in `folder` and starts its transcript with the first message.
+   * Retrying with the same key in the same Nest returns the existing chat.
+   */
   async create(nestId: string, body: NewThreadBody): Promise<NewThreadAnswer> {
+    const id = newChatId(nestId, body.message.key);
+    const earlier = this.#making.get(id);
+    const making = (async () => {
+      await earlier?.catch(() => {});
+      return this.#create(nestId, id, body);
+    })();
+    this.#making.set(id, making);
+    try {
+      return await making;
+    } finally {
+      if (this.#making.get(id) === making) this.#making.delete(id);
+    }
+  }
+
+  async #create(nestId: string, id: string, body: NewThreadBody): Promise<NewThreadAnswer> {
     const index = await this.#index(nestId);
+    if (!index.listChats({ archived: true }).some((chat) => chat.id === id)) {
+      await this.#make(nestId, id, body, index);
+    }
+    const chat = await this.#open(nestId, id);
+    // For a key it has already seen, send returns the original result without starting another turn.
+    const { ended: _, ...message } = await chat.send(body.message);
+    return { thread: await this.#head(nestId, this.#entry(index, id), chat), message };
+  }
+
+  /** Saves the chat state and indexes the empty transcript before the first send. */
+  async #make(nestId: string, id: string, body: NewThreadBody, index: ChatIndex): Promise<void> {
     if (!this.options.hasAgent(body.choice.agent)) {
       throw new ChatsRequestError("agent-not-found", `Chats has no agent "${body.choice.agent}".`);
     }
@@ -116,7 +156,7 @@ export class ChatThreads {
     const folder = await folderAt(body.folder);
     const transcript: Transcript = {
       head: {
-        id: `CONV-${randomBytes(12).toString("hex")}`,
+        id,
         title: titleOf(body.message.text),
         // Item addresses for folders in a Nest arrive with the host's `itemAddress`.
         folder: await transcriptFolder({ itemAddress: async () => null }, folder),
@@ -125,7 +165,6 @@ export class ChatThreads {
       },
       turns: [],
     };
-    const id = transcript.head.id;
     await writeThreadState(this.#places.thread(nestId, id), {
       version: 1,
       sessions: [],
@@ -133,11 +172,6 @@ export class ChatThreads {
       next: body.choice,
     });
     index.indexTranscript(indexedTranscript(transcript));
-    const opened = this.options.engine.open({ nestId, transcript, index });
-    this.#chats.set(this.#key(nestId, id), opened);
-    const chat = await opened;
-    const { ended: _, ...message } = await chat.send(body.message);
-    return { thread: await this.#head(nestId, this.#entry(index, id), chat), message };
   }
 
   /**

@@ -2,7 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { AgentOptionsAnswer, NewThreadAnswer, TimelineWindow } from "@nido/chats/contract";
+import type {
+  AgentOptionsAnswer,
+  NewThreadAnswer,
+  ThreadHead,
+  TimelineWindow,
+} from "@nido/chats/contract";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
@@ -428,6 +433,64 @@ describe("Chats routes, with the service and the fake agent", () => {
     });
     expect(extra.statusCode).toBe(400);
   });
+});
+
+describe("Retrying the first message in a new chat", () => {
+  test("returns the same chat for simultaneous requests and after a restart", async () => {
+    const setup = await setUp();
+    const threads = `/v1/nests/${setup.nestId}/chats/threads`;
+    const payload = { folder: setup.work, choice, message: { key: newKey(), text: "Say pong" } };
+    /** Each run restarts the API and Chats service with the same Home and state folder. */
+    const run = async (use: (app: FastifyInstance) => Promise<void>) => {
+      const service = await startService(setup.homePath, setup.stateFolder);
+      const app = await createApiApp({ homePath: setup.homePath, chatsSocket: service.socket });
+      try {
+        await use(app);
+      } finally {
+        await app.close();
+        await service.stop();
+      }
+    };
+    const send = async (app: FastifyInstance, body: object = payload) => {
+      const answer = await app.inject({ method: "POST", url: threads, payload: body });
+      expect(answer.statusCode).toBe(200);
+      return answer.json<NewThreadAnswer>();
+    };
+    /** Waits for each chat to finish at least one turn and go idle before counting turns. */
+    const settled = (app: FastifyInstance) =>
+      waitFor(
+        async () =>
+          (await app.inject({ method: "GET", url: threads })).json().threads as ThreadHead[],
+        (heads) => heads.every(({ state, turns }) => state === "idle" && turns > 0),
+        "The reply didn't end.",
+      ).then((heads) => heads.map(({ id, turns }) => ({ id, turns })));
+    try {
+      let first: NewThreadAnswer | null = null;
+      await run(async (app) => {
+        const [one, two] = await Promise.all([send(app), send(app)]);
+        expect(two.thread.id).toBe(one.thread.id);
+        expect(two.message).toEqual(one.message);
+        first = one;
+        expect(await settled(app)).toEqual([{ id: one.thread.id, turns: 1 }]);
+      });
+      await run(async (app) => {
+        const again = await send(app);
+        expect(again.thread.id).toBe(first!.thread.id);
+        expect(again.message).toEqual(first!.message);
+        // A different key starts a new chat even when the text is identical.
+        const other = await send(app, { ...payload, message: { key: newKey(), text: "Say pong" } });
+        expect(other.thread.id).not.toBe(again.thread.id);
+        expect(await settled(app)).toEqual(
+          expect.arrayContaining([
+            { id: again.thread.id, turns: 1 },
+            { id: other.thread.id, turns: 1 },
+          ]),
+        );
+      });
+    } finally {
+      await tearDown(setup);
+    }
+  }, 30_000);
 });
 
 describe("Chats routes without the service", () => {
