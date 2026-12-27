@@ -155,10 +155,12 @@ describe("SettingsWindow", () => {
     const section = within(page).getByRole("region", { name: "Contents mode" });
     const layout = within(section).getByRole("radiogroup", { name: "Layout" });
     expect(layout).toHaveAccessibleDescription(
-      "Show files and folders in Contents mode as a grid or a list. Folders with their own layout keep it.",
+      "Show files and folders in Contents mode as a grid or a list. Changing the default layout won't affect layouts you chose for individual folders.",
     );
-    const note = within(section).getByText("Folders with their own layout keep it.");
-    expect(note).toHaveClass("nido-settings-meta");
+    const note = within(section).getByText(
+      "Changing the default layout won't affect layouts you chose for individual folders.",
+    );
+    expect(note).toHaveClass("nido-settings-note");
     // No folder has its own layout, so there's nothing to reset.
     expect(within(section).queryByRole("button", { name: "Reset selections" })).toBeNull();
     expect(within(layout).getByRole("radio", { name: "Grid" })).toBeChecked();

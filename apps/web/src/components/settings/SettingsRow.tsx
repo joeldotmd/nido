@@ -5,7 +5,7 @@ type SettingsRowProps = {
   title: ReactNode;
   /** A short line under the title, smaller and muted. */
   description?: ReactNode;
-  /** Under the description, at the Small meta level, such as a note and its button. */
+  /** Under the description, at the Note level, such as a note and its button. */
   note?: ReactNode;
   /** Ids for the title and description, so the control can be named and described by them. */
   titleId?: string;

@@ -717,7 +717,7 @@ export const SETTING_TEXT = {
   "contents.layout": {
     title: "Layout",
     description: "Show files and folders in Contents mode as a grid or a list.",
-    note: "Folders with their own layout keep it.",
+    note: "Changing the default layout won't affect layouts you chose for individual folders.",
   },
   // Not a row of its own: the Layout row's Reset selections button lists and clears it.
   "contents.folderLayouts": {

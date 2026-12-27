@@ -1003,7 +1003,7 @@
     font-weight: 400;
   }
 
-  /* The Settings pages' five type levels; every Settings page uses these, not its own sizes. */
+  /* The Settings pages' six type levels; every Settings page uses these, not its own sizes. */
   .nido-settings-page-title {
     font-size: var(--type-ui-title);
     font-weight: 600;
@@ -1021,6 +1021,12 @@
   }
   .nido-settings-description {
     font-size: var(--type-ui-sm);
+    font-weight: 400;
+    line-height: var(--type-ui-line);
+    color: var(--muted-foreground);
+  }
+  .nido-settings-note {
+    font-size: var(--type-ui-xs);
     font-weight: 400;
     line-height: var(--type-ui-line);
     color: var(--muted-foreground);

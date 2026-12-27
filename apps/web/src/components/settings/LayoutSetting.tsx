@@ -63,7 +63,7 @@ export function LayoutSetting() {
         titleId={titleId}
         descriptionId={descriptionId}
         note={
-          <p id={noteId} className="nido-settings-meta mt-1">
+          <p id={noteId} className="nido-settings-note mt-1">
             {note}
           </p>
         }

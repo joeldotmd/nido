@@ -107,7 +107,7 @@ Exception, decided 2026-12-12: the floating "New" pill over a list on a phone (`
 
 ## Settings Page Type
 
-Settings pages use five type levels, through the `nido-settings-*` classes in `styles/globals.css`. Never set sizes on a Settings page manually; the Settings sidebar keeps its navigation type.
+Settings pages use six type levels, through the `nido-settings-*` classes in `styles/globals.css`. Never set sizes on a Settings page manually; the Settings sidebar keeps its navigation type.
 
 | Level           | Class                           | Token        | Style                   |
 | --------------- | ------------------------------- | ------------ | ----------------------- |
@@ -115,6 +115,7 @@ Settings pages use five type levels, through the `nido-settings-*` classes in `s
 | Section heading | `nido-settings-section-heading` | `ui-heading` | semibold, divider under |
 | Row title       | `nido-settings-row-title`       | `ui-base`    | medium                  |
 | Description     | `nido-settings-description`     | `ui-sm`      | regular, muted          |
+| Note            | `nido-settings-note`            | `ui-xs`      | regular, muted          |
 | Small meta      | `nido-settings-meta`            | `ui-sm`      | regular                 |
 
 ## Interaction Cursors
