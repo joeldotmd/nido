@@ -8,6 +8,7 @@ import {
 } from "../index/records";
 import {
   transcriptSchema,
+  type PlanRowEntry,
   type Transcript,
   type TranscriptRow,
   type TranscriptTurn,
@@ -164,6 +165,17 @@ function addMarker(turns: OpenTurn[], marker: Marker, heading: string, region: s
         "Unable to read the chat transcript: a notice must contain one line of text.",
       );
     turn.rows.push({ kind: "notice", tone, text: unescapeText(block[0] ?? "") });
+  } else if (name === "plan") {
+    const doing = values.doing ?? [];
+    if (!Array.isArray(doing)) throw out("has a `doing` that isn't a list");
+    const entries = block.map((line, place): PlanRowEntry => {
+      const match = /^- \[([ x])\] (.*)$/s.exec(line);
+      if (!match) throw out("holds a line that isn't a to-do");
+      const status =
+        match[1] === "x" ? "completed" : doing.includes(place + 1) ? "in-progress" : "pending";
+      return { text: match[2] ?? "", status };
+    });
+    turn.rows.push({ kind: "plan", entries });
   } else {
     throw new TranscriptReadError(`The marker \`nido:${name}\` is unknown.`);
   }

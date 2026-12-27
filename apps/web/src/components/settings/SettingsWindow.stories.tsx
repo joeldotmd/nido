@@ -337,8 +337,8 @@ export const Features: Story = {
 };
 
 /**
- * In Chats → Conversation, the defaults are “Morphing mark” for Activity indicator and
- * “Answer only” for Finished replies.
+ * In Chats → Conversation, the defaults are “Morphing mark” for Activity indicator, “Answer only”
+ * for Finished replies, “In the reply” for To-do list placement and 5 steps for To-do list length.
  */
 export const Chats: Story = {
   decorators: Features.decorators,
@@ -363,6 +363,30 @@ export const Chats: Story = {
       within(conversation).getByText(
         "Choose which sections stay expanded after an agent finishes.",
       ),
+    ).toBeVisible();
+    const placement = within(conversation).getByRole("radiogroup", {
+      name: "To-do list placement",
+    });
+    await expect(within(placement).getByRole("radio", { name: "In the reply" })).toBeChecked();
+    await expect(
+      within(placement).getByRole("radio", { name: "Above the message box" }),
+    ).not.toBeChecked();
+    await expect(
+      within(placement).getByRole("radio", {
+        name: "In the reply, with a strip above the message box",
+      }),
+    ).not.toBeChecked();
+    await expect(
+      within(conversation).getByText("Where the agent's to-do list shows while it works."),
+    ).toBeVisible();
+    const length = within(conversation).getByRole("radiogroup", { name: "To-do list length" });
+    await expect(
+      within(length).getByRole("radio", { name: "5 steps around the current one" }),
+    ).toBeChecked();
+    await expect(within(length).getByRole("radio", { name: "Full list" })).not.toBeChecked();
+    await expect(within(length).getByRole("radio", { name: "One line" })).not.toBeChecked();
+    await expect(
+      within(conversation).getByText("How much of a long to-do list shows."),
     ).toBeVisible();
   },
 };

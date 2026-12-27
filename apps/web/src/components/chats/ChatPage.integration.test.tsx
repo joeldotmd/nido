@@ -9,6 +9,8 @@ import { demoAnswers } from "@/demo/demo-answers";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
 import { firstPage, renderNido } from "@/test/render-nido";
+import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
+import type { SettingsStreamState } from "@/settings/settings-stream";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
 const chatId = "CONV-000000000000000000000001";
@@ -470,5 +472,78 @@ describe("a request in a chat", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Fake agent" })).toBeNull());
     expect(screen.getByRole("textbox", { name: "Message Fake agent" })).toHaveValue("Hello");
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+});
+
+describe("the agent's to-do list", () => {
+  const askingId = "CONV-000000000000000000000002";
+  const asking = demoChatStreams[askingId] ?? [];
+  const asked = asking.findIndex((event) => event.type === "request");
+
+  /** Use the default settings except for the list placement. */
+  const placed = (placement: "in-reply" | "above-message-box" | "reply-and-strip") =>
+    ({
+      connection: "live",
+      ready: true,
+      snapshot: {
+        status: "ok",
+        revision: "0".repeat(64),
+        client: "web",
+        values: { ...DEFAULT_SETTING_VALUES, "chats.conversation.todoListPlacement": placement },
+        sources: DEFAULT_SETTING_SOURCES,
+        issues: [],
+      },
+    }) satisfies SettingsStreamState;
+
+  /** Show a three-step list while a permission request is pending. */
+  async function workingWithList(placement: Parameters<typeof placed>[0]) {
+    renderNido(`${nest}/chats/${askingId}`, placed(placement));
+    const stream = await chatStream();
+    for (const event of asking.slice(0, asked + 1)) act(() => stream.emit("chats", event));
+    const request = asking[asked];
+    if (request?.type !== "request") throw new Error("The demo chat asks nothing.");
+    act(() =>
+      stream.emit("chats", {
+        thread: askingId,
+        seq: request.seq + 1,
+        type: "item",
+        item: {
+          id: `${request.request.turnId}:plan`,
+          turnId: request.request.turnId,
+          kind: "plan",
+          entries: [
+            { text: "Read .env", status: "completed" },
+            { text: "Change the port to 4000", status: "in-progress" },
+            { text: "Restart the server", status: "pending" },
+          ],
+        },
+      }),
+    );
+    return screen.findByRole("region", { name: "Permission request" });
+  }
+
+  it("sits in the reply by default, with no strip above the box", async () => {
+    await workingWithList("in-reply");
+    const list = await screen.findByRole("region", { name: "To-do list" });
+    expect(within(list).getByText("1 of 3 steps completed")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Current step" })).toBeNull();
+  });
+
+  it("appears once above the permission request and collapses from its heading", async () => {
+    const card = await workingWithList("above-message-box");
+    const list = await screen.findByRole("region", { name: "To-do list" });
+    expect(screen.getAllByRole("region", { name: "To-do list" })).toHaveLength(1);
+    expect(list.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const heading = within(list).getByRole("button", { name: "1 of 3 steps completed" });
+    fireEvent.click(heading);
+    expect(within(list).queryByRole("listitem")).toBeNull();
+  });
+
+  it("stays in the reply while the strip shows the current step and progress", async () => {
+    await workingWithList("reply-and-strip");
+    const strip = await screen.findByRole("region", { name: "Current step" });
+    expect(within(strip).getByText("Change the port to 4000")).toBeInTheDocument();
+    expect(within(strip).getByText("1 of 3 done")).toBeInTheDocument();
+    expect(screen.getAllByRole("region", { name: "To-do list" })).toHaveLength(1);
   });
 });

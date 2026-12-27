@@ -1,8 +1,14 @@
 import type { StepDetail, TimelineItem, TurnRecord } from "@nido/chats/contract";
 import { ChatView } from "@nido/chats/screens";
+import { codeLines } from "@nido/ui/syntax";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@nido/ui/syntax", async (original) => {
+  const syntax = await original<typeof import("@nido/ui/syntax")>();
+  return { ...syntax, codeLines: vi.fn(syntax.codeLines) };
+});
 
 afterEach(cleanup);
 
@@ -183,4 +189,39 @@ describe("ChatView", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(row).toHaveFocus());
   });
+
+  it.each(["in-reply", "above-message-box", "reply-and-strip"] as const)(
+    "colors growing code as streaming while the reply has a to-do list (%s)",
+    async (todoListPlacement) => {
+      const list: TimelineItem[] = [
+        ...items,
+        {
+          id: `${turnId}:3`,
+          turnId,
+          kind: "plan",
+          entries: [{ text: "Check the code", status: "in-progress" }],
+        },
+        {
+          id: `${turnId}:4`,
+          turnId,
+          kind: "reply-text",
+          text: "```ts\nconst a = 1;\nconst b",
+        },
+      ];
+      vi.mocked(codeLines).mockClear();
+      render(
+        <ChatView
+          items={list}
+          working
+          agentName={() => "Claude Code"}
+          turns={[turn(null)]}
+          todoListPlacement={todoListPlacement}
+        />,
+      );
+      await waitFor(() => expect(codeLines).toHaveBeenCalled());
+      for (const [, , options] of vi.mocked(codeLines).mock.calls) {
+        expect(options).toEqual({ streaming: true });
+      }
+    },
+  );
 });

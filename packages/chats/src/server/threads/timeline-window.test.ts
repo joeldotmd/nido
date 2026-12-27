@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { ChatsEvent, PendingRequest, TurnRecord } from "../../contract";
+import {
+  type ChatsEvent,
+  ChatsLimits,
+  type PendingRequest,
+  TimelineWindowSchema,
+  type TurnRecord,
+} from "../../contract";
 import type { IndexedTurn } from "../index/records";
 import type { StepRecord } from "../thread-state/steps";
 import type { Transcript } from "../transcript/format";
@@ -188,6 +194,64 @@ describe("timelineWindow", () => {
     const oldest = timelineWindow(moment, [step], { before: `${first}:1`, limit: 2 });
     expect(oldest.items.map(({ id }) => id)).toEqual([`${first}:0`]);
     expect(oldest.hasMore).toBe(false);
+  });
+
+  test("keeps a long reply's to-do list in every window that shows the reply", () => {
+    const steps = Array.from({ length: 60 }, (_, n) => ({
+      kind: "step" as const,
+      title: `Step ${n + 1}`,
+    }));
+    const long: Transcript = {
+      ...transcript,
+      turns: [
+        {
+          record: turn(first, true),
+          agentName: "Claude Code",
+          rows: [
+            { kind: "message", text: "Fix login" },
+            { kind: "plan", entries: [{ text: "Fix it", status: "completed" }] },
+            ...steps,
+            { kind: "reply-text", text: "Fixed." },
+          ],
+        },
+        transcript.turns[1]!,
+      ],
+    };
+    const moment = { transcript: long, events: [], seq: 7 };
+    const latest = timelineWindow(moment, [], { limit: 50 });
+    // The list comes after the newest 50 rows even though the agent sent it near the start.
+    expect(latest.items).toHaveLength(51);
+    expect(latest.items.at(-2)?.id).toBe(`${first}:14`);
+    expect(latest.items.at(-1)).toMatchObject({ id: `${first}:1`, kind: "plan" });
+    expect(latest.hasMore).toBe(true);
+    // Page back from row 14 to get rows 13 through 0, including the list again at row 1.
+    const older = timelineWindow(moment, [], { before: `${first}:14`, limit: 50 });
+    expect(older.items.map(({ id }) => id)).toEqual(
+      Array.from({ length: 14 }, (_, n) => `${first}:${13 - n}`),
+    );
+    expect(older.hasMore).toBe(false);
+    // A window without the reply doesn't get its list.
+    const newest = timelineWindow(moment, [], { limit: 1 });
+    expect(newest.items.map(({ id }) => id)).toEqual([`${second}:0`]);
+    // The largest window still fits the contract with the added list.
+    const largest = timelineWindow(
+      {
+        ...moment,
+        transcript: {
+          ...long,
+          turns: [
+            {
+              ...long.turns[0]!,
+              rows: [...long.turns[0]!.rows, ...Array(200).fill(steps[0])],
+            },
+          ],
+        },
+      },
+      [],
+      { limit: ChatsLimits.windowItems },
+    );
+    expect(largest.items).toHaveLength(ChatsLimits.windowItems + 1);
+    expect(TimelineWindowSchema.safeParse(largest).success).toBe(true);
   });
 
   test("gives nothing before an item the chat doesn't have", () => {

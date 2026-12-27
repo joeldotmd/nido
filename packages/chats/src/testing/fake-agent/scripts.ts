@@ -20,6 +20,9 @@ export type FakeTool = {
   output: string;
 };
 
+/** An entry of the agent's to-do list, as Claude Code sends it from its to-do tool. */
+export type FakeTodo = { text: string; status: "pending" | "in_progress" | "completed" };
+
 export type ScriptStep =
   /** Reply text, sent in chunks of one message. */
   | { type: "say"; chunks: readonly string[] }
@@ -43,6 +46,8 @@ export type ScriptStep =
   | { type: "question"; message: string; header: string; choices: readonly string[] }
   /** A plan's entries, then Claude Code's "Approve Plan" request. Rejected, the turn ends. */
   | { type: "plan"; entries: readonly string[] }
+  /** The agent's to-do list, sent whole each time an entry changes. */
+  | { type: "todo"; entries: readonly FakeTodo[] }
   /** Waits this long, unless the turn is cancelled first. */
   | { type: "wait"; ms: number }
   /**
@@ -123,6 +128,23 @@ const startServer: FakeTool = {
 };
 
 /** Every script, by the name the program takes as its argument. */
+/** A to-do list of seven steps, the first `done` of them completed and the next one in progress. */
+const todoAt = (done: number): ScriptStep => ({
+  type: "todo",
+  entries: [
+    "Read answer.ts",
+    "Find every caller of answer",
+    "Change 41 to 42 in answer.ts",
+    "Run the tests",
+    "Add a test for the new answer",
+    "Run the tests again",
+    "Sum up the change",
+  ].map((text, place) => ({
+    text,
+    status: place < done ? "completed" : place === done ? "in_progress" : "pending",
+  })),
+});
+
 export const fakeAgentScripts = {
   /** A titled turn with a thought and a reply in three chunks. */
   reply: [
@@ -171,6 +193,28 @@ export const fakeAgentScripts = {
     { type: "plan", entries: ["Read answer.ts", "Change 41 to 42 in answer.ts"] },
     { type: "step", tool: editAnswer },
     { type: "say", chunks: ["done"] },
+  ],
+  /** A to-do list of seven steps, ticked off as it reads and runs the tests, all done at the end. */
+  todo: [
+    todoAt(0),
+    { type: "step", tool: readAnswer },
+    todoAt(1),
+    todoAt(2),
+    todoAt(3),
+    { type: "step", tool: runTests },
+    todoAt(7),
+    { type: "say", chunks: ["All seven steps are done."] },
+  ],
+  /** Pause at step four for 1m so tests can stop the reply before it finishes. */
+  "todo-slow": [
+    todoAt(0),
+    { type: "step", tool: readAnswer },
+    todoAt(1),
+    todoAt(2),
+    todoAt(3),
+    { type: "say", chunks: ["Running the tests now."] },
+    { type: "wait", ms: 60_000 },
+    todoAt(7),
   ],
   /** A reply that starts, then a turn that fails. */
   error: [
@@ -264,7 +308,11 @@ export const fakeAgentScripts = {
     { type: "say", chunks: ["The server stopped."] },
   ],
   /** A reply that starts, then a turn that never ends, even when cancelled. */
-  stuck: [{ type: "say", chunks: ["Working on it"] }, { type: "hang" }],
+  stuck: [
+    { type: "todo", entries: [{ text: "Take your time", status: "in_progress" }] },
+    { type: "say", chunks: ["Working on it"] },
+    { type: "hang" },
+  ],
   /** A turn that never sends anything and never ends, even when cancelled. */
   silent: [{ type: "hang" }],
   /** A reply that starts, then a program that dies. */

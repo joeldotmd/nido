@@ -7,6 +7,7 @@ import {
   summaryWords,
 } from "../client/reply-folds";
 import type { ChatStatus } from "../client/status-words";
+import { type TodoListLength, type TodoListPlacement, placeTodoLists } from "../client/todo-list";
 import type { TimelineItem, TurnRecord } from "../contract";
 import { RecordRow } from "./RecordRow";
 import { ReplyText } from "./ReplyText";
@@ -15,6 +16,7 @@ import { type LoadStep, StepBlock, type StepLoadError, StepSheet } from "./StepD
 import { StepRow } from "./StepRow";
 import { SummaryRow } from "./SummaryRow";
 import { ThinkingRow } from "./ThinkingRow";
+import { TodoList } from "./TodoList";
 
 const column = "mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
 const bubble =
@@ -47,8 +49,8 @@ const inRun = (part: Part | undefined): part is RunItem =>
  * in backticks shows as code. It wraps onto more lines when it's long. The other rows (other
  * notices and the rest) come with the changes that draw them. While the agent works, the status
  * line (`StatusLine`) ends the chat: "Running tests · 12s". `items` null: still loading, so a
- * bubble and a few lines of reply in outline, in the same places. While the chat is `working`, a
- * reply that is the last row is still coming in.
+ * bubble and a few lines of reply in outline, in the same places. While the chat is `working`,
+ * reply text is still coming in if it's the last row apart from the to-do list.
  *
  * With `loadStep`, clicking a finished step on desktop toggles its details (`StepBlock`) inside
  * the same list item. Several steps can stay open. On phones, tapping a step opens `StepSheet`
@@ -59,6 +61,9 @@ const inRun = (part: Part | undefined): part is RunItem =>
  * the notes or each group of steps gets its own summary. The answer, errors, and any denial
  * that stopped the reply stay visible. A summary expands inline unless the phone can show
  * step details, in which case it opens the Summary sheet for the entire reply.
+ *
+ * The to-do list stays outside the summary of a finished reply. `placeTodoLists` decides
+ * where it appears in the reply, and `todoListLength` controls how many steps to show.
  */
 export function ChatView({
   items,
@@ -72,6 +77,8 @@ export function ChatView({
   stepLoadError = () => null,
   turns,
   finishedReplies = "answer-only",
+  todoListPlacement = "in-reply",
+  todoListLength = "around-current",
 }: {
   items: readonly TimelineItem[] | null;
   /** Whether the agent is still answering. */
@@ -92,6 +99,8 @@ export function ChatView({
   turns?: readonly TurnRecord[];
   /** Whether notes stay visible when steps fold. */
   finishedReplies?: FinishedReplies;
+  todoListPlacement?: TodoListPlacement;
+  todoListLength?: TodoListLength;
 }) {
   const ids = useId();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -128,11 +137,21 @@ export function ChatView({
   }
   // A denied step never ran, and the record row after it says so. A thought that ended with no
   // text has nothing to open; one that has just begun has no text yet, and says "Thinking".
-  const shown = items.filter(
-    (item) =>
-      !(item.kind === "step" && item.status === "denied") &&
-      !(item.kind === "thinking" && item.endedAt !== null && item.text === ""),
+  const shown = placeTodoLists(
+    items.filter(
+      (item) =>
+        !(item.kind === "step" && item.status === "denied") &&
+        !(item.kind === "thinking" && item.endedAt !== null && item.text === ""),
+    ),
+    turns ?? [],
+    todoListPlacement,
   );
+  // Only the active reply can show an activity indicator on a step.
+  const runningTurn = working
+    ? (turns?.find(({ endedAt }) => endedAt === null)?.id ?? shown.at(-1)?.turnId)
+    : undefined;
+  // By default, the list appears after the text even while the agent is writing it.
+  const newestId = shown.findLast(({ kind }) => kind !== "plan")?.id;
   const folds = turns ? replyFolds(shown, turns, finishedReplies) : [];
   const foldOf = new Map(folds.flatMap((fold) => fold.items.map((item) => [item.id, fold])));
   // Render each summary once, in place of its first item.
@@ -237,6 +256,17 @@ export function ChatView({
           </p>
         );
       }
+      if (item.kind === "plan") {
+        return (
+          <TodoList
+            key={item.id}
+            entries={item.entries}
+            length={todoListLength}
+            working={item.turnId === runningTurn}
+            indicator={indicator}
+          />
+        );
+      }
       if (item.kind === "record") {
         return (
           <RecordRow
@@ -272,7 +302,7 @@ export function ChatView({
       }
       // A reply's row arrives empty and grows with its text.
       if (item.kind === "reply-text" && item.text !== "") {
-        const streaming = working && item.id === shown.at(-1)?.id;
+        const streaming = working && item.id === newestId;
         return (
           <div key={item.id} className="contents" {...tracksFocus(item.id)}>
             <ReplyText text={item.text} streaming={streaming} />

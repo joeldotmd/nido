@@ -24,6 +24,7 @@ import { readSteps } from "../thread-state/steps";
 import { transcriptPath } from "../transcript/place";
 import type { Transcript } from "../transcript/format";
 import { readTranscript } from "../transcript/read";
+import { timelineWindow } from "../threads/timeline-window";
 import type { Chat } from "./chat";
 import { ChatsEngine } from "./engine";
 import { handOffSentence } from "./hand-off";
@@ -256,6 +257,36 @@ test("a turn runs with the fake agent, from the message to the end marker", asyn
   expect(await readEvents(places())).toEqual([]);
   expect(chat.events.since()).toEqual([]);
   expect(logged).toEqual([]);
+});
+
+test("the agent's last to-do list is in the transcript, so the chat shows it after a reload", async () => {
+  const { chat, events } = await openChat("todo");
+  const { turnId, ended } = await send(chat, "Make the answer 42");
+  await within(ended);
+
+  const lists = events.flatMap((event) =>
+    event.type === "item" && event.item.kind === "plan" ? [event.item] : [],
+  );
+  // All updates reuse the first list’s row ID.
+  expect(new Set(lists.map(({ id }) => id))).toEqual(new Set([`${turnId}:1`]));
+  const last = lists.at(-1);
+  expect(last?.entries).toHaveLength(7);
+  expect(last?.entries.every(({ status }) => status === "completed")).toBe(true);
+
+  // A reload reads the transcript and the saved steps: the live events are gone.
+  const transcript = await readNestTranscript();
+  expect(transcript.turns[0]?.rows.map(({ kind }) => kind)).toEqual([
+    "message",
+    "plan",
+    "step",
+    "step",
+    "reply-text",
+  ]);
+  expect(await readEvents(places())).toEqual([]);
+  const window = timelineWindow({ transcript, events: [], seq: 0 }, await readSteps(places()), {
+    limit: 50,
+  });
+  expect(window.items.find(({ kind }) => kind === "plan")).toEqual(last);
 });
 
 test("saves command output from version 1 _meta fields as the step response", async () => {
@@ -752,6 +783,7 @@ test("an agent that doesn't end a stopped turn is stopped, and the next turn sta
   const transcript = await readNestTranscript();
   expect(transcript.turns[0]?.rows).toEqual([
     { kind: "message", text: "Take your time" },
+    { kind: "plan", entries: [{ text: "Take your time", status: "in-progress" }] },
     { kind: "reply-text", text: "Working on it" },
   ]);
 
@@ -824,6 +856,8 @@ test(
         "interrupted",
         [
           { kind: "message", text: "Take your time" },
+          // Recover the unsaved list and the rows that followed it from live events.
+          { kind: "plan", entries: [{ text: "Take your time", status: "in-progress" }] },
           { kind: "reply-text", text: "Working on it" },
         ],
       ],

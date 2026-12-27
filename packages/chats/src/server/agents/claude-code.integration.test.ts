@@ -15,11 +15,13 @@ import {
   claudeCodeAnswer,
   claudeCodeCommand,
   claudeCodeStartMode,
+  claudeCodeTodoTools,
   claudeCodeV1Capabilities,
   findClaudeProgram,
   readClaudeProgram,
   reportedClaudeCodeSettings,
 } from "./claude-code";
+import { userSetsClaudeVariable } from "./claude-user-settings";
 
 // Claude Code's turns, written in its adapter's messages (`testing/fixtures/claude-code/`), replayed
 // through the fake agent with the real drivers. The replay fails any request that differs from what
@@ -216,9 +218,11 @@ const adapter = {
 };
 
 describe("Claude Code's adapter, as installed", () => {
-  test("runs with the machine's claude, marked as an adapter's agent, asking for its thinking", () => {
+  test("configures the adapter to use the installed claude with thinking summaries and to-do tools", () => {
     const program = { path: "/usr/local/bin/claude", version: null };
-    expect(claudeCodeCommand(program, adapter, { askForThinking: true })).toEqual({
+    expect(
+      claudeCodeCommand(program, adapter, { askForThinking: true, askForTodoTools: true }),
+    ).toEqual({
       command: process.execPath,
       args: adapter.args,
       env: {
@@ -226,14 +230,43 @@ describe("Claude Code's adapter, as installed", () => {
         CLAUDE_CODE_EXECUTABLE: "/usr/local/bin/claude",
         CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
         CLAUDE_CODE_THINKING_DISPLAY: "summarized",
+        CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
       },
     });
-    // The user's own value then reaches it from the environment, or from their settings.
-    expect(claudeCodeCommand(program, adapter, { askForThinking: false }).env).toEqual({
+    // The user's own values then reach it from the environment, or from their settings.
+    expect(
+      claudeCodeCommand(program, adapter, { askForThinking: false, askForTodoTools: false }).env,
+    ).toEqual({
       FROM_ENTRY: "1",
       CLAUDE_CODE_EXECUTABLE: "/usr/local/bin/claude",
       CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
     });
+  });
+});
+
+describe("Claude Code's task tools", () => {
+  test.each([
+    ["for every folder", (home: string) => path.join(home, ".claude", "settings.json")],
+    [
+      "for the chat's folder",
+      (_: string, chat: string) => path.join(chat, ".claude", "settings.json"),
+    ],
+  ])("stay as the user set them in their Claude Code settings, %s", async (_, file) => {
+    const home = await mkdtemp(path.join(tmpdir(), "nido-claude-"));
+    const chat = await mkdtemp(path.join(tmpdir(), "nido-claude-"));
+    folders.push(home, chat);
+    const program = { path: "/usr/local/bin/claude", version: null };
+    const launch = async () => {
+      const askForTodoTools = !(await userSetsClaudeVariable(claudeCodeTodoTools, chat, {}, home));
+      return claudeCodeCommand(program, adapter, { askForThinking: false, askForTodoTools }).env;
+    };
+    expect(await launch()).toMatchObject({ CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" });
+
+    const settings = file(home, chat);
+    await mkdir(path.dirname(settings), { recursive: true });
+    await writeFile(settings, JSON.stringify({ env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: "0" } }));
+    // Omit the variable so Claude Code can read "0" from settings.
+    expect(await launch()).not.toHaveProperty("CLAUDE_CODE_ENABLE_TODO_TOOLS");
   });
 });
 

@@ -410,6 +410,8 @@ export const settingsGroups: readonly SettingsGroup[] = [
             blocks: [
               { kind: "setting", setting: "chats.conversation.activityIndicator" },
               { kind: "setting", setting: "chats.conversation.finishedReplies" },
+              { kind: "setting", setting: "chats.conversation.todoListPlacement" },
+              { kind: "setting", setting: "chats.conversation.todoListLength" },
             ],
           },
         ],

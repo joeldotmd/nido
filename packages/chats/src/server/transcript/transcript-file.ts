@@ -1,6 +1,6 @@
 import type { ChatsHost } from "../host";
 import type { IndexedTurn } from "../index/records";
-import type { Transcript, TranscriptRow, TranscriptTurn } from "./format";
+import type { PlanRowEntry, Transcript, TranscriptRow, TranscriptTurn } from "./format";
 import { transcriptPath } from "./place";
 import { oneLine } from "./markers";
 import { transcriptText, trimBlankLines } from "./write";
@@ -70,6 +70,15 @@ export class TranscriptFile {
   async step(turnId: string, rows: readonly ReplyRow[]): Promise<void> {
     this.#add(this.#openTurn(turnId), rows);
     return this.#write();
+  }
+
+  /**
+   * Update the existing list in memory. The next transcript write saves it in the same row
+   * so later rows keep their IDs.
+   */
+  plan(turnId: string, entries: readonly PlanRowEntry[]): void {
+    const row = this.#openTurn(turnId).rows.findLast(({ kind }) => kind === "plan");
+    if (row?.kind === "plan") row.entries = entries.map((entry) => ({ ...entry }));
   }
 
   /** At the end of the turn: the reply's last text, then the end marker with the turn's record. */

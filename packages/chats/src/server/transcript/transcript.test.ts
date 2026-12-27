@@ -118,6 +118,48 @@ describe("the transcript's format", () => {
     expect(readTranscript(text).turns[0]?.rows).toEqual(failed.rows);
   });
 
+  test("keeps the agent's to-do list as a checklist, with the step in progress in its marker", () => {
+    const rows: TranscriptTurn["rows"] = [
+      { kind: "message", text: "Fix the redirect" },
+      {
+        kind: "plan",
+        entries: [
+          { text: "Read `src/login.ts`", status: "completed" },
+          { text: "Fix the cookie check", status: "in-progress" },
+          { text: "Run the tests", status: "pending" },
+        ],
+      },
+      { kind: "step", title: "Read `src/login.ts`" },
+    ];
+    const text = transcriptText({ head, turns: [{ ...failed, rows }] });
+    expect(text).toContain(
+      [
+        "<!-- nido:plan doing=[2] -->",
+        "- [x] Read `src/login.ts`",
+        "- [ ] Fix the cookie check",
+        "- [ ] Run the tests",
+        "",
+        "<!-- nido:steps -->",
+      ].join("\n"),
+    );
+    expect(readTranscript(text).turns[0]?.rows).toEqual(rows);
+  });
+
+  test("preserves Unicode line and paragraph separators in to-do entries", () => {
+    const rows: TranscriptTurn["rows"] = [
+      { kind: "message", text: "Fix the redirect" },
+      {
+        kind: "plan",
+        entries: [
+          { text: "Run the\u2028tests", status: "completed" },
+          { text: "Sum\u2029up", status: "pending" },
+        ],
+      },
+    ];
+    const text = transcriptText({ head, turns: [{ ...failed, rows }] });
+    expect(readTranscript(text).turns[0]?.rows).toEqual(rows);
+  });
+
   test("keeps `-->` in a value from ending its marker", () => {
     const text = transcriptText(transcript);
     expect(text).toContain('model="odd --\\u003e model"');

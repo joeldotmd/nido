@@ -51,7 +51,7 @@ import {
   type EngineOptions,
 } from "./options";
 import type { AgentProcesses } from "./processes";
-import { arrivedRows, isOpenTurn } from "./recover";
+import { arrivedRows, isOpenTurn, newerList } from "./recover";
 import type { SessionChoice } from "./sessions";
 import { TurnTimeline } from "./timeline";
 
@@ -398,6 +398,8 @@ export class Chat {
     saved: readonly ChatsEvent[],
     prompted: boolean,
   ): Promise<TurnRecord> {
+    const list = newerList(turn, saved);
+    if (list) this.parts.file.plan(turn.record.id, list);
     return this.#end(
       { ...turn.record, checkpointBefore: null, checkpointAfter: null, agentFiles: [] },
       "interrupted",

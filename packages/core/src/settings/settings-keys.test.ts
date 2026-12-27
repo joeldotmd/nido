@@ -43,6 +43,8 @@ describe("createSettingsJsonSchema", () => {
       "appearance.toastPosition",
       "chats.conversation.activityIndicator",
       "chats.conversation.finishedReplies",
+      "chats.conversation.todoListLength",
+      "chats.conversation.todoListPlacement",
       "contents.folderLayouts",
       "contents.layout",
       "editor.openInNewTab",
@@ -163,6 +165,21 @@ describe("createSettingsJsonSchema", () => {
         "pages.plusClick": own,
         "explorer.plusClick": own,
         "projects.plusClick": own,
+      },
+    });
+  });
+
+  test("defaults to showing five steps around the current step in the reply", () => {
+    expect(createSettingsJsonSchema()).toMatchObject({
+      properties: {
+        "chats.conversation.todoListPlacement": {
+          enum: ["in-reply", "above-message-box", "reply-and-strip"],
+          default: "in-reply",
+        },
+        "chats.conversation.todoListLength": {
+          enum: ["around-current", "full", "one-line"],
+          default: "around-current",
+        },
       },
     });
   });

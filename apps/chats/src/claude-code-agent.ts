@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import {
   AgentStartError,
   claudeCodeCommand,
+  claudeCodeTodoTools,
   claudeCodeStartMode,
   claudeCodeStartNotice,
   claudeProgramEnv,
@@ -73,15 +74,14 @@ export function claudeCodeServiceAgent({
           throw new AgentStartError(`Unable to start this reply: ${name} isn't installed in Chats`);
         }
         const program = await readClaudeProgram(found);
-        // Request thinking summaries unless the user already chose a display mode.
-        const askForThinking = !(await userSetsClaudeVariable(
-          claudeCodeThinkingDisplay,
-          cwd,
-          env,
-          home,
-        ));
+        // Request thinking summaries and the task tools unless the user already set them.
+        const unset = async (name: string) => !(await userSetsClaudeVariable(name, cwd, env, home));
+        const [askForThinking, askForTodoTools] = await Promise.all([
+          unset(claudeCodeThinkingDisplay),
+          unset(claudeCodeTodoTools),
+        ]);
         return startProcess({
-          ...claudeCodeCommand(program, adapter, { askForThinking }),
+          ...claudeCodeCommand(program, adapter, { askForThinking, askForTodoTools }),
           cwd,
           log,
         });

@@ -102,13 +102,7 @@ function VisibleLine({ status, indicator }: { status: ChatStatus; indicator: Act
       data-indicator={indicator}
       className="text-ui-sm text-muted-foreground flex min-h-7.5 min-w-0 items-center gap-2 max-sm:min-h-9"
     >
-      <span className="inline-flex size-4 shrink-0 items-center justify-center">
-        {indicator === "dot" ? (
-          <span className="nido-status-dot" />
-        ) : (
-          <span className="nido-status-mark" style={markShapes} />
-        )}
-      </span>
+      <ActivityMark indicator={indicator} />
       <span dir="auto" className="text-foreground min-w-0 truncate">
         {status.words}
       </span>
@@ -116,5 +110,20 @@ function VisibleLine({ status, indicator }: { status: ChatStatus; indicator: Act
         · <span>{time.text}</span>
       </span>
     </p>
+  );
+}
+
+/**
+ * The status line and the current to-do step share the same 16px activity indicator.
+ */
+export function ActivityMark({ indicator }: { indicator: ActivityIndicator }) {
+  return (
+    <span aria-hidden="true" className="inline-flex size-4 shrink-0 items-center justify-center">
+      {indicator === "dot" ? (
+        <span className="nido-status-dot" />
+      ) : (
+        <span className="nido-status-mark" style={markShapes} />
+      )}
+    </span>
   );
 }
