@@ -5,6 +5,7 @@ export * from "./basics";
 export * from "./events";
 export * from "./installs";
 export * from "./limits";
+export * from "./search";
 export * from "./thread";
 export * from "./timeline";
 export * from "./turn";

@@ -26,6 +26,7 @@ import type { ChatsEvent } from "./events";
 import type { AgentInstallEvent, InstallEnd, InstallFailureReason, InstallStep } from "./installs";
 import type { ThreadHead, ThreadState } from "./thread";
 import type { PendingRequest, RequestAnswer, TimelineItem } from "./timeline";
+import type { ChatMatch, ChatSearchAnswer } from "./search";
 import type { TurnRecord, TurnStatus } from "./turn";
 
 type Guard<T> = (value: unknown) => value is T;
@@ -295,6 +296,22 @@ export function isTimelineWindow(value: unknown): value is TimelineWindow {
     isBoolean(value.hasMore) &&
     isCount(value.seq)
   );
+}
+
+function isChatMatch(value: unknown): value is ChatMatch {
+  return (
+    isRecord(value) &&
+    isString(value.itemId) &&
+    isString(value.turnId) &&
+    isCount(value.place) &&
+    isString(value.text) &&
+    isCount(value.start) &&
+    isCount(value.length)
+  );
+}
+
+export function isChatSearchAnswer(value: unknown): value is ChatSearchAnswer {
+  return isRecord(value) && isCount(value.total) && isArrayOf(value.matches, isChatMatch);
 }
 
 export function isStopAnswer(value: unknown): value is StopAnswer {

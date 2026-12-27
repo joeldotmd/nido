@@ -4,6 +4,8 @@ import path from "node:path";
 import { chatsStatePlaces, type ChatsStatePlaces } from "@nido/core";
 import {
   ChatsLimits,
+  type ChatSearchAnswer,
+  type ChatSearchQuery,
   type ChatsEvent,
   type ChatsEventsQuery,
   type FolderCheckAnswer,
@@ -35,6 +37,7 @@ import type { Transcript } from "../transcript/format";
 import { oneLine } from "../transcript/markers";
 import { expandHome, transcriptFolder, transcriptPath } from "../transcript/place";
 import { indexedTranscript, readTranscript } from "../transcript/read";
+import { searchChat } from "./chat-search";
 import { ChatsRequestError } from "./request-error";
 import { openRequests, timelineWindow, type ChatMoment } from "./timeline-window";
 
@@ -88,7 +91,7 @@ function titleOf(text: string): string {
 
 /**
  * The chats of every Nest as the routes see them: each Nest's list from its chat index, and each
- * chat opened in the engine on first use, which starts its agent again and picks up its session.
+ * chat opened in the engine on first use. Opening a chat can resume a saved agent session.
  */
 export class ChatThreads {
   readonly #places: ChatsStatePlaces;
@@ -198,6 +201,11 @@ export class ChatThreads {
     const chat = await this.#open(nestId, id);
     const { ended: _, ...answer } = await chat.send(body);
     return answer;
+  }
+
+  /** Opens the chat so search includes reply text still arriving from the agent. */
+  async search(nestId: string, id: string, query: ChatSearchQuery): Promise<ChatSearchAnswer> {
+    return searchChat((await this.#open(nestId, id)).live(), query);
   }
 
   /** Stops the running turn. */

@@ -18,6 +18,8 @@ import { ChatsRequestError, type AgentInstalls, type ChatThreads } from "@nido/c
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import type { ChatsServiceAgent } from "./agents.js";
+import { checked } from "./checked.js";
+import { registerSearchRoute } from "./search-route.js";
 
 type ChatsRoutesOptions = {
   threads: ChatThreads;
@@ -30,14 +32,6 @@ const ThreadParamsSchema = NestParamsSchema.extend({ id: ConversationIdSchema })
 const RequestParamsSchema = ThreadParamsSchema.extend({ requestId: KeySchema });
 const AgentParamsSchema = z.strictObject({ agentId: AgentIdSchema });
 const StepParamsSchema = ThreadParamsSchema.extend({ stepId: ItemIdSchema });
-
-/** `value` checked by `schema`, or an `invalid-request` error. */
-function checked<Schema extends z.ZodType>(schema: Schema, value: unknown): z.output<Schema> {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success)
-    throw new ChatsRequestError("invalid-request", "Unable to read the request.");
-  return parsed.data;
-}
 
 /** How long the browser waits before it reconnects after the stream drops. */
 const retryMs = 2_000;
@@ -78,6 +72,8 @@ export function registerChatsRoutes(
     const { nestId, id } = checked(ThreadParamsSchema, request.params);
     return threads.timeline(nestId, id, checked(TimelineQuerySchema, request.query));
   });
+
+  registerSearchRoute(app, threads);
 
   app.get(`${nestPath}/threads/:id/steps/:stepId`, async (request) => {
     const { nestId, id, stepId } = checked(StepParamsSchema, request.params);

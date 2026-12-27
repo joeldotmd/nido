@@ -22,6 +22,7 @@ import {
   ThreadListAnswerSchema,
   type TimelineItem,
   TimelineItemSchema,
+  ChatSearchAnswerSchema,
   TimelineQuerySchema,
   TimelineWindowSchema,
   type TurnRecord,
@@ -40,6 +41,7 @@ import {
   isThreadAnswer,
   isThreadListAnswer,
   isTimelineItem,
+  isChatSearchAnswer,
   isTimelineWindow,
   isTurnRecord,
 } from "./guards";
@@ -214,7 +216,7 @@ const stepAnswer = {
 
 type Case = { name: string; schema: z.ZodType; value: object; guard?: (value: unknown) => boolean };
 
-/** Every shape the server sends or takes, with the guard the browser checks it with. */
+/** Sample requests and responses, with browser guards where available. */
 const cases: Case[] = [
   {
     name: "thread list",
@@ -235,6 +237,15 @@ const cases: Case[] = [
     schema: TimelineWindowSchema,
     value: { items, turns: [turn], requests: [request], hasMore: true, seq: 23 },
     guard: isTimelineWindow,
+  },
+  {
+    name: "a chat's search answer",
+    schema: ChatSearchAnswerSchema,
+    value: {
+      total: 1,
+      matches: [{ itemId: `${turnId}:0`, turnId, place: 0, text: "Why?", start: 0, length: 3 }],
+    },
+    guard: isChatSearchAnswer,
   },
   {
     name: "send answer",
