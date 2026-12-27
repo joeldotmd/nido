@@ -66,9 +66,9 @@ function useNow(since: string): number {
  * 6s a loop; with `indicator` at `dot`, a dot that grows a soft ring and fades, about 1.5s a pulse.
  * With reduced motion either holds still. `status` null: the agent isn't working, so nothing shows.
  *
- * A screen reader hears each new status, and `replied` ("Claude Code replied") once the agent is
- * done, through a status region that stays when the line goes. The region holds the words alone,
- * so the timer is never announced; the line it duplicates is hidden from screen readers.
+ * The status region stays when the visible line disappears. It announces each new status,
+ * then `replied` if present, including the reason a reply ended early. It skips error rows.
+ * Screen readers ignore the visible line so they don't repeat the status or read the timer.
  */
 export function StatusLine({
   status,

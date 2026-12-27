@@ -235,9 +235,13 @@ export function claudeTooOldNotice(program: ClaudeProgram): ClaudeCodeNotice | n
  * resumes. Only the end of the message tells us to resume. "Then resume …" follows a reason
  * worth showing, such as a request to sign in to a gateway.
  */
-export function claudeCodeSessionAfterError(message: string): "interrupted" | "unusable" | null {
-  if (message.endsWith("Resume the session to continue.")) return "interrupted";
-  return message.endsWith("Then resume the session to continue.") ? "unusable" : null;
+export function claudeCodeSessionAfterError(message: string): { reason: string | null } | null {
+  // These endings match adapter version 0.120.1. If the wording changes, Chats will show
+  // the error and keep using a session that rejects every message.
+  if (message.endsWith("Resume the session to continue.")) return { reason: null };
+  const then = "Then resume the session to continue.";
+  // The next message resumes the session, so leave out the instruction.
+  return message.endsWith(then) ? { reason: message.slice(0, -then.length).trim() } : null;
 }
 
 /** Why Claude Code didn't start, for the notice in the chat. */

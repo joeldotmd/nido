@@ -76,11 +76,11 @@ export type EngineAgent = {
    */
   startMode?: string;
   /**
-   * Return `interrupted` to mark the reply as interrupted or `unusable` to show the error.
-   * Both make the next turn reconnect. Return null or omit this hook to show the error
-   * and keep the connection.
+   * Return `{ reason }` to reconnect on the next message and show the reason in the chat.
+   * With `{ reason: null }`, the reply counts as interrupted unless the user stopped it.
+   * Return null or omit this hook to show the original error and keep the connection.
    */
-  sessionAfterError?(message: string): "interrupted" | "unusable" | null;
+  sessionAfterError?(message: string): { reason: string | null } | null;
   /**
    * The process ID of the agent's own program when it still works on session `sessionId` with its
    * adapter gone, else null. Only an agent that can outlive its adapter has it.

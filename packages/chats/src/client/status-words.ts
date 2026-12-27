@@ -129,14 +129,18 @@ export function stepStatusWords(step: StepItem): string {
 }
 
 /**
- * What a screen reader hears once the agent finished: "Claude Code replied", or null when the
- * turn didn't finish (it stopped or failed, and the chat says so itself).
+ * Announce a complete reply or read the line explaining why it ended early.
+ * Return null when there's nothing to announce, including errors shown in a separate row.
  */
 export function repliedWords(
-  turn: Pick<TurnRecord, "id" | "status"> | undefined,
+  turn: Pick<TurnRecord, "id" | "status" | "stopReason"> | undefined,
   agentName: (turnId: string) => string,
 ): string | null {
-  return turn?.status === "finished" ? `${agentName(turn.id)} replied` : null;
+  if (!turn) return null;
+  const name = agentName(turn.id);
+  const end = replyEnd(turn, name);
+  if (end) return end.words;
+  return turn.status === "finished" ? `${name} replied` : null;
 }
 
 /** ACP's stop reasons for a reply the agent cut at its own limit. */

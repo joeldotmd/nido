@@ -180,10 +180,15 @@ describe("chatStatus", () => {
 });
 
 describe("repliedWords", () => {
-  test("says the agent replied once its turn finished, and nothing for any other end", () => {
+  test("announces a complete reply or explains why it ended early", () => {
     expect(repliedWords(turn("finished"), agentName)).toBe("Claude Code replied");
-    for (const ended of ["stopped", "failed", "interrupted", "refused", "limit"] as const) {
-      expect(repliedWords(turn(ended), agentName)).toBeNull();
+    expect(repliedWords(turn("stopped"), agentName)).toBe("Stopped");
+    expect(repliedWords({ ...turn("finished"), stopReason: "max_tokens" }, agentName)).toBe(
+      "Output limit reached. Try asking Claude Code to continue.",
+    );
+    // Screen readers don't announce the error row when a reply fails.
+    for (const other of ["failed", "running"] as const) {
+      expect(repliedWords(turn(other), agentName)).toBeNull();
     }
     expect(repliedWords(undefined, agentName)).toBeNull();
   });

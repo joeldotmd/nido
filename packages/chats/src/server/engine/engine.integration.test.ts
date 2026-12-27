@@ -1070,26 +1070,47 @@ test("a stored message that never started runs when the chat opens again", async
 });
 
 test.each([
-  ["interrupted", "interrupted"],
-  ["unusable", "failed"],
+  [null, "interrupted"],
+  ["The agent is busy.", "failed"],
 ] as const)(
-  "an error that leaves the session %s ends the reply as %s, and the next message starts the agent again",
-  async (session, status) => {
+  "losing the session with reason %p marks the reply as %s and restarts the agent on the next message",
+  async (reason, status) => {
     await writeNewThreadState();
     const agent: EngineAgent = {
       ...fakeAgent(["error", "reply"]),
-      sessionAfterError: () => session,
+      sessionAfterError: () => ({ reason }),
     };
     const { chat } = await startEngine(agent, { head, turns: [] });
     expect((await within((await send(chat, "Ping")).ended)).status).toBe(status);
     const notices = (await readNestTranscript()).turns[0]?.rows.filter(
       ({ kind }) => kind === "notice",
     );
-    expect(notices).toHaveLength(session === "interrupted" ? 0 : 1);
+    expect(notices).toEqual(
+      reason === null ? [] : [expect.objectContaining({ tone: "error", text: reason })],
+    );
     // The fake agent switches from "error" to "reply" only when it starts again.
     expect((await within((await send(chat, "Ping again")).ended)).status).toBe("finished");
   },
 );
+
+test("a session error after Stop leaves the reply stopped with no error row", async () => {
+  await writeNewThreadState();
+  const agent: EngineAgent = {
+    ...fakeAgent(["error", "reply"]),
+    sessionAfterError: () => ({ reason: null }),
+  };
+  const { chat } = await startEngine(agent, { head, turns: [] });
+  // Stop on the first text event, before the engine reads the error.
+  const unsubscribe = chat.events.subscribe((event) => {
+    if (event.type === "text") chat.stop();
+  });
+  const sent = await send(chat, "Ping");
+  expect((await within(sent.ended)).status).toBe("stopped");
+  unsubscribe();
+  const rows = (await readNestTranscript()).turns[0]?.rows ?? [];
+  expect(rows.filter(({ kind }) => kind === "notice")).toEqual([]);
+  expect(logged).toContainEqual(expect.objectContaining({ event: "chats.engine.turn_failed" }));
+});
 
 /** The folder the fake agent saves its sessions in, so they outlive its program. */
 async function sessionsFolder(): Promise<string> {

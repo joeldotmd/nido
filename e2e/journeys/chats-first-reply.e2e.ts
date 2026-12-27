@@ -85,7 +85,8 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
   await expect(page.getByText(", done.")).toHaveCount(0);
-  await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
+  // “Stopped” appears both on screen and in the screen reader announcement.
+  await expect(page.getByText("Stopped", { exact: true })).toHaveCount(2);
 
   // The chat is in the list, newest first.
   await expect(

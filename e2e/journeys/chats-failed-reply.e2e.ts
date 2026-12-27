@@ -55,9 +55,10 @@ test("a reply whose agent dies keeps its text, and says the connection broke", a
 }) => {
   await page.goto(nido.nestPath);
   await startChat(page, nido.at("resources"), "crash");
-  const line = page.getByText("Connection interrupted. Check your connection and try again.", {
-    exact: true,
-  });
+  // The visible line comes before the screen reader announcement.
+  const line = page
+    .getByText("Connection interrupted. Check your connection and try again.", { exact: true })
+    .first();
   await expect(page.getByText("Starting", { exact: true })).toBeVisible();
   await expect(line).toBeVisible();
   await page.reload();

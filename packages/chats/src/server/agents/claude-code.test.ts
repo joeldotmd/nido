@@ -135,15 +135,18 @@ describe("the installed claude's version", () => {
 });
 
 test.each([
-  ["Internal error: Claude Code stopped. Resume the session to continue.", "interrupted"],
+  ["Internal error: Claude Code stopped. Resume the session to continue.", { reason: null }],
   [
     "Internal error: Claude Code could not start again. Resume the session to continue.",
-    "interrupted",
+    { reason: null },
   ],
-  ["Sign in to the gateway. Then resume the session to continue.", "unusable"],
+  [
+    "Sign in to the gateway. Then resume the session to continue.",
+    { reason: "Sign in to the gateway." },
+  ],
   ["Internal error: The model is overloaded.", null],
-] as const)("after %p the session is %p", (message, session) => {
-  expect(claudeCodeSessionAfterError(message)).toBe(session);
+])("maps the error %p to %p", (message, session) => {
+  expect(claudeCodeSessionAfterError(message)).toEqual(session);
 });
 
 describe("Claude Code that doesn't start", () => {

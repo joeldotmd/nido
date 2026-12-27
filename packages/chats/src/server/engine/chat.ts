@@ -681,11 +681,12 @@ export class Chat {
         status = endStatus(end);
         if (end.outcome === "ended") stopReason = end.stopReason;
         if (end.outcome === "failed") {
-          const session = agent.sessionAfterError?.(end.message) ?? null;
-          if (session !== null) await this.#dropConnection(connection);
+          const lost = agent.sessionAfterError?.(end.message) ?? null;
+          if (lost !== null) await this.#dropConnection(connection);
           // The chat already explains interruptions. Keep error text out of the log in either case.
-          if (session === "interrupted") status = running.stopped ? "stopped" : "interrupted";
-          else timeline.notice("error", failureReason(agent, end));
+          const message = lost === null ? end.message : lost.reason;
+          if (message === null) status = running.stopped ? "stopped" : "interrupted";
+          else timeline.notice("error", failureReason(agent, { code: end.code, message }));
           this.options.log({
             event: "chats.engine.turn_failed",
             thread: this.id,
