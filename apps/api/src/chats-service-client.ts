@@ -1,6 +1,7 @@
 import { request, type IncomingMessage } from "node:http";
 import type { Readable } from "node:stream";
 import { chatsServicePlaces, chatsStateFolder, chatsStatePlaces } from "@nido/core";
+import { UploadStalledError } from "./chats-byte-body.js";
 
 /** The Chats service didn't answer: it isn't running, or it stopped mid-request. */
 export class ChatsServiceUnavailableError extends Error {
@@ -47,8 +48,12 @@ export function createChatsServiceClient(socket: string | null): ChatsServiceCli
       const outgoing = request({ socketPath: socket, method, path, headers }, resolve);
       outgoing.on("error", () => reject(new ChatsServiceUnavailableError()));
       if (body === undefined || typeof body === "string") return void outgoing.end(body);
-      // A browser that leaves mid-way ends the request too, so the service drops what it has.
-      body.on("error", () => outgoing.destroy());
+      // Close incomplete requests so Chats deletes the partial file.
+      body.on("error", (error) => {
+        // Report the stall before closing the socket can trigger a service error.
+        if (error instanceof UploadStalledError) reject(error);
+        outgoing.destroy();
+      });
       body.on("close", () => {
         if (!body.readableEnded) outgoing.destroy();
       });

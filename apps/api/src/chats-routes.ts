@@ -28,6 +28,7 @@ import {
 } from "@nido/chats/contract";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
+import { UploadStalledError } from "./chats-byte-body.js";
 import {
   ChatsServiceUnavailableError,
   readText,
@@ -113,6 +114,10 @@ async function withService<Result>(
     return await request();
   } catch (error) {
     if (error instanceof ChatsServiceUnavailableError) return reply.code(503).send(notRunning);
+    // Browsers may automatically retry the upload after a 408.
+    if (error instanceof UploadStalledError) {
+      return reply.code(409).send({ error: { code: "upload-stalled", message: error.message } });
+    }
     throw error;
   }
 }

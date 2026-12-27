@@ -3,11 +3,14 @@ import { mkdtemp, readdir, readFile, rm, truncate } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { AttachmentSchema, ChatsLimits } from "@nido/chats/contract";
 import { chatsStatePlaces } from "@nido/core";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
+import { untilSilent, UploadStalledError } from "./chats-byte-body.js";
+import { createChatsServiceClient } from "./chats-service-client.js";
 import { listenLocally } from "./testing/event-stream.js";
 import { startFakeChatsService, type FakeChatsService } from "./testing/fake-chats-service.js";
 
@@ -144,6 +147,31 @@ describe("attaching a file", () => {
     expect(answer).toBeNull();
     await until(before.length);
     expect((await uploaded()).sort()).toEqual(before.sort());
+  });
+
+  test("lets go of the connection after an upload to an unknown Nest", async () => {
+    // Repeat because the 404 can race with the last upload bytes.
+    for (let tries = 0; tries < 8; tries += 1) {
+      const other = await createApiApp({ homePath, chatsSocket: service.socket });
+      const url = (await listenLocally(other)) + route.replace(/nests\/[^/]+/, "nests/unknown");
+      const response = await fetch(`${url}?name=a.bin`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: Buffer.alloc(5 * 1_048_576),
+      });
+      expect(response.status).toBe(404);
+      await other.close();
+    }
+  }, 20_000);
+
+  test("tells an upload that stalls from a service that isn't running", async () => {
+    const source = new PassThrough();
+    source.write("half");
+    const sent = createChatsServiceClient(service.socket).sendBytes(`${route}?name=a.bin`, {
+      bytes: untilSilent(source, 100),
+      length: 1_000,
+    });
+    await expect(sent).rejects.toThrow(UploadStalledError);
   });
 
   test("keeps an upload when the service starts again", async () => {
