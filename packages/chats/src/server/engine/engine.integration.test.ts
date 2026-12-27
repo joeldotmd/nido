@@ -1128,7 +1128,7 @@ describe("messages that wait", () => {
   const replyTo = (chat: Chat, turnId: string) =>
     nextEvent(chat, (event) => event.type === "text" && event.itemId.startsWith(turnId));
 
-  test("show in the chat's head, run in order, and one can be taken back", async () => {
+  test("stay in order when two devices undo the same message", async () => {
     const { chat, events } = await openChat("slow");
     const started = nextEvent(chat, (event) => event.type === "text");
     const running = await send(chat, "Take your time");
@@ -1139,9 +1139,10 @@ describe("messages that wait", () => {
     expect(headWaiting(events)).toEqual(["First", "Second", "Third"]);
 
     expect(await chat.waitingText(second.key)).toBe("Second");
-    // Two devices take it back: one gets the text.
+    // Both devices get the text, as does a later retry.
     const taken = await Promise.all([chat.takeBack(second.key), chat.takeBack(second.key)]);
-    expect(taken).toEqual(["Second", null]);
+    expect(taken).toEqual(["Second", "Second"]);
+    expect(await chat.takeBack(second.key)).toBe("Second");
     expect(headWaiting(events)).toEqual(["First", "Third"]);
     expect(await chat.waitingText(second.key)).toBeNull();
     expect(await chat.takeBack(running.key)).toBeNull();

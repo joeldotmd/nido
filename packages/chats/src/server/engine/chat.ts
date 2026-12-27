@@ -135,6 +135,9 @@ function startFailure(agent: EngineAgent, error: unknown): string {
   return reason || "Unknown error.";
 }
 
+/** Limit memory per chat because each message can be a megabyte. */
+const takenBackTexts = 10;
+
 /**
  * One chat in the engine. Messages wait in one ordered queue, and each runs as a turn, one at a
  * time: the "before" checkpoint, the agent's session and settings, the message in the transcript,
@@ -161,6 +164,8 @@ export class Chat {
   #storing = 0;
   /** Starting a turn and taking it back both claim its ID before awaiting a write. Only one wins. */
   readonly #taken = new Set<string>();
+  /** Keep the promise so concurrent requests for the same key share one queue write. */
+  readonly #takenBack = new Map<string, Promise<string>>();
   /** Each sender waits for its own turn, whichever step runs it. */
   readonly #ends = new Map<string, PromiseWithResolvers<TurnRecord>>();
   /** Queue changes keep the last published state. Until then, use the last turn's status. */
@@ -414,12 +419,29 @@ export class Chat {
     return this.#waitingMessage(key)?.text ?? null;
   }
 
+  /**
+   * Removes a waiting message and returns its text. Repeated calls return the same text
+   * while the text is in memory. Returns null for keys missing from both the queue and the cache.
+   */
   async takeBack(key: string): Promise<string | null> {
     this.#keepWarm.touch();
     await this.#stateWrites;
+    const known = this.#takenBack.get(key);
+    if (known) return known;
     const message = this.#waitingMessage(key);
     if (!message) return null;
-    const { turnId, text } = message;
+    const text = this.#removeWaiting(message);
+    this.#takenBack.set(key, text);
+    const oldest = this.#takenBack.keys().next().value;
+    if (this.#takenBack.size > takenBackTexts && oldest !== undefined) {
+      this.#takenBack.delete(oldest);
+    }
+    text.catch(() => this.#takenBack.delete(key));
+    return text;
+  }
+
+  /** Return the text only after saving the updated queue. */
+  async #removeWaiting({ turnId, text }: StoredMessage): Promise<string> {
     this.#taken.add(turnId);
     try {
       await this.#updateState((state) => ({

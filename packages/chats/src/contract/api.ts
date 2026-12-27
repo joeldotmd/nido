@@ -212,9 +212,12 @@ export const RetryTurnBodySchema = z.strictObject({ key: KeySchema });
 export type RetryTurnBody = z.infer<typeof RetryTurnBodySchema>;
 
 /**
- * GET and DELETE on `/queue/:key` return the full text. DELETE removes the message so the
- * caller can put it back in the message box. Both return 409 (`message-not-waiting`) if
- * the turn has started or another device has taken the message back.
+ * GET and DELETE on `/queue/:key` return the full text of a waiting message. DELETE also
+ * removes it. After removal, GET returns 409 (`message-not-waiting`).
+ *
+ * The service keeps the last 10 messages taken back in each open chat until the chat closes
+ * or the service restarts. Repeating DELETE for one of them returns the same text, even from
+ * another device. Otherwise, both methods return 409 for a message outside the queue.
  */
 export const WaitingMessageAnswerSchema = z.strictObject({
   text: z.string().min(1).max(ChatsLimits.textChars),

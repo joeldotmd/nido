@@ -303,6 +303,33 @@ describe("a chat in its tab", () => {
     expect(box).toHaveFocus();
   });
 
+  it("retries Undo send after a lost response and restores the text once", async () => {
+    let asked = 0;
+    const waiting = [
+      {
+        key: "waiting-key-1",
+        turnId: "00000000-0000-7000-8000-0000000000e1",
+        text: "First",
+        cut: false,
+      },
+    ];
+    const thread = { ...recorded.head.thread, state: "running", waiting };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id", () => HttpResponse.json({ thread })),
+      http.delete("/v1/nests/:nestId/chats/threads/:id/queue/:key", () => {
+        asked++;
+        return asked === 1 ? HttpResponse.error() : HttpResponse.json({ text: "First" });
+      }),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const bubble = await screen.findByRole("group", { name: "Waiting message, First" }, firstPage);
+    fireEvent.contextMenu(bubble);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Undo send" }));
+    const box = screen.getByRole("textbox", { name: /^Message / });
+    await waitFor(() => expect(box).toHaveValue("First"), { timeout: 5000 });
+    expect(asked).toBe(2);
+  });
+
   it("returns the full demo message on read and undo, then rejects a second undo", async () => {
     renderNido(`${nest}/chats/${chatId}`);
     await screen.findByRole("textbox", { name: /^Message / }, firstPage);

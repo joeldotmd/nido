@@ -117,9 +117,9 @@ export const PressAndHold: Story = {
         clientY: y + 20,
       }),
     );
-    await expect(
-      await screen.findByRole("menuitem", { name: "Undo send" }, { timeout: 3000 }),
-    ).toBeVisible();
+    const row = await screen.findByRole("menuitem", { name: "Undo send" }, { timeout: 3000 });
+    // The menu fades in.
+    await waitFor(() => expect(row).toBeVisible());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   },

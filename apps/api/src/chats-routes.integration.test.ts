@@ -363,11 +363,11 @@ describe("Chats routes, with the service and the fake agent", () => {
     expect(whole.json<unknown>()).toEqual({ text: long });
     const taken = await request("DELETE", `${threadPath}/queue/${key}`);
     expect(taken.json<unknown>()).toEqual({ text: long });
-    for (const method of ["GET", "DELETE"] as const) {
-      const gone = await request(method, `${threadPath}/queue/${key}`);
-      expect(gone.statusCode).toBe(409);
-      expect(gone.json()).toMatchObject({ error: { code: "message-not-waiting" } });
-    }
+    const gone = await request("GET", `${threadPath}/queue/${key}`);
+    expect(gone.statusCode).toBe(409);
+    expect(gone.json()).toMatchObject({ error: { code: "message-not-waiting" } });
+    const repeated = await request("DELETE", `${threadPath}/queue/${key}`);
+    expect(repeated.json<unknown>()).toEqual({ text: long });
 
     const stopped = await request("POST", `${nestPath()}/threads/${thread.id}/stop`);
     expect(stopped.json<unknown>()).toEqual({ turnId: started.turn.id });

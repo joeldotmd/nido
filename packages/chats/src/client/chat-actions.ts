@@ -69,7 +69,10 @@ export function waitingText(
   return host.get(waitingPath(threadId, key), isWaitingMessageAnswer, new AbortController().signal);
 }
 
-/** Removes the message and returns its full text. Rejects if it has left the queue. */
+/**
+ * Removes a waiting message and returns its full text. If the response is lost, retry with
+ * the same key. The service returns the text again while it still has it in memory.
+ */
 export function takeBackMessage(
   host: ChatsHost,
   threadId: string,
