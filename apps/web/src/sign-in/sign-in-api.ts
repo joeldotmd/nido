@@ -1,0 +1,29 @@
+import { ApiError, apiSend } from "@/api/api-client";
+import { isRecord } from "@nido/ui";
+
+export type SignInProblem =
+  | { kind: "wrong-link" }
+  | { kind: "wrong-code" }
+  | { kind: "too-many-tries"; retryAfterSeconds: number }
+  | { kind: "unavailable" };
+
+const DEFAULT_WAIT_SECONDS = 60;
+
+export async function sendSignIn(
+  proof: { link: string } | { code: string },
+): Promise<SignInProblem | null> {
+  try {
+    await apiSend("POST", "/v1/sign-in", proof, isRecord);
+    return null;
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status === null || error.status >= 500) {
+      return { kind: "unavailable" };
+    }
+    if (error.code === "too-many-tries") {
+      const retryAfterSeconds = error.details?.retryAfterSeconds ?? DEFAULT_WAIT_SECONDS;
+      return { kind: "too-many-tries", retryAfterSeconds };
+    }
+    if (error.code === "wrong-link" || error.code === "wrong-code") return { kind: error.code };
+    return { kind: "unavailable" };
+  }
+}

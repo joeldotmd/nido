@@ -1,0 +1,95 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import type { SignInProblem } from "./sign-in-api";
+import { SignInPage } from "./SignInPage";
+
+const answering = (problem: SignInProblem | null) =>
+  fn(async (_proof: { code: string }): Promise<SignInProblem | null> => problem);
+
+const meta = {
+  title: "Nido/SignInPage",
+  tags: ["autodocs"],
+  component: SignInPage,
+  parameters: { layout: "fullscreen", docs: { story: { inline: false, iframeHeight: 460 } } },
+  args: { onSignedIn: fn(), send: answering(null) },
+} satisfies Meta<typeof SignInPage>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const enter = async (canvasElement: HTMLElement, code: string) => {
+  const page = within(canvasElement);
+  await userEvent.type(page.getByLabelText("8-character code"), `${code}{Enter}`);
+  return page;
+};
+
+export const SignIn: Story = {
+  play: async ({ canvasElement, args }) => {
+    const page = within(canvasElement);
+    const field = page.getByLabelText("8-character code");
+    await expect(field).toHaveFocus();
+    await expect(field).toHaveAttribute("placeholder", "Enter your code");
+    await enter(canvasElement, "k7qf2mxw");
+    await expect(args.send).toHaveBeenCalledWith({ code: "k7qf2mxw" });
+    await waitFor(() => expect(args.onSignedIn).toHaveBeenCalled());
+  },
+};
+
+export const HelpOpen: Story = {
+  play: async ({ canvasElement }) => {
+    const help = within(canvasElement).getByRole("button", { name: "Need a code?" });
+    await expect(help).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(help);
+    await expect(help).toHaveAttribute("aria-expanded", "true");
+    await expect(within(canvasElement).getByText("On the computer")).toBeVisible();
+  },
+};
+
+export const WrongCode: Story = {
+  args: { send: answering({ kind: "wrong-code" }) },
+  play: async ({ canvasElement, args }) => {
+    const page = await enter(canvasElement, "K7QF-2MXV");
+    await expect(await page.findByRole("alert")).toHaveTextContent(
+      "That code didn't work. Please try again.",
+    );
+    const field = page.getByLabelText("8-character code");
+    await expect(field).toHaveValue("K7QF-2MXV");
+    await expect(field).toBeInvalid();
+    await expect(field).toHaveFocus();
+    await expect(args.onSignedIn).not.toHaveBeenCalled();
+  },
+};
+
+export const TooManyTries: Story = {
+  args: { send: answering({ kind: "too-many-tries", retryAfterSeconds: 60 }) },
+  play: async ({ canvasElement }) => {
+    const page = await enter(canvasElement, "K7QF-2MXV");
+    await expect(await page.findByRole("alert")).toHaveTextContent(
+      "Too many tries. Try again in 1 minute.",
+    );
+    await expect(page.getByLabelText("8-character code")).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeDisabled();
+  },
+};
+
+/** The field and the button work again when the server's wait is over. */
+export const AfterTheWait: Story = {
+  args: { send: answering({ kind: "too-many-tries", retryAfterSeconds: 0.2 }) },
+  play: async ({ canvasElement }) => {
+    const page = await enter(canvasElement, "K7QF-2MXV");
+    await expect(await page.findByRole("alert")).toBeVisible();
+    await waitFor(() => expect(page.getByLabelText("8-character code")).toHaveFocus());
+    await expect(page.queryByRole("alert")).toBeNull();
+  },
+};
+
+export const LinkDidNotWork: Story = {
+  args: { linkProblem: { kind: "wrong-link" } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(page.getByRole("alert")).toHaveTextContent(
+      "The link didn't work. Get a new code below.",
+    );
+    await expect(page.getByText("On the computer")).toBeVisible();
+  },
+};

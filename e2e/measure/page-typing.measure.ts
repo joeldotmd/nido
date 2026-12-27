@@ -15,7 +15,7 @@ import { parseArgs } from "node:util";
 import { updateSettings } from "@nido/core";
 import { buildSampleHome } from "@nido/core/testing";
 import { type Browser, chromium } from "@playwright/test";
-import { serverEnv, startNido } from "../support/nido-servers.js";
+import { type NidoServers, serverEnv, startNido } from "../support/nido-servers.js";
 import { createLargePages, createLargeTable } from "./large-page-sample.js";
 import { measureSaves, processClock, type SaveRun } from "./page-saves.js";
 
@@ -74,7 +74,10 @@ function summary(label: string, load: string, measured: SaveRun[]): string {
 }
 
 /** Starts the background monitor over the Home, in a process of its own, as `nido daemon` runs. */
-async function startMonitor(env: Record<string, string>, webUrl: string): Promise<ChildProcess> {
+async function startMonitor(
+  env: Record<string, string>,
+  servers: NidoServers,
+): Promise<ChildProcess> {
   const monitor = spawn("bun", ["apps/cli/src/index.ts", "daemon"], {
     cwd: REPO,
     // Without the chats service, which the monitor would start too.
@@ -83,7 +86,9 @@ async function startMonitor(env: Record<string, string>, webUrl: string): Promis
   });
   // Running once the API, which reads the monitor's state, says its Nests are up to date.
   for (let tries = 0; tries < 300; tries++) {
-    const answer: unknown = await fetch(`${webUrl}/v1/home`).then((response) => response.json());
+    const answer: unknown = await fetch(`${servers.webUrl}/v1/home`, {
+      headers: servers.programHeaders,
+    }).then((response) => response.json());
     const state =
       typeof answer === "object" && answer !== null && "monitor" in answer
         ? Reflect.get(Object(answer.monitor), "state")
@@ -109,12 +114,13 @@ try {
   let monitor: ChildProcess | undefined;
   let browser: Browser | undefined;
   try {
-    monitor = await startMonitor(await serverEnv(homePath, configDir), servers.webUrl);
+    monitor = await startMonitor(await serverEnv(homePath, configDir), servers);
     const monitorPid = monitor.pid;
     const chrome = await chromium.launch();
     browser = chrome;
     const measureAt = async (url: string, count: number, place?: "cell") => {
       const context = await chrome.newContext({ viewport: DESKTOP });
+      await servers.signIn(context);
       try {
         return await measureSaves(await context.newPage(), {
           url: `${servers.webUrl}${url}`,

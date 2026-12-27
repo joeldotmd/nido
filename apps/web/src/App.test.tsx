@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { apiConnection } from "./api/api-connection";
+import { signInState } from "./sign-in/sign-in-state";
 import { demoAnswers } from "./demo/demo-answers";
 import { FakeEventSource } from "./test/fake-event-source";
 import { installedHomeAnswer, server } from "./test/msw-server";
@@ -18,6 +19,7 @@ afterEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
   FakeEventSource.reset();
+  signInState.reset();
   // The connection is shared by the whole page, so each test starts from a reached API.
   apiConnection.report("live");
 });
@@ -308,5 +310,38 @@ describe("Settings window", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(within(dialog).getByRole("heading", { name: "General" })).toBeInTheDocument();
+  });
+
+  const notSignedIn = http.all("*/v1/*", () =>
+    HttpResponse.json({ error: { code: "not-signed-in", message: "" } }, { status: 401 }),
+  );
+
+  it("shows the sign-in page alone to a browser that was never signed in", async () => {
+    server.use(notSignedIn);
+    openAt("/", null);
+    expect(await screen.findByRole("heading", { name: "Sign in to Nido" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Unable to connect/)).not.toBeInTheDocument();
+  });
+
+  it("covers an open app once its browser is signed out, and keeps it for after", async () => {
+    openAt("/");
+    await expectNestTop();
+    const heading = screen.getByRole("heading", { name: "Personal" });
+    server.use(notSignedIn);
+    act(() => FakeEventSource.instances[0]!.fail(2));
+    const page = await screen.findByRole("dialog", { name: "Sign in to Nido" });
+    expect(heading).toBeInTheDocument();
+
+    server.resetHandlers();
+    server.use(http.post("*/v1/sign-in", () => HttpResponse.json({})));
+    const streams = FakeEventSource.instances.length;
+    fireEvent.change(within(page).getByLabelText("8-character code"), {
+      target: { value: "K7QF-2MXW" },
+    });
+    fireEvent.click(within(page).getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(page).not.toBeInTheDocument());
+    expect(heading).toBeInTheDocument();
+    expect(FakeEventSource.instances.length).toBeGreaterThan(streams);
   });
 });

@@ -47,8 +47,9 @@ async function daemonWrites(homePath: string): Promise<(path: string) => boolean
     folders.some((folder) => path.startsWith(folder));
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
+async function getJson<T>(servers: NidoServers, path: string): Promise<T> {
+  const url = `${servers.webUrl}${path}`;
+  const response = await fetch(url, { headers: servers.programHeaders });
   expect(response.ok, url).toBe(true);
   const body: T = await response.json();
   return body;
@@ -58,14 +59,14 @@ async function getJson<T>(url: string): Promise<T> {
  * Up to `ITEMS_PER_NEST` items that already have an ID, nearest the Nest top first. A duplicated
  * ID is left out, as opening it would give the item a new one.
  */
-async function itemsWithIds(webUrl: string, nestId: string): Promise<ItemWithId[]> {
+async function itemsWithIds(servers: NidoServers, nestId: string): Promise<ItemWithId[]> {
   const found: ItemWithId[] = [];
   const folders = ["."];
   for (let read = 0; read < FOLDERS_PER_NEST && found.length < ITEMS_PER_NEST; read++) {
     const path = folders.shift();
     if (path === undefined) break;
     const query = new URLSearchParams({ path });
-    const listing = await getJson<ItemListing>(`${webUrl}/v1/nests/${nestId}/items?${query}`);
+    const listing = await getJson<ItemListing>(servers, `/v1/nests/${nestId}/items?${query}`);
     for (const item of listing.items) {
       if (item.canContain) folders.push(item.path);
       const { id } = item;
@@ -90,10 +91,11 @@ test("opens items that already have IDs in every mode, and changes nothing", asy
   try {
     servers = await startNido(homePath, configDir);
     const { webUrl } = servers;
-    const { nests } = await getJson<{ nests: NestSummary[] }>(`${webUrl}/v1/nests`);
+    await servers.signIn(page.context());
+    const { nests } = await getJson<{ nests: NestSummary[] }>(servers, "/v1/nests");
     for (const nest of nests.filter(({ status }) => status === "ok")) {
       const segment = nestSegment(nest.displayName, nest.id);
-      for (const item of await itemsWithIds(webUrl, nest.id)) {
+      for (const item of await itemsWithIds(servers, nest.id)) {
         // Never the path form, which gives an item an ID.
         const titleId = `${titleSlug(item.name)}-${compactId(item.id)}`;
         for (const mode of item.modes) {

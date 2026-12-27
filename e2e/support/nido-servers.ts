@@ -4,8 +4,9 @@ import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chatsStateFolder } from "@nido/core";
+import { accessStateFolder, chatsStateFolder, createPairing, readProgramKey } from "@nido/core";
 import { temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
+import type { BrowserContext } from "@playwright/test";
 
 // Playwright runs this in Node, so no Bun APIs here.
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
@@ -20,6 +21,12 @@ const SYSTEM_ENV = ["PATH", "PATHEXT", "SystemRoot", "windir", "ComSpec", "TEMP"
 export type NidoServers = {
   /** The Web app's origin, such as `http://127.0.0.1:41234`. */
   webUrl: string;
+  /** Signs a test browser in, as opening the link of `nido web pair` does. */
+  signIn(context: BrowserContext): Promise<void>;
+  /** Makes a link and a code for the sign-in page, as `nido web pair` does. */
+  pair(): Promise<{ link: string; code: string }>;
+  /** What a request from outside a browser carries: the key of Nido's own programs. */
+  programHeaders: { authorization: string };
   /** Stops the API, leaving the Web app up, as when Nido stops on its own. */
   stopApi(): Promise<void>;
   /** Starts the API again on its old port. */
@@ -121,6 +128,32 @@ async function stopServer(child: ChildProcess): Promise<void> {
   await exited;
 }
 
+/** Use the test server's state folder so journeys never sign in to the developer's Home. */
+async function waysIn(
+  webUrl: string,
+  homePath: string,
+  env: Record<string, string>,
+): Promise<Pick<NidoServers, "signIn" | "pair" | "programHeaders">> {
+  const folder = accessStateFolder(homePath, { env });
+  if (folder === null) throw new Error("No state folder for sign-ins.");
+  const pair = async () => {
+    const { link, code } = await createPairing(folder);
+    return { link: `${webUrl}/signin#${link}`, code };
+  };
+  return {
+    pair,
+    programHeaders: { authorization: `Bearer ${await readProgramKey(folder)}` },
+    async signIn(context) {
+      const { code } = await pair();
+      const answer = await context.request.post(`${webUrl}/v1/sign-in`, {
+        data: { code },
+        headers: { origin: webUrl },
+      });
+      if (!answer.ok()) throw new Error(`Unable to sign the browser in: ${answer.status()}.`);
+    },
+  };
+}
+
 /** Builds the Web app into `outDir`, as `bun run build:web` does into `apps/web/dist`. */
 export async function buildWebApp(outDir: string): Promise<void> {
   const build = spawn(
@@ -165,7 +198,7 @@ export async function startNido(
     // Playwright workers can't optimize over it.
     NIDO_VITE_CACHE_DIR: join(configDir, "vite-cache"),
   };
-  const apiUrl = `http://127.0.0.1:${apiPort}/v1/settings`;
+  const apiUrl = `http://127.0.0.1:${apiPort}/v1/health`;
   const webUrl = `http://127.0.0.1:${webPort}`;
   const startApi = () => start(["src/index.ts"], `${REPO}apps/api`, env);
   let api = startApi();
@@ -189,15 +222,18 @@ export async function startNido(
   const stop = async () => {
     await Promise.all([stopServer(api), stopServer(web)]);
   };
+  let ways;
   try {
     await waitFor(apiUrl, api);
     await waitFor(webUrl, web);
+    ways = await waysIn(webUrl, homePath, env);
   } catch (error) {
     await stop();
     throw error;
   }
   return {
     webUrl,
+    ...ways,
     stopApi: () => stopServer(api),
     async startApi() {
       api = startApi();
@@ -223,18 +259,21 @@ async function startServedNido(
       env,
     );
   let api = startApi();
+  let ways;
   try {
-    await waitFor(`${webUrl}/v1/settings`, api);
+    await waitFor(`${webUrl}/v1/health`, api);
+    ways = await waysIn(webUrl, homePath, env);
   } catch (error) {
     await stopServer(api);
     throw error;
   }
   return {
     webUrl,
+    ...ways,
     stopApi: () => stopServer(api),
     async startApi() {
       api = startApi();
-      await waitFor(`${webUrl}/v1/settings`, api);
+      await waitFor(`${webUrl}/v1/health`, api);
     },
     apiPid: () => api.pid,
     stop: () => stopServer(api),

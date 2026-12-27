@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { ApiError } from "./api-client";
+import { ApiError, NOT_SIGNED_IN } from "./api-client";
 
 const MAX_RETRIES = 2;
 
@@ -8,6 +8,7 @@ export function retryQuietly(failureCount: number, error: unknown): boolean {
   return (
     failureCount < MAX_RETRIES &&
     error instanceof ApiError &&
+    error.code !== NOT_SIGNED_IN &&
     (error.kind === "unreachable" || error.kind === "server")
   );
 }

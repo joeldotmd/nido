@@ -66,6 +66,7 @@ try {
   try {
     // A first open isn't timed, so the first size doesn't pay for the cold start.
     const warmUp = await browser.newContext({ viewport: DESKTOP });
+    await servers.signIn(warmUp);
     await measure(await warmUp.newPage(), `${servers.webUrl}${pages[0]!.url}`, pages[0]!.topLevel);
     await warmUp.close();
     let largestWithin: number | null = null;
@@ -74,6 +75,7 @@ try {
       const runs: Run[] = [];
       for (let n = 0; n < RUNS; n++) {
         const context = await browser.newContext({ viewport: DESKTOP });
+        await servers.signIn(context);
         runs.push(await measure(await context.newPage(), `${servers.webUrl}${url}`, topLevel));
         await context.close();
       }

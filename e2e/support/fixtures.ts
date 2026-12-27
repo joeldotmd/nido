@@ -1,7 +1,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test as playwrightTest } from "@playwright/test";
+import {
+  type APIRequestContext,
+  type BrowserContext,
+  type PlaywrightWorkerArgs,
+  test as playwrightTest,
+} from "@playwright/test";
 import { nestSegment } from "@nido/core/addresses";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import { builtWebApp } from "./global-setup.js";
@@ -41,6 +46,35 @@ async function useSampleNido(
   }
 }
 
+type SignedIn = { nido: Nido; context: BrowserContext };
+
+/** Signs each journey's browser in. Its `page.request` changes things as Nido's own page does. */
+async function signedInContext(
+  { nido, context }: SignedIn,
+  use: (context: BrowserContext) => Promise<void>,
+): Promise<void> {
+  await nido.signIn(context);
+  for (const method of ["post", "put", "patch", "delete"] as const) {
+    const send = context.request[method].bind(context.request);
+    context.request[method] = (url, options) =>
+      send(url, { ...options, headers: { origin: nido.webUrl, ...options?.headers } });
+  }
+  await use(context);
+}
+
+/** A journey's `request`, which isn't a browser: it acts as one of Nido's own programs. */
+async function programRequest(
+  { nido, playwright }: { nido: Nido; playwright: PlaywrightWorkerArgs["playwright"] },
+  use: (request: APIRequestContext) => Promise<void>,
+): Promise<void> {
+  const request = await playwright.request.newContext({
+    baseURL: nido.webUrl,
+    extraHTTPHeaders: nido.programHeaders,
+  });
+  await use(request);
+  await request.dispose();
+}
+
 /** The fixtures every kind of journey has, whatever servers it runs against. */
 type JourneyFixtures = {
   /**
@@ -78,6 +112,8 @@ export const test = base.extend<object, { nido: Nido }>({
     { scope: "worker", timeout: 120_000 },
   ],
   baseURL: async ({ nido }, use) => use(nido.webUrl),
+  context: signedInContext,
+  request: programRequest,
 });
 
 /**
@@ -88,6 +124,8 @@ export const test = base.extend<object, { nido: Nido }>({
 export const chatsTest = base.extend<object, { nido: Nido }>({
   nido: [async ({}, use) => useChatsNido([], use), { scope: "worker", timeout: 120_000 }],
   baseURL: async ({ nido }, use) => use(nido.webUrl),
+  context: signedInContext,
+  request: programRequest,
 });
 
 /**
@@ -98,6 +136,8 @@ export const chatsTest = base.extend<object, { nido: Nido }>({
 export const chatsInstallTest = base.extend<{ nido: Nido }>({
   nido: [async ({}, use) => useChatsNido(["--fake-install"], use), { timeout: 120_000 }],
   baseURL: async ({ nido }, use) => use(nido.webUrl),
+  context: signedInContext,
+  request: programRequest,
 });
 
 /** A sample Home with the Chats service, started with `flags`, beside the API. */
@@ -143,6 +183,8 @@ export const servedTest = base.extend<object, { nido: Nido }>({
     { scope: "worker", timeout: 180_000 },
   ],
   baseURL: async ({ nido }, use) => use(nido.webUrl),
+  context: signedInContext,
+  request: programRequest,
 });
 
 /**

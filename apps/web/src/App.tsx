@@ -23,6 +23,7 @@ import { startFirstReads } from "@/routes/first-reads";
 import { createNidoRouter } from "@/routes/router";
 import { useSettings } from "@/settings/settings-context";
 import { SettingsProvider } from "@/settings/SettingsProvider";
+import { SignInGate } from "@/sign-in/SignInGate";
 import "./index.css";
 
 const DEMO_BASE = "/demo";
@@ -129,9 +130,11 @@ export function App({ startDemo = loadAndStartDemo }: { startDemo?: () => Promis
   useEffect(() => refreshWhenRefused(queryClient), [queryClient]);
   return (
     <QueryClientProvider client={queryClient}>
-      <SettingsProvider>
-        <AppContent isDemo={isDemo} startDemo={startDemo} />
-      </SettingsProvider>
+      <SignInGate>
+        <SettingsProvider>
+          <AppContent isDemo={isDemo} startDemo={startDemo} />
+        </SettingsProvider>
+      </SignInGate>
     </QueryClientProvider>
   );
 }
