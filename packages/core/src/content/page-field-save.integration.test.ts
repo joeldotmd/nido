@@ -188,7 +188,7 @@ describe("setting a field's value", () => {
       status: "saved",
     });
     expect(await save("shared.md", { name: "count", value: 4 })).toMatchObject({ status: "saved" });
-    expect(await read("shared.md")).toContain("due: '2027-02-01'\ncount: 4\n");
+    expect(await read("shared.md")).toContain("due: 2027-02-01\ncount: 4\n");
   });
 });
 
@@ -596,6 +596,90 @@ describe("a chat's fields", () => {
       "provider",
     ]);
     expect((await save("notes.md", { name: "provider", value: "you" })).status).toBe("saved");
+  });
+});
+
+describe("the next kinds of field", () => {
+  const EVENTS = `---\n${nidoBlock(
+    [
+      "  collection:",
+      "    fields:",
+      "      starts: {type: date-time}",
+      "      due: {type: date}",
+      "      trip: {type: date-range}",
+      "      contact: {type: email}",
+      "      phone: {type: phone}",
+      "",
+    ].join("\n"),
+  )}---\n`;
+
+  test("are written as given, without quotes, and read back as their kind", async () => {
+    await write("events/page.md", EVENTS);
+    await write("events/launch.md", "# Launch\n");
+    const set: [string, string][] = [
+      ["starts", "2027-01-15T14:30:00"],
+      ["due", "2027-01-20"],
+      ["trip", "2027-01-15/2027-01-20"],
+      ["contact", "ana@example.com"],
+      ["phone", "+15550100"],
+    ];
+    for (const [name, value] of set) {
+      expect((await save("events/launch.md", { name, value })).status).toBe("saved");
+    }
+    expect(await read("events/launch.md")).toBe(
+      [
+        "---",
+        "starts: 2027-01-15T14:30:00",
+        "due: 2027-01-20",
+        "trip: 2027-01-15/2027-01-20",
+        "contact: ana@example.com",
+        "phone: '+15550100'",
+        "---",
+        "# Launch",
+        "",
+      ].join("\n"),
+    );
+    const fields = await readPageFieldsAt(nest, "events/launch.md");
+    expect(fields.issues).toEqual([]);
+    expect(fields.fields.map((field) => field.value.kind)).toEqual([
+      "date-time",
+      "date",
+      "date-range",
+      "email",
+      "phone",
+    ]);
+  });
+
+  test("a date range with only a start is written without quotes too", async () => {
+    await write("events/page.md", EVENTS);
+    for (const start of ["2027-01-15", "2027-01-15T14:30:00", "2027-01-15 14:30"]) {
+      await write("events/launch.md", "# Launch\n");
+      expect((await save("events/launch.md", { name: "trip", value: start })).status).toBe("saved");
+      expect(await read("events/launch.md")).toBe(`---\ntrip: ${start}\n---\n# Launch\n`);
+      const { fields } = await readPageFieldsAt(nest, "events/launch.md");
+      expect(fields.find((field) => field.name === "trip")?.value).toEqual({
+        kind: "date-range",
+        start,
+        end: null,
+      });
+    }
+  });
+
+  test("refuse a value that isn't one, and write nothing", async () => {
+    await write("events/page.md", EVENTS);
+    await write("events/launch.md", "# Launch\n");
+    for (const [name, value] of [
+      ["starts", "2027-01-15"],
+      ["trip", "2027-01-20/2027-01-15"],
+      ["contact", "ana"],
+      ["phone", "call me"],
+    ]) {
+      expect(await save("events/launch.md", { name: name!, value: value! })).toEqual({
+        status: "refused",
+        reason: "doesnt-fit",
+      });
+    }
+    expect(await read("events/launch.md")).toBe("# Launch\n");
   });
 });
 

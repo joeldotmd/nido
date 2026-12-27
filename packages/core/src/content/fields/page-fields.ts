@@ -21,8 +21,12 @@ import {
   choiceName,
   fieldIssue,
   isCalendarDate,
+  isDateTime,
+  isEmail,
   isField,
+  isPhone,
   nidoBlock,
+  readDateRange,
   readFieldDefinitions,
   UNKNOWN_SCHEMA,
   type FieldDefinition,
@@ -37,10 +41,19 @@ export type FieldValue =
   | { kind: "number"; number: number }
   | { kind: "checkbox"; checked: boolean }
   | { kind: "date"; date: string }
+  /** As written, such as `2027-01-15T14:30`. */
+  | { kind: "date-time"; dateTime: string }
+  /**
+   * Keep both ends as written. The end can be null.
+   * If present, it includes a time only when the start does.
+   */
+  | { kind: "date-range"; start: string; end: string | null }
   /** A single choice field's choice, or a status. */
   | { kind: "choice"; choice: string }
   | { kind: "choices"; choices: string[] }
   | { kind: "url"; url: string }
+  | { kind: "email"; email: string }
+  | { kind: "phone"; phone: string }
   /** A value with no type, or one that doesn't fit its type, as the YAML reads it. */
   | { kind: "written"; written: unknown };
 
@@ -125,6 +138,26 @@ function readValue(
       return isCalendarDate(written)
         ? fits({ kind: "date", date: written })
         : doesNotFit(`${name} isn't a date, such as 2027-01-15.`);
+    case "date-time":
+      return isDateTime(written)
+        ? fits({ kind: "date-time", dateTime: written })
+        : doesNotFit(`${name} isn't a date and time, such as 2027-01-15T14:30.`);
+    case "date-range": {
+      const range = readDateRange(written);
+      if (range === "ends-first") return doesNotFit(`${name} ends before it starts.`);
+      return range === null
+        ? doesNotFit(`${name} isn't a date range, such as 2027-01-15/2027-01-20.`)
+        : fits({ kind: "date-range", ...range });
+    }
+    case "email":
+      return isEmail(written)
+        ? fits({ kind: "email", email: written })
+        : doesNotFit(`${name} isn't an email address, such as name@example.com.`);
+    case "phone":
+      // Preserve the plus sign in `+15550100` and the leading zero in `0555010`.
+      return text !== null && isPhone(text)
+        ? fits({ kind: "phone", phone: text })
+        : doesNotFit(`${name} isn't a phone number, such as +1 555 0100.`);
     case "url":
       // Only a link that leaves Nido safely: not `javascript:`, a local file or an Office app.
       return typeof written === "string" &&

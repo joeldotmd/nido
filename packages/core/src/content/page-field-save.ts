@@ -15,6 +15,8 @@ import { isChatsOwnField } from "./fields/chat-fields.js";
 import { readCollection, type Collection } from "./fields/collection.js";
 import {
   fieldIssue,
+  isCalendarDate,
+  isDateTime,
   isField,
   type FieldIssue,
   type FieldType,
@@ -228,8 +230,17 @@ function editOf(request: PageFieldSaveRequest, type: FieldType | undefined): Fro
   if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) {
     return { kind: "remove-field", name };
   }
-  const listed = type === "multi-choice" && typeof value === "string" ? [value] : value;
-  return { kind: "set-field", name, value: listed };
+  if (type === "multi-choice" && typeof value === "string") {
+    return { kind: "set-field", name, value: [value] };
+  }
+  // Write dates and times without quotes. As text, some of them would get quotes.
+  // A date range with only a start is one of them too.
+  if (typeof value === "string") {
+    const day = (type === "date" || type === "date-range") && isCalendarDate(value);
+    const time = (type === "date-time" || type === "date-range") && isDateTime(value);
+    if (day || time) return { kind: "set-field", name, value: { date: value } };
+  }
+  return { kind: "set-field", name, value };
 }
 
 /** The text to write for a request, from the file as it is now. */

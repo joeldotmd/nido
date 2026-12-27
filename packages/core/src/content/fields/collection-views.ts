@@ -184,6 +184,8 @@ class ViewReader {
     switch (field.type) {
       case "text":
       case "url":
+      case "email":
+      case "phone":
         return text === null ? `${shown}, which isn't text` : { value: text };
       case "number":
         return typeof value === "number" && Number.isFinite(value)
@@ -193,7 +195,10 @@ class ViewReader {
         return typeof value === "boolean"
           ? { value }
           : `${shown}, which isn't \`true\` or \`false\``;
+      // Filter by the calendar day. For a range, use the start day.
       case "date":
+      case "date-time":
+      case "date-range":
         return isOneOf(RELATIVE_DATES, value) || isCalendarDate(value)
           ? { value }
           : `${shown}, which isn't ${anyOf(["a date", ...RELATIVE_DATES])}`;

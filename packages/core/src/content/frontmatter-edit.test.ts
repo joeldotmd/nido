@@ -100,6 +100,14 @@ describe("setting a top-level field", () => {
     expect(written({ kind: "set-field", name: "due", value: { date: "2027-01-15" } })).toBe(
       "due: 2027-01-15",
     );
+    for (const time of ["2027-01-15T14:30:00", "2027-01-15T14:30:00Z", "2027-01-15 14:30"]) {
+      expect(written({ kind: "set-field", name: "starts", value: { date: time } })).toBe(
+        `starts: ${time}`,
+      );
+    }
+    expect(
+      edited("---\n---\n", { kind: "set-field", name: "due", value: { date: "2027-02-30" } }),
+    ).toBe("refused: value");
     expect(written({ kind: "set-field", name: "cost", value: 12.5 })).toBe("cost: 12.5");
     expect(written({ kind: "set-field", name: "due date", value: "soon" })).toBe("due date: soon");
     expect(written({ kind: "set-field", name: "a: b", value: "x" })).toBe('"a: b": x');
