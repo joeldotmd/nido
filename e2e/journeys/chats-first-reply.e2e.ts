@@ -3,8 +3,10 @@ import { openSidebar } from "../support/workspace.js";
 
 test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow one", async ({
   page,
+  context,
   nido,
 }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(nido.nestPath);
   await openSidebar(page);
   await page
@@ -64,12 +66,21 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
   const statusRegion = (words: RegExp) => page.getByRole("status").filter({ hasText: words });
   await expect(statusRegion(/^Fake agent replied$/)).toHaveCount(1);
 
+  // Copy the reply's text without its steps.
+  await page.getByRole("button", { name: "Copy" }).last().click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toMatch(/The tests pass\.$/);
+  expect(copied).not.toContain("answer.ts");
+
   // Stop a minute-long reply while the status line says Writing.
   await box.fill("slow");
   await box.press("Enter");
   await expect(page.getByText("Working on it", { exact: true })).toBeVisible();
   await expect(statusRegion(/^Writing$/)).toHaveCount(1);
   await expect(page.getByText(/^Writing· \d+s$/)).toBeVisible();
+  // The two finished replies have Copy, and the running one doesn't yet.
+  await expect(page.getByRole("button", { name: /^(Copy|Copied)$/ })).toHaveCount(2);
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();

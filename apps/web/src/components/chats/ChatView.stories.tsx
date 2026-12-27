@@ -1,8 +1,9 @@
 import { timelineFromWindow } from "@nido/chats/client";
 import { isTimelineWindow } from "@nido/chats/contract/guards";
-import type { TimelineItem } from "@nido/chats/contract";
-import { ChatView } from "@nido/chats/screens";
+import type { TimelineItem, TurnRecord } from "@nido/chats/contract";
+import { ChatView, MessageBubble, type TimelineHandle } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { type ComponentProps, useEffect, useRef } from "react";
 import { expect, waitFor, within } from "storybook/test";
 import answers from "@/demo/chats-answers.json";
 
@@ -497,3 +498,106 @@ export const Loading: Story = {
 
 /** Your messages on a phone take a little more of the width. */
 export const OnPhone: Story = { globals: { viewport: { value: "phone" } } };
+
+const notesTurn: TurnRecord = {
+  id: "T",
+  parent: null,
+  agent: "claude-code",
+  adapterVersion: null,
+  model: null,
+  effort: null,
+  mode: null,
+  status: "finished",
+  startedAt: "2026-12-20T09:00:00.000Z",
+  endedAt: "2026-12-20T09:00:09.000Z",
+  stopReason: "end_turn",
+  context: null,
+  cost: null,
+  checkpointBefore: null,
+  checkpointAfter: null,
+  files: [],
+  agentFiles: [],
+  editOf: null,
+};
+
+/** A finished reply with a note above its step, then a second message and its reply. */
+const notesItems: TimelineItem[] = [
+  {
+    id: "T:0",
+    turnId: "T",
+    kind: "message",
+    text: "Where are the upload steps?",
+    sentAt: "2026-12-20T09:00:00.000Z",
+  },
+  {
+    id: "T:1",
+    turnId: "T",
+    kind: "reply-text",
+    text: "The steps are in the [upload guide](https://example.org/upload).\n\n> Choose a file first.\n\nThen run `bun run upload`.",
+  },
+  step(2, {}, 2),
+  { id: "T:3", turnId: "T", kind: "reply-text", text: "Choose a file, then upload it." },
+  {
+    id: "U:0",
+    turnId: "U",
+    kind: "message",
+    text: "Thanks",
+    sentAt: "2026-12-20T09:01:00.000Z",
+  },
+  { id: "U:1", turnId: "U", kind: "reply-text", text: "You're welcome." },
+];
+
+function ColoredRow({ rowId, ...props }: ComponentProps<typeof ChatView> & { rowId: string }) {
+  const timeline = useRef<TimelineHandle>(null);
+  useEffect(() => timeline.current?.showRow(rowId, { colored: true }), [rowId]);
+  return <ChatView {...props} ref={timeline} />;
+}
+
+const notesArgs = { items: notesItems, turns: [notesTurn, { ...notesTurn, id: "U" }] };
+
+/** A highlighted message keeps its bubble in the color of the current search match. */
+export const HighlightedMessage: Story = {
+  args: notesArgs,
+  render: (args) => <ColoredRow {...args} rowId="T:0" />,
+  play: async ({ canvasElement }) => {
+    const bubble = within(canvasElement).getByText("Where are the upload steps?");
+    await waitFor(() => expect(bubble).not.toHaveClass("bg-muted"));
+  },
+};
+
+/** Highlighting a reply inside a closed summary opens it. Links and quotes use the text color. */
+export const HighlightedReply: Story = {
+  args: notesArgs,
+  render: (args) => <ColoredRow {...args} rowId="T:1" />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const link = await canvas.findByRole("link", { name: "upload guide" });
+    await expect(canvas.getByRole("button", { name: /^Worked for/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    const quote = canvas.getByText("Choose a file first.");
+    const text = getComputedStyle(canvas.getByText(/^Then run/)).color;
+    await expect(getComputedStyle(link).color).toBe(text);
+    await expect(getComputedStyle(quote).color).toBe(text);
+  },
+};
+
+/** Content below each reply, and more messages at the end of the chat. */
+export const FootersAndEnd: Story = {
+  args: {
+    ...notesArgs,
+    turnFooter: ({ last }) => (
+      <p className="text-ui-sm text-muted-foreground">
+        {last ? "Below the last reply" : "Below the first reply"}
+      </p>
+    ),
+    end: <MessageBubble text="At the end of the chat" />,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Below the first reply")).toBeVisible();
+    await expect(canvas.getByText("Below the last reply")).toBeVisible();
+    await expect(canvas.getByText("At the end of the chat")).toBeVisible();
+  },
+};

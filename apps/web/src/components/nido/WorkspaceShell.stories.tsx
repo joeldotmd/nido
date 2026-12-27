@@ -952,7 +952,8 @@ export const ChatLongCodeFoldedAgain: Story = {
     await waitFor(() => {
       const block = context.canvasElement.querySelector<HTMLElement>(".nido-long-code");
       expect(block).not.toBeNull();
-      expect(block?.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+      // Rounding can leave the block’s top edge a fraction of a pixel above the viewport.
+      expect(block?.getBoundingClientRect().top).toBeGreaterThan(-1);
       expect(show.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
     });
   },

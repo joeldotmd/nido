@@ -1,5 +1,6 @@
 // Entry for the React screens. They import only @nido/ui, the client logic and the contract's types.
 export { ChatView } from "./ChatView";
+export { MessageBubble, type TimelineHandle, type TurnReply } from "./Timeline";
 export { ReplyText } from "./ReplyText";
 export { LONG_CODE_LIMIT, LONG_CODE_SHOWN_CHARACTERS } from "./CodeBlock";
 export { useChatStream } from "./use-chat-stream";
@@ -22,3 +23,4 @@ export { ActivityMark, StatusLine, type ActivityIndicator } from "./StatusLine";
 export { StepBlock, StepSheet, type LoadStep, type StepLoadError } from "./StepDetail";
 export { ThinkingRow } from "./ThinkingRow";
 export { TodoList, TodoStrip } from "./TodoList";
+export { TurnFooter } from "./TurnFooter";

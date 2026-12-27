@@ -56,6 +56,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(navigator, "clipboard");
   resetInstallProgress();
   localStorage.clear();
   sessionStorage.clear();
@@ -111,6 +112,27 @@ describe("a chat in its tab", () => {
     expect(await screen.findByText("pong")).toBeInTheDocument();
     expect(reads).toBe(2);
     await streamsAfter(recorded.timeline.seq);
+  });
+
+  it("copies a finished reply, and offers no Copy when the reply's start isn't loaded", async () => {
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    let { items } = recorded.timeline;
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+        HttpResponse.json({ ...recorded.timeline, items }),
+      ),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Copy" }, firstPage));
+    expect(writeText).toHaveBeenCalledWith("pong");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+
+    cleanup();
+    items = items.filter(({ kind }) => kind !== "message");
+    renderNido(`${nest}/chats/${chatId}`);
+    expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
   it("says when the window can't load again after a resync, and picks up from Try again", async () => {
