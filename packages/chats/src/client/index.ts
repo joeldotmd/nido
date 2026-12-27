@@ -11,6 +11,8 @@ export {
   takeBackMessage,
   waitingText,
 } from "./chat-actions";
+export { searchChat } from "./chat-search";
+export { textMatches } from "./text-match";
 export { followChat, loadChat, loadOlderWindow } from "./chat-stream";
 export type { ByteOptions, ChatsHost } from "./host";
 export { uploadAttachment } from "./attachments";

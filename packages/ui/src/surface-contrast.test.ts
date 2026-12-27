@@ -297,6 +297,27 @@ describe("the slider", () => {
   }
 });
 
+describe("search highlight contrast", () => {
+  // Chats and code files use `--canvas`. Your messages use plain text on `--muted`.
+  const texts = [
+    { color: "--foreground", background: "--canvas" },
+    { color: "--muted-foreground", background: "--canvas" },
+    { color: "--link", background: "--canvas" },
+    { color: "--foreground", background: "--muted" },
+  ];
+
+  for (const [theme, rules] of Object.entries(themes)) {
+    for (const mark of ["--search-match", "--search-match-current"]) {
+      for (const { color, background } of texts) {
+        it(`keeps ${color} at least 4.5:1 on ${mark} over ${background} in ${theme}`, () => {
+          const fill = over(token(mark, rules), token(background, rules));
+          expect(contrast(token(color, rules), fill)).toBeGreaterThanOrEqual(4.5);
+        });
+      }
+    }
+  }
+});
+
 describe("code colors", () => {
   // Page code blocks sit on `--subtle`; the editor sits on `--canvas`.
   const backgrounds = ["--subtle", "--canvas"];

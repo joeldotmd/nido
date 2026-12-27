@@ -4,6 +4,7 @@ import {
   ChangeThreadBodySchema,
   attachmentKind,
   AttachmentUploadQuerySchema,
+  ChatSearchQuerySchema,
   NewThreadBodySchema,
   SendNowBodySchema,
   type Attachment,
@@ -27,6 +28,7 @@ import {
   demoWaitingText,
   followDemoChat,
   retryDemoTurn,
+  searchDemoChat,
   sendDemoMessage,
   sendDemoMessageNow,
   startDemoChat,
@@ -416,6 +418,16 @@ export const demoHandlers = [
       start: "00000000-0000-4000-9000-000000000001",
     })),
   ),
+  http.get("/v1/nests/:nestId/chats/threads/:id/search", ({ request, params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const query = ChatSearchQuerySchema.safeParse(
+      Object.fromEntries(new URL(request.url).searchParams),
+    );
+    if (!query.success) return invalidRequest();
+    const { q, after } = query.data;
+    const answer = typeof params.id === "string" ? searchDemoChat(params.id, q, after) : null;
+    return answer ? HttpResponse.json(answer) : notFound("thread-not-found");
+  }),
   http.get("/v1/nests/:nestId/chats/events", replayChats),
   // Each message gets the demo's one recorded reply (`demo-chat-replies.ts`).
   http.post("/v1/nests/:nestId/chats/threads/:id/messages", async ({ request, params }) => {

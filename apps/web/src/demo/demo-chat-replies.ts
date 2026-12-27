@@ -1,10 +1,10 @@
 // The demo's live chats: each message you send gets the one recorded reply, and Stop ends it as the
 // recording's stopped reply ended. Nothing is kept past the page's life.
 import { canRetry } from "@nido/chats/client";
-import { ChatsLimits } from "@nido/chats/contract";
 import type {
   AgentChoice,
   ChangeThreadBody,
+  ChatSearchAnswer,
   ChatsEvent,
   NewThreadAnswer,
   SendMessageAnswer,
@@ -12,6 +12,8 @@ import type {
   ThreadHead,
   TurnRecord,
 } from "@nido/chats/contract";
+import { textMatches } from "@nido/chats/client";
+import { ChatsLimits } from "@nido/chats/contract";
 import { isChatsEvent } from "@nido/chats/contract/guards";
 import { replayEvents } from "@nido/chats/testing/replay";
 import { demoChatReply, demoChatStarts, demoChatStreams } from "./chats-answers";
@@ -449,6 +451,42 @@ export function stopDemoChat(thread: string): StopAnswer | null {
   }
   next(chat, thread);
   return { turnId: reply.turnId };
+}
+
+/** Return matches for `words` in messages and replies, oldest first, just as the service does. */
+export function searchDemoChat(
+  thread: string,
+  words: string,
+  after: number,
+): ChatSearchAnswer | null {
+  const chat = liveChat(thread);
+  if (!chat) return null;
+  const rows = new Map<string, { turnId: string; text: string }>();
+  for (const event of [...(demoChatStreams[thread] ?? []), ...chat.log]) {
+    if (event.type === "text") {
+      const row = rows.get(event.itemId);
+      if (row) row.text += event.append;
+    } else if (event.type === "item") {
+      const { item } = event;
+      if (item.kind !== "message" && item.kind !== "reply-text") continue;
+      if (item.turnId === null) continue;
+      rows.set(item.id, { turnId: item.turnId, text: item.text });
+    }
+  }
+  const matches = [...rows].flatMap(([itemId, { turnId, text }]) =>
+    textMatches(text, words).map(({ from, to }, place) => ({
+      itemId,
+      turnId,
+      place,
+      text: text.slice(from, Math.max(to, from + ChatsLimits.searchTextChars)),
+      start: 0,
+      length: to - from,
+    })),
+  );
+  return {
+    total: matches.length,
+    matches: matches.slice(after, after + ChatsLimits.searchMatches),
+  };
 }
 
 /**

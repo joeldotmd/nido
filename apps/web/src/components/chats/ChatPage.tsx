@@ -26,6 +26,7 @@ import {
   TodoStrip,
   TurnFooter,
   WaitingMessages,
+  type TimelineHandle,
 } from "@nido/chats/screens";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
@@ -34,16 +35,20 @@ import { installableAgents, isChatsNotRunning, useChatAgents } from "@/api/chats
 import { WithoutTab } from "@/routes/WithoutTab";
 import { useSettings } from "@/settings/settings-context";
 import { useCommandShortcuts, useShortcutHint } from "../nido/keyboard-shortcuts";
-import { LoadError } from "../nido/LoadError";
+import { LoadError, loadErrorReason } from "../nido/LoadError";
+import { PanelMaximizeButton } from "../nido/panel-maximize";
+import { openSearch, shownViews } from "../nido/source-search";
 import { chatTabKey, useWorkspace } from "../nido/workspace-context";
 import { useMediaQuery } from "../nido/use-media-query";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
+import { ChatFindBar, ChatMenu } from "./ChatFind";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
 import { useDictation } from "./use-dictation";
 import { useDraft } from "./use-draft";
+import { useFindInChat } from "./use-find-in-chat";
 import { useFollowReply } from "./use-follow-reply";
 import { useNextMode } from "./use-next-mode";
 import { useOlderMessages } from "./use-older-messages";
@@ -74,6 +79,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const timelineRef = useRef<TimelineHandle>(null);
   const tabKey = chatTabKey(chatId);
   const { timeline, error, retry, streamDown, older, loadOlder, returning } = useOlderMessages(
     host,
@@ -160,6 +166,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
       if (!working) return false;
       stop();
     },
+    "source.search": () => openSearch(document.activeElement),
   });
   const modeShortcut = useShortcutHint("chats.nextMode");
   const announcedMode = useNextMode(boxRef, options?.modes ?? [], mode, (picked) =>
@@ -170,6 +177,21 @@ export function ChatPage({ chatId }: { chatId: string }) {
   useBottomStaysPut(scrollRef, boxShows || !returning);
   // After `useBottomStaysPut`, so its observer has the last word while it follows.
   const { away, jump, onBoxKeyDown } = useFollowReply(scrollRef, { ready: boxShows, returning });
+
+  const find = useFindInChat({ host, chatId, timeline, timelineRef, scrollRef, loadOlder });
+  const { open: finding, openBar } = find;
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    // Let a second Find search the page for details that chat search skips.
+    const open = () => {
+      if (finding) return false;
+      openBar();
+      return true;
+    };
+    shownViews.set(scroller, { inPanel: false, open });
+    return () => void shownViews.delete(scroller);
+  }, [finding, openBar]);
 
   useEffect(() => {
     if (title === null) return;
@@ -183,6 +205,15 @@ export function ChatPage({ chatId }: { chatId: string }) {
       tabKey={title === null ? null : tabKey}
       busy={timeline === null && error === null}
       startAtEnd
+      actions={
+        phone ? (
+          <>
+            <PanelMaximizeButton />
+            <ChatMenu onFind={openBar} />
+          </>
+        ) : undefined
+      }
+      notice={<ChatFindBar find={find} />}
       footer={
         boxShows ? (
           <div className="relative" onKeyDown={onBoxKeyDown}>
@@ -300,7 +331,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
           {error !== null ? (
             <ChatLoadError error={error} onRetry={retry} className="px-5 pt-6" />
           ) : null}
+          <div ref={find.layerRef} aria-hidden className="pointer-events-none relative h-0" />
           <ChatView
+            ref={timelineRef}
             items={timeline?.items ?? null}
             hasMore={timeline?.hasMore}
             agentName={turnAgentName}

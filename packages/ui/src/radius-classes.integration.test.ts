@@ -128,6 +128,11 @@ const staysRound: Allowed[] = [
 /** Remove each exception when the component starts using the selected style. */
 const notFixedYet: Allowed[] = [
   {
+    file: "apps/web/src/index.css",
+    found: "border-radius: 3px",
+    why: "Highlights for text matched by Find in a chat.",
+  },
+  {
     file: `${chats}/AgentInstall.tsx`,
     found: "rounded-full",
     why: "Cancel button during agent installation.",
