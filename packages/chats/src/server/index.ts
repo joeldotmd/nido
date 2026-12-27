@@ -6,6 +6,7 @@ export {
   type AgentProcessEvent,
   type AgentProcessOptions,
 } from "./process/agent-process";
+export { inOwnFolder } from "./process/own-folder";
 export {
   claudeCodeOptions,
   claudeCodeCommand,

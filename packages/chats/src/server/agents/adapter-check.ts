@@ -5,6 +5,7 @@ import { connectAgent } from "../acp/connect";
 import type { ConfigOption } from "../acp/driver";
 import type { ClientInfo } from "../acp/v1";
 import { startAgentProcess, type AgentProcess } from "../process/agent-process";
+import { inOwnFolder } from "../process/own-folder";
 import type { AdapterCommand } from "./adapter-install";
 
 /** How long the start check may take. */
@@ -50,8 +51,9 @@ export async function checkAdapterStarts(
       USERPROFILE: home,
       [options.settingsVariable]: settings,
     };
+    const program = await inOwnFolder(path.join(work, "start"), { ...command, env });
     const start = async () => {
-      const agent = await startAgentProcess({ ...command, cwd, env, log: () => {} });
+      const agent = await startAgentProcess({ ...program, log: () => {} });
       started.push(agent);
       return agent;
     };

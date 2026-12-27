@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { chatsStatePlaces } from "@nido/core";
 import {
   AgentStartError,
   claudeCodeCommand,
@@ -11,6 +12,7 @@ import {
   findClaudeAgent,
   findClaudeProgram,
   installableAgentName,
+  inOwnFolder,
   installedAdapterCommand,
   readClaudeProgram,
   supportedAgent,
@@ -80,11 +82,9 @@ export function claudeCodeServiceAgent({
           unset(claudeCodeThinkingDisplay),
           unset(claudeCodeTodoTools),
         ]);
-        return startProcess({
-          ...claudeCodeCommand(program, adapter, { askForThinking, askForTodoTools }),
-          cwd,
-          log,
-        });
+        const command = claudeCodeCommand(program, adapter, { askForThinking, askForTodoTools });
+        const { agentStart } = chatsStatePlaces(stateFolder);
+        return startProcess({ ...(await inOwnFolder(agentStart, command)), log });
       },
       signInCommand: claudeSignInCommand,
       // Claude Code's own option IDs (`claudeCodeOptions`).

@@ -70,6 +70,7 @@ describe("chatsStatePlaces", () => {
       join(folder, "agents", "claude-code", "options.json"),
     );
     expect(places.recent).toBe(join(folder, "recent.json"));
+    expect(places.agentStart).toBe(join(folder, "agent-start"));
     expect(places.checkpoints("ab12")).toBe(join(folder, "checkpoints", "ab12"));
     expect(places.folderRules("ab12")).toBe(join(folder, "folders", "ab12.json"));
     expect(places.import).toBe(join(folder, "import"));
