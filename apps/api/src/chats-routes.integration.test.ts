@@ -162,6 +162,19 @@ describe("Chats routes, with the service and the fake agent", () => {
     expect(window.turns[0]).toMatchObject({ status: "finished" });
     expect(window).toMatchObject({ hasMore: false, requests: [] });
 
+    // Search returns the message before the reply. The timeline lists them newest first.
+    const found = await request("GET", `${path}/search?q=${encodeURIComponent("PONG")}`);
+    expect(found.json()).toMatchObject({
+      total: 2,
+      matches: [
+        { itemId: window.items[2]?.id, text: "Say pong\nplease", start: 4, length: 4 },
+        { itemId: window.items[0]?.id, text: "pong", start: 0, length: 4 },
+      ],
+    });
+    const second = (await request("GET", `${path}/search?q=pong&after=1`)).json();
+    expect(second).toMatchObject({ total: 2, matches: [{ itemId: window.items[0]?.id }] });
+    expect((await request("GET", `${path}/search?q=%20`)).statusCode).toBe(400);
+
     const older = (await request("GET", `${path}/timeline?limit=1`)).json();
     expect(older).toMatchObject({ hasMore: true });
     const rest = await request("GET", `${path}/timeline?limit=1&before=${older.items[0].id}`);

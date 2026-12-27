@@ -32,7 +32,15 @@ import {
   type ChatsServiceAnswer,
   type ChatsServiceClient,
 } from "./chats-service-client.js";
+import { registerChatsSearchRoute } from "./chats-search-route.js";
 import { withRegisteredNest } from "./registered-nest.js";
+
+export type PassToChats = (
+  reply: FastifyReply,
+  nestId: string,
+  send: () => Promise<ChatsServiceAnswer>,
+  schema: z.ZodType,
+) => Promise<unknown>;
 
 type ChatsRoutesOptions = {
   homePath: string;
@@ -62,7 +70,7 @@ const badAnswer = {
 };
 
 /** Answers 400 `invalid-request` unless `value` matches `schema`. */
-function checked<Schema extends z.ZodType>(
+export function checked<Schema extends z.ZodType>(
   schema: Schema,
   value: unknown,
   reply: FastifyReply,
@@ -127,12 +135,7 @@ export async function registerChatsRoutes(
   const threadRoute = (nestId: string, id: string) => `${nestRoute(nestId)}/threads/${segment(id)}`;
 
   /** Passes a request about one Nest's chats on, once the Nest is known. */
-  const pass = (
-    reply: FastifyReply,
-    nestId: string,
-    send: () => Promise<ChatsServiceAnswer>,
-    schema: z.ZodType,
-  ) =>
+  const pass: PassToChats = (reply, nestId, send, schema) =>
     withRegisteredNest(homePath, nestId, reply, () =>
       withService(reply, async () => passOn(reply, await send(), schema)),
     );
@@ -190,6 +193,8 @@ export async function registerChatsRoutes(
     const path = `${threadRoute(params.nestId, params.id)}/timeline?${search}`;
     return pass(reply, params.nestId, () => chats.send("GET", path), TimelineWindowSchema);
   });
+
+  registerChatsSearchRoute(app, chats, pass);
 
   app.get("/v1/nests/:nestId/chats/threads/:id/steps/:stepId", async (request, reply) => {
     const params = checked(StepParamsSchema, request.params, reply);
