@@ -42,6 +42,7 @@ export function testDeps(overrides: Partial<CliDeps> = {}): CliDeps {
     daemon: () => {},
     web: () => {},
     webService: () => {},
+    webPair: () => {},
     settings: () => {},
     trashAdd: () => {},
     trashList: () => {},

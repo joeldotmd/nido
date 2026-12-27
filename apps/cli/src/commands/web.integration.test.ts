@@ -6,11 +6,13 @@ import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  accessStateFolder,
   createId,
   daemonStateFolder,
   isProcessAlive,
   nidoCopyAt,
   readDaemonState,
+  readProgramKey,
 } from "@nido/core";
 import { temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
 import {
@@ -119,6 +121,12 @@ async function answers(url: string): Promise<boolean> {
   );
 }
 
+/** Reads `/v1/home` as one of Nido's own programs does, with the API's key. */
+async function signedInFetch(env: Record<string, string>, home: string, port: number) {
+  const key = await readProgramKey(accessStateFolder(home, { env })!);
+  return fetch(`http://127.0.0.1:${port}/v1/home`, { headers: { authorization: `Bearer ${key}` } });
+}
+
 /** The processes `pid` started. */
 function childrenOf(pid: number): number[] {
   const listed = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" }).stdout;
@@ -141,11 +149,12 @@ describeProcesses("nido web in a checkout", () => {
       const port = await freePort();
       const web = startWeb(env, port);
       await web.waitForLine(`Web app: http://127.0.0.1:${port}`);
+      await web.waitForLine("No browser is signed in. Run `nido web pair` to add one.");
       expect(web.lines).toContain(`Dev build from \`${copy}\`. Using Home at \`${home}\`.`);
 
       expect(await answers(`http://127.0.0.1:${port}/`)).toBe(true);
       // The API, through the Web app's proxy, says the monitor runs from this copy.
-      const answer = (await (await fetch(`http://127.0.0.1:${port}/v1/home`)).json()) as {
+      const answer = (await (await signedInFetch(env, home, port)).json()) as {
         monitor: { state: string; copy: { folder: string; installed: boolean } | null };
       };
       expect(answer.monitor.copy).toEqual({ folder: copy, installed: false });
@@ -210,7 +219,7 @@ describeProcesses("nido web in a checkout", () => {
       });
       expect(secondMonitor).toContain(health?.pid ?? -1);
       expect(await answers(`http://127.0.0.1:${firstPort}/`)).toBe(true);
-      expect(await answers(`http://127.0.0.1:${firstPort}/v1/settings`)).toBe(true);
+      expect(await answers(`http://127.0.0.1:${firstPort}/v1/health`)).toBe(true);
 
       second.child.kill("SIGINT");
       expect(await second.exited).toBe(0);

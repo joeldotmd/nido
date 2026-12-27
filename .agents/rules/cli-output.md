@@ -236,6 +236,24 @@ Normal CLI reads should remain correct when the daemon is unavailable: reconcile
 - A dev build whose monitor a newer one took over keeps its API and Web app until Ctrl+C.
 - When the installed copy's port is taken because its Web app service already runs there, `nido web` says so and exits: "The Web app service is already running." then "Web app: http://127.0.0.1:6436".
 
+When no browser is signed in, `nido web`, `nido web install`, and `nido web restart` print this after startup.
+
+```text
+No browser is signed in. Run `nido web pair` to add one.
+```
+
+`nido web pair [--port <n>]` requires a terminal. Start refusals with “Unable to add a browser:” and give the reason. Keep the link and code on their own lines. Use the accent color for the link, heading style for the code, and secondary text for the expiry.
+
+```text
+Open the link below
+<link>
+
+Enter this code if prompted
+<code>
+
+One-time use. Expires in 10 minutes.
+```
+
 `nido web <install|status|stop|restart|uninstall>` manages the Web app's background service, as `nido daemon` does the monitor's. The service and its texts live in `apps/cli/src/commands/web-service.ts`. Linux and macOS only: elsewhere each action says "Unable to <action> the Web app service: it isn't supported on Windows yet." (or the platform's name). Errors start with "Unable to <action> the Web app service:", unless they already start with "Unable to"; for `status` that's "Unable to check the Web app service:".
 
 - `install` only works from an installed copy. A checkout gets "… `<checkout>` is a dev build, and the service only runs the installed copy. Run `nido web` instead.", and a copy with no build the API's own "Unable to serve the Web app: no build in `<folder>`. …". It writes `nido-web.service` (launchd: `com.nido.web`) beside the monitor's, running the copy's real folder on 6436 with `web.env`, stops one already installed, refuses a port another program uses (the same sentence as `nido web`), and returns once the Web app answers: "Web app service installed and running: `<file>`" then "Web app: http://127.0.0.1:6436".
@@ -244,7 +262,7 @@ Normal CLI reads should remain correct when the daemon is unavailable: reconcile
 - `restart` refuses when it isn't installed ("… it isn't installed. Run `nido web install` first."), and waits up to 10 seconds for the Web app to answer: "Web app service restarted." and the address. A wait that runs out says "Unable to start the Web app service within 10 seconds. Run `nido web status` to check." (or "Unable to stop the Web app service within 5 seconds. Run `nido web status` to check.").
 - `uninstall` stops it first, then removes it: "Web app service removed: `<file>`", or "Web app service isn't installed.".
 - `nido home use` restarts the service when it's running, since its API reads the saved Home only at start: "The Web app service is now running for this Home.". A stopped one stays stopped, and reads the new Home when it next starts.
-- `--port` doesn't go with an action: "Unable to use `--port` with `nido web install`: the Web app service always uses port 6436.". An unknown action gets the shared line for a wrong action (`cli-commands.md`, "Wrong actions").
+- `--port` doesn't go with a service action: "Unable to use `--port` with `nido web install`: the Web app service always uses port 6436.". An unknown action gets the shared line for a wrong action (`cli-commands.md`, "Wrong actions").
 
 Settings use:
 

@@ -9,13 +9,20 @@ import type { TransferCliOptions } from "./commands/content-transfer.js";
 import type { TrashRestoreChoice } from "./commands/trash.js";
 import type { WebCliOptions } from "./commands/web.js";
 import { INSTALLED_WEB_PORT } from "./commands/web-plan.js";
-import { WEB_SERVICE_ACTIONS, type WebServiceAction } from "./commands/web-service.js";
+import type { WebServiceAction } from "./commands/web-service.js";
 import { TRASH_ACTIONS } from "./commands/trash.js";
 import type { SetupOutcome } from "./commands/setup.js";
 import type { SetupOptions } from "./prompts/setup-prompts.js";
 import { SETTINGS_ACTION_NAMES, type SettingsAction } from "./commands/settings.js";
 import { COMMAND_NAMES, renderHelp } from "./help.js";
-import { AREAS, OLD_NAMES, wrongActionMessage, type AreaOrService } from "./command-shape.js";
+import {
+  AREAS,
+  OLD_NAMES,
+  WEB_ACTIONS,
+  wrongActionMessage,
+  type AreaOrService,
+} from "./command-shape.js";
+import type { WebPairOptions } from "./commands/web-pair.js";
 import { DAEMON_ACTIONS } from "./commands/daemon-status.js";
 import { unknownCommandMessage } from "./command-suggestion.js";
 import { createKindProblem, routeCreateKind } from "./create-kinds.js";
@@ -193,6 +200,7 @@ export type CliDeps = {
   daemon(action: DaemonCliAction | undefined): void | Promise<void>;
   web(options: WebCliOptions): void | Promise<void>;
   webService(action: WebServiceAction): void | Promise<void>;
+  webPair(options: WebPairOptions): void | Promise<void>;
   settings(action: SettingsAction, args: string[]): void | Promise<void>;
   finishHumanOutput(): void;
   printError(message: string): void;
@@ -525,12 +533,16 @@ export function createCli(deps: CliDeps) {
     .example("nido web")
     .example("nido web --port 6441")
     .example("nido web install")
+    .example("nido web pair")
     .action((action: string | undefined, options: { port?: unknown }) => {
       if (action === undefined) {
         return deps.web({ ...(options.port !== undefined && { port: String(options.port) }) });
       }
-      const service = actionFor("web", WEB_SERVICE_ACTIONS, action);
+      const service = actionFor("web", WEB_ACTIONS, action);
       if (!service) return;
+      if (service === "pair") {
+        return deps.webPair({ ...(options.port !== undefined && { port: String(options.port) }) });
+      }
       if (options.port !== undefined) {
         deps.printError(
           danger(

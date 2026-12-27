@@ -1,5 +1,6 @@
 import { nidoCopyAt, requireHomePath } from "@nido/core";
 import { danger, path as pathStyle, successStrong } from "../ui/style.js";
+import { noBrowserLine } from "./web-pair.js";
 import { COPY_FOLDER, webServiceSystem } from "./web.js";
 import {
   installWebService,
@@ -31,19 +32,25 @@ export async function runWebServiceCommand(
   deps: WebServiceCommandDeps,
 ): Promise<void> {
   const { system, print } = deps;
+  const printNoBrowser = async (homePath: string) => {
+    const line = await noBrowserLine(homePath, deps.env);
+    if (line !== null) print(line);
+  };
   try {
     if (action === "install") {
       // The service reads the saved Home when it starts, so there has to be one.
-      await requireHomePath({ env: deps.env });
+      const homePath = await requireHomePath({ env: deps.env });
       const plan = await installWebService(await nidoCopyAt(deps.copyFolder), deps.env, system);
       print(successStrong(`Web app service installed and running: ${pathStyle(plan.targetPath)}`));
       print(`Web app: ${WEB_ADDRESS}`);
+      await printNoBrowser(homePath);
       return;
     }
     if (action === "restart") {
       await restartWebService(system);
       print(successStrong("Web app service restarted."));
       print(`Web app: ${WEB_ADDRESS}`);
+      await printNoBrowser(await requireHomePath({ env: deps.env }));
       return;
     }
     if (action === "stop") {

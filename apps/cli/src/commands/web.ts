@@ -39,6 +39,7 @@ import {
   type WebProcessName,
   type WebRunPlan,
 } from "./web-plan.js";
+import { noBrowserLine, runWebPair, type WebPairOptions } from "./web-pair.js";
 
 /** The top folder of the copy of Nido this code is in: four up from `apps/cli/src/commands`. */
 export const COPY_FOLDER = resolve(import.meta.dir, "..", "..", "..", "..");
@@ -71,6 +72,22 @@ function readTrustedHosts(copy: NidoCopy, env: NodeJS.ProcessEnv): string[] {
     { cwd: copy.folder, env: clean, encoding: "utf8" },
   );
   return parseTrustedHosts(read.status === 0 ? read.stdout : "");
+}
+
+export function webPair(options: WebPairOptions): Promise<void> {
+  return runWebPair(options, {
+    env: process.env,
+    copy: () => nidoCopyAt(COPY_FOLDER),
+    isTerminal: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+    callerId: process.getuid?.() ?? null,
+    trustedHosts: (copy) => readTrustedHosts(copy, process.env),
+    isNidoAt: (port) => answers(`http://127.0.0.1:${port}/v1/health`),
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
+    setExitCode: (code) => {
+      process.exitCode = code;
+    },
+  });
 }
 
 /** Whether nothing listens on `port` at 127.0.0.1. */
@@ -256,6 +273,8 @@ async function runPlan(plan: WebRunPlan, copy: NidoCopy, homePath: string): Prom
   } else if (first === "ready") {
     started = true;
     for (const line of plan.lines) console.log(line);
+    const noBrowser = await noBrowserLine(homePath, process.env);
+    if (noBrowser !== null) console.log(noBrowser);
     for (const line of held.splice(0)) console.log(line);
     reason = await stopped;
   } else {
@@ -307,7 +326,7 @@ async function waitUntilReady(
   const monitorPid = children.get("monitor")?.pid;
   const pending = new Set([
     `http://127.0.0.1:${plan.webPort}/`,
-    `http://127.0.0.1:${plan.apiPort}/v1/settings`,
+    `http://127.0.0.1:${plan.apiPort}/v1/health`,
   ]);
   const started = Date.now();
   while (!done) {

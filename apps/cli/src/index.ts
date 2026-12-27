@@ -44,7 +44,7 @@ import { enterNest } from "./commands/nest-target";
 import { processNestsDeps, runAdoptCommand, runUnregisterCommand } from "./commands/nests";
 import { runSettingsCommand } from "./commands/settings";
 import { setup } from "./commands/setup";
-import { runWeb, webServiceSystem } from "./commands/web";
+import { runWeb, webPair, webServiceSystem } from "./commands/web";
 import { isWebServiceRunning, restartWebService } from "./commands/web-service";
 import { webServiceControl } from "./commands/web-service-command";
 import pkg from "../package.json";
@@ -184,6 +184,7 @@ const cli = createCli({
   daemon: daemonControl,
   web: (options) => runWeb(options, pkg.version),
   webService: webServiceControl,
+  webPair,
   settings: (action, args) =>
     runSettingsCommand(action, args, {
       env: process.env,

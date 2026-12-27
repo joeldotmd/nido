@@ -67,6 +67,7 @@ describe("nido web install", () => {
         out: [
           `Web app service installed and running: ${service.targetPath}`,
           "Web app: http://127.0.0.1:6436",
+          "No browser is signed in. Run `nido web pair` to add one.",
         ],
         err: [],
         exitCode: 0,
@@ -168,6 +169,7 @@ describe("nido web stop, restart, status and uninstall", () => {
     expect((await run("restart")).out).toEqual([
       "Web app service restarted.",
       "Web app: http://127.0.0.1:6436",
+      "No browser is signed in. Run `nido web pair` to add one.",
     ]);
     expect(service.commands).toEqual([stop, ...enable]);
     // Stopped ones start too.
