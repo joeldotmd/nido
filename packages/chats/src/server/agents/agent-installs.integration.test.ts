@@ -197,7 +197,7 @@ test("installs the listed version, showing it as installing until it's done", as
     listedVersion: "3.1.0",
     askedBy: "agent",
   });
-  expect(await agentFolder()).toEqual(["3.1.0"]);
+  expect((await agentFolder()).sort()).toEqual(["3.1.0", "options.json"]);
 }, 30_000);
 
 test("a read that starts while an install runs says it's installing, even when the install ends first", async () => {
