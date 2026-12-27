@@ -52,9 +52,9 @@ export type EngineAgent = {
   /** The reply's heading in the transcript, such as "Claude Agent". */
   name: string;
   /**
-   * Starts the agent's program in the chat's folder. A shared process starts in the folder of the
-   * chat that needed it first; each session still has its own folder. A start that knows why it
-   * failed throws an `AgentStartError` that says so.
+   * Starts the agent for the first chat that needs it. Use that chat's `cwd` to check project
+   * settings. Start the adapter in its own folder. ACP gives each session its chat's folder.
+   * If the cause of a failure is known, throw an `AgentStartError` that explains it.
    */
   start(cwd: string): Promise<StartedAgent>;
   /**

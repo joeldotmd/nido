@@ -9,7 +9,8 @@
 // computer, with an adapter that is the fake agent, and offers Claude Code alone, so no agent is
 // installed at first; its download takes a second, so each step shows. It writes "ready" on
 // stdout once it answers on its socket, and stops cleanly on SIGTERM or SIGINT.
-import { startAgentProcess } from "@nido/chats/server";
+import { chatsStatePlaces } from "@nido/core";
+import { inOwnFolder, startAgentProcess } from "@nido/chats/server";
 import {
   bundledFakeAgent,
   fakeAdapterPackage,
@@ -81,12 +82,11 @@ const fake: ChatsServiceAgent = {
   id: "fake",
   agent: {
     name: "Fake agent",
-    start: (cwd) =>
-      startAgentProcess({
-        ...fakeAgentCommand("reply", { promptPicksScript: true }),
-        cwd,
-        log: () => {},
-      }),
+    start: async () => {
+      const command = fakeAgentCommand("reply", { promptPicksScript: true });
+      const program = await inOwnFolder(chatsStatePlaces(stateFolder).agentStart, command);
+      return startAgentProcess({ ...program, log: () => {} });
+    },
     answers: { "allow-once": "allow-once", deny: "reject" },
   },
   summary: async () => ({

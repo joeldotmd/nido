@@ -197,8 +197,8 @@ export class AgentProcesses {
   ) {}
 
   /**
-   * The process for chat `chatId`'s agent: the running one it shares, else a new one started in
-   * `cwd`. Chats that ask at once wait for the same start.
+   * Reuses a running process or starts one for the chat. Chats that ask at once wait
+   * for the same start. Only the first chat supplies `cwd` for startup settings.
    */
   async process(
     agentId: string,
