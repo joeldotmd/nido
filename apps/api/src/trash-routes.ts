@@ -40,7 +40,6 @@ import {
   type PathQuery,
 } from "./registered-nest.js";
 import { readDuplicateNames, readTrashRetention, type TrashRetention } from "./web-settings.js";
-import { routeAction } from "./route-actions.js";
 
 type TrashRoutesOptions = {
   homePath: string;
@@ -161,7 +160,6 @@ export async function registerTrashRoutes(
   app.post<{ Params: NestParams; Body: PathQuery & SeenQuery }>(
     "/v1/nests/:nestId/trash",
     {
-      ...routeAction("content.trash"),
       schema: { params: nestParamsSchema, body: trashBodySchema },
     },
     async (request, reply) =>
@@ -196,7 +194,6 @@ export async function registerTrashRoutes(
   app.get<{ Params: NestParams; Querystring: ShowQuery }>(
     "/v1/nests/:nestId/trash",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: showQuerySchema },
     },
     async (request, reply) =>
@@ -219,7 +216,7 @@ export async function registerTrashRoutes(
 
   app.get<{ Params: EntryParams }>(
     "/v1/nests/:nestId/trash/:entryId/item",
-    { ...routeAction("content.read"), schema: { params: entryParamsSchema } },
+    { schema: { params: entryParamsSchema } },
     async (request, reply) =>
       withRegisteredNest(
         homePath,
@@ -235,7 +232,6 @@ export async function registerTrashRoutes(
   app.post<{ Params: EntryParams; Body: RestoreBody }>(
     "/v1/nests/:nestId/trash/:entryId/restore",
     {
-      ...routeAction("content.trash"),
       schema: { params: entryParamsSchema, body: restoreBodySchema },
       preValidation: async (request) => {
         request.body ??= {};
@@ -292,7 +288,6 @@ export async function registerTrashRoutes(
   app.get<{ Params: NestParams; Querystring: PathQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/delete-preview",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: pathSeenSchema },
     },
     async (request, reply) =>
@@ -312,7 +307,7 @@ export async function registerTrashRoutes(
 
   app.get<{ Params: EntryParams }>(
     "/v1/nests/:nestId/trash/:entryId/delete-preview",
-    { ...routeAction("content.read"), schema: { params: entryParamsSchema } },
+    { schema: { params: entryParamsSchema } },
     async (request, reply) =>
       withRegisteredNest(
         homePath,
@@ -328,7 +323,6 @@ export async function registerTrashRoutes(
   app.post<{ Params: NestParams; Body: DeleteItemBody }>(
     "/v1/nests/:nestId/items/delete",
     {
-      ...routeAction("content.delete"),
       schema: { params: nestParamsSchema, body: deleteItemBodySchema },
     },
     async (request, reply) =>
@@ -368,7 +362,6 @@ export async function registerTrashRoutes(
   app.delete<{ Params: EntryParams; Body: ConfirmedBody }>(
     "/v1/nests/:nestId/trash/:entryId",
     {
-      ...routeAction("content.delete"),
       schema: { params: entryParamsSchema, body: confirmedBodySchema },
       preValidation: async (request) => {
         request.body ??= {};
@@ -394,7 +387,6 @@ export async function registerTrashRoutes(
   app.delete<{ Params: NestParams; Querystring: ShowQuery; Body: EmptyTrashBody }>(
     "/v1/nests/:nestId/trash",
     {
-      ...routeAction("content.delete"),
       schema: {
         params: nestParamsSchema,
         querystring: showQuerySchema,

@@ -27,6 +27,10 @@ The interface and protocol can look different, but both flows must use the same:
 - state transitions
 - audit and recovery semantics
 
+## Action lists
+
+When you add or change a CLI command, add or update its entry in `apps/cli/src/command-actions.ts`. For API routes, keep `apps/api/src/action-routes.ts` up to date except for the three open routes. See “Adding a route” in `authentication-authorization.md`. Add new actions to `packages/core/src/actions/` or, for Chats, to `packages/chats/src/contract/actions.ts`.
+
 ## Incremental Proving Slices
 
 A thin human or agent adapter may land first when a vertical slice is explicitly being used to prove a new Core capability.

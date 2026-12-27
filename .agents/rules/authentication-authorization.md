@@ -15,9 +15,13 @@ The owner widens the guard only through the `NIDO_TRUSTED_HOSTS` environment var
 
 ### Adding a route
 
-Give every route an action from `apps/api/src/route-actions.ts`. Pass `routeAction("content.read")` as the route options, for example, or spread it alongside `schema`. The API refuses to start if any action is missing. Only `GET /v1/health`, `POST /v1/sign-in`, and the built Web files are open. Health returns `{"status":"ok"}`. Include a proof only for a valid challenge with a loopback `Host`. Health and Web files also accept HEAD. Require a sender everywhere else under `/v1`, including unknown paths (401 `not-signed-in`).
+Add each new route to `ROUTE_ACTIONS` in `apps/api/src/action-routes.ts`. List its actions under the HTTP method and URL pattern. HEAD uses the GET entry. The API refuses to start if a route has neither a listed action nor an open mark.
 
-Keep GET and HEAD read-only. `sign-in.integration.test.ts` checks the registered routes for missing senders and compares Home files before and after non-streaming API GET requests. An action describes the operation. It grants no separate permissions.
+Use `routeAction` from `apps/api/src/route-actions.ts` only to mark `GET /v1/health`, `POST /v1/sign-in`, and the built Web files as open. Keep these routes out of the table. Health and Web files also accept HEAD. Health returns `{"status":"ok"}`. Include a proof only for a valid challenge with a loopback `Host`.
+
+Every other route requires a sender regardless of its table entry. Require a sender even for unknown paths under `/v1` (401 `not-signed-in`). The action list grants no permissions. Nothing uses it to check permissions yet.
+
+Keep GET and HEAD read-only. `sign-in.integration.test.ts` checks that protected routes reject requests without a sender and compares Home files before and after non-streaming API GET requests.
 
 ### Checking the sender
 

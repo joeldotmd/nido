@@ -42,7 +42,6 @@ import {
   sendFollowed,
   type SeenQuery,
 } from "./path-log.js";
-import { routeAction } from "./route-actions.js";
 
 type ItemLookupRoutesOptions = {
   homePath: string;
@@ -227,7 +226,6 @@ export async function registerItemLookupRoutes(
   app.get<{ Params: NestParams; Querystring: PathQuery & EntryQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/by-path",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: byPathQuerySchema },
     },
     async (request, reply) =>
@@ -259,7 +257,6 @@ export async function registerItemLookupRoutes(
   app.post<{ Params: NestParams; Body: PathQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/identify",
     {
-      ...routeAction("content.edit"),
       schema: { params: nestParamsSchema, body: identifyBodySchema },
     },
     async (request, reply) =>
@@ -278,7 +275,7 @@ export async function registerItemLookupRoutes(
 
   app.get<{ Querystring: IdsQuery }>(
     "/v1/items",
-    { ...routeAction("content.read"), schema: { querystring: idsQuerySchema } },
+    { schema: { querystring: idsQuerySchema } },
     // A batch can span Nests, so each item needs its own Nest’s reading.
     async (request): Promise<ItemsById> => {
       const asked = [...new Set(request.query.ids.split(","))];
@@ -298,7 +295,7 @@ export async function registerItemLookupRoutes(
 
   app.get<{ Params: IdParams }>(
     "/v1/items/:id",
-    { ...routeAction("content.read"), schema: { params: idParamsSchema } },
+    { schema: { params: idParamsSchema } },
     async (request, reply) => {
       const { value: found, label } = await findShared(request.params.id);
       if (!("missing" in found)) return reply.header(MOVE_COUNT_HEADER, label!).send(found);
