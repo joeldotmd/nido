@@ -241,6 +241,8 @@ export function useHoldToMove<Id extends string>({
           onPointerDown(event: PointerEvent<HTMLElement>) {
             wasHeld.current = false;
             if (event.button !== 0 || heldNow.current || menuHold.current) return;
+            // On a Mac, a pending hold would block the Control+click menu.
+            if (event.ctrlKey) return;
             cancelPress();
             touchOpenedMenu.current = false;
             const { pointerId, clientX: x, clientY: y } = event;

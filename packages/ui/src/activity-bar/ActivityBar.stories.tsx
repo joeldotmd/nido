@@ -570,6 +570,34 @@ export const MouseHoldWithMenus: Story = {
   },
 };
 
+/** On a Mac, Control+click opens the view menu without starting a drag. */
+export const ControlClickOpensMenu: Story = {
+  args: { onReorder: fn(), contexts: WITH_MENUS },
+  play: async ({ canvasElement, args }) => {
+    const pages = within(canvasElement).getByRole("tab", { name: "Pages" });
+    const box = pages.getBoundingClientRect();
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      ctrlKey: true,
+      clientX: box.left + box.width / 2,
+      clientY: box.top + box.height / 2,
+    };
+    pages.dispatchEvent(
+      new PointerEvent("pointerdown", { ...init, pointerId: 31, pointerType: "mouse", buttons: 1 }),
+    );
+    pages.dispatchEvent(new MouseEvent("contextmenu", init));
+    const menu = await within(document.body).findByRole("menu", { name: "Context menu" });
+    await waitFor(() => expect(menu).toBeVisible());
+    // Check that the menu stays open past the hold delay.
+    await new Promise((resolve) => setTimeout(resolve, HOLD_MS * 1.5));
+    await expect(pages).not.toHaveAttribute("data-held");
+    await expect(menu).toBeVisible();
+    await expect(args.onReorder).not.toHaveBeenCalled();
+  },
+};
+
 /** Arrow keys reach `last`, but other views cannot move past it. */
 export const LastContext: Story = {
   args: {
