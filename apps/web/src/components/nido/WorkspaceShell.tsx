@@ -522,14 +522,16 @@ export function WorkspaceShell({
   const leftHeld = useMemo(() => tabs.filter((tab) => tabPanel(tab) === "left"), [tabs]);
   const rightHeld = useMemo(() => tabs.filter((tab) => tabPanel(tab) === "right"), [tabs]);
   // Show the selected tab first. If no view has content, fall back to the first held tab.
-  // With no tabs, a panel without views shows instructions. A panel with only Details stays
-  // closed and its toggle stays disabled until there is an item to show.
+  // A panel with no tabs or views shows instructions. If the right panel has only Details
+  // and no tabs, it stays closed with its toggle disabled until Details has an item to show.
   const sideState = (position: SidePanelPosition) => {
     const held = position === "left" ? leftHeld : rightHeld;
     const tabId = position === "left" ? leftTabId : rightTabId;
     const views = panelLayout[position];
     const view = viewIn(position);
-    const onlyNoDetails = views.length === 1 && view === "details" && details === null;
+    // Keep the left panel available so users can open Settings from its bar.
+    const onlyNoDetails =
+      position === "right" && views.length === 1 && view === "details" && details === null;
     const shownTab =
       held.find((tab) => tab.id === tabId) ??
       (view === null || onlyNoDetails ? (held[0] ?? null) : null);

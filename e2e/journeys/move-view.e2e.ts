@@ -120,6 +120,29 @@ test("shows an empty right panel after moving Details left and keeps Details vis
 });
 
 test(
+  "opens Settings when the left panel has only Details and no tabs",
+  layout,
+  async ({ page, nido }) => {
+    await page.request.patch(`${nido.webUrl}/v1/settings`, {
+      data: {
+        set: {
+          "layout.views": {
+            left: ["details"],
+            right: ["explorer", "pages", "projects", "chats"],
+          },
+        },
+      },
+    });
+    await page.goto(`${nido.nestPath}/no-tabs`);
+    await openSidebar(page);
+    await expect(view(page, "left", "Details")).toHaveText("Nothing to show for this tab.");
+    expect(await icons(page, "left")).toEqual(["Details"]);
+    await sidePanel(page, "left").getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  },
+);
+
+test(
   "closes the first overlay when a view moves to the other panel",
   layout,
   async ({ page, nido }) => {
