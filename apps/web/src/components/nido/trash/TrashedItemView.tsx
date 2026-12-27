@@ -12,6 +12,7 @@ import { ItemPage } from "../ItemPage";
 import type { ItemAddress } from "../known-item";
 import { LoadError } from "../LoadError";
 import { useWorkspace } from "../workspace-context";
+import { PageWithoutRow } from "../panel-maximize";
 import { useDeleteActions } from "./DeleteProvider";
 import { TrashBar, TrashBarDelete, TrashBarRestore } from "./TrashBar";
 import { useRestore } from "./use-restore";
@@ -108,25 +109,29 @@ export function TrashedItemView({
 
   if (gone && tab === "entry" && (last === null || last.id === null)) {
     return place === null ? null : (
-      <DeletedItemView
-        item={{ nestId: nest.id, nest: nestParam, path: place }}
-        nearest={parentPath(place)}
-      />
+      <PageWithoutRow>
+        <DeletedItemView
+          item={{ nestId: nest.id, nest: nestParam, path: place }}
+          nearest={parentPath(place)}
+        />
+      </PageWithoutRow>
     );
   }
   const failed = found.isError && !gone ? found.error : place === null ? trash.error : null;
   if (failed) {
     return (
-      <LoadError
-        subject="item"
-        error={failed}
-        message={
-          failed instanceof ApiError && failed.code === "trash-damaged" ? (
-            <InlineCodeText message={failed.message} />
-          ) : undefined
-        }
-        onRetry={() => void (place === null ? trash.refetch() : found.refetch())}
-      />
+      <PageWithoutRow>
+        <LoadError
+          subject="item"
+          error={failed}
+          message={
+            failed instanceof ApiError && failed.code === "trash-damaged" ? (
+              <InlineCodeText message={failed.message} />
+            ) : undefined
+          }
+          onRetry={() => void (place === null ? trash.refetch() : found.refetch())}
+        />
+      </PageWithoutRow>
     );
   }
 

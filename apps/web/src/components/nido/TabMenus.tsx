@@ -1,7 +1,5 @@
 import { useRef, useState, type PointerEvent, type ReactElement } from "react";
 import {
-  Button,
-  UiIcon,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
@@ -12,18 +10,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
   ContextMenuTrigger,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuCheckboxItem,
-  DropdownMenuShortcut,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
 } from "@nido/ui";
-import { InfoTooltip } from "./InfoTooltip";
 import { openKeyboardMenuUnder } from "./ItemContextMenu";
 import { useAppWindow } from "./app-window";
 import { ariaShortcut, useShortcutHint, type ShortcutCommand } from "./keyboard-shortcuts";
@@ -146,6 +133,8 @@ export function TabContextMenu({
       </ContextMenuTrigger>
       <ContextMenuContent
         aria-label={`Actions for ${tab.label} tab`}
+        // The browser's own menu never opens over this one, as from a key's keyup on a row.
+        onContextMenu={(event) => event.preventDefault()}
         onCloseAutoFocus={onCloseAutoFocus}
       >
         {tabMenuItems(tabs, tab).map(({ label, closing, closesTab }) => {
@@ -204,88 +193,5 @@ export function TabContextMenu({
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
-  );
-}
-
-/** The "Tab actions" button at the end of the tabs row: the tab menu for the tab shown. */
-export function TabActionsMenu({
-  tabs,
-  activeTab,
-  onClose,
-  canReopen,
-  onReopen,
-  onCloseAutoFocus,
-  onMove,
-}: TabMenuProps & { activeTab: WorkspaceTab | null }) {
-  const { onOpenChange, itemProps } = useClosingMenu();
-  const moveFocus = useMoveFocus();
-  const closeShortcut = useMenuShortcut("tabs.close");
-  const reopenShortcut = useMenuShortcut("tabs.reopen");
-  return (
-    <DropdownMenu modal={false} onOpenChange={onOpenChange}>
-      <InfoTooltip label="Tab actions">
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label="Tab actions">
-            <UiIcon icon="ui.action.more" />
-          </Button>
-        </DropdownMenuTrigger>
-      </InfoTooltip>
-      <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
-        {tabMenuItems(tabs, activeTab).map(({ label, closing, closesTab }) => {
-          const shortcut = closesTab ? closeShortcut : null;
-          return (
-            <DropdownMenuItem
-              key={label}
-              {...itemProps}
-              disabled={closing.length === 0}
-              aria-keyshortcuts={shortcut?.aria}
-              onSelect={() => onClose(closing, activeTab)}
-            >
-              {label}
-              {shortcut ? (
-                <DropdownMenuShortcut aria-hidden className="pl-4">
-                  {shortcut.hint}
-                </DropdownMenuShortcut>
-              ) : null}
-            </DropdownMenuItem>
-          );
-        })}
-        {onMove && activeTab ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuSub onOpenChange={moveFocus.onOpenChange}>
-              <DropdownMenuSubTrigger {...itemProps}>Move to…</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent finalFocus={moveFocus.finalFocus}>
-                {MOVE_TO_PANELS.map(({ position, label }) => (
-                  <DropdownMenuCheckboxItem
-                    key={position}
-                    {...itemProps}
-                    checked={tabPanel(activeTab) === position}
-                    onCheckedChange={() => {
-                      moveFocus.moved();
-                      onMove(activeTab, position);
-                    }}
-                  >
-                    {label}
-                  </DropdownMenuCheckboxItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-          </>
-        ) : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          {...itemProps}
-          disabled={!canReopen}
-          aria-keyshortcuts={reopenShortcut.aria}
-          onSelect={onReopen}
-        >
-          Reopen closed tab
-          <DropdownMenuShortcut aria-hidden className="pl-4">
-            {reopenShortcut.hint}
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }

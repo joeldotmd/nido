@@ -36,7 +36,9 @@ import { PanelTabs } from "./PanelTabs";
 import { heldTabIcons, SidePanelRouter, useShownHeldTab } from "./held-tabs";
 import { openInPanel as openThroughRouter } from "./open-item";
 import { PanelPage } from "./PanelPage";
+import { PanelMaximizeContext } from "./panel-maximize";
 import { PanelToggle } from "./PanelToggle";
+import { TabHoldTip } from "./TabHoldTip";
 import { usePageSaveAlerts } from "./page/page-save-alerts";
 import { pageSaveQueues } from "./page/use-page-saving";
 import { SIDEBAR_BESIDE_PAGE, SidebarOverlayContext } from "./sidebar-overlay";
@@ -175,6 +177,7 @@ export function WorkspaceShell({
   // Maximize closes the overlay instead of hiding it, so Restore doesn't bring it back unasked.
   if (!sidebarBeside && maximized !== null && leftPanel.open) leftPanel.close();
   const phone = useMediaQuery(PHONE);
+  const touch = useMediaQuery("(pointer: coarse)");
   // The held tab each side panel shows, in place of its view; null shows the view.
   const [leftTabId, setLeftTabId] = useShownHeldTab(nest.id, "left");
   const [rightTabId, setRightTabId] = useShownHeldTab(nest.id, "right");
@@ -662,9 +665,13 @@ export function WorkspaceShell({
     showHeldIn(panel, held.id);
   };
 
-  // A held tab's row is the main panel's: its own Back and Forward, the panel's tabs, Tab actions
-  // and Maximize, with no other header. As in a view's header, there's no Maximize where the panel
-  // opens over the page.
+  const mainMaximize = useMemo(
+    () => ({ maximized: maximized !== null, onToggle: () => toggleMaximize("main") }),
+    [maximized, toggleMaximize],
+  );
+  // A held tab's row is the main panel's: its own Back and Forward and the panel's tabs, with no
+  // other header. Its Maximize is in the page's own row, as in the main panel; as in a view's
+  // header, there's none where the panel opens over the page.
   const heldTabRow = (
     position: SidePanelPosition,
     panelRouter: NidoRouter,
@@ -686,8 +693,6 @@ export function WorkspaceShell({
       onTabsReopen={reopenTabs}
       panelId={position === "left" ? LIST_VIEWS_ID : RIGHT_VIEW_ID}
       onTabMove={onTabMove}
-      maximized={maximized === position}
-      onToggleMaximize={sidebarBeside ? () => toggleMaximize(position) : undefined}
     />
   );
   const heldTabPage = (
@@ -695,14 +700,22 @@ export function WorkspaceShell({
     panelRouter: NidoRouter,
     shown: WorkspaceTab,
   ) => (
-    <PanelPage
+    <PanelMaximizeContext
       key={shown.id}
-      router={panelRouter}
-      tab={shown}
-      onTabChange={(next) => updateTab(shown.key, next)}
-      onOtherTab={(match) => showOtherTab(shown.id, match)}
-      onOpenInMain={openInMain[position]}
-    />
+      value={
+        sidebarBeside
+          ? { maximized: maximized === position, onToggle: () => toggleMaximize(position) }
+          : null
+      }
+    >
+      <PanelPage
+        router={panelRouter}
+        tab={shown}
+        onTabChange={(next) => updateTab(shown.key, next)}
+        onOtherTab={(match) => showOtherTab(shown.id, match)}
+        onOpenInMain={openInMain[position]}
+      />
+    </PanelMaximizeContext>
   );
   closeMatchingRef.current = (match) => {
     const closing = tabs.filter(match);
@@ -895,8 +908,6 @@ export function WorkspaceShell({
               focusRequest={focusRequest}
               panelId={tabPanelId}
               onTabMove={onTabMove}
-              maximized={maximized !== null}
-              onToggleMaximize={() => toggleMaximize("main")}
               toggles={{
                 // Opening a side panel is Restore's job while maximized. The left panel's overlay
                 // opener stays, under the overlay, so focus can go back to it when it closes.
@@ -921,6 +932,8 @@ export function WorkspaceShell({
               }}
             />
 
+            <TabHoldTip shown={phone && touch && mainTabs.length >= 2} />
+
             <div
               ref={tabPanelRef}
               id={tabPanelId}
@@ -931,7 +944,9 @@ export function WorkspaceShell({
               {...openSwipe}
             >
               <MaximizedLayoutContext value={layout}>
-                {shownInstead || heldHere ? null : children}
+                <PanelMaximizeContext value={mainMaximize}>
+                  {shownInstead || heldHere ? null : children}
+                </PanelMaximizeContext>
               </MaximizedLayoutContext>
             </div>
           </section>

@@ -4,8 +4,10 @@ import { cn } from "@/lib/utils";
 import { useSettings } from "@/settings/settings-context";
 import { InfoTooltip } from "./InfoTooltip";
 import { ItemIcon } from "./ItemIcon";
-import { useShortcutHint } from "./keyboard-shortcuts";
-import { TabActionsMenu, TabContextMenu } from "./TabMenus";
+import { useAppWindow } from "./app-window";
+import { openMenuUnder } from "./ItemContextMenu";
+import { ariaShortcut, isCommandShortcut, useShortcutHint } from "./keyboard-shortcuts";
+import { TabContextMenu } from "./TabMenus";
 import { isMacPlatform } from "./use-show-hidden";
 import { useWorkspace, type PanelPosition, type WorkspaceTab } from "./workspace-context";
 
@@ -58,19 +60,38 @@ function scrollIntoList(list: HTMLElement, tab: HTMLElement) {
   } else if (tabBox.right > listBox.right) list.scrollLeft += tabBox.right - listBox.right;
 }
 
+/**
+ * Cancels the Menu key's next keyup, wherever focus is by then (in the menu just opened). Windows'
+ * Chromium opens its own menu on that keyup unless the page handled it. If the window loses
+ * focus first, we remove the listener so a later press elsewhere still opens the browser's menu.
+ */
+function cancelMenuKeyUp() {
+  const stop = () => {
+    document.removeEventListener("keyup", onKeyUp, true);
+    window.removeEventListener("blur", stop);
+  };
+  const onKeyUp = (event: globalThis.KeyboardEvent) => {
+    if (event.code !== "ContextMenu") return;
+    event.preventDefault();
+    stop();
+  };
+  document.addEventListener("keyup", onKeyUp, true);
+  window.addEventListener("blur", stop);
+}
+
 const plainKey = (event: KeyboardEvent) =>
   !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 
 /**
- * The open tabs row, then its "Tab actions" button. Each tab closes from its close button, a
- * middle-click, or Delete while it has focus (also ⌫ on a Mac). Its right-click menu, and the
- * button's for the tab shown, close it, the other tabs, the tabs to its right, or all tabs, and
- * reopen the tabs closed last. With `editor.tabCloseButtons` at `current-and-hover`, only the tab
- * shown keeps its close button in view; another tab shows it under the pointer or with keyboard
- * focus. The tab shown's close button names the shortcut that closes it in its tooltip. When the
- * tabs don't fit, the row scrolls sideways and stops short of the "Tab actions" button, and the tab
- * shown is always scrolled whole into view: when it changes, when tabs open or close, and when the
- * row gets narrower.
+ * The open tabs row. Each tab closes from its close button, a middle-click, or Delete while it has
+ * focus (also ⌫ on a Mac). Its menu, from a right-click, a long press on a touch screen, or the
+ * Menu key, Shift+F10 or (on a Mac) Control+Return while it has focus, closes it, the other tabs,
+ * the tabs to its right, or all tabs, and reopens the tabs closed last. With
+ * `editor.tabCloseButtons` at `current-and-hover`, only the tab shown keeps its close button in
+ * view; another tab shows it under the pointer or with keyboard focus. The tab shown's close button
+ * names the shortcut that closes it in its tooltip. When the active tab changes, tabs open or
+ * close, or the row narrows, the row scrolls to show the whole active tab. If the tab is wider
+ * than the row, the row shows the start of its name.
  */
 export function AppTabs({
   position = "main",
@@ -88,6 +109,8 @@ export function AppTabs({
   const { snapshot } = useSettings();
   const closeButtons = snapshot?.values["editor.tabCloseButtons"] ?? "all";
   const closeShortcut = useShortcutHint("tabs.close");
+  const mac = isMacPlatform();
+  const appWindow = useAppWindow();
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const listRef = useRef<HTMLDivElement>(null);
   // Set by a menu's close, for its menu to put focus there as it closes, not back where it was.
@@ -165,6 +188,13 @@ export function AppTabs({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    // Prevented, so a browser that opens the menu for the key itself, as off a Mac, opens it once.
+    if (isCommandShortcut(event.nativeEvent, "tabs.menu", mac, appWindow)) {
+      event.preventDefault();
+      if (event.code === "ContextMenu") cancelMenuKeyUp();
+      openMenuUnder(event.currentTarget.parentElement ?? event.currentTarget);
+      return;
+    }
     let nextIndex: number | null = null;
 
     switch (event.key) {
@@ -252,7 +282,7 @@ export function AppTabs({
                   id={workspaceTabId(index, position)}
                   aria-controls={panelId}
                   aria-selected={selected}
-                  aria-keyshortcuts="Delete"
+                  aria-keyshortcuts={`Delete ${ariaShortcut("tabs.menu", mac, appWindow)}`}
                   tabIndex={selected || (activeTab === null && index === 0) ? 0 : -1}
                   onClick={() => onTabChange(tab)}
                   onKeyDown={(event) => handleKeyDown(event, index)}
@@ -301,17 +331,6 @@ export function AppTabs({
             </TabContextMenu>
           );
         })}
-      </div>
-      <div className="flex items-center pl-1">
-        <TabActionsMenu
-          tabs={tabs}
-          activeTab={tabs.find((tab) => tab.key === activeTab) ?? null}
-          onClose={closeFromMenu}
-          canReopen={canReopen}
-          onReopen={reopenFromMenu}
-          onCloseAutoFocus={focusAfterMenuClose}
-          onMove={moveFromMenu}
-        />
       </div>
     </>
   );

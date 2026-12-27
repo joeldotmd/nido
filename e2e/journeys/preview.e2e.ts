@@ -325,7 +325,7 @@ test(
     await expect(zoom).toHaveValue("100%");
 
     // Closing the last tab restores the layout while the photo is still drawn, and leaves no tab.
-    // The main panel's Maximize, at the end of its tab row; side panels have their own.
+    // The main panel's Maximize, in the page's own row; side panels have their own.
     await page.locator('[data-panel="main"]').getByRole("button", { name: "Maximize" }).click();
     await tabList.getByRole("tab", { name: "photo.png", exact: true }).press("Delete");
     await expect(page.getByRole("heading", { name: "No open tabs" })).toBeVisible();
