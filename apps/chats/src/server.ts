@@ -30,6 +30,8 @@ const errorStatus: Record<ChatsRequestErrorCode, number> = {
   "program-not-installed": 409,
   "folder-not-found": 400,
   "too-large": 413,
+  "uploads-full": 409,
+  "disk-full": 409,
   "invalid-request": 400,
 };
 

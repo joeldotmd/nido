@@ -1,8 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  truncate,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AttachmentSchema } from "../../contract";
+import { AttachmentSchema, ChatsLimits } from "../../contract";
 import { Uploads } from "./uploads";
 
 let folder: string;
@@ -79,5 +90,56 @@ describe("uploads", () => {
     next.close();
     expect(await readdir(folder)).toEqual([kept.id]);
     expect(await readFile(path.join(folder, kept.id, "file"), "utf8")).toBe("kept");
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "removes the rest when one can't be removed, and says so",
+    async () => {
+      const old = await add("old.txt", Buffer.from("old"));
+      await makeOld(old.id, 25);
+      const stuck = path.join(folder, ".part-stuck");
+      await mkdir(stuck);
+      await writeFile(path.join(stuck, "file"), "half");
+      await chmod(stuck, 0o500);
+      const logged: unknown[] = [];
+      const next = new Uploads(folder, (event) => logged.push(event));
+      try {
+        await next.start();
+        expect(await readdir(folder)).toEqual([".part-stuck"]);
+        expect(logged).toEqual([{ event: "chats.uploads.not_removed", count: 1 }]);
+      } finally {
+        next.close();
+        await chmod(stuck, 0o700);
+      }
+    },
+  );
+
+  test("refuses a file once too much waits, also after a restart, until some is gone", async () => {
+    const old = await add("old.txt", Buffer.from("old"));
+    // Use a sparse file to leave just 5 bytes available for concurrent uploads.
+    await truncate(path.join(folder, old.id, "file"), ChatsLimits.attachmentsWaitingBytes - 5);
+    const next = new Uploads(folder);
+    try {
+      await next.start();
+      const send = (text: string) =>
+        next.add("a.txt", { bytes: pieces(Buffer.from(text)), length: text.length });
+      const both = await Promise.allSettled([send("four"), send("four")]);
+      expect(both.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
+      await expect(send("no")).rejects.toMatchObject({ code: "uploads-full" });
+      expect((await readdir(folder)).length).toBe(2);
+      await makeOld(old.id, 25);
+      await next.removeOld();
+      expect((await send("yes")).size).toBe(3);
+    } finally {
+      next.close();
+    }
+  });
+
+  test("a file that doesn't arrive whole takes no room", async () => {
+    const length = ChatsLimits.attachmentsWaitingBytes;
+    for (let tries = 0; tries < 2; tries += 1) {
+      const added = uploads.add("a.txt", { bytes: pieces(Buffer.from("x")), length });
+      await expect(added).rejects.toMatchObject({ code: "invalid-request" });
+    }
   });
 });

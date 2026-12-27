@@ -61,11 +61,12 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
   const agent = (id: string) => agents.find((each) => each.id === id)?.agent;
   const host = coreChatsHost(options.homePath, options.stateFolder);
   const clientInfo = { name: "nido-chats", title: "Nido Chats", version: pkg.version };
+  const log = options.log ?? logLine;
   const engine = new ChatsEngine({
     host,
     agent,
     clientInfo,
-    log: options.log ?? logLine,
+    log,
   });
   const threads = new ChatThreads({ engine, host, hasAgent: (id) => agent(id) !== undefined });
   const installs = new AgentInstalls({
@@ -77,8 +78,8 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
   // The lock is held, so no install runs: an install's temporary folder here is from one that
   // stopped part way.
   await installs.removeLeftovers().catch(() => {});
-  const uploads = new Uploads(chatsStatePlaces(options.stateFolder).uploads);
-  await uploads.start().catch(() => {});
+  const uploads = new Uploads(chatsStatePlaces(options.stateFolder).uploads, log);
+  await uploads.start();
   const health: ChatsServiceHealth = {
     schema: "nido.chats-service-health.v1",
     pid: process.pid,

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, truncate } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -155,4 +155,19 @@ describe("attaching a file", () => {
     service = await startFakeChatsService(homePath, stateFolder);
     expect(await readFile(join(uploads(), id, "file"), "utf8")).toBe("%PDF-1.7 sample");
   });
+
+  test("refuses a file when too much waits, and lets go of the connection", async () => {
+    const { body } = await upload("a.txt", "x");
+    const { id } = AttachmentSchema.parse(body);
+    // Use a sparse file so Chats counts 1 GB at startup without writing 1 GB.
+    await truncate(join(uploads(), id, "file"), ChatsLimits.attachmentsWaitingBytes);
+    await service.stop();
+    service = await startFakeChatsService(homePath, stateFolder);
+    expect(await upload("b.bin", Buffer.alloc(ChatsLimits.attachmentBytes))).toMatchObject({
+      status: 409,
+      body: { error: { code: "uploads-full" } },
+    });
+    // Shutdown hangs if the API leaves the rejected request open.
+    await app.close();
+  }, 20_000);
 });

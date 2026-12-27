@@ -1,7 +1,10 @@
-import { Readable } from "node:stream";
+import { PassThrough, pipeline, Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 export type ByteBody = { bytes: Readable; length: number };
+
+/** Each chunk resets the upload timeout. */
+const silenceMs = 60_000;
 
 /** Pass the stream through so routes can check the size before reading any bytes. */
 export function acceptByteBodies(app: FastifyInstance): void {
@@ -36,5 +39,15 @@ export function byteBody(
   }
   // Fastify gives an empty request no body.
   const bytes = request.body instanceof Readable ? request.body : Readable.from([]);
-  return { bytes, length };
+  return { bytes: untilSilent(bytes, silenceMs), length };
+}
+
+/** Treat a stalled upload as a disconnect so Chats removes the partial file. */
+export function untilSilent(source: Readable, ms: number): Readable {
+  const bytes = new PassThrough();
+  const timer = setTimeout(() => bytes.destroy(new Error("The bytes stopped arriving.")), ms);
+  source.on("data", () => timer.refresh());
+  // Propagate the timeout to the incoming request.
+  pipeline(source, bytes, () => clearTimeout(timer));
+  return bytes;
 }

@@ -52,6 +52,16 @@ export function createChatsServiceClient(socket: string | null): ChatsServiceCli
       body.on("close", () => {
         if (!body.readableEnded) outgoing.destroy();
       });
+      // If Chats rejects the upload early, drain the request so the browser gets the
+      // response and the open connection doesn't block API shutdown.
+      outgoing.on("response", (answer) => {
+        answer.on("end", () => {
+          if (body.readableEnded) return;
+          body.unpipe(outgoing);
+          outgoing.destroy();
+          body.resume();
+        });
+      });
       body.pipe(outgoing);
     });
 
