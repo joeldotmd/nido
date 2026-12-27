@@ -95,8 +95,8 @@ const label = (value: string | null | undefined) => {
 };
 
 /**
- * The turn's status from how the agent ended it. A prompt the agent knew already ran nothing again:
- * its reply went to an engine that stopped, so the turn stays interrupted.
+ * The initial status can change if the error signals an interruption. A known prompt stays
+ * interrupted because the agent already sent its reply to an engine that stopped.
  */
 function endStatus(end: AgentTurnEnd): TurnStatus {
   if (end.outcome === "failed") return "failed";
@@ -107,11 +107,12 @@ function endStatus(end: AgentTurnEnd): TurnStatus {
 }
 
 /**
- * Keep the agent's reason unless it asks for sign-in. Use the same sign-in message
- * as at startup, without a terminal command.
+ * Drop the protocol's "Internal error" prefix when a reason follows it. For sign-in,
+ * use the same message as at startup so the chat never suggests a terminal command.
  */
 function failureReason(agent: EngineAgent, end: { code: number; message: string }): string {
-  return end.code === authRequiredCode ? signInRequired(agent.name) : end.message;
+  if (end.code === authRequiredCode) return signInRequired(agent.name);
+  return agentErrorText(end).trim() || end.message;
 }
 
 /**
@@ -680,8 +681,11 @@ export class Chat {
         status = endStatus(end);
         if (end.outcome === "ended") stopReason = end.stopReason;
         if (end.outcome === "failed") {
-          // The reason goes in the chat, not the log, which never holds an error's text.
-          timeline.notice("error", failureReason(agent, end));
+          const session = agent.sessionAfterError?.(end.message) ?? null;
+          if (session !== null) await this.#dropConnection(connection);
+          // The chat already explains interruptions. Keep error text out of the log in either case.
+          if (session === "interrupted") status = running.stopped ? "stopped" : "interrupted";
+          else timeline.notice("error", failureReason(agent, end));
           this.options.log({
             event: "chats.engine.turn_failed",
             thread: this.id,
@@ -691,12 +695,9 @@ export class Chat {
           });
         }
       } catch {
-        // The connection closed mid-turn: the agent died, or a Stop stopped it or closed the
-        // session. The next turn starts it again. A shared process keeps its other chats.
+        // A lost connection can mean the agent crashed or Stop closed the session or process.
         status = running.stopped ? "stopped" : "interrupted";
-        if (connection.process.shared) connection.leave();
-        else await connection.close();
-        if (this.#connection === connection) this.#connection = null;
+        await this.#dropConnection(connection);
       } finally {
         clearTimeout(running.stopTimer);
         connection.handlers = null;
@@ -714,6 +715,13 @@ export class Chat {
     const rows = timeline.finish();
     await timeline.saved();
     return this.#end(record, status, stopReason, checkpoints, rows, prompted);
+  }
+
+  /** Let the next turn reconnect without shutting down a process other chats share. */
+  async #dropConnection(connection: AgentConnection): Promise<void> {
+    if (connection.process.shared) connection.leave();
+    else await connection.close();
+    if (this.#connection === connection) this.#connection = null;
   }
 
   /**

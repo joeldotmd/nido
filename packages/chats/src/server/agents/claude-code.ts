@@ -230,6 +230,16 @@ export function claudeTooOldNotice(program: ClaudeProgram): ClaudeCodeNotice | n
   };
 }
 
+/**
+ * The adapter can keep running after `claude` exits and reject every prompt until the session
+ * resumes. Only the end of the message tells us to resume. "Then resume …" follows a reason
+ * worth showing, such as a request to sign in to a gateway.
+ */
+export function claudeCodeSessionAfterError(message: string): "interrupted" | "unusable" | null {
+  if (message.endsWith("Resume the session to continue.")) return "interrupted";
+  return message.endsWith("Then resume the session to continue.") ? "unusable" : null;
+}
+
 /** Why Claude Code didn't start, for the notice in the chat. */
 export type ClaudeCodeStartFailure =
   { reason: "not-installed" } | { reason: "error"; code: number; message: string };

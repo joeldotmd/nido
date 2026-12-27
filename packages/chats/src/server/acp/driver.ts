@@ -138,7 +138,7 @@ export const internalErrorCode = -32603;
  * names the code: "Internal error: Invalid proxy URL." gives "Invalid proxy URL.", and a bare
  * "Internal error" gives "", as the agent gave no reason.
  */
-export function agentErrorText(error: Error): string {
+export function agentErrorText(error: { message: string }): string {
   const internal = "code" in error && error.code === internalErrorCode;
   return internal ? error.message.replace(/^Internal error(: |$)/, "") : error.message;
 }

@@ -14,6 +14,7 @@ import {
   claudeCodeAnswer,
   claudeCodeModes,
   claudeCodeRequestOptions,
+  claudeCodeSessionAfterError,
   claudeCodeStartMode,
   claudeCodeStartNotice,
   claudeIsTooOld,
@@ -131,6 +132,18 @@ describe("the installed claude's version", () => {
     expect(claudeTooOldNotice({ path: "/usr/local/bin/claude", version: "2.1.331" })).toBeNull();
     expect(claudeTooOldNotice({ path: "/usr/local/bin/claude", version: null })).toBeNull();
   });
+});
+
+test.each([
+  ["Internal error: Claude Code stopped. Resume the session to continue.", "interrupted"],
+  [
+    "Internal error: Claude Code could not start again. Resume the session to continue.",
+    "interrupted",
+  ],
+  ["Sign in to the gateway. Then resume the session to continue.", "unusable"],
+  ["Internal error: The model is overloaded.", null],
+] as const)("after %p the session is %p", (message, session) => {
+  expect(claudeCodeSessionAfterError(message)).toBe(session);
 });
 
 describe("Claude Code that doesn't start", () => {

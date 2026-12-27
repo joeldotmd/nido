@@ -1069,6 +1069,28 @@ test("a stored message that never started runs when the chat opens again", async
   expect((await readThreadState(places()))?.queue).toEqual([]);
 });
 
+test.each([
+  ["interrupted", "interrupted"],
+  ["unusable", "failed"],
+] as const)(
+  "an error that leaves the session %s ends the reply as %s, and the next message starts the agent again",
+  async (session, status) => {
+    await writeNewThreadState();
+    const agent: EngineAgent = {
+      ...fakeAgent(["error", "reply"]),
+      sessionAfterError: () => session,
+    };
+    const { chat } = await startEngine(agent, { head, turns: [] });
+    expect((await within((await send(chat, "Ping")).ended)).status).toBe(status);
+    const notices = (await readNestTranscript()).turns[0]?.rows.filter(
+      ({ kind }) => kind === "notice",
+    );
+    expect(notices).toHaveLength(session === "interrupted" ? 0 : 1);
+    // The fake agent switches from "error" to "reply" only when it starts again.
+    expect((await within((await send(chat, "Ping again")).ended)).status).toBe("finished");
+  },
+);
+
 /** The folder the fake agent saves its sessions in, so they outlive its program. */
 async function sessionsFolder(): Promise<string> {
   const sessions = path.join(root, "sessions");
