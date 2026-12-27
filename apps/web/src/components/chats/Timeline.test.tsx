@@ -1,5 +1,5 @@
 import type { TimelineItem, TurnRecord } from "@nido/chats/contract";
-import { ChatView, type TimelineHandle, type TurnReply } from "@nido/chats/screens";
+import { ChatView, MessageBubble, type TimelineHandle, type TurnReply } from "@nido/chats/screens";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps, createRef } from "react";
@@ -113,7 +113,30 @@ describe("the slot after a turn", () => {
     const summary = screen.getByRole("button", { name: /^Worked for/ });
     expect(summary).toHaveAttribute("aria-expanded", "false");
     expect(inOrder(summary, screen.getByTestId("A"))).toBe(true);
+    expect(summary.parentElement).not.toContainElement(screen.getByTestId("A"));
     expect(given("A")).toMatchObject({ text: "", status: "stopped", stopReason: "cancelled" });
+  });
+
+  it("comes after a to-do list that ends the turn", () => {
+    draw({
+      items: [
+        message("A", "Check"),
+        step("A", 1),
+        reply("A", 2, "All good."),
+        {
+          id: "A:3",
+          turnId: "A",
+          kind: "plan",
+          entries: [{ text: "Read the code", status: "completed" }],
+        },
+        message("B", "Thanks"),
+      ],
+      turnFooter: footer,
+    });
+    const list = screen.getByText("Read the code");
+    expect(inOrder(list, screen.getByTestId("A"))).toBe(true);
+    expect(inOrder(screen.getByTestId("A"), screen.getByText("Thanks"))).toBe(true);
+    expect(given("A")).toMatchObject({ text: "All good." });
   });
 
   it("shows for a turn with no rows, after the turn before it", () => {
@@ -195,4 +218,9 @@ describe("showing one row", () => {
     expect(scrolled.mock.contexts).toEqual([bubble, bubble]);
     expect(bubble).toHaveClass("bg-muted");
   });
+});
+
+it("keeps a bubble's own look with the caller's class", () => {
+  render(<MessageBubble text="Waiting" className="outline-ring" tabIndex={0} />);
+  expect(screen.getByText("Waiting")).toHaveClass("outline-ring", "bg-muted", "ml-auto");
 });
