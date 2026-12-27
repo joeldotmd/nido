@@ -518,6 +518,19 @@ describe("a request in a chat", () => {
 
     const note = await screen.findByText(/Fake agent stopped this reply/);
     expect(note.closest("p")).toHaveTextContent("Denied:Edit .env· Fake agent stopped this reply");
+
+    // The denied request already explains why the reply stopped.
+    const turn = denied.findLast((event) => event.type === "turn");
+    if (turn?.type !== "turn") throw new Error("The recording has no turn.");
+    act(() =>
+      stream.emit("chats", {
+        ...turn,
+        turn: { ...turn.turn, status: "stopped", stopReason: "cancelled" },
+      }),
+    );
+    // Only the screen reader announcement should say "Stopped".
+    expect(await screen.findByText("Stopped", { selector: "[role=status]" })).toBeInTheDocument();
+    expect(screen.getAllByText("Stopped")).toHaveLength(1);
   });
 
   it("shows the agent's install row above the box while its adapter is missing", async () => {

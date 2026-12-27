@@ -62,11 +62,6 @@ export type EngineAgent = {
    * out, each chat starts its own process.
    */
   sharedProcess?: ProcessIdentity;
-  /**
-   * The command that signs the agent in, run in a terminal. A turn that fails for want of sign-in
-   * names it. Left out, that turn says only to sign in.
-   */
-  signInCommand?: string;
   /** The agent's option ID for each answer the user can give a permission request. */
   answers: Record<RequestAnswer, string>;
   /**
@@ -80,6 +75,12 @@ export type EngineAgent = {
    * default, such as one that asks for nothing.
    */
   startMode?: string;
+  /**
+   * Return `{ reason }` to reconnect on the next message and show the reason in the chat.
+   * With `{ reason: null }`, the reply counts as interrupted unless the user stopped it.
+   * Return null or omit this hook to show the original error and keep the connection.
+   */
+  sessionAfterError?(message: string): { reason: string | null } | null;
   /**
    * The process ID of the agent's own program when it still works on session `sessionId` with its
    * adapter gone, else null. Only an agent that can outlive its adapter has it.

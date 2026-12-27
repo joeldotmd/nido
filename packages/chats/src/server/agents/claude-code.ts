@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import {
   authRequiredCode,
+  signInRequired,
   type AgentDriver,
   type ConfigOption,
   type PermissionAnswer,
@@ -199,9 +200,6 @@ export const oldestCheckedClaude = "2.1.327";
 /** The command that updates the machine's `claude`, the way it was installed. */
 export const claudeUpdateCommand = "claude update";
 
-/** The command that signs Claude Code in. Chats has no sign-in of its own. */
-export const claudeSignInCommand = "claude auth login";
-
 function versionParts(version: string): number[] {
   return version.split(".").map(Number);
 }
@@ -217,7 +215,7 @@ export function claudeIsTooOld(version: string): boolean {
   return false;
 }
 
-/** A notice for the chat: its text, and a command to run in a terminal. */
+/** A chat notice with an optional terminal command. */
 export type ClaudeCodeNotice = { text: string; command: string | null };
 
 /**
@@ -232,13 +230,27 @@ export function claudeTooOldNotice(program: ClaudeProgram): ClaudeCodeNotice | n
   };
 }
 
+/**
+ * The adapter can keep running after `claude` exits and reject every prompt until the session
+ * resumes. Only the end of the message tells us to resume. "Then resume …" follows a reason
+ * worth showing, such as a request to sign in to a gateway.
+ */
+export function claudeCodeSessionAfterError(message: string): { reason: string | null } | null {
+  // These endings match adapter version 0.120.1. If the wording changes, Chats will show
+  // the error and keep using a session that rejects every message.
+  if (message.endsWith("Resume the session to continue.")) return { reason: null };
+  const then = "Then resume the session to continue.";
+  // The next message resumes the session, so leave out the instruction.
+  return message.endsWith(then) ? { reason: message.slice(0, -then.length).trim() } : null;
+}
+
 /** Why Claude Code didn't start, for the notice in the chat. */
 export type ClaudeCodeStartFailure =
   { reason: "not-installed" } | { reason: "error"; code: number; message: string };
 
 /**
- * The notice for an agent run with Claude Code that didn't start, named `agentName`, with the
- * sign-in command when it needs one.
+ * Use the agent's own reason unless Claude Code is missing or needs sign-in.
+ * The sign-in notice names the agent without suggesting a command.
  */
 export function claudeCodeStartNotice(
   failure: ClaudeCodeStartFailure,
@@ -249,7 +261,7 @@ export function claudeCodeStartNotice(
     return { text: `${label}: \`claude\` isn't installed on this computer`, command: null };
   }
   if (failure.code === authRequiredCode) {
-    return { text: `${label}: sign-in required`, command: claudeSignInCommand };
+    return { text: signInRequired(agentName), command: null };
   }
-  return { text: `${label}: ${failure.message}`, command: null };
+  return { text: failure.message, command: null };
 }

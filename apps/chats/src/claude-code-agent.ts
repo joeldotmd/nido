@@ -4,11 +4,11 @@ import {
   AgentStartError,
   claudeCodeCommand,
   claudeCodeTodoTools,
+  claudeCodeSessionAfterError,
   claudeCodeStartMode,
   claudeCodeStartNotice,
   claudeProgramEnv,
   claudeIsTooOld,
-  claudeSignInCommand,
   findClaudeAgent,
   findClaudeProgram,
   installableAgentName,
@@ -86,11 +86,11 @@ export function claudeCodeServiceAgent({
         const { agentStart } = chatsStatePlaces(stateFolder);
         return startProcess({ ...(await inOwnFolder(agentStart, command)), log });
       },
-      signInCommand: claudeSignInCommand,
       // Claude Code's own option IDs (`claudeCodeOptions`).
       answers: { "allow-once": "allow-once", deny: "reject" },
       // Manual, so every edit asks and Chats' own rules answer it, whatever the user's default.
       startMode: claudeCodeStartMode,
+      sessionAfterError: claudeCodeSessionAfterError,
       // Its agent finishes a turn alone when the adapter dies.
       orphan: (sessionId) => findClaudeAgent(sessionId),
     },

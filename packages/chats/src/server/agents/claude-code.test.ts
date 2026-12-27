@@ -14,6 +14,7 @@ import {
   claudeCodeAnswer,
   claudeCodeModes,
   claudeCodeRequestOptions,
+  claudeCodeSessionAfterError,
   claudeCodeStartMode,
   claudeCodeStartNotice,
   claudeIsTooOld,
@@ -133,8 +134,23 @@ describe("the installed claude's version", () => {
   });
 });
 
+test.each([
+  ["Internal error: Claude Code stopped. Resume the session to continue.", { reason: null }],
+  [
+    "Internal error: Claude Code could not start again. Resume the session to continue.",
+    { reason: null },
+  ],
+  [
+    "Sign in to the gateway. Then resume the session to continue.",
+    { reason: "Sign in to the gateway." },
+  ],
+  ["Internal error: The model is overloaded.", null],
+])("maps the error %p to %p", (message, session) => {
+  expect(claudeCodeSessionAfterError(message)).toEqual(session);
+});
+
 describe("Claude Code that doesn't start", () => {
-  test("gives the sign-in command when it isn't signed in", () => {
+  test("says to sign in when it isn't signed in", () => {
     // What the adapter answers the first prompt when Claude Code has no sign-in.
     expect(
       claudeCodeStartNotice(
@@ -142,8 +158,8 @@ describe("Claude Code that doesn't start", () => {
         "Claude Agent",
       ),
     ).toEqual({
-      text: "Unable to start Claude Agent: sign-in required",
-      command: "claude auth login",
+      text: "Sign-in required. You must sign in to Claude Agent to continue.",
+      command: null,
     });
   });
 
@@ -157,6 +173,6 @@ describe("Claude Code that doesn't start", () => {
         { reason: "error", code: -32603, message: "Invalid proxy URL." },
         "Claude Agent",
       ),
-    ).toEqual({ text: "Unable to start Claude Agent: Invalid proxy URL.", command: null });
+    ).toEqual({ text: "Invalid proxy URL.", command: null });
   });
 });

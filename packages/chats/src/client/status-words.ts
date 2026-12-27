@@ -129,14 +129,56 @@ export function stepStatusWords(step: StepItem): string {
 }
 
 /**
- * What a screen reader hears once the agent finished: "Claude Code replied", or null when the
- * turn didn't finish (it stopped or failed, and the chat says so itself).
+ * Announce a complete reply or read the line explaining why it ended early.
+ * Return null when there's nothing to announce, including errors shown in a separate row.
  */
 export function repliedWords(
-  turn: Pick<TurnRecord, "id" | "status"> | undefined,
+  turn: Pick<TurnRecord, "id" | "status" | "stopReason"> | undefined,
   agentName: (turnId: string) => string,
 ): string | null {
-  return turn?.status === "finished" ? `${agentName(turn.id)} replied` : null;
+  if (!turn) return null;
+  const name = agentName(turn.id);
+  const end = replyEnd(turn, name);
+  if (end) return end.words;
+  return turn.status === "finished" ? `${name} replied` : null;
+}
+
+/** ACP's stop reasons for a reply the agent cut at its own limit. */
+const limitReasons: readonly (string | null)[] = ["max_tokens", "max_turn_requests"];
+
+/** The icon and text for the line under a reply that ended early. */
+export type ReplyEnd = { icon: "stopped" | "refused"; words: string };
+
+/**
+ * Returns the line explaining why a reply ended early, or null for a complete reply or a turn
+ * still running or waiting. Failed replies get no line because their error row explains why.
+ */
+export function replyEnd(
+  { status, stopReason }: Pick<TurnRecord, "status" | "stopReason">,
+  agentName: string,
+): ReplyEnd | null {
+  switch (status) {
+    case "stopped":
+      return { icon: "stopped", words: "Stopped" };
+    case "interrupted":
+      return {
+        icon: "stopped",
+        words: "Connection interrupted. Check your connection and try again.",
+      };
+    case "refused":
+      return { icon: "refused", words: "Request refused. Try again." };
+    case "finished":
+      // A turn still ends as "finished" when the agent hits its output limit. Check the stop reason.
+      return limitReasons.includes(stopReason)
+        ? {
+            icon: "stopped",
+            words: `Output limit reached. Try asking ${agentName} to continue.`,
+          }
+        : null;
+    // Nothing sets the separate "limit" status for usage limits yet.
+    default:
+      return null;
+  }
 }
 
 /** The status line's timer at `now`: whole seconds since `since`, as a timer counts ("0s", "12s"). */

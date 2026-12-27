@@ -138,7 +138,7 @@ export const internalErrorCode = -32603;
  * names the code: "Internal error: Invalid proxy URL." gives "Invalid proxy URL.", and a bare
  * "Internal error" gives "", as the agent gave no reason.
  */
-export function agentErrorText(error: Error): string {
+export function agentErrorText(error: { message: string }): string {
   const internal = "code" in error && error.code === internalErrorCode;
   return internal ? error.message.replace(/^Internal error(: |$)/, "") : error.message;
 }
@@ -147,6 +147,10 @@ export function agentErrorText(error: Error): string {
 export function needsSignIn(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === authRequiredCode;
 }
+
+/** The same sign-in message applies at startup and during a reply. */
+export const signInRequired = (agentName: string) =>
+  `Sign-in required. You must sign in to ${agentName} to continue.`;
 
 /**
  * How a turn ended. `stopReason` is the agent's own, kept as sent, or null when the agent gives

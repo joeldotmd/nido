@@ -18,6 +18,7 @@ import {
   agentErrorText,
   authRequiredCode,
   needsSignIn,
+  signInRequired,
   type TurnEnd as AgentTurnEnd,
   type AgentStep,
   type BackgroundWork,
@@ -94,8 +95,8 @@ const label = (value: string | null | undefined) => {
 };
 
 /**
- * The turn's status from how the agent ended it. A prompt the agent knew already ran nothing again:
- * its reply went to an engine that stopped, so the turn stays interrupted.
+ * The initial status can change if the error signals an interruption. A known prompt stays
+ * interrupted because the agent already sent its reply to an engine that stopped.
  */
 function endStatus(end: AgentTurnEnd): TurnStatus {
   if (end.outcome === "failed") return "failed";
@@ -106,30 +107,27 @@ function endStatus(end: AgentTurnEnd): TurnStatus {
 }
 
 /**
- * Why a turn failed, for the chat: the agent's own words, or for want of sign-in, which agents
- * send with no reason of their own ("Authentication required"), how to sign in.
+ * Drop the protocol's "Internal error" prefix when a reason follows it. For sign-in,
+ * use the same message as at startup so the chat never suggests a terminal command.
  */
 function failureReason(agent: EngineAgent, end: { code: number; message: string }): string {
-  if (end.code !== authRequiredCode) return end.message;
-  if (agent.signInCommand === undefined)
-    return "Sign in to continue, then send your message again.";
-  return `Sign in to continue. Run "${agent.signInCommand}" in a terminal, then send your message again.`;
+  if (end.code === authRequiredCode) return signInRequired(agent.name);
+  return agentErrorText(end).trim() || end.message;
 }
 
 /**
- * Why the agent didn't start, as one row for the chat: its own when it gave one, else "Unable to
- * start <agent>:" with the cause: sign-in required, a program that couldn't be opened (its message
- * names the program's path, so it stays out), a program that quit during startup, or the agent's
- * message, "no reason given" when it has none.
+ * Show the agent's reason alone. Use "Unable to start <agent>: …" when it gives no
+ * reason or the program quits or can't open. The original launch error can expose
+ * the program's path, so keep it out of the chat.
  */
 function startFailure(agent: EngineAgent, error: unknown): string {
   if (error instanceof AgentStartError) return error.message;
   const label = `Unable to start ${agent.name}`;
-  if (needsSignIn(error)) return `${label}: sign-in required`;
+  if (needsSignIn(error)) return signInRequired(agent.name);
   if (error instanceof AgentProgramError) return `${label}: the program couldn't be opened`;
   if (error instanceof AgentQuitError) return `${label}: the program quit during startup`;
   const reason = error instanceof Error ? agentErrorText(error).trim() : "";
-  return `${label}: ${reason || "no reason given"}`;
+  return reason || `${label}: no reason given`;
 }
 
 /**
@@ -683,8 +681,12 @@ export class Chat {
         status = endStatus(end);
         if (end.outcome === "ended") stopReason = end.stopReason;
         if (end.outcome === "failed") {
-          // The reason goes in the chat, not the log, which never holds an error's text.
-          timeline.notice("error", failureReason(agent, end));
+          const lost = agent.sessionAfterError?.(end.message) ?? null;
+          if (lost !== null) await this.#dropConnection(connection);
+          // The chat already explains interruptions. Keep error text out of the log in either case.
+          const message = lost === null ? end.message : lost.reason;
+          if (message === null) status = running.stopped ? "stopped" : "interrupted";
+          else timeline.notice("error", failureReason(agent, { code: end.code, message }));
           this.options.log({
             event: "chats.engine.turn_failed",
             thread: this.id,
@@ -694,12 +696,9 @@ export class Chat {
           });
         }
       } catch {
-        // The connection closed mid-turn: the agent died, or a Stop stopped it or closed the
-        // session. The next turn starts it again. A shared process keeps its other chats.
+        // A lost connection can mean the agent crashed or Stop closed the session or process.
         status = running.stopped ? "stopped" : "interrupted";
-        if (connection.process.shared) connection.leave();
-        else await connection.close();
-        if (this.#connection === connection) this.#connection = null;
+        await this.#dropConnection(connection);
       } finally {
         clearTimeout(running.stopTimer);
         connection.handlers = null;
@@ -717,6 +716,13 @@ export class Chat {
     const rows = timeline.finish();
     await timeline.saved();
     return this.#end(record, status, stopReason, checkpoints, rows, prompted);
+  }
+
+  /** Let the next turn reconnect without shutting down a process other chats share. */
+  async #dropConnection(connection: AgentConnection): Promise<void> {
+    if (connection.process.shared) connection.leave();
+    else await connection.close();
+    if (this.#connection === connection) this.#connection = null;
   }
 
   /**

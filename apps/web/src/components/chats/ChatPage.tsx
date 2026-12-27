@@ -72,6 +72,11 @@ export function ChatPage({ chatId }: { chatId: string }) {
   // Without row 0 (the user's message), pass null to avoid copying a partial reply.
   const startsLoaded = (turnId: string) =>
     timeline?.items.some(({ id }) => id === `${turnId}:0`) ?? false;
+  /** When a denied request ends the reply, its row names the agent that stopped it. */
+  const denyStopped = (turnId: string) =>
+    timeline?.items.some(
+      (item) => item.turnId === turnId && item.kind === "record" && item.endedTurn,
+    ) ?? false;
   const draft = useDraft(chatId);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
@@ -195,7 +200,13 @@ export function ChatPage({ chatId }: { chatId: string }) {
             )}
             turns={timeline?.turns}
             turnFooter={({ turn, text }) => (
-              <TurnFooter text={startsLoaded(turn.id) ? text : null} status={turn.status} />
+              <TurnFooter
+                text={startsLoaded(turn.id) ? text : null}
+                status={turn.status}
+                stopReason={turn.stopReason}
+                agentName={turnAgentName(turn.id)}
+                explained={turn.status === "stopped" && denyStopped(turn.id)}
+              />
             )}
             finishedReplies={finishedReplies}
             todoListPlacement={todoListPlacement}

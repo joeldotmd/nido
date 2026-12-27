@@ -36,12 +36,12 @@ const meta = {
     docs: {
       description: {
         component:
-          "The Copy icon below a finished reply copies its Markdown, including notes and code blocks but excluding steps. Copy stays hidden while the turn runs or waits, or if the reply has no text.",
+          "The footer stays hidden while the turn runs or waits. If the reply ends early, a line above Copy explains why. Copy puts the reply’s Markdown on the clipboard, including notes and code blocks but excluding steps. When there’s no text or the browser withholds clipboard access, the line can still appear on its own.",
       },
     },
   },
   beforeEach: fakeClipboard,
-  args: { text, status: "finished" },
+  args: { text, status: "finished", stopReason: "end_turn", agentName: "Claude Agent" },
   render: (args) => (
     <div className="mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-16 max-sm:px-4">
       <ReplyText text={args.text ?? "…and the tests pass."} streaming={args.status === "running"} />
@@ -131,4 +131,48 @@ export const WithoutClipboard: Story = {
     await expect(within(canvasElement).queryByRole("button", { name: "Copy" })).toBeNull();
     await expect(canvasElement.querySelector(".-mt-4")).toBeNull();
   },
+};
+
+const cut = "The first two notes are about the upload fix. The third";
+
+const showsLine =
+  (line: string): Story["play"] =>
+  async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(line)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Copy" })).toBeVisible();
+  };
+
+/** After you stop a reply, you can still copy the text that arrived. */
+export const Stopped: Story = {
+  args: { text: cut, status: "stopped", stopReason: "cancelled" },
+  play: showsLine("Stopped"),
+};
+
+/** The connection dropped mid-reply. The footer suggests how to retry. */
+export const Interrupted: Story = {
+  args: { text: cut, status: "interrupted", stopReason: null },
+  play: showsLine("Connection interrupted. Check your connection and try again."),
+};
+
+/** The agent reached its output limit. The footer suggests asking it to continue. */
+export const OutputLimit: Story = {
+  args: { text: cut, status: "finished", stopReason: "max_tokens" },
+  play: showsLine("Output limit reached. Try asking Claude Agent to continue."),
+};
+
+/** The agent refused the request before sending any text, so there’s nothing to copy. */
+export const Refused: Story = {
+  args: { text: "", status: "refused", stopReason: "refusal" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Request refused. Try again.")).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Copy" })).toBeNull();
+  },
+};
+
+/** On a phone, the interruption message wraps beside the icon and Copy stays below it. */
+export const InterruptedOnPhone: Story = {
+  ...Interrupted,
+  globals: { viewport: { value: "phone" } },
 };
