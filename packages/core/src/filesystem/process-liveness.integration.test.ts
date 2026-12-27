@@ -46,7 +46,7 @@ describe("processStartTime", () => {
     expect(await processStartTime(child.pid)).toBeNull();
   });
 
-  // `ps` prints the time on Linux too, so this covers what macOS uses.
+  // Linux also supports `ps -o lstart=`, so we can test the macOS lookup there.
   test.skipIf(process.platform === "win32")(
     "gives one time in every time zone on macOS, and still knows an older version's local time",
     async () => {
