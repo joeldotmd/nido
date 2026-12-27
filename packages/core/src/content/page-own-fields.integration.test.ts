@@ -667,6 +667,39 @@ test("changes nothing while the folder's page.md can't be read, since it may def
   expect(await read("trips/lisbon.md")).toBe(TRIP);
 });
 
+test("changes no field a Collection cut short may define, so its value stays", async () => {
+  // Reusing the same long list of choices makes Core hit the limit before it reads `estimate`.
+  const choices = Array.from({ length: 1500 }, (_, at) => `{name: n${at}}`).join(", ");
+  const fields = [
+    "      early: {type: number}",
+    `      c: {type: single-choice, choices: &c [${choices}]}`,
+    ...Array.from({ length: 100 }, (_, at) => `      f${at}: {type: single-choice, choices: *c}`),
+    "      estimate: {type: number}",
+  ];
+  const item = `---\nearly: 1\nestimate: 3\nnido:\n  schema: nido.page.v1\n  fields:\n    early: {type: text}\n    estimate: {type: text}\n---\n`;
+  await write(
+    "tasks/page.md",
+    `---\nnido:\n  schema: nido.page.v1\n  collection:\n    fields:\n${fields.join("\n")}\n---\n`,
+  );
+  await write("tasks/fix.md", item);
+  for (const made of [
+    { kind: "remove", name: "estimate" },
+    { kind: "rename", name: "estimate", to: "hours" },
+    { kind: "add", name: "f99", type: "text" },
+    { kind: "type", name: "estimate", type: "number" },
+  ] satisfies PageFieldChange[]) {
+    expect(await change("tasks/fix.md", made)).toEqual({
+      status: "refused",
+      reason: "collection-unreadable",
+    });
+  }
+  expect(await read("tasks/fix.md")).toBe(item);
+  // Core read the Collection definition of `early`, so removing the local definition
+  // keeps the value.
+  await change("tasks/fix.md", { kind: "remove", name: "early" });
+  expect(await read("tasks/fix.md")).toBe(replaced(item, "    early: {type: text}\n", ""));
+});
+
 describe("a chat's own fields", () => {
   const CHAT = [
     "---",

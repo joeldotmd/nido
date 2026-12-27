@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { parseFrontmatter } from "../../utils/frontmatter.js";
 import { readCollection } from "./collection.js";
+import type { FieldDefinition } from "./field-definitions.js";
 import { readPageFields } from "./page-fields.js";
+import { ReadLimit } from "./read-limit.js";
 
 // A YAML alias can use a list again and again, so a page of a few KiB can hold far more than its
 // own length. These pages do; each is under the 64 KiB Nido reads of a page.
@@ -53,6 +55,9 @@ describe("a page that repeats too much through aliases", () => {
     ]) {
       const read = collection(`    fields:\n${sharing("single-choice", choices)}`);
       expect(read?.fields[0]?.name).toBe("c");
+      // Skip the entire field if we can't read all its choices.
+      const [first, ...others] = read?.fields ?? [];
+      for (const field of others) expect(field.choices).toEqual(first!.choices);
       expect(messages(read)).toEqual([REST_VIEWS]);
       expect(size(read)).toBeLessThan(MOST);
     }
@@ -79,6 +84,26 @@ describe("a page that repeats too much through aliases", () => {
     expect(size(read)).toBeLessThan(MOST);
   });
 
+  test("a view it stopped in is left out, rather than kept with some of its fields", () => {
+    const read = collection(
+      `    fields:\n${lines(700, (name) => `      ${name}: {type: text}`)}\n    views:\n      - {name: v, layout: list, show: &s ${listOf(700, (name) => name)}}\n${lines(600, (name) => `      - {name: ${name}, layout: list, show: *s}`)}`,
+    );
+    expect(messages(read)).toEqual([REST_VIEWS]);
+    expect(read?.views.length).toBeGreaterThan(1);
+    for (const view of read?.views ?? []) expect(view.show).toHaveLength(700);
+  });
+
+  test("many views that share a list of wrong conditions or sorts, or a long name, stop the read", () => {
+    for (const views of [
+      `{name: v, layout: list, filter: &s {all: ${listOf(900, () => "b")}}}\n${lines(600, (name) => `      - {name: ${name}, layout: list, filter: *s}`)}`,
+      `{name: v, layout: list, sort: &s ${listOf(8000, () => "b")}}\n${lines(600, (name) => `      - {name: ${name}, layout: list, sort: *s}`)}`,
+      `&v {name: ${"x".repeat(20_000)}, layout: list}\n${lines(20, () => "      - *v")}`,
+    ]) {
+      const read = collection(`    views:\n      - ${views}`);
+      expect(messages(read).at(-1)).toBe(REST_VIEWS);
+    }
+  });
+
   test("many views that share a filter or a sort stop the read", () => {
     const long = "x".repeat(20_000);
     for (const shared of [
@@ -102,6 +127,9 @@ describe("a page that repeats too much through aliases", () => {
       const read = collection(
         `    fields:\n      t: {type: text}\n    views:\n      - {name: v, layout: list, filter: &s {all: ${parts}}}\n${lines(100, (name) => `      - {name: ${name}, layout: list, filter: *s}`)}`,
       );
+      // Each of the first 26 filter parts produces one issue.
+      // The 27th issue reports the read limit.
+      expect(messages(read)).toHaveLength(27);
       expect(messages(read).at(-1)).toBe(REST_VIEWS);
     }
   });
@@ -132,6 +160,25 @@ describe("a page that repeats too much through aliases", () => {
     }
   });
 
+  test("choices that aren't all checked add an issue, even when none is wrong", () => {
+    const choices = names(1000).map((name) => ({ name, group: null, color: null }));
+    const fields = names(500).map((name): FieldDefinition => ({
+      name,
+      type: "multi-choice",
+      choices,
+      show: null,
+    }));
+    const text = `---\nlist: &l ${listOf(1000, (name) => name)}\n${lines(500, (name) => `${name}: *l`)}\n---\n`;
+    const read = (count: number) =>
+      readPageFields(parseFrontmatter(text), {
+        fields: fields.slice(0, count),
+        views: [],
+        issues: [],
+      });
+    expect(messages(read(2))).toEqual([]);
+    expect(messages(read(500))).toEqual([MORE]);
+  });
+
   test("a page longer than any listing reads is read whole too", () => {
     const text = "x".repeat(200_000);
     const read = ownFields(
@@ -140,5 +187,38 @@ describe("a page that repeats too much through aliases", () => {
     expect(read.fields).toHaveLength(12_001);
     expect(read.fields[0]?.value).toEqual({ kind: "text", text });
     expect(messages(read)).toEqual(["`f0` isn't a number."]);
+  });
+
+  test("a page that writes out more than the smallest limit is read whole", () => {
+    const long = (name: string) => `${name}_${"x".repeat(40)}`;
+    const definitions = lines(4000, (name) => `      ${long(name)}: {type: text}`);
+    for (const read of [collection(`    fields:\n${definitions}`), ownFields(definitions)]) {
+      expect(read?.fields.filter((field) => field.name.includes("_x"))).toHaveLength(4000);
+      expect(messages(read)).toEqual([]);
+    }
+    const tags = names(4000).map(long);
+    const read = readPageFields(
+      parseFrontmatter(
+        `---\ntags: [${tags.join(", ")}]\nnido:\n  schema: nido.page.v1\n  fields: {tags: {type: multi-choice}}\n---\n`,
+      ),
+      null,
+    );
+    expect(read.issues).toHaveLength(1);
+    expect(messages(read)[0]).toContain(tags.at(-1)!);
+  });
+
+  test("the limit is twice the length of a long page, and no less for a short one", () => {
+    const page = (length: number) => ({ data: {}, matter: "x".repeat(length) });
+    for (const [length, most] of [
+      [10, 131_072],
+      [100_000, 200_000],
+    ] satisfies [number, number][]) {
+      const limit = new ReadLimit(page(length));
+      // Count one for the value plus one for each character in the string.
+      expect(limit.take("x".repeat(most - 1))).toBe(true);
+      expect(limit.reached).toBe(false);
+      expect(limit.take()).toBe(false);
+      expect(limit.reached).toBe(true);
+    }
   });
 });
