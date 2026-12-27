@@ -29,7 +29,7 @@ beforeAll(async () => {
   app = await createApiApp({ homePath, chatsSocket: service.socket });
   baseUrl = await listenLocally(app);
   route = `/v1/nests/${home.nests[0]!.id}/chats/attachments`;
-});
+}, 20_000);
 
 afterAll(async () => {
   await app.close();
@@ -151,10 +151,13 @@ describe("attaching a file", () => {
     const { id, kind } = AttachmentSchema.parse(body);
     expect(kind).toBe("pdf");
     await service.stop();
-    expect((await upload("later.txt", "x")).status).toBe(503);
+    // Unread bytes from the first upload can stall the second.
+    const large = Buffer.alloc(5 * 1_048_576);
+    expect((await upload("later.txt", large)).status).toBe(503);
+    expect((await upload("later.txt", large)).status).toBe(503);
     service = await startFakeChatsService(homePath, stateFolder);
     expect(await readFile(join(uploads(), id, "file"), "utf8")).toBe("%PDF-1.7 sample");
-  });
+  }, 20_000);
 
   test("refuses a file when too much waits, and lets go of the connection", async () => {
     const { body } = await upload("a.txt", "x");
@@ -163,10 +166,15 @@ describe("attaching a file", () => {
     await truncate(join(uploads(), id, "file"), ChatsLimits.attachmentsWaitingBytes);
     await service.stop();
     service = await startFakeChatsService(homePath, stateFolder);
-    expect(await upload("b.bin", Buffer.alloc(ChatsLimits.attachmentBytes))).toMatchObject({
-      status: 409,
-      body: { error: { code: "uploads-full" } },
-    });
+    for (const size of [5 * 1_048_576, ChatsLimits.attachmentBytes]) {
+      expect(await upload("b.bin", Buffer.alloc(size))).toMatchObject({
+        status: 409,
+        body: { error: { code: "uploads-full" } },
+      });
+      expect((await fetch(`${baseUrl}${route.replace("attachments", "threads")}`)).status).toBe(
+        200,
+      );
+    }
     // Shutdown hangs if the API leaves the rejected request open.
     await app.close();
   }, 20_000);
