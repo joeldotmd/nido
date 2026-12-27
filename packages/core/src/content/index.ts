@@ -354,6 +354,7 @@ export {
   type FrontmatterEditRefusal,
   type FrontmatterEditResult,
   type FrontmatterValue,
+  type NidoPath,
 } from "./frontmatter-edit.js";
 export {
   readPageFieldsAt,
@@ -371,6 +372,17 @@ export {
   type PageFieldChangeRequest,
   type UnreadableChoice,
 } from "./page-own-fields.js";
+export {
+  changeCollection,
+  type CollectionChange,
+  type CollectionChangeOptions,
+  type CollectionChangeOutcome,
+  type CollectionChangeRefusal,
+  type CollectionChangeRequest,
+  type CollectionViewInput,
+  type SkippedItem,
+  type ViewSettings,
+} from "./collection-settings.js";
 export {
   createNidoPageDocument,
   readNidoPageMetadata,

@@ -540,6 +540,29 @@ describe("a Collection's views", () => {
     ]);
   });
 
+  test("a checkbox for Done is on with `true`, off without it, and anything else is an issue", () => {
+    const written = ["true", "false", "", "yes", '"true"', "1", "[true]"];
+    const read = collectionOf(
+      [
+        "    views:",
+        ...written.map((value, at) => `      - {name: V${at}, layout: list, checkbox: ${value}}`),
+        "      - {name: None, layout: list}",
+        "      - {name: Kept, layout: board, checkbox: true}",
+      ].join("\n"),
+    );
+    expect(read?.views.map((view) => view.checkbox)).toEqual([
+      true,
+      ...Array.from({ length: written.length }, () => undefined),
+      true,
+    ]);
+    expect(messages(read)).toEqual([
+      "The view V3 has the checkbox `yes`, which isn't `true` or `false`.",
+      "The view V4 has the checkbox `true`, which isn't `true` or `false`.",
+      "The view V5 has the checkbox `1`, which isn't `true` or `false`.",
+      "The view V6 has a list as its checkbox, which isn't `true` or `false`.",
+    ]);
+  });
+
   test("names are checked as Nido checks them when typed, and a view named twice is left out", () => {
     const read = collectionOf(
       [
