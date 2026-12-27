@@ -92,7 +92,9 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
   ).toContainText("Say pong, please");
 
   // After reload, the steps fold again. The earlier reply with just a thought and an answer stays open.
+  await box.fill("Not sent yet");
   await page.reload();
+  await expect(box).toHaveValue("Not sent yet");
   await summary.click();
   await expect(doneSteps).toHaveText([/^Read\s*answer\.ts/, /^Ran\s*bun test/]);
   await expect(thought).toBeVisible();

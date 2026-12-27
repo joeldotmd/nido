@@ -390,6 +390,55 @@ describe("writing in a chat", () => {
     await waitFor(async () => expect(await findBox()).toHaveValue(""));
   });
 
+  it("restores drafts after a reload and clears only the one you send", async () => {
+    posts();
+    localStorage.setItem(
+      "nido.chatDraft.CONV-000000000000000000000002",
+      JSON.stringify({ text: "Another chat", tried: null }),
+    );
+    const { box } = await openChat();
+    expect(box).toHaveValue("");
+    fireEvent.change(box, { target: { value: "Hello" } });
+    cleanup();
+    resetDrafts();
+    const { box: again } = await openChat();
+    expect(again).toHaveValue("Hello");
+    fireEvent.keyDown(again, { key: "Enter" });
+    await waitFor(() => expect(again).toHaveValue(""));
+    expect(localStorage.getItem(`nido.chatDraft.${chatId}`)).toBeNull();
+    expect(localStorage.getItem("nido.chatDraft.CONV-000000000000000000000002")).not.toBeNull();
+  });
+
+  it("removes the saved draft but leaves spaces and line breaks in the box", async () => {
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.change(box, { target: { value: " \n " } });
+    expect(box).toHaveValue(" \n ");
+    expect(localStorage.getItem(`nido.chatDraft.${chatId}`)).toBeNull();
+  });
+
+  it("reuses the saved message key when you retry the same text after a reload", async () => {
+    const { sent } = posts();
+    localStorage.setItem(
+      `nido.chatDraft.${chatId}`,
+      JSON.stringify({ text: "Hello", tried: { key: "message-first", text: "Hello", to: "" } }),
+    );
+    const { box } = await openChat();
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent).toEqual([{ key: "message-first", text: "Hello" }]));
+  });
+
+  it("updates the box when another window edits or clears the draft", async () => {
+    const { box } = await openChat();
+    const key = `nido.chatDraft.${chatId}`;
+    localStorage.setItem(key, JSON.stringify({ text: "From there", tried: null }));
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+    expect(box).toHaveValue("From there");
+    localStorage.removeItem(key);
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+    expect(box).toHaveValue("");
+  });
+
   it("moves the focus to the box when you type in the chat, not from another control", async () => {
     const { box } = await openChat();
     fireEvent.keyDown(screen.getByText("pong"), { key: "h" });

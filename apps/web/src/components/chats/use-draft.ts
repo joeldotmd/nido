@@ -1,5 +1,7 @@
 import { newMessageKey } from "@nido/chats/client";
+import { isRecord } from "@nido/ui";
 import { useMemo, useSyncExternalStore } from "react";
+import { readStored, removeStored, writeStored } from "@/lib/browser-storage";
 
 type Message = { key: string; text: string };
 
@@ -16,31 +18,68 @@ const empty: Draft = { text: "", tried: null };
 const drafts = new Map<string, Draft>();
 const listeners = new Set<() => void>();
 
-const read = (id: string) => drafts.get(id) ?? empty;
+const STORAGE_PREFIX = "nido.chatDraft.";
+
+const isDraft = (value: unknown): value is Draft =>
+  isRecord(value) &&
+  typeof value.text === "string" &&
+  (value.tried === null ||
+    (isRecord(value.tried) &&
+      typeof value.tried.key === "string" &&
+      typeof value.tried.text === "string" &&
+      typeof value.tried.to === "string"));
+
+/** Cache each draft so repeated reads return the same object until the draft changes. */
+function read(id: string): Draft {
+  const known = drafts.get(id);
+  if (known) return known;
+  const draft = readStored(STORAGE_PREFIX + id, isDraft) ?? empty;
+  drafts.set(id, draft);
+  return draft;
+}
 
 function write(id: string, draft: Draft): void {
-  if (draft.text === "" && draft.tried === null) drafts.delete(id);
-  else drafts.set(id, draft);
+  drafts.set(id, draft);
+  // Keep the exact text and last send attempt in memory. A blank message can't be sent,
+  // so there's no draft to restore after a reload.
+  if (draft.text.trim() === "") removeStored(STORAGE_PREFIX + id);
+  else writeStored(STORAGE_PREFIX + id, draft);
+  notify();
+}
+
+function notify(): void {
   for (const listener of listeners) listener();
 }
 
+/** Discard cached drafts when another window changes them. A null key means it cleared storage. */
+function onStorage({ key }: StorageEvent): void {
+  if (key === null) drafts.clear();
+  else if (key.startsWith(STORAGE_PREFIX)) drafts.delete(key.slice(STORAGE_PREFIX.length));
+  else return;
+  notify();
+}
+
 function subscribe(listener: () => void): () => void {
+  // Keep listening even when no chat is open. Another window can still edit a cached draft.
+  window.addEventListener("storage", onStorage);
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-/** Clears all drafts between tests. */
+/** Simulate a reload in tests by clearing only the drafts in memory. */
 export function resetDrafts(): void {
   drafts.clear();
-  for (const listener of listeners) listener();
+  notify();
 }
 
 /** All New chat tabs in a Nest share one draft key. */
 export const newChatDraft = (nestId: string) => `${nestId}:new`;
 
 /**
- * Use the chat's ID or `newChatDraft()` for a new chat. Unsent text survives tab switches
- * until the page reloads.
+ * Pass the chat ID or the result of `newChatDraft()` for a new chat.
+ * Local storage keeps drafts across reloads and shares them with other windows.
+ * Drafts containing only whitespace stay in memory.
+ * If the browser blocks storage, drafts last only until the page reloads.
  */
 export function useDraft(id: string) {
   const { text } = useSyncExternalStore(subscribe, () => read(id));
