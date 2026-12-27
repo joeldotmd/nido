@@ -128,6 +128,8 @@ Owns Nido business logic and domain behavior:
 
 **Rule:** Core stays pure. It never imports from `apps/**`.
 
+Keep all imports for `@nido/core/actions` within `packages/core/src/actions/`. The Chats contract may use this entry only with `import type`.
+
 ### `packages/chats`
 
 **Current State:** Every entry has code. The screens reach the app only through `ChatsHost` (`src/client/host.ts`), which each app gives. The test tools hold a fake ACP agent that plays a script, in `src/testing/fake-agent/`. React is a peer dependency, as in `packages/ui`.
