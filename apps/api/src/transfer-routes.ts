@@ -8,12 +8,14 @@ import type { UnfinishedTransfers } from "@nido/core/move-review";
 import type { FastifyInstance } from "fastify";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { ANOTHER_MOVE_RUNNING, fromNestTop, sendError, thrownAnswer } from "./move-routes.js";
+import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 
 type TransferRoutesOptions = {
   homePath: string;
   /** The Nests with a move or a finish running, shared with the move routes. */
   movingNests: Set<string>;
+  moves?: NestQueue;
   idMaps: Pick<KeptIdMaps, "forget">;
 };
 
@@ -40,7 +42,7 @@ export async function registerTransferRoutes(
   app: FastifyInstance,
   options: TransferRoutesOptions,
 ): Promise<void> {
-  const { homePath, movingNests, idMaps } = options;
+  const { homePath, movingNests, idMaps, moves = new NestQueue() } = options;
   // By Nest and ID. Dropped once the transfer is no longer listed.
   const finishes = new Map<string, Finish>();
   const key = (nestId: string, id: string) => `${nestId}/${id}`;
@@ -114,7 +116,8 @@ export async function registerTransferRoutes(
         movingNests.add(nest.id);
         const finish: Finish = { running: true };
         finishes.set(name, finish);
-        void recoverContentTransfer(nest.rootPath, id)
+        void moves
+          .run(nest.id, () => recoverContentTransfer(nest.rootPath, id))
           .then(
             (result: ContentTransferExecutionResult) => {
               if (result.status === "interrupted" && result.recovery === "required") {

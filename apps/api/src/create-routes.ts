@@ -1,5 +1,6 @@
 import { createItem, NEW_PROJECT_TEMPLATES, type NewItem } from "@nido/core";
 import type { FastifyInstance } from "fastify";
+import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readPageNaming } from "./web-settings.js";
 
@@ -27,16 +28,18 @@ const newItemSchema = {
  */
 export async function registerCreateRoutes(
   app: FastifyInstance,
-  options: { homePath: string },
+  options: { homePath: string; moves?: NestQueue },
 ): Promise<void> {
   app.post<{ Params: NestParams; Body: NewItem }>(
     "/v1/nests/:nestId/items/create",
     { schema: { params: nestParamsSchema, body: newItemSchema } },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
-        const created = await createItem(nest.rootPath, request.body, {
-          naming: await readPageNaming(options.homePath),
-        });
+        const naming = await readPageNaming(options.homePath);
+        // Wait for moves to finish so a new item can't appear halfway through a folder copy.
+        const created = await (options.moves ?? new NestQueue()).share(nest.id, () =>
+          createItem(nest.rootPath, request.body, { naming }),
+        );
         return reply.code(201).send(created);
       }),
   );

@@ -25,6 +25,7 @@ import { entryProperty, type EntryQuery } from "./entry-read.js";
 import { errorReply } from "./error-reply.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { createLookupRefresh, type LookupRefresh } from "./lookup-refresh.js";
+import { NestQueue } from "./nest-queue.js";
 import {
   nestParamsSchema,
   pathSchema,
@@ -39,6 +40,8 @@ type ItemLookupRoutesOptions = {
   idMaps: KeptIdMaps;
   /** Refreshes a Nest's catalog when a lookup misses an item its record says is there. */
   refresh?: LookupRefresh;
+  /** Assigning an ID can write to the item's file, so it must wait for moves. */
+  moves?: NestQueue;
 };
 
 type IdParams = {
@@ -92,7 +95,13 @@ export async function registerItemLookupRoutes(
   app: FastifyInstance,
   options: ItemLookupRoutesOptions,
 ): Promise<void> {
-  const { homePath, headCache, idMaps, refresh = createLookupRefresh() } = options;
+  const {
+    homePath,
+    headCache,
+    idMaps,
+    refresh = createLookupRefresh(),
+    moves = new NestQueue(),
+  } = options;
   // Lookups in progress by ID: a request for an ID already being looked up shares its answer.
   const finding = new Map<string, Promise<ItemDetails | MissingItem>>();
   // Each Nest's trashed IDs, read again only once its trash changes: every missing item open in a
@@ -152,9 +161,10 @@ export async function registerItemLookupRoutes(
     { schema: { params: nestParamsSchema, body: pathSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const ensured = await ensureItemId(nest.rootPath, request.body.path, {
-          idMap: await idMaps.get(nest),
-        });
+        const idMap = await idMaps.get(nest);
+        const ensured = await moves.share(nest.id, () =>
+          ensureItemId(nest.rootPath, request.body.path, { idMap }),
+        );
         // The kept map lacks the new ID until the watcher reports the write.
         if (ensured.created) idMaps.forget(nest.id);
         return ensured;

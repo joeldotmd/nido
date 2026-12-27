@@ -704,6 +704,22 @@ export type TableRowReport =
 /** UTF-16 offsets `from` to `to` (end exclusive) of a text become `text`. */
 export type TextChange = { from: number; to: number; text: string };
 
+/** New title and current page path for `POST /v1/nests/:nestId/items/title`. */
+export type PageTitleBody = {
+  /** Path to the page's folder before the save. */
+  path: string;
+  title: string;
+};
+
+/** Result of saving the title. Use `changeId` to undo the title edit and any move together. */
+export type PageTitleAnswer = {
+  /** Path to the page's folder after the save. */
+  path: string;
+  /** Whether the folder was renamed. */
+  moved: boolean;
+  changeId: string;
+};
+
 /** `POST /v1/nests/:nestId/items/document/edits`: a save of a Page's edits. */
 export type PageSaveBody = {
   /** Where the Page was. A Page that isn't there any more is found by `id`. */

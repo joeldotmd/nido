@@ -27,6 +27,7 @@ import { Ajv } from "ajv";
 import type { FastifyInstance, FastifyReply, FastifyRequest, FastifySchemaCompiler } from "fastify";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { createLookupRefresh, type LookupRefresh } from "./lookup-refresh.js";
+import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebTableColumnPadding } from "./web-settings.js";
 
@@ -447,6 +448,7 @@ type PageSaveRoutesOptions = {
   refreshCatalog?: typeof refreshNestCatalog;
   /** Refreshes a Nest's catalog when a save misses a Page its record says is there. */
   refresh?: LookupRefresh;
+  moves?: NestQueue;
 };
 
 /**
@@ -469,6 +471,7 @@ export async function registerPageSaveRoutes(
     save: saveFile = savePageFile,
     refreshCatalog = refreshNestCatalog,
     refresh = createLookupRefresh(),
+    moves = new NestQueue(),
   } = options;
   // The last save waiting or running for each Page ID.
   const queues = new Map<string, Promise<unknown>>();
@@ -592,48 +595,60 @@ export async function registerPageSaveRoutes(
     // A Page that's back already, here or elsewhere, is saved and merged: two files must never
     // carry one ID.
     const request = { revision: textRevision(startText, startBom), startText, startBom, edits };
-    const place = await locate(nest, body.path, body.id);
-    if (place) return saveAt(place, request);
+    const found = await moves.share(nest.id, async () => {
+      const place = await locate(nest, body.path, body.id);
+      return place ? saveAt(place, request) : null;
+    });
+    if (found) return found;
     // A Page in this Nest's trash comes back from there, with its ID, its folder and its pictures,
     // beside whatever has its name now, as a rebuilt Page does; then the edits are saved on top.
     const trashed = await findTrashedForId(homePath, body.id, { nestId: nest.id });
     if (trashed && "trash" in trashed) {
-      let back;
+      // Restore the page and apply its edits together so a move can't separate the two steps.
+      return moves.run(
+        nest.id,
+        async (): Promise<PageRestoreAnswer> => {
+          let back;
+          try {
+            back = await restoreFromTrash(nest.rootPath, trashed.trash.entryId, {
+              authority: "local-api",
+              ifTaken: "keep-both",
+            });
+          } finally {
+            idMaps.forget(nest.id);
+          }
+          const saved = await saveAt({ nest, path: back.path }, request);
+          const { path, beside } = back;
+          // The Page is back either way: the answer says where, with the save's failure.
+          if (saved.status !== "saved") return { ...saved, restored: { path, beside } };
+          const { revision, change, retake } = saved;
+          return { status: "restored", nestId: nest.id, path, beside, revision, change, retake };
+        },
+        [],
+      );
+    }
+    return moves.share(nest.id, async (): Promise<PageRestoreAnswer> => {
+      const outcome = await restorePageFile(
+        nest.rootPath,
+        body.path,
+        { startText, startBom, edits },
+        { parser: mdastParser, tableColumnPadding: await readWebTableColumnPadding(homePath) },
+      );
+      if (outcome.status !== "restored") return outcome;
+      const { path, beside, revision, change, retake } = outcome;
+      // In Git repositories only Nido's records hold the ID. Tell the catalog this new file is
+      // the same item so it regains its ID. The file is already written. Reporting a busy catalog
+      // as a failed restore would make Web restore a second copy.
       try {
-        back = await restoreFromTrash(nest.rootPath, trashed.trash.entryId, {
-          authority: "local-api",
-          ifTaken: "keep-both",
+        await refreshCatalog(nest.rootPath, {
+          source: "nido-operation",
+          intents: [{ type: "restore", id: body.id, path }],
         });
-      } finally {
-        idMaps.forget(nest.id);
+      } catch (error) {
+        app.log.warn({ err: error, path }, "The catalog didn't take the restored item's ID back.");
       }
-      const saved = await saveAt({ nest, path: back.path }, request);
-      const { path, beside } = back;
-      // The Page is back either way: the answer says where, with the save's failure.
-      if (saved.status !== "saved") return { ...saved, restored: { path, beside } };
-      const { revision, change, retake } = saved;
       return { status: "restored", nestId: nest.id, path, beside, revision, change, retake };
-    }
-    const outcome = await restorePageFile(
-      nest.rootPath,
-      body.path,
-      { startText, startBom, edits },
-      { parser: mdastParser, tableColumnPadding: await readWebTableColumnPadding(homePath) },
-    );
-    if (outcome.status !== "restored") return outcome;
-    const { path, beside, revision, change, retake } = outcome;
-    // In Git repositories only Nido's records hold the ID. Tell the catalog this new file is the
-    // same item so it regains its ID. The file is already written. Reporting a busy catalog as a
-    // failed restore would make Web restore a second copy.
-    try {
-      await refreshCatalog(nest.rootPath, {
-        source: "nido-operation",
-        intents: [{ type: "restore", id: body.id, path }],
-      });
-    } catch (error) {
-      app.log.warn({ err: error, path }, "The catalog didn't take the restored item's ID back.");
-    }
-    return { status: "restored", nestId: nest.id, path, beside, revision, change, retake };
+    });
   }
 
   app.post<{ Params: NestParams; Body: PageSaveBody }>(
@@ -647,7 +662,10 @@ export async function registerPageSaveRoutes(
     },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const answer = await queued(request.body.id, () => save(nest, request.body));
+        // Keep lookup and writing together so the page can't move after we find it by ID.
+        const answer = await queued(request.body.id, () =>
+          moves.share(nest.id, () => save(nest, request.body)),
+        );
         return reply.code(ANSWER_STATUS[answer.status]).send(answer);
       }),
   );
