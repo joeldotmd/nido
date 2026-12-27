@@ -565,9 +565,8 @@ export const MouseHoldWithMenus: Story = {
     await holdAndDrag(tab("Pages"), tab("Projects"), "mouse");
     await expect(args.onReorder).toHaveBeenCalledWith(["pages", "projects", "explorer"]);
     await userEvent.pointer({ target: tab("Pages"), keys: "[MouseRight]" });
-    await expect(
-      await within(document.body).findByRole("menu", { name: "Context menu" }),
-    ).toBeVisible();
+    const menu = await within(document.body).findByRole("menu", { name: "Context menu" });
+    await waitFor(() => expect(menu).toBeVisible());
   },
 };
 
