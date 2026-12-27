@@ -20,7 +20,7 @@ export function TitleCell({ item, opens }: { item: CollectionItem; opens: boolea
   return (
     <div className="flex h-full items-center">
       <span className="flex shrink-0 pl-2.5">
-        <ItemIcon kind="page" name={item.name} />
+        <ItemIcon kind="page" name={item.name} layout={item.collectionLayout} />
       </span>
       {opens ? (
         <Link

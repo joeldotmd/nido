@@ -41,7 +41,7 @@ describe("reading a Page head", () => {
       role: "area",
       title: null,
       issue: null,
-      collection: false,
+      collectionLayout: null,
     });
   });
 
@@ -77,7 +77,7 @@ describe("reading a Page head", () => {
   });
 
   test("gives nothing for Markdown without a nido block", async () => {
-    const none = { id: null, role: null, title: null, issue: null, collection: false };
+    const none = { id: null, role: null, title: null, issue: null, collectionLayout: null };
     expect(await headOf("plain.md", "# Plain\n")).toEqual(none);
     expect(await headOf("empty.md", "---\n---\nBody\n")).toEqual(none);
     expect(await headOf("tags.md", "---\ntags: [idea]\n---\n")).toEqual(none);
@@ -96,7 +96,7 @@ describe("reading a Page head", () => {
       role: null,
       title: "Kanban Board",
       issue: null,
-      collection: false,
+      collectionLayout: null,
     });
     expect((await headOf("title-only.md", "---\ntitle: Notes\n---\n")).title).toBe("Notes");
     expect((await headOf("year.md", "---\ntitle: 1.0\n---\n")).title).toBe("1.0");
@@ -111,17 +111,28 @@ describe("reading a Page head", () => {
     expect(yaml.issue).toStartWith("Unable to read this page's metadata: ");
   });
 
-  test("says whether the page is a Collection, even when its ID isn't valid", async () => {
-    const collection = (more: string) => `---\nnido:\n  schema: nido.page.v1\n${more}---\n`;
-    const tasks = createNidoPageDocument(ID, "# Tasks\n", { collection: { views: [] } });
-    expect((await headOf("tasks.md", tasks)).collection).toBe(true);
-    expect((await headOf("empty-collection.md", collection("  collection:\n"))).collection).toBe(
-      true,
-    );
-    const broken = await headOf("broken-collection.md", collection("  id: x\n  collection: {}\n"));
-    expect(broken.collection).toBe(true);
+  test("gives a Collection's first view's layout, even when its ID isn't valid", async () => {
+    const page = (more: string) => `---\nnido:\n  schema: nido.page.v1\n${more}---\n`;
+    const layoutOf = async (more: string) =>
+      (await headOf("collection.md", page(more))).collectionLayout;
+    const views = (...lines: string[]) =>
+      `  collection:\n    views:\n${lines.map((line) => `      - ${line}\n`).join("")}`;
+    expect(
+      await layoutOf(views("{name: Board, layout: board}", "{name: All, layout: table}")),
+    ).toBe("board");
+    expect(await layoutOf(views("{name: All, layout: list}"))).toBe("list");
+    // One with no views yet is a table, and so is one with none Core can read.
+    expect(await layoutOf("  collection:\n")).toBe("table");
+    expect(await layoutOf("  collection:\n    views: []\n")).toBe("table");
+    expect(await layoutOf(views("{name: Shelf, layout: shelf}"))).toBe("table");
+    // A view Core can't read isn't shown, so the first is the next one.
+    expect(
+      await layoutOf(views("{name: Shelf, layout: shelf}", "{name: Board, layout: board}")),
+    ).toBe("board");
+    expect(await layoutOf("  fields: {}\n")).toBeNull();
+    const broken = await headOf("broken.md", page("  id: x\n  collection: {}\n"));
+    expect(broken.collectionLayout).toBe("table");
     expect(broken.issue).toStartWith("Unable to read this page's metadata: ");
-    expect((await headOf("fields-only.md", collection("  fields: {}\n"))).collection).toBe(false);
   });
 
   test("reports frontmatter that doesn't end within 64 KiB", async () => {

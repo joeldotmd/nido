@@ -78,7 +78,11 @@ function PlaceholderRow({
     <TableRow className="relative h-(--contents-row-height) hover:bg-transparent">
       <TableCell className="pl-(--contents-row-padding-start)">
         <div className="flex min-w-0 items-center gap-(--contents-row-gap)">
-          <ItemIconSkeleton kind={placeholder.kind} name={placeholder.name} />
+          <ItemIconSkeleton
+            kind={placeholder.kind}
+            name={placeholder.name}
+            layout={placeholder.layout}
+          />
           {/* Transparent, so the ellipsis of a name cut short is too. */}
           <span className="truncate font-medium text-transparent">
             <TextSkeleton length={placeholder.nameLength} />
@@ -116,7 +120,7 @@ function ReadOnlyPhoneList({ items }: { items: ItemSummary[] }) {
           key={item.path}
           className="border-border flex items-center gap-(--contents-row-gap) border-b py-2.5"
         >
-          <ItemIcon kind={contentKind(item)} name={item.name} />
+          <ItemIcon kind={contentKind(item)} name={item.name} layout={item.collectionLayout} />
           <div className="min-w-0">
             <p className="truncate font-medium">{item.name}</p>
             <p className="text-ui-sm text-muted-foreground truncate">
@@ -208,7 +212,11 @@ export function ContentsTable({
             >
               <TableCell data-nido-part="list-cell" className="pl-(--contents-row-padding-start)">
                 <div className="flex min-w-0 items-center gap-(--contents-row-gap)">
-                  <ItemIcon kind={contentKind(item)} name={item.name} />
+                  <ItemIcon
+                    kind={contentKind(item)}
+                    name={item.name}
+                    layout={item.collectionLayout}
+                  />
                   {readOnly ? (
                     <span className="truncate font-medium">{shown}</span>
                   ) : (

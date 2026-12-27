@@ -129,6 +129,7 @@ describe("action answers match their schemas", () => {
     await refreshNestCatalog(context.nestRoot, { source: "startup" });
     const collection = expect.objectContaining({
       path,
+      collectionLayout: "table",
       modes: ["collection", "page", "contents", "source"],
     });
     expect((await answer(findAction, { name: "book-club" })).items).toEqual([collection]);

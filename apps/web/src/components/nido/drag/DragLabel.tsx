@@ -36,7 +36,7 @@ export function DragLabel({
       data-drag-label=""
       className="nido-floating-surface text-navigation rounded-control pointer-events-none fixed top-0 left-0 z-60 flex w-max max-w-60 items-center gap-(--tree-row-gap) px-(--drop-label-padding-x) py-(--drop-label-padding-y)"
     >
-      <ItemIcon kind={contentKind(item)} name={item.name} />
+      <ItemIcon kind={contentKind(item)} name={item.name} layout={item.collectionLayout} />
       <span className="truncate">{titled ? itemTitle(item) : item.name}</span>
     </div>,
     document.body,

@@ -795,6 +795,7 @@ export function WorkspaceShell({
                 ? href
                 : baseName(path),
         kind: item ? contentKind(item) : path === "." ? "container" : "page",
+        layout: item?.collectionLayout,
         path,
         href,
       },
