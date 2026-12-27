@@ -27,7 +27,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The demo Nest in the whole app, at `address`: the sidebar, tabs, Back and Forward, breadcrumbs and the page the address names. Links and the sidebar move between addresses as in the app. The item addresses also cover ItemPage and WorkspacePage, the page frame around an open item. Maximize, in the page's own row just before More actions, hides the sidebar, and the rows the Maximize setting names, until Restore. A tab's menu comes from the tab: a right-click, a long press, or the Menu key. Closing the last tab shows the empty panel and restores the layout. Closed tabs reopen from the tab menus and the empty panel, a group closed together all at once. Alt+W (Option+W on a Mac) closes the tab shown, and Alt+Shift+T reopens, from anywhere but a dialog. Alt+. and Alt+, switch to the next and previous tab, from the one used last back while Alt stays held, or along the tabs row with Tab switching order at Row order. In an app window, Ctrl+W (⌘+W on a Mac) and Ctrl+Shift+T close and reopen too, and Ctrl+Tab and Ctrl+Shift+Tab switch, Control on a Mac too, while Ctrl stays held. Past the Open tab limit, a new tab or a reopen closes the tabs used longest ago, and screen readers hear which. Hide left panel is at the top of the sidebar's activity bar, at its top left; once it's closed, Show left panel sits in the same spot, before Back and Forward. The right panel's toggle does the same at the top right. Narrower than 1,024 px, the sidebar starts closed and opens over the page (on a phone it fills the screen), from its button or a swipe from left to right across the page; a swipe back, or opening anything from it, closes it. Item details open in the right panel: beside the page at the width this browser remembers, or, where the sidebar opens over the page, over it from the right edge. Where the API can change files, files dragged in from the system upload where they're dropped: a folder in the Explorer, a file's folder, or below the rows the Nest's top; a folder's card in Contents, or the folder shown; or an open page's folder. The target is highlighted, a closed folder opens once held over, and over Contents and an open page a label says where. What lands shows tinted in the Explorer a moment, not opened.",
+          "The demo Nest in the whole app, at `address`: the sidebar, tabs, Back and Forward, breadcrumbs and the page the address names. Links and the sidebar move between addresses as in the app. The item addresses also cover ItemPage and WorkspacePage, the page frame around an open item. Maximize, in the page's own row just before More actions, hides the sidebar, and the rows the Maximize setting names, until Restore. A tab's menu comes from the tab: a right-click, a long press, or the Menu key. Closing the last tab shows the empty panel and restores the layout. Closed tabs reopen from the tab menus and the empty panel, a group closed together all at once. Alt+W (Option+W on a Mac) closes the tab shown, and Alt+Shift+T reopens, from anywhere but a dialog. Alt+. and Alt+, switch to the next and previous tab, from the one used last back while Alt stays held, or along the tabs row with Tab switching order at Row order. In an app window, Ctrl+W (⌘+W on a Mac) and Ctrl+Shift+T close and reopen too, and Ctrl+Tab and Ctrl+Shift+Tab switch, Control on a Mac too, while Ctrl stays held. Past the Open tab limit, a new tab or a reopen closes the tabs used longest ago, and screen readers hear which. Close left panel is at the top of the sidebar's activity bar, at its top left; once it's closed, Open left panel sits in the same spot, before Back and Forward. The right panel's toggle does the same at the top right. Narrower than 1,024 px, the sidebar starts closed and opens over the page (on a phone it fills the screen), from its button or a swipe from left to right across the page; a swipe back, or opening anything from it, closes it. Item details open in the right panel: beside the page at the width this browser remembers, or, where the sidebar opens over the page, over it from the right edge. Where the API can change files, files dragged in from the system upload where they're dropped: a folder in the Explorer, a file's folder, or below the rows the Nest's top; a folder's card in Contents, or the folder shown; or an open page's folder. The target is highlighted, a closed folder opens once held over, and over Contents and an open page a label says where. What lands shows tinted in the Explorer a moment, not opened.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -251,7 +251,7 @@ export const UploadShowsInExplorerOnPhone: Story = {
     input.dispatchEvent(new Event("change", { bubbles: true }));
     // Longer than the tint lasts once seen, with the panel still closed.
     await new Promise((resolve) => setTimeout(resolve, 2500));
-    await userEvent.click(canvas.getByRole("button", { name: "Show left panel" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Open left panel" }));
     const explorer = await within(document.body).findByRole(
       "navigation",
       { name: "Explorer" },
@@ -318,7 +318,7 @@ export const ItemDetails: Story = {
       expect(details.getBoundingClientRect().width).toBe(SIDE_PANEL_WIDTH.right.initial + 32),
     );
 
-    await userEvent.click(within(details).getByRole("button", { name: "Hide right panel" }));
+    await userEvent.click(within(details).getByRole("button", { name: "Close right panel" }));
     await expect(canvas.queryByRole("complementary", { name: "Right panel" })).toBeNull();
     await expect(mainPanel(canvasElement)).toHaveFocus();
 
@@ -454,13 +454,13 @@ export const ItemDetailsOnPhone: Story = {
 };
 
 /**
- * "Hide left panel" sits above the activity bar. When the panel closes, "Show left panel"
- * takes its place before Back and Forward.
+ * Close is the left panel's first control, at its top left above the activity bar. Once the panel
+ * is closed, Open sits in the same spot on the page bar, before Back and Forward.
  */
 export const SidebarCollapsed: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const close = await canvas.findByRole("button", { name: "Hide left panel" }, loaded);
+    const close = await canvas.findByRole("button", { name: "Close left panel" }, loaded);
     const panel = canvas.getByRole("complementary");
     await expect(panel.querySelector("button")).toBe(close);
     const closeAt = corner(close);
@@ -469,14 +469,14 @@ export const SidebarCollapsed: Story = {
     );
 
     await userEvent.click(close);
-    const open = canvas.getByRole("button", { name: "Show left panel" });
+    const open = canvas.getByRole("button", { name: "Open left panel" });
     await expect(open).toBeVisible();
     await expect(corner(open)).toEqual(closeAt);
     const back = canvas.getByRole("button", { name: "Go back" });
     await expect(open.compareDocumentPosition(back)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
     await userEvent.click(open);
-    await expect(corner(await canvas.findByRole("button", { name: "Hide left panel" }))).toEqual(
+    await expect(corner(await canvas.findByRole("button", { name: "Close left panel" }))).toEqual(
       closeAt,
     );
   },
@@ -494,10 +494,10 @@ export const SidebarOverlay: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    const opener = await canvas.findByRole("button", { name: "Show left panel" }, loaded);
+    const opener = await canvas.findByRole("button", { name: "Open left panel" }, loaded);
     await expect(canvas.queryByRole("complementary")).toBeNull();
 
-    // The panel fills the screen, with "Hide left panel" where "Show left panel" was.
+    // It fills the screen, with Close first, where the opener is.
     const openerAt = corner(opener);
     await userEvent.click(opener);
     const overlay = await body.findByRole("dialog", { name: "Left panel" });
@@ -506,7 +506,7 @@ export const SidebarOverlay: Story = {
       () => expect(Math.round(overlay.getBoundingClientRect().width)).toBe(window.innerWidth),
       slidesAway,
     );
-    const close = within(overlay).getByRole("button", { name: "Hide left panel" });
+    const close = within(overlay).getByRole("button", { name: "Close left panel" });
     await expect(overlay.querySelector("button")).toBe(close);
     await waitFor(() => expect(corner(close)).toEqual(openerAt), slidesAway);
     await expect(close).toHaveFocus();
@@ -534,7 +534,7 @@ export const SidebarOverlay: Story = {
     await expect(body.queryByRole("dialog")).toBeNull();
 
     // Left open, to show it. Maximize took the opener away, so this is a new one.
-    await userEvent.click(canvas.getByRole("button", { name: "Show left panel" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Open left panel" }));
     await expect(await body.findByRole("dialog", { name: "Left panel" })).toBeVisible();
   },
 };
@@ -560,7 +560,7 @@ export const SidebarSwipe: Story = {
     swipe(panel, -120);
     // The panel slides away, which can take over a second on a busy machine.
     await waitFor(() => expect(body.queryByRole("dialog")).toBeNull(), slidesAway);
-    await expect(canvas.getByRole("button", { name: "Show left panel" })).toHaveFocus();
+    await expect(canvas.getByRole("button", { name: "Open left panel" })).toHaveFocus();
   },
 };
 
@@ -1070,7 +1070,7 @@ export const CloseLastTab: Story = {
     // The tabs row ends with the right panel's opener: a tab's menu comes from the tab, and
     // Maximize is in the page's own row, just before More actions, which is last.
     const rowButtons = [...personal.closest("header")!.querySelectorAll("button")];
-    await expect(rowButtons.at(-1)).toHaveAttribute("aria-label", "Show right panel");
+    await expect(rowButtons.at(-1)).toHaveAttribute("aria-label", "Open right panel");
     await expect(rowButtons.map((button) => button.getAttribute("aria-label"))).not.toContain(
       "Maximize",
     );
@@ -1519,7 +1519,7 @@ export const Maximized: Story = {
     await expect(canvas.getByText("Maximized")).toHaveAttribute("role", "status");
     // By default the tabs row stays, and the sidebar's opener waits for Restore.
     await expect(canvas.getByRole("tablist", { name: "Open tabs" })).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Show left panel" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Open left panel" })).toBeNull();
 
     // It stays on across tabs. Each page draws its own row, so its own Maximize too.
     await userEvent.click(await canvas.findByRole("link", { name: "resources" }, loaded));
@@ -1763,17 +1763,17 @@ export const RightPanelFollowsTheTab: Story = {
     const canvas = within(canvasElement);
     await canvas.findByRole("heading", { name: "Personal" }, loaded);
     // Dimmed until the shown tab's item is known; it's drawn again once it isn't.
-    const open = () => canvas.getByRole("button", { name: "Show right panel" });
+    const open = () => canvas.getByRole("button", { name: "Open right panel" });
     await waitFor(() => expect(open()).toBeEnabled(), loaded);
     await userEvent.click(open());
     const panel = await canvas.findByRole("complementary", { name: "Right panel" });
     await expect(await within(panel).findByRole("heading", { name: "Personal" })).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Show right panel" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Open right panel" })).toBeNull();
     await expect(localStorage.getItem("nido.rightPanel.open")).toBe("true");
 
     const name = within(panel).getByRole("heading", { name: "Personal" });
     const maximize = within(panel).getByRole("button", { name: "Maximize" });
-    const toggle = within(panel).getByRole("button", { name: "Hide right panel" });
+    const toggle = within(panel).getByRole("button", { name: "Close right panel" });
     await expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
       maximize.getBoundingClientRect().left,
     );
@@ -1828,7 +1828,7 @@ export const NothingForDetails: Story = {
       () => expect(canvas.queryByRole("complementary", { name: "Right panel" })).toBeNull(),
       loaded,
     );
-    await expect(canvas.getByRole("button", { name: "Show right panel" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Open right panel" })).toBeDisabled();
 
     await userEvent.click(within(views).getByRole("tab", { name: "Explorer" }));
     const panel = await canvas.findByRole("complementary", { name: "Right panel" }, loaded);
@@ -1857,7 +1857,7 @@ export const MaximizeSidePanels: Story = {
     await expect(leftMaximize).toHaveAttribute("aria-pressed", "true");
     await expect(canvas.queryByRole("complementary", { name: "Right panel" })).toBeNull();
     await expect(mainPanel(canvasElement)).not.toBeVisible();
-    await expect(within(left).queryByRole("button", { name: "Hide left panel" })).toBeNull();
+    await expect(within(left).queryByRole("button", { name: "Close left panel" })).toBeNull();
     await expect(within(left).queryByRole("separator")).toBeNull();
     // With reduced motion every change still takes 1ms, so the width settles a moment later.
     await waitFor(() =>
@@ -1874,7 +1874,7 @@ export const MaximizeSidePanels: Story = {
     await maximizeShortcut();
     await expect(rightMaximize).toHaveAttribute("aria-pressed", "true");
     await expect(canvas.queryByRole("complementary", { name: "Left panel" })).toBeNull();
-    await expect(within(right).queryByRole("button", { name: "Hide right panel" })).toBeNull();
+    await expect(within(right).queryByRole("button", { name: "Close right panel" })).toBeNull();
     // The shortcut restores too.
     await maximizeShortcut();
     await expect(rightMaximize).toHaveAttribute("aria-pressed", "false");

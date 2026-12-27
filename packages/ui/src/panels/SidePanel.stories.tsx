@@ -44,7 +44,7 @@ function SidePanelExample({
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label={`Hide ${position} panel`}
+          aria-label={`Close ${position} panel`}
           onClick={close}
         >
           <UiIcon icon="ui.action.close" />
@@ -69,7 +69,7 @@ function SidePanelExample({
       {position === "left" ? panel : null}
       <main hidden={maximized} className="bg-canvas min-w-0 flex-1 p-6">
         <Button variant="outline" onClick={() => setOpen(true)}>
-          Show {position} panel
+          Open panel
         </Button>
       </main>
       {position === "right" ? panel : null}
@@ -106,15 +106,14 @@ export const Right: Story = {};
 
 export const Left: Story = { args: { position: "left" } };
 
-/** "Hide right panel" and "Show right panel" preserve the panel width. */
+/** Close takes it away, and it opens again at the same width. */
 export const CloseAndOpen: Story = {
-  name: "Hide and show",
   args: { initialWidth: 480 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Hide right panel" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Close right panel" }));
     await expect(canvas.queryByRole("complementary")).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "Show right panel" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Open panel" }));
     await expect(panelOf(canvasElement, "right").getBoundingClientRect().width).toBe(480);
   },
 };
@@ -209,7 +208,7 @@ function overThePage(position: SidePanelPosition, phone: boolean): Story["play"]
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
 
-    const opener = within(canvasElement).getByRole("button", { name: `Show ${position} panel` });
+    const opener = within(canvasElement).getByRole("button", { name: "Open panel" });
     if (!phone) {
       // A tap on the dimmed page, which shows beside the panel.
       await userEvent.click(opener);
@@ -261,7 +260,7 @@ export const Maximized: Story = {
       canvasElement.ownerDocument.body.clientWidth,
     );
     await expect(within(panel).queryByRole("separator")).toBeNull();
-    await expect(within(panel).queryByRole("button", { name: "Hide right panel" })).toBeNull();
+    await expect(within(panel).queryByRole("button", { name: "Close right panel" })).toBeNull();
   },
 };
 
@@ -282,7 +281,7 @@ export const MaximizedRowSlidAway: Story = {
 async function toggleAtTopOfBar(canvasElement: HTMLElement, position: SidePanelPosition) {
   const panel = panelOf(canvasElement, position);
   const toggle = within(panel)
-    .getByRole("button", { name: `Hide ${position} panel` })
+    .getByRole("button", { name: `Close ${position} panel` })
     .getBoundingClientRect();
   const heading = within(panel).getByRole("heading", { name: "notes.md" });
   const name = heading.getBoundingClientRect();

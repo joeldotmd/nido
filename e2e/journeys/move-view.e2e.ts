@@ -97,14 +97,14 @@ test("shows an empty right panel after moving Details left and keeps Details vis
   nido,
 }) => {
   await page.goto(nido.nestPath);
-  await page.getByRole("button", { name: "Show right panel" }).click();
+  await page.getByRole("button", { name: "Open right panel" }).click();
   await moveView(page, "right", "Details", "left");
   await expect(view(page, "left", "Details")).toBeVisible();
   expect(await icons(page, "left")).toEqual(["Explorer", "Pages", "Projects", "Chats", "Details"]);
   const right = sidePanel(page, "right");
   await expect(right.getByRole("heading", { name: "This panel is empty" })).toBeVisible();
   await expect(right.getByText("To bring a view here, open its icon menu")).toBeVisible();
-  await expect(right.getByRole("button", { name: "Hide right panel" })).toBeVisible();
+  await expect(right.getByRole("button", { name: "Close right panel" })).toBeVisible();
 
   // Details stays visible because the panel has other views.
   await page
@@ -213,7 +213,7 @@ test(
       },
     });
     await page.goto(nido.nestPath);
-    await page.getByRole("button", { name: "Show right panel" }).click();
+    await page.getByRole("button", { name: "Open right panel" }).click();
     const right = sidePanel(page, "right");
     await expect(right.getByRole("heading", { name: "This panel is empty" })).toBeVisible();
     await expect(right.getByText("To bring a view here")).toHaveCount(0);
