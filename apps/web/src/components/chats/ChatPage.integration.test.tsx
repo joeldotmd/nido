@@ -384,7 +384,10 @@ describe("a chat in its tab", () => {
     await screen.findByRole("alert");
   });
 
-  it("restores only the unsent message when Undo send returns errors", async () => {
+  it.each([
+    ["internal-error", 500],
+    ["message-not-waiting", 409],
+  ])("restores only the unsent message when Undo send answers %s", async (code, status) => {
     const own = { key: "waiting-key-3", turnId: "00000000-0000-7000-8000-0000000000e3" };
     const ran = { key: "waiting-key-4", turnId: "00000000-0000-7000-8000-0000000000e4" };
     const waiting = [
@@ -398,10 +401,7 @@ describe("a chat in its tab", () => {
         HttpResponse.json({ text: "First, whole" }),
       ),
       http.delete("/v1/nests/:nestId/chats/threads/:id/queue/:key", () =>
-        HttpResponse.json(
-          { error: { code: "internal-error", message: "Unable to answer." } },
-          { status: 500 },
-        ),
+        HttpResponse.json({ error: { code, message: "Unable to answer." } }, { status }),
       ),
     );
     renderNido(`${nest}/chats/${chatId}`);

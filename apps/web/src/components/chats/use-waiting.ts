@@ -116,10 +116,6 @@ export function useWaiting(
           },
           // Keep the draft unchanged if the service rejects the request or retries run out.
           (error: unknown) => {
-            // message-not-waiting means the turn has started, so discard the saved text.
-            if (error instanceof ApiError && error.code === "message-not-waiting") {
-              unsure.delete(undo);
-            }
             setUndo(key, { failure: reasonOf(error) });
           },
         );
