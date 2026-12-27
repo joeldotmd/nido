@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatsHost } from "./host";
-import { answerRequest, newMessageKey, sendMessage, stopChat } from "./chat-actions";
+import {
+  answerRequest,
+  newMessageKey,
+  sendMessage,
+  stopChat,
+  takeBackMessage,
+  waitingText,
+} from "./chat-actions";
 import { KeySchema } from "../contract";
 
 const thread = "CONV-000000000000000000000001";
@@ -13,6 +20,7 @@ function postingHost(answer: unknown) {
     get: () => Promise.reject(new Error("Not used here")),
     postBytes: () => Promise.reject(new Error("Not used here")),
     patch: () => Promise.reject(new Error("Not used here")),
+    delete: () => Promise.reject(new Error("Not used here")),
     follow: () => ({ close() {} }),
     post: async (path, body, guard) => {
       posted.push({ path, body });
@@ -54,6 +62,29 @@ describe("sending and stopping", () => {
     expect(posted).toEqual([
       { path: `/chats/threads/${thread}/requests/${requestId}`, body: { answer: "deny" } },
     ]);
+  });
+
+  test("uses the same message key to read and take back a waiting message", async () => {
+    const asked: string[] = [];
+    const answers =
+      (method: string): ChatsHost["get"] =>
+      async (path, guard) => {
+        asked.push(`${method} ${path}`);
+        const answer: unknown = { text: "Then run the tests" };
+        if (!guard(answer)) throw new Error(`Unexpected answer for ${path}`);
+        return answer;
+      };
+    const host: ChatsHost = {
+      ...postingHost(null).host,
+      get: answers("GET"),
+      delete: (path, guard) => answers("DELETE")(path, guard, new AbortController().signal),
+    };
+    expect(await waitingText(host, thread, "message-1-abc")).toEqual({
+      text: "Then run the tests",
+    });
+    await takeBackMessage(host, thread, "message-1-abc");
+    const path = `/chats/threads/${thread}/queue/message-1-abc`;
+    expect(asked).toEqual([`GET ${path}`, `DELETE ${path}`]);
   });
 
   test("each message gets a new key the server accepts", () => {

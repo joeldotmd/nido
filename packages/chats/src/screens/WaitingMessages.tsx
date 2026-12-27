@@ -1,0 +1,105 @@
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+  UiIcon,
+} from "@nido/ui";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { WaitingMessage } from "../contract";
+import { writeClipboard } from "./MessageActions";
+import { MessageBubble } from "./Timeline";
+
+export type WaitingMessagesProps = {
+  messages: readonly WaitingMessage[];
+  /** Takes the message out of the queue and puts its text back in the box. */
+  onUndo: (message: WaitingMessage) => void;
+  /** Loads the full text for Copy message when the bubble shows only a preview. */
+  loadText: (message: WaitingMessage) => Promise<string>;
+};
+
+/** Shows waiting messages in queue order at the end of the timeline. */
+export function WaitingMessages({ messages, ...actions }: WaitingMessagesProps) {
+  return messages.map((message) => (
+    <WaitingBubble key={message.key} message={message} {...actions} />
+  ));
+}
+
+function WaitingBubble({
+  message,
+  onUndo,
+  loadText,
+}: { message: WaitingMessage } & Omit<WaitingMessagesProps, "messages">) {
+  const row = useRef<HTMLDivElement>(null);
+  const selects = useRef(false);
+  // A new object reruns the selection effect even if some text is still selected.
+  const [selected, setSelected] = useState<object | null>(null);
+  const text = message.cut ? `${message.text}…` : message.text;
+  const canCopy =
+    "clipboard" in navigator && (!message.cut || typeof ClipboardItem !== "undefined");
+
+  // Wait for the row to allow touch selection before selecting the bubble text.
+  // When the selection clears, restore the press-and-hold menu on touch screens.
+  useLayoutEffect(() => {
+    if (selected === null) return;
+    row.current?.focus({ preventScroll: true });
+    const bubble = row.current?.querySelector("p");
+    if (bubble) document.getSelection()?.selectAllChildren(bubble);
+    const onChange = () => {
+      if (document.getSelection()?.isCollapsed !== false) setSelected(null);
+    };
+    document.addEventListener("selectionchange", onChange);
+    return () => document.removeEventListener("selectionchange", onChange);
+  }, [selected]);
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          ref={row}
+          // Let keyboard users focus the message before pressing Shift+F10 or the Menu key.
+          tabIndex={0}
+          role="group"
+          aria-label={`Waiting message, ${text}`}
+          className={`focus-visible:ring-ring rounded-multiline ml-auto flex max-w-[82%] flex-col items-end gap-1 outline-none focus-visible:ring-2 max-sm:max-w-[88%] [&>p:first-child]:max-w-full ${
+            selected ? "" : "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+          }`}
+        >
+          <MessageBubble text={text} />
+          <p className="text-ui-sm text-muted-foreground flex items-center gap-1.5 pr-1">
+            <UiIcon icon="ui.chats.waiting" size={14} />
+            Waiting
+          </p>
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent
+        onCloseAutoFocus={(event) => {
+          if (!selects.current) return;
+          // Restoring focus can clear the selection. Focus the row before selecting its text.
+          selects.current = false;
+          event.preventDefault();
+          setSelected({});
+        }}
+      >
+        <ContextMenuItem onSelect={() => onUndo(message)}>Undo send</ContextMenuItem>
+        {canCopy ? (
+          <ContextMenuItem
+            onSelect={() => {
+              // Leave the message in place if loading the text or writing to the clipboard fails.
+              writeClipboard(message.cut ? () => loadText(message) : message.text).catch(() => {});
+            }}
+          >
+            Copy message
+          </ContextMenuItem>
+        ) : null}
+        <ContextMenuItem
+          onSelect={() => {
+            selects.current = true;
+          }}
+        >
+          Select text
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}

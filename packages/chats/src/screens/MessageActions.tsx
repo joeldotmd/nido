@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const COPIED_MS = 2000;
 
-function writeReply(text: string | (() => Promise<string>)): Promise<void> {
+export function writeClipboard(text: string | (() => Promise<string>)): Promise<void> {
   if (typeof text === "string") return navigator.clipboard.writeText(text);
   // Give ClipboardItem the promise so we can start the write during the click.
   // If we await the reply first, the browser may reject the write.
@@ -23,7 +23,7 @@ export function CopyReply({ text }: { text: string | (() => Promise<string>) }) 
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const copy = () => {
-    writeReply(text).then(
+    writeClipboard(text).then(
       () => {
         clearTimeout(timer.current);
         // A tap or a click before the hover delay can open the tooltip. Only close it

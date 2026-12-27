@@ -21,6 +21,7 @@ import {
 } from "./chats-answers";
 import {
   changeDemoChat,
+  demoWaitingText,
   followDemoChat,
   retryDemoTurn,
   sendDemoMessage,
@@ -28,6 +29,7 @@ import {
   startedDemoChat,
   startedDemoChats,
   stopDemoChat,
+  takeBackDemoMessage,
 } from "./demo-chat-replies";
 import { demoAnswers, type PerPeek } from "./demo-answers";
 
@@ -202,6 +204,20 @@ function demoChat(answer: (head: ThreadHead) => object): HttpResponseResolver {
         : undefined;
     if (!head) return notFound("thread-not-found");
     return HttpResponse.json(answer(head));
+  };
+}
+
+/** Both queue routes return 409 if the message is no longer waiting. */
+function demoWaiting(read: (thread: string, key: string) => string | null): HttpResponseResolver {
+  return ({ params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const { id, key } = params;
+    const text = typeof id === "string" && typeof key === "string" ? read(id, key) : null;
+    if (text !== null) return HttpResponse.json({ text });
+    return HttpResponse.json(
+      { error: { code: "message-not-waiting", message: "That message isn't waiting anymore." } },
+      { status: 409 },
+    );
   };
 }
 
@@ -385,6 +401,8 @@ export const demoHandlers = [
     const answer = typeof params.id === "string" ? sendDemoMessage(params.id, key, text) : null;
     return answer ? HttpResponse.json(answer) : notFound("thread-not-found");
   }),
+  http.get("/v1/nests/:nestId/chats/threads/:id/queue/:key", demoWaiting(demoWaitingText)),
+  http.delete("/v1/nests/:nestId/chats/threads/:id/queue/:key", demoWaiting(takeBackDemoMessage)),
   http.post(
     "/v1/nests/:nestId/chats/threads/:id/turns/:turnId/retry",
     async ({ request, params }) => {

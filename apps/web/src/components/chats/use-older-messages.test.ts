@@ -74,6 +74,7 @@ it("keeps the reader's place when a load fails and when it's tried again", async
     post: () => Promise.reject(new Error("Not used")),
     patch: () => Promise.reject(new Error("Not used")),
     postBytes: () => Promise.reject(new Error("Not used")),
+    delete: () => Promise.reject(new Error("Not used")),
     follow: () => ({ close() {} }),
   };
   const drawOlder = vi.fn((draw: () => void) => draw());

@@ -25,3 +25,4 @@ export { StepBlock, StepSheet, type LoadStep, type StepLoadError } from "./StepD
 export { ThinkingRow } from "./ThinkingRow";
 export { TodoList, TodoStrip } from "./TodoList";
 export { TurnFooter } from "./TurnFooter";
+export { WaitingMessages } from "./WaitingMessages";

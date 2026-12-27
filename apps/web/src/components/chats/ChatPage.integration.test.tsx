@@ -247,6 +247,77 @@ describe("a chat in its tab", () => {
     expect(again).toEqual(retried);
   });
 
+  it("hides started turns from the queue and appends full messages on undo", async () => {
+    const [turn] = recorded.timeline.turns;
+    const waitingAs = (place: number, text: string, turnId?: string) => ({
+      key: `waiting-key-${place}`,
+      turnId: turnId ?? `00000000-0000-7000-8000-0000000000e${place}`,
+      text,
+      cut: false,
+    });
+    const head = {
+      ...recorded.head.thread,
+      state: "running",
+      // The timeline already shows the first turn, but the head still lists it as waiting.
+      waiting: [
+        waitingAs(1, "Started already", turn!.id),
+        waitingAs(2, "First"),
+        waitingAs(3, "Second"),
+        waitingAs(4, "Too late"),
+      ],
+    };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id", () => HttpResponse.json({ thread: head })),
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+        HttpResponse.json(recorded.timeline),
+      ),
+      http.delete("/v1/nests/:nestId/chats/threads/:id/queue/:key", ({ params }) =>
+        params.key === "waiting-key-4"
+          ? HttpResponse.json(
+              { error: { code: "message-not-waiting", message: "It started." } },
+              { status: 409 },
+            )
+          : HttpResponse.json({
+              text: params.key === "waiting-key-2" ? "First, in full" : "Second, in full",
+            }),
+      ),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const bubbles = await screen.findAllByRole("group", { name: /^Waiting message, / }, firstPage);
+    expect(bubbles.map((bubble) => bubble.getAttribute("aria-label"))).toEqual([
+      "Waiting message, First",
+      "Waiting message, Second",
+      "Waiting message, Too late",
+    ]);
+    const box = screen.getByRole("textbox", { name: /^Message / });
+    const undo = async (bubble: HTMLElement) => {
+      fireEvent.contextMenu(bubble);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Undo send" }));
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    };
+    await undo(bubbles[2]!);
+    await undo(bubbles[0]!);
+    await waitFor(() => expect(box).toHaveValue("First, in full"));
+    await undo(bubbles[1]!);
+    await waitFor(() => expect(box).toHaveValue("First, in full\n\nSecond, in full"));
+    expect(box).toHaveFocus();
+  });
+
+  it("returns the full demo message on read and undo, then rejects a second undo", async () => {
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByRole("textbox", { name: /^Message / }, firstPage);
+    const path = `/v1/nests/${demoAnswers.nest.id}/chats/threads/${chatId}`;
+    const send = (key: string, text: string) =>
+      fetch(`${path}/messages`, { method: "POST", body: JSON.stringify({ key, text }) });
+    await send("demo-key-4", "Ping");
+    await send("demo-key-5", "x".repeat(300));
+    const take = async (method: string) =>
+      (await fetch(`${path}/queue/demo-key-5`, { method })).json();
+    expect(await take("GET")).toEqual({ text: "x".repeat(300) });
+    expect(await take("DELETE")).toEqual({ text: "x".repeat(300) });
+    expect(await take("DELETE")).toMatchObject({ error: { code: "message-not-waiting" } });
+  });
+
   it("says when the window can't load again after a resync, and picks up from Try again", async () => {
     let reads = 0;
     server.use(

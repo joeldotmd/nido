@@ -8,6 +8,7 @@ import type {
   RequestAnswered,
   SendMessageAnswer,
   StopAnswer,
+  WaitingMessageAnswer,
 } from "../contract";
 import {
   isFolderCheckAnswer,
@@ -15,6 +16,7 @@ import {
   isRequestAnswered,
   isSendMessageAnswer,
   isStopAnswer,
+  isWaitingMessageAnswer,
 } from "../contract/guards";
 import type { ChatsHost } from "./host";
 
@@ -53,6 +55,27 @@ export function retryTurn(
     { key },
     isSendMessageAnswer,
   );
+}
+
+const waitingPath = (threadId: string, key: string) =>
+  `${chatPath(threadId)}/queue/${encodeURIComponent(key)}`;
+
+/** Reads the full text without removing the message. Rejects if it has left the queue. */
+export function waitingText(
+  host: ChatsHost,
+  threadId: string,
+  key: string,
+): Promise<WaitingMessageAnswer> {
+  return host.get(waitingPath(threadId, key), isWaitingMessageAnswer, new AbortController().signal);
+}
+
+/** Removes the message and returns its full text. Rejects if it has left the queue. */
+export function takeBackMessage(
+  host: ChatsHost,
+  threadId: string,
+  key: string,
+): Promise<WaitingMessageAnswer> {
+  return host.delete(waitingPath(threadId, key), isWaitingMessageAnswer);
 }
 
 /** Answers a request the chat's turn waits on: allow once, or deny. */

@@ -1,6 +1,7 @@
 // The demo's live chats: each message you send gets the one recorded reply, and Stop ends it as the
 // recording's stopped reply ended. Nothing is kept past the page's life.
 import { canRetry } from "@nido/chats/client";
+import { ChatsLimits } from "@nido/chats/contract";
 import type {
   AgentChoice,
   ChangeThreadBody,
@@ -30,6 +31,7 @@ type LiveReply = {
 
 /** A retry leaves `text` empty because the original turn already shows the message. */
 type Waiting = { turnId: string; text: string; retryOf?: string };
+type Queued = Waiting & { key: string };
 
 type LiveChat = {
   /** The events sent live, after the recorded ones. */
@@ -40,7 +42,7 @@ type LiveChat = {
   lastTurn: TurnRecord | null;
   playing: LiveReply | null;
   /** Messages sent while a reply plays, in order. */
-  queue: Waiting[];
+  queue: Queued[];
   /** Each send's answer, by its key. */
   sent: Map<string, SendMessageAnswer>;
   /** Requests for the same turn share one retry, even with different keys. */
@@ -227,9 +229,45 @@ function placed(
   });
 }
 
+/** Rebuilds the waiting list from the demo queue using the service preview limit. */
+function withWaiting({ queue }: LiveChat, head: ThreadHead): ThreadHead {
+  const { waiting: _, ...rest } = head;
+  if (queue.length === 0) return rest;
+  const most = ChatsLimits.waitingTextChars;
+  return {
+    ...rest,
+    waiting: queue.map(({ key, turnId, text }) => ({
+      key,
+      turnId,
+      text: text.slice(0, most),
+      cut: text.length > most,
+    })),
+  };
+}
+
+const publishHead = (chat: LiveChat, thread: string) =>
+  publish(chat, { thread, seq: 0, type: "thread", head: chat.head });
+
+/** Returns the full text or null if the message has left the queue. */
+export function demoWaitingText(thread: string, key: string): string | null {
+  return liveChat(thread)?.queue.find((message) => message.key === key)?.text ?? null;
+}
+
+/** Removes the message and returns its full text, or null if it was already gone. */
+export function takeBackDemoMessage(thread: string, key: string): string | null {
+  const text = demoWaitingText(thread, key);
+  const chat = liveChat(thread);
+  if (text === null || !chat) return null;
+  chat.queue = chat.queue.filter((message) => message.key !== key);
+  publishHead(chat, thread);
+  return text;
+}
+
 /** Sends `event` as the chat's next, numbered so, to every stream following it. */
 function publish(chat: LiveChat, event: ChatsEvent) {
-  const sent: ChatsEvent = { ...event, seq: chat.seq + 1 };
+  const numbered = { ...event, seq: chat.seq + 1 };
+  const sent: ChatsEvent =
+    numbered.type === "thread" ? { ...numbered, head: withWaiting(chat, numbered.head) } : numbered;
   chat.seq = sent.seq;
   chat.log.push(sent);
   if (sent.type === "thread") chat.head = sent.head;
@@ -324,8 +362,10 @@ export function sendDemoMessage(
   const turnId = newTurnId();
   const answer: SendMessageAnswer = { key, turnId, queued: chat.playing !== null };
   chat.sent.set(key, answer);
-  if (answer.queued) chat.queue.push({ turnId, text });
-  else play(chat, thread, { turnId, text });
+  if (answer.queued) {
+    chat.queue.push({ key, turnId, text });
+    publishHead(chat, thread);
+  } else play(chat, thread, { turnId, text });
   return answer;
 }
 
