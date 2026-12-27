@@ -109,6 +109,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "navigation",
   },
+  "ui.settings.devices": {
+    title: "Devices settings",
+    keywords: ["devices", "browsers", "sign in", "sign out", "phone"],
+    default: { library: "lucide", name: "MonitorSmartphone" },
+    hasActiveState: false,
+    group: "navigation",
+  },
   "ui.settings.appearance": {
     title: "Appearance settings",
     keywords: ["appearance", "theme", "palette", "colors", "icons"],
@@ -439,6 +446,13 @@ export const ICON_ROLES = defineIconRoles({
     default: { library: "hugeicons", name: "Unlink01Icon" },
     hasActiveState: false,
     group: "controls",
+  },
+  "ui.status.done": {
+    title: "Successful action",
+    keywords: ["done", "check", "checkmark", "success", "added"],
+    default: "ui.state.checked",
+    hasActiveState: false,
+    group: "viewer",
   },
   "ui.status.error": {
     title: "An error, such as a save that failed",

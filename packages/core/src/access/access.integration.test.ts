@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasSignedInBrowser, openAccess, SESSION_UNUSED_LIMIT_MS } from "./access.js";
+import { hasSignedInBrowser, openAccess, type Access } from "./access.js";
 import { accessPlaces, accessStateFolder } from "./access-places.js";
+import { DEFAULT_UNUSED_LIMIT_MS } from "./access-state.js";
 import { createPairing, PAIRING_MS } from "./pairing.js";
 import { readProgramKey } from "./program-key.js";
 
@@ -158,11 +159,11 @@ describe("a session", () => {
 
   it("ends when unused for 30 days, and each use starts the time again", async () => {
     const { access, token } = await signedIn();
-    time += SESSION_UNUSED_LIMIT_MS - 1;
+    time += DEFAULT_UNUSED_LIMIT_MS - 1;
     const session = await access.sessionFor(token, HOST);
     access.use(session!);
     await access.saveUses();
-    time += SESSION_UNUSED_LIMIT_MS - 1;
+    time += DEFAULT_UNUSED_LIMIT_MS - 1;
     const restarted = await openAccess(folder, { now });
     expect(await restarted.sessionFor(token, HOST)).not.toBeNull();
     expect(await hasSignedInBrowser(folder, time)).toBe(true);
@@ -248,5 +249,106 @@ describe("the key for Nido's own programs", () => {
       expect((await stat(folder)).mode & 0o777).toBe(0o700);
       key = next;
     }
+  });
+});
+
+describe("the time without use that signs a browser out", () => {
+  const DAY = 24 * 60 * 60_000;
+  const isIn = async (access: Access, token: string) =>
+    (await access.sessionFor(token, HOST)) !== null;
+
+  it("ends a browser at the chosen time, and keeps one used a moment before", async () => {
+    const { access, token } = await signedIn();
+    await access.setUnusedLimit(7);
+    time += 7 * DAY - 1;
+    const session = await access.sessionFor(token, HOST);
+    access.use(session!);
+    time += 7 * DAY - 1;
+    expect(await isIn(access, token)).toBe(true);
+    time += 1;
+    expect(await isIn(access, token)).toBe(false);
+  });
+
+  it("never ends one with no limit, also after a restart", async () => {
+    const { access, token } = await signedIn();
+    await access.setUnusedLimit(null);
+    time += 4000 * DAY;
+    expect(await isIn(access, token)).toBe(true);
+    expect(await hasSignedInBrowser(folder, time)).toBe(true);
+    expect(await isIn(await openAccess(folder, { now }), token)).toBe(true);
+  });
+
+  it("ends the ones past a shorter time at once, and a longer time brings none back", async () => {
+    const { access, token } = await signedIn();
+    time += 10 * DAY;
+    await access.setUnusedLimit(7);
+    expect(await isIn(access, token)).toBe(false);
+    await access.setUnusedLimit(null);
+    expect(await isIn(access, token)).toBe(false);
+    expect(await recorded()).toContainEqual(
+      expect.objectContaining({ event: "sign-out-time-changed", days: 7, ended: 1 }),
+    );
+  });
+
+  it("records one change for two saves at once", async () => {
+    const { access } = await signedIn();
+    await Promise.all([access.setUnusedLimit(90), access.setUnusedLimit(90)]);
+    const changes = (await recorded()).filter(({ event }) => event === "sign-out-time-changed");
+    expect(changes).toHaveLength(1);
+  });
+
+  it("brings none back when the time was lengthened while Nido was stopped", async () => {
+    const { token } = await signedIn();
+    time += 31 * DAY;
+    const later = await openAccess(folder, { now });
+    await later.setUnusedLimit(90);
+    expect(await isIn(later, token)).toBe(false);
+  });
+});
+
+describe("signing a browser out", () => {
+  it("refuses it from then on, and ends the codes it made", async () => {
+    const { access, token } = await signedIn();
+    const [device] = await access.devices();
+    expect(device).toEqual({ id: expect.any(String), browser: "Chrome on Mac", lastUsedAt: time });
+    const { link } = await access.pair(device!.id);
+    expect(await access.signOut(device!.id)).toBe(true);
+    expect(await access.sessionFor(token, HOST)).toBe(null);
+    expect((await access.signIn({ proof: { link }, ...from() })).status).toBe("wrong-link");
+    expect(await access.devices()).toEqual([]);
+    expect(await access.signOut(device!.id)).toBe(false);
+    expect((await recorded()).map(({ event }) => event)).toContain("signed-out");
+  });
+
+  it("isn't undone by a use counted before it", async () => {
+    const { access, token } = await signedIn();
+    access.use((await access.sessionFor(token, HOST))!);
+    await access.signOut((await access.devices())[0]!.id);
+    await access.saveUses();
+    expect(await access.sessionFor(token, HOST)).toBe(null);
+  });
+});
+
+describe("a code made for another device", () => {
+  it("says who used it, and that it ended when canceled, out of time or guessed at", async () => {
+    const access = await openAccess(folder, { now });
+    const first = await access.pair();
+    expect(await access.pairingStatus(first.id)).toEqual({ status: "waiting" });
+    await access.signIn({ proof: { code: first.code }, ...from() });
+    expect(await access.pairingStatus(first.id)).toEqual({
+      status: "used",
+      browser: "Chrome on Mac",
+    });
+    const second = await access.pair();
+    await access.endPairing(second.id);
+    expect(await access.pairingStatus(second.id)).toEqual({ status: "ended" });
+    const third = await access.pair();
+    time += PAIRING_MS;
+    expect(await access.pairingStatus(third.id)).toEqual({ status: "ended" });
+    const fourth = await access.pair();
+    for (let i = 0; i < 20; i += 1) {
+      await access.signIn({ proof: { code: "AAAA-AAAA" }, ...from(`visitor ${i}`) });
+    }
+    expect(await access.pairingStatus(fourth.id)).toEqual({ status: "ended" });
   });
 });

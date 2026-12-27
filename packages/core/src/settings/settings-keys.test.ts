@@ -47,6 +47,7 @@ describe("createSettingsJsonSchema", () => {
       "chats.conversation.todoListPlacement",
       "contents.folderLayouts",
       "contents.layout",
+      "devices.signOutAfter",
       "editor.openInNewTab",
       "editor.tabAfterClose",
       "editor.tabCloseButtons",

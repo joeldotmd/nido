@@ -16,7 +16,11 @@ export const MAX_WRONG_CODES = 20;
 export type NewPairing = { id: string; link: string; code: string; expiresAt: number };
 
 /** Creates two ways to sign in once. Only their hashes go into the shared file. */
-export async function createPairing(folder: string, now: number = Date.now()): Promise<NewPairing> {
+export async function createPairing(
+  folder: string,
+  now: number = Date.now(),
+  madeBy?: string,
+): Promise<NewPairing> {
   const pairing = {
     id: createId(),
     link: createSecret(),
@@ -31,9 +35,14 @@ export async function createPairing(folder: string, now: number = Date.now()): P
       codeHash: hashSecret(normalizeSignInCode(pairing.code)),
       expiresAt: pairing.expiresAt,
       wrongCodes: 0,
+      ...(madeBy !== undefined && { madeBy }),
     });
   });
-  await recordAccess(folder, { event: "code-made" }, now);
+  await recordAccess(
+    folder,
+    { event: "code-made", ...(madeBy !== undefined && { session: madeBy }) },
+    now,
+  );
   return pairing;
 }
 
@@ -50,7 +59,7 @@ export function usePairing(
   state: AccessState,
   proof: PairingProof,
   now: number,
-): { used: boolean; codesEnded: number } {
+): { used: string | null; codesEnded: number } {
   dropEndedPairings(state, now);
   const matches =
     "link" in proof
@@ -59,9 +68,10 @@ export function usePairing(
           ({ codeHash }) =>
             codeHash !== null && secretMatches(normalizeSignInCode(proof.code), codeHash),
         );
-  if (matches.length > 0) {
-    state.pairings = state.pairings.filter((pairing) => pairing !== matches[0]);
-    return { used: true, codesEnded: 0 };
+  const match = matches[0];
+  if (match) {
+    state.pairings = state.pairings.filter((pairing) => pairing !== match);
+    return { used: match.id, codesEnded: 0 };
   }
   let codesEnded = 0;
   if ("code" in proof) {
@@ -74,5 +84,5 @@ export function usePairing(
       codesEnded += 1;
     }
   }
-  return { used: false, codesEnded };
+  return { used: null, codesEnded };
 }
