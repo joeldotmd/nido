@@ -131,6 +131,41 @@ describe("Project lifecycle", () => {
     }
   });
 
+  test("keeps every field and the body as they were when a page becomes a project", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-project-promote-fields-"));
+    try {
+      const nido = `nido:\n  schema: nido.page.v1\n  id: ${createId()}\n`;
+      const pages = [
+        // Check for trimming before the first field name and after the last value,
+        // including blank lines at the end of a multiline value.
+        ["name", `---\n\u3000東京: 1\n${nido}---\nBody\n`],
+        ["value", `---\n${nido}note: 東京\u3000\n---\nBody\n`],
+        ["two-breaks", `---\n${nido}note: |+\n  東京\n\n...\n---\nBody\n`],
+        ["three-breaks", `---\n${nido}note: "東京\\n\\n\\n"\n---\nBody\n`],
+        ["nested-breaks", `---\n${nido}note:\n  deep: ["東京\\n\\n"]\n---\nBody\n`],
+        ["last-line", `---\n${nido}note: "東京\\n\u3000"\n---\nBody\n`],
+        ["empty-lines", `---\n${nido}---\n\n\nBody\n`],
+        // Both bodies start with a Markdown divider. The second also looks like frontmatter.
+        ["rule", `---\n${nido}---\n---\nBody\n`],
+        ["fields", `---\n${nido}---\n---\nmore: 1\n---\nBody\n`],
+      ] satisfies [string, string][];
+      for (const [name, text] of pages) {
+        await mkdir(join(root, name));
+        await writeFile(join(root, name, "page.md"), text, "utf8");
+        await promoteProjectRoot(root, name);
+        const before = parseFrontmatter(text);
+        const after = parseFrontmatter(await readFile(join(root, name, "page.md"), "utf8"));
+        expect(after.data).toEqual({
+          ...before.data,
+          nido: { ...before.data.nido, role: "project" },
+        });
+        expect(after.content).toBe(before.content);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("does not silently replace another semantic Page role during Project promotion", async () => {
     const root = await mkdtemp(join(tmpdir(), "nido-project-promote-role-conflict-"));
     try {
