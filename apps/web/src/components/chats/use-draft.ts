@@ -3,8 +3,11 @@ import { useMemo, useSyncExternalStore } from "react";
 
 type Message = { key: string; text: string };
 
-/** `tried` holds the last pending or failed message so a retry can reuse its key. */
-type Draft = { text: string; tried: Message | null };
+/**
+ * `tried` keeps the last pending or failed message. For a new chat, `to` records the folder
+ * and agent choice at the time of that attempt.
+ */
+type Draft = { text: string; tried: (Message & { to: string }) | null };
 
 const empty: Draft = { text: "", tried: null };
 
@@ -49,13 +52,14 @@ export function useDraft(id: string) {
       clear: () => write(id, empty),
       /**
        * Clear the draft on success only if the text still matches what we sent.
-       * Retrying the same text reuses the key so the server can recognize a duplicate
-       * if the first response was lost.
+       * Reuse the key only when both the text and `to` match. That lets the server recognize
+       * a retry even if the first response was lost.
        */
-      async send<Answer>(deliver: (message: Message) => Promise<Answer>): Promise<Answer> {
+      async send<Answer>(deliver: (message: Message) => Promise<Answer>, to = ""): Promise<Answer> {
         const { text: sent, tried } = read(id);
-        const message = tried?.text === sent ? tried : { key: newMessageKey(), text: sent };
-        write(id, { text: sent, tried: message });
+        const same = tried?.text === sent && tried.to === to;
+        const message = { key: same ? tried.key : newMessageKey(), text: sent };
+        write(id, { text: sent, tried: { ...message, to } });
         const answer = await deliver(message);
         const now = read(id);
         write(id, {

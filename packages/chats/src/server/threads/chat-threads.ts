@@ -76,11 +76,13 @@ async function folderAt(folder: string): Promise<string> {
 }
 
 /**
- * The Nest ID and the first message key determine the chat ID so retries find the same chat
- * even after the service restarts.
+ * The Nest ID and first message key let retries find the same chat even after a restart.
+ * Include the folder and agent choice so changing either starts another chat with the same key.
  */
-function newChatId(nestId: string, key: string): string {
-  const hash = createHash("sha256").update(`${nestId}/${key}`).digest("hex");
+function newChatId(nestId: string, { message, folder, choice }: NewThreadBody): string {
+  const { agent, model, effort, mode } = choice;
+  const asked = JSON.stringify([nestId, message.key, folder, agent, model, effort, mode]);
+  const hash = createHash("sha256").update(asked).digest("hex");
   return `CONV-${hash.slice(0, 24)}`;
 }
 
@@ -117,10 +119,10 @@ export class ChatThreads {
 
   /**
    * Creates a chat in `folder` and starts its transcript with the first message.
-   * Retrying with the same key in the same Nest returns the existing chat.
+   * Retrying the same request in the same Nest returns the existing chat.
    */
   async create(nestId: string, body: NewThreadBody): Promise<NewThreadAnswer> {
-    const id = newChatId(nestId, body.message.key);
+    const id = newChatId(nestId, body);
     const earlier = this.#making.get(id);
     const making = (async () => {
       await earlier?.catch(() => {});

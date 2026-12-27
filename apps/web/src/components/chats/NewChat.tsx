@@ -123,12 +123,10 @@ export function NewChat({
   const draft = useDraft(newChatDraft(nest.id));
   const send = async () => {
     if (folder === null || agent === null) return;
-    const { thread } = await draft.send((message) =>
-      startChat(host, {
-        folder,
-        choice: { agent, model: null, effort: null, mode: null },
-        message,
-      }),
+    const choice = { agent, model: null, effort: null, mode: null };
+    const { thread } = await draft.send(
+      (message) => startChat(host, { folder, choice, message }),
+      JSON.stringify([folder, choice]),
     );
     // Don't carry edits made while the chat was starting into the next new chat.
     draft.clear();

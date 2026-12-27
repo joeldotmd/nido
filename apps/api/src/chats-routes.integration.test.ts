@@ -480,10 +480,15 @@ describe("Retrying the first message in a new chat", () => {
         // A different key starts a new chat even when the text is identical.
         const other = await send(app, { ...payload, message: { key: newKey(), text: "Say pong" } });
         expect(other.thread.id).not.toBe(again.thread.id);
+        // Changing the folder starts another chat even if the client reuses the key.
+        const elsewhere = await send(app, { ...payload, folder: setup.homePath });
+        expect([again.thread.id, other.thread.id]).not.toContain(elsewhere.thread.id);
+        expect(elsewhere.thread.folder).not.toBe(again.thread.folder);
         expect(await settled(app)).toEqual(
           expect.arrayContaining([
             { id: again.thread.id, turns: 1 },
             { id: other.thread.id, turns: 1 },
+            { id: elsewhere.thread.id, turns: 1 },
           ]),
         );
       });
