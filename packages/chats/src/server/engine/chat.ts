@@ -270,7 +270,9 @@ export class Chat {
       stored.finally(() => (this.#storing -= 1)),
     );
     const sent = stored.then(() => {
-      if (answer.queued && message.retryOf === undefined) this.#publishHead();
+      if (answer.queued && message.retryOf === undefined && !this.#startsNext(key)) {
+        this.#publishHead();
+      }
       return { ...answer, ended };
     });
     this.#remember(key, sent);
@@ -465,6 +467,13 @@ export class Chat {
       (message) =>
         message.key === key && message.retryOf === undefined && !this.#taken.has(message.turnId),
     );
+  }
+
+  /** The last reply has ended and nothing is ahead, so the message only waits for its cleanup. */
+  #startsNext(key: string): boolean {
+    const next = this.#state.queue[0];
+    const working = this.#headState === "running" || this.#headState === "waiting";
+    return this.#headState !== null && !working && (next === undefined || next.key === key);
   }
 
   #hasWaiting(): boolean {

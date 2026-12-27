@@ -1168,6 +1168,20 @@ describe("messages that wait", () => {
     expect((await readThreadState(places()))?.queue).toEqual([]);
   });
 
+  test("a message sent as the last reply ends is never shown as waiting", async () => {
+    const { chat, events } = await openChat("reply");
+    const first = await send(chat, "Ping");
+    await within(
+      nextEvent(chat, (event) => event.type === "thread" && event.head.state === "idle"),
+    );
+    const second = await send(chat, "Ping again");
+    await within(second.ended);
+    await within(first.ended);
+    const heads = events.flatMap((event) => (event.type === "thread" ? [event.head] : []));
+    expect(heads.map(({ state }) => state)).toEqual(["running", "idle", "running", "idle"]);
+    expect(heads.every(({ waiting }) => waiting === undefined)).toBe(true);
+  });
+
   test("a message taken back as its turn starts either runs or comes back, never both", async () => {
     const { chat } = await openChat("slow");
     const started = nextEvent(chat, (event) => event.type === "text");
