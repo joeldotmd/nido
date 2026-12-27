@@ -35,8 +35,9 @@ export const timelineColumn =
 export const bubbleShape =
   "text-ui-base ml-auto max-w-[82%] rounded-multiline px-4 py-2.5 break-words whitespace-pre-wrap max-sm:max-w-[88%]";
 // Match the current search result in SourceViewer (`.cm-searchMatch-selected`).
+// Links and quotes use the text color because their own colors are too faint on this background.
 const matchColor =
-  "bg-[color-mix(in_oklab,var(--status-warning-foreground)_25%,var(--status-warning))]";
+  "bg-[color-mix(in_oklab,var(--status-warning-foreground)_25%,var(--status-warning))] [--color-link:var(--foreground)] [--color-muted-foreground:var(--foreground)]";
 /** Step lists and expanded summaries share a left border. */
 const runList = "border-divider ml-2 flex flex-col border-l pl-3";
 
