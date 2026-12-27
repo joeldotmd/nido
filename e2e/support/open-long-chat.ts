@@ -25,9 +25,18 @@ if (!Number.isInteger(turns) || turns < 1 || !Number.isInteger(seed)) {
   process.exit(1);
 }
 
+// Writing to a closed terminal can fail. Let cleanup finish anyway.
+process.stdout.on("error", () => {});
 const stopped = new Promise<void>((resolve) => {
-  process.once("SIGINT", () => resolve());
-  process.once("SIGTERM", () => resolve());
+  let stopping = false;
+  // Keep listening so a second Ctrl+C can't interrupt cleanup.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.on(signal, () => {
+      if (!stopping) console.log("Stopping servers and removing the temporary Home.");
+      stopping = true;
+      resolve();
+    });
+  }
 });
 const dir = await mkdtemp(join(tmpdir(), "nido-long-chat-"));
 const cleanups = [() => rm(dir, { recursive: true, force: true })];
