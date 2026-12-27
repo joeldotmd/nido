@@ -34,6 +34,7 @@ import { trashExpiresAt } from "./trash-text.js";
 import { TrashError, type TrashEntry } from "./trash-types.js";
 import { ContentInspectError } from "./types.js";
 import { uploadPlacesInUse } from "./upload-journal.js";
+import { listedPath } from "../filesystem/listed-name.js";
 
 export type MoveToTrashOptions = {
   /** How the move was asked: `local-api` from the API, `local-cli` from the command. */
@@ -230,7 +231,7 @@ export async function moveToTrash(
   const now = options.now ?? (() => new Date());
   const idFactory = options.idFactory ?? createId;
 
-  const { absolutePath, relativePath: path } = await resolveSafeContentMutationTarget(
+  const { absolutePath, relativePath: typedPath } = await resolveSafeContentMutationTarget(
     fs,
     nestRoot,
     inputPath,
@@ -242,6 +243,7 @@ export async function moveToTrash(
     }
     throw await unsafePathError(fs, nestRoot, inputPath, options.typedPath);
   });
+  let path = typedPath;
   if (path === ".") {
     throw new TrashError("nest-top", "Unable to move a Nest to trash. Delete the Nest instead.");
   }
@@ -257,6 +259,9 @@ export async function moveToTrash(
     if (folder && folder.kind !== "directory") throw underFile();
     throw new TrashError("not-found", cannot(path, "it was moved or deleted"));
   }
+  // Record the full path as listed so Replace can invalidate the old row even if a parent folder’s
+  // name differs in case.
+  path = await listedPath(fs, nestRoot, path);
   if (await isInUse(nestRoot, absolutePath, now(), options.uploadJournal)) {
     throw new TrashError("busy", cannot(path, "it is being used by another move or upload"));
   }
