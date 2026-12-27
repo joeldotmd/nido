@@ -20,6 +20,7 @@ import type {
   ThreadAnswer,
   ThreadListAnswer,
   TimelineWindow,
+  WaitingMessageAnswer,
 } from "./api";
 import type { Attachment, AttachmentKind } from "./attachments";
 import type { AgentChoice, FileChange } from "./basics";
@@ -32,7 +33,7 @@ import type {
   AgentOptionsAnswer,
   RecentChoice,
 } from "./options";
-import type { ThreadHead, ThreadState } from "./thread";
+import type { ThreadHead, ThreadState, WaitingMessage } from "./thread";
 import type { PendingRequest, RequestAnswer, TimelineItem } from "./timeline";
 import type { ChatMatch, ChatSearchAnswer } from "./search";
 import type { TurnRecord, TurnStatus } from "./turn";
@@ -100,6 +101,16 @@ function isFileChange(value: unknown): value is FileChange {
   return isRecord(value) && isString(value.path) && isCount(value.added) && isCount(value.removed);
 }
 
+function isWaitingMessage(value: unknown): value is WaitingMessage {
+  return (
+    isRecord(value) &&
+    isString(value.key) &&
+    isString(value.turnId) &&
+    isString(value.text) &&
+    isBoolean(value.cut)
+  );
+}
+
 export function isThreadHead(value: unknown): value is ThreadHead {
   return (
     isRecord(value) &&
@@ -114,7 +125,8 @@ export function isThreadHead(value: unknown): value is ThreadHead {
     isBoolean(value.riskyModesAllowed) &&
     isArrayOf(value.agents, isString) &&
     isStringOrNull(value.branch) &&
-    isCount(value.turns)
+    isCount(value.turns) &&
+    (value.waiting === undefined || isArrayOf(value.waiting, isWaitingMessage))
   );
 }
 
@@ -342,6 +354,10 @@ export function isAttachment(value: unknown): value is Attachment {
     isString(value.kind) &&
     Object.hasOwn(attachmentKinds, value.kind)
   );
+}
+
+export function isWaitingMessageAnswer(value: unknown): value is WaitingMessageAnswer {
+  return isRecord(value) && isString(value.text);
 }
 
 export function isStopAnswer(value: unknown): value is StopAnswer {

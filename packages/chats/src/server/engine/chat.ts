@@ -12,6 +12,7 @@ import {
   type SendMessageBody,
   type ThreadState,
   type TurnRecord,
+  type WaitingMessage,
   type TurnStatus,
 } from "../../contract";
 import {
@@ -45,6 +46,7 @@ import type { TranscriptFile } from "../transcript/transcript-file";
 import { AgentConnection } from "./connection";
 import type { ChatEvents } from "./events";
 import { handOffEvent, handOffPrompt, handsOff, isHandOffRow, readsOnlyInside } from "./hand-off";
+import { waitingMessages } from "./queue";
 import { messageOf, nothingToHandOff, retryMessage } from "./retry";
 import { KeepWarm } from "./idle";
 import {
@@ -74,7 +76,10 @@ export type ChatParts = {
   processes: AgentProcesses;
 };
 
-/** A sent message: the answer its key always gets. `ended` settles with the turn's last record. */
+/**
+ * Reusing a key returns the original answer. `ended` resolves with the turn's last record
+ * or rejects if the message is taken back.
+ */
 export type SentMessage = SendMessageAnswer & { ended: Promise<TurnRecord> };
 
 /**
@@ -147,13 +152,19 @@ export class Chat {
   /** Each key sent since the chat opened, with its answer once the message is stored. */
   readonly #sent = new Map<string, Promise<SentMessage>>();
   readonly #retries = new Map<string, Promise<SentMessage>>();
-  /** How many turns and waits are in the queue, running or not, so a send knows it waits. */
+  /** Counts pending and running steps, including waits, so a send knows whether to report `queued`. */
   #queued = 0;
   readonly #places: ChatsThreadPlaces;
   /** Ends the wait for an orphaned agent when the chat closes. */
   readonly #closing = new AbortController();
-  /** Count a message until storage finishes so a retry can't slip in before its turn. */
-  #waiting = 0;
+  /** Count sends until storage finishes so a retry can't get ahead of them. */
+  #storing = 0;
+  /** Starting a turn and taking it back both claim its ID before awaiting a write. Only one wins. */
+  readonly #taken = new Set<string>();
+  /** Each sender waits for its own turn, whichever step runs it. */
+  readonly #ends = new Map<string, PromiseWithResolvers<TurnRecord>>();
+  /** Queue changes keep the last published state. Until then, use the last turn's status. */
+  #headState: ThreadState | null = null;
   /** Stops the agent once the chat is idle. */
   readonly #keepWarm: KeepWarm;
   #closed = false;
@@ -198,8 +209,8 @@ export class Chat {
 
   /**
    * Puts a message in the chat's queue, and answers once it's stored in the thread state, so the
-   * device can let go of it. Its turn starts once every turn before it has ended. The device makes
-   * the key: a key sent again gets the first answer, whatever its text, and sends nothing.
+   * device can let go of it. The device supplies the key. Reusing it returns the first answer
+   * without sending another message, even if the text changed or the message was taken back.
    */
   async send({ key, text }: SendMessageBody): Promise<SentMessage> {
     KeySchema.parse(key);
@@ -224,7 +235,7 @@ export class Chat {
     const known = this.#sent.get(key) ?? this.#sentEarlier(key) ?? this.#retried(turnId);
     if (known) return known;
     const text = retryMessage(this.parts.file.transcript.turns, turnId);
-    const another = this.#waiting > 0 || (this.#turn !== null && this.#turn.id !== turnId);
+    const another = this.#hasWaiting() || (this.#turn !== null && this.#turn.id !== turnId);
     if (text === null || another) return null;
     const sent = this.#store({ key, turnId: Bun.randomUUIDv7(), text, retryOf: turnId });
     this.#retries.set(turnId, sent);
@@ -248,8 +259,15 @@ export class Chat {
       sent: [...state.sent, answer].slice(-sentKeys),
       queue: [...state.queue, message],
     }));
-    const ended = this.#enqueue(message, stored);
-    const sent = stored.then(() => ({ ...answer, ended }));
+    this.#storing += 1;
+    const ended = this.#enqueue(
+      message.turnId,
+      stored.finally(() => (this.#storing -= 1)),
+    );
+    const sent = stored.then(() => {
+      if (answer.queued && message.retryOf === undefined) this.#publishHead();
+      return { ...answer, ended };
+    });
     this.#remember(key, sent);
     // A message that wasn't stored isn't sent: the device sends it again.
     sent.catch(() => this.#sent.delete(key));
@@ -263,19 +281,40 @@ export class Chat {
     if (this.#sent.size > sentKeys && oldest !== undefined) this.#sent.delete(oldest);
   }
 
-  /**
-   * Runs `message` as a turn once every turn before it has ended. A message that wasn't stored
-   * doesn't run. Resolves with the turn's last record.
-   */
-  #enqueue(message: StoredMessage, stored: Promise<void>): Promise<TurnRecord> {
-    this.#waiting += 1;
-    const ended = this.#append(async () => {
-      await stored.finally(() => (this.#waiting -= 1));
-      return this.#run(message).finally(() => (this.#turn = null));
+  #enqueue(turnId: string, stored: Promise<unknown>): Promise<TurnRecord> {
+    const end = Promise.withResolvers<TurnRecord>();
+    // A restored message may have no sender waiting for the result.
+    end.promise.catch(() => undefined);
+    this.#ends.set(turnId, end);
+    stored.catch((error: unknown) => {
+      this.#ends.delete(turnId);
+      end.reject(error);
     });
-    // Its sender may not wait for the end: a restored message has none.
-    ended.catch(() => undefined);
-    return ended;
+    this.#addTurn(stored);
+    return end.promise;
+  }
+
+  /**
+   * Each step takes the first unclaimed message in the stored queue. A take-back can leave
+   * the step with a different message or nothing to run.
+   */
+  #addTurn(stored: Promise<unknown>): void {
+    void this.#append(async () => {
+      await stored.catch(() => undefined);
+      const message = this.#state.queue.find(({ turnId }) => !this.#taken.has(turnId));
+      if (!message) return;
+      this.#taken.add(message.turnId);
+      const end = this.#ends.get(message.turnId);
+      this.#ends.delete(message.turnId);
+      try {
+        const record = await this.#run(message);
+        end?.resolve(record);
+      } catch (error) {
+        end?.reject(error);
+      } finally {
+        this.#turn = null;
+      }
+    });
   }
 
   /**
@@ -321,8 +360,8 @@ export class Chat {
   }
 
   /**
-   * The answer to a key sent before the chat opened, or undefined when it's new. Its turn ended,
-   * or ends behind what the queue holds now.
+   * A key sent before the chat opened keeps its answer even if the message was taken back.
+   * In that case there's no turn in the transcript, so `ended` rejects.
    */
   #sentEarlier(key: string): Promise<SentMessage> | undefined {
     const answer = this.#state.sent.find((sent) => sent.key === key);
@@ -356,11 +395,58 @@ export class Chat {
         turnId: message.turnId,
         queued: true,
       };
-      const ended = this.#enqueue(message, Promise.resolve());
+      const ended = this.#enqueue(message.turnId, Promise.resolve());
       const sent = Promise.resolve({ ...answer, ended });
       this.#remember(message.key, sent);
       if (message.retryOf !== undefined) this.#retries.set(message.retryOf, sent);
     }
+  }
+
+  waiting(): WaitingMessage[] {
+    // A turn in the transcript already started, even if saving its removal from the queue failed.
+    const started = new Set(this.parts.file.transcript.turns.map(({ record }) => record.id));
+    const queue = this.#state.queue.filter(({ turnId }) => !started.has(turnId));
+    return waitingMessages({ queue, sent: this.#state.sent });
+  }
+
+  async waitingText(key: string): Promise<string | null> {
+    await this.#stateWrites;
+    return this.#waitingMessage(key)?.text ?? null;
+  }
+
+  async takeBack(key: string): Promise<string | null> {
+    this.#keepWarm.touch();
+    await this.#stateWrites;
+    const message = this.#waitingMessage(key);
+    if (!message) return null;
+    const { turnId, text } = message;
+    this.#taken.add(turnId);
+    try {
+      await this.#updateState((state) => ({
+        ...state,
+        queue: state.queue.filter((queued) => queued.turnId !== turnId),
+      }));
+    } catch (error) {
+      // A step may have skipped this message while the write was pending. Give it another chance to run.
+      this.#taken.delete(turnId);
+      this.#addTurn(Promise.resolve());
+      throw error;
+    }
+    this.#ends.get(turnId)?.reject(new Error("The message was taken back."));
+    this.#ends.delete(turnId);
+    this.#publishHead();
+    return text;
+  }
+
+  #waitingMessage(key: string): StoredMessage | undefined {
+    return this.#state.queue.find(
+      (message) =>
+        message.key === key && message.retryOf === undefined && !this.#taken.has(message.turnId),
+    );
+  }
+
+  #hasWaiting(): boolean {
+    return this.#storing > 0 || this.#state.queue.some(({ turnId }) => !this.#taken.has(turnId));
   }
 
   /** Answers a request the running turn waits on. */
@@ -594,7 +680,7 @@ export class Chat {
    */
   async close(): Promise<void> {
     this.#closed = true;
-    if (this.#waiting === 0) this.#closing.abort();
+    if (!this.#hasWaiting()) this.#closing.abort();
     await this.#queue;
     this.#keepWarm.stop();
     await this.#connection?.close();
@@ -1100,8 +1186,11 @@ export class Chat {
     return write;
   }
 
-  #publishHead(state: ThreadState): void {
-    const { lastStatus: _, ...entry } = listEntry(indexedTranscript(this.parts.file.transcript));
+  #publishHead(changed: ThreadState | null = this.#headState): void {
+    const waiting = this.waiting();
+    const { lastStatus, ...entry } = listEntry(indexedTranscript(this.parts.file.transcript));
+    const state = changed ?? stateOf(lastStatus);
+    this.#headState = state;
     this.events.publish({
       type: "thread",
       head: {
@@ -1110,6 +1199,7 @@ export class Chat {
         next: this.#state.next,
         riskyModesAllowed: this.#state.riskyModesAllowed,
         branch: null,
+        ...(waiting.length > 0 ? { waiting } : {}),
       },
     });
   }

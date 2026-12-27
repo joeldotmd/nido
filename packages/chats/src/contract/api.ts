@@ -31,7 +31,7 @@ export const SendMessageBodySchema = z.strictObject({
 });
 export type SendMessageBody = z.infer<typeof SendMessageBodySchema>;
 
-/** The same key always gets the same answer. `queued` when another turn is still running. */
+/** The same key always gets the original answer. `queued` says whether the message had to wait. */
 export const SendMessageAnswerSchema = z.strictObject({
   key: KeySchema,
   turnId: TurnIdSchema,
@@ -210,3 +210,13 @@ export type AgentInstallAnswer = z.infer<typeof AgentInstallAnswerSchema>;
 /** The turn ID identifies the message to resend. The key identifies the new attempt. */
 export const RetryTurnBodySchema = z.strictObject({ key: KeySchema });
 export type RetryTurnBody = z.infer<typeof RetryTurnBodySchema>;
+
+/**
+ * GET and DELETE on `/queue/:key` return the full text. DELETE removes the message so the
+ * caller can put it back in the message box. Both return 409 (`message-not-waiting`) if
+ * the turn has started or another device has taken the message back.
+ */
+export const WaitingMessageAnswerSchema = z.strictObject({
+  text: z.string().min(1).max(ChatsLimits.textChars),
+});
+export type WaitingMessageAnswer = z.infer<typeof WaitingMessageAnswerSchema>;

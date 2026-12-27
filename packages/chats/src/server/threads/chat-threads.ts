@@ -26,6 +26,7 @@ import {
   type ThreadState,
   type TimelineQuery,
   type TimelineWindow,
+  type WaitingMessageAnswer,
 } from "../../contract";
 import {
   readAgentOptions,
@@ -36,6 +37,7 @@ import {
 import type { Chat } from "../engine/chat";
 import type { ChatsEngine } from "../engine/engine";
 import { ModeRefusedError, type EngineAgent } from "../engine/options";
+import { waitingMessages } from "../engine/queue";
 import { isOpenTurn, stateOf } from "../engine/recover";
 import type { ChatsHost } from "../host";
 import type { ChatIndex } from "../index/chat-index";
@@ -98,6 +100,13 @@ function newChatId(nestId: string, { message, folder, choice }: NewThreadBody): 
   const asked = JSON.stringify([nestId, message.key, folder, agent, model, effort, mode]);
   const hash = createHash("sha256").update(asked).digest("hex");
   return `CONV-${hash.slice(0, 24)}`;
+}
+
+function stillWaiting(text: string | null): WaitingMessageAnswer {
+  if (text === null) {
+    throw new ChatsRequestError("message-not-waiting", "That message isn't waiting anymore.");
+  }
+  return { text };
 }
 
 /** A chat's title: its first message's first line, cut to fit. */
@@ -351,6 +360,14 @@ export class ChatThreads {
     return answer;
   }
 
+  async waitingMessage(nestId: string, id: string, key: string): Promise<WaitingMessageAnswer> {
+    return stillWaiting(await (await this.#open(nestId, id)).waitingText(key));
+  }
+
+  async takeBack(nestId: string, id: string, key: string): Promise<WaitingMessageAnswer> {
+    return stillWaiting(await (await this.#open(nestId, id)).takeBack(key));
+  }
+
   /** Stops the running turn. */
   async stop(nestId: string, id: string): Promise<StopAnswer> {
     const chat = await this.#open(nestId, id);
@@ -480,6 +497,7 @@ export class ChatThreads {
     const { lastStatus, ...head } = entry;
     const saved = await readThreadState(this.#places.thread(nestId, entry.id));
     const live = chat?.live().events.findLast((event) => event.type === "thread");
+    const waiting = chat?.waiting() ?? (saved ? waitingMessages(saved) : []);
     return {
       ...head,
       state: live?.head.state ?? stateOf(lastStatus),
@@ -491,6 +509,7 @@ export class ChatThreads {
       },
       riskyModesAllowed: saved?.riskyModesAllowed ?? false,
       branch: null,
+      ...(waiting.length > 0 ? { waiting } : {}),
     };
   }
 }
