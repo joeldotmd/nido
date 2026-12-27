@@ -132,11 +132,11 @@ describe("useFollowReply", () => {
     expect(scroller.scrollTop).toBe(600);
     expect(hook.result.current.away).toBe(true);
     // Closing the row puts the chat back at the end without a scroll event.
-    act(() => vi.advanceTimersByTime(1000));
+    row.setAttribute("aria-expanded", "true");
     row.click();
     grow(-300);
     expect(hook.result.current.away).toBe(false);
-    act(() => vi.advanceTimersByTime(1000));
+    // The agent keeps writing within 200ms of both clicks.
     grow(50);
     expect(scroller.scrollTop).toBe(650);
   });

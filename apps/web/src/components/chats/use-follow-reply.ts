@@ -72,9 +72,10 @@ export function useFollowReply(
       update();
     };
     const onClick = ({ target }: MouseEvent) => {
-      if (target instanceof Element && target.closest("[aria-expanded]")) {
-        openedAt = performance.now();
-      }
+      const row = target instanceof Element ? target.closest("[aria-expanded]") : null;
+      if (row === null) return;
+      // Closing a row clears any recent opening so the next reply update can scroll.
+      openedAt = row.getAttribute("aria-expanded") === "false" ? performance.now() : -Infinity;
     };
     // Scroll events run before resize observers in the same frame, so a scroll up wins.
     const observer = new ResizeObserver(() => {
