@@ -7,7 +7,7 @@ import {
 } from "@nido/chats/client";
 import type { AgentChoice, RecentChoice, ThreadHead } from "@nido/chats/contract";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { chatOptionsKey } from "@/api/chats-queries";
 
 /**
@@ -34,29 +34,40 @@ export function useChatChoice(
     staleTime: 0,
   });
 
-  // Use the local choice until a server event updates `next`.
-  const [picked, setPicked] = useState<{ over: AgentChoice | null; choice: ModelChoice } | null>(
-    null,
-  );
+  // An update for an earlier choice can arrive while the latest choice is saving.
+  // Keep showing the latest choice until `next` changes after the save.
+  const [picked, setPicked] = useState<{
+    choice: ModelChoice;
+    /** The value of `next` when the save finished, or "saving" while it's pending. */
+    over: AgentChoice | null | "saving";
+  } | null>(null);
+  const latestNext = useRef(next);
+  useEffect(() => {
+    latestNext.current = next;
+  });
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const [error, setError] = useState<unknown>(null);
   const choose = ({ model, effort }: ModelChoice) => {
     setError(null);
-    const pick = { over: next, choice: { model, effort } };
-    setPicked(pick);
-    const save = saving.current
-      .catch(() => {})
-      .then(() => changeChat(host, chatId, { model, effort }));
+    const choice = { model, effort };
+    setPicked({ choice, over: "saving" });
+    const save = saving.current.catch(() => {}).then(() => changeChat(host, chatId, choice));
     saving.current = save;
-    save.catch((reason: unknown) => {
-      // Ignore an earlier failure so it can't undo a newer choice.
-      if (saving.current !== save) return;
-      saving.current = Promise.resolve();
-      setPicked(null);
-      setError(reason);
-    });
+    // Only the latest save can confirm the choice or roll it back.
+    save.then(
+      () => {
+        if (saving.current === save) setPicked({ choice, over: latestNext.current });
+      },
+      (reason: unknown) => {
+        if (saving.current !== save) return;
+        saving.current = Promise.resolve();
+        setPicked(null);
+        setError(reason);
+      },
+    );
   };
-  const current = picked !== null && picked.over === next ? picked.choice : next;
+  const current =
+    picked !== null && (picked.over === "saving" || picked.over === next) ? picked.choice : next;
   // If the agent drops the chosen model, show its defaults now and save them before sending.
   const gone =
     current !== null &&

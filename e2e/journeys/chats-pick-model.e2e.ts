@@ -24,7 +24,15 @@ test("switches models in a chat and reuses the recent choice in a new chat", asy
 
   // The empty box must stay expanded so focus can return to the model button.
   await box.click();
-  await page.getByRole("button", { name: /^Model: / }).click();
+  const model = page.getByRole("button", { name: /^Model: / });
+  await model.click();
+  await expect(menu).toBeVisible();
+  // An immediate check can pass while the menu is briefly hidden before it reopens.
+  await model.click();
+  await page.waitForTimeout(500);
+  await expect(menu).toBeHidden();
+  await box.click();
+  await model.click();
   await menu.getByRole("button", { name: "Mini" }).click();
   await expect(menu).toBeHidden();
   await expect(page.getByRole("button", { name: "Model: Mini" })).toBeVisible();

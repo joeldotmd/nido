@@ -519,6 +519,41 @@ describe("writing in a chat", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
   });
 
+  it("keeps the second model selected when the first save finishes", async () => {
+    const saves: (() => void)[] = [];
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async () => {
+        await new Promise<void>((resolve) => saves.push(resolve));
+        return HttpResponse.json(recorded.head);
+      }),
+    );
+    const { stream, box } = await openChat();
+    if (running?.type !== "thread") throw new Error("The demo chat has no running head.");
+    const { head } = running;
+    const saved = (seq: number, model: string) =>
+      act(() =>
+        stream.emit("chats", {
+          ...running,
+          seq: last + seq,
+          head: { ...head, state: "idle", next: { ...head.next, model, effort: null } },
+        }),
+      );
+    await pickModel(box, "Default (recommended)", "Haiku");
+    await pickModel(box, "Haiku", "Sonnet");
+    await waitFor(() => expect(saves).toHaveLength(1));
+    saved(1, "haiku");
+    saves[0]?.();
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "Model: Sonnet" })).toBeInTheDocument();
+    saves[1]?.();
+    saved(2, "sonnet");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole("button", { name: "Model: Sonnet" })).toBeInTheDocument();
+    // After both saves finish, the button should reflect changes made elsewhere.
+    saved(3, "haiku");
+    expect(await screen.findByRole("button", { name: "Model: Haiku" })).toBeInTheDocument();
+  });
+
   it("keeps a waiting message unsent if the model change fails", async () => {
     const { sent } = posts();
     let refuse = () => {};
@@ -561,8 +596,8 @@ describe("writing in a chat", () => {
     );
     const { box } = await openChat();
     await pickModel(box, "Default (recommended)", "Haiku");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to change the model: The agent doesn't offer that model.",
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The agent doesn't offer that model.",
     );
     expect(
       screen.getByRole("button", { name: "Model: Default (recommended)" }),

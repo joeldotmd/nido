@@ -333,7 +333,7 @@ export function MessageBox({
         </p>
       ) : pickerError !== null ? (
         <p role="alert" className="text-ui-sm text-destructive-text px-3">
-          Unable to change the model: {reasonOf(pickerError)}
+          {reasonOf(pickerError)}
         </p>
       ) : null}
     </div>
