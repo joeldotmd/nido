@@ -193,6 +193,37 @@ describe("NestQueue when a turn can't be written down", () => {
     expect(log).toEqual(["without", "with"]);
   });
 
+  test("a change without a turn doesn't wait for one that still waits for another program", async () => {
+    let letGo = () => {};
+    const otherProgram = new Promise<void>((done) => (letGo = done));
+    let asked = 0;
+    const queue = new NestQueue(
+      async () => "nest",
+      async (_root, _turn, _options, run) => {
+        asked += 1;
+        if (asked === 1) await otherProgram;
+        if (asked === 2) throw full();
+        return run();
+      },
+    );
+    const log: string[] = [];
+    const [move, remove, save] = ["move", "delete", "save"].map((name) => task(log, name));
+    void queue.run("nest", move!.run, ["a"]);
+    void queue.run("nest", remove!.run, ["b"]);
+    void queue.share("nest", save!.run);
+    await settle();
+    expect(log).toEqual(["delete"]);
+    remove!.end();
+    await settle();
+    expect(log).toEqual(["delete", "save"]);
+    letGo();
+    await settle();
+    expect(log).toEqual(["delete", "save"]);
+    save!.end();
+    await settle();
+    expect(log).toEqual(["delete", "save", "move"]);
+  });
+
   test("an error of the change itself never runs it twice", async () => {
     const queue = new NestQueue(async () => "nest", onFullDisk(0));
     let runs = 0;

@@ -186,10 +186,11 @@ export class NestQueue {
     for (const entry of queued) {
       const { task, turn } = entry;
       if (entry.running) continue;
-      // Core orders tasks with tickets. A task without a ticket must check the whole queue.
-      const others = task.inMemory
-        ? queued
-        : queued.filter((other) => other === entry || other.task.inMemory);
+      // A task still waiting in Core may depend on a later task that needs this queue.
+      // Skip it here to avoid a deadlock. It checks the local queue before it starts.
+      const others = queued.filter(
+        (other) => other === entry || other.running || other.task.inMemory,
+      );
       if (nestTurnWaits(others).get(entry) !== null) continue;
       task.start(turn);
       entry.running = task.started !== null;
