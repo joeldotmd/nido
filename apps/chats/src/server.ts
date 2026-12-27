@@ -29,6 +29,8 @@ const errorStatus: Record<ChatsRequestErrorCode, number> = {
   "agent-not-found": 400,
   "model-not-offered": 409,
   "program-not-installed": 409,
+  "speech-model-not-found": 404,
+  "speech-not-supported": 409,
   "folder-not-found": 400,
   "too-large": 413,
   "uploads-full": 409,

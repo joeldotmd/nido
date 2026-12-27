@@ -44,6 +44,13 @@ export type ChatsStatePlaces = {
   agentStart: string;
   /** Files uploaded for messages that aren't sent yet. */
   uploads: string;
+  /** Paths for speech models, the shared runtime, and the active model selection. */
+  speech: {
+    folder: string;
+    state: string;
+    model: (modelId: string) => string;
+    runtime: (version: string) => string;
+  };
   /** One folder's hidden Git database for checkpoints, with its `folder.json`. */
   checkpoints: (folderKey: string) => string;
   /** One folder's rules and worktree setup. */
@@ -71,6 +78,13 @@ export function chatsStatePlaces(folder: string): ChatsStatePlaces {
       join(folder, "agents", segment(agentId, "agent ID"), segment(version, "agent version")),
     agentStart: join(folder, "agent-start"),
     uploads: join(folder, "uploads"),
+    speech: {
+      folder: join(folder, "speech"),
+      state: join(folder, "speech", "state.json"),
+      model: (modelId) => join(folder, "speech", "models", segment(modelId, "speech model ID")),
+      runtime: (version) =>
+        join(folder, "speech", "runtime", segment(version, "speech runtime version")),
+    },
     checkpoints: (folderKey) => join(folder, "checkpoints", segment(folderKey, "folder key")),
     folderRules: (folderKey) => join(folder, "folders", `${segment(folderKey, "folder key")}.json`),
     nestIndex: (nestId) => join(nest(nestId), "index.sqlite"),

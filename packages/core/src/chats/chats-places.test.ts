@@ -72,6 +72,9 @@ describe("chatsStatePlaces", () => {
     expect(places.recent).toBe(join(folder, "recent.json"));
     expect(places.agentStart).toBe(join(folder, "agent-start"));
     expect(places.uploads).toBe(join(folder, "uploads"));
+    expect(places.speech.state).toBe(join(folder, "speech", "state.json"));
+    expect(places.speech.model("sample")).toBe(join(folder, "speech", "models", "sample"));
+    expect(places.speech.runtime("1.0.0")).toBe(join(folder, "speech", "runtime", "1.0.0"));
     expect(places.checkpoints("ab12")).toBe(join(folder, "checkpoints", "ab12"));
     expect(places.folderRules("ab12")).toBe(join(folder, "folders", "ab12.json"));
     expect(places.import).toBe(join(folder, "import"));
@@ -96,6 +99,8 @@ describe("chatsStatePlaces", () => {
       expect(() => places.checkpoints(id)).toThrow("Unable to use");
       expect(() => places.folderRules(id)).toThrow("Unable to use");
       expect(() => places.agentVersion("claude-code", id)).toThrow("Unable to use");
+      expect(() => places.speech.model(id)).toThrow("Unable to use");
+      expect(() => places.speech.runtime(id)).toThrow("Unable to use");
     }
   });
 });

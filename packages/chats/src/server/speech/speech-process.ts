@@ -1,0 +1,236 @@
+import { readFile } from "node:fs/promises";
+import { freemem } from "node:os";
+import path from "node:path";
+import {
+  linesOf,
+  SpeechMessageSchema,
+  type DecodeRequest,
+  type SpeechStart,
+} from "./process-messages";
+import type { InstalledSpeechModel } from "./speech-install";
+import { speechRuntime } from "./speech-pins";
+
+/** Idle timeout before the process exits to free memory. */
+export const speechIdleMs = 5 * 60_000;
+/** Grace period between closing stdin and forcing the process to exit. */
+const stopWaitMs = 2_000;
+
+export type SpeechErrorKind = "not-installed" | "not-enough-memory" | "stopped" | "failed";
+
+export class SpeechError extends Error {
+  constructor(readonly kind: SpeechErrorKind) {
+    super(
+      kind === "not-enough-memory"
+        ? "Unable to start dictation: not enough memory"
+        : "Unable to turn the sound into text.",
+    );
+    this.name = "SpeechError";
+  }
+}
+
+export type SpeechText = { text: string; /** Decoding time in milliseconds. */ ms: number };
+
+export type SpeechProcessOptions = {
+  /** The model in use, or null when none is installed. */
+  model(): Promise<InstalledSpeechModel | null>;
+  /** Tests can override the program, idle timeout, and available memory. */
+  program?: readonly string[];
+  idleMs?: number;
+  availableMemory?: () => Promise<number | null>;
+};
+
+type Waiting = PromiseWithResolvers<SpeechText>;
+type Running = {
+  modelId: string;
+  child: Bun.Subprocess<"pipe", "pipe", "ignore">;
+  ready: PromiseWithResolvers<void>;
+  waiting: Map<number, Waiting>;
+  stopped: boolean;
+  /** Resolves after the child exits and all pending requests settle. */
+  ended: Promise<void>;
+};
+
+/** Shares one speech process across requests and stops it when idle. */
+export class SpeechProcess {
+  #running: Running | null = null;
+  #starting: Promise<Running> | null = null;
+  #idle: ReturnType<typeof setTimeout> | undefined;
+  #nextId = 1;
+  #closed = false;
+
+  constructor(private readonly options: SpeechProcessOptions) {}
+
+  /** Returns null when no process is running. */
+  get pid(): number | null {
+    return this.#running?.child.pid ?? null;
+  }
+
+  /** Concurrent callers share one startup and wait for the model to load. */
+  async start(): Promise<void> {
+    await this.#ready();
+  }
+
+  /** Transcribes 16 kHz mono clips in request order. */
+  async decode(samples: Int16Array): Promise<SpeechText> {
+    const running = await this.#ready();
+    const id = this.#nextId++;
+    const waiting: Waiting = Promise.withResolvers();
+    running.waiting.set(id, waiting);
+    this.#rest();
+    const sound = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+    const request: DecodeRequest = { id, sound: sound.toString("base64") };
+    try {
+      running.child.stdin.write(`${JSON.stringify(request)}\n`);
+      await running.child.stdin.flush();
+    } catch {
+      // The exit handler rejects all pending requests.
+    }
+    return waiting.promise;
+  }
+
+  /** Stops the process only if it has loaded `modelId`. */
+  async release(modelId: string): Promise<void> {
+    await this.#starting?.catch(() => {});
+    if (this.#running?.modelId === modelId) await this.stop();
+  }
+
+  async stop(): Promise<void> {
+    await this.#starting?.catch(() => {});
+    const running = this.#running;
+    if (!running) return;
+    running.stopped = true;
+    // Closing stdin requests shutdown. Force an exit if native code blocks it.
+    try {
+      await running.child.stdin.end();
+    } catch {
+      // The child may have already exited.
+    }
+    const timer = setTimeout(() => running.child.kill("SIGKILL"), stopWaitMs);
+    await running.ended;
+    clearTimeout(timer);
+  }
+
+  async close(): Promise<void> {
+    this.#closed = true;
+    await this.stop();
+  }
+
+  async #ready(): Promise<Running> {
+    if (this.#closed) throw new SpeechError("stopped");
+    const model = await this.options.model();
+    if (model === null) throw new SpeechError("not-installed");
+    // Each process loads just one model.
+    if (this.#running && this.#running.modelId !== model.id) await this.stop();
+    // Wait for shutdown to finish before sending more audio.
+    if (this.#running?.stopped) await this.#running.ended;
+    if (!this.#running) {
+      this.#starting ??= this.#spawn(model).finally(() => (this.#starting = null));
+      await this.#starting;
+    }
+    const running = this.#running;
+    if (!running) throw new SpeechError("failed");
+    this.#rest();
+    await running.ready.promise;
+    return running;
+  }
+
+  async #spawn(model: InstalledSpeechModel): Promise<Running> {
+    const memory = await (this.options.availableMemory ?? availableMemory)();
+    if (memory !== null && memory < model.entry.memoryBytes) {
+      throw new SpeechError("not-enough-memory");
+    }
+    const start: SpeechStart = {
+      runtimeFolder: model.runtimeFolder,
+      main: speechRuntime.main,
+      modelFolder: model.folder,
+      load: model.entry.load,
+    };
+    const program = this.options.program ?? [path.join(import.meta.dir, "process-main.ts")];
+    const child = Bun.spawn([process.execPath, ...program, JSON.stringify(start)], {
+      cwd: model.folder,
+      env: speechEnvironment(path.join(model.runtimeFolder, "node_modules", model.platformPackage)),
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "ignore",
+      windowsHide: true,
+    });
+    const running: Running = {
+      modelId: model.id,
+      child,
+      ready: Promise.withResolvers(),
+      waiting: new Map(),
+      stopped: false,
+      ended: Promise.resolve(),
+    };
+    running.ready.promise.catch(() => {});
+    this.#running = running;
+    running.ended = this.#read(running);
+    return running;
+  }
+
+  async #read(running: Running): Promise<void> {
+    try {
+      for await (const line of linesOf(running.child.stdout)) {
+        const message = SpeechMessageSchema.parse(JSON.parse(line));
+        if (message.type === "ready") {
+          running.ready.resolve();
+          continue;
+        }
+        const waiting = running.waiting.get(message.id);
+        running.waiting.delete(message.id);
+        if (message.type === "text") waiting?.resolve({ text: message.text, ms: message.ms });
+        else waiting?.reject(new SpeechError("failed"));
+        this.#rest();
+      }
+    } catch {
+      // An invalid message means we can no longer rely on replies matching requests.
+      running.child.kill("SIGKILL");
+    }
+    await running.child.exited;
+    if (this.#running === running) this.#running = null;
+    clearTimeout(this.#idle);
+    const error = new SpeechError(running.stopped ? "stopped" : "failed");
+    running.ready.reject(error);
+    for (const waiting of running.waiting.values()) waiting.reject(error);
+  }
+
+  /** Pause the idle timer while any request is pending. */
+  #rest(): void {
+    clearTimeout(this.#idle);
+    if ((this.#running?.waiting.size ?? 0) > 0) return;
+    this.#idle = setTimeout(() => void this.stop(), this.options.idleMs ?? speechIdleMs);
+    this.#idle.unref();
+  }
+}
+
+/**
+ * Pass only the required environment variables so the child does not inherit service keys or
+ * tokens.
+ */
+export function speechEnvironment(
+  libraries: string,
+  from: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string> {
+  const kept = ["PATH", "HOME", "TMPDIR", "TEMP", "TMP", "SystemRoot", "USERPROFILE", "LANG"];
+  const env: Record<string, string> = {};
+  for (const name of kept) {
+    const value = from[name];
+    if (value !== undefined) env[name] = value;
+  }
+  env.LD_LIBRARY_PATH = libraries;
+  env.DYLD_LIBRARY_PATH = libraries;
+  return env;
+}
+
+/** Skip the check on macOS because free memory can understate available memory. */
+export async function availableMemory(platform: string = process.platform): Promise<number | null> {
+  if (platform === "darwin") return null;
+  if (platform !== "linux") return freemem();
+  return memAvailable(await readFile("/proc/meminfo", "utf8").catch(() => ""));
+}
+
+/** Reads the Linux estimate of available memory in bytes. */
+export function memAvailable(text: string): number | null {
+  const found = /^MemAvailable:\s+(\d+) kB$/m.exec(text);
+  return found?.[1] === undefined ? null : Number(found[1]) * 1024;
+}
