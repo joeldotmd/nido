@@ -1,5 +1,5 @@
 import {
-  AgentInstallBodySchema,
+  SpeechInstallBodySchema,
   SpeechAnswerSchema,
   SpeechModelIdSchema,
 } from "@nido/chats/contract";
@@ -29,7 +29,7 @@ export function registerChatsSpeechRoutes(
 
   app.post(`${modelPath}/install`, async (request, reply) => {
     const params = checked(ModelParamsSchema, request.params, reply);
-    const body = params && checked(AgentInstallBodySchema, request.body ?? {}, reply);
+    const body = params && checked(SpeechInstallBodySchema, request.body ?? {}, reply);
     if (!params || !body) return reply;
     const path = `${modelRoute(params.modelId)}/install`;
     return pass(reply, () => chats.send("POST", path, body), SpeechAnswerSchema);

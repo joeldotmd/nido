@@ -22,6 +22,8 @@ export type FakeSpeech = {
   contents: Map<string, Uint8Array>;
   /** Records each Range header, or null if the request omitted it. */
   ranges: (string | null)[];
+  /** Requested files, in order. */
+  paths: string[];
   /** Number of downloads to interrupt halfway through. */
   drops: number;
   /** Downloads wait for this promise to resolve. */
@@ -60,6 +62,7 @@ export function startFakeSpeech(packages: readonly FakePackage[]): FakeSpeech {
     fetch: async (request) => {
       const range = request.headers.get("range");
       fake.ranges.push(range);
+      fake.paths.push(new URL(request.url).pathname.slice(1));
       await fake.gate;
       if (fake.status !== null) return new Response(null, { status: fake.status });
       const bytes = contents.get(new URL(request.url).pathname.slice(1));
@@ -114,6 +117,7 @@ export function startFakeSpeech(packages: readonly FakePackage[]): FakeSpeech {
     },
     contents,
     ranges: [],
+    paths: [],
     drops: 0,
     gate: Promise.resolve(),
     status: null,

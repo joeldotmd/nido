@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chatsStatePlaces } from "@nido/core";
@@ -59,7 +59,7 @@ async function install(installs: SpeechInstalls, id = testModel): Promise<Speech
     events.push(SpeechInstallEventSchema.parse(event));
     if (event.type === "install-ended" && event.modelId === id) ended.resolve();
   });
-  await installs.install(id, "screen");
+  await installs.install(id);
   await ended.promise;
   unfollow();
   return events;
@@ -125,7 +125,7 @@ test("rejects unknown models and unsupported platforms before downloading", asyn
   const installs = speechInstalls();
   for (const id of ["missing", "constructor"]) {
     for (const ask of [
-      () => installs.install(id, "screen"),
+      () => installs.install(id),
       () => installs.cancel(id),
       () => installs.remove(id),
     ]) {
@@ -136,7 +136,7 @@ test("rejects unknown models and unsupported platforms before downloading", asyn
   }
   const unsupported = speechInstalls({ platform: null });
   expect((await unsupported.answer()).supported).toBe(false);
-  const refused = await unsupported.install(testModel, "screen").catch((error: unknown) => error);
+  const refused = await unsupported.install(testModel).catch((error: unknown) => error);
   expect(refused).toMatchObject({ code: "speech-not-supported" });
   expect(fake.servers.requests).toEqual([]);
 });
@@ -214,4 +214,59 @@ test("removes temporary folders left by interrupted installs and removals", asyn
   await mkdir(places().model(testModel), { recursive: true });
   await speechInstalls().removeLeftovers();
   expect(await names(places().folder)).toEqual(["models"]);
+});
+
+test("resumes a failed download on the next install after a service restart", async () => {
+  const [encoder, tokens] = fake.models[testModel]!.files;
+  fake.contents.delete(`${testModel}/tokens.txt`);
+  const first = speechInstalls();
+  const all = (await first.answer()).models[0]!.downloadBytes;
+  expect(endOf(await install(first))).toEqual({ kind: "failed", reason: "failed" });
+  await first.close();
+
+  const again = speechInstalls();
+  await again.removeLeftovers();
+  expect((await again.answer()).models[0]).toMatchObject({
+    state: "not-installed",
+    downloadBytes: all - encoder!.bytes,
+  });
+  fake.contents.set(
+    `${testModel}/tokens.txt`,
+    new TextEncoder().encode(`${testModel} tokens.txt `.repeat(200)),
+  );
+  fake.paths.length = 0;
+  expect(endOf(await install(again))).toEqual({ kind: "installed" });
+  expect(fake.paths).toEqual([`${testModel}/${tokens!.name}`, "detector/detector.onnx"]);
+});
+
+test("removes an unfinished download after a week", async () => {
+  const download = path.join(places().folder, `.download-${testModel}`);
+  await mkdir(download, { recursive: true });
+  await speechInstalls().removeLeftovers();
+  expect(await names(places().folder)).toHaveLength(1);
+  const old = new Date(Date.now() - 8 * 24 * 60 * 60_000);
+  await utimes(download, old, old);
+  await speechInstalls().removeLeftovers();
+  expect(await names(places().folder)).toEqual([]);
+});
+
+test("replaces the runtime without downloading the model again", async () => {
+  await install(speechInstalls());
+  await rename(places().runtime(fake.runtime.version), places().runtime("1.0.0"));
+  const installs = speechInstalls();
+  expect((await installs.answer()).models[0]).toMatchObject({
+    state: "not-installed",
+    downloadBytes: fake.runtime.bytes,
+  });
+  fake.paths.length = 0;
+  expect(endOf(await install(installs))).toEqual({ kind: "installed" });
+  expect(fake.paths).toEqual([]);
+  expect(await names(path.dirname(places().runtime("1.0.0")))).toEqual([fake.runtime.version]);
+});
+
+test("downloads a saved file again if it fails verification", async () => {
+  const download = path.join(places().folder, `.download-${testModel}`);
+  await mkdir(download, { recursive: true });
+  await writeFile(path.join(download, "tokens.txt"), "wrong");
+  expect(endOf(await install(speechInstalls()))).toEqual({ kind: "installed" });
 });

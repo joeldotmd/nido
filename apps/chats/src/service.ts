@@ -85,7 +85,10 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     stateFolder: options.stateFolder,
     release: (modelId) => speechProcess.release(modelId),
   });
-  const speechProcess = new SpeechProcess({ model: () => speech.inUse() });
+  const speechProcess = new SpeechProcess({
+    model: () => speech.inUse(),
+    log: options.log ?? logLine,
+  });
   // The lock is held, so no install runs: an install's temporary folder here is from one that
   // stopped part way.
   await Promise.all([installs.removeLeftovers(), speech.removeLeftovers()]).catch(() => {});

@@ -7,13 +7,19 @@ import {
   type DecodeRequest,
   type SpeechStart,
 } from "./process-messages";
+import type { EngineLog } from "../engine/options";
 import type { InstalledSpeechModel } from "./speech-install";
+import { sampleRate } from "./runtime";
 import { speechRuntime } from "./speech-pins";
 
 /** Idle timeout before the process exits to free memory. */
 export const speechIdleMs = 5 * 60_000;
 /** Grace period between closing stdin and forcing the process to exit. */
 const stopWaitMs = 2_000;
+/** Time allowed for the model to load or for one clip to decode. */
+export const speechAnswerMs = 60_000;
+/** Maximum audio duration per request. */
+export const longestClipSeconds = 60;
 
 export type SpeechErrorKind = "not-installed" | "not-enough-memory" | "stopped" | "failed";
 
@@ -36,6 +42,9 @@ export type SpeechProcessOptions = {
   /** Tests can override the program, idle timeout, and available memory. */
   program?: readonly string[];
   idleMs?: number;
+  answerMs?: number;
+  /** Report each process failure once. Never include audio or transcripts. */
+  log?: EngineLog;
   availableMemory?: () => Promise<number | null>;
 };
 
@@ -46,6 +55,11 @@ type Running = {
   ready: PromiseWithResolvers<void>;
   waiting: Map<number, Waiting>;
   stopped: boolean;
+  loaded: boolean;
+  /** Why Chats killed the child process, if it did. */
+  killed: "no-answer" | "bad-message" | null;
+  /** Timeout for the next reply from the child process. */
+  due: ReturnType<typeof setTimeout> | undefined;
   /** Resolves after the child exits and all pending requests settle. */
   ended: Promise<void>;
 };
@@ -72,10 +86,15 @@ export class SpeechProcess {
 
   /** Transcribes 16 kHz mono clips in request order. */
   async decode(samples: Int16Array): Promise<SpeechText> {
+    if (samples.length > longestClipSeconds * sampleRate) {
+      throw new RangeError(`A clip can last up to ${longestClipSeconds} seconds.`);
+    }
     const running = await this.#ready();
     const id = this.#nextId++;
     const waiting: Waiting = Promise.withResolvers();
     running.waiting.set(id, waiting);
+    // Queuing another clip must not extend the deadline for the current clip.
+    if (running.waiting.size === 1) this.#expect(running);
     this.#rest();
     const sound = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
     const request: DecodeRequest = { id, sound: sound.toString("base64") };
@@ -146,7 +165,8 @@ export class SpeechProcess {
       load: model.entry.load,
     };
     const program = this.options.program ?? [path.join(import.meta.dir, "process-main.ts")];
-    const child = Bun.spawn([process.execPath, ...program, JSON.stringify(start)], {
+    const command = [process.execPath, ...program, JSON.stringify(start)];
+    const child = Bun.spawn(withoutCoreFile(command), {
       cwd: model.folder,
       env: speechEnvironment(path.join(model.runtimeFolder, "node_modules", model.platformPackage)),
       stdin: "pipe",
@@ -160,10 +180,14 @@ export class SpeechProcess {
       ready: Promise.withResolvers(),
       waiting: new Map(),
       stopped: false,
+      loaded: false,
+      killed: null,
+      due: undefined,
       ended: Promise.resolve(),
     };
     running.ready.promise.catch(() => {});
     this.#running = running;
+    this.#expect(running);
     running.ended = this.#read(running);
     return running;
   }
@@ -173,20 +197,36 @@ export class SpeechProcess {
       for await (const line of linesOf(running.child.stdout)) {
         const message = SpeechMessageSchema.parse(JSON.parse(line));
         if (message.type === "ready") {
+          running.loaded = true;
           running.ready.resolve();
+          this.#expect(running);
+          this.#rest();
           continue;
         }
         const waiting = running.waiting.get(message.id);
         running.waiting.delete(message.id);
+        this.#expect(running);
         if (message.type === "text") waiting?.resolve({ text: message.text, ms: message.ms });
         else waiting?.reject(new SpeechError("failed"));
         this.#rest();
       }
     } catch {
       // An invalid message means we can no longer rely on replies matching requests.
+      running.killed ??= "bad-message";
       running.child.kill("SIGKILL");
     }
-    await running.child.exited;
+    const code = await running.child.exited;
+    clearTimeout(running.due);
+    if (!running.stopped) {
+      this.options.log?.({
+        event: "chats.speech.process_failed",
+        model: running.modelId,
+        reason: running.killed ?? "exited",
+        loaded: running.loaded,
+        code,
+        signal: running.child.signalCode,
+      });
+    }
     if (this.#running === running) this.#running = null;
     clearTimeout(this.#idle);
     const error = new SpeechError(running.stopped ? "stopped" : "failed");
@@ -194,13 +234,37 @@ export class SpeechProcess {
     for (const waiting of running.waiting.values()) waiting.reject(error);
   }
 
-  /** Pause the idle timer while any request is pending. */
+  /**
+   * Native code can hang without exiting, keeping the model in memory and blocking later clips.
+   * Start a new timeout for each expected reply and clear it when the queue is empty.
+   */
+  #expect(running: Running): void {
+    clearTimeout(running.due);
+    if (running.loaded && running.waiting.size === 0) return;
+    running.due = setTimeout(() => {
+      running.killed = "no-answer";
+      running.child.kill("SIGKILL");
+    }, this.options.answerMs ?? speechAnswerMs);
+    running.due.unref();
+  }
+
+  /** Pause the idle timer while the model loads or any request is pending. */
   #rest(): void {
     clearTimeout(this.#idle);
-    if ((this.#running?.waiting.size ?? 0) > 0) return;
+    const running = this.#running;
+    if (!running?.loaded || running.waiting.size > 0) return;
     this.#idle = setTimeout(() => void this.stop(), this.options.idleMs ?? speechIdleMs);
     this.#idle.unref();
   }
+}
+
+/** Disable core dumps on Linux and macOS because they can contain audio and transcripts. */
+export function withoutCoreFile(
+  command: readonly string[],
+  platform: string = process.platform,
+): string[] {
+  if (platform === "win32") return [...command];
+  return ["/bin/sh", "-c", 'ulimit -c 0; exec "$0" "$@"', ...command];
 }
 
 /**

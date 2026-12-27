@@ -3,7 +3,6 @@ import path from "node:path";
 import { chatsStatePlaces } from "@nido/core";
 import { z } from "zod";
 import type {
-  InstallAsker,
   SpeechAnswer,
   SpeechInstallEnd,
   SpeechInstallEvent,
@@ -13,7 +12,7 @@ import { bunInstall, type BunInstallFailure } from "../process/bun-install";
 import { inOrder, readJsonFile, writeTextFile } from "../thread-state/files";
 import { ChatsRequestError } from "../threads/request-error";
 import { speechModels, voiceDetector, type SpeechCatalog, type SpeechFile } from "./catalog";
-import { downloadFile, type DownloadOptions } from "./download";
+import { downloadFile, sizeOf, type DownloadOptions } from "./download";
 import { platformPackage, speechRuntime, type SpeechRuntimePins } from "./speech-pins";
 
 // Verify all downloads in a temporary folder before renaming the runtime and model into place.
@@ -24,6 +23,10 @@ const StateSchema = z.object({
   version: z.literal(stateVersion),
   inUse: z.string().nullable(),
 });
+
+const downloadPrefix = ".download-";
+/** Startup cleanup removes unfinished downloads older than this limit. */
+const keepDownloadMs = 7 * 24 * 60 * 60_000;
 
 export type SpeechInstallsOptions = {
   /** The Chats state folder, from `chatsStateFolder`. */
@@ -63,6 +66,8 @@ export class SpeechInstalls {
   readonly #followers = new Set<Follower>();
   /** Serialize installs and removals because they share the runtime folder. */
   #changes: Promise<unknown> = Promise.resolve();
+  /** Keep partial downloads on shutdown. Discard them when the user cancels. */
+  #closing = false;
 
   constructor(private readonly options: SpeechInstallsOptions) {
     this.#models = options.models ?? speechModels;
@@ -90,7 +95,10 @@ export class SpeechInstalls {
           license,
           credit,
           languages: [...languages],
-          downloadBytes: this.#modelBytes(id) + (hasRuntime ? 0 : this.#runtime.bytes),
+          downloadBytes:
+            this.#modelBytes(id) -
+            (await this.#downloadedBytes(id)) +
+            (hasRuntime ? 0 : this.#runtime.bytes),
           state: installing
             ? ("installing" as const)
             : installed && hasRuntime
@@ -126,7 +134,7 @@ export class SpeechInstalls {
    * Starts a background install unless the model is installed or already downloading. Use
    * `follow` to track progress.
    */
-  async install(id: string, askedBy: InstallAsker): Promise<void> {
+  async install(id: string): Promise<void> {
     this.#entry(id);
     if (this.#platform === null) {
       throw new ChatsRequestError(
@@ -144,7 +152,6 @@ export class SpeechInstalls {
       modelId: id,
       startedAt: new Date(started).toISOString(),
       elapsedMs: Math.max(0, Date.now() - started),
-      askedBy,
     });
     const step = (bytes: number): SpeechInstallEvent => ({
       ...base(),
@@ -181,6 +188,7 @@ export class SpeechInstalls {
     await this.#inTurn(async () => {
       await this.options.release(id);
       await this.#removeFolder(this.#places.model(id));
+      await removeAll(this.#downloadFolder(id));
       const left = await this.#installedIds();
       if (left.length === 0) await this.#removeFolder(path.dirname(this.#runtimeFolder()));
       const state = await readJsonFile(this.#places.state, StateSchema, stateVersion).catch(
@@ -201,13 +209,18 @@ export class SpeechInstalls {
   async removeLeftovers(): Promise<void> {
     const names = await readdir(this.#places.folder).catch(() => []);
     await Promise.all(
-      names
-        .filter((name) => name.startsWith(".install-") || name.startsWith(".remove-"))
-        .map((name) => rm(path.join(this.#places.folder, name), { recursive: true, force: true })),
+      names.map(async (name) => {
+        const at = path.join(this.#places.folder, name);
+        const old = async () =>
+          Date.now() - ((await stat(at).catch(() => null))?.mtimeMs ?? 0) > keepDownloadMs;
+        const temporary = name.startsWith(".install-") || name.startsWith(".remove-");
+        if (temporary || (name.startsWith(downloadPrefix) && (await old()))) await removeAll(at);
+      }),
     );
   }
 
   async close(): Promise<void> {
+    this.#closing = true;
     await Promise.all([...this.#running.keys()].map((id) => this.cancel(id)));
     await this.#changes;
   }
@@ -224,7 +237,11 @@ export class SpeechInstalls {
     await mkdir(this.#places.folder, { recursive: true, mode: 0o700 });
     const needsRuntime = !(await isFolder(this.#runtimeFolder()));
     // Allow space for both the Bun cache and the installed runtime.
-    const needed = this.#modelBytes(id) + (needsRuntime ? this.#runtime.bytes * 2 : 0);
+    const model = this.#downloadFolder(id);
+    const needed =
+      this.#modelBytes(id) -
+      (await this.#downloadedBytes(id)) +
+      (needsRuntime ? this.#runtime.bytes * 2 : 0);
     if ((await (this.options.freeBytes ?? freeBytes)(this.#places.folder)) < needed) {
       return failed("disk-full");
     }
@@ -240,25 +257,45 @@ export class SpeechInstalls {
       }
       let done = totalBytes - this.#modelBytes(id);
       onBytes(done);
-      const model = path.join(temporary, "model");
-      await mkdir(model);
+      // Recheck the installed model files so a runtime upgrade can reuse them.
+      if (await isFolder(this.#places.model(id))) await moveInto(this.#places.model(id), model);
+      await mkdir(model, { recursive: true, mode: 0o700 });
       for (const file of this.#files(id)) {
-        const failure = await downloadFile(file, model, {
-          ...this.options.download,
-          signal,
-          onBytes: (bytes) => onBytes(done + bytes),
-        });
-        if (failure) return failed(failure);
+        const download = () =>
+          downloadFile(file, model, {
+            ...this.options.download,
+            signal,
+            onBytes: (bytes) => onBytes(done + bytes),
+          });
+        const target = path.join(model, file.name);
+        const kept = (await sizeOf(target)) > 0;
+        let failure = await download();
+        // If a saved file fails verification, retry once from the beginning.
+        if (failure === "integrity" && kept) {
+          await rm(target, { force: true });
+          failure = await download();
+        }
+        if (failure) {
+          // Keep partial downloads unless verification fails or the disk fills up.
+          if (failure === "integrity" || failure === "disk-full") await removeAll(model);
+          return failed(failure);
+        }
         done += file.bytes;
+        onBytes(done);
       }
       // Once the renames begin, cancellation can no longer interrupt the install.
       if (signal.aborted) return { kind: "canceled" };
-      if (needsRuntime) await moveInto(runtime, this.#runtimeFolder());
+      if (needsRuntime) {
+        // All models share the same runtime version.
+        await this.#removeFolder(path.dirname(this.#runtimeFolder()));
+        await moveInto(runtime, this.#runtimeFolder());
+      }
       await moveInto(model, this.#places.model(id));
       if ((await this.inUse()) === null) await this.#use(id);
       return { kind: "installed" };
     } finally {
-      await rm(temporary, { recursive: true, force: true, maxRetries: 5 });
+      await removeAll(temporary);
+      if (signal.aborted && !this.#closing) await removeAll(model);
     }
   }
 
@@ -283,6 +320,24 @@ export class SpeechInstalls {
       },
     );
     return installed.ok ? null : installed.failure;
+  }
+
+  /** Keep files here across restarts until all model files pass verification. */
+  #downloadFolder(id: string): string {
+    return path.join(this.#places.folder, `${downloadPrefix}${id}`);
+  }
+
+  /** Count reusable bytes from either an installed model or a partial download. */
+  async #downloadedBytes(id: string): Promise<number> {
+    const folder = (await isFolder(this.#places.model(id)))
+      ? this.#places.model(id)
+      : this.#downloadFolder(id);
+    const sizes = await Promise.all(
+      this.#files(id).map(async ({ name, bytes }) =>
+        Math.min(bytes, await sizeOf(path.join(folder, name))),
+      ),
+    );
+    return sizes.reduce((total, size) => total + size, 0);
   }
 
   #runtimeFolder(): string {
@@ -375,6 +430,10 @@ async function moveInto(from: string, to: string): Promise<void> {
   await mkdir(path.dirname(to), { recursive: true, mode: 0o700 });
   await rm(to, { recursive: true, force: true });
   await rename(from, to);
+}
+
+async function removeAll(folder: string): Promise<void> {
+  await rm(folder, { recursive: true, force: true, maxRetries: 5 });
 }
 
 async function isFolder(folder: string): Promise<boolean> {

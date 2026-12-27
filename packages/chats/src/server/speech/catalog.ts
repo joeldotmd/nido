@@ -31,7 +31,10 @@ export type SpeechModelEntry = {
 const parakeet =
   "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0";
 
-/** Silero VAD detects speech. The sherpa-onnx maintainer hosts this MIT-licensed copy. */
+/**
+ * The Hugging Face copy lists no license. This file is identical to the one at tag v4.0
+ * in the original Silero VAD project, which uses the MIT license.
+ */
 export const voiceDetector: SpeechFile = {
   name: "silero_vad.onnx",
   url: "https://huggingface.co/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc/silero_vad.onnx",

@@ -38,7 +38,7 @@ async function check(): Promise<void> {
     installs.follow((event) => {
       if (event.type === "install-ended") ended.resolve(JSON.stringify(event.end));
     });
-    await installs.install(defaultModel, "agent");
+    await installs.install(defaultModel);
     console.log(`Install: ${await ended.promise}`);
     const platform = platformPackage(speechRuntime);
     if (!platform || !(await installs.installed(defaultModel))) process.exit(1);

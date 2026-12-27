@@ -44,10 +44,11 @@ test("forwards speech requests and returns 503 when Chats is offline", async () 
     expect(answer.json<unknown>()).toEqual(list.json());
   }
   const post = (url: string, payload: object = {}) => app.inject({ method: "POST", url, payload });
-  const missing = await post(`${models}/missing/install`);
+  const missing = await post(`${models}/missing/install`, { fromScreen: true });
   expect(missing.statusCode).toBe(404);
   expect(missing.json()).toMatchObject({ error: { code: "speech-model-not-found" } });
   expect((await post(`${models}/Not%20an%20ID/install`)).statusCode).toBe(400);
+  expect((await post(`${models}/${id}/install`)).statusCode).toBe(400);
   expect((await post(`${models}/${id}/install`, { extra: true })).statusCode).toBe(400);
 
   await service.stop();

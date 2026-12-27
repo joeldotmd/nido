@@ -18,7 +18,16 @@ export type EngineLogEvent =
   | { event: "chats.engine.stuck_session_closed"; thread: string; turn: string }
   | { event: "chats.engine.idle_agent_stopped"; agent: string; chats: number }
   | { event: "chats.engine.agent_restarting"; agent: string; waitMs: number }
-  | { event: "chats.uploads.not_removed"; count: number };
+  | { event: "chats.uploads.not_removed"; count: number }
+  | {
+      event: "chats.speech.process_failed";
+      model: string;
+      reason: "exited" | "no-answer" | "bad-message";
+      /** True if the process reported that the model was ready before it failed. */
+      loaded: boolean;
+      code: number;
+      signal: string | null;
+    };
 
 export type EngineLog = (event: EngineLogEvent) => void;
 

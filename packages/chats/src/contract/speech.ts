@@ -1,9 +1,14 @@
 // All chats in a Home share the speech models at `/v1/chats/speech`.
 
 import { z } from "zod";
-import { InstallAskerSchema } from "./api";
 import { CountSchema, LabelSchema, TimeSchema } from "./basics";
 import { ChatsLimits } from "./limits";
+
+/**
+ * Only Nido screens may send `fromScreen: true` when the user requests this large download.
+ * The install route requires the flag, but any caller can set it.
+ */
+export const SpeechInstallBodySchema = z.strictObject({ fromScreen: z.literal(true) });
 
 /** The catalog ID doubles as the model folder name. */
 export const SpeechModelIdSchema = z.string().regex(/^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/);
@@ -58,7 +63,6 @@ const installBase = {
   modelId: SpeechModelIdSchema,
   startedAt: TimeSchema,
   elapsedMs: CountSchema,
-  askedBy: InstallAskerSchema,
 };
 
 /** Clients receive `speech-install` events over the existing agent event stream. */

@@ -10,6 +10,7 @@ for await (const line of linesOf(Bun.stdin.stream())) {
   const bytes = Buffer.from(sound, "base64");
   const first = bytes.readInt16LE(0);
   if (first === 1) process.exit(7);
+  if (first === 5) continue;
   if (first === 2) send({ type: "failed", id });
   else if (first === 3)
     await Bun.sleep(300).then(() => send({ type: "text", id, text: "late", ms: 1 }));

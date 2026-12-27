@@ -80,8 +80,15 @@ test("reports model installation on the agent event stream and supports removal"
   });
   const model = `/v1/chats/speech/models/${testModel}`;
 
-  expect((await send("POST", "/v1/chats/speech/models/missing/install")).status).toBe(404);
-  expect((await send("POST", "/v1/chats/speech/models/Not%20an%20ID/install")).status).toBe(400);
+  expect(
+    (await send("POST", "/v1/chats/speech/models/missing/install", { fromScreen: true })).status,
+  ).toBe(404);
+  expect(
+    (await send("POST", "/v1/chats/speech/models/Not%20an%20ID/install", { fromScreen: true }))
+      .status,
+  ).toBe(400);
+  // Reject requests without `fromScreen: true` before starting a download.
+  expect((await send("POST", `${model}/install`)).status).toBe(400);
   expect((await send("POST", `${model}/install`, { extra: true })).status).toBe(400);
   expect(fake.servers.requests).toEqual([]);
 
@@ -92,7 +99,6 @@ test("reports model installation on the agent event stream and supports removal"
   const events = await read;
   expect(events).toContain("event: speech-install\n");
   expect(events).toContain('"end":{"kind":"installed"}');
-  expect(events).toContain('"askedBy":"screen"');
   expect(SpeechAnswerSchema.parse((await send("GET", "/v1/chats/speech")).body)).toMatchObject({
     inUse: testModel,
     models: [{ state: "installed" }, { state: "not-installed" }],

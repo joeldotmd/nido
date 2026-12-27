@@ -1,12 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { EngineLogEvent } from "../engine/options";
 import { speechModels } from "./catalog";
 import type { InstalledSpeechModel } from "./speech-install";
 import {
   availableMemory,
   memAvailable,
   speechEnvironment,
+  withoutCoreFile,
   SpeechProcess,
   type SpeechProcessOptions,
 } from "./speech-process";
@@ -165,4 +167,59 @@ test("reads available memory on Linux and Windows and skips macOS", async () => 
   expect(await availableMemory("darwin")).toBeNull();
   expect(await availableMemory("win32")).toBeGreaterThan(0);
   if (process.platform === "linux") expect(await availableMemory()).toBeGreaterThan(0);
+});
+
+test("kills the process on timeout and starts a new one for the next clip", async () => {
+  const events: EngineLogEvent[] = [];
+  const process = speech({ answerMs: 300, log: (event) => events.push(event) });
+  await process.start();
+  const pid = process.pid!;
+  const stuck = await Promise.allSettled([
+    process.decode(Int16Array.of(5)),
+    process.decode(Int16Array.of(5)),
+  ]);
+  expect(stuck).toMatchObject([
+    { status: "rejected", reason: { kind: "failed" } },
+    { status: "rejected", reason: { kind: "failed" } },
+  ]);
+  expect(alive(pid)).toBe(false);
+  expect(events).toEqual([
+    {
+      event: "chats.speech.process_failed",
+      model: "sample-model",
+      reason: "no-answer",
+      loaded: true,
+      code: expect.any(Number),
+      signal: "SIGKILL",
+    },
+  ]);
+  expect((await process.decode(Int16Array.of(0))).text).toBe("1 samples");
+});
+
+test("kills the process if loading the model times out", async () => {
+  const process = speech({ program: ["-e", "setInterval(() => {}, 1000)"], answerMs: 300 });
+  expect(await process.start().catch((error: unknown) => error)).toMatchObject({ kind: "failed" });
+  expect(process.pid).toBeNull();
+});
+
+test("logs the exit code on a crash and stays silent on a normal stop", async () => {
+  const events: EngineLogEvent[] = [];
+  const process = speech({ log: (event) => events.push(event) });
+  await process.start();
+  await process.stop();
+  expect(events).toEqual([]);
+  await process.decode(Int16Array.of(1)).catch(() => {});
+  expect(events).toMatchObject([{ reason: "exited", code: 7, signal: null }]);
+});
+
+test("rejects clips longer than 60s before starting the process", async () => {
+  const process = speech();
+  const refused = await process.decode(new Int16Array(960_001)).catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(RangeError);
+  expect(process.pid).toBeNull();
+});
+
+test.skipIf(process.platform === "win32")("sets the core file size limit to zero", async () => {
+  const run = Bun.spawn(withoutCoreFile(["/bin/sh", "-c", "ulimit -c"]), { stdout: "pipe" });
+  expect((await new Response(run.stdout).text()).trim()).toBe("0");
 });

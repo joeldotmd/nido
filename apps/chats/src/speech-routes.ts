@@ -1,5 +1,5 @@
 import {
-  AgentInstallBodySchema,
+  SpeechInstallBodySchema,
   SpeechModelIdSchema,
   type SpeechAnswer,
 } from "@nido/chats/contract";
@@ -18,8 +18,8 @@ export function registerSpeechRoutes(app: FastifyInstance, speech: SpeechInstall
 
   app.post(`${modelPath}/install`, async (request): Promise<SpeechAnswer> => {
     const { modelId } = checked(ModelParamsSchema, request.params);
-    const { fromScreen } = checked(AgentInstallBodySchema, request.body ?? {});
-    await speech.install(modelId, fromScreen ? "screen" : "agent");
+    checked(SpeechInstallBodySchema, request.body ?? {});
+    await speech.install(modelId);
     return speech.answer();
   });
 
