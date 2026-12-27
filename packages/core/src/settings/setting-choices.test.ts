@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
-  activityContextOrder,
+  completePanelLayout,
   CUSTOM_RETENTION_TEXT,
   CUSTOM_ZOOM_TEXT,
   customRetentionProblem,
   customZoomProblem,
+  defaultPanelLayout,
+  movePanelView,
   OPENING_ZOOM_BY_TYPE,
   OPENING_ZOOM_TYPES,
   OPENING_ZOOM_CHOICES,
@@ -638,23 +640,44 @@ describe("setting choices", () => {
   });
 });
 
-describe("activityContextOrder", () => {
-  test("puts the saved order first, then the contexts it leaves out in their default order", () => {
-    expect(activityContextOrder([])).toEqual(["explorer", "pages", "projects", "chats"]);
-    expect(activityContextOrder(["chats", "pages", "explorer", "projects"])).toEqual([
-      "chats",
-      "pages",
-      "explorer",
-      "projects",
-    ]);
-    expect(activityContextOrder(["projects"])).toEqual(["projects", "explorer", "pages", "chats"]);
-    // An order saved before Chats existed gets it last.
-    expect(activityContextOrder(["pages", "explorer", "projects"])).toEqual([
-      "pages",
-      "explorer",
-      "projects",
-      "chats",
-    ]);
+describe("completePanelLayout", () => {
+  test("keeps the saved order and adds missing views to their default panels", () => {
+    expect(completePanelLayout({ left: [], right: [] })).toEqual(defaultPanelLayout());
+    expect(
+      completePanelLayout({ left: ["chats", "pages"], right: ["projects", "explorer", "details"] }),
+    ).toEqual({ left: ["chats", "pages"], right: ["projects", "explorer", "details"] });
+    expect(completePanelLayout({ left: ["pages"], right: ["explorer"] })).toEqual({
+      left: ["pages", "projects", "chats"],
+      right: ["explorer", "details"],
+    });
+  });
+
+  test("puts Details last in either panel", () => {
+    expect(
+      completePanelLayout({ left: ["details", "pages"], right: ["explorer", "projects", "chats"] }),
+    ).toEqual({ left: ["pages", "details"], right: ["explorer", "projects", "chats"] });
+  });
+});
+
+describe("movePanelView", () => {
+  test("appends the moved view before Details if present", () => {
+    const moved = movePanelView(defaultPanelLayout(), "explorer", "right");
+    expect(moved).toEqual({
+      left: ["pages", "projects", "chats"],
+      right: ["explorer", "details"],
+    });
+    expect(movePanelView(moved, "pages", "right").right).toEqual(["explorer", "pages", "details"]);
+    expect(movePanelView(moved, "explorer", "left")).toEqual({
+      left: ["pages", "projects", "chats", "explorer"],
+      right: ["details"],
+    });
+  });
+
+  test("can leave a panel empty", () => {
+    expect(movePanelView(defaultPanelLayout(), "details", "left")).toEqual({
+      left: ["explorer", "pages", "projects", "chats", "details"],
+      right: [],
+    });
   });
 });
 

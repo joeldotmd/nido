@@ -28,6 +28,29 @@ describe("evaluateSettingsText", () => {
     expect(explorer.values["explorer.sortOrder"].folders).toBe("last");
   });
 
+  test("uses activityBar.order only when layout.views is absent", () => {
+    const old = '"activityBar.order": ["chats", "explorer"]';
+    const result = evaluateSettingsText(`{ ${old} }`);
+    expect(result.values["layout.views"]).toEqual({
+      left: ["chats", "explorer"],
+      right: ["details"],
+    });
+    expect(result.sources["layout.views"]).toBe("file");
+    expect(result.issues).toEqual([]);
+
+    const both = evaluateSettingsText(
+      `{ ${old}, "layout.views": { "left": ["pages"], "right": ["explorer"] } }`,
+    );
+    expect(both.values["layout.views"]).toEqual({ left: ["pages"], right: ["explorer"] });
+    expect(both.issues).toMatchObject([{ severity: "warning", key: "activityBar.order" }]);
+
+    const invalid = evaluateSettingsText('{ "activityBar.order": ["search"] }');
+    expect(invalid.values).toEqual(defaultSettings());
+    expect(invalid.issues).toMatchObject([
+      { severity: "error", code: "invalid-value", key: "activityBar.order" },
+    ]);
+  });
+
   test("reads comments and trailing commas, and ignores $schema", () => {
     const result = evaluateSettingsText(`{
   "$schema": "./settings.schema.json",

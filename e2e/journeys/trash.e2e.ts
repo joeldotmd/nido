@@ -171,7 +171,7 @@ test("opens the Trash from the Pages list on Pages, and its switch shows every l
 
     await page.goto(nido.nestPath);
     await page
-      .getByRole("tablist", { name: "Contexts" })
+      .getByRole("tablist", { name: "Left panel views" })
       .getByRole("tab", { name: "Pages" })
       .click();
     await page.getByRole("button", { name: "Trash", exact: true }).click();

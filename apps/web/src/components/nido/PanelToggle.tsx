@@ -2,18 +2,7 @@ import { Button, UiIcon, type SidePanelPosition } from "@nido/ui";
 import type { Ref } from "react";
 import { InfoTooltip, tooltipOnKeyboardFocus } from "./InfoTooltip";
 
-const TOGGLES = {
-  left: {
-    icon: "ui.sidebar.toggle",
-    open: "Show workspace navigation.",
-    close: "Hide workspace navigation.",
-  },
-  right: {
-    icon: "ui.panel.right-toggle",
-    open: "Show details and other views.",
-    close: "Hide details and other views.",
-  },
-} as const;
+const ICONS = { left: "ui.sidebar.toggle", right: "ui.panel.right-toggle" } as const;
 
 /**
  * A side panel's open or close button; `position` names the panel. "Open left panel" sits in the
@@ -35,12 +24,11 @@ export function PanelToggle({
   empty?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }) {
-  const toggle = TOGGLES[position];
   const label = `${action === "open" ? "Open" : "Close"} ${position} panel`;
   return (
     <InfoTooltip
       label={label}
-      description={empty ? "Nothing to show for this tab." : toggle[action]}
+      description={empty ? "Nothing to show for this tab." : undefined}
       wrapTrigger={empty}
     >
       <Button
@@ -54,7 +42,7 @@ export function PanelToggle({
         className="disabled:bg-transparent disabled:text-current disabled:opacity-(--opacity-dimmed-control)"
         onFocus={tooltipOnKeyboardFocus}
       >
-        <UiIcon icon={toggle.icon} />
+        <UiIcon icon={ICONS[position]} />
       </Button>
     </InfoTooltip>
   );

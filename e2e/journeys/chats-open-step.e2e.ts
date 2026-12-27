@@ -8,7 +8,7 @@ test(
     await page.goto(nido.nestPath);
     await openSidebar(page);
     await page
-      .getByRole("tablist", { name: "Contexts" })
+      .getByRole("tablist", { name: "Left panel views" })
       .getByRole("tab", { name: "Chats" })
       .click();
     await page.getByRole("button", { name: "New chat", exact: true }).click();

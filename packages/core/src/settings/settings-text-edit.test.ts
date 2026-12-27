@@ -26,6 +26,18 @@ describe("applySettingsEdits", () => {
     );
   });
 
+  test("removes activityBar.order only when setting or unsetting layout.views", () => {
+    const text = '{\n  "activityBar.order": ["pages"],\n  "explorer.reveal": true\n}\n';
+    const views = { left: ["pages"], right: ["details"] };
+    const saved = applySettingsEdits(text, { set: [["layout.views", views]], unset: [] });
+    expect(JSON.parse(saved)).toEqual({ "explorer.reveal": true, "layout.views": views });
+    const restored = applySettingsEdits(text, { set: [], unset: ["layout.views"] });
+    expect(JSON.parse(restored)).toEqual({ "explorer.reveal": true });
+    // Unrelated edits preserve the old order.
+    const other = applySettingsEdits(text, { set: [["appearance.size", "compact"]], unset: [] });
+    expect(JSON.parse(other)).toMatchObject({ "activityBar.order": ["pages"] });
+  });
+
   test("starts an empty file with two-space JSON and a final newline", () => {
     expect(applySettingsEdits("", { set: [["appearance.theme", "nido-dark"]], unset: [] })).toBe(
       '{\n  "appearance.theme": "nido-dark"\n}\n',

@@ -8,7 +8,10 @@ test("keeps to-do lists after reload and shows progress in each placement @layou
 }) => {
   await page.goto(nido.nestPath);
   await openSidebar(page);
-  await page.getByRole("tablist", { name: "Contexts" }).getByRole("tab", { name: "Chats" }).click();
+  await page
+    .getByRole("tablist", { name: "Left panel views" })
+    .getByRole("tab", { name: "Chats" })
+    .click();
   await page.getByRole("button", { name: "New chat", exact: true }).click();
   await page.getByRole("button", { name: /^(Choose folder|Folder: )/ }).click();
   await page.getByRole("menuitem", { name: "Choose folder…" }).click();

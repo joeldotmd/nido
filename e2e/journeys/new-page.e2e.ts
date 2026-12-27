@@ -12,7 +12,7 @@ test("opens a new Page made where a trashed Page of the same name was", async ({
     await writeFile(nido.at(folder, seed), "# Seed\n");
     await page.goto(nido.nestPath);
     await page
-      .getByRole("tablist", { name: "Contexts" })
+      .getByRole("tablist", { name: "Left panel views" })
       .getByRole("tab", { name: "Pages" })
       .click();
     // With a plain Markdown file of the folder open, New page makes the next one in that folder.
@@ -65,7 +65,7 @@ test("makes a new Page inside the open Page and shows it in the tree", async ({ 
   try {
     await writeFile(nido.at(folder, seed, "page.md"), "# Inside seed\n");
     await page.goto(nido.nestPath);
-    const contexts = page.getByRole("tablist", { name: "Contexts" });
+    const contexts = page.getByRole("tablist", { name: "Left panel views" });
     await contexts.getByRole("tab", { name: "Pages" }).click();
     const pages = page.getByRole("navigation", { name: "Pages" });
     await pages.getByRole("button", { name: `${folder} contents`, exact: true }).click();

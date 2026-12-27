@@ -16,7 +16,9 @@ const listRow = async (name: string, list = "Explorer") =>
 /** Shows the activity bar's context `name`. */
 async function showContext(name: string) {
   fireEvent.click(
-    within(await screen.findByRole("tablist", { name: "Contexts" })).getByRole("tab", { name }),
+    within(await screen.findByRole("tablist", { name: "Left panel views" })).getByRole("tab", {
+      name,
+    }),
   );
 }
 

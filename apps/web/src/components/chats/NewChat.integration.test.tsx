@@ -259,7 +259,7 @@ describe("a new chat", () => {
       await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
       await waitFor(() => expect(openTabs()).toEqual(["resources"]));
       fireEvent.click(
-        within(screen.getByRole("tablist", { name: "Contexts" })).getByRole("tab", {
+        within(screen.getByRole("tablist", { name: "Left panel views" })).getByRole("tab", {
           name: "Chats",
         }),
       );
@@ -368,7 +368,7 @@ describe("a new chat", () => {
       await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
       await waitFor(() => expect(openTabs()).toEqual(["resources"]));
       fireEvent.click(
-        within(screen.getByRole("tablist", { name: "Contexts" })).getByRole("tab", {
+        within(screen.getByRole("tablist", { name: "Left panel views" })).getByRole("tab", {
           name: "Chats",
         }),
       );

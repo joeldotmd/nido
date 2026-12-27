@@ -280,7 +280,8 @@ async function measureLoad(
 }
 
 // Expressions the page checks for, to time steps.
-const tab = (n: number) => `[role="tablist"][aria-label="Contexts"] [role="tab"]:nth-child(${n})`;
+const tab = (n: number) =>
+  `[role="tablist"][aria-label="Left panel views"] [role="tab"]:nth-child(${n})`;
 const rowsIn = (nav: string) =>
   `document.querySelector('nav[aria-label="${nav}"] [role="listitem"]') !== null`;
 const rowNamed = (nav: string, name: string) =>
@@ -310,7 +311,7 @@ async function openForSteps(
     const opener = opened.page.getByRole("button", { name: "Open left panel" });
     if (!(await opener.isVisible())) return;
     await opener.click();
-    await opened.page.getByRole("tablist", { name: "Contexts" }).waitFor();
+    await opened.page.getByRole("tablist", { name: "Left panel views" }).waitFor();
     // The sidebar slides in.
     await opened.page.waitForTimeout(800);
   };

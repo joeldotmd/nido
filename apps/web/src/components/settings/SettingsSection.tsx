@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, UiIcon } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import type { SettingsBlock, SettingsSection as Section } from "./settings-categories";
-import { ActivityBarOrderSetting } from "./ActivityBarOrderSetting";
+import { LayoutSetting } from "./LayoutSetting";
 import { NumberSetting } from "./NumberSetting";
 import { OpeningZoomSetting } from "./OpeningZoomSetting";
 import { PatternListSetting } from "./PatternListSetting";
@@ -106,8 +106,8 @@ function SettingsBlocks({
         return <OpeningZoomSetting key="opening-zoom" />;
       case "trash-retention":
         return <TrashRetentionSetting key="trash-retention" />;
-      case "activity-bar-order":
-        return <ActivityBarOrderSetting key="activity-bar-order" />;
+      case "panel-layout":
+        return <LayoutSetting key="panel-layout" />;
       case "style-template":
         return <StyleTemplateSetting key="style-template" />;
       case "group":

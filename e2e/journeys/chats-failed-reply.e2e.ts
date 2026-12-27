@@ -5,7 +5,10 @@ import { openSidebar } from "../support/workspace.js";
 /** Starts a chat in the Nest's resources folder with `message`, and waits for its reply to end. */
 async function startChat(page: Page, folder: string, message: string) {
   await openSidebar(page);
-  await page.getByRole("tablist", { name: "Contexts" }).getByRole("tab", { name: "Chats" }).click();
+  await page
+    .getByRole("tablist", { name: "Left panel views" })
+    .getByRole("tab", { name: "Chats" })
+    .click();
   await page.getByRole("button", { name: "New chat", exact: true }).click();
   await page.getByRole("button", { name: /^(Choose folder|Folder: )/ }).click();
   await page.getByRole("menuitem", { name: "Choose folder…" }).click();

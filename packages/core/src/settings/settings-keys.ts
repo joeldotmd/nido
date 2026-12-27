@@ -9,6 +9,9 @@ import {
 } from "../icons/icon-roles.js";
 import {
   ACTIVITY_CONTEXT_IDS,
+  defaultPanelLayout,
+  PANEL_VIEW_IDS,
+  type PanelLayout,
   ACTIVITY_INDICATOR_VALUES,
   FINISHED_REPLIES_VALUES,
   TODO_LIST_LENGTH_VALUES,
@@ -141,10 +144,20 @@ const PageSortOrderSchema = z
   })
   .transform(({ by, direction }) => ({ by, direction })) satisfies z.ZodType<PageSortOrder>;
 
-/** Contexts top to bottom, each once. The ones left out follow in their default order. */
-const ActivityBarOrderSchema = z
+/** Read the old left panel order only when `layout.views` is absent. */
+export const OLD_ACTIVITY_BAR_ORDER_KEY = "activityBar.order";
+export const OldActivityBarOrderSchema = z
   .array(z.enum(ACTIVITY_CONTEXT_IDS))
   .refine((ids) => new Set(ids).size === ids.length, { error: "Each context can be listed once" });
+
+const PanelViewsSchema = z.array(z.enum(PANEL_VIEW_IDS));
+
+/** List each view at most once across both panels. `completePanelLayout` fills in missing views. */
+const PanelLayoutSchema = z
+  .strictObject({ left: PanelViewsSchema, right: PanelViewsSchema })
+  .refine(({ left, right }) => new Set([...left, ...right]).size === left.length + right.length, {
+    error: "Each view can be listed once",
+  }) satisfies z.ZodType<PanelLayout>;
 
 const SizeInMBSchema = z.number().positive();
 
@@ -228,8 +241,8 @@ const settingsShape = {
     .describe(
       "How preview controls and their menus look: translucent and blurred in the theme's colors (glass), opaque (solid), or translucent and always dark (dark-glass). Systems that ask for less transparency or more contrast always get solid.",
     ),
-  "activityBar.order": ActivityBarOrderSchema.default([...ACTIVITY_CONTEXT_IDS]).describe(
-    `The activity bar's contexts from the top, each listed once: ${ACTIVITY_CONTEXT_IDS.join(", ")}. Contexts left out follow in that default order.`,
+  "layout.views": PanelLayoutSchema.default(defaultPanelLayout()).describe(
+    `The views in the left and right side panels' activity bars, from the top, each listed once: ${PANEL_VIEW_IDS.join(", ")}. A panel can have none. A view left out goes last in the panel it starts in: details in the right one, the others in the left one. Details always shows last in its panel.`,
   ),
   "chats.conversation.activityIndicator": z
     .enum(ACTIVITY_INDICATOR_VALUES)
@@ -599,6 +612,9 @@ export function createSettingsJsonSchema(): Record<string, unknown> {
     z.strictObject({
       $schema: z.string().optional().describe("Optional link to a JSON Schema; Nido ignores it."),
       ...settingsShape,
+      [OLD_ACTIVITY_BAR_ORDER_KEY]: OldActivityBarOrderSchema.optional()
+        .describe("Replaced by layout.views. Read only while layout.views isn't set.")
+        .meta({ deprecated: true }),
       "[web]": ClientSettingsSchema.optional().describe("Values for the Web app only."),
       "[cli]": ClientSettingsSchema.optional().describe("Values for the nido command only."),
     }),
@@ -610,7 +626,7 @@ export function createSettingsJsonSchema(): Record<string, unknown> {
         if (zodSchema === IconOverridesForThemeSchema) {
           jsonSchema.propertyNames = { enum: [...ICON_ROLE_IDS] };
         }
-        if (zodSchema === ActivityBarOrderSchema) jsonSchema.uniqueItems = true;
+        if (zodSchema === PanelViewsSchema) jsonSchema.uniqueItems = true;
       },
     },
   );

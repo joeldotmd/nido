@@ -29,7 +29,7 @@ export type SettingsSectionId =
   | "appearance.icons"
   | "appearance.notifications"
   | "appearance.maximize"
-  | "appearance.activityBar"
+  | "appearance.layout"
   | "editor.tabs"
   | "editor.contents"
   | "editor.source"
@@ -78,8 +78,8 @@ export type SettingsBlock =
   | { kind: "opening-zoom" }
   /** Time in trash's list, with a Custom amount and unit, drawn by `TrashRetentionSetting`. */
   | { kind: "trash-retention" }
-  /** The activity bar's contexts, each with Move up and Move down, by `ActivityBarOrderSetting`. */
-  | { kind: "activity-bar-order" }
+  /** One list per panel for reordering views in `LayoutSetting`. */
+  | { kind: "panel-layout" }
   /** Style template's cards, each with a picture of its template, by `StyleTemplateSetting`. */
   | { kind: "style-template" }
   /**
@@ -229,9 +229,9 @@ export const settingsGroups: readonly SettingsGroup[] = [
           },
           // Here until a Layout category exists.
           {
-            id: "appearance.activityBar",
-            label: "Activity bar",
-            blocks: [{ kind: "activity-bar-order" }],
+            id: "appearance.layout",
+            label: "Layout",
+            blocks: [{ kind: "panel-layout" }],
           },
         ],
       },
@@ -493,7 +493,7 @@ function blockHasSettings(block: SettingsBlock): boolean {
     case "preview-controls":
     case "opening-zoom":
     case "trash-retention":
-    case "activity-bar-order":
+    case "panel-layout":
     case "style-template":
       return true;
     case "group":

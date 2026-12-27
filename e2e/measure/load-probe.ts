@@ -54,7 +54,7 @@ export function installProbe() {
     // The activity bar on desktop, or the button that opens the sidebar on a phone.
     shell: () =>
       document.querySelector(
-        '[role="tablist"][aria-label="Contexts"], button[aria-label="Open left panel"]',
+        '[role="tablist"][aria-label="Left panel views"], button[aria-label="Open left panel"]',
       ) !== null,
     explorerRows: () =>
       document.querySelector('nav[aria-label="Explorer"] [role="listitem"]') !== null,

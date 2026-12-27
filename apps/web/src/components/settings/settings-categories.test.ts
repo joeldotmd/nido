@@ -61,7 +61,7 @@ describe("pageHasSettings", () => {
       { kind: "preview-controls" },
       { kind: "opening-zoom" },
       { kind: "trash-retention" },
-      { kind: "activity-bar-order" },
+      { kind: "panel-layout" },
       { kind: "style-template" },
     ] as const) {
       expect(
@@ -104,7 +104,7 @@ describe("the Appearance category", () => {
       ["Icons", expect.any(Array)],
       ["Notifications", [{ kind: "setting", setting: "appearance.toastPosition" }]],
       ["Maximize", [{ kind: "setting", setting: "maximize.hide" }]],
-      ["Activity bar", [{ kind: "activity-bar-order" }]],
+      ["Layout", [{ kind: "panel-layout" }]],
     ]);
   });
 });

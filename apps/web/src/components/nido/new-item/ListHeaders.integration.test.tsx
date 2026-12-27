@@ -42,7 +42,7 @@ const marked = (name: string, list = "Explorer") =>
   );
 const showPages = async () =>
   fireEvent.click(
-    within(await screen.findByRole("tablist", { name: "Contexts" })).getByRole("tab", {
+    within(await screen.findByRole("tablist", { name: "Left panel views" })).getByRole("tab", {
       name: "Pages",
     }),
   );

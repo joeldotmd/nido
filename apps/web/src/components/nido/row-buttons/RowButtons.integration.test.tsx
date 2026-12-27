@@ -42,7 +42,9 @@ const settings = (values: Partial<SettingsSnapshot["values"]>): SettingsStreamSt
 
 const showContext = async (name: "Pages" | "Explorer" | "Projects") =>
   fireEvent.click(
-    within(await screen.findByRole("tablist", { name: "Contexts" })).getByRole("tab", { name }),
+    within(await screen.findByRole("tablist", { name: "Left panel views" })).getByRole("tab", {
+      name,
+    }),
   );
 
 /** The sidebar list `name`, once its row `row` shows. */

@@ -7,7 +7,10 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
 }) => {
   await page.goto(nido.nestPath);
   await openSidebar(page);
-  await page.getByRole("tablist", { name: "Contexts" }).getByRole("tab", { name: "Chats" }).click();
+  await page
+    .getByRole("tablist", { name: "Left panel views" })
+    .getByRole("tab", { name: "Chats" })
+    .click();
   await page.getByRole("button", { name: "New chat", exact: true }).click();
 
   await expect(

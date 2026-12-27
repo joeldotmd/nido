@@ -8,7 +8,11 @@ import {
   type IconOverrideEdit,
   type SettingsEdit,
 } from "./settings-edits.js";
-import { clientBlockKey, isClientOverridableKey } from "./settings-keys.js";
+import {
+  clientBlockKey,
+  isClientOverridableKey,
+  OLD_ACTIVITY_BAR_ORDER_KEY,
+} from "./settings-keys.js";
 
 /**
  * Preserve unrelated entries, including unknown roles. Remove empty themes and drop the override
@@ -170,7 +174,10 @@ export function applySettingsEdits(text: string, edit: SettingsEdit): string {
   for (const [key, value] of edit.set) {
     next = applyEdits(next, modify(next, pathFor(key), value, { formattingOptions }));
   }
-  for (const key of edit.unset) {
+  const changesLayout =
+    edit.unset.includes("layout.views") || edit.set.some(([key]) => key === "layout.views");
+  const unset = changesLayout ? [...edit.unset, OLD_ACTIVITY_BAR_ORDER_KEY] : edit.unset;
+  for (const key of unset) {
     // jsonc-parser throws when asked to remove a key from an empty document.
     if (next === "") continue;
     next = applyEdits(next, modify(next, pathFor(key), undefined, { formattingOptions }));

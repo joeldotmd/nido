@@ -7,7 +7,10 @@ test("answers the agent's permission requests once, from a card above the box", 
 }) => {
   await page.goto(nido.nestPath);
   await openSidebar(page);
-  await page.getByRole("tablist", { name: "Contexts" }).getByRole("tab", { name: "Chats" }).click();
+  await page
+    .getByRole("tablist", { name: "Left panel views" })
+    .getByRole("tab", { name: "Chats" })
+    .click();
   await page.getByRole("button", { name: "New chat", exact: true }).click();
   await page.getByRole("button", { name: /^(Choose folder|Folder: )/ }).click();
   await page.getByRole("menuitem", { name: "Choose folder…" }).click();

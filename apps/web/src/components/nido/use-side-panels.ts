@@ -69,8 +69,8 @@ export type PickedDetails = { item: ItemSummary; tab: string | null };
 /**
  * The side panels' state for the workspace shell, for each position: whether it's open, and its
  * width beside the main panel, both of which this browser remembers (`beside` says whether the
- * panels sit beside the main panel). The right panel also holds the item "View details" picked,
- * with the tab shown then; `unpick` lets Details go back to the shown tab's item.
+ * panels sit beside the main panel). Track which item “View details” opened and which tab was
+ * active at the time. Call `unpick` to follow the active tab again.
  */
 export function useSidePanels(beside: boolean) {
   const left = useStoredOpen("left", beside);
@@ -78,18 +78,14 @@ export function useSidePanels(beside: boolean) {
   const right = useStoredOpen("right", beside);
   const rightWidth = useStoredWidth("right");
   const [picked, setPicked] = useState<PickedDetails | null>(null);
-  const { setOpen: setRightOpen } = right;
-  const pick = useCallback(
-    (item: ItemSummary, tab: string | null) => {
-      setPicked({ item, tab });
-      setRightOpen(true);
-    },
-    [setRightOpen],
-  );
+  const pick = useCallback((item: ItemSummary, tab: string | null) => setPicked({ item, tab }), []);
   const unpick = useCallback(() => setPicked(null), []);
 
   return {
     left: { ...left, ...leftWidth },
-    right: { ...right, ...rightWidth, picked, pick, unpick },
+    right: { ...right, ...rightWidth },
+    picked,
+    pick,
+    unpick,
   };
 }

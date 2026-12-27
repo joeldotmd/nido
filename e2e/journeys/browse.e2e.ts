@@ -150,6 +150,12 @@ test(
     // The Nest's top folder has details too.
     const open = page.getByRole("button", { name: "Open right panel" });
     await expect(open).toBeEnabled();
+    // The button starts disabled. Once the item loads, hover must work on the button itself.
+    if (page.viewportSize()!.width >= 1024) {
+      await open.hover();
+      await expect(page.getByRole("tooltip")).toHaveText("Open right panel");
+      await page.mouse.move(0, 0);
+    }
     await openInExplorer(page, "resources", "syntax-tour");
     await expect(page.getByRole("heading", { name: "Syntax Tour", exact: true })).toBeVisible();
     await open.click();
@@ -184,7 +190,7 @@ test(
     await expect(page.locator("#workspace-tabpanel")).toBeVisible();
 
     // A tab with nothing for Details closes it and dims its button, until one with details shows.
-    const views = page.getByRole("tablist", { name: "Contexts" });
+    const views = page.getByRole("tablist", { name: "Left panel views" });
     await views.getByRole("tab", { name: "Projects" }).click();
     await expect(panel).toBeHidden();
     await expect(open).toBeDisabled();
@@ -239,7 +245,7 @@ test(
     const at = (await close.boundingBox())!;
     await closeAtTopOfBar(
       at,
-      page.getByRole("tablist", { name: "Contexts" }),
+      page.getByRole("tablist", { name: "Left panel views" }),
       page.getByRole("button", { name: /^Choose Nest/ }),
       "left",
     );
@@ -259,7 +265,7 @@ test(
       await open.tap();
       await expect(close).toBeFocused();
       await page.waitForTimeout(500);
-      await expect(page.getByText("Hide workspace navigation.")).toHaveCount(0);
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
     }
   },
 );
@@ -349,7 +355,7 @@ test(
   async ({ page, nido }) => {
     await page.goto(nido.nestPath);
     await openSidebar(page);
-    const contexts = page.getByRole("tablist", { name: "Contexts" });
+    const contexts = page.getByRole("tablist", { name: "Left panel views" });
     const width = page.viewportSize()?.width ?? 0;
     // On a phone, the bar and the list fill the screen.
     if (width < 640) {
@@ -410,7 +416,7 @@ test("moves Pages above Explorer by holding it, keeps the order after a reload, 
 }) => {
   await page.goto(nido.nestPath);
   await openSidebar(page);
-  const contexts = page.getByRole("tablist", { name: "Contexts" });
+  const contexts = page.getByRole("tablist", { name: "Left panel views" });
   const shownOrder = () =>
     contexts.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.ariaLabel));
   const pages = contexts.getByRole("tab", { name: "Pages" });
@@ -450,7 +456,7 @@ test("moves Pages above Explorer by holding it, keeps the order after a reload, 
     await page.getByRole("button", { name: "Settings" }).first().click();
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings.getByRole("button", { name: "Appearance" }).click();
-    const order = settings.getByRole("list", { name: "Context order" });
+    const order = settings.getByRole("list", { name: "Left panel" });
     await expect(order.getByRole("listitem")).toHaveText([
       /^Explorer/,
       /^Projects/,
@@ -499,7 +505,7 @@ test("moves Pages above Explorer by holding it, keeps the order after a reload, 
     await page.keyboard.press("Escape");
     await expect.poll(shownOrder).toEqual(["Projects", "Explorer", "Pages", "Chats"]);
   } finally {
-    await request.patch(`${nido.webUrl}/v1/settings`, { data: { unset: ["activityBar.order"] } });
+    await request.patch(`${nido.webUrl}/v1/settings`, { data: { unset: ["layout.views"] } });
   }
 });
 

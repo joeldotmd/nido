@@ -8,7 +8,10 @@ test("installs an agent from an empty chat, step by step, and keeps the typed me
 }) => {
   await page.goto(nido.nestPath);
   await openSidebar(page);
-  await page.getByRole("tablist", { name: "Contexts" }).getByRole("tab", { name: "Chats" }).click();
+  await page
+    .getByRole("tablist", { name: "Left panel views" })
+    .getByRole("tab", { name: "Chats" })
+    .click();
   await page.getByRole("button", { name: "New chat", exact: true }).click();
 
   // No agent is installed: the card offers them, and Send stays off.
@@ -78,7 +81,10 @@ async function installElsewhere(page: Page): Promise<void> {
 async function emptyChat(page: Page, nestPath: string) {
   await page.goto(nestPath);
   await openSidebar(page);
-  await page.getByRole("tablist", { name: "Contexts" }).getByRole("tab", { name: "Chats" }).click();
+  await page
+    .getByRole("tablist", { name: "Left panel views" })
+    .getByRole("tab", { name: "Chats" })
+    .click();
   await page.getByRole("button", { name: "New chat", exact: true }).click();
   const card = page.getByRole("region", { name: "Available agents" });
   await expect(card.getByText("Install an agent to get started.")).toBeVisible();

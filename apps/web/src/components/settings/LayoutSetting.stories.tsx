@@ -1,41 +1,44 @@
+import type { PanelViewId } from "@nido/core/setting-choices";
 import type { SettingsSnapshot } from "@nido/core/settings-contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HOLD_MS } from "@nido/ui";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { SettingsStreamState } from "@/settings/settings-stream";
-import type { ActivityContext } from "@/components/nido/workspace-types";
-import { ActivityBarOrderSetting } from "./ActivityBarOrderSetting";
+import { LayoutSetting } from "./LayoutSetting";
 import { withFetch, withSettings } from "../../../.storybook/settings-state";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 
-function live(order: ActivityContext[]): SettingsStreamState {
+/** Settings snapshot with the given views in each panel. */
+function live(left: PanelViewId[], right: PanelViewId[] = ["details"]): SettingsStreamState {
   const snapshot: SettingsSnapshot = {
     status: "ok",
     revision: "0".repeat(64),
     client: "web",
-    values: { ...DEFAULT_SETTING_VALUES, "activityBar.order": order },
-    sources: { ...DEFAULT_SETTING_SOURCES, "activityBar.order": "file" },
+    values: { ...DEFAULT_SETTING_VALUES, "layout.views": { left, right } },
+    sources: { ...DEFAULT_SETTING_SOURCES, "layout.views": "file" },
     issues: [],
   };
   return { connection: "live", snapshot, ready: true };
 }
 
 const saved = new Response("{}", { status: 200 });
-const sentOrder = (order: ActivityContext[]) => ({
+const sentOrder = (left: PanelViewId[], right: PanelViewId[] = ["details"]) => ({
   method: "PATCH",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ set: { "activityBar.order": order }, client: "web" }),
+  body: JSON.stringify({ set: { "layout.views": { left, right } }, client: "web" }),
 });
 
-/** The contexts' names, top to bottom, as the list shows them. */
-const shownOrder = (canvasElement: HTMLElement) =>
-  within(within(canvasElement).getByRole("list"))
+type PanelName = "Left panel" | "Right panel";
+
+/** View names in display order. */
+const shownOrder = (canvasElement: HTMLElement, panel: PanelName = "Left panel") =>
+  within(within(canvasElement).getByRole("list", { name: panel }))
     .getAllByRole("listitem")
     .map((item) => item.textContent);
 
 /** The row that shows `name`. */
 const row = (canvasElement: HTMLElement, name: string) => {
-  const item = within(within(canvasElement).getByRole("list"))
+  const item = within(canvasElement)
     .getAllByRole("listitem")
     .find((each) => each.textContent === name);
   if (!item) throw new Error(`No row for ${name}`);
@@ -82,23 +85,23 @@ async function holdAndDrag(
 }
 
 const meta = {
-  title: "Settings/ActivityBarOrderSetting",
+  title: "Settings/LayoutSetting",
   tags: ["autodocs"],
-  component: ActivityBarOrderSetting,
+  component: LayoutSetting,
   render: () => (
     <div className="max-w-2xl">
-      <ActivityBarOrderSetting />
+      <LayoutSetting />
     </div>
   ),
   parameters: {
     docs: {
       description: {
         component:
-          "Settings window → Workspace → Appearance → Activity bar: the Context order row. The activity bar's contexts from the top, each with its icon and two icon buttons, Move up and Move down, whose tooltips give their names and Alt+Up or Alt+Down; the first can't move up and the last can't move down. Restore defaults, with its icon and name, brings back Explorer, Pages, Projects, then Chats. A row also moves as the bar's contexts do: press and hold it for half a second, with a click or a tap, and drag it up or down while the others make room; letting go keeps the new order, and Escape puts it back without closing the Settings window. Alt+Up and Alt+Down on a row's button move the row. Each move saves the whole order through `PATCH /v1/settings` at once. The moved context's button keeps focus, or its other button once it reaches the end, and screen readers hear where it went. A context the saved order leaves out shows last.",
+          "Under Appearance → Layout, View order lists each panel’s views from top to bottom. Use Move up, Move down, Alt+Up, Alt+Down, or hold a row for 500ms and drag it. Escape cancels a drag. Details stays last. Each move saves both lists, keeps focus on the row, and announces the new position. Restore defaults puts Explorer, Pages, Projects, and Chats on the left and Details on the right.",
       },
     },
   },
-} satisfies Meta<typeof ActivityBarOrderSetting>;
+} satisfies Meta<typeof LayoutSetting>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -107,10 +110,13 @@ export const Default: Story = {
   decorators: [withSettings(live(["explorer", "pages", "projects", "chats"]))],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("group", { name: "Context order" })).toBeVisible();
+    await expect(canvas.getByRole("group", { name: "View order" })).toBeVisible();
     await expect(shownOrder(canvasElement)).toEqual(["Explorer", "Pages", "Projects", "Chats"]);
     await expect(canvas.getByRole("button", { name: "Move Explorer up" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Move Chats down" })).toBeDisabled();
+    await expect(shownOrder(canvasElement, "Right panel")).toEqual(["Details"]);
+    await expect(canvas.getByRole("button", { name: "Move Details up" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Move Details down" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Restore defaults" })).toBeDisabled();
     // Move up and Move down show only their arrow; Restore defaults its icon and its name.
     for (const name of ["Move Pages up", "Move Pages down"]) {
@@ -412,8 +418,43 @@ export const RestoreDefaults: Story = {
   },
 };
 
-/** An order that leaves a context out, as one saved before that context existed: it shows last. */
-export const LeftOutContextShowsLast: Story = {
+/** Reorder the right panel without moving Details or changing the left panel. */
+export const MoveInRightPanel: Story = {
+  decorators: [withSettings(live(["projects", "chats"], ["explorer", "pages", "details"]))],
+  beforeEach: withFetch(async () => saved.clone()),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Move Pages down" })).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Move Explorer down" }));
+    await expect(globalThis.fetch).toHaveBeenCalledWith(
+      "/v1/settings",
+      sentOrder(["projects", "chats"], ["pages", "explorer", "details"]),
+    );
+    await expect(shownOrder(canvasElement, "Right panel")).toEqual([
+      "Pages",
+      "Explorer",
+      "Details",
+    ]);
+    await expect(shownOrder(canvasElement)).toEqual(["Projects", "Chats"]);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Explorer moved to position 2 of 2");
+  },
+};
+
+/** Restore defaults returns Details to the empty right panel. */
+export const EmptyRightPanel: Story = {
+  decorators: [withSettings(live(["explorer", "pages", "projects", "chats", "details"], []))],
+  beforeEach: withFetch(async () => saved.clone()),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("This panel is empty")).toBeVisible();
+    await expect(canvas.queryByRole("list", { name: "Right panel" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Restore defaults" }));
+    await expect(shownOrder(canvasElement, "Right panel")).toEqual(["Details"]);
+  },
+};
+
+/** Views missing from the saved layout appear after the saved list views. */
+export const LeftOutViewsShowLast: Story = {
   decorators: [withSettings(live(["pages"]))],
   play: async ({ canvasElement }) => {
     await expect(shownOrder(canvasElement)).toEqual(["Pages", "Explorer", "Projects", "Chats"]);
@@ -439,7 +480,7 @@ export const Offline: Story = {
     const canvas = within(canvasElement);
     await expect(shownOrder(canvasElement)).toEqual(["Pages", "Explorer", "Projects", "Chats"]);
     await expect(canvas.getByRole("button", { name: "Move Explorer up" })).toBeDisabled();
-    await expect(canvas.getByRole("group", { name: "Context order" })).toHaveAccessibleDescription(
+    await expect(canvas.getByRole("group", { name: "View order" })).toHaveAccessibleDescription(
       expect.stringContaining("Unable to connect to the server."),
     );
   },
@@ -460,7 +501,7 @@ export const SaveFails: Story = {
       ),
     );
     await expect(shownOrder(canvasElement)).toEqual(["Explorer", "Pages", "Projects", "Chats"]);
-    await expect(canvas.getByRole("group", { name: "Context order" })).toHaveAccessibleDescription(
+    await expect(canvas.getByRole("group", { name: "View order" })).toHaveAccessibleDescription(
       expect.stringContaining("Unable to connect to the server."),
     );
   },

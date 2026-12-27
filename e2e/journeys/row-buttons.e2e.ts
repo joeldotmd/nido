@@ -18,7 +18,7 @@ test("a row's + makes a Page inside it at once, its hover offers the rest, and â
     await writeFile(nido.at(folder, seed, "page.md"), "# Row seed\n");
     await page.goto(nido.nestPath);
     await page
-      .getByRole("tablist", { name: "Contexts" })
+      .getByRole("tablist", { name: "Left panel views" })
       .getByRole("tab", { name: "Pages" })
       .click();
     const pages = page.getByRole("navigation", { name: "Pages" });
