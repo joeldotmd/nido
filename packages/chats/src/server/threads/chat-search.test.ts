@@ -85,6 +85,17 @@ describe("searchChat", () => {
     expect(search([turn(1, [message("かき")])], "が").total).toBe(0);
   });
 
+  test("finds Korean text typed as separate Jamo", () => {
+    const decomposed = "한국어".normalize("NFD");
+    const answer = search(
+      [turn(1, [message(`파일 ${decomposed}.pdf`), reply("한국어")])],
+      "한국어",
+    );
+    expect(answer.total).toBe(2);
+    expect(marked(answer)).toEqual([decomposed, "한국어"]);
+    expect(search([turn(1, [message(decomposed)])], decomposed).matches).toHaveLength(1);
+  });
+
   test("takes the words as typed, spaces and signs included", () => {
     const turns = [turn(1, [message("a.b a+b  a b")])];
     expect(search(turns, "a.b").total).toBe(1);

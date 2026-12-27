@@ -20,6 +20,11 @@ function fold(text: string): string {
     .replaceAll("ς", "σ");
 }
 
+// Folding Korean Jamo separately prevents NFC from joining them into syllables.
+// Search would then miss matches it counted when folding the whole row.
+const letters =
+  /(?:[\u1100-\u1112][\u1161-\u1175][\u11a8-\u11c2]?|[\uac00-\ud7a3][\u11a8-\u11c2]|\P{M})\p{M}*|\p{M}+/gu;
+
 /**
  * Map each UTF-16 unit in the folded text back to the start of its original letter.
  * The extra entry at the end lets a highlight include trailing accents on the last letter.
@@ -27,7 +32,7 @@ function fold(text: string): string {
 function foldWithPlaces(text: string): { folded: string; places: number[] } {
   let folded = "";
   const places: number[] = [];
-  for (const { 0: letter, index } of text.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+  for (const { 0: letter, index } of text.matchAll(letters)) {
     const piece = fold(letter);
     folded += piece;
     for (let at = 0; at < piece.length; at += 1) places.push(index);
