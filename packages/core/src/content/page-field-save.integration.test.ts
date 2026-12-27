@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { parseFrontmatter } from "../utils/frontmatter.js";
 import { createId } from "../utils/id.js";
+import { readCollectionAndCut } from "./fields/collection.js";
 import { readPageFieldsAt, savePageField, type PageFieldSaveRequest } from "./page-field-save.js";
 
 let nest = "";
@@ -130,6 +131,120 @@ describe("an item of a folder whose page.md can't be read", () => {
     // A page that isn't a Collection gives no types without an issue.
     await write("tasks/page.md", "---\ntitle: Tasks\n---\n");
     expect((await readPageFieldsAt(nest, "tasks/fix-login.md")).issues).toEqual([]);
+  });
+});
+
+describe("an item of a Collection that repeats too much through aliases to be read whole", () => {
+  const WHY =
+    "The folder's `page.md` repeats too much through YAML aliases, so some of its fields' types aren't known.";
+  const names = Array.from({ length: 100 }, (_, at) => `f${at}`);
+  /** Put 101 fields between `early` and `late`. All 101 share one list of `count` choices. */
+  const collection = (count: number, views = "") =>
+    `---\n${nidoBlock(
+      [
+        "  collection:",
+        "    fields:",
+        "      early: {type: number}",
+        `      c: {type: single-choice, choices: &c [${Array.from({ length: count }, (_, at) => `{name: n${at}}`).join(", ")}]}`,
+        ...names.map((name) => `      ${name}: {type: single-choice, choices: *c}`),
+        "      late: {type: number}",
+        views,
+      ].join("\n"),
+    )}\n---\n`;
+
+  test("says so, and saves only the fields whose types were read", async () => {
+    await write("tasks/page.md", collection(1500));
+    await write("tasks/fix-login.md", ITEM);
+    const { issues } = await readPageFieldsAt(nest, "tasks/fix-login.md");
+    expect(issues.map((issue) => issue.message)).toEqual([WHY]);
+    for (const [name, value] of [
+      ["late", 7],
+      ["late", "abc"],
+      ["f99", "n1"],
+      ["late", null],
+    ] satisfies [string, string | number | null][]) {
+      expect(await save("tasks/fix-login.md", { name, value })).toEqual({
+        status: "refused",
+        reason: "collection-unreadable",
+      });
+    }
+    expect(await read("tasks/fix-login.md")).toBe(ITEM);
+    expect(await save("tasks/fix-login.md", { name: "early", value: "abc" })).toEqual({
+      status: "refused",
+      reason: "doesnt-fit",
+    });
+    expect(await save("tasks/fix-login.md", { name: "early", value: 7 })).toMatchObject({
+      status: "saved",
+    });
+  });
+
+  test("adds no choice that would keep the Collection from being read whole", async () => {
+    const most = collection(200);
+    /** `most` with a choice of `length` characters, to come as close to the read limit as needed. */
+    const nearly = (length: number) =>
+      most.replace(
+        "      late: {type: number}\n",
+        [
+          `      pad: {type: single-choice, choices: [{name: ${"x".repeat(length)}}]}`,
+          "      stage: {type: single-choice, choices: [{name: Open}]}",
+          "      last: {type: single-choice, choices: [{name: Open}]}",
+          "",
+        ].join("\n"),
+      );
+    const isCut = (page: string) => readCollectionAndCut(parseFrontmatter(page)).cut;
+    let [whole, cut] = [1, 50_000];
+    expect([isCut(nearly(whole)), isCut(nearly(cut))]).toEqual([false, true]);
+    while (cut - whole > 1) {
+      const middle = Math.floor((whole + cut) / 2);
+      if (isCut(nearly(middle))) cut = middle;
+      else whole = middle;
+    }
+    await write("tasks/fix-login.md", ITEM);
+    const last = "      last: {type: single-choice, choices: [{name: Open}]}\n";
+    const more = `${last}      more: {type: single-choice, choices: [{name: Open}]}\n`;
+    // Either choice would make Core stop before the end of `last`, also when it already stops
+    // right after it.
+    for (const page of [nearly(whole), nearly(whole).replace(last, more)]) {
+      await write("tasks/page.md", page);
+      for (const name of ["last", "stage"]) {
+        expect(await save("tasks/fix-login.md", { name, value: "Blocked" })).toEqual({
+          status: "refused",
+          reason: "collection-unreadable",
+        });
+        expect(await read("tasks/page.md")).toBe(page);
+        expect(await read("tasks/fix-login.md")).toBe(ITEM);
+      }
+    }
+    expect(await save("tasks/fix-login.md", { name: "last", value: "Open" })).toMatchObject({
+      status: "saved",
+    });
+    // With room for it, the choice is added.
+    await write("tasks/page.md", nearly(whole - 100));
+    expect(await save("tasks/fix-login.md", { name: "stage", value: "Blocked" })).toMatchObject({
+      status: "saved",
+      added: ["Blocked"],
+    });
+  });
+
+  test("saves every field when all were read, also when some views weren't", async () => {
+    const shown = Array.from({ length: 8000 }, () => "b").join(", ");
+    const views = [
+      "    views:",
+      `      - {name: v, layout: list, show: &s [${shown}]}`,
+      ...names.map((name) => `      - {name: ${name}, layout: list, show: *s}`),
+    ].join("\n");
+    for (const page of [collection(20), collection(20, views)]) {
+      await write("tasks/page.md", page);
+      await write("tasks/fix-login.md", ITEM);
+      expect((await readPageFieldsAt(nest, "tasks/fix-login.md")).issues).toEqual([]);
+      expect(await save("tasks/fix-login.md", { name: "late", value: "abc" })).toEqual({
+        status: "refused",
+        reason: "doesnt-fit",
+      });
+      expect(await save("tasks/fix-login.md", { name: "late", value: 7 })).toMatchObject({
+        status: "saved",
+      });
+    }
   });
 });
 

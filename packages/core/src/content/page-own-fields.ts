@@ -31,6 +31,7 @@ import {
   collectionOf,
   fieldsOf,
   frontmatterOf,
+  knowsType,
   NO_FRONTMATTER,
   type PageFieldOptions,
   type StartedFrom,
@@ -74,9 +75,9 @@ export type PageFieldChangeRequest = StartedFrom & {
  * break, a name another field or a value already has, a field the page doesn't define itself, a
  * change other than removing its own copy of a field its Collection defines (the Collection's field
  * wins), choices sent that can't be read (one with no name or named twice, a status with no group,
- * none for a status, or a field that doesn't take choices), a change that isn't one, such as an
- * unknown type, sent as data, or a `page.md` in the page's folder that can't be read, so its
- * Collection's fields aren't known.
+ * none for a status, or a field that doesn't take choices), an invalid change
+ * such as an unknown type, or an incomplete or failed read of the folder's
+ * `page.md` that leaves us unsure whether the Collection defines this field.
  */
 export type PageFieldChangeRefusal =
   | FrontmatterEditRefusal
@@ -388,11 +389,12 @@ export async function changePageField(
     request.writeAnyway ?? false,
     options,
     async (file, pagePath): Promise<PageRewrite<Changed, PageFieldChangeOutcome>> => {
-      const collection = await collectionOf(nestRoot, pagePath, fs);
-      if (collection === "unreadable") {
+      const found = await collectionOf(nestRoot, pagePath, fs);
+      const { change } = request;
+      if (found === "unreadable" || (isFieldChange(change) && !knowsType(found, change.name))) {
         return { answer: { status: "refused", reason: "collection-unreadable" } };
       }
-      return changePageFieldText(file, request, collection);
+      return changePageFieldText(file, request, found.collection);
     },
   );
   if ("saved" in result) return { status: "saved", ...result.saved, revision: result.revision };

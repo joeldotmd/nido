@@ -12,7 +12,7 @@ import { isReadOnlyMode, leadingBom } from "../filesystem/replace-file.js";
 import { isPlainObject } from "../settings/settings-evaluate.js";
 import { parseFrontmatter } from "../utils/frontmatter.js";
 import { isChatsOwnField } from "./fields/chat-fields.js";
-import { readCollection, type Collection } from "./fields/collection.js";
+import { readCollectionAndCut, type Collection } from "./fields/collection.js";
 import {
   fieldIssue,
   isCalendarDate,
@@ -85,7 +85,9 @@ export type PageFieldSaveOutcome =
   /**
    * Nothing is written: the careful writer's reason, a name that isn't a field (the title, Nido's
    * own block, or one of Chats' own fields on a chat), a value that doesn't fit the field's type,
-   * or a `page.md` in the page's folder that can't be read, so the field's type isn't known.
+   * a field whose type we can't check because we couldn't read all the
+   * field definitions in the folder's `page.md`, or a new choice that would
+   * keep us from reading them all.
    */
   | {
       status: "refused";
@@ -108,17 +110,23 @@ function itemFolder(pagePath: string): string | null {
   return posix.basename(pagePath) === "page.md" ? posix.dirname(folder) : folder;
 }
 
+/** The folder's Collection, if any, and whether the read limit left out any fields. */
+type FolderCollection = ReturnType<typeof readCollectionAndCut>;
+
+const NO_COLLECTION: FolderCollection = { collection: null, cut: false };
+
 /**
- * The Collection the folder of the page at `pagePath` is, or null when it isn't one. "unreadable"
- * when the folder's `page.md` isn't text or its frontmatter can't be parsed, so nothing tells.
+ * Look for the Collection that has the page at `pagePath` as an item. For a page folder's
+ * `page.md`, that's the folder above the page folder. Return "unreadable" if we can't decode
+ * that folder's `page.md` as text or parse its frontmatter.
  */
 export async function collectionOf(
   nestRoot: string,
   pagePath: string,
   fs: PageFileSystem,
-): Promise<Collection | null | "unreadable"> {
+): Promise<FolderCollection | "unreadable"> {
   const folder = itemFolder(pagePath);
-  if (folder === null) return null;
+  if (folder === null) return NO_COLLECTION;
   let bytes: Uint8Array;
   try {
     const target = await resolveSafeContentMutationTarget(
@@ -127,22 +135,33 @@ export async function collectionOf(
       posix.join(folder, "page.md"),
     );
     // Only a file is a Collection's page: a link isn't followed, as nowhere else in Core.
-    if ((await fs.stat(target.absolutePath))?.kind !== "file") return null;
+    if ((await fs.stat(target.absolutePath))?.kind !== "file") return NO_COLLECTION;
     bytes = await fs.readBytes(target.absolutePath);
   } catch (error) {
     const code = fileErrorCode(error);
-    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    if (code === "ENOENT" || code === "ENOTDIR") return NO_COLLECTION;
     throw error;
   }
   const text = decodeText(bytes);
   const frontmatter = text === null ? null : frontmatterOf(text);
-  return frontmatter === null ? "unreadable" : readCollection(frontmatter);
+  return frontmatter === null ? "unreadable" : readCollectionAndCut(frontmatter);
+}
+
+/** Can we tell whether the Collection defines this field? */
+export function knowsType(
+  found: FolderCollection | "unreadable",
+  name: string,
+): found is FolderCollection {
+  return found !== "unreadable" && (!found.cut || definesField(found.collection, name));
 }
 
 const UNREADABLE = "The page's frontmatter can't be read, so its fields aren't either.";
 
 const COLLECTION_UNREADABLE =
   "The folder's `page.md` can't be read, so its fields' types aren't known.";
+
+const COLLECTION_CUT =
+  "The folder's `page.md` repeats too much through YAML aliases, so some of its fields' types aren't known.";
 
 export const NO_FRONTMATTER: Frontmatter = { data: {}, matter: "" };
 
@@ -216,10 +235,11 @@ export async function readPageFieldsAt(
     throw new ContentReadError(`Page is not UTF-8 text: "${path}"`, "it isn't valid UTF-8 text");
   }
   const found = await collectionOf(nestRoot, pagePath, fs);
-  const read = fieldsOf(text, found === "unreadable" ? null : found);
+  const read = fieldsOf(text, found === "unreadable" ? null : found.collection);
   // Frontmatter that can't be parsed reads as none: say so, rather than show the fields as empty.
   const issues = [...read.issues];
   if (found === "unreadable") issues.unshift(fieldIssue(null, COLLECTION_UNREADABLE));
+  else if (found.cut) issues.unshift(fieldIssue(null, COLLECTION_CUT));
   if (frontmatterOf(text) === null) issues.unshift(fieldIssue(null, UNREADABLE));
   return { revision: textRevision(text, leadingBom(bytes) !== ""), fields: read.fields, issues };
 }
@@ -333,13 +353,20 @@ async function addCollectionChoices(
     writeAnyway,
     options,
     (file): PageRewrite<null, PageFieldSaveOutcome | null> => {
-      const listed = readCollection(frontmatterOf(file.text) ?? NO_FRONTMATTER)
-        ?.fields.find((field) => field.name === name)
+      const before = readCollectionAndCut(frontmatterOf(file.text) ?? NO_FRONTMATTER);
+      const listed = before.collection?.fields
+        .find((field) => field.name === name)
         ?.choices.map((choice) => choice.name);
       const missing = added.filter((choice) => !listed?.includes(choice));
       if (missing.length === 0) return { answer: null };
       const made = withChoices(file.text, path, missing);
       if (!made.ok) return { answer: { status: "refused", reason: made.reason } };
+      // Don't add a choice that makes Core stop before a field it reads now.
+      const after = readCollectionAndCut(frontmatterOf(made.text) ?? NO_FRONTMATTER);
+      const losesField =
+        (after.cut && !before.cut) ||
+        before.collection?.fields.some((field) => !definesField(after.collection, field.name));
+      if (losesField) return { answer: UNREADABLE_COLLECTION };
       return { write: made.text, saved: null };
     },
   );
@@ -410,8 +437,9 @@ export async function savePageField(
     options,
     async (file, pagePath): Promise<FieldRewrite> => {
       written = pagePath;
-      const collection = await collectionOf(nestRoot, pagePath, fs);
-      if (collection === "unreadable") return { answer: UNREADABLE_COLLECTION };
+      const found = await collectionOf(nestRoot, pagePath, fs);
+      if (!knowsType(found, request.name)) return { answer: UNREADABLE_COLLECTION };
+      const { collection } = found;
       const planned = withAdded(savePageFieldText(file, request, collection), addedChoices);
       if (!("write" in planned)) return planned;
       // A choice the Collection's field doesn't list is added to it first, once the value is
@@ -443,8 +471,8 @@ export async function savePageField(
       if (failed !== null) return { answer: failed };
       addedChoices.push(...added);
       const now = await collectionOf(nestRoot, pagePath, fs);
-      if (now === "unreadable") return { answer: UNREADABLE_COLLECTION };
-      return withAdded(savePageFieldText(file, request, now), addedChoices);
+      if (!knowsType(now, request.name)) return { answer: UNREADABLE_COLLECTION };
+      return withAdded(savePageFieldText(file, request, now.collection), addedChoices);
     },
   );
   if ("saved" in result) return { status: "saved", ...result.saved, revision: result.revision };
