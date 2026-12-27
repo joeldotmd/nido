@@ -78,7 +78,11 @@ export async function listUnfinishedTransfers(
       // it has finished.
       const tx = await peekTransferTransaction(fs, root, id);
       if (!tx) continue;
-      transfers.push({ ...unfinishedTransfer(tx, id), running: await isTransferRunning(tx) });
+      const running = await isTransferRunning(tx);
+      // A transfer can finish between reading its record and checking who’s running it.
+      // If the record is gone, there’s nothing left to finish.
+      if (!running && !(await peekTransferTransaction(fs, root, id))) continue;
+      transfers.push({ ...unfinishedTransfer(tx, id), running });
     } catch (error) {
       unreadable.push({
         id,

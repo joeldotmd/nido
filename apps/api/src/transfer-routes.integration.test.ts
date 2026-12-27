@@ -66,12 +66,15 @@ type FileSystem = typeof nodeFileSystem;
 /** The file system a run gets, by the move's ID. Node's unless a test sets one. */
 let runFs: (id: string) => FileSystem = () => nodeFileSystem;
 
+/** The Nests with a move or a finish running in the app `appWithRunFs` made. */
+let movingNests = new Set<string>();
+
 /** An app with the move and transfer routes, as the API registers them, whose runs use `runFs`. */
 async function appWithRunFs(fs: (id: string) => FileSystem): Promise<void> {
   runFs = fs;
   await app.close();
   app = Fastify();
-  const movingNests = new Set<string>();
+  movingNests = new Set<string>();
   const idMaps = { forget() {} };
   await registerMoveRoutes(app, {
     homePath,
@@ -185,10 +188,13 @@ async function settledList(): Promise<UnfinishedTransfers> {
   throw new Error("The finish didn't end");
 }
 
-/** Previews and runs `trip` to `archive/trip`, which stops where `when` says. Returns its ID. */
-async function stoppedMove(when: (progress: TransferProgressReport) => boolean) {
+/** Previews and runs `trip` to `archive/trip`, or `payload`, which stops where `when` says. Returns its ID. */
+async function stoppedMove(
+  when: (progress: TransferProgressReport) => boolean,
+  payload: object = { from: "trip", to: "archive/trip" },
+) {
   await appWithRunFs((id) => actingAt(id, when, "stop"));
-  const id = await previewed({ from: "trip", to: "archive/trip" });
+  const id = await previewed(payload);
   expect((await runMove(id)).statusCode).toBe(202);
   const state = await ran(id);
   runFs = () => nodeFileSystem;
@@ -288,6 +294,70 @@ describe("POST /v1/nests/:nestId/transfers/:id/recover", () => {
     await expectMoved();
     expect((await runMove(other)).statusCode).toBe(202);
     expect(await ran(other)).toMatchObject({ state: "complete" });
+  });
+
+  // Let the first move finish while Core reads the second record. By then Core
+  // has made its last check of the first record, so only the API knows the move
+  // was running when the request started.
+  test("lists a finish that ends while the list is read as running, not as unfinished", async () => {
+    const { id } = await stoppedMove((p) => p.stage === "removing-source");
+    await writeFile(join(nest.path, "inbox/other.md"), "other\n");
+    const { id: other } = await stoppedMove((p) => p.stage === "removing-source", {
+      from: "inbox/other.md",
+      to: "other.md",
+    });
+    // The finish waits to start until the list has read its record.
+    let start = () => {};
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const recoverNow = core.recoverContentTransfer;
+    const recovering = spyOn(core, "recoverContentTransfer").mockImplementation(
+      async (nestRootPath, transferId, options) => {
+        await started;
+        return recoverNow(nestRootPath, transferId, options);
+      },
+    );
+    const listNow = core.listUnfinishedTransfers;
+    let finishedWhileListing = false;
+    try {
+      expect((await recover(id)).statusCode).toBe(202);
+      let readFinishing = false;
+      const listing = spyOn(core, "listUnfinishedTransfers").mockImplementation((nestRootPath) =>
+        listNow(nestRootPath, {
+          fs: {
+            ...nodeFileSystem,
+            async readText(path: string) {
+              const text = await nodeFileSystem.readText(path);
+              if (path.endsWith(`${id}.json`)) readFinishing = true;
+              if (readFinishing && !finishedWhileListing && path.endsWith(`${other}.json`)) {
+                finishedWhileListing = true;
+                start();
+                while (movingNests.has(nest.id)) await Bun.sleep(10);
+              }
+              return text;
+            },
+          },
+        }),
+      );
+      try {
+        expect((await listTransfers()).json<UnfinishedTransfers>().transfers).toEqual([
+          expect.objectContaining({ id, running: true }),
+          expect.objectContaining({ id: other, running: false }),
+        ]);
+      } finally {
+        listing.mockRestore();
+      }
+    } finally {
+      start();
+      recovering.mockRestore();
+    }
+    expect(finishedWhileListing).toBe(true);
+    expect(await settledList()).toEqual({
+      transfers: [expect.objectContaining({ id: other, running: false })],
+      unreadable: [],
+    });
+    await expectMoved();
   });
 
   test("says why a finish didn't, and leaves the move to finish", async () => {
