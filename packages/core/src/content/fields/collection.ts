@@ -8,6 +8,7 @@ import {
   type FieldDefinition,
   type FieldIssue,
 } from "./field-definitions.js";
+import { ReadLimit } from "./read-limit.js";
 import { Spelling, type Frontmatter } from "./spelling.js";
 
 /** A Collection's fields and views, from its own page's `nido.collection`. */
@@ -35,11 +36,12 @@ export function readCollection(page: Frontmatter): Collection | null {
   if (!isPlainObject(collection))
     return unread("The page's `collection` isn't a list of settings.");
   const spelling = new Spelling(page);
-  const fields = readFieldDefinitions(collection.fields, "Collection", spelling);
-  const views = readCollectionViews(collection.views, fields.fields, spelling);
+  const limit = new ReadLimit(page);
+  const fields = readFieldDefinitions(collection.fields, "Collection", spelling, limit);
+  const views = readCollectionViews(collection.views, fields.fields, spelling, limit);
   return {
     fields: fields.fields,
     views: views.views,
-    issues: [...fields.issues, ...views.issues],
+    issues: limit.listed([...fields.issues, ...views.issues], "fields and views"),
   };
 }

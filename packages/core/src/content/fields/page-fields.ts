@@ -28,6 +28,7 @@ import {
   type FieldDefinition,
   type FieldIssue,
 } from "./field-definitions.js";
+import { ReadLimit } from "./read-limit.js";
 import { Spelling, type Frontmatter } from "./spelling.js";
 
 export type FieldValue =
@@ -62,11 +63,45 @@ interface Reading {
   issue: string | null;
 }
 
-/** The value of `field` in `data`, read as its type. */
+/**
+ * A list's choices, each once, or null when an item can't be one. Aliases give the same list to
+ * many fields, so each is read once.
+ */
+class ChoiceLists {
+  private readonly read = new Map<unknown[], string[] | null>();
+
+  constructor(private readonly spelling: Spelling) {}
+
+  choices(list: unknown[]): string[] | null {
+    let choices = this.read.get(list);
+    if (choices === undefined) {
+      choices = this.choicesOf(list);
+      this.read.set(list, choices);
+    }
+    return choices;
+  }
+
+  private choicesOf(list: unknown[]): string[] | null {
+    const choices = new Set<string>();
+    for (const at of list.keys()) {
+      const choice = choiceName(this.spelling.text(list, at));
+      if (choice === null) return null;
+      choices.add(choice);
+    }
+    return [...choices];
+  }
+}
+
+/**
+ * The value of `field` in `data`, read as its type. `checks` counts the choices looked for in
+ * their field's own; once it's reached, a multi choice value reads the same but has no issue.
+ */
 function readValue(
   field: FieldDefinition,
   data: Record<string, unknown>,
   spelling: Spelling,
+  lists: ChoiceLists,
+  checks: ReadLimit,
 ): Reading {
   const written = data[field.name];
   const text = spelling.text(data, field.name);
@@ -112,18 +147,22 @@ function readValue(
     }
     case "multi-choice": {
       // One value alone is a list of one, as other Markdown apps read it.
-      const items = Array.isArray(written)
-        ? written.map((_, at) => spelling.text(written, at))
-        : [text];
-      const choices: string[] = [];
-      for (const item of items) {
-        const choice = choiceName(item);
-        if (choice === null) return doesNotFit(`${name} has an item that isn't a word.`);
-        if (!choices.includes(choice)) choices.push(choice);
+      const alone = choiceName(text);
+      const choices = Array.isArray(written)
+        ? lists.choices(written)
+        : alone === null
+          ? null
+          : [alone];
+      if (choices === null) return doesNotFit(`${name} has an item that isn't a word.`);
+      const value: FieldValue = { kind: "choices", choices };
+      const known = new Set(field.choices.map((choice) => choice.name));
+      const unlisted: string[] = [];
+      for (const choice of choices) {
+        if (!checks.take(choice)) return { value, issue: null };
+        if (!known.has(choice)) unlisted.push(choice);
       }
-      const unlisted = choices.filter((choice) => !listed(choice));
       return {
-        value: { kind: "choices", choices },
+        value,
         issue:
           unlisted.length === 0
             ? null
@@ -147,34 +186,37 @@ export function readPageFields(
   if (!isPlainObject(data)) return { fields: [], issues: [] };
   const spelling = new Spelling(page);
   const nido = nidoBlock(data);
-  const issues: FieldIssue[] = [];
+  const limit = new ReadLimit(page);
+  const checks = new ReadLimit(page);
+  const lists = new ChoiceLists(spelling);
+  let issues: FieldIssue[] = [];
   let own: FieldDefinition[] = [];
   if (nido !== null && Object.hasOwn(nido.block, "fields")) {
     if (nido.known) {
-      const read = readFieldDefinitions(nido.block.fields, "page", spelling);
+      const read = readFieldDefinitions(nido.block.fields, "page", spelling, limit);
       own = read.fields;
-      issues.push(...read.issues);
+      issues = read.issues;
     } else {
       issues.push(fieldIssue(null, UNKNOWN_SCHEMA));
     }
   }
   // An item shares its Collection's fields, so the Collection's type wins.
-  const definitions = [...(collection?.fields ?? [])];
-  for (const field of own) {
-    if (!definitions.some((known) => known.name === field.name)) definitions.push(field);
+  const definitions = new Map<string, FieldDefinition>();
+  for (const field of [...(collection?.fields ?? []), ...own]) {
+    if (!definitions.has(field.name)) definitions.set(field.name, field);
   }
   // A chat's own fields are Chats', not the person's.
-  const names = [
-    ...new Set([...definitions.map((field) => field.name), ...Object.keys(data).filter(isField)]),
-  ].filter((name) => !isChatsOwnField(data, name));
+  const names = [...new Set([...definitions.keys(), ...Object.keys(data).filter(isField)])].filter(
+    (name) => !isChatsOwnField(data, name),
+  );
   const fields = names.map((name): PageField => {
-    const definition = definitions.find((field) => field.name === name) ?? null;
+    const definition = definitions.get(name) ?? null;
     const written = Object.hasOwn(data, name) ? data[name] : undefined;
     if (isEmpty(written)) return { name, definition, value: { kind: "empty" } };
     if (definition === null) return { name, definition, value: { kind: "written", written } };
-    const { value, issue } = readValue(definition, data, spelling);
+    const { value, issue } = readValue(definition, data, spelling, lists, checks);
     if (issue !== null) issues.push(fieldIssue(name, issue));
     return { name, definition, value };
   });
-  return { fields, issues };
+  return { fields, issues: limit.listed(issues, "fields", checks.reached) };
 }

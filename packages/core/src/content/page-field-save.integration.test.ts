@@ -170,6 +170,25 @@ describe("setting a field's value", () => {
       expect(await read("tasks/fix-login.md")).toBe(ITEM);
     }
   });
+
+  test("saves a value on a page where many fields share a long list by alias", async () => {
+    const names = Array.from({ length: 40 }, (_, at) => `f${at}`);
+    const list = Array.from({ length: 1000 }, (_, at) => `name${at}`).join(", ");
+    const fields = [
+      ...names.map((name) => `    ${name}: {type: multi-choice}`),
+      "    due: {type: date}",
+      "    count: {type: number}",
+    ];
+    await write(
+      "shared.md",
+      `---\nlist: &l [${list}]\n${names.map((name) => `${name}: *l`).join("\n")}\ndue: 2027-01-15\ncount: 3\n${nidoBlock(`  fields:\n${fields.join("\n")}\n`)}---\n`,
+    );
+    expect(await save("shared.md", { name: "due", value: "2027-02-01" })).toMatchObject({
+      status: "saved",
+    });
+    expect(await save("shared.md", { name: "count", value: 4 })).toMatchObject({ status: "saved" });
+    expect(await read("shared.md")).toContain("due: '2027-02-01'\ncount: 4\n");
+  });
 });
 
 describe("a choice the field doesn't list", () => {

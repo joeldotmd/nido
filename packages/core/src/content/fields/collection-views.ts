@@ -24,6 +24,7 @@ import {
   type FieldDefinition,
   type FieldIssue,
 } from "./field-definitions.js";
+import type { ReadLimit } from "./read-limit.js";
 import type { Spelling } from "./spelling.js";
 
 export type ViewLayout = "list" | "table" | "board";
@@ -93,14 +94,40 @@ const isOneOf = <Value extends string>(values: readonly Value[], value: unknown)
  */
 const MAX_FILTER_PARTS = 1000;
 
+/** The Collection's fields and their choices, each found by name. */
+class FieldsByName {
+  private readonly fields = new Map<string, FieldDefinition>();
+  private readonly choices = new Map<FieldDefinition, ReadonlySet<string>>();
+
+  constructor(fields: readonly FieldDefinition[]) {
+    for (const field of fields) {
+      if (!this.fields.has(field.name)) this.fields.set(field.name, field);
+    }
+  }
+
+  get(name: string): FieldDefinition | undefined {
+    return this.fields.get(name);
+  }
+
+  hasChoice(field: FieldDefinition, name: string): boolean {
+    let names = this.choices.get(field);
+    if (names === undefined) {
+      names = new Set(field.choices.map((choice) => choice.name));
+      this.choices.set(field, names);
+    }
+    return names.has(name);
+  }
+}
+
 /** Reads one view's parts, pushing an issue for each part left out. */
 class ViewReader {
   private filterParts = 0;
 
   constructor(
     private readonly view: string,
-    private readonly fields: readonly FieldDefinition[],
+    private readonly fields: FieldsByName,
     private readonly spelling: Spelling,
+    private readonly limit: ReadLimit,
     private readonly issues: FieldIssue[],
   ) {}
 
@@ -119,18 +146,19 @@ class ViewReader {
   private field(holder: object, key: string | number, doing: string): FieldDefinition | null {
     const written: unknown = Object.getOwnPropertyDescriptor(holder, key)?.value;
     const name = typeof written === "string" ? written : choiceName(written);
+    if (!this.limit.take(name)) return null;
     if (name === null) {
       this.problem(`${doing} ${this.spelling.shown(holder, key)}, which isn't a field's name.`);
       return null;
     }
-    const field = this.fields.find((known) => known.name === name);
+    const field = this.fields.get(name);
     if (!field) this.problem(`${doing} \`${name}\`, which the Collection doesn't have.`);
     return field ?? null;
   }
 
   /** Whether `name` is already in `taken`, with an issue when it is. */
-  private twice(name: string, taken: readonly string[], doing: string): boolean {
-    if (!taken.includes(name)) return false;
+  private twice(name: string, taken: ReadonlySet<string>, doing: string): boolean {
+    if (!taken.has(name)) return false;
     this.problem(`${doing} \`${name}\` twice; the first is kept.`);
     return true;
   }
@@ -166,7 +194,7 @@ class ViewReader {
       case "single-choice":
       case "status": {
         const name = choiceName(text);
-        if (name !== null && field.choices.some((choice) => choice.name === name)) {
+        if (name !== null && this.fields.hasChoice(field, name)) {
           return { value: name };
         }
         return `${shown}, which isn't one of its ${field.type === "status" ? "statuses" : "choices"}`;
@@ -181,13 +209,16 @@ class ViewReader {
     const field = this.field(written, "field", "filters on");
     if (!field) return null;
     const [op] = ops;
-    if (op === undefined || ops.length > 1 || Object.keys(written).length !== 2) {
+    const keys = this.limit.keysOf(written);
+    if (this.limit.reached) return null;
+    if (op === undefined || ops.length > 1 || keys.length !== 2) {
       this.problem(
         `has a condition on \`${field.name}\` that needs one of ${anyOfCode(FILTER_OPS)}.`,
       );
       return null;
     }
     const value = written[op];
+    if (!this.limit.take(value)) return null;
     const looks = `looks for \`${field.name}\``;
     if (op === "in-group" || op === "not-in-group") {
       if (field.type !== "status") {
@@ -208,7 +239,7 @@ class ViewReader {
         this.problem(`${looks} with \`has\`, which only a multi choice field takes.`);
         return null;
       }
-      if (name === null || !field.choices.some((choice) => choice.name === name)) {
+      if (name === null || !this.fields.hasChoice(field, name)) {
         this.problem(
           `${looks} to have ${this.spelling.shown(written, op)}, which isn't one of its choices.`,
         );
@@ -244,7 +275,8 @@ class ViewReader {
       this.problem("has a filter that isn't `all:` or `any:` with a list of conditions.");
       return null;
     }
-    const keys = Object.keys(written);
+    const keys = this.limit.keysOf(written);
+    if (this.limit.reached) return null;
     const [match] = keys;
     const parts = match === undefined ? undefined : written[match];
     if (keys.length !== 1 || (match !== "all" && match !== "any") || !Array.isArray(parts)) {
@@ -255,7 +287,7 @@ class ViewReader {
     const within = [...holders, written];
     for (const part of parts) {
       this.filterParts += 1;
-      if (this.filterParts > MAX_FILTER_PARTS) return null;
+      if (this.filterParts > MAX_FILTER_PARTS || !this.limit.take()) return null;
       if (isPlainObject(part) && ("all" in part || "any" in part)) {
         if (within.includes(part)) {
           this.problem("has a filter with a group that holds itself.");
@@ -280,14 +312,15 @@ class ViewReader {
       return [];
     }
     const sorts: ViewSort[] = [];
+    const sorted = new Set<string>();
     for (const sort of written) {
+      if (!this.limit.take()) break;
       if (!isPlainObject(sort)) {
         this.problem("has a sort that isn't `{field: …, order: …}`.");
         continue;
       }
       const field = this.field(sort, "field", "sorts by");
       if (!field) continue;
-      const sorted = sorts.map((kept) => kept.field);
       if (this.twice(field.name, sorted, "sorts by")) continue;
       const order = sort.order ?? "ascending";
       if (order !== "ascending" && order !== "descending") {
@@ -296,6 +329,7 @@ class ViewReader {
         );
         continue;
       }
+      sorted.add(field.name);
       sorts.push({ field: field.name, order });
     }
     return sorts;
@@ -318,20 +352,25 @@ class ViewReader {
       this.problem("has a `show` that isn't a list of fields.");
       return [];
     }
-    const shown: string[] = [];
+    const shown = new Set<string>();
     for (const at of written.keys()) {
+      if (this.limit.reached) break;
       const field = this.field(written, at, "shows");
-      if (field && !this.twice(field.name, shown, "shows")) shown.push(field.name);
+      if (field && !this.twice(field.name, shown, "shows")) shown.add(field.name);
     }
-    return shown;
+    return [...shown];
   }
 }
 
-/** The views in `written`, a `views:` value, checked against the Collection's `fields`. */
+/**
+ * The views in `written`, a `views:` value, checked against the Collection's `fields`. Stops once
+ * `limit` is reached.
+ */
 export function readCollectionViews(
   written: unknown,
   fields: readonly FieldDefinition[],
   spelling: Spelling,
+  limit: ReadLimit,
 ): { views: CollectionView[]; issues: FieldIssue[] } {
   const views: CollectionView[] = [];
   const issues: FieldIssue[] = [];
@@ -342,13 +381,16 @@ export function readCollectionViews(
     issue(null, "The Collection's `views` aren't a list of views.");
     return { views, issues };
   }
+  const byName = new FieldsByName(fields);
   for (const view of written) {
+    if (!limit.take()) break;
     if (!isPlainObject(view)) {
       issue(null, "A view isn't a list of settings, such as `{name: All, layout: table}`.");
       continue;
     }
     // A name that reads as a number or `true`/`false` is its text; spaces at its ends aren't kept.
     const name = (choiceName(spelling.text(view, "name")) ?? "").trim();
+    if (!limit.take(name)) break;
     if (name === "") {
       issue(null, "A view has no name.");
       continue;
@@ -372,15 +414,17 @@ export function readCollectionViews(
       issue(name, `The view ${name} is named twice; the first is kept.`);
       continue;
     }
-    const reader = new ViewReader(name, fields, spelling, issues);
-    views.push({
+    const reader = new ViewReader(name, byName, spelling, limit, issues);
+    const read: CollectionView = {
       name,
       layout,
       group: reader.group(view),
       filter: view.filter === undefined || view.filter === null ? null : reader.filter(view.filter),
       sort: reader.sort(view.sort),
       show: reader.show(view.show),
-    });
+    };
+    if (limit.reached) break;
+    views.push(read);
   }
   return { views, issues };
 }

@@ -11,6 +11,7 @@
 // stays as it is.
 
 import { isPlainObject } from "../../settings/settings-evaluate.js";
+import type { ReadLimit } from "./read-limit.js";
 import type { Spelling } from "./spelling.js";
 
 /** The types Nido reads now. Date and time, email, phone, person and the rest come later. */
@@ -136,15 +137,18 @@ function readChoices(
   type: FieldType,
   written: unknown,
   spelling: Spelling,
+  limit: ReadLimit,
   issues: FieldIssue[],
 ) {
   const choices: FieldChoice[] = [];
+  const names = new Set<string>();
   if (written === undefined || written === null) return choices;
   if (!Array.isArray(written)) {
     issues.push(fieldIssue(field, `The field \`${field}\` has \`choices\` that aren't a list.`));
     return choices;
   }
   for (const choice of written) {
+    if (!limit.take()) break;
     if (!isPlainObject(choice)) {
       issues.push(
         fieldIssue(field, `The field \`${field}\` has a choice that isn't \`{name: …}\`.`),
@@ -152,6 +156,7 @@ function readChoices(
       continue;
     }
     const name = choiceName(spelling.text(choice, "name"));
+    if (!limit.take(name, choice.color)) break;
     if (name === null) {
       issues.push(fieldIssue(field, `The field \`${field}\` has a choice with no name.`));
       continue;
@@ -171,7 +176,7 @@ function readChoices(
       }
       group = choice.group;
     }
-    if (choices.some((kept) => kept.name === name)) {
+    if (names.has(name)) {
       issues.push(
         fieldIssue(
           field,
@@ -181,6 +186,7 @@ function readChoices(
       continue;
     }
     const color = typeof choice.color === "string" ? choice.color : null;
+    names.add(name);
     choices.push({ name, group, color });
   }
   return choices;
@@ -207,12 +213,14 @@ function readShow(
 
 /**
  * The fields defined in `written`, a `fields:` value, in the order they're written. `owner` names
- * where they are in the issue for a `fields:` that isn't fields by name.
+ * where they are in the issue for a `fields:` that isn't fields by name. Stops once `limit` is
+ * reached.
  */
 export function readFieldDefinitions(
   written: unknown,
   owner: "Collection" | "page",
   spelling: Spelling,
+  limit: ReadLimit,
 ): { fields: FieldDefinition[]; issues: FieldIssue[] } {
   const fields: FieldDefinition[] = [];
   const issues: FieldIssue[] = [];
@@ -222,6 +230,7 @@ export function readFieldDefinitions(
     return { fields, issues };
   }
   for (const [name, definition] of Object.entries(written)) {
+    if (!limit.take(name)) break;
     const notField = NOT_FIELDS.get(name);
     if (notField !== undefined) {
       issues.push(fieldIssue(name, notField));
@@ -249,8 +258,10 @@ export function readFieldDefinitions(
       continue;
     }
     const choices = choiceTypes.has(type)
-      ? readChoices(name, type, definition.choices, spelling, issues)
+      ? readChoices(name, type, definition.choices, spelling, limit, issues)
       : [];
+    // A field with only some of its choices would call the others unlisted.
+    if (limit.reached) break;
     if (type === "status" && choices.length === 0) {
       issues.push(fieldIssue(name, `The field \`${name}\` has no statuses.`));
       continue;
