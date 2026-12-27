@@ -123,6 +123,24 @@ describe("steps.jsonl", () => {
     expect(saved[0]).toEqual({ ...step(`${turnId}:1`, "all passed"), responseCut: null });
   });
 
+  test("reads only the steps of the turns asked for, and still refuses a newer file", async () => {
+    const other = "0193a3f0-7c4e-7a10-8000-00000000abcd";
+    await saveStep(places, step(`${turnId}:1`));
+    // The other turn mentions the requested ID in both its title and its request.
+    await saveStep(places, {
+      ...step(`${other}:1`),
+      turnId: other,
+      title: `,"turnId":"${turnId}"`,
+      request: `{"a":1,"turnId":"${turnId}"}`,
+    });
+    const ids = async (asked: string) =>
+      (await readSteps(places, new Set([asked]))).map(({ id }) => id);
+    expect(await ids(other)).toEqual([`${other}:1`]);
+    expect(await ids(turnId)).toEqual([`${turnId}:1`]);
+    await writeFile(places.steps, `${JSON.stringify({ version: 2, step: {} })}\n`);
+    await expect(ids(other)).rejects.toThrow("from a newer Nido");
+  });
+
   test("saves at once without losing a step", async () => {
     const ids = Array.from({ length: 10 }, (_, index) => `${turnId}:${index}`);
     await Promise.all(ids.map((id) => saveStep(places, step(id))));

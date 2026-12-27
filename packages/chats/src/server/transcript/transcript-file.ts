@@ -24,6 +24,14 @@ const isOpen = (turn: TranscriptTurn | undefined) =>
   turn?.record.status === "running" || turn?.record.status === "waiting";
 
 /**
+ * Only the last turn can change. Copy it so later writes leave this snapshot intact.
+ */
+function copyOf({ head, turns }: Transcript): Transcript {
+  const last = turns.at(-1);
+  return { head: { ...head }, turns: last ? [...turns.slice(0, -1), structuredClone(last)] : [] };
+}
+
+/**
  * One chat's transcript in its Nest. It writes the whole file through the host's transcript
  * writer when the user's message is sent, at the end of each step, and when the turn ends, and
  * never on a timer: each write is a change the Nest's monitor catalogs. The live text between
@@ -40,13 +48,13 @@ export class TranscriptFile {
     readonly nestId: string,
     transcript: Transcript,
   ) {
-    this.#transcript = structuredClone(transcript);
+    this.#transcript = copyOf(transcript);
     this.path = transcriptPath(transcript.head.id, transcript.head.createdAt);
   }
 
-  /** The transcript as the last write asked for it. */
+  /** Treat this snapshot as read-only. It shares earlier turns with the writer. */
   get transcript(): Transcript {
-    return structuredClone(this.#transcript);
+    return copyOf(this.#transcript);
   }
 
   /** Adds a turn with the user's message. The chat's first message makes the file. */

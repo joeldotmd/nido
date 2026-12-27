@@ -21,20 +21,48 @@ export type ChatMoment = {
   seq: number;
 };
 
+/** Row and thought IDs both start with the turn ID. */
+export const turnIdOf = (itemId: string) => itemId.split(":")[0] ?? "";
+
 /**
- * A window of the chat's timeline, newest first. The turn the live events hold is left out, and
- * `seq` is the number just before its first event, so the stream after `seq` gives that whole turn:
- * the transcript has only part of it, written at the end of each step. Steps take their kind,
- * title, status and times from `steps`, the thread state's `steps.jsonl`, and the agent's thinking
- * comes back from there too, as it isn't a transcript row.
+ * Selects turns that could appear in the window before we load their steps.
+ * Live events supply the current turn. `older` is true if earlier turns remain.
+ */
+export function windowTurns(
+  { transcript, events }: ChatMoment,
+  { before, limit }: TimelineQuery,
+): { turns: TranscriptTurn[]; older: boolean } {
+  const live = events.find((event) => event.type === "turn")?.turn.id;
+  const turns = transcript.turns.filter(({ record }) => record.id !== live);
+  const last =
+    before === undefined
+      ? turns.length - 1
+      : turns.findLastIndex(({ record }) => record.id === turnIdOf(before));
+  // Include the turn containing `before`, but count it as empty. The cursor may be its first row.
+  let start = before === undefined ? last + 1 : last;
+  for (let rows = 0; start > 0 && rows < limit;) {
+    start -= 1;
+    rows += turns[start]?.rows.length ?? 0;
+  }
+  start = Math.max(start, 0);
+  return { turns: turns.slice(start, last + 1), older: start > 0 };
+}
+
+/**
+ * Returns rows newest first. The transcript may contain only part of the live turn,
+ * so `seq` lets the stream replay that turn from its first event.
+ * Only turns from `windowTurns` need saved steps. They supply step details and
+ * thoughts, which have no transcript rows.
  */
 export function timelineWindow(
-  { transcript, events, seq }: ChatMoment,
+  moment: ChatMoment,
   steps: readonly StepRecord[],
-  { before, limit }: TimelineQuery,
+  query: TimelineQuery,
 ): TimelineWindow {
+  const { events, seq } = moment;
+  const { before, limit } = query;
   const live = events.find((event) => event.type === "turn");
-  const turns = transcript.turns.filter(({ record }) => record.id !== live?.turn.id);
+  const { turns, older: olderTurns } = windowTurns(moment, query);
   const byId = new Map(steps.map((step) => [step.id, step]));
   const thoughts = thoughtsByTurn(steps);
   const newestFirst = turns
@@ -55,7 +83,7 @@ export function timelineWindow(
       .filter(({ record }) => shown.has(record.id))
       .map(({ record }) => turnRecord(record)),
     requests: openRequests(events),
-    hasMore: items.length > 0 && older.length > 0,
+    hasMore: items.length > 0 && (olderTurns || older.length > 0),
     seq: live ? live.seq - 1 : seq,
   };
 }

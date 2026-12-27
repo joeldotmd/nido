@@ -356,6 +356,25 @@ describe("TranscriptFile", () => {
     ]);
   });
 
+  test("gives a copy that later writes don't change, and shares the turns that ended", async () => {
+    const { file } = writer();
+    await file.begin({ record: running, agentName: "Claude Code", message: "Why?" });
+    await file.step(running.id, [{ kind: "reply-text", text: "Because" }]);
+    const early = file.transcript;
+    const before = structuredClone(early);
+    await file.step(running.id, [{ kind: "reply-text", text: " of this." }]);
+    await file.end(running.id, { ...finished.record, status: "finished" }, []);
+    await file.begin({
+      record: { ...running, id: "0193a3f0-7c4e-7a10-8000-00000000abcd" },
+      agentName: "Claude Code",
+      message: "Go on",
+    });
+    expect(early).toEqual(before);
+    // Each getter call shares the finished turn and copies the active one.
+    expect(file.transcript.turns[0]).toBe(file.transcript.turns[0]!);
+    expect(file.transcript.turns[1]).not.toBe(file.transcript.turns[1]!);
+  });
+
   test("leaves out text of only spaces, as the reader does, so row IDs match", async () => {
     const { writes, file } = writer();
     await file.begin({ record: running, agentName: "Claude Code", message: "Why?" });

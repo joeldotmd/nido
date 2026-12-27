@@ -41,7 +41,13 @@ import { expandHome, transcriptFolder, transcriptPath } from "../transcript/plac
 import { indexedTranscript, readTranscript } from "../transcript/read";
 import { searchChat } from "./chat-search";
 import { ChatsRequestError } from "./request-error";
-import { openRequests, timelineWindow, type ChatMoment } from "./timeline-window";
+import {
+  openRequests,
+  timelineWindow,
+  turnIdOf,
+  windowTurns,
+  type ChatMoment,
+} from "./timeline-window";
 
 export type ChatThreadsOptions = {
   engine: ChatsEngine;
@@ -167,20 +173,23 @@ export class ChatThreads {
     return this.#head(nestId, this.#entry(index, id), await this.#opened(nestId, id));
   }
 
-  /** A window of the chat's timeline, newest first, which opens the chat. */
+  /** Opens the chat and returns timeline rows, newest first. */
   async timeline(nestId: string, id: string, query: TimelineQuery): Promise<TimelineWindow> {
     const chat = await this.#open(nestId, id);
     chat.wake();
     const moment = chat.live();
-    const steps = await readSteps(this.#places.thread(nestId, id));
+    const { turns } = windowTurns(moment, query);
+    const steps = await readSteps(
+      this.#places.thread(nestId, id),
+      new Set(turns.map(({ record }) => record.id)),
+    );
     return timelineWindow(moment, steps, query);
   }
 
-  /** One step's request and response, by its row's ID. */
+  /** Returns the request and response for a step without starting the chat. */
   async step(nestId: string, id: string, stepId: string): Promise<StepAnswer> {
-    // The chat must exist; reading a step doesn't start it.
     this.#entry(await this.#index(nestId), id);
-    const steps = await readSteps(this.#places.thread(nestId, id));
+    const steps = await readSteps(this.#places.thread(nestId, id), new Set([turnIdOf(stepId)]));
     const step = steps.find((saved) => saved.id === stepId);
     if (!step) throw new ChatsRequestError("step-not-found", "There's no step with that ID.");
     return { step };

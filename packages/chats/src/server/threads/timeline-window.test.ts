@@ -3,13 +3,15 @@ import {
   type ChatsEvent,
   ChatsLimits,
   type PendingRequest,
+  type TimelineItem,
+  type TimelineQuery,
   TimelineWindowSchema,
   type TurnRecord,
 } from "../../contract";
 import type { IndexedTurn } from "../index/records";
 import type { StepRecord } from "../thread-state/steps";
 import type { Transcript } from "../transcript/format";
-import { timelineWindow } from "./timeline-window";
+import { timelineWindow, windowTurns } from "./timeline-window";
 
 const thread = "CONV-0123456789abcdef01234567";
 const first = "0193a2b0-0000-7000-8000-000000000001";
@@ -194,6 +196,52 @@ describe("timelineWindow", () => {
     const oldest = timelineWindow(moment, [step], { before: `${first}:1`, limit: 2 });
     expect(oldest.items.map(({ id }) => id)).toEqual([`${first}:0`]);
     expect(oldest.hasMore).toBe(false);
+  });
+
+  test("pages through many turns without losing or repeating a row, for any window size", () => {
+    const id = (n: number) => `0193a3f0-7c4e-7a10-8000-${String(n).padStart(12, "0")}`;
+    const turns: Transcript["turns"] = Array.from({ length: 9 }, (_, n) => ({
+      record: turn(id(n + 1), true),
+      agentName: "Claude Code",
+      rows: [
+        { kind: "message", text: `Message ${n + 1}` },
+        ...Array.from({ length: n % 4 }, () => ({ kind: "step" as const, title: "Read a.ts" })),
+      ],
+    }));
+    const steps = turns.map(({ record }) => ({
+      ...step,
+      id: `${record.id}:thinking-1`,
+      turnId: record.id,
+      kind: "think" as const,
+      response: "Hmm",
+    }));
+    const moment = { transcript: { ...transcript, turns }, events: [], seq: 7 };
+    const whole = timelineWindow(moment, steps, { limit: 200 });
+    // Each turn adds a message and a thought. The number of steps varies.
+    expect(whole.items).toHaveLength(9 + 9 + 12);
+    expect(whole.hasMore).toBe(false);
+    for (let limit = 1; limit <= 31; limit += 1) {
+      const paged: TimelineItem[] = [];
+      for (let before: string | undefined, more = true; more; before = paged.at(-1)?.id) {
+        const query = { before, limit };
+        const needed = new Set(windowTurns(moment, query).turns.map(({ record }) => record.id));
+        const own = steps.filter(({ turnId }) => needed.has(turnId));
+        const window = timelineWindow(moment, own, query);
+        paged.push(...window.items);
+        more = window.hasMore;
+      }
+      expect(paged).toEqual(whole.items);
+    }
+  });
+
+  test("needs only the turns that fill the window, and none for an unknown item", () => {
+    const moment = { transcript, events: [], seq: 7 };
+    const idsOf = (query: TimelineQuery) =>
+      windowTurns(moment, query).turns.map(({ record }) => record.id);
+    expect(idsOf({ limit: 1 })).toEqual([second]);
+    expect(idsOf({ limit: 2 })).toEqual([first, second]);
+    expect(idsOf({ before: `${first}:3`, limit: 2 })).toEqual([first]);
+    expect(idsOf({ before: "unknown:1", limit: 2 })).toEqual([]);
   });
 
   test("keeps a long reply's to-do list in every window that shows the reply", () => {
