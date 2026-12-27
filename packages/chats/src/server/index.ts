@@ -34,6 +34,7 @@ export {
   type InstallFailure,
   type InstallResult,
 } from "./agents/adapter-install";
+export { Uploads, type ByteBody } from "./attachments/uploads";
 export { supportedAgent } from "./agents/supported-agents";
 export { ChatIndex, type SkippedTranscript } from "./index/chat-index";
 export { openChatIndex, type OpenedChatIndex, type ReadTranscripts } from "./index/open";

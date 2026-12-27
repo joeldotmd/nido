@@ -11,6 +11,7 @@ function postingHost(answer: unknown) {
   const posted: { path: string; body: object }[] = [];
   const host: ChatsHost = {
     get: () => Promise.reject(new Error("Not used here")),
+    postBytes: () => Promise.reject(new Error("Not used here")),
     follow: () => ({ close() {} }),
     post: async (path, body, guard) => {
       posted.push({ path, body });

@@ -1,3 +1,6 @@
+/** Abort with signal. Progress runs from 0 to 1 and can reach 1 before the server replies. */
+export type ByteOptions = { signal?: AbortSignal; onProgress?: (sent: number) => void };
+
 /**
  * What the Chats screens need from the app they're mounted in. The Web app gives its own
  * (`apps/web/src/components/chats/screens-host.ts`); an editor extension or a standalone app later
@@ -9,6 +12,16 @@ export type ChatsHost = {
   get<T>(path: string, guard: (value: unknown) => value is T, signal: AbortSignal): Promise<T>;
   /** Posts `body` to `path` as JSON, its answer checked with `guard`; a failure throws the app's own error. */
   post<T>(path: string, body: object, guard: (value: unknown) => value is T): Promise<T>;
+  /**
+   * Posts `bytes` to `path` as they are, its answer checked with `guard`; a failure throws the app's
+   * own error. `onProgress` gets how much has been sent, from 0 to 1.
+   */
+  postBytes<T>(
+    path: string,
+    bytes: Blob,
+    guard: (value: unknown) => value is T,
+    options?: ByteOptions,
+  ): Promise<T>;
   /**
    * Follows the server-sent events at the path `path()` gives, read again each time the stream
    * opens anew, until closed. Each named event's data goes to its handler as sent.

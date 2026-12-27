@@ -120,6 +120,7 @@ describe("following a chat", () => {
         return answer;
       },
       post: () => Promise.reject(new Error("Not used here")),
+      postBytes: () => Promise.reject(new Error("Not used here")),
       follow(at, events) {
         path = at;
         opened.push(at());

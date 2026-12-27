@@ -4,6 +4,7 @@ import { ChatsLimits } from "@nido/chats/contract";
 import { ChatsRequestError, type ChatsRequestErrorCode } from "@nido/chats/server";
 import type { ChatsServiceHealth } from "@nido/core";
 import Fastify, { type FastifyInstance } from "fastify";
+import { acceptByteBodies } from "./byte-body.js";
 
 export type ChatsServerOptions = {
   /**
@@ -28,6 +29,7 @@ const errorStatus: Record<ChatsRequestErrorCode, number> = {
   "model-not-offered": 409,
   "program-not-installed": 409,
   "folder-not-found": 400,
+  "too-large": 413,
   "invalid-request": 400,
 };
 
@@ -70,6 +72,7 @@ export async function listenChatsServer(
     }
     return reply.code(500).send({ error: { code: "internal-error" } });
   });
+  acceptByteBodies(app);
   register(app);
   app.setNotFoundHandler(async (_request, reply) =>
     reply.code(404).send({ error: "not-found", message: "There's no such route." }),

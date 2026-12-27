@@ -34,6 +34,8 @@ import {
   type ChatsServiceAnswer,
   type ChatsServiceClient,
 } from "./chats-service-client.js";
+import { registerChatsAttachmentsRoute } from "./chats-attachments-route.js";
+import { acceptByteBodies } from "./chats-byte-body.js";
 import { registerChatsSearchRoute } from "./chats-search-route.js";
 import { withRegisteredNest } from "./registered-nest.js";
 
@@ -212,6 +214,10 @@ export async function registerChatsRoutes(
   });
 
   registerChatsSearchRoute(app, chats, pass);
+  await app.register(async (scope) => {
+    acceptByteBodies(scope);
+    registerChatsAttachmentsRoute(scope, chats, pass);
+  });
 
   app.get("/v1/nests/:nestId/chats/threads/:id/steps/:stepId", async (request, reply) => {
     const params = checked(StepParamsSchema, request.params, reply);

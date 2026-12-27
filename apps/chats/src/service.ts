@@ -9,6 +9,7 @@ import {
   AgentInstalls,
   ChatsEngine,
   ChatThreads,
+  Uploads,
   type AgentInstallsOptions,
   type EngineLogEvent,
 } from "@nido/chats/server";
@@ -76,6 +77,8 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
   // The lock is held, so no install runs: an install's temporary folder here is from one that
   // stopped part way.
   await installs.removeLeftovers().catch(() => {});
+  const uploads = new Uploads(chatsStatePlaces(options.stateFolder).uploads);
+  await uploads.start().catch(() => {});
   const health: ChatsServiceHealth = {
     schema: "nido.chats-service-health.v1",
     pid: process.pid,
@@ -91,7 +94,7 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     server = await listenChatsServer(
       places.socket,
       () => health,
-      (app) => registerChatsRoutes(app, { threads, agents, installs }),
+      (app) => registerChatsRoutes(app, { threads, agents, installs, uploads }),
       { dateHeader: options.dateHeader },
     );
     try {
@@ -113,6 +116,7 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     stop() {
       stopped ??= (async () => {
         try {
+          uploads.close();
           await server.close();
           await installs.close();
           await engine.close();

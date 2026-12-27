@@ -1,6 +1,6 @@
 import type { ChatsHost } from "@nido/chats/client";
 import { useMemo } from "react";
-import { apiGet, apiSend } from "@/api/api-client";
+import { apiGet, apiSend, apiSendBytes } from "@/api/api-client";
 import { nestPath } from "@/api/content-queries";
 import { followEventStream } from "@/api/event-stream";
 
@@ -13,6 +13,8 @@ export function useChatsHost(nestId: string): ChatsHost {
     () => ({
       get: (path, guard, signal) => apiGet(nestPath(nestId, path), guard, { signal }),
       post: (path, body, guard) => apiSend("POST", nestPath(nestId, path), body, guard),
+      postBytes: (path, bytes, guard, options) =>
+        apiSendBytes(nestPath(nestId, path), bytes, guard, options),
       follow: (path, events) =>
         followEventStream(() => nestPath(nestId, path()), {
           events: Object.fromEntries(

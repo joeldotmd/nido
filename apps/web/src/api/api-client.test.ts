@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiGet, apiSend, KEEPALIVE_LIMIT } from "./api-client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, apiGet, apiSend, apiSendBytes, KEEPALIVE_LIMIT } from "./api-client";
 import { apiConnection } from "./api-connection";
 import { isNestList } from "./api-guards";
 
@@ -118,5 +118,90 @@ describe("apiSend", () => {
     expect(keepalive()).toBeUndefined();
     await apiSend("POST", "/v1/nests", { path: "a" }, isNestList);
     expect(keepalive()).toBeUndefined();
+  });
+});
+
+describe("apiSendBytes", () => {
+  /** Stands in for the browser's request, which each test ends by hand. */
+  class FakeRequest extends EventTarget {
+    static last: FakeRequest;
+    upload = new EventTarget();
+    status = 0;
+    responseText = "";
+    sent: unknown[] = [];
+    constructor() {
+      super();
+      FakeRequest.last = this;
+    }
+    open(...args: unknown[]) {
+      this.sent.push(args);
+    }
+    setRequestHeader(...args: unknown[]) {
+      this.sent.push(args);
+    }
+    send(body: unknown) {
+      this.sent.push(body);
+    }
+    abort() {
+      this.end("abort");
+    }
+    end(event: string, status = 0, body = "") {
+      this.status = status;
+      this.responseText = body;
+      this.dispatchEvent(new Event(event));
+      this.dispatchEvent(new Event("loadend"));
+    }
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("XMLHttpRequest", FakeRequest);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const bytes = new Blob(["abc"], { type: "text/plain" });
+
+  it("sends the bytes as they are, says how much has gone, and checks the answer", async () => {
+    const onProgress = vi.fn();
+    const sent = apiSendBytes("/v1/x", bytes, isNestList, { onProgress });
+    const request = FakeRequest.last;
+    expect(request.sent).toEqual([
+      ["POST", "/v1/x"],
+      ["content-type", "application/octet-stream"],
+      bytes,
+    ]);
+    request.upload.dispatchEvent(new ProgressEvent("progress", { loaded: 1, total: 4 }));
+    expect(onProgress).toHaveBeenCalledExactlyOnceWith(0.25);
+    request.end("load", 200, JSON.stringify({ nests: [] }));
+    await expect(sent).resolves.toEqual({ nests: [] });
+  });
+
+  it("fails as the other requests do", async () => {
+    const refused = failure(apiSendBytes("/v1/x", bytes, isNestList));
+    const error = { code: "too-large", message: "Larger than 20 MB." };
+    FakeRequest.last.end("load", 413, JSON.stringify({ error }));
+    expect(await refused).toMatchObject({ kind: "refused", status: 413, ...error });
+
+    const unexpected = failure(apiSendBytes("/v1/x", bytes, isNestList));
+    FakeRequest.last.end("load", 200, "not JSON");
+    expect(await unexpected).toMatchObject({ kind: "server" });
+
+    const lost = failure(apiSendBytes("/v1/x", bytes, isNestList));
+    FakeRequest.last.end("error");
+    expect(await lost).toMatchObject({ kind: "unreachable", status: null });
+    expect(apiConnection.getState()).toBe("unreachable");
+  });
+
+  it("stops when it's canceled, and isn't a lost connection then", async () => {
+    apiConnection.report("live");
+    const controller = new AbortController();
+    const canceled = apiSendBytes("/v1/x", bytes, isNestList, { signal: controller.signal });
+    controller.abort();
+    await expect(canceled).rejects.toBe(controller.signal.reason);
+    await expect(
+      apiSendBytes("/v1/x", bytes, isNestList, { signal: controller.signal }),
+    ).rejects.toBe(controller.signal.reason);
+    expect(apiConnection.getState()).toBe("live");
   });
 });

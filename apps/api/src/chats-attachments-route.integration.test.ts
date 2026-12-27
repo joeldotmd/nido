@@ -1,0 +1,158 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AttachmentSchema, ChatsLimits } from "@nido/chats/contract";
+import { chatsStatePlaces } from "@nido/core";
+import { buildSampleHome } from "@nido/core/testing";
+import type { FastifyInstance } from "fastify";
+import { createApiApp } from "./app.js";
+import { listenLocally } from "./testing/event-stream.js";
+import { startFakeChatsService, type FakeChatsService } from "./testing/fake-chats-service.js";
+
+let dir: string;
+let homePath: string;
+let stateFolder: string;
+let service: FakeChatsService;
+let app: FastifyInstance;
+let baseUrl: string;
+let route: string;
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "nido-api-attachments-"));
+  const home = await buildSampleHome(dir, { variant: "demo" });
+  // Short, so the socket's path stays under macOS's limit.
+  stateFolder = await mkdtemp(join(tmpdir(), "nc-"));
+  homePath = home.homePath;
+  service = await startFakeChatsService(homePath, stateFolder);
+  app = await createApiApp({ homePath, chatsSocket: service.socket });
+  baseUrl = await listenLocally(app);
+  route = `/v1/nests/${home.nests[0]!.id}/chats/attachments`;
+});
+
+afterAll(async () => {
+  await app.close();
+  await service.stop();
+  await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  await rm(stateFolder, { recursive: true, force: true, maxRetries: 5 });
+});
+
+const uploads = () => chatsStatePlaces(stateFolder).uploads;
+const uploaded = () => readdir(uploads()).catch(() => []);
+
+async function upload(name: string, body: Uint8Array | string, type = "application/octet-stream") {
+  const response = await fetch(`${baseUrl}${route}?${new URLSearchParams({ name })}`, {
+    method: "POST",
+    headers: { "content-type": type },
+    body,
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+/** Sends a request's head and `sent`, then answers with what came back, or null when it hung up. */
+function raw(
+  headers: string[],
+  sent: string,
+  leaveAfter?: () => Promise<void>,
+): Promise<string | null> {
+  const { hostname, port } = new URL(baseUrl);
+  return new Promise((resolve, reject) => {
+    let text = "";
+    const connection = connect(Number(port), hostname, () => {
+      const head = [`POST ${route}?name=a.bin HTTP/1.1`, `Host: ${hostname}:${port}`, ...headers];
+      connection.write(`${head.join("\r\n")}\r\n\r\n${sent}`);
+      void leaveAfter?.().then(() => connection.destroy());
+    });
+    connection.on("data", (chunk) => {
+      text += chunk.toString();
+      if (text.includes("\r\n\r\n")) {
+        connection.destroy();
+        resolve(text);
+      }
+    });
+    connection.on("error", reject);
+    connection.on("close", () => resolve(text || null));
+  });
+}
+
+describe("attaching a file", () => {
+  test("keeps every byte of the largest file", async () => {
+    const bytes = Buffer.alloc(ChatsLimits.attachmentBytes);
+    for (let index = 0; index < bytes.length; index += 1) bytes[index] = (index * 31) % 251;
+    const { status, body } = await upload("big.bin", bytes);
+    expect(status).toBe(200);
+    const { id, ...rest } = AttachmentSchema.parse(body);
+    expect(rest).toEqual({ name: "big.bin", kind: "file", size: bytes.length });
+    expect(Buffer.compare(await readFile(join(uploads(), id, "file")), bytes)).toBe(0);
+  }, 20_000);
+
+  test("takes an empty file, and only the last part of a name", async () => {
+    expect(await upload("../../etc/pass wd.txt", "")).toMatchObject({
+      status: 200,
+      body: { name: "pass wd.txt", kind: "file", size: 0 },
+    });
+    expect(await upload("C:\\photos\\Übersicht.png", "x")).toMatchObject({
+      status: 200,
+      body: { name: "Übersicht.png" },
+    });
+  });
+
+  test("refuses a file over the limit before its bytes arrive", async () => {
+    const before = await uploaded();
+    const answer = await raw(
+      [
+        "Content-Type: application/octet-stream",
+        `Content-Length: ${ChatsLimits.attachmentBytes + 1}`,
+      ],
+      "",
+    );
+    expect(answer).toStartWith("HTTP/1.1 413");
+    expect(answer).toContain('"code":"too-large"');
+    expect(await uploaded()).toEqual(before);
+  });
+
+  test("refuses a name with no file in it, another type and an unknown length", async () => {
+    for (const name of ["", "a/..", "a/"]) {
+      expect((await upload(name, "x")).status).toBe(400);
+    }
+    expect(await upload("a.json", "{}", "application/json")).toMatchObject({
+      status: 400,
+      body: { error: { code: "invalid-request" } },
+    });
+    const chunked = await raw(
+      ["Content-Type: application/octet-stream", "Transfer-Encoding: chunked"],
+      "1\r\nx\r\n0\r\n\r\n",
+    );
+    expect(chunked).toStartWith("HTTP/1.1 400");
+  });
+
+  test("keeps nothing when the browser leaves part way", async () => {
+    const before = await uploaded();
+    const until = async (count: number) => {
+      const deadline = Date.now() + 4_000;
+      while ((await uploaded()).length !== count) {
+        if (Date.now() > deadline) throw new Error(`Never saw ${count} uploads.`);
+        await Bun.sleep(20);
+      }
+    };
+    const answer = await raw(
+      ["Content-Type: application/octet-stream", "Content-Length: 1000"],
+      "only this much",
+      () => until(before.length + 1),
+    );
+    expect(answer).toBeNull();
+    await until(before.length);
+    expect((await uploaded()).sort()).toEqual(before.sort());
+  });
+
+  test("keeps an upload when the service starts again", async () => {
+    const { body } = await upload("report.pdf", "%PDF-1.7 sample");
+    const { id, kind } = AttachmentSchema.parse(body);
+    expect(kind).toBe("pdf");
+    await service.stop();
+    expect((await upload("later.txt", "x")).status).toBe(503);
+    service = await startFakeChatsService(homePath, stateFolder);
+    expect(await readFile(join(uploads(), id, "file"), "utf8")).toBe("%PDF-1.7 sample");
+  });
+});

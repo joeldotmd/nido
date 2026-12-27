@@ -9,6 +9,7 @@ export type ChatsRequestErrorCode =
   | "model-not-offered"
   | "program-not-installed"
   | "folder-not-found"
+  | "too-large"
   | "invalid-request";
 
 /** A request about chats that can't be done. The message is the one the route answers with. */
