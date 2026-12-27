@@ -1,4 +1,4 @@
-// A chat as the browser holds it: the window it loaded, kept up to date by the live stream's events.
+// A chat as the browser holds it: the loaded windows, kept up to date by live events.
 // It imports types only, so the browser never loads zod through it.
 import type {
   ChatsEvent,
@@ -20,7 +20,7 @@ export type ChatTimeline = {
   hasMore: boolean;
   /** The last event number this holds; the stream continues after it. */
   seq: number;
-  /** The server no longer has the events after `seq`, so the window must be loaded again. */
+  /** The server no longer has the events after `seq`, so reload the chat back to the oldest row. */
   stale: boolean;
 };
 
@@ -37,6 +37,30 @@ export function timelineFromWindow(
     hasMore: window.hasMore,
     seq: window.seq,
     stale: false,
+  };
+}
+
+/**
+ * If a window starts partway through a reply, the server may put its to-do list first.
+ * Asking for rows before that list would skip the rows between it and the rest of the window.
+ */
+export function oldestRowId({ items }: ChatTimeline): string | null {
+  return (items.find(({ kind }) => kind !== "plan") ?? items[0])?.id ?? null;
+}
+
+/**
+ * Prepend the older window to the current timeline so we keep live events that arrived
+ * during the request. Its copy of a repeated to-do list puts the list back in order.
+ */
+export function withOlderItems(timeline: ChatTimeline, window: TimelineWindow): ChatTimeline {
+  const items = [...window.items].reverse();
+  const itemIds = new Set(items.map(({ id }) => id));
+  const turnIds = new Set(timeline.turns.map(({ id }) => id));
+  return {
+    ...timeline,
+    items: [...items, ...timeline.items.filter(({ id }) => !itemIds.has(id))],
+    turns: [...window.turns.filter(({ id }) => !turnIds.has(id)), ...timeline.turns],
+    hasMore: window.hasMore,
   };
 }
 

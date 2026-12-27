@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatsEvent, TimelineItem, TimelineWindow } from "../contract";
-import { followChat, loadChat } from "./chat-stream";
+import { followChat, loadChat, loadOlderWindow } from "./chat-stream";
 import type { ChatsHost } from "./host";
-import { applyChatsEvent, chatsEventsQuery, timelineFromWindow } from "./timeline";
+import {
+  applyChatsEvent,
+  chatsEventsQuery,
+  oldestRowId,
+  timelineFromWindow,
+  withOlderItems,
+} from "./timeline";
 
 const thread = "CONV-000000000000000000000001";
 const turnId = "00000000-0000-7000-8000-000000000001";
@@ -184,3 +190,73 @@ function headOf(id: string) {
     turns: 1,
   };
 }
+
+describe("older items", () => {
+  const row = (place: number): TimelineItem => ({
+    id: `${turnId}:${place}`,
+    turnId,
+    kind: "event",
+    text: `Row ${place}`,
+  });
+  const list: TimelineItem = { id: `${turnId}:3`, turnId, kind: "plan", entries: [] };
+  const rows = Array.from({ length: 12 }, (_, place) => (place === 3 ? list : row(place)));
+
+  /** Answers windows of `rows` as the route does, the to-do list of a cut reply included. */
+  const hostOf = (asked: string[]): ChatsHost => ({
+    get: async (path, guard) => {
+      asked.push(path);
+      const { searchParams } = new URL(path, "http://localhost");
+      const before = searchParams.get("before");
+      const newestFirst = rows.toReversed();
+      const start = before === null ? 0 : newestFirst.findIndex(({ id }) => id === before) + 1;
+      const items = newestFirst.slice(start, start + Number(searchParams.get("limit") ?? 4));
+      const older = newestFirst.slice(start + items.length);
+      const answer: unknown = path.includes("/timeline")
+        ? {
+            ...window,
+            items: older.includes(list) ? [...items, list] : items,
+            hasMore: older.length > 0,
+          }
+        : { thread: headOf(thread) };
+      if (!guard(answer)) throw new Error(`Not the answer expected at ${path}.`);
+      return answer;
+    },
+    post: () => Promise.reject(new Error("Nothing to post.")),
+    follow: () => ({ close() {} }),
+  });
+  const { signal } = new AbortController();
+
+  test("page to the first item, in order and without repeats", async () => {
+    const host = hostOf([]);
+    let timeline = await loadChat(host, thread, signal);
+    expect(oldestRowId(timeline)).toBe(row(8).id);
+    for (let pages = 0; timeline.hasMore && pages < 5; pages++) {
+      const before = oldestRowId(timeline);
+      if (before === null) throw new Error("No oldest row.");
+      timeline = withOlderItems(timeline, await loadOlderWindow(host, thread, before, signal));
+    }
+    expect(timeline.items).toEqual(rows);
+    expect(timeline.hasMore).toBe(false);
+  });
+
+  test("keep what a reply streamed while they loaded", async () => {
+    const host = hostOf([]);
+    const before = await loadChat(host, thread, signal);
+    const older = await loadOlderWindow(host, thread, row(8).id, signal);
+    const streaming = { ...reply, id: `${turnId}:12` };
+    const streamed = [
+      { thread, seq: 3, type: "item", item: streaming } satisfies ChatsEvent,
+      { thread, seq: 4, type: "text", itemId: streaming.id, append: "pong" } satisfies ChatsEvent,
+    ].reduce(applyChatsEvent, before);
+    const timeline = withOlderItems(streamed, older);
+    expect(timeline.items.at(-1)).toEqual({ ...streaming, text: "pong" });
+    expect(timeline.seq).toBe(4);
+  });
+
+  test("load again back to a row the chat held", async () => {
+    const asked: string[] = [];
+    const timeline = await loadChat(hostOf(asked), thread, signal, row(1).id);
+    expect(timeline.items).toEqual(rows);
+    expect(asked.at(-1)).toContain("limit=200");
+  });
+});

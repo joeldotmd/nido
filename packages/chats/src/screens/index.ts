@@ -3,6 +3,7 @@ export { ChatView } from "./ChatView";
 export { MessageBubble, type TimelineHandle, type TurnReply } from "./Timeline";
 export { ReplyText } from "./ReplyText";
 export { LONG_CODE_LIMIT, LONG_CODE_SHOWN_CHARACTERS } from "./CodeBlock";
+export { OlderRows } from "./OlderRows";
 export { useChatStream } from "./use-chat-stream";
 export { MessageBox } from "./MessageBox";
 export { AgentMenu, agentUnready } from "./AgentMenu";

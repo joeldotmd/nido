@@ -298,6 +298,40 @@ describe("a chat in its tab", () => {
     );
   });
 
+  it("loads older messages above, and offers Try again when that fails", async () => {
+    const { timeline } = recorded;
+    const [newest, ...older] = timeline.items;
+    let olderReads = 0;
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", ({ request }) => {
+        const before = new URL(request.url).searchParams.get("before");
+        if (before === null) {
+          return HttpResponse.json({ ...timeline, items: [newest], hasMore: true });
+        }
+        expect(before).toBe(newest?.id);
+        olderReads++;
+        if (olderReads === 1) {
+          return HttpResponse.json(
+            { error: { code: "internal-error", message: "Unable to read the chat." } },
+            { status: 500 },
+          );
+        }
+        return HttpResponse.json({ ...timeline, items: older, hasMore: false });
+      }),
+    );
+    // The test page has no layout, so give the conversation a height to be near the top of.
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    renderNido(`${nest}/chats/${chatId}`);
+    expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByText("Say pong, please", { selector: "[data-row-id]" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("pong")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(olderReads).toBe(2);
+  });
+
   it("says when Chats isn't running, in the API's words, with Try again", async () => {
     const message = "Chats isn't running.";
     let running = false;

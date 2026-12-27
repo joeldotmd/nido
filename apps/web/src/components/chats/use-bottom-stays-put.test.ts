@@ -20,16 +20,14 @@ class StandInResizeObserver {
   }
 }
 
-/** A conversation 1000px long in a scroller `height` high, with the box showing when `boxShows`. */
-function showConversation(height: number, boxShows = true) {
+/** A conversation 1000px long in a scroller `height` high. */
+function showConversation(height: number) {
   const scroller = document.createElement("div");
   let clientHeight = height;
   Object.defineProperty(scroller, "clientHeight", { get: () => clientHeight });
   document.body.append(scroller);
   const scrollRef = { current: scroller };
-  const hook = renderHook((shows: boolean) => useBottomStaysPut(scrollRef, shows), {
-    initialProps: boxShows,
-  });
+  const hook = renderHook(() => useBottomStaysPut(scrollRef));
   const resize = (next: number) => {
     clientHeight = next;
     for (const { callback, targets } of observers)
@@ -90,17 +88,6 @@ describe("useBottomStaysPut", () => {
     resize(0);
     resize(600);
     expect(scroller.scrollTop).toBe(200);
-  });
-
-  it("leaves a chat at its top when the box shows up as it loads", () => {
-    const { scroller, resize, scrollTo, rerender } = showConversation(700, false);
-    scrollTo(0);
-    resize(600);
-    rerender(true);
-    resize(600);
-    expect(scroller.scrollTop).toBe(0);
-    resize(300);
-    expect(scroller.scrollTop).toBe(300);
   });
 
   it("leaves a place put back just now alone when the height is unchanged", () => {

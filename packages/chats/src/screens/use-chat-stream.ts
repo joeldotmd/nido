@@ -2,10 +2,13 @@ import {
   applyChatsEvent,
   followChat,
   loadChat,
+  loadOlderWindow,
+  oldestRowId,
+  withOlderItems,
   type ChatTimeline,
   type ChatsHost,
 } from "../client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 function subscribeToVisibility(onChange: () => void) {
   document.addEventListener("visibilitychange", onChange);
@@ -18,19 +21,34 @@ function subscribeToVisibility(onChange: () => void) {
  */
 const DOWN_AFTER_MS = 1_000;
 
+export type OlderItems = { loading: boolean; error: unknown };
+const IDLE: OlderItems = { loading: false, error: null };
+
 type Loaded = { timeline: ChatTimeline | null; error: unknown; loads: number };
 
 /**
- * The chat `threadId`, loaded and kept live: its newest window, then its events from the number
- * after it. A reload or a tab shown again catches up from that number. A hidden tab closes the
- * stream, as a browser allows only six connections to the API over HTTP/1.1, and opens it again,
- * after the last event it holds, once it shows. When the server no longer has the events after
- * that number, the window loads again, and events wait for it. However fast events come, it
- * draws at most once a frame. `error` is the last load's failure; `retry` loads again.
+ * Load through `backTo` and follow events after the newest window, drawing at most once
+ * per frame. A hidden browser tab closes the stream to free one of six HTTP/1.1 connections
+ * to the API. When visible again, it resumes after the last event it received.
+ * If the server has lost that history, pause updates and reload back to the oldest row we
+ * hold. `error` reports a failed load or reload. `retry` tries again.
  * `streamDown` becomes true when the stream stays disconnected for 1s in a visible tab.
+ *
+ * Concurrent calls to `loadOlder(limit?)` share one request. On success it resolves once the
+ * older window is in the timeline. We discard the result if the oldest row changed meanwhile.
+ * `older` reports progress or failure. The app can wrap the state update with `drawOlder`
+ * to keep the reader's place as the rows appear.
  */
-export function useChatStream(host: ChatsHost, threadId: string) {
+export function useChatStream(
+  host: ChatsHost,
+  threadId: string,
+  {
+    backTo = null,
+    drawOlder = (draw) => draw(),
+  }: { backTo?: string | null; drawOlder?: (draw: () => void) => void } = {},
+) {
   const [loaded, setLoaded] = useState<Loaded>({ timeline: null, error: null, loads: 0 });
+  const [older, setOlder] = useState<OlderItems>(IDLE);
   const [attempt, setAttempt] = useState(0);
   const [streamDown, setStreamDown] = useState(false);
   // The stream reads where to continue from here, and events apply to it before React renders.
@@ -41,9 +59,15 @@ export function useChatStream(host: ChatsHost, threadId: string) {
     () => true,
   );
 
+  const latest = useRef({ backTo, drawOlder });
+  useEffect(() => {
+    latest.current = { backTo, drawOlder };
+  });
+
   useEffect(() => {
     const controller = new AbortController();
-    loadChat(host, threadId, controller.signal).then(
+    const held = current.current && oldestRowId(current.current);
+    loadChat(host, threadId, controller.signal, held ?? latest.current.backTo).then(
       (timeline) => {
         current.current = timeline;
         setLoaded(({ loads }) => ({ timeline, error: null, loads: loads + 1 }));
@@ -105,10 +129,49 @@ export function useChatStream(host: ChatsHost, threadId: string) {
     };
   }, [host, threadId, loads, visible]);
 
+  const loadingOlder = useRef<Promise<void> | null>(null);
+  const closed = useRef(new AbortController());
+  useEffect(() => {
+    const controller = new AbortController();
+    closed.current = controller;
+    return () => controller.abort();
+  }, [host, threadId]);
+  const loadOlder = useCallback(
+    (limit?: number): Promise<void> => {
+      const load = async () => {
+        const { signal } = closed.current;
+        const before = current.current?.hasMore ? oldestRowId(current.current) : null;
+        if (before === null) return;
+        setOlder({ loading: true, error: null });
+        try {
+          const window = await loadOlderWindow(host, threadId, before, signal, limit);
+          const now = current.current;
+          if (signal.aborted) return;
+          if (now !== null && oldestRowId(now) === before) {
+            current.current = withOlderItems(now, window);
+          }
+          latest.current.drawOlder(() => {
+            setLoaded((state) => ({ ...state, timeline: current.current }));
+            setOlder(IDLE);
+          });
+        } catch (error) {
+          if (!signal.aborted) setOlder({ loading: false, error });
+        }
+      };
+      loadingOlder.current ??= load().finally(() => {
+        loadingOlder.current = null;
+      });
+      return loadingOlder.current;
+    },
+    [host, threadId],
+  );
+
   return {
     timeline: loaded.timeline,
     error: loaded.error,
     streamDown,
+    older,
+    loadOlder,
     retry: () => setAttempt((count) => count + 1),
   };
 }

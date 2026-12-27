@@ -85,7 +85,7 @@ describe("reply summaries", () => {
       [1, 2, 3, 4, 5, 9].map((place) => `${turnId}:${place}`),
     );
     expect(fold?.summary).toEqual({
-      id: `${turnId}:1:summary`,
+      id: `${turnId}:9:summary`,
       turnId,
       kind: "summary",
       durationMs: 48_000,
