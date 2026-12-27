@@ -372,8 +372,8 @@ describe("a chat in its tab", () => {
     expect(answers).toHaveLength(1);
 
     answers[0]!();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to undo send: That message isn't waiting anymore.",
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "That message isn't waiting anymore.",
     );
     expect(screen.getByRole("textbox", { name: /^Message / })).toHaveValue("");
     // Trying again clears the previous error until the request finishes.

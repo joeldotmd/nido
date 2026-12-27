@@ -86,7 +86,7 @@ function WaitingBubble({
           </p>
           {undo !== undefined && undo.failure !== null ? (
             <p role="alert" className="text-ui-sm text-destructive-text pr-1 text-end">
-              Unable to undo send: {undo.failure}
+              {undo.failure}
             </p>
           ) : null}
         </div>
