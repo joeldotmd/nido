@@ -1159,4 +1159,28 @@ describe("spaces that YAML reads as text", () => {
       );
     }
   });
+
+  test("are written at the start of a name and the end of a value", () => {
+    // Try full-width, em, thin, Ogham, and nonbreaking spaces, then a byte order mark.
+    for (const space of ["\u3000", "\u2003", "\u2009", "\u1680", "\u00a0", "\ufeff"]) {
+      const text = "---\nnido:\n  schema: nido.page.v1\n  fields:\n    a: {type: text}\n---\n";
+      for (const words of [`${space}東京`, `東${space}京`, `東京${space}`]) {
+        const edits: [FrontmatterEdit, Record<string, unknown>][] = [
+          [{ kind: "set-field", name: "note", value: words }, { note: words }],
+          [{ kind: "set-field", name: words, value: "x" }, { [words]: "x" }],
+          [{ kind: "set-field", name: "tags", value: ["a", words] }, { tags: ["a", words] }],
+          [{ kind: "set-nido", path: ["fields", words], value: { type: "date" } }, {}],
+          [{ kind: "set-nido", path: ["summary"], value: words }, {}],
+          [{ kind: "set-nido", path: [words], value: { a: { b: words } } }, {}],
+          [{ kind: "add-nido-item", path: ["items"], value: { [words]: words } }, {}],
+        ];
+        for (const [edit, top] of edits) {
+          const made = edited(text, edit);
+          // The writer reads the result back and refuses the edit if a space was lost.
+          expect(made).not.toStartWith("refused");
+          expect(parseFrontmatter(made).data).toMatchObject(top);
+        }
+      }
+    }
+  });
 });

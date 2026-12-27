@@ -154,6 +154,9 @@ describe("names and choices that aren't plain", () => {
     for (const name of [
       ...odd.map((each) => `Prix${each}?`),
       "Prix\u00a0",
+      "\u3000東京",
+      "東京\u3000",
+      "\u2003Paid",
       "?Paid",
       ":Paid",
       "-Paid",

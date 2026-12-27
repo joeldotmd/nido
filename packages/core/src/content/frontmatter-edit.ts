@@ -213,9 +213,12 @@ const YAML_OPTIONS = { language: "yaml", lineWidth: -1, noRefs: true };
 function yamlLines(data: Record<string, unknown>, blockLevels?: number): string[] | null {
   if (Object.values(data).includes(undefined)) return null;
   const options =
-    blockLevels === undefined ? YAML_OPTIONS : { ...YAML_OPTIONS, flowLevel: blockLevels };
+    blockLevels === undefined ? YAML_OPTIONS : { ...YAML_OPTIONS, flowLevel: blockLevels + 2 };
   try {
-    return matter.stringify("", data, options).split("\n").slice(1, -3);
+    // gray-matter trims the YAML, a full-width space included, so `data` goes between two items:
+    // `k:`, `  - 0`, its own lines from `  - ` on, `  - 0`.
+    const lines = matter.stringify("", { k: [0, data, 0] }, options).split("\n");
+    return lines.slice(3, -4).map((line) => line.slice("  - ".length));
   } catch {
     return null;
   }
