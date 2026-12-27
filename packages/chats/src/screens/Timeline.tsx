@@ -62,10 +62,14 @@ export type TimelineHandle = {
    * Open any fold hiding the row and scroll it to the middle of the view.
    * Only loaded messages and reply text have `data-row-id` and can be scrolled to.
    * On a phone, expand in place so the sheet won't cover the control that called `showRow`.
-   * With `colored`, the whole row gets the match color. Only one row can have it at a time.
+   * Pass `scroll: false` to scroll to a word in a long reply yourself. The fold still opens
+   * and the row is in the page after the next draw.
+   * With `colored`, the row gets the match color and `aria-current` for screen readers.
    */
-  showRow(rowId: string, options?: { colored?: boolean }): void;
-  /** Remove the match color without scrolling. */
+  showRow(rowId: string, options?: { colored?: boolean; scroll?: boolean }): void;
+  /** Color all matching rows without changing which one is current. */
+  colorRows(rowIds: readonly string[]): void;
+  /** Clear all match colors and the current row marker without scrolling. */
   clearColor(): void;
 };
 
@@ -178,7 +182,8 @@ export function Timeline({
   const column = useRef<HTMLDivElement>(null);
   // A fresh object makes the scroll effect run again when asked to show the same row.
   const [target, setTarget] = useState<{ rowId: string } | null>(null);
-  const [coloredRow, setColoredRow] = useState<string | null>(null);
+  const [currentRow, setCurrentRow] = useState<string | null>(null);
+  const [coloredRows, setColoredRows] = useState<readonly string[]>([]);
   // Map each hidden item to its summary button so focus can follow it when the reply ends.
   const foldRows = useRef(new Map<string, HTMLButtonElement>());
   const focused = useRef<{ itemId: string; element: Element } | null>(null);
@@ -235,14 +240,20 @@ export function Timeline({
     ));
 
   useImperativeHandle(ref, () => ({
-    showRow(rowId, { colored = false } = {}) {
+    showRow(rowId, { colored = false, scroll = true } = {}) {
       const fold = foldOf.get(rowId);
       if (fold) setRevealedFolds((was) => new Set(was).add(fold.summary.id));
-      setColoredRow(colored ? rowId : null);
-      setTarget({ rowId });
+      setCurrentRow(colored ? rowId : null);
+      if (scroll) setTarget({ rowId });
     },
-    clearColor: () => setColoredRow(null),
+    colorRows: setColoredRows,
+    clearColor() {
+      setCurrentRow(null);
+      setColoredRows([]);
+    },
   }));
+
+  const isColored = (rowId: string) => rowId === currentRow || coloredRows.includes(rowId);
 
   // The Summary sheet needs a loader for step details.
   const inSheet = phone && loadStep !== undefined;
@@ -344,7 +355,8 @@ export function Timeline({
             key={item.id}
             data-row-id={item.id}
             text={item.text}
-            colored={item.id === coloredRow}
+            colored={isColored(item.id)}
+            aria-current={item.id === currentRow || undefined}
           />
         );
       }
@@ -393,8 +405,9 @@ export function Timeline({
           <div
             key={item.id}
             data-row-id={item.id}
+            aria-current={item.id === currentRow || undefined}
             className={
-              item.id === coloredRow
+              isColored(item.id)
                 ? `${matchColor} rounded-multiline -mx-3 -my-2 min-w-0 px-3 py-2`
                 : "min-w-0"
             }
