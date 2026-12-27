@@ -17,6 +17,7 @@ import {
   PermissionCard,
   TodoList,
   TodoStrip,
+  TurnFooter,
   useChatStream,
 } from "@nido/chats/screens";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
@@ -68,6 +69,10 @@ export function ChatPage({ chatId }: { chatId: string }) {
     const turnAgent = timeline?.turns.find(({ id }) => id === turnId)?.agent ?? agent;
     return turnAgent === null ? "The agent" : nameOf(turnAgent);
   };
+  // Loading only the newest rows can cut off the start of the oldest visible reply.
+  // Without row 0 (the user's message), pass null to avoid copying a partial reply.
+  const startsLoaded = (turnId: string) =>
+    timeline?.items.some(({ id }) => id === `${turnId}:0`) ?? false;
   const send = useSend(host, chatId);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
@@ -188,6 +193,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
               <LoadError subject="step" error={stepError} onRetry={retryStep} />
             )}
             turns={timeline?.turns}
+            turnFooter={({ turn, text }) => (
+              <TurnFooter text={startsLoaded(turn.id) ? text : null} status={turn.status} />
+            )}
             finishedReplies={finishedReplies}
             todoListPlacement={todoListPlacement}
             todoListLength={todoListLength}

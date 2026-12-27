@@ -23,3 +23,4 @@ export { ActivityMark, StatusLine, type ActivityIndicator } from "./StatusLine";
 export { StepBlock, StepSheet, type LoadStep, type StepLoadError } from "./StepDetail";
 export { ThinkingRow } from "./ThinkingRow";
 export { TodoList, TodoStrip } from "./TodoList";
+export { TurnFooter } from "./TurnFooter";
