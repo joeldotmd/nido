@@ -126,10 +126,10 @@ test(
       // Over the page, the panel already fills most of it: no Maximize.
       await expect(panel.getByRole("button", { name: "Maximize" })).toHaveCount(0);
       // Closed and opened again, it shows the tab, after a reload too.
-      await panel.getByRole("button", { name: "Close right panel" }).click();
+      await panel.getByRole("button", { name: "Hide right panel" }).click();
       await expect(mainTabs(page)).toHaveText(["Personal"]);
       await page.reload();
-      await page.getByRole("button", { name: "Open right panel" }).click();
+      await page.getByRole("button", { name: "Show right panel" }).click();
     } else {
       await expect(mainTabs(page)).toHaveText(["Personal"]);
       await expect(mainTabs(page).first()).toHaveAttribute("aria-selected", "true");
@@ -164,7 +164,7 @@ test(
     await expect(tourHeading(page.locator("#workspace-tabpanel"))).toBeVisible();
     if (sidebarOverlays(page)) {
       await expect(rightPanel(page)).toBeHidden();
-      await page.getByRole("button", { name: "Open right panel" }).click();
+      await page.getByRole("button", { name: "Show right panel" }).click();
     }
     await expect(rightBar(page).getByRole("tab", { name: "Syntax Tour" })).toHaveCount(0);
   },
@@ -632,7 +632,7 @@ test("opens the left panel on a phone on what it showed last: a tab it holds, or
   // The tab moved here in a wide window; on a phone the panel opens over the page, on that tab.
   await page.setViewportSize({ width: 390, height: 844 });
   const overlay = page.getByRole("dialog", { name: "Left panel" });
-  await page.getByRole("button", { name: "Open left panel" }).click();
+  await page.getByRole("button", { name: "Show left panel" }).click();
   await expect(tourHeading(overlay)).toBeVisible();
   await expect(overlay.getByRole("tablist", { name: "Open tabs in the left panel" })).toBeVisible();
 
@@ -642,9 +642,9 @@ test("opens the left panel on a phone on what it showed last: a tab it holds, or
     .getByRole("tab", { name: "Explorer" })
     .click();
   await expect(overlay.getByRole("navigation", { name: "Explorer" })).toBeVisible();
-  await overlay.getByRole("button", { name: "Close left panel" }).click();
+  await overlay.getByRole("button", { name: "Hide left panel" }).click();
   await expect(overlay).toBeHidden();
-  await page.getByRole("button", { name: "Open left panel" }).click();
+  await page.getByRole("button", { name: "Show left panel" }).click();
   await expect(overlay.getByRole("navigation", { name: "Explorer" })).toBeVisible();
   await expect(tourHeading(overlay)).toHaveCount(0);
 });

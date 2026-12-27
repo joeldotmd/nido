@@ -97,7 +97,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Under Appearance → Layout, Context order lists each panel’s views from top to bottom. Use Move up, Move down, Alt+Up, Alt+Down, or hold a row for 500ms and drag it. Escape cancels a drag. Details stays last. Each move saves both lists, keeps focus on the row, and announces the new position. Restore defaults puts Explorer, Pages, Projects, and Chats on the left and Details on the right.",
+          "Under Appearance → Layout, View order lists each panel’s views from top to bottom. Use Move up, Move down, Alt+Up, Alt+Down, or hold a row for 500ms and drag it. Escape cancels a drag. Details stays last. Each move saves both lists, keeps focus on the row, and announces the new position. Restore defaults puts Explorer, Pages, Projects, and Chats on the left and Details on the right.",
       },
     },
   },
@@ -110,7 +110,7 @@ export const Default: Story = {
   decorators: [withSettings(live(["explorer", "pages", "projects", "chats"]))],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("group", { name: "Context order" })).toBeVisible();
+    await expect(canvas.getByRole("group", { name: "View order" })).toBeVisible();
     await expect(shownOrder(canvasElement)).toEqual(["Explorer", "Pages", "Projects", "Chats"]);
     await expect(canvas.getByRole("button", { name: "Move Explorer up" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Move Chats down" })).toBeDisabled();
@@ -480,7 +480,7 @@ export const Offline: Story = {
     const canvas = within(canvasElement);
     await expect(shownOrder(canvasElement)).toEqual(["Pages", "Explorer", "Projects", "Chats"]);
     await expect(canvas.getByRole("button", { name: "Move Explorer up" })).toBeDisabled();
-    await expect(canvas.getByRole("group", { name: "Context order" })).toHaveAccessibleDescription(
+    await expect(canvas.getByRole("group", { name: "View order" })).toHaveAccessibleDescription(
       expect.stringContaining("Unable to connect to the server."),
     );
   },
@@ -501,7 +501,7 @@ export const SaveFails: Story = {
       ),
     );
     await expect(shownOrder(canvasElement)).toEqual(["Explorer", "Pages", "Projects", "Chats"]);
-    await expect(canvas.getByRole("group", { name: "Context order" })).toHaveAccessibleDescription(
+    await expect(canvas.getByRole("group", { name: "View order" })).toHaveAccessibleDescription(
       expect.stringContaining("Unable to connect to the server."),
     );
   },

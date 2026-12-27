@@ -89,7 +89,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A panel's tab row, the same for any panel: Back and Forward through the panel's own history, then its tabs (AppTabs). A tab's menu comes from the tab itself, and Maximize sits in the page's own row. A side panel's open button sits at that panel's end of the row: the left panel's first, the right panel's last. In the main panel those are the openers, shown while their panel is closed; Open left panel gets focus back when the left panel's overlay closes, and its tooltip opens then only for keyboard focus. Back is off at the first step of the panel's history. Each row's tabs have their own element IDs and list name, so two panels' rows never clash.",
+          "A panel's tab row, the same for any panel: Back and Forward through the panel's own history, then its tabs (AppTabs). A tab's menu comes from the tab itself, and Maximize sits in the page's own row. In the main panel, Show left panel comes first and Show right panel comes last. Each button appears while its panel is closed. Show left panel gets focus back when the left panel's overlay closes, and its tooltip opens then only for keyboard focus. Back is off at the first step of the panel's history. Each row's tabs have their own element IDs and list name, so two panels' rows never clash.",
       },
     },
   },
@@ -116,14 +116,14 @@ export const MainPanel: Story = {
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label"))
       .filter((name) => name !== null);
-    await expect(order).toEqual(["Open left panel", "Go back", "Go forward", "Open right panel"]);
+    await expect(order).toEqual(["Show left panel", "Go back", "Go forward", "Show right panel"]);
     await expect(within(row).getByRole("tablist", { name: "Open tabs" })).toBeVisible();
     await expect(within(row).getByRole("button", { name: "Go back" })).toBeDisabled();
   },
 };
 
 /**
- * Keyboard focus shows the left opener's tooltip. Focus put back after a tap or a click doesn't;
+ * Keyboard focus shows the "Show left panel" tooltip. Focus put back after a tap or a click doesn't;
  * story events aren't real clicks, so the journeys check that (`browse.e2e.ts`).
  */
 export const OpenerKeyboardFocus: Story = {
@@ -135,10 +135,10 @@ export const OpenerKeyboardFocus: Story = {
     />
   ),
   play: async ({ canvasElement }) => {
-    const opener = within(canvasElement).getByRole("button", { name: "Open left panel" });
+    const opener = within(canvasElement).getByRole("button", { name: "Show left panel" });
     await userEvent.tab();
     await expect(opener).toHaveFocus();
-    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("Open left panel"));
+    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("Show left panel"));
   },
 };
 

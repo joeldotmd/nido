@@ -73,7 +73,7 @@ async function openMaximized(address: string) {
     firstPage,
   );
   fireEvent.click(await mainPanel().findByRole("button", { name: "Maximize" }));
-  expect(screen.queryByRole("button", { name: "Close left panel" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Hide left panel" })).toBeNull();
   void router.navigate({ href: address });
 }
 
@@ -81,7 +81,7 @@ async function restoreWithTheButton() {
   const restore = mainPanel().getByRole("button", { name: "Maximize", pressed: true });
   restore.focus();
   fireEvent.click(restore);
-  expect(await screen.findByRole("button", { name: "Close left panel" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Hide left panel" })).toBeInTheDocument();
   // Removing the Restore button should leave focus on the page.
   expect(mainPanel().queryByRole("button", { name: "Maximize" })).toBeNull();
   expect(document.activeElement).not.toBe(document.body);

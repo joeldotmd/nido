@@ -166,7 +166,7 @@ test(
   async ({ page, nido }) => {
     await page.goto(nido.nestPath);
     await closeSidebarOverlay(page);
-    const opener = page.getByRole("button", { name: "Open left panel" });
+    const opener = page.getByRole("button", { name: "Show left panel" });
 
     await openSidebar(page);
     // From left to right does nothing.

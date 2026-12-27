@@ -2,25 +2,13 @@ import { Button, UiIcon, type SidePanelPosition } from "@nido/ui";
 import type { Ref } from "react";
 import { InfoTooltip, tooltipOnKeyboardFocus } from "./InfoTooltip";
 
-const TOGGLES = {
-  left: {
-    icon: "ui.sidebar.toggle",
-    open: "Show workspace navigation.",
-    close: "Hide workspace navigation.",
-  },
-  right: {
-    icon: "ui.panel.right-toggle",
-    open: "Show details and other views.",
-    close: "Hide details and other views.",
-  },
-} as const;
+const ICONS = { left: "ui.sidebar.toggle", right: "ui.panel.right-toggle" } as const;
 
 /**
- * A side panel's open or close button; `position` names the panel. "Open left panel" sits in the
- * main panel's top row while the panel is closed and "Close left panel" in its own top row while
- * it's open, each at the same outer end, and the same for the right panel. `empty` dims "Open"
- * while the panel has nothing to show. A tap or a click doesn't show its tooltip when focus lands
- * on it, as when a panel opening or closing puts it there.
+ * "Show left panel" sits in the main panel's top row. When the left panel opens, "Hide left panel"
+ * takes its place above the activity bar. The right panel works the same way.
+ * Only a disabled Show button adds "Nothing to show for this tab." to its tooltip.
+ * A tap or click can move focus to the button without showing the tooltip.
  */
 export function PanelToggle({
   position,
@@ -35,12 +23,11 @@ export function PanelToggle({
   empty?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }) {
-  const toggle = TOGGLES[position];
-  const label = `${action === "open" ? "Open" : "Close"} ${position} panel`;
+  const label = `${action === "open" ? "Show" : "Hide"} ${position} panel`;
   return (
     <InfoTooltip
       label={label}
-      description={empty ? "Nothing to show for this tab." : toggle[action]}
+      description={empty ? "Nothing to show for this tab." : undefined}
       wrapTrigger={empty}
     >
       <Button
@@ -54,7 +41,7 @@ export function PanelToggle({
         className="disabled:bg-transparent disabled:text-current disabled:opacity-(--opacity-dimmed-control)"
         onFocus={tooltipOnKeyboardFocus}
       >
-        <UiIcon icon={toggle.icon} />
+        <UiIcon icon={ICONS[position]} />
       </Button>
     </InfoTooltip>
   );

@@ -109,7 +109,7 @@ test(
       await expect.poll(async () => Math.round(rightEdge(await panel.boundingBox()))).toBe(width);
       if (width < 640) expect(Math.round((await panel.boundingBox())!.x)).toBe(0);
       await expectLabelAbove(panel);
-      await panel.getByRole("button", { name: "Close right panel" }).click();
+      await panel.getByRole("button", { name: "Hide right panel" }).click();
       await expect(panel).toBeHidden();
       return;
     }
@@ -132,7 +132,7 @@ test(
     await expect.poll(async () => (await panel.boundingBox())!.width).toBe(before + 16);
 
     // Closed and after a reload, it opens again at that width.
-    await panel.getByRole("button", { name: "Close right panel" }).click();
+    await panel.getByRole("button", { name: "Hide right panel" }).click();
     await expect(panel).toBeHidden();
     await page.reload();
     await expect(title).toBeVisible();
@@ -143,12 +143,12 @@ test(
 );
 
 test(
-  "opens the right panel from its button on the shown tab's details, and keeps it open after a reload",
+  "shows the current tab's details with “Show right panel” and keeps the panel open after a reload",
   layout,
   async ({ page, nido }) => {
     await page.goto(nido.nestPath);
     // The Nest's top folder has details too.
-    const open = page.getByRole("button", { name: "Open right panel" });
+    const open = page.getByRole("button", { name: "Show right panel" });
     await expect(open).toBeEnabled();
     await openInExplorer(page, "resources", "syntax-tour");
     await expect(page.getByRole("heading", { name: "Syntax Tour", exact: true })).toBeVisible();
@@ -159,7 +159,7 @@ test(
       await expect(panel.getByRole("heading", { name: "syntax-tour" })).toBeVisible();
       // No Maximize where the panel opens over the page.
       await expect(panel.getByRole("button", { name: "Maximize" })).toHaveCount(0);
-      await panel.getByRole("button", { name: "Close right panel" }).click();
+      await panel.getByRole("button", { name: "Hide right panel" }).click();
       await expect(panel).toBeHidden();
       await expect(open).toBeFocused();
       return;
@@ -179,7 +179,7 @@ test(
     await maximize.click();
     await expect(page.locator("#workspace-tabpanel")).toBeHidden();
     await expect(page.getByRole("complementary", { name: "Left panel" })).toBeHidden();
-    await expect(panel.getByRole("button", { name: "Close right panel" })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Hide right panel" })).toHaveCount(0);
     await maximize.click();
     await expect(page.locator("#workspace-tabpanel")).toBeVisible();
 
@@ -213,8 +213,8 @@ const devStrip = (page: Page) =>
   );
 
 /**
- * Checks that a side panel's Close, at `close`, is at the top of its activity bar, `bar`, above
- * the bar's views, and that the panel's top row, holding `inRow`, starts beside the bar.
+ * Checks that the Hide button sits above the views in the activity bar and that the panel's
+ * top row, holding `inRow`, starts beside the bar.
  */
 async function closeAtTopOfBar(close: Box, bar: Locator, inRow: Locator, side: "left" | "right") {
   const views = (await bar.boundingBox())!;
@@ -234,7 +234,7 @@ test(
     await page.goto(nido.nestPath);
     // Measured once the overlay has slid in or out.
     await openSidebar(page);
-    const close = page.getByRole("button", { name: "Close left panel" });
+    const close = page.getByRole("button", { name: "Hide left panel" });
     await settled(page);
     const at = (await close.boundingBox())!;
     await closeAtTopOfBar(
@@ -244,7 +244,7 @@ test(
       "left",
     );
     await close.click();
-    const open = page.getByRole("button", { name: "Open left panel" });
+    const open = page.getByRole("button", { name: "Show left panel" });
     await expect(open).toBeVisible();
     await settled(page);
     // The dev servers' strip pushes the page down, and the overlay covers it.
@@ -254,12 +254,12 @@ test(
       y: at.y + (sidebarOverlays(page) ? strip : 0),
     });
 
-    // On a phone, Close gets focus as the panel opens, but a tap doesn't show its tooltip.
+    // On a phone, tapping "Show left panel" focuses "Hide left panel" without showing its tooltip.
     if (page.viewportSize()!.width < 640) {
       await open.tap();
       await expect(close).toBeFocused();
       await page.waitForTimeout(500);
-      await expect(page.getByText("Hide workspace navigation.")).toHaveCount(0);
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
     }
   },
 );
@@ -269,7 +269,7 @@ test(
   layout,
   async ({ page, nido }) => {
     await page.goto(nido.nestPath);
-    const open = page.getByRole("button", { name: "Open right panel" });
+    const open = page.getByRole("button", { name: "Show right panel" });
     await expect(open).toBeEnabled();
     await settled(page);
     const openAt = (await open.boundingBox())!;
@@ -277,7 +277,7 @@ test(
     const panel = page
       .getByRole("complementary", { name: "Right panel" })
       .or(page.getByRole("dialog", { name: "Right panel" }));
-    const close = panel.getByRole("button", { name: "Close right panel" });
+    const close = panel.getByRole("button", { name: "Hide right panel" });
     await expect(close).toBeVisible();
     // Measured once the overlay has slid in.
     await settled(page);
@@ -743,7 +743,7 @@ test.describe("the phone tip", () => {
         await expect(tip).toHaveCount(0);
         // A mouse still opens the menu with a right-click at phone width.
         await page.setViewportSize({ width: 390, height: 844 });
-        await expect(page.getByRole("button", { name: "Open left panel" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Show left panel" })).toBeVisible();
         await expect(tip).toHaveCount(0);
         return;
       }

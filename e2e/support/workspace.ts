@@ -33,13 +33,13 @@ export const sidebarOverlay = (page: Page) => page.getByRole("dialog", { name: "
 /** The overlay while it's open; while it closes, it's still drawn, without data-open. */
 const openOverlay = (page: Page) => sidebarOverlay(page).and(page.locator("[data-open]"));
 
-/** Opens the sidebar when it's closed. Its opener is hidden from screen readers while it's open. */
+/** Screen readers can find "Show left panel" only when the sidebar is closed. */
 export async function openSidebar(page: Page): Promise<void> {
-  const opener = page.getByRole("button", { name: "Open left panel" });
-  // Beside the page, its close button marks it: a Page's callouts are asides too.
+  const opener = page.getByRole("button", { name: "Show left panel" });
+  // Use "Hide left panel" to distinguish the sidebar from Page callouts, which are also asides.
   const sidebar = sidebarOverlays(page)
     ? openOverlay(page)
-    : page.getByRole("button", { name: "Close left panel" });
+    : page.getByRole("button", { name: "Hide left panel" });
   // Wait until the page draws one or the other, so a sidebar still loading isn't taken as open.
   await expect(opener.or(sidebar)).toBeVisible();
   if (await opener.isVisible()) await opener.click();
@@ -53,8 +53,7 @@ export async function openSidebar(page: Page): Promise<void> {
 export async function closeSidebarOverlay(page: Page): Promise<void> {
   if (!sidebarOverlays(page)) return;
   const open = openOverlay(page);
-  if ((await open.count()) > 0)
-    await open.getByRole("button", { name: "Close left panel" }).click();
+  if ((await open.count()) > 0) await open.getByRole("button", { name: "Hide left panel" }).click();
   await expect(sidebarOverlay(page)).toBeHidden();
 }
 

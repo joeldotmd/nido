@@ -307,7 +307,7 @@ async function openForSteps(
   await apiQuiet(opened.network);
   const openSidebar = async () => {
     if (device !== "phone") return;
-    const opener = opened.page.getByRole("button", { name: "Open left panel" });
+    const opener = opened.page.getByRole("button", { name: "Show left panel" });
     if (!(await opener.isVisible())) return;
     await opener.click();
     await opened.page.getByRole("tablist", { name: "Contexts" }).waitFor();

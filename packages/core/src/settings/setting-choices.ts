@@ -627,9 +627,9 @@ export const SETTING_TEXT = {
     description: "Choose where notifications appear on the screen.",
   },
   "layout.views": {
-    title: "Context order",
-    description: "Order of the contexts in the activity bar, from the top.",
-    note: "You can also press and hold a context, here or in the bar, to move it.",
+    title: "View order",
+    description: "Order of views within each panel, from top to bottom.",
+    note: "To move a view, press and hold its row here or its icon in the activity bar, then drag it.",
   },
   "chats.conversation.activityIndicator": {
     title: "Activity indicator",
