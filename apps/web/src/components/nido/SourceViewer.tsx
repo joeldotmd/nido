@@ -266,7 +266,8 @@ export function SourceViewer({
     flushSync(() => openSearchPanel(shown));
     const { from, to } = shown.state.selection.main;
     const picked = to - from > 100 ? "" : shown.state.sliceDoc(from, to);
-    find(shown, picked !== "" && !picked.includes("\n") ? picked : query);
+    // React must fill the field before select() runs so typing replaces the search text.
+    flushSync(() => find(shown, picked !== "" && !picked.includes("\n") ? picked : query));
     // Focus during the tap so the phone can open its keyboard. An effect may run too late.
     fieldRef.current?.focus();
     fieldRef.current?.select();

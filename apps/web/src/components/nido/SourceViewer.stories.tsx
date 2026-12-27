@@ -196,17 +196,45 @@ export const SearchOnFirstLine: Story = {
   },
 };
 
+/** Press Shift+Right five times to select "alpha" without the space after it. */
+async function selectFirstWord(canvasElement: HTMLElement) {
+  const text = await textOf(canvasElement);
+  text.focus();
+  await userEvent.keyboard("{Control>}{Home}{/Control}{Shift>}{ArrowRight>5/}{/Shift}");
+  await waitFor(() =>
+    expect(canvasElement.querySelector(".cm-selectionBackground")).not.toBeNull(),
+  );
+}
+
+/** Ctrl/Cmd+F copies the selection into the search field. Typing replaces that copy. */
+export const SearchForSelection: Story = {
+  args: { language: "", source: "alpha beta alpha gamma alpha" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await selectFirstWord(canvasElement);
+    await pressSearch();
+    const field = await canvas.findByRole("textbox", { name: "Search text" });
+    await expect(field).toHaveValue("alpha");
+    await userEvent.keyboard("gamma");
+    await expect(field).toHaveValue("gamma");
+    await expect(canvas.getByText("1 of 1")).toBeVisible();
+
+    // With search still open, Ctrl/Cmd+F should select the new query too.
+    await selectFirstWord(canvasElement);
+    await pressSearch();
+    await expect(field).toHaveValue("alpha");
+    await userEvent.keyboard("beta");
+    await expect(field).toHaveValue("beta");
+  },
+};
+
 /** F3 searches for the selected text. Press it again to find the next match. */
 export const SearchWithF3: Story = {
   args: { language: "", source: "alpha beta alpha gamma alpha" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const text = await textOf(canvasElement);
-    await userEvent.tab();
-    await userEvent.keyboard("{Shift>}{ArrowRight>5/}{/Shift}");
-    await waitFor(() =>
-      expect(canvasElement.querySelector(".cm-selectionBackground")).not.toBeNull(),
-    );
+    await selectFirstWord(canvasElement);
     await userEvent.keyboard("{F3}");
     await expect(await canvas.findByRole("textbox", { name: "Search text" })).toHaveValue("alpha");
     const row = canvas.getByRole("search");
@@ -214,6 +242,19 @@ export const SearchWithF3: Story = {
     text.focus();
     await userEvent.keyboard("{F3}");
     await expect(within(row).getByText("2 of 3")).toBeVisible();
+  },
+};
+
+/** When F3 opens search, typing replaces the text in the search field. */
+export const TypeAfterF3: Story = {
+  args: SearchWithF3.args,
+  play: async ({ canvasElement }) => {
+    await selectFirstWord(canvasElement);
+    await userEvent.keyboard("{F3}");
+    const field = await within(canvasElement).findByRole("textbox", { name: "Search text" });
+    await expect(field).toHaveValue("alpha");
+    await userEvent.keyboard("gamma");
+    await expect(field).toHaveValue("gamma");
   },
 };
 

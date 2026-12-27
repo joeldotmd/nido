@@ -161,6 +161,20 @@ describe("Find", () => {
     expect(screen.getByRole("textbox", { name: "Search text" })).toHaveFocus();
   });
 
+  it("selects the restored text in the search field on phones", async () => {
+    phone();
+    const kept = { anchor: 0, head: 5, scroll: null };
+    await openMenu(
+      "source",
+      settings(true),
+      <SourceViewer source="alpha beta" place={{ kept: () => kept, keep: vi.fn() }} />,
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Find" }));
+    const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Search text" });
+    await waitFor(() => expect(field).toHaveValue("alpha"));
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, 5]);
+  });
+
   it("stays hidden on wider screens or when Source has no text to show", async () => {
     expect(await openMenu("source", settings(true), viewer)).not.toContain("Find");
     cleanup();
