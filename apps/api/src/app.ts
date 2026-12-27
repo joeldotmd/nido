@@ -21,6 +21,8 @@ import { createNestChangeHub } from "./nest-change-hub.js";
 import { registerNestEventRoutes } from "./nest-event-routes.js";
 import { registerNestRoutes } from "./nest-routes.js";
 import { registerPageDocumentRoutes } from "./page-document-routes.js";
+import { registerPageFieldRoutes } from "./page-field-routes.js";
+import { createPageQueue } from "./page-queue.js";
 import { registerPageSaveRoutes } from "./page-save-routes.js";
 import { createLoopbackGuard } from "./loopback-guard.js";
 import { createMovePreviews } from "./move-previews.js";
@@ -98,6 +100,8 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   await registerFileRoutes(app, { homePath: options.homePath, audioDetailsCache });
   await registerPageDocumentRoutes(app, { homePath: options.homePath, idMaps });
   await registerCollectionRoutes(app, { homePath: options.homePath, idMaps });
+  const pageQueue = createPageQueue();
+  await registerPageFieldRoutes(app, { homePath: options.homePath, pageQueue, moves });
   await registerUploadRoutes(app, { homePath: options.homePath, moves });
   await registerTrashRoutes(app, { homePath: options.homePath, idMaps, moves });
   await registerCreateRoutes(app, { homePath: options.homePath, moves });
@@ -108,6 +112,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
     idMaps,
     refresh,
     moves,
+    pageQueue,
   });
   // The Nests with a move or a finish running, one at a time each.
   const movingNests = new Set<string>();

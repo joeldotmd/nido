@@ -1,0 +1,259 @@
+import {
+  changePageField,
+  FIELD_TYPES,
+  readPageFieldsAt,
+  savePageField,
+  STATUS_GROUPS,
+  type PageFieldChange,
+  type PageFieldChangeOutcome,
+  type PageFieldSaveOutcome,
+  type RegisteredNest,
+} from "@nido/core";
+import type { FrontmatterValue } from "@nido/core";
+import { Ajv } from "ajv";
+import type { FastifyInstance, FastifySchemaCompiler } from "fastify";
+import { NestQueue } from "./nest-queue.js";
+import { pageFieldsAnswer } from "./page-field-answer.js";
+import { PAGE_SAVE_BODY_LIMIT } from "./page-save-routes.js";
+import { itemFolderKey, queuedAtPath, type PageQueue } from "./page-queue.js";
+import {
+  nestParamsSchema,
+  pathSchema,
+  withRegisteredNest,
+  type NestParams,
+  type PathQuery,
+} from "./registered-nest.js";
+
+/**
+ * Preserve the types sent by the client so "false" stays a string.
+ * Reject unknown keys. Removing them while checking one kind of change
+ * could alter the request before we check the next kind.
+ */
+const exactValidator = new Ajv({ coerceTypes: false, allowUnionTypes: true });
+const exactly: FastifySchemaCompiler<object> = ({ schema }) => exactValidator.compile(schema);
+
+/** What a change to a page's fields is made against: the revision it was read at. */
+type StartedFrom = {
+  path: string;
+  revision: string;
+  /** The file's text at that revision, sent once the answer asks for it. */
+  startText?: string;
+  startBom?: boolean;
+  /** Save a read-only file too. It stays read-only. */
+  saveAnyway?: boolean;
+};
+
+type FieldValueBody = StartedFrom & { name: string; value: FrontmatterValue | null };
+
+type FieldChangeBody = StartedFrom & { change: PageFieldChange };
+
+const startedFrom = {
+  path: { type: "string", minLength: 1 },
+  revision: { type: "string", minLength: 1 },
+  startText: { type: "string" },
+  startBom: { type: "boolean" },
+  saveAnyway: { type: "boolean" },
+};
+
+const valueBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["path", "revision", "name", "value"],
+  properties: {
+    ...startedFrom,
+    name: { type: "string" },
+    value: {
+      oneOf: [
+        { type: ["string", "number", "boolean", "null"] },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["date"],
+          properties: { date: { type: "string" } },
+        },
+        { type: "array", items: { type: "string" } },
+      ],
+    },
+  },
+};
+
+const choices = {
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["name"],
+    properties: {
+      name: { type: "string" },
+      group: { enum: [...STATUS_GROUPS, null] },
+      color: { type: ["string", "null"] },
+    },
+  },
+};
+const fieldType = { enum: [...FIELD_TYPES] };
+const show = { enum: ["always", "never", null] };
+
+/** Each change by its `kind`, as `PageFieldChange` has them. */
+const changeSchema = {
+  oneOf: [
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "name", "type"],
+      properties: {
+        kind: { const: "add" },
+        name: { type: "string" },
+        type: fieldType,
+        choices,
+        show,
+      },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "name", "to"],
+      properties: { kind: { const: "rename" }, name: { type: "string" }, to: { type: "string" } },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "name"],
+      properties: { kind: { const: "remove" }, name: { type: "string" } },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "name", "type"],
+      properties: { kind: { const: "type" }, name: { type: "string" }, type: fieldType },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "name", "choices"],
+      properties: { kind: { const: "choices" }, name: { type: "string" }, choices },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "name", "show"],
+      properties: { kind: { const: "show" }, name: { type: "string" }, show },
+    },
+  ],
+};
+
+const changeBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["path", "revision", "change"],
+  properties: { ...startedFrom, change: changeSchema },
+};
+
+/** A value save can add a Collection choice even if the item write later fails. */
+const ANSWER_STATUS: Record<
+  PageFieldSaveOutcome["status"] | PageFieldChangeOutcome["status"],
+  number
+> = {
+  saved: 200,
+  "send-start-text": 409,
+  "start-text-mismatch": 409,
+  "field-changed": 409,
+  "changed-again": 409,
+  "read-only": 409,
+  refused: 422,
+  "not-permitted": 403,
+};
+
+/** The request Core takes: the start text only once it's sent. */
+function startOf(body: StartedFrom) {
+  const request = { revision: body.revision, writeAnyway: body.saveAnyway };
+  return body.startText === undefined
+    ? request
+    : { ...request, startText: body.startText, startBom: body.startBom ?? false };
+}
+
+type PageFieldRoutesOptions = {
+  homePath: string;
+  /** The writes to each page, shared with the page save, so one waits for the other. */
+  pageQueue: PageQueue;
+  /** The Nest's moves, which a write waits for so its page can't move meanwhile. */
+  moves?: NestQueue;
+};
+
+/**
+ * GET /v1/nests/:nestId/items/fields?path= returns the file revision,
+ * fields with or without definitions, and any issues. Check `cut` to see
+ * whether the API replaced or omitted anything.
+ *
+ * POST to fields/value to set or clear a value. POST to fields/change to
+ * edit a field defined on the page. Both require the revision from the read.
+ * On 409 send-start-text, retry with the original file text in startText.
+ * On 422 refused, the response includes Core's reason.
+ *
+ * Field edits and document saves for the same page run one at a time.
+ * Both wait for moves in the Nest.
+ */
+export async function registerPageFieldRoutes(
+  app: FastifyInstance,
+  options: PageFieldRoutesOptions,
+): Promise<void> {
+  const { homePath, pageQueue, moves = new NestQueue() } = options;
+
+  const queuedAt = <Result>(nest: RegisteredNest, path: string, work: () => Promise<Result>) =>
+    queuedAtPath(pageQueue, nest, path, work);
+
+  app.get<{ Params: NestParams; Querystring: PathQuery }>(
+    "/v1/nests/:nestId/items/fields",
+    { schema: { params: nestParamsSchema, querystring: pathSchema } },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        return pageFieldsAnswer(await readPageFieldsAt(nest.rootPath, request.query.path));
+      }),
+  );
+
+  app.post<{ Params: NestParams; Body: FieldValueBody }>(
+    "/v1/nests/:nestId/items/fields/value",
+    {
+      // A page that changed since it was read comes with its whole text, as a page save does.
+      bodyLimit: PAGE_SAVE_BODY_LIMIT,
+      schema: { params: nestParamsSchema, body: valueBodySchema },
+      validatorCompiler: exactly,
+    },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        const { body } = request;
+        const save = () =>
+          queuedAt(nest, body.path, () =>
+            savePageField(nest.rootPath, body.path, {
+              ...startOf(body),
+              name: body.name,
+              value: body.value,
+            }),
+          );
+        // A new choice also changes the Collection page. Queue the Collection first, then the item.
+        const folder = itemFolderKey(nest, body.path);
+        const outcome = await moves.share(nest.id, () =>
+          folder === null ? save() : pageQueue.queued(folder, save),
+        );
+        return reply.code(ANSWER_STATUS[outcome.status]).send(outcome);
+      }),
+  );
+
+  app.post<{ Params: NestParams; Body: FieldChangeBody }>(
+    "/v1/nests/:nestId/items/fields/change",
+    {
+      bodyLimit: PAGE_SAVE_BODY_LIMIT,
+      schema: { params: nestParamsSchema, body: changeBodySchema },
+      validatorCompiler: exactly,
+    },
+    async (request, reply) =>
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
+        const { body } = request;
+        const outcome = await moves.share(nest.id, () =>
+          queuedAt(nest, body.path, () =>
+            changePageField(nest.rootPath, body.path, { ...startOf(body), change: body.change }),
+          ),
+        );
+        return reply.code(ANSWER_STATUS[outcome.status]).send(outcome);
+      }),
+  );
+}

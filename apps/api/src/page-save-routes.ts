@@ -28,6 +28,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest, FastifySchemaCompil
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { createLookupRefresh, type LookupRefresh } from "./lookup-refresh.js";
 import { NestQueue } from "./nest-queue.js";
+import { createPageQueue, pageKey, type PageQueue } from "./page-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebTableColumnPadding } from "./web-settings.js";
 
@@ -449,6 +450,8 @@ type PageSaveRoutesOptions = {
   /** Refreshes a Nest's catalog when a save misses a Page its record says is there. */
   refresh?: LookupRefresh;
   moves?: NestQueue;
+  /** The writes to each page, shared with the routes that save a page's fields. */
+  pageQueue?: PageQueue;
 };
 
 /**
@@ -458,7 +461,7 @@ type PageSaveRoutesOptions = {
  * `POST /v1/nests/:nestId/items/document/restore` puts a deleted Page back (`PageRestoreBody`,
  * answered with a `PageRestoreAnswer`): from the Nest's trash when it's there, else rebuilt from
  * the text sent, or saves it when it's back already. Saves and restores of one Page wait for each
- * other.
+ * other, and for its field saves.
  */
 export async function registerPageSaveRoutes(
   app: FastifyInstance,
@@ -472,24 +475,9 @@ export async function registerPageSaveRoutes(
     refreshCatalog = refreshNestCatalog,
     refresh = createLookupRefresh(),
     moves = new NestQueue(),
+    pageQueue = createPageQueue(),
   } = options;
-  // The last save waiting or running for each Page ID.
-  const queues = new Map<string, Promise<unknown>>();
-
-  /** Runs `work` once every save queued before it for `id` has finished. */
-  function queued<Result>(id: string, work: () => Promise<Result>): Promise<Result> {
-    const running = (queues.get(id) ?? Promise.resolve()).then(work);
-    const settled = running.then(
-      () => undefined,
-      () => undefined,
-    );
-    queues.set(id, settled);
-    void settled.then(() => {
-      if (queues.get(id) === settled) queues.delete(id);
-    });
-    return running;
-  }
-
+  const { queued } = pageQueue;
   /** The ID of the item at `path`, or null when nothing is there. */
   async function idAt(nest: RegisteredNest, path: string): Promise<string | null> {
     try {
@@ -523,6 +511,14 @@ export async function registerPageSaveRoutes(
 
   /** Saves `request` to the Page at `place`. */
   async function saveAt(
+    place: { nest: RegisteredNest; path: string },
+    request: PageFileSaveRequest,
+  ): Promise<Exclude<PageSaveAnswer, { status: "not-found" }>> {
+    // Also queue by path so document saves wait for field edits that use the path instead of the ID.
+    return queued(pageKey(place.nest, place.path), () => saveFileAt(place, request));
+  }
+
+  async function saveFileAt(
     place: { nest: RegisteredNest; path: string },
     request: PageFileSaveRequest,
   ): Promise<Exclude<PageSaveAnswer, { status: "not-found" }>> {
