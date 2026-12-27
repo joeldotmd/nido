@@ -38,7 +38,8 @@ import { useDraft } from "./use-draft";
 
 /**
  * Keeps the chat live while its tab is visible. If the last reply ended early, Retry sends
- * the same message again and shows the new reply below the first attempt.
+ * the same message again and shows the new reply below the previous attempt.
+ * While the chat's agent is missing or being installed, Send is disabled and Retry is hidden.
  *
  * Try again reloads a chat that failed to load. If the stream loses its history and the reload
  * fails, the error appears above the chat and updates pause until the reload succeeds.
@@ -89,8 +90,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
   const installs = useAgentInstallActions();
-  // The chat's agent, when its adapter is missing or being installed: its install row shows above
-  // the box, and Send waits for it.
+  // The API accepts messages and retries even without the adapter. Until installation
+  // finishes, each retry would add another failed reply.
   const missing =
     installableAgents(agents.data?.agents ?? []).find(
       (each) =>
@@ -213,7 +214,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 stopReason={turn.stopReason}
                 agentName={turnAgentName(turn.id)}
                 explained={turn.status === "stopped" && denyStopped(turn.id)}
-                onRetry={last && canRetry(turn) ? () => retryReply(turn.id) : undefined}
+                onRetry={
+                  missing === null && last && canRetry(turn) ? () => retryReply(turn.id) : undefined
+                }
               />
             )}
             finishedReplies={finishedReplies}

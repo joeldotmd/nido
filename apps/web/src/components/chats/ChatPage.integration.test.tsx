@@ -588,7 +588,7 @@ describe("a request in a chat", () => {
     expect(screen.getAllByText("Stopped")).toHaveLength(1);
   });
 
-  it("shows the agent's install row above the box while its adapter is missing", async () => {
+  it("disables Send and hides Retry until the agent is installed", async () => {
     const notInstalled = {
       state: "not-installed",
       version: null,
@@ -606,7 +606,14 @@ describe("a request in a chat", () => {
     };
     server.use(
       http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
-        HttpResponse.json(recorded.timeline),
+        HttpResponse.json({
+          ...recorded.timeline,
+          turns: recorded.timeline.turns.map((turn) => ({
+            ...turn,
+            status: "failed",
+            stopReason: "The agent isn't installed.",
+          })),
+        }),
       ),
       http.get("/v1/chats/agents", () => HttpResponse.json({ agents: [{ ...fake, adapter }] })),
       http.post("/v1/chats/agents/:agentId/install", () =>
@@ -624,10 +631,12 @@ describe("a request in a chat", () => {
       target: { value: "Hello" },
     });
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 
-    // Installed: the row goes, and Send turns on with the message still there.
+    // Starting the install should keep Retry hidden. The draft should survive the install.
     fireEvent.click(row.getByRole("button", { name: "Install" }));
     expect(await row.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     const stream = await waitFor(() => {
       const found = FakeEventSource.instances.find(({ url }) => url === "/v1/chats/agents/events");
       if (found === undefined) throw new Error("No install stream yet");
@@ -647,6 +656,7 @@ describe("a request in a chat", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Fake agent" })).toBeNull());
     expect(screen.getByRole("textbox", { name: "Message Fake agent" })).toHaveValue("Hello");
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
   });
 });
 
