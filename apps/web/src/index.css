@@ -177,12 +177,20 @@
   }
 }
 
-.nido-source-viewer .monaco-editor,
-.nido-source-viewer .monaco-editor-background,
-.nido-source-viewer .monaco-editor .margin {
-  background: var(--canvas) !important;
-}
+/* Reserve at least three digits for line numbers in Source mode and two on phones. */
+.nido-source-viewer {
+  --source-numbers-start: 6px;
+  --source-numbers-end: 11px;
+  --source-numbers: max(3ch, var(--source-digits, 0ch));
+  --source-text-gap: 11px;
+  --source-gutter: calc(
+    var(--source-numbers-start) + var(--source-numbers) + var(--source-numbers-end) + 1px
+  );
 
-.nido-source-viewer .monaco-editor .margin {
-  border-right: 1px solid var(--divider);
+  @media (width < 40rem) {
+    --source-numbers-start: 8px;
+    --source-numbers-end: 5px;
+    --source-numbers: max(2ch, var(--source-digits, 0ch));
+    --source-text-gap: 7px;
+  }
 }

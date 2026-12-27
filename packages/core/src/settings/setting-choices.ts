@@ -715,6 +715,10 @@ export const SETTING_TEXT = {
     title: "Download-only limit",
     description: "Don't open files larger than this in Source mode.",
   },
+  "source.wrapLongLines": {
+    title: "Wrap long lines",
+    description: "Wrap lines that are wider than the view. Off: scroll sideways.",
+  },
   "preview.htmlScripts": {
     title: "Scripts in HTML files",
     description: "Run or block an HTML file's scripts in Preview mode.",
@@ -842,6 +846,7 @@ export type TitledSettingKey =
   | "pages.sortOrder"
   | "editor.openInNewTab"
   | "editor.tableColumnPadding"
+  | "source.wrapLongLines"
   | "contents.folderLayouts"
   | "preview.hideControlsWhenIdle"
   | "preview.controls"

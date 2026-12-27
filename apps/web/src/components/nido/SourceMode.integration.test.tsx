@@ -8,8 +8,8 @@ import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { renderNido } from "@/test/render-nido";
 
-// Mock Monaco: once a read gave text, its load ran on into the next tests and slowed them on a busy
-// machine. The browse journey (e2e/journeys/browse.e2e.ts) shows text in the real viewer.
+// Loading the editor after a text read can slow down later tests on busy machines.
+// Mock it here and test the real viewer in e2e/journeys/browse.e2e.ts.
 vi.mock("./source-viewer-loader", () => ({
   loadSourceViewer: async () => ({
     SourceViewer: ({ source }: { source: string }) => <pre>{source}</pre>,
@@ -139,5 +139,26 @@ describe("Source", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(reads).toBe(2));
+  });
+
+  it("replaces the old text with an error and lets you retry a failed reload", async () => {
+    answerText(() => ({ kind: "text", text: "export {};\n", size: 11, revision: "r" }));
+    const { queryClient } = openSource("resources/samples/script.ts");
+    expect(await screen.findByText("export {};", {}, { timeout: 10_000 })).toBeInTheDocument();
+
+    server.use(
+      http.get("/v1/nests/:nestId/items/text", () =>
+        HttpResponse.json({ error: { code: "internal", message: "No." } }, { status: 500 }),
+      ),
+    );
+    void queryClient.invalidateQueries();
+    expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
+      "Unable to load this file. Nido ran into a problem.",
+    );
+    expect(screen.queryByText("export {};")).not.toBeInTheDocument();
+
+    answerText(() => ({ kind: "text", text: "export default 1;\n", size: 18, revision: "s" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("export default 1;")).toBeInTheDocument();
   });
 });

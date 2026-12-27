@@ -252,6 +252,15 @@ test("keeps a moved tab's scroll and mode, and goes Back and Forward in the righ
   await panel.getByRole("combobox", { name: "Mode" }).click();
   await page.getByRole("option", { name: "Source", exact: true }).click();
   await expect(panel.getByText("# Long read")).toBeVisible();
+  // Ctrl/Cmd+F searches the moved file only when its panel has focus.
+  await main.focus();
+  await page.keyboard.press("ControlOrMeta+KeyF");
+  await expect(page.getByRole("search")).toHaveCount(0);
+  await panel.getByLabel("Source viewer").focus();
+  await page.keyboard.press("ControlOrMeta+KeyF");
+  await expect(panel.getByRole("search")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel.getByRole("search")).toHaveCount(0);
   await moveTo(page, shownTab(heldTabs(page)), "Main panel", "right");
   await expect(main.getByText("# Long read")).toBeVisible();
   await expect(page).toHaveURL(/mode=source/);

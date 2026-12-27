@@ -262,9 +262,9 @@ function useRowShortcuts() {
 }
 
 /**
- * `actions` as menu rows, in `ITEM_ACTION_GROUPS`' order, with a separator between groups, each
- * with its shortcut, if any, whose key picks the row while the menu is open. `first` is a group
- * of the menu's own that heads it. Empty groups and their separators leave no gap.
+ * Follow `ITEM_ACTION_GROUPS` order, placing `first` at the top and `view` before History.
+ * Put separators only between nonempty groups. Each shortcut shown activates its row
+ * while the menu is open.
  */
 export function ItemActionRows({
   Item,
@@ -272,13 +272,14 @@ export function ItemActionRows({
   Shortcut,
   actions,
   first,
-}: MenuParts & { actions: ItemActions; first?: ReactNode }) {
+  view,
+}: MenuParts & { actions: ItemActions; first?: ReactNode; view?: ReactNode }) {
   const appWindow = useAppWindow();
   useRowShortcuts();
   const groups: ReactNode[][] = [
     first ? [<Fragment key="first">{first}</Fragment>] : [],
-    ...ITEM_ACTION_GROUPS.map((ids) =>
-      ids.flatMap((id) => {
+    ...ITEM_ACTION_GROUPS.flatMap((ids) => {
+      const rows = ids.flatMap((id) => {
         const action = actions[id];
         if (!action) return [];
         if (isNewItemRow(id)) {
@@ -315,8 +316,11 @@ export function ItemActionRows({
             </a>
           </Item>
         );
-      }),
-    ),
+      });
+      return view && ids[0] === "history"
+        ? [[<Fragment key="view">{view}</Fragment>], rows]
+        : [rows];
+    }),
   ].filter((rows) => rows.length > 0);
   return groups.map((rows, index) => (
     <Fragment key={index}>

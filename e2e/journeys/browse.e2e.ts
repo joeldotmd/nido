@@ -1115,6 +1115,70 @@ test("shows a Page opened at a heading again where it was scrolled, not at the h
   expect(await above()).toBeGreaterThan(1500);
 });
 
+test(
+  "shares line wrapping across files and finds text in Source mode",
+  layout,
+  async ({ page, nido }) => {
+    const folder = "wrap-journey";
+    await mkdir(nido.at(folder), { recursive: true });
+    const names = Array.from({ length: 80 }, (_, index) => `"name-${index}"`).join(", ");
+    await writeFile(nido.at(folder, "one.ts"), `export const one = [${names}];\n`);
+    await writeFile(nido.at(folder, "two.ts"), `export const two = [${names}];\n`);
+    const source = page.getByLabel("Source viewer");
+    const open = async (name: string) => {
+      await page.goto(`${nido.nestPath}/open?path=${folder}%2F${name}.ts&mode=source`);
+      await expect(source).toContainText(`export const ${name}`);
+    };
+    const scrollsSideways = () =>
+      page.locator(".cm-scroller").evaluate((view) => view.scrollWidth > view.clientWidth);
+    try {
+      await open("one");
+      expect(await scrollsSideways()).toBe(false);
+      // Tapping the text can focus it without opening the phone keyboard.
+      await source.click();
+      await expect(source).toBeFocused();
+      await expect(source).toHaveAttribute("contenteditable", "false");
+
+      await page.keyboard.press("Alt+KeyZ");
+      await expect.poll(scrollsSideways).toBe(true);
+      await open("two");
+      await expect.poll(scrollsSideways).toBe(true);
+      await page.getByRole("button", { name: "More actions" }).last().click();
+      const wrapLines = page.getByRole("menuitemcheckbox", { name: /^Wrap lines/ });
+      await expect(wrapLines).toHaveAttribute("aria-checked", "false");
+      await wrapLines.click();
+      await expect.poll(scrollsSideways).toBe(false);
+
+      // Use Find on phones so the test needs no keyboard shortcut.
+      const field = page.getByRole("textbox", { name: "Search text" });
+      const find = page.getByRole("menuitem", { name: "Find", exact: true });
+      await page.getByRole("button", { name: "More actions" }).last().click();
+      await expect(wrapLines).toBeVisible();
+      if (page.viewportSize()!.width < 640) {
+        await find.click();
+      } else {
+        await expect(find).toHaveCount(0);
+        await page.keyboard.press("Escape");
+        await expect(wrapLines).toBeHidden();
+        await page.keyboard.press("ControlOrMeta+KeyF");
+      }
+      await expect(field).toBeFocused();
+      await field.fill("name-7");
+      const search = page.getByRole("search");
+      await expect(search).toContainText("1 of 11");
+      await page.keyboard.press("Enter");
+      await expect(search).toContainText("2 of 11");
+      await page.keyboard.press("Escape");
+      await expect(search).toBeHidden();
+    } finally {
+      await page.request.patch(`${nido.webUrl}/v1/settings`, {
+        data: { unset: ["source.wrapLongLines"] },
+      });
+      await rm(nido.at(folder), { recursive: true, force: true });
+    }
+  },
+);
+
 test("shows a tab's Source again with the same lines and selection", async ({ page, nido }) => {
   await writeFile(nido.at("inbox", "long-source.md"), `# Long source\n\n${largePageBody(400)}\n`);
   const tabs = page.getByRole("tablist", { name: "Open tabs" }).getByRole("tab");
@@ -1122,23 +1186,27 @@ test("shows a tab's Source again with the same lines and selection", async ({ pa
   await openInExplorer(page, "inbox", "long-source.md");
   await pickMode(page, "Source");
   const source = page.getByLabel("Source viewer");
-  const lines = source.locator(".view-lines");
-  // The text of the line at the top of Source.
+  // Find the first visible line, including a partly scrolled line.
   const topLine = () =>
-    lines.evaluate((view) => {
-      const shown = [...view.querySelectorAll<HTMLElement>(".view-line")];
-      shown.sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top));
-      return shown[0]?.textContent ?? "";
+    page.locator(".nido-source-viewer").evaluate((view) => {
+      const { top } = view.getBoundingClientRect();
+      const numbers = [...view.querySelectorAll(".cm-lineNumbers .cm-gutterElement")];
+      return (
+        numbers.find((number) => {
+          const box = number.getBoundingClientRect();
+          return box.height > 0 && box.bottom > top + 1;
+        })?.textContent ?? ""
+      );
     });
-  await expect(lines).toContainText("# Long source");
+  await expect(source).toContainText("# Long source");
   const first = await topLine();
   await source.hover();
   await page.mouse.wheel(0, 3000);
   await expect.poll(topLine).not.toBe(first);
-  const top = await topLine();
-  await lines.getByText("Quote", { exact: false }).first().dblclick();
-  const selection = source.locator(".selected-text");
+  await source.getByText("Quote", { exact: false }).last().dblclick();
+  const selection = page.locator(".nido-source-viewer .cm-selectionBackground");
   await expect(selection).not.toHaveCount(0);
+  const top = await topLine();
 
   // Another tab, then back.
   await openSidebar(page);
@@ -1146,7 +1214,37 @@ test("shows a tab's Source again with the same lines and selection", async ({ pa
   await closeSidebarOverlay(page);
   await expect(editorTitle(page)).toHaveText("resources");
   await tabs.first().click();
-  await expect(lines).toBeVisible();
+  await expect(source).toBeVisible();
   await expect.poll(topLine).toBe(top);
   await expect(selection).not.toHaveCount(0);
+
+  // Switching tabs closes search. Check that the same line returns at the same height.
+  await source.focus();
+  await page.keyboard.press("ControlOrMeta+KeyF");
+  await expect(page.getByRole("search")).toBeVisible();
+  const { number, height } = await page.locator(".nido-source-viewer").evaluate((view) => {
+    const { top } = view.getBoundingClientRect();
+    const shown = [...view.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].find(
+      (line) => line.getBoundingClientRect().top > top + 100,
+    )!;
+    return { number: shown.textContent, height: shown.getBoundingClientRect().top };
+  });
+  await tabs.nth(1).click();
+  await expect(editorTitle(page)).toHaveText("resources");
+  await tabs.first().click();
+  await expect(source).toBeVisible();
+  await expect(page.getByRole("search")).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.locator(".nido-source-viewer").evaluate(
+        (view, was) => {
+          const line = [...view.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].find(
+            (one) => one.textContent === was.number,
+          );
+          return line ? Math.abs(line.getBoundingClientRect().top - was.height) : Infinity;
+        },
+        { number, height },
+      ),
+    )
+    .toBeLessThan(2);
 });

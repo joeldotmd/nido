@@ -76,7 +76,7 @@ export class StreamModeParser<State> extends Parser {
   private last: { text: string; lines: LineStart[]; buffer: number[]; chunks: Chunk[] } | null =
     null;
 
-  constructor(private readonly mode: StreamMode<State>) {
+  constructor(readonly mode: StreamMode<State>) {
     super();
     this.types = [
       NodeType.define({ id: 0, name: "Document", top: true }),

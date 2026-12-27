@@ -123,6 +123,10 @@ describe("setting choices", () => {
     expect(SETTING_TEXT["source.downloadOnlyAboveMB"].description).toBe(
       "Don't open files larger than this in Source mode.",
     );
+    expect(SETTING_TEXT["source.wrapLongLines"]).toEqual({
+      title: "Wrap long lines",
+      description: "Wrap lines that are wider than the view. Off: scroll sideways.",
+    });
     expect(SETTING_TEXT["pages.warnAboveBlocks"].description).toBe(
       "Ask before opening a page with more blocks than this.",
     );

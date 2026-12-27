@@ -92,6 +92,7 @@ describe("createSettingsJsonSchema", () => {
       "projects.plusClick",
       "source.downloadOnlyAboveMB",
       "source.warnAboveMB",
+      "source.wrapLongLines",
       "trash.retention",
     ]);
     expect(schema.required).toBeUndefined();

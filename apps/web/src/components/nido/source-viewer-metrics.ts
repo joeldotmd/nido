@@ -1,12 +1,12 @@
-// Source's box and Monaco's metrics, apart from `SourceViewer` so its placeholder can share them
-// without loading Monaco.
+import { rowsThatFit } from "./placeholder-shapes";
 
-/** Source's box: a fixed height, whatever the file's length. */
-export const sourceBoxClass = "h-[min(68vh,760px)] min-h-96";
+// Keep these sizes separate so the placeholder can use them without loading the editor.
+// In `index.css`, `.nido-source-viewer` gives line numbers less room on phones.
 
 export const SOURCE_FONT_SIZE = 14;
 export const SOURCE_LINE_HEIGHT = 21;
 export const SOURCE_PADDING_TOP = 14;
 export const SOURCE_PADDING_BOTTOM = 20;
-/** The fewest digits the line numbers make room for. */
-export const SOURCE_LINE_NUMBER_CHARS = 3;
+
+/** How many lines fit in the window without scrolling. */
+export const sourceLinesThatFit = () => rowsThatFit(SOURCE_LINE_HEIGHT);

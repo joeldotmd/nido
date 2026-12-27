@@ -12,7 +12,10 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@nido/ui";
+import { FindInSourceItem } from "./FindInSource";
+import { openSearch } from "./source-search";
 import { ViewHiddenFilesItem } from "./ViewHiddenFiles";
+import { WrapLinesItem } from "./WrapLines";
 import {
   copyLinkHandler,
   ItemActionRows,
@@ -42,7 +45,9 @@ import { useTrashActions } from "./trash/MoveToTrashProvider";
  * in `renamePlace` into a field, and Move, which opens the dialog to pick its folder, except for
  * the Nest's top and where items can't be moved; Download, a file as it is and anything that
  * holds items as a zip; and Upload files and Upload folder into anything that holds items, where
- * uploads are on. Then, always: History and View details. Last, in red, Move to trash and Delete,
+ * uploads are on. In Source mode, Wrap lines comes next. On phones, Find appears just above it
+ * while Source shows text. History and View details always follow.
+ * Last, in red, are Move to trash and Delete,
  * which asks first, except for the Nest's top and where items can't be moved. With
  * `viewHiddenFiles`, as for the folder Contents shows, View hidden files comes last.
  */
@@ -56,6 +61,7 @@ export function ItemActionsMenu({
   link,
   onOpenChange,
   viewHiddenFiles = false,
+  sourceRows = false,
 }: {
   label: string;
   icon?: IconRoleId;
@@ -69,17 +75,19 @@ export function ItemActionsMenu({
   onOpenChange?(open: boolean): void;
   /** Whether View hidden files ends the menu: for the folder Contents shows. */
   viewHiddenFiles?: boolean;
+  /** Group the Source mode actions above History. */
+  sourceRows?: boolean;
 }) {
   const moves = useMoveActions();
   const trash = useTrashActions();
   const deletes = useDeleteActions();
   const trigger = useRef<HTMLButtonElement>(null);
-  // Rename's field and the New rows' dialog take focus, so the menu doesn't give it back to its
-  // button as it closes.
-  const renamed = useRef(false);
+  // Rename, New, and Find move focus. Keep it there when the menu closes.
+  const focusMoved = useRef(false);
+  const finding = useRef(false);
   const news = useNewItemActions(item, {
     returnFocus: () => trigger.current,
-    onNaming: () => (renamed.current = true),
+    onNaming: () => (focusMoved.current = true),
   });
   const download = useDownloadAddress(item);
   const upload = useUploadActions(item);
@@ -101,7 +109,7 @@ export function ItemActionsMenu({
       movable && renamePlace
         ? {
             onSelect() {
-              renamed.current = true;
+              focusMoved.current = true;
               movable.moves.rename(movable.item, renamePlace, trigger.current);
             },
           }
@@ -132,8 +140,12 @@ export function ItemActionsMenu({
       <DropdownMenuContent
         align="end"
         onCloseAutoFocus={(event) => {
-          if (renamed.current) event.preventDefault();
-          renamed.current = false;
+          // The selected row takes focus after onSelect. Open search as the menu closes
+          // so the field gets focus last, while the tap can still open the keyboard.
+          if (finding.current && openSearch(trigger.current)) focusMoved.current = true;
+          finding.current = false;
+          if (focusMoved.current) event.preventDefault();
+          focusMoved.current = false;
         }}
       >
         <ItemActionRows
@@ -141,6 +153,21 @@ export function ItemActionsMenu({
           Separator={DropdownMenuSeparator}
           Shortcut={DropdownMenuShortcut}
           actions={actions}
+          view={
+            sourceRows ? (
+              <>
+                <FindInSourceItem
+                  Item={DropdownMenuItem}
+                  from={trigger.current}
+                  onSelect={() => (finding.current = true)}
+                />
+                <WrapLinesItem
+                  CheckboxItem={DropdownMenuCheckboxItem}
+                  Shortcut={DropdownMenuShortcut}
+                />
+              </>
+            ) : null
+          }
         />
         {viewHiddenFiles ? (
           <>

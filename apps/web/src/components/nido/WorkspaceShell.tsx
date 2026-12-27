@@ -859,6 +859,7 @@ export function WorkspaceShell({
                   {shownLeft && leftRouter ? (
                     <div
                       id={LIST_VIEWS_ID}
+                      data-held-page
                       role="tabpanel"
                       aria-label={shownLeft.label}
                       className="bg-canvas text-foreground flex min-h-0 flex-1 flex-col"
@@ -1014,6 +1015,7 @@ export function WorkspaceShell({
                   >
                     <div
                       id={RIGHT_VIEW_ID}
+                      data-held-page={shownHeld ? "" : undefined}
                       role="tabpanel"
                       aria-label={shownHeld ? shownHeld.label : DETAILS_VIEW.label}
                       className="flex min-h-0 flex-1 flex-col"

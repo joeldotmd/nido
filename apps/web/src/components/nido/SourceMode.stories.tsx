@@ -13,7 +13,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A demo Nest file's text, read-only in Monaco, which loads lazily behind SourceViewerPlaceholder. A page folder shows its page.md. A large file waits for Open anyway, and one too large to open gets the file card: see FileCard. No editing, diagnostics or Git diff.",
+          "A demo Nest file's text, read-only in SourceViewer, which loads lazily behind SourceViewerPlaceholder and fills the area. A page folder shows its page.md. A large file waits for Open anyway, and one too large to open gets the file card: see FileCard. No editing, diagnostics or Git diff.",
       },
       story: { inline: false, height: "32rem" },
     },

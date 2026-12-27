@@ -1,134 +1,381 @@
-import editorWorker from "monaco-editor/editor/editor.worker?worker";
-import { editor as monacoEditor } from "monaco-editor/editor/editor.api";
-import type { editor as MonacoEditor } from "monaco-editor";
-import { useEffect, useEffectEvent, useRef } from "react";
-import { syncMonacoTheme } from "@/appearance/monaco-theme";
-import { cn } from "@/lib/utils";
-import type { TabPlace } from "./tab-places";
-import "./source-viewer-languages";
+import { standardKeymap } from "@codemirror/commands";
+import { syntaxHighlighting } from "@codemirror/language";
+import {
+  closeSearchPanel,
+  findNext,
+  findPrevious,
+  openSearchPanel,
+  search,
+  SearchQuery,
+  setSearchQuery,
+} from "@codemirror/search";
+import { Compartment, EditorSelection, EditorState, type StateEffect } from "@codemirror/state";
+import { drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { bundledThemes } from "@nido/ui";
+import { syntaxHighlighter } from "@nido/ui/syntax";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import { createPortal, flushSync } from "react-dom";
+import { useAppearanceMode } from "@/appearance/appearance-mode";
+import { useInPanel } from "./in-panel";
+import { useCommandShortcuts } from "./keyboard-shortcuts";
+import { SearchRow } from "./SearchRow";
+import { loadSourceLanguage } from "./source-language";
+import { openSearch, shownViews } from "./source-search";
 import {
   SOURCE_FONT_SIZE,
   SOURCE_LINE_HEIGHT,
-  SOURCE_LINE_NUMBER_CHARS,
   SOURCE_PADDING_BOTTOM,
   SOURCE_PADDING_TOP,
-  sourceBoxClass,
 } from "./source-viewer-metrics";
+import type { TabPlace } from "./tab-places";
+import { isMacPlatform } from "./use-show-hidden";
+import { useWrapLines } from "./use-wrap-lines";
 
-declare global {
-  interface Window {
-    MonacoEnvironment?: {
-      getWorker(workerId: string, label: string): Worker;
-    };
-  }
-}
-
-window.MonacoEnvironment = {
-  getWorker() {
-    // Source is read-only and uses syntax tokenizers only. Keep language-service
-    // workers out of the bundle until editing or diagnostics require them.
-    return new editorWorker();
-  },
+/** Save the selection for each tab and the scroll position after the first scroll. */
+export type SourcePlace = {
+  anchor: number;
+  head: number;
+  scroll: ReturnType<EditorView["scrollSnapshot"]> | null;
 };
 
+const theme = EditorView.theme({
+  "&": { height: "100%", color: "var(--syntax-text)", fontSize: `${SOURCE_FONT_SIZE}px` },
+  "&.cm-focused": { outline: "none" },
+  ".cm-scroller": {
+    fontFamily: "var(--font-editor-family)",
+    lineHeight: `${SOURCE_LINE_HEIGHT}px`,
+  },
+  // Leave room above the first line so the search row cannot hide a match.
+  ".cm-content": {
+    padding: `calc(${SOURCE_PADDING_TOP}px + var(--source-search-room, 0px)) 0 ${SOURCE_PADDING_BOTTOM}px`,
+    // Search changes the top padding and scrolls by the same amount. The 1ms transition
+    // for reduced motion delays the padding by one frame, making the text jump.
+    transitionProperty: "none",
+  },
+  ".cm-line": { padding: "0 var(--source-text-gap)" },
+  ".cm-gutters": {
+    backgroundColor: "var(--canvas)",
+    color: "var(--source-line-numbers)",
+    borderRight: "1px solid var(--divider)",
+  },
+  ".cm-lineNumbers .cm-gutterElement": {
+    minWidth: "var(--source-numbers)",
+    padding: "0 var(--source-numbers-end) 0 var(--source-numbers-start)",
+  },
+  "& > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground":
+    { background: "var(--source-selection)" },
+  ".cm-searchMatch": { backgroundColor: "var(--status-warning)" },
+  ".cm-searchMatch-selected": {
+    backgroundColor:
+      "color-mix(in oklab, var(--status-warning-foreground) 25%, var(--status-warning))",
+  },
+  // The search row floats over the text's top right corner.
+  ".cm-panels": { backgroundColor: "transparent", color: "inherit", zIndex: "10" },
+  ".cm-panels-top": {
+    border: "none",
+    position: "absolute",
+    insetInline: "auto 1rem",
+    top: "1rem",
+    maxWidth: "calc(100% - 2rem)",
+  },
+});
+
 /**
- * `source`, read-only in Monaco, with `language`'s colors. `place` keeps where the reader leaves it
- * (the cursor, the selection and the scroll), and the viewer opens there again.
+ * Omit this list for editing. A focusable, noneditable view keeps the phone keyboard closed
+ * on tap while still allowing keyboard navigation, selection, and copying.
+ */
+const readOnly = [
+  EditorState.readOnly.of(true),
+  EditorView.editable.of(false),
+  EditorView.contentAttributes.of({ tabindex: "0", "aria-readonly": "true" }),
+];
+
+/** Use `\n` for line breaks to match CodeMirror. */
+const normalized = (source: string) => source.replace(/\r\n?/g, "\n");
+
+/** Return the smallest single replacement that turns `before` into `after`, or null if equal. */
+export function changedStretch(before: string, after: string) {
+  if (before === after) return null;
+  const shorter = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shorter && before[start] === after[start]) start++;
+  let end = 0;
+  while (
+    end < shorter - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  ) {
+    end++;
+  }
+  return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
+}
+
+/**
+ * Plain text search can take seconds in files of a few MB. Escape the query so a faster,
+ * case-insensitive regular expression still matches it literally.
+ */
+const searchFor = (typed: string) =>
+  new SearchQuery({ search: typed.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), regexp: true });
+
+/** Return match offsets in the same order as CodeMirror. */
+export function matchStarts(typed: string, text: string): number[] {
+  if (typed === "") return [];
+  const pattern = new RegExp(searchFor(typed).search, "gimu");
+  return Array.from(text.matchAll(pattern), ({ index }) => index);
+}
+
+/** Option+Z can type a letter in a text field on macOS. Source itself is read-only. */
+const typesText = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea"));
+
+/**
+ * Read-only text fills the parent with syntax colors from `loadSourceLanguage`. Alt+Z switches
+ * between wrapping and horizontal scrolling. Ctrl/Cmd+F opens search over the text.
+ * Use `place` to save and restore the selection and scroll position.
  */
 export function SourceViewer({
   source,
-  language = "markdown",
+  language = "",
   place = null,
 }: {
   source: string;
   language?: string;
-  place?: TabPlace<MonacoEditor.ICodeEditorViewState> | null;
+  place?: TabPlace<SourcePlace> | null;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
-  const keptView = useEffectEvent(() => place?.kept() ?? null);
-  const keepView = useEffectEvent((view: MonacoEditor.ICodeEditorViewState | null) => {
-    if (view) place?.keep(view);
+  const [view, setView] = useState<EditorView | null>(null);
+  const [wrapping] = useState(() => new Compartment());
+  const [coloring] = useState(() => new Compartment());
+  const inPanel = useInPanel();
+  const { wrap, toggle } = useWrapLines();
+  const text = normalized(source);
+  const colors = bundledThemes[useAppearanceMode() === "dark" ? "nido-dark" : "nido-light"].editor;
+
+  const fieldRef = useRef<HTMLInputElement>(null);
+  // CodeMirror provides the portal target only while search is open.
+  const [searchRoom, setSearchRoom] = useState<HTMLElement | null>(null);
+  const [query, setQuery] = useState("");
+  const [starts, setStarts] = useState<readonly number[]>([]);
+  const [selected, setSelected] = useState({ from: 0, to: 0 });
+
+  const recount = useEffectEvent((shown: string) => setStarts(matchStarts(query, shown)));
+  const keepScroll = useRef(() => {});
+  const createView = useEffectEvent((parent: HTMLElement) => {
+    const kept = place?.kept() ?? null;
+    const at = (position: number) => Math.min(position, text.length);
+    let scroll: StateEffect<unknown> | null = kept?.scroll ?? null;
+    const keep = () => {
+      const { anchor, head } = created.state.selection.main;
+      place?.keep({ anchor, head, scroll: scroll as SourcePlace["scroll"] });
+    };
+    // Without a query, F3 and Ctrl/Cmd+G use the selection just like Ctrl/Cmd+F.
+    const next = (shown: EditorView) => step(shown, findNext);
+    const previous = (shown: EditorView) => step(shown, findPrevious);
+    const created: EditorView = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: text,
+        selection: kept ? { anchor: at(kept.anchor), head: at(kept.head) } : undefined,
+        extensions: [
+          readOnly,
+          EditorView.contentAttributes.of({ "aria-label": "Source viewer" }),
+          lineNumbers(),
+          drawSelection(),
+          syntaxHighlighting(syntaxHighlighter),
+          coloring.of([]),
+          wrapping.of(wrap ? EditorView.lineWrapping : []),
+          theme,
+          search({
+            top: true,
+            createPanel: () => {
+              const dom = document.createElement("div");
+              return {
+                dom,
+                top: true,
+                mount: () => setSearchRoom(dom),
+                destroy: () => setSearchRoom(null),
+              };
+            },
+          }),
+          keymap.of([
+            { key: "F3", run: next, shift: previous, preventDefault: true },
+            { key: "Mod-g", run: next, shift: previous, preventDefault: true },
+            { key: "Escape", run: closeSearchPanel },
+            ...standardKeymap,
+          ]),
+          EditorView.updateListener.of((update) => {
+            if (update.selectionSet || update.docChanged) {
+              const { from, to } = update.state.selection.main;
+              setSelected({ from, to });
+              keep();
+            }
+            if (update.docChanged) recount(update.state.doc.toString());
+          }),
+        ],
+      }),
+      scrollTo: kept?.scroll ?? undefined,
+    });
+    keepScroll.current = () => {
+      scroll = created.scrollSnapshot();
+      keep();
+    };
+    created.scrollDOM.addEventListener(
+      "scroll",
+      () => {
+        // After the view leaves the page, a late scroll event would overwrite the saved position with 0.
+        if (created.dom.isConnected) keepScroll.current();
+      },
+      { passive: true },
+    );
+    return created;
   });
 
   useEffect(() => {
     if (!hostRef.current) return;
+    const created = createView(hostRef.current);
+    setView(created);
+    return () => created.destroy();
+  }, []);
 
-    const editor = monacoEditor.create(hostRef.current, {
-      value: source,
-      language,
-      readOnly: true,
-      domReadOnly: true,
-      automaticLayout: true,
-      minimap: { enabled: false },
-      lineNumbers: "on",
-      lineNumbersMinChars: SOURCE_LINE_NUMBER_CHARS,
-      glyphMargin: false,
-      folding: false,
-      renderLineHighlight: "none",
-      overviewRulerLanes: 0,
-      hideCursorInOverviewRuler: true,
-      scrollBeyondLastLine: false,
-      wordWrap: "on",
-      fontFamily:
-        getComputedStyle(document.documentElement)
-          .getPropertyValue("--font-editor-family")
-          .trim() || '"IBM Plex Mono", ui-monospace, monospace',
-      fontSize: SOURCE_FONT_SIZE,
-      fontWeight: "400",
-      fontLigatures: false,
-      letterSpacing: 0,
-      lineHeight: SOURCE_LINE_HEIGHT,
-      padding: { top: SOURCE_PADDING_TOP, bottom: SOURCE_PADDING_BOTTOM },
-      scrollbar: {
-        verticalScrollbarSize: 10,
-        horizontalScrollbarSize: 10,
-      },
-      stickyScroll: { enabled: false },
-      contextmenu: true,
-      links: true,
+  /** Find the first match at or after the selection start, wrapping to the top if needed. */
+  function find(shown: EditorView, typed: string) {
+    const { doc, selection } = shown.state;
+    const found = matchStarts(typed, doc.toString());
+    setQuery(typed);
+    setStarts(found);
+    const start = found.find((match) => match >= selection.main.from) ?? found[0];
+    const range = start === undefined ? null : EditorSelection.range(start, start + typed.length);
+    shown.dispatch({
+      effects: [
+        setSearchQuery.of(searchFor(typed)),
+        ...(range ? [EditorView.scrollIntoView(range, { y: "center" })] : []),
+      ],
+      ...(range ? { selection: range } : {}),
     });
+  }
 
-    const root = document.documentElement;
-    const syncAppearance = () => {
-      syncMonacoTheme(root);
-      editor.updateOptions({
-        fontFamily:
-          getComputedStyle(root).getPropertyValue("--font-editor-family").trim() ||
-          '"IBM Plex Mono", ui-monospace, monospace',
-      });
+  /** Use a single-line selection of up to 100 characters. Otherwise reuse the last query. */
+  const open = useEffectEvent((shown: EditorView) => {
+    // Render the row before scrolling to the match so its height counts.
+    flushSync(() => openSearchPanel(shown));
+    const { from, to } = shown.state.selection.main;
+    const picked = to - from > 100 ? "" : shown.state.sliceDoc(from, to);
+    // React must fill the field before select() runs so typing replaces the search text.
+    flushSync(() => find(shown, picked !== "" && !picked.includes("\n") ? picked : query));
+    // Focus during the tap so the phone can open its keyboard. An effect may run too late.
+    fieldRef.current?.focus();
+    fieldRef.current?.select();
+  });
+  const step = useEffectEvent((shown: EditorView, find: (shown: EditorView) => boolean) => {
+    if (query !== "") return find(shown);
+    open(shown);
+    return true;
+  });
+
+  // Scroll by the change in top padding to keep the text in place as search opens and closes.
+  useLayoutEffect(() => {
+    if (!view || !searchRoom) return;
+    const { scrollDOM } = view;
+    const room = searchRoom.getBoundingClientRect().bottom - scrollDOM.getBoundingClientRect().top;
+    const make = (space: number, by: number) => {
+      scrollDOM.style.setProperty("--source-search-room", `${space}px`);
+      scrollDOM.scrollTop += by;
+      view.requestMeasure();
     };
-    syncAppearance();
-    const appearanceObserver = new MutationObserver(syncAppearance);
-    appearanceObserver.observe(root, { attributes: true, attributeFilter: ["class", "style"] });
-
-    const kept = keptView();
-    if (kept) editor.restoreViewState(kept);
-    const keep = () => keepView(editor.saveViewState());
-    const cursorChanges = editor.onDidChangeCursorSelection(keep);
-    const scrollChanges = editor.onDidScrollChange(keep);
-
-    editorRef.current = editor;
+    make(room, room);
     return () => {
-      cursorChanges.dispose();
-      scrollChanges.dispose();
-      appearanceObserver.disconnect();
-      editor.dispose();
-      editorRef.current = null;
+      make(0, -room);
+      // Switching tabs closes search, so save the position after removing the row's padding.
+      keepScroll.current();
     };
-  }, [language]);
+  }, [view, searchRoom]);
 
   useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor || editor.getValue() === source) return;
-    editor.setValue(source);
-  }, [source]);
+    if (!view) return;
+    shownViews.set(view.dom, { inPanel, open: () => open(view) });
+    return () => void shownViews.delete(view.dom);
+  }, [view, inPanel]);
+
+  useEffect(() => {
+    if (!view) return;
+    const changes = changedStretch(view.state.doc.toString(), text);
+    if (changes) view.dispatch({ changes });
+  }, [view, text]);
+
+  useEffect(() => {
+    view?.dispatch({ effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) });
+  }, [view, wrapping, wrap]);
+
+  useEffect(() => {
+    if (!view) return;
+    let current = true;
+    // Leave the text plain if the language fails to load.
+    loadSourceLanguage(language).then(
+      (loaded) => {
+        if (current) view.dispatch({ effects: coloring.reconfigure(loaded) });
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [view, coloring, language]);
+
+  // Focus the field once the search row mounts.
+  useEffect(() => {
+    if (searchRoom) fieldRef.current?.select();
+  }, [searchRoom]);
+
+  useCommandShortcuts({
+    "source.search": () => openSearch(document.activeElement),
+    "source.wrapLines": (event) => {
+      if (isMacPlatform() && typesText(event.target)) return false;
+      toggle?.();
+    },
+  });
+
+  const current = selected.from === selected.to ? 0 : starts.indexOf(selected.from) + 1;
+  const count =
+    query === "" ? "" : starts.length === 0 ? "No matches" : `${current} of ${starts.length}`;
 
   return (
     <div
       ref={hostRef}
-      className={cn("nido-source-viewer overflow-hidden", sourceBoxClass)}
-      aria-label="Source viewer"
-    />
+      className="nido-source-viewer bg-canvas h-full overflow-hidden"
+      style={
+        {
+          "--source-line-numbers": colors.lineNumber,
+          "--source-selection": colors.selection,
+        } as CSSProperties
+      }
+    >
+      {view && searchRoom
+        ? createPortal(
+            <>
+              <SearchRow
+                fieldRef={fieldRef}
+                query={query}
+                count={count}
+                canFind={starts.length > 0}
+                tooltipSide="bottom"
+                className="relative"
+                onQuery={(typed) => find(view, typed)}
+                onFind={(previous) => (previous ? findPrevious : findNext)(view)}
+                onClose={() => closeSearchPanel(view)}
+              />
+              <div aria-live="polite" className="sr-only">
+                {count === "" || count === "No matches" ? count : `Match ${count}`}
+              </div>
+            </>,
+            searchRoom,
+          )
+        : null}
+    </div>
   );
 }
