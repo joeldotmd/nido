@@ -1,0 +1,175 @@
+import { act, cleanup, renderHook } from "@testing-library/react";
+import type { KeyboardEvent } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FOLLOW_MS } from "../nido/use-tab-scroll";
+import { useFollowReply } from "./use-follow-reply";
+
+let resized: (() => void)[] = [];
+
+/** A chat 1000px long in a view 400px high, at its end. */
+function showChat({ returning = false, top = 600 } = {}) {
+  const scroller = document.createElement("div");
+  let height = 1000;
+  let view = 400;
+  let scrollTop = top;
+  Object.defineProperty(scroller, "scrollHeight", { get: () => height });
+  Object.defineProperty(scroller, "clientHeight", { get: () => view });
+  Object.defineProperty(scroller, "scrollTop", {
+    get: () => scrollTop,
+    set: (next: number) => (scrollTop = Math.max(0, Math.min(next, height - view))),
+  });
+  const scrollRef = { current: scroller };
+  const hook = renderHook(() => useFollowReply(scrollRef, { ready: true, returning }));
+  const resize = () => act(() => resized.forEach((callback) => callback()));
+  return {
+    scroller,
+    hook,
+    grow: (by: number) => {
+      height += by;
+      resize();
+    },
+    setView: (next: number) => {
+      view = next;
+      resize();
+    },
+    scrollTo: (next: number) =>
+      act(() => {
+        scroller.scrollTop = next;
+        scroller.dispatchEvent(new Event("scroll"));
+      }),
+    touch: (type: "touchstart" | "touchend") =>
+      act(() => {
+        scroller.dispatchEvent(Object.assign(new Event(type), { touches: [] }));
+      }),
+  };
+}
+
+beforeEach(() => {
+  resized = [];
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        resized.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("useFollowReply", () => {
+  it("follows a reply while the view is at its end", () => {
+    const { scroller, hook, grow } = showChat();
+    grow(300);
+    expect(scroller.scrollTop).toBe(900);
+    expect(hook.result.current.away).toBe(false);
+  });
+
+  it("stops at any scroll up and offers the way back once the end is out of view", () => {
+    const { scroller, hook, grow, scrollTo } = showChat();
+    scrollTo(590);
+    expect(hook.result.current.away).toBe(false);
+    grow(300);
+    expect(scroller.scrollTop).toBe(590);
+    expect(hook.result.current.away).toBe(true);
+  });
+
+  it("jumps to the end and follows again", () => {
+    const { scroller, hook, grow, scrollTo } = showChat();
+    scrollTo(100);
+    act(() => hook.result.current.jump());
+    expect(scroller.scrollTop).toBe(600);
+    expect(hook.result.current.away).toBe(false);
+    grow(50);
+    expect(scroller.scrollTop).toBe(650);
+  });
+
+  it("follows again once the reader scrolls back to the end", () => {
+    const { scroller, grow, scrollTo } = showChat();
+    scrollTo(100);
+    scrollTo(600);
+    grow(50);
+    expect(scroller.scrollTop).toBe(650);
+  });
+
+  it("holds still under a finger and follows again after a tap", () => {
+    const { scroller, grow, touch } = showChat();
+    touch("touchstart");
+    grow(20);
+    expect(scroller.scrollTop).toBe(600);
+    touch("touchend");
+    grow(20);
+    expect(scroller.scrollTop).toBe(640);
+  });
+
+  it("stays stopped after a finger scrolls up", () => {
+    const { scroller, hook, grow, scrollTo, touch } = showChat();
+    touch("touchstart");
+    scrollTo(585);
+    touch("touchend");
+    grow(100);
+    expect(scroller.scrollTop).toBe(585);
+    expect(hook.result.current.away).toBe(true);
+  });
+
+  it("leaves a row the reader opened where it is", () => {
+    const { scroller, hook, grow } = showChat();
+    scroller.dispatchEvent(new Event("click"));
+    grow(300);
+    expect(scroller.scrollTop).toBe(600);
+    expect(hook.result.current.away).toBe(true);
+  });
+
+  it("scrolls the chat from an empty message box, and leaves a written one alone", () => {
+    const { scroller, hook } = showChat();
+    const box = document.createElement("textarea");
+    const readerScrolled = vi.fn();
+    scroller.addEventListener("keydown", readerScrolled);
+    const press = (key: string, change = {}) => {
+      const event = { key, target: box, nativeEvent: {}, preventDefault: vi.fn(), ...change };
+      act(() => hook.result.current.onBoxKeyDown(event as unknown as KeyboardEvent));
+      return event.preventDefault.mock.calls.length > 0;
+    };
+    expect(press("Home")).toBe(true);
+    expect(scroller.scrollTop).toBe(0);
+    expect(readerScrolled).toHaveBeenCalledOnce();
+    press("PageDown");
+    expect(scroller.scrollTop).toBe(360);
+    press("PageUp");
+    expect(scroller.scrollTop).toBe(0);
+    press("End");
+    expect(scroller.scrollTop).toBe(600);
+    expect(press("Home", { shiftKey: true })).toBe(false);
+    expect(press("a")).toBe(false);
+    box.value = "Draft";
+    expect(press("Home")).toBe(false);
+    expect(scroller.scrollTop).toBe(600);
+  });
+
+  it("stays at the end when the phone keyboard opens, and keeps away when scrolled up", () => {
+    const { scroller, hook, setView, scrollTo } = showChat();
+    setView(200);
+    expect(scroller.scrollTop).toBe(800);
+    scrollTo(300);
+    setView(400);
+    expect(scroller.scrollTop).toBe(300);
+    expect(hook.result.current.away).toBe(true);
+  });
+
+  it("leaves a tab's restored place alone, then offers the way back", () => {
+    const { scroller, hook, grow } = showChat({ returning: true });
+    grow(500);
+    expect(scroller.scrollTop).toBe(600);
+    expect(hook.result.current.away).toBe(false);
+    act(() => vi.advanceTimersByTime(FOLLOW_MS));
+    expect(hook.result.current.away).toBe(true);
+  });
+});

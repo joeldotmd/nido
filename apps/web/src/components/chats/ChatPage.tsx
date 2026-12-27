@@ -18,6 +18,7 @@ import {
   ChatView,
   AgentInstallCard,
   AgentMenu,
+  JumpToLatest,
   MessageBox,
   ModeMenu,
   OlderRows,
@@ -43,14 +44,16 @@ import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
 import { useDraft } from "./use-draft";
+import { useFollowReply } from "./use-follow-reply";
 import { useNextMode } from "./use-next-mode";
 import { useOlderMessages } from "./use-older-messages";
 import { useWaiting } from "./use-waiting";
 
 /**
- * A live chat in a tab named after the chat. It opens at the newest message and loads older
- * items as the reader scrolls up. Returning to the tab restores the reader's place.
- * Above the message box, the status line shows the agent's activity with the indicator
+ * A live chat in a tab named after the chat. It opens at the newest message and follows
+ * the reply until the reader scrolls up. Scrolling up loads older messages and brings up
+ * a button over the chat to jump back. Returning to the tab restores the reader's place.
+ * The status line at the end of the chat shows the agent's activity with the indicator
  * chosen in Settings. Pending requests appear oldest first.
  * A failed load offers Try again. If the event history is lost and reloading fails, the error
  * appears above the chat and updates pause until the user retries.
@@ -161,6 +164,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
   useTypingGoesToBox(boxRef, [scrollRef, footerRef]);
   const boxShows = timeline !== null && agentName !== null;
   useBottomStaysPut(scrollRef, boxShows || !returning);
+  // After `useBottomStaysPut`, so its observer has the last word while it follows.
+  const { away, jump, onBoxKeyDown } = useFollowReply(scrollRef, { ready: boxShows, returning });
 
   useEffect(() => {
     if (title === null) return;
@@ -176,89 +181,105 @@ export function ChatPage({ chatId }: { chatId: string }) {
       startAtEnd
       footer={
         boxShows ? (
-          // The same gutter as the chat above, so the box lines up with its column.
-          <div ref={footerRef} className="[scrollbar-gutter:stable] overflow-hidden">
-            <div className="mx-auto w-full max-w-[768px] px-5 pt-1 pb-4 max-sm:px-4">
-              {liveList !== null ? (
-                <div className="mb-2">
-                  {todoListPlacement === "above-message-box" ? (
-                    <TodoList
-                      key={liveList.id}
-                      entries={liveList.entries}
-                      length={todoListLength}
-                      working={working}
-                      indicator={indicator}
-                      foldable
-                    />
-                  ) : (
-                    <TodoStrip entries={liveList.entries} indicator={indicator} />
-                  )}
-                </div>
-              ) : null}
-              {request !== null ? (
-                <PermissionCard
-                  key={request.id}
-                  request={request}
-                  onAnswer={(answer) => answerRequest(host, chatId, request.id, answer)}
+          <div className="relative" onKeyDown={onBoxKeyDown}>
+            {away ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-full flex [scrollbar-gutter:stable] justify-center overflow-hidden px-5 pt-2 pb-2 *:pointer-events-auto max-sm:px-4">
+                <JumpToLatest
+                  status={status}
+                  indicator={indicator}
+                  onJump={({ byKeyboard }) => {
+                    jump();
+                    // The button disappears. Move keyboard focus to the box, but don't
+                    // open the phone keyboard after a tap.
+                    if (byKeyboard) boxRef.current?.focus({ preventScroll: true });
+                  }}
                 />
-              ) : null}
-              {missing !== null ? (
-                <AgentInstallCard
-                  agent={missing}
-                  progress={progress(missing.id)}
-                  onInstall={() => installs.install(missing.id)}
-                  onCancel={() => installs.cancel(missing.id)}
+              </div>
+            ) : null}
+            {/* The same gutter as the chat above, so the box lines up with its column. */}
+            <div ref={footerRef} className="[scrollbar-gutter:stable] overflow-hidden">
+              <div className="mx-auto w-full max-w-[768px] px-5 pt-1 pb-4 max-sm:px-4">
+                {liveList !== null ? (
+                  <div className="mb-2">
+                    {todoListPlacement === "above-message-box" ? (
+                      <TodoList
+                        key={liveList.id}
+                        entries={liveList.entries}
+                        length={todoListLength}
+                        working={working}
+                        indicator={indicator}
+                        foldable
+                      />
+                    ) : (
+                      <TodoStrip entries={liveList.entries} indicator={indicator} />
+                    )}
+                  </div>
+                ) : null}
+                {request !== null ? (
+                  <PermissionCard
+                    key={request.id}
+                    request={request}
+                    onAnswer={(answer) => answerRequest(host, chatId, request.id, answer)}
+                  />
+                ) : null}
+                {missing !== null ? (
+                  <AgentInstallCard
+                    agent={missing}
+                    progress={progress(missing.id)}
+                    onInstall={() => installs.install(missing.id)}
+                    onCancel={() => installs.cancel(missing.id)}
+                  />
+                ) : null}
+                <ConnectionNoticeSlot />
+                <MessageBox
+                  ref={boxRef}
+                  canSend={missing === null}
+                  placeholder={`Message ${agentName}`}
+                  working={working}
+                  stopShortcut={stopShortcut}
+                  text={draft.text}
+                  onTextChange={draft.setText}
+                  picker={
+                    <>
+                      <AgentMenu
+                        button="model"
+                        // The first message fixes the agent for this chat.
+                        agentRow={false}
+                        agents={installableAgents(agents.data?.agents ?? [])}
+                        choice={choice}
+                        optionsOf={(id) => (id === agent ? options : null)}
+                        progress={progress}
+                        onChange={choose}
+                        onInstall={installs.install}
+                        onCancel={installs.cancel}
+                        phone={phone}
+                        afterClose={() => boxRef.current?.focus()}
+                      />
+                      <ModeMenu
+                        modes={options?.modes ?? []}
+                        mode={mode}
+                        allowed={head?.riskyModesAllowed ?? false}
+                        onChange={chooseMode}
+                        shortcut={modeShortcut}
+                        phone={phone}
+                        afterClose={() => boxRef.current?.focus()}
+                      />
+                    </>
+                  }
+                  pickerError={choiceError}
+                  notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
+                  onSend={() =>
+                    draft.send(async ({ key, text }) => {
+                      await saved();
+                      return sendMessage(host, chatId, key, text);
+                    })
+                  }
+                  onStop={stop}
                 />
-              ) : null}
-              <ConnectionNoticeSlot />
-              <MessageBox
-                ref={boxRef}
-                canSend={missing === null}
-                placeholder={`Message ${agentName}`}
-                working={working}
-                stopShortcut={stopShortcut}
-                text={draft.text}
-                onTextChange={draft.setText}
-                picker={
-                  <>
-                    <AgentMenu
-                      button="model"
-                      // The first message fixes the agent for this chat.
-                      agentRow={false}
-                      agents={installableAgents(agents.data?.agents ?? [])}
-                      choice={choice}
-                      optionsOf={(id) => (id === agent ? options : null)}
-                      progress={progress}
-                      onChange={choose}
-                      onInstall={installs.install}
-                      onCancel={installs.cancel}
-                      phone={phone}
-                      afterClose={() => boxRef.current?.focus()}
-                    />
-                    <ModeMenu
-                      modes={options?.modes ?? []}
-                      mode={mode}
-                      allowed={head?.riskyModesAllowed ?? false}
-                      onChange={chooseMode}
-                      shortcut={modeShortcut}
-                      phone={phone}
-                      afterClose={() => boxRef.current?.focus()}
-                    />
-                  </>
-                }
-                pickerError={choiceError}
-                notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
-                onSend={() =>
-                  draft.send(async ({ key, text }) => {
-                    await saved();
-                    return sendMessage(host, chatId, key, text);
-                  })
-                }
-                onStop={stop}
-              />
-              <p role="status" className="sr-only">
-                {announcedMode}
-              </p>
+                <p role="status" className="sr-only">
+                  {announcedMode}
+                </p>
+              </div>
             </div>
           </div>
         ) : null

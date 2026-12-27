@@ -1,0 +1,144 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
+import { FOLLOW_MS } from "../nido/use-tab-scroll";
+
+const NEAR_END = 24;
+const OPENED_MS = 200;
+
+/**
+ * Keep the end in view as rows arrive or the view changes height. Scrolling up stops
+ * this immediately, but `away` only shows the jump button beyond the 24px margin.
+ * Scrolling back into that margin resumes following.
+ */
+export function useFollowReply(
+  scrollRef: RefObject<HTMLElement | null>,
+  { ready, returning }: { ready: boolean; returning: boolean },
+) {
+  const [away, setAway] = useState(false);
+  const following = useRef(!returning);
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!ready || !scroller) return;
+    let top = scroller.scrollTop;
+    let settled = !returning;
+    let clickedAt = -Infinity;
+    let touch: { top: number; followed: boolean } | null = null;
+    const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    const update = () => setAway(settled && !following.current && fromEnd() > NEAR_END);
+
+    // Give useTabScroll up to FOLLOW_MS to restore the tab's place. If the reader
+    // takes over sooner, decide from the position they see.
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      following.current = fromEnd() <= NEAR_END;
+      update();
+    };
+    const timer = setTimeout(settle, FOLLOW_MS);
+
+    const onScroll = () => {
+      const moved = scroller.scrollTop - top;
+      top = scroller.scrollTop;
+      if (!settled) return;
+      // scrollTop can be fractional even at the end. Allow 1px for rounding.
+      if (moved < 0 && fromEnd() > 1) following.current = false;
+      else if (moved > 0 && fromEnd() <= NEAR_END && touch === null) following.current = true;
+      update();
+    };
+    const onWheel = (event: WheelEvent) => {
+      settle();
+      // Stop before the scroll event so a fast reply can't pull the reader back.
+      if (event.deltaY < 0 && !event.ctrlKey && scroller.scrollTop > 0) following.current = false;
+    };
+    const onTouchStart = () => {
+      settle();
+      // Hold still under a finger. A tap that leaves the chat in place can resume following.
+      touch ??= { top: scroller.scrollTop, followed: following.current };
+      following.current = false;
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      if (touch === null || event.touches.length > 0) return;
+      const still = touch.followed && scroller.scrollTop >= touch.top;
+      touch = null;
+      if (fromEnd() <= (still ? NEAR_END : 1)) following.current = true;
+      update();
+    };
+    const onClick = () => {
+      clickedAt = performance.now();
+    };
+    // Scroll events run before resize observers in the same frame, so a scroll up wins.
+    const observer = new ResizeObserver(() => {
+      // A hidden tab is 0 high.
+      if (!settled || scroller.clientHeight === 0) return;
+      // Treat growth within 200ms of a click as a row the reader opened. Keep it in view.
+      if (fromEnd() > 1 && performance.now() - clickedAt < OPENED_MS) following.current = false;
+      if (following.current) {
+        scroller.scrollTop = scroller.scrollHeight;
+        top = scroller.scrollTop;
+      }
+      update();
+    });
+    observer.observe(scroller);
+    for (const content of scroller.children) observer.observe(content);
+
+    const passive = { passive: true };
+    scroller.addEventListener("scroll", onScroll, passive);
+    scroller.addEventListener("wheel", onWheel, passive);
+    scroller.addEventListener("touchstart", onTouchStart, passive);
+    scroller.addEventListener("touchend", onTouchEnd, passive);
+    scroller.addEventListener("touchcancel", onTouchEnd, passive);
+    scroller.addEventListener("click", onClick);
+    scroller.addEventListener("pointerdown", settle, passive);
+    scroller.addEventListener("keydown", settle);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+      scroller.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("wheel", onWheel);
+      scroller.removeEventListener("touchstart", onTouchStart);
+      scroller.removeEventListener("touchend", onTouchEnd);
+      scroller.removeEventListener("touchcancel", onTouchEnd);
+      scroller.removeEventListener("click", onClick);
+      scroller.removeEventListener("pointerdown", settle);
+      scroller.removeEventListener("keydown", settle);
+    };
+  }, [ready, returning, scrollRef]);
+
+  const jump = useCallback(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    following.current = true;
+    scroller.scrollTop = scroller.scrollHeight;
+    setAway(false);
+  }, [scrollRef]);
+
+  const onBoxKeyDown = useCallback(
+    (event: KeyboardEvent) => {
+      const scroller = scrollRef.current;
+      const { target } = event;
+      if (!scroller || !(target instanceof HTMLTextAreaElement) || target.value !== "") return;
+      if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.nativeEvent.isComposing) return;
+      if (!["PageUp", "PageDown", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      // The empty box is outside the scroller. Tell both useTabScroll and this hook
+      // that the reader took over before moving the chat.
+      scroller.dispatchEvent(new Event("keydown"));
+      const page = scroller.clientHeight * 0.9;
+      if (event.key === "PageUp") scroller.scrollTop -= page;
+      else if (event.key === "PageDown") scroller.scrollTop += page;
+      else if (event.key === "Home") scroller.scrollTop = 0;
+      else jump();
+    },
+    [jump, scrollRef],
+  );
+
+  return { away, jump, onBoxKeyDown };
+}
