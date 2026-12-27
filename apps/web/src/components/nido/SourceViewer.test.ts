@@ -31,18 +31,20 @@ const colors = () =>
 describe("loadSourceLanguage", () => {
   it("colors TypeScript keywords and strings using the grammar", async () => {
     await show("ts", 'const name = "Nido";');
-    expect(colors()).toEqual(
-      expect.arrayContaining([
-        ["const", "keyword"],
-        ['"Nido"', "string"],
-      ]),
+    await vi.waitFor(() =>
+      expect(colors()).toEqual(
+        expect.arrayContaining([
+          ["const", "keyword"],
+          ['"Nido"', "string"],
+        ]),
+      ),
     );
   });
 
   it("colors keywords and comments with a line-by-line parser", async () => {
     await show("dockerfile", "FROM node\n# base\n");
-    expect(colors()).toContainEqual(["FROM", "keyword"]);
-    expect(colors()).toContainEqual(["# base", "comment"]);
+    await vi.waitFor(() => expect(colors()).toContainEqual(["FROM", "keyword"]));
+    await vi.waitFor(() => expect(colors()).toContainEqual(["# base", "comment"]));
   });
 
   it("leaves unknown languages plain", async () => {

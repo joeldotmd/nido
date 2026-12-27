@@ -165,6 +165,7 @@ export function SourceViewer({
   const [selected, setSelected] = useState({ from: 0, to: 0 });
 
   const recount = useEffectEvent((shown: string) => setStarts(matchStarts(query, shown)));
+  const keepScroll = useRef(() => {});
   const createView = useEffectEvent((parent: HTMLElement) => {
     const kept = place?.kept() ?? null;
     const at = (position: number) => Math.min(position, text.length);
@@ -220,11 +221,15 @@ export function SourceViewer({
       }),
       scrollTo: kept?.scroll ?? undefined,
     });
+    keepScroll.current = () => {
+      scroll = created.scrollSnapshot();
+      keep();
+    };
     created.scrollDOM.addEventListener(
       "scroll",
       () => {
-        scroll = created.scrollSnapshot();
-        keep();
+        // After the view leaves the page, a late scroll event would overwrite the saved position with 0.
+        if (created.dom.isConnected) keepScroll.current();
       },
       { passive: true },
     );
@@ -283,7 +288,11 @@ export function SourceViewer({
       view.requestMeasure();
     };
     make(room, room);
-    return () => make(0, -room);
+    return () => {
+      make(0, -room);
+      // Switching tabs closes search, so save the position after removing the row's padding.
+      keepScroll.current();
+    };
   }, [view, searchRoom]);
 
   useEffect(() => {

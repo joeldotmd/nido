@@ -6,10 +6,12 @@ export const shownViews = new Map<HTMLElement, { inPanel: boolean; open(): void 
  * Searches from lists and Details still go to the main panel.
  */
 function viewFor(from: Element | null) {
-  const panel = from?.closest("[data-panel]") ?? null;
-  const inHeldPage = panel?.matches("aside") && panel.querySelector("[data-held-page]");
+  // Look for the page first. In narrow windows, side panel dialogs have no `data-panel`.
+  const heldPage =
+    from?.closest("[data-held-page]") ??
+    from?.closest("aside[data-panel]")?.querySelector("[data-held-page]");
   return [...shownViews].find(([dom, { inPanel }]) =>
-    inHeldPage ? panel.contains(dom) : !inPanel && dom.getClientRects().length > 0,
+    heldPage ? heldPage.contains(dom) : !inPanel && dom.getClientRects().length > 0,
   )?.[1];
 }
 

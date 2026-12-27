@@ -8,6 +8,7 @@ import { SettingsContext } from "@/settings/settings-context";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import { EditorActions } from "./EditorActions";
+import { InPanel } from "./in-panel";
 import { SourceViewer } from "./SourceViewer";
 import { WorkspaceContext } from "./workspace-context";
 
@@ -40,19 +41,24 @@ async function openMenu(
   mode: "source" | "preview",
   state: SettingsStreamState,
   shown: ReactNode = null,
+  place: (panel: ReactNode) => ReactNode = (panel) => panel,
 ) {
   render(
     <SettingsContext value={state}>
       <WorkspaceContext value={storyWorkspace}>
         <TooltipProvider>
-          <EditorActions
-            mode={mode}
-            availableModes={["source", "preview"]}
-            onModeChange={vi.fn()}
-            onShowDetails={vi.fn()}
-            item={demoItem("resources/samples/script.ts")}
-          />
-          {shown}
+          {place(
+            <>
+              <EditorActions
+                mode={mode}
+                availableModes={["source", "preview"]}
+                onModeChange={vi.fn()}
+                onShowDetails={vi.fn()}
+                item={demoItem("resources/samples/script.ts")}
+              />
+              {shown}
+            </>,
+          )}
         </TooltipProvider>
       </WorkspaceContext>
     </SettingsContext>,
@@ -160,5 +166,26 @@ describe("Find", () => {
     cleanup();
     phone();
     expect(await openMenu("source", settings(true))).not.toContain("Find");
+  });
+
+  it("searches the file in a side panel when it opens as a dialog", async () => {
+    phone();
+    // In narrow windows, `SidePanel` leaves the main panel behind a dialog without `data-panel`.
+    const rows = await openMenu("source", settings(true), viewer, (panel) => (
+      <>
+        <section data-panel="main">
+          <SourceViewer source="main" />
+        </section>
+        <div role="dialog" aria-label="Right panel">
+          <div data-held-page>
+            <InPanel value>{panel}</InPanel>
+          </div>
+        </div>
+      </>
+    ));
+    expect(rows).toContain("Find");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Find" }));
+    const search = await screen.findByRole("search");
+    expect(screen.getByRole("dialog", { name: "Right panel" })).toContainElement(search);
   });
 });

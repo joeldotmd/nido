@@ -1217,4 +1217,34 @@ test("shows a tab's Source again with the same lines and selection", async ({ pa
   await expect(source).toBeVisible();
   await expect.poll(topLine).toBe(top);
   await expect(selection).not.toHaveCount(0);
+
+  // Switching tabs closes search. Check that the same line returns at the same height.
+  await source.focus();
+  await page.keyboard.press("ControlOrMeta+KeyF");
+  await expect(page.getByRole("search")).toBeVisible();
+  const { number, height } = await page.locator(".nido-source-viewer").evaluate((view) => {
+    const { top } = view.getBoundingClientRect();
+    const shown = [...view.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].find(
+      (line) => line.getBoundingClientRect().top > top + 100,
+    )!;
+    return { number: shown.textContent, height: shown.getBoundingClientRect().top };
+  });
+  await tabs.nth(1).click();
+  await expect(editorTitle(page)).toHaveText("resources");
+  await tabs.first().click();
+  await expect(source).toBeVisible();
+  await expect(page.getByRole("search")).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.locator(".nido-source-viewer").evaluate(
+        (view, was) => {
+          const line = [...view.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].find(
+            (one) => one.textContent === was.number,
+          );
+          return line ? Math.abs(line.getBoundingClientRect().top - was.height) : Infinity;
+        },
+        { number, height },
+      ),
+    )
+    .toBeLessThan(2);
 });
