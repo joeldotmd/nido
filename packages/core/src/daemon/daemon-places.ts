@@ -105,11 +105,11 @@ export type StateFolderOptions = {
 };
 
 /**
- * Chats and the monitor both build their per-computer folder here, so a Home gets the same key in
- * each. Null when there's no usable state folder.
+ * Access, Chats, and the monitor use the same key for a Home on this computer.
+ * Returns null without a usable state folder.
  */
 export function nidoStateFolder(
-  part: "daemon" | "chats",
+  part: "daemon" | "chats" | "access",
   homePath: string,
   options: StateFolderOptions = {},
 ): string | null {

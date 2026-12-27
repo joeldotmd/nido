@@ -25,3 +25,12 @@ export function parseTrustedHosts(value: string | undefined): string[] {
     .map((hostname) => hostname.trim().toLowerCase())
     .filter((hostname) => hostname !== "");
 }
+
+/** A leading dot includes the domain itself and all its subdomains. */
+export function isTrustedHostname(hostname: string, trustedHosts: readonly string[]): boolean {
+  return trustedHosts.some((trusted) =>
+    trusted.startsWith(".")
+      ? trusted.length > 1 && (hostname === trusted.slice(1) || hostname.endsWith(trusted))
+      : hostname === trusted,
+  );
+}

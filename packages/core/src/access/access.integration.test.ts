@@ -1,0 +1,216 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { hasSignedInBrowser, openAccess, SESSION_UNUSED_LIMIT_MS } from "./access.js";
+import { accessPlaces } from "./access-places.js";
+import { createPairing, PAIRING_MS } from "./pairing.js";
+import { readProgramKey } from "./program-key.js";
+
+const HOST = "127.0.0.1:6436";
+const from = (visitor = "local") => ({
+  visitor,
+  browser: "Chrome on Mac",
+  origin: `http://${HOST}`,
+  host: HOST,
+});
+const testModes = process.platform === "win32" ? it.skip : it;
+
+let base: string;
+let folder: string;
+let time: number;
+const now = () => time;
+
+beforeEach(async () => {
+  base = await mkdtemp(join(tmpdir(), "nido-access-"));
+  folder = join(base, "access");
+  time = Date.parse("2030-01-01T00:00:00Z");
+});
+afterEach(() => rm(base, { recursive: true, force: true }));
+
+const recorded = async () =>
+  (await readFile(accessPlaces(folder).record, "utf8"))
+    .trim()
+    .split("\n")
+    .map((line): { event: string } => JSON.parse(line));
+
+async function signedIn() {
+  const access = await openAccess(folder, { now });
+  const { link } = await createPairing(folder, time);
+  const result = await access.signIn({ proof: { link }, ...from() });
+  if (result.status !== "signed-in") throw new Error(result.status);
+  return { access, token: result.token };
+}
+
+describe("signing in", () => {
+  it("ends the link and the code together once either is used", async () => {
+    const access = await openAccess(folder, { now });
+    const first = await createPairing(folder, time);
+    expect((await access.signIn({ proof: { link: first.link }, ...from() })).status).toBe(
+      "signed-in",
+    );
+    expect((await access.signIn({ proof: { link: first.link }, ...from() })).status).toBe(
+      "wrong-link",
+    );
+    expect((await access.signIn({ proof: { code: first.code }, ...from() })).status).toBe(
+      "wrong-code",
+    );
+    const second = await createPairing(folder, time);
+    expect((await access.signIn({ proof: { code: second.code }, ...from() })).status).toBe(
+      "signed-in",
+    );
+    expect((await access.signIn({ proof: { link: second.link }, ...from() })).status).toBe(
+      "wrong-link",
+    );
+  });
+
+  it("signs in one browser when two use a link at the same moment", async () => {
+    const access = await openAccess(folder, { now });
+    const other = await openAccess(folder, { now });
+    const { link, code } = await createPairing(folder, time);
+    const results = await Promise.all([
+      access.signIn({ proof: { link }, ...from() }),
+      other.signIn({ proof: { link }, ...from() }),
+      other.signIn({ proof: { code }, ...from() }),
+    ]);
+    expect(results.filter(({ status }) => status === "signed-in")).toHaveLength(1);
+  });
+
+  it("takes a code in small letters, without the dash and with spaces", async () => {
+    const access = await openAccess(folder, { now });
+    for (const typed of [
+      (code: string) => code.toLowerCase(),
+      (code: string) => code.replace("-", ""),
+      (code: string) => ` ${code.replace("-", " – ")}\n`,
+    ]) {
+      const { code } = await createPairing(folder, time);
+      const result = await access.signIn({ proof: { code: typed(code) }, ...from() });
+      expect(result.status).toBe("signed-in");
+    }
+  });
+
+  it("refuses a link and a code after 10 minutes", async () => {
+    const access = await openAccess(folder, { now });
+    const { link, code } = await createPairing(folder, time);
+    time += PAIRING_MS;
+    expect((await access.signIn({ proof: { link }, ...from() })).status).toBe("wrong-link");
+    expect((await access.signIn({ proof: { code }, ...from() })).status).toBe("wrong-code");
+  });
+
+  it("pauses a visitor for a minute after 5 wrong codes, even for the right one", async () => {
+    const access = await openAccess(folder, { now });
+    const { code } = await createPairing(folder, time);
+    const wrong = { proof: { code: "AAAA-AAAA" }, ...from("a") };
+    const statuses = [];
+    for (let i = 0; i < 5; i += 1) statuses.push((await access.signIn(wrong)).status);
+    expect(statuses).toEqual([...Array(4).fill("wrong-code"), "too-many-tries"]);
+    const right = { proof: { code }, ...from("a") };
+    time += 59_000;
+    expect(await access.signIn(right)).toEqual({ status: "too-many-tries", retryAfterMs: 1000 });
+    time += 1000;
+    expect((await access.signIn(right)).status).toBe("signed-in");
+  });
+
+  it("checks at most 5 codes a visitor sends at once", async () => {
+    const access = await openAccess(folder, { now });
+    const { code } = await createPairing(folder, time);
+    const wrong = Array.from({ length: 5 }, () => ({ code: "AAAA-AAAA" }));
+    const results = await Promise.all(
+      [...wrong, { code }].map((proof) => access.signIn({ proof, ...from("a") })),
+    );
+    expect(results.at(-1)?.status).toBe("too-many-tries");
+  });
+
+  it("ends a waiting code after 20 wrong ones from anywhere, but not its link", async () => {
+    const access = await openAccess(folder, { now });
+    const { link, code } = await createPairing(folder, time);
+    for (let i = 0; i < 20; i += 1) {
+      await access.signIn({ proof: { code: "AAAA-AAAA" }, ...from(`visitor-${i}`) });
+    }
+    expect((await access.signIn({ proof: { code }, ...from("b") })).status).toBe("wrong-code");
+    expect((await access.signIn({ proof: { link }, ...from("b") })).status).toBe("signed-in");
+    expect((await recorded()).map(({ event }) => event)).toContain("code-ended");
+  });
+
+  it("keeps no link, code, session or key in its files, apart from the key file", async () => {
+    const access = await openAccess(folder, { now });
+    const { link, code } = await createPairing(folder, time);
+    await access.signIn({ proof: { code: "AAAA-AAAA" }, ...from() });
+    const { state, record } = accessPlaces(folder);
+    const before = await readFile(state, "utf8");
+    const result = await access.signIn({ proof: { link }, ...from() });
+    const token = result.status === "signed-in" ? result.token : "";
+    const kept = before + (await readFile(state, "utf8")) + (await readFile(record, "utf8"));
+    const key = await readProgramKey(folder);
+    for (const secret of [link, code, code.replace("-", ""), token, key, "AAAA-AAAA"]) {
+      expect(kept).not.toContain(secret);
+    }
+  });
+});
+
+describe("a session", () => {
+  it("works only at the address it was made on", async () => {
+    const { access, token } = await signedIn();
+    expect(await access.sessionFor(token, HOST)).toMatchObject({ browser: "Chrome on Mac" });
+    expect(await access.sessionFor(token, "nido.example.com")).toBeNull();
+    expect(await access.sessionFor("made-up", HOST)).toBeNull();
+  });
+
+  it("ends when unused for 30 days, and each use starts the time again", async () => {
+    const { access, token } = await signedIn();
+    time += SESSION_UNUSED_LIMIT_MS - 1;
+    const session = await access.sessionFor(token, HOST);
+    access.use(session!);
+    await access.saveUses();
+    time += SESSION_UNUSED_LIMIT_MS - 1;
+    const restarted = await openAccess(folder, { now });
+    expect(await restarted.sessionFor(token, HOST)).not.toBeNull();
+    expect(await hasSignedInBrowser(folder, time)).toBe(true);
+    time += 1;
+    expect(await restarted.sessionFor(token, HOST)).toBeNull();
+    expect(await hasSignedInBrowser(folder, time)).toBe(false);
+  });
+
+  it("is refused as soon as another process takes it out of the file", async () => {
+    const { access, token } = await signedIn();
+    expect(await access.sessionFor(token, HOST)).not.toBeNull();
+    const { state } = accessPlaces(folder);
+    await writeFile(state, JSON.stringify({ version: 1, sessions: [], pairings: [] }));
+    expect(await access.sessionFor(token, HOST)).toBeNull();
+  });
+
+  testModes("is refused once others could have written the file", async () => {
+    for (const loosen of [
+      () => chmod(accessPlaces(folder).state, 0o666),
+      () => chmod(folder, 0o777),
+    ]) {
+      const { access, token } = await signedIn();
+      await loosen();
+      expect(await access.sessionFor(token, HOST)).toBeNull();
+      expect((await stat(folder)).mode & 0o777).toBe(0o700);
+      expect((await recorded()).at(-1)).toMatchObject({ event: "browsers-signed-out" });
+      expect(await access.sessionFor(token, HOST)).toBeNull();
+    }
+  });
+});
+
+describe("the key for Nido's own programs", () => {
+  testModes("is made again, and recorded, when its file or folder was loosened", async () => {
+    const access = await openAccess(folder, { now });
+    const { programKey } = accessPlaces(folder);
+    let key = await readProgramKey(folder);
+    expect((await stat(programKey)).mode & 0o777).toBe(0o600);
+    expect(await access.isProgramKey(key)).toBe(true);
+    for (const loosen of [() => chmod(programKey, 0o640), () => chmod(folder, 0o755)]) {
+      await loosen();
+      expect(await access.isProgramKey(key)).toBe(false);
+      expect((await recorded()).at(-1)).toMatchObject({ event: "key-replaced" });
+      const next = await readProgramKey(folder);
+      expect(next).not.toBe(key);
+      expect(await access.isProgramKey(next)).toBe(true);
+      expect((await stat(programKey)).mode & 0o777).toBe(0o600);
+      expect((await stat(folder)).mode & 0o777).toBe(0o700);
+      key = next;
+    }
+  });
+});

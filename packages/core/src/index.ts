@@ -1,5 +1,6 @@
 export * from "./templates/index.js";
 export * from "./content/index.js";
+export * from "./access/index.js";
 export {
   listNestSummaries,
   nestDisplayName,
@@ -7,6 +8,7 @@ export {
 } from "./nests/nest-details.js";
 export {
   adoptNest,
+  checkHomeOwner,
   NestChangeError,
   NOT_HOME_OWNER_MESSAGE,
   unregisterNest,
@@ -38,7 +40,7 @@ export {
   saveHomeLocator,
   type HomeLocator,
 } from "./setup/home-locator.js";
-export { parseTrustedHosts, webEnvPath } from "./setup/web-env.js";
+export { isTrustedHostname, parseTrustedHosts, webEnvPath } from "./setup/web-env.js";
 export {
   expandHome,
   normalizeHomeBasePath,

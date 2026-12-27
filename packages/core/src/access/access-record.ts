@@ -1,0 +1,33 @@
+import { rename, stat } from "node:fs/promises";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { accessPlaces, prepareAccessFolder } from "./access-places.js";
+
+/** Record the session ID for a sign-in. Never include a token, link, code, or program key. */
+export type AccessEvent =
+  | { event: "code-made" }
+  | { event: "signed-in"; session: string; browser: string; address: string; with: "link" | "code" }
+  | { event: "wrong-link" | "wrong-code" | "too-many-tries"; visitor: string }
+  | { event: "code-ended" }
+  | { event: "tries-not-recorded" }
+  | { event: "key-replaced" | "browsers-signed-out"; reason: "loosened" | "unreadable" };
+
+const MAX_RECORD_BYTES = 1024 * 1024;
+
+/** Keeps one previous file so repeated sign-in attempts cannot fill the disk indefinitely. */
+export async function recordAccess(
+  folder: string,
+  event: AccessEvent,
+  now: number = Date.now(),
+): Promise<void> {
+  const { record, olderRecord } = accessPlaces(folder);
+  await prepareAccessFolder(folder);
+  const size = await stat(record).then(
+    (file) => file.size,
+    () => 0,
+  );
+  if (size > MAX_RECORD_BYTES) await rename(record, olderRecord);
+  await nodeFileSystem.appendText!(
+    record,
+    `${JSON.stringify({ at: new Date(now).toISOString(), ...event })}\n`,
+  );
+}
