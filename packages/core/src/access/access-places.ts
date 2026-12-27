@@ -8,7 +8,9 @@ export function accessStateFolder(
   homePath: string,
   options: StateFolderOptions = {},
 ): string | null {
-  return nidoStateFolder("access", homePath, options);
+  // The service may not inherit XDG_STATE_HOME from the shell that runs `nido web pair`.
+  const env = { ...(options.env ?? process.env), XDG_STATE_HOME: undefined };
+  return nidoStateFolder("access", homePath, { ...options, env });
 }
 
 /** Files for one Home under this account's state folder. */
@@ -31,6 +33,8 @@ export function accessPlaces(folder: string): AccessPlaces {
 
 /** A missing path is normal on first use. A loosened path may have exposed existing credentials. */
 export type PlaceTrust = "missing" | "trusted" | "loosened";
+
+export const ANY_ACCESS_BY_OTHERS = 0o077;
 
 /** Rejects symlinks and checks ownership and forbidden permission bits on Unix. */
 export async function placeTrust(
@@ -56,7 +60,10 @@ export async function placeTrust(
 /** Check the old permissions before calling this. Tightening them can hide earlier access. */
 export async function prepareAccessFolder(folder: string): Promise<void> {
   await mkdir(folder, { recursive: true, mode: 0o700 });
-  if (process.platform !== "win32" && (await placeTrust(folder, "folder", 0o077)) !== "trusted") {
+  if (
+    process.platform !== "win32" &&
+    (await placeTrust(folder, "folder", ANY_ACCESS_BY_OTHERS)) !== "trusted"
+  ) {
     await chmod(folder, 0o700);
   }
 }

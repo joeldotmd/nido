@@ -1,5 +1,6 @@
 import { ApiError, apiSend } from "@/api/api-client";
 import { isRecord } from "@nido/ui";
+import { tellOtherTabs } from "./signed-in-elsewhere";
 
 export type SignInProblem =
   | { kind: "wrong-link" }
@@ -14,6 +15,7 @@ export async function sendSignIn(
 ): Promise<SignInProblem | null> {
   try {
     await apiSend("POST", "/v1/sign-in", proof, isRecord);
+    tellOtherTabs();
     return null;
   } catch (error) {
     if (!(error instanceof ApiError) || error.status === null || error.status >= 500) {

@@ -58,15 +58,15 @@ An installed copy can also keep its Web app running in the background, on 6436, 
 
 ## Sign a browser in
 
-After updating, sign in once in each browser. With the Web app running, open another terminal as the account that owns the Home and run `nido web pair`. In a checkout, run `bun apps/cli/src/index.ts web pair` from the same checkout.
+After updating, sign in once in each browser. With the Web app running, open another terminal as the account that owns the Home and run `nido web pair`. In a checkout, run `bun apps/cli/src/index.ts web pair` from the same checkout. The CLI and the Web app service use the same sign-in folder even if only your shell sets `XDG_STATE_HOME`.
 
-Open the printed link, or enter the 8-character code in the tab you want to use. Either signs in one browser and uses up both. They expire after 10 minutes. The browser leaves the secret after `#` out of the page request, so it won't appear in the tunnel's URL log.
+Open the printed link, or enter the 8-character code in the tab you want to use. Either signs in one browser and uses up both. They expire after 10m. The browser leaves the secret after `#` out of the page request, so it won't appear in the tunnel's URL log.
 
 - With `--port <n>`, the link uses `http://127.0.0.1:<n>`. Use the port serving the **page**. For `bun run start` that's 3001 by default.
 - Without `--port`, an installed copy checks port 6436 and prefers the most recently used browser address still trusted by `NIDO_TRUSTED_HOSTS`. A checkout skips saved addresses and checks the dev ports in order until one answers. Without a saved address, the link uses HTTPS with the first explicit hostname in the list. With no explicit hostname, it uses `127.0.0.1` on the port that answered.
 - For separate `bun run dev:api` and `bun run dev:web` servers, give both the same `NIDO_API_PORT` (default 3001). If Vite prints port 5173, run `bun apps/cli/src/index.ts web pair --port 5173`. Enter the code in the tab at the address you normally use.
 
-If you lose access or go 30 days without using a session, run the command again. Enter the new code in the open tab to keep unsaved text. A new tab reloads the address you requested after you enter the code. Opening the printed link takes you to the app's start page.
+If you lose access or go 30 days without using a session, run the command again. While the sign-in page is open, keyboard shortcuts won't affect the app behind it. Sign in once to resume work in all tabs at the same address in that browser. Open editors keep unsaved text. A new tab reloads the address you requested after you enter the code. Opening the printed link takes you to the app's start page.
 
 ## Reach Nido through your own domain or tunnel
 

@@ -21,4 +21,6 @@ Treat a sign-in link or code like a key to the whole Home. A signed-in browser c
 
 Serve nothing else under the same hostname, even on another port. Browsers send cookies across ports. Another server that receives the cookie can reuse it by supplying its own request headers.
 
+When a browser session ends, the API stops sending it live updates within 30s. On Unix, if other accounts could write to the sign-in folder, Nido signs all browsers out and replaces the local program key, even if the API restarts first.
+
 If you lose access, run `nido web pair` in a terminal as the account that owns the Home and [sign in again](docs/development.md#sign-a-browser-in). Report ways to bypass the address or sign-in checks.

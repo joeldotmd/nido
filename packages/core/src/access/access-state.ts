@@ -1,10 +1,15 @@
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, rm } from "node:fs/promises";
 import { z } from "zod";
 import { writeTextFileAtomic } from "../filesystem/atomic-write.js";
 import { isMissingPathError } from "../filesystem/file-errors.js";
 import { takeFileLock } from "../filesystem/file-lock.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
-import { accessPlaces, placeTrust, prepareAccessFolder } from "./access-places.js";
+import {
+  accessPlaces,
+  ANY_ACCESS_BY_OTHERS,
+  placeTrust,
+  prepareAccessFolder,
+} from "./access-places.js";
 import { recordAccess } from "./access-record.js";
 
 const HashSchema = z.string().regex(/^[0-9a-f]{64}$/);
@@ -95,9 +100,15 @@ export async function updateAccessState<T>(
   folder: string,
   change: (state: AccessState) => T,
 ): Promise<T> {
-  const { state: path } = accessPlaces(folder);
+  const { state: path, programKey } = accessPlaces(folder);
+  // Tightening permissions first would hide whether others had access to the key or sign-ins.
   const { problem } = await readAccessState(folder);
+  const keyExposed =
+    (await placeTrust(folder, "folder", ANY_ACCESS_BY_OTHERS)) === "loosened" &&
+    (await placeTrust(programKey, "file", ANY_ACCESS_BY_OTHERS)) !== "missing";
+  if (keyExposed) await rm(programKey, { force: true });
   await prepareAccessFolder(folder);
+  if (keyExposed) await recordAccess(folder, { event: "key-replaced", reason: "loosened" });
   const release = await takeFileLock(
     {
       ...nodeFileSystem,

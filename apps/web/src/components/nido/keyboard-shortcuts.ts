@@ -361,7 +361,8 @@ export function useShortcutHint(command: ShortcutCommand): string {
 
 // Focus is in a dialog, such as Settings or the sidebar over the page, while one is open.
 export const inDialog = (target: EventTarget | null) =>
-  target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]') !== null;
+  target instanceof Element &&
+  target.closest('dialog, [role="dialog"], [role="alertdialog"]') !== null;
 
 /**
  * A command a shortcut runs, given the key pressed. It returns false when it had nothing to do,

@@ -33,6 +33,7 @@ beforeAll(async () => {
     webAppPath,
     chatsSocket: join(base, "no-chats.sock"),
     trustedHosts: [TUNNEL, "nido.tail.example"],
+    checkSignInsEveryMs: 100,
     onRoutes: (listed) => (routes = listed),
   });
   await app.ready();
@@ -300,4 +301,29 @@ describe("the key for Nido's own programs", () => {
       401,
     );
   });
+});
+
+it("stops live updates only for the session that ended", async () => {
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  const open = async (path: string, cookie: string) => {
+    const answer = await fetch(`${address}${path}`, { headers: { cookie } });
+    expect(answer.status).toBe(200);
+    const reader = answer.body!.getReader();
+    await reader.read();
+    const ended = (async () => {
+      while (!(await reader.read()).done);
+    })().catch(() => undefined);
+    return { reader, ended: ended.then(() => "ended") };
+  };
+  const events = `/v1/nests/${home.nests[0]!.id}/events`;
+  const gone = await cookieAt(address);
+  const streams = [await open(events, gone), await open("/v1/settings/events", gone)];
+  const path = join(accessFolder, "access.json");
+  const state = JSON.parse(await readFile(path, "utf8"));
+  state.sessions.pop();
+  await writeFile(path, JSON.stringify(state), { mode: 0o600 });
+  const other = await open(events, await cookieAt(address));
+  expect(await Promise.all(streams.map(({ ended }) => ended))).toEqual(["ended", "ended"]);
+  expect(await Promise.race([other.ended, Bun.sleep(400).then(() => "open")])).toBe("open");
+  await other.reader.cancel();
 });

@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hasSignedInBrowser, openAccess, SESSION_UNUSED_LIMIT_MS } from "./access.js";
-import { accessPlaces } from "./access-places.js";
+import { accessPlaces, accessStateFolder } from "./access-places.js";
 import { createPairing, PAIRING_MS } from "./pairing.js";
 import { readProgramKey } from "./program-key.js";
 
@@ -192,6 +192,42 @@ describe("a session", () => {
       expect(await access.sessionFor(token, HOST)).toBeNull();
     }
   });
+});
+
+describe("when other accounts can write to the access folder", () => {
+  const openFolder = () => chmod(folder, 0o777);
+
+  testModes("signs browsers out and rejects the old key on restart", async () => {
+    const { token } = await signedIn();
+    const key = await readProgramKey(folder);
+    await openFolder();
+    const restarted = await openAccess(folder, { now });
+    expect(await restarted.sessionFor(token, HOST)).toBeNull();
+    expect(await restarted.isProgramKey(key)).toBe(false);
+    const events = (await recorded()).map(({ event }) => event);
+    expect(events.filter((event) => event === "browsers-signed-out")).toHaveLength(1);
+    expect(events.filter((event) => event === "key-replaced")).toHaveLength(1);
+  });
+
+  testModes("invalidates sessions on a key check and the key on pairing", async () => {
+    const { access, token } = await signedIn();
+    const key = await readProgramKey(folder);
+    await openFolder();
+    expect(await access.isProgramKey("made-up")).toBe(false);
+    expect(await access.sessionFor(token, HOST)).toBeNull();
+    const next = await readProgramKey(folder);
+    expect(next).not.toBe(key);
+    await openFolder();
+    await createPairing(folder, time);
+    expect(await access.isProgramKey(next)).toBe(false);
+  });
+});
+
+it("uses the same sign-in folder with or without XDG_STATE_HOME", () => {
+  const env = { HOME: base, LOCALAPPDATA: base };
+  const service = accessStateFolder(base, { env });
+  expect(service).not.toBeNull();
+  expect(accessStateFolder(base, { env: { ...env, XDG_STATE_HOME: folder } })).toBe(service);
 });
 
 describe("the key for Nido's own programs", () => {

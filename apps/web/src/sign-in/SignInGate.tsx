@@ -6,6 +6,7 @@ import { rememberedStyleTemplate } from "@/appearance/remembered-style-template"
 import { rememberedTheme } from "@/appearance/remembered-theme";
 import type { SignInProblem } from "./sign-in-api";
 import { isSignInPath, sendLinkInAddress } from "./sign-in-link";
+import { onSignedInElsewhere } from "./signed-in-elsewhere";
 import { SignInPage } from "./SignInPage";
 import { signInState, useSignInState } from "./sign-in-state";
 
@@ -31,6 +32,13 @@ function SignInAddress() {
   return <SignInPage linkProblem={result} onSignedIn={() => window.location.replace("/")} />;
 }
 
+function signedInAgain() {
+  signInState.signedIn();
+  apiConnection.report("live");
+}
+
+const reload = () => window.location.reload();
+
 function SignInAgain() {
   // A modal blocks interaction without unmounting editors that still have unsaved text.
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -46,18 +54,17 @@ function SignInAgain() {
       onClose={() => dialogRef.current?.showModal()}
       className="bg-canvas m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto border-0 p-0"
     >
-      <SignInPage
-        onSignedIn={() => {
-          signInState.signedIn();
-          apiConnection.report("live");
-        }}
-      />
+      <SignInPage onSignedIn={signedInAgain} />
     </dialog>
   );
 }
 
 export function SignInGate({ children }: { children: ReactNode }) {
   const state = useSignInState();
+  useEffect(() => {
+    if (state === "lost") return onSignedInElsewhere(signedInAgain);
+    if (state === "signed-out") return onSignedInElsewhere(reload);
+  }, [state]);
   if (isSignInPath(window.location.pathname)) {
     return (
       <RememberedAppearance>
@@ -68,7 +75,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
   if (state === "signed-out") {
     return (
       <RememberedAppearance>
-        <SignInPage onSignedIn={() => window.location.reload()} />
+        <SignInPage onSignedIn={reload} />
       </RememberedAppearance>
     );
   }

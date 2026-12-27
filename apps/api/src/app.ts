@@ -60,6 +60,8 @@ export type CreateApiAppOptions = {
   chatsSocket?: string | null;
   /** Tests isolate sign-ins and the program key from the account running them. */
   accessFolder?: string;
+  /** Tests can shorten the 30s interval between session checks for open responses. */
+  checkSignInsEveryMs?: number;
   /** Lets tests check every registered method, including the ones Fastify adds. */
   onRoutes?: (routes: readonly ListedRoute[]) => void;
 };
@@ -76,7 +78,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   requireRouteActions(app, options.onRoutes);
   app.addHook("onRequest", keepAnswersOwn);
   app.addHook("onRequest", createLoopbackGuard(options.trustedHosts));
-  requireSender(app, access);
+  requireSender(app, access, options.checkSignInsEveryMs);
   app.addHook("onClose", () => access.saveUses().catch(() => undefined));
   app.setErrorHandler((error, _request, reply) => {
     const { status, body } = errorReply(error);

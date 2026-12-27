@@ -1,4 +1,5 @@
 import type { Access } from "@nido/core";
+import type { ServerResponse } from "node:http";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isFromOwnPage, isThisComputer, requestHost } from "./request-address.js";
 import { isOpenAction } from "./route-actions.js";
@@ -45,7 +46,29 @@ async function findSender(
   return "not-signed-in";
 }
 
-export function requireSender(app: FastifyInstance, access: Access): void {
+/** Closes open responses for ended sessions, except the response to `asker`. */
+export type EndSignedOut = (asker?: FastifyReply) => Promise<void>;
+
+const CHECK_OPEN_ANSWERS_MS = 30_000;
+
+export function requireSender(
+  app: FastifyInstance,
+  access: Access,
+  checkEveryMs = CHECK_OPEN_ANSWERS_MS,
+): EndSignedOut {
+  const open = new Map<ServerResponse, string>();
+  const endSignedOut: EndSignedOut = async (asker) => {
+    if (open.size === 0) return;
+    const signedIn = await access.signedInIds();
+    for (const [response, session] of open) {
+      if (response !== asker?.raw && !signedIn.has(session)) response.destroy();
+    }
+  };
+  // A live update stream can outlast its session without triggering another request.
+  const timer = setInterval(() => void endSignedOut().catch(() => undefined), checkEveryMs);
+  timer.unref();
+  app.addHook("onClose", async () => clearInterval(timer));
+
   app.decorateRequest("sender", null);
   app.addHook("onRequest", async (request, reply) => {
     const { action } = request.routeOptions.config;
@@ -55,6 +78,10 @@ export function requireSender(app: FastifyInstance, access: Access): void {
     const found = await findSender(request, reply, access);
     if (typeof found === "object") {
       request.sender = found;
+      if (found.kind === "browser") {
+        open.set(reply.raw, found.session);
+        reply.raw.once("close", () => open.delete(reply.raw));
+      }
       return;
     }
     if (found === "other-address") {
@@ -72,4 +99,5 @@ export function requireSender(app: FastifyInstance, access: Access): void {
       },
     });
   });
+  return endSignedOut;
 }

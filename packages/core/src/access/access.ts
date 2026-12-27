@@ -40,6 +40,7 @@ export type Access = {
   signIn(request: SignInRequest): Promise<SignInResult>;
   sessionFor(token: string, host: string): Promise<BrowserSession | null>;
   use(session: BrowserSession): { renewCookie: boolean };
+  signedInIds(): Promise<ReadonlySet<string>>;
   isProgramKey(given: string): Promise<boolean>;
   saveUses(): Promise<void>;
 };
@@ -195,6 +196,12 @@ export async function openAccess(
       if (renewCookie) renewed.add(session.id);
       if (renewCookie || now() - session.lastUsedAt > SAVE_USE_AFTER_MS) saveUsesSoon();
       return { renewCookie };
+    },
+
+    async signedInIds() {
+      const { sessions } = await currentState();
+      const signedIn = sessions.filter((session) => usedRecently(lastUse(session), now()));
+      return new Set(signedIn.map(({ id }) => id));
     },
 
     isProgramKey: (given) => isProgramKey(folder, given),

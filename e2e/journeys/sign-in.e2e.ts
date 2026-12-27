@@ -128,3 +128,36 @@ test("gives a page on another port of this computer nothing", async ({ page, nid
     server.close();
   }
 });
+
+test("blocks shortcuts until another tab signs in and restores the open tabs", async ({
+  browser,
+  nido,
+}) => {
+  const context = await browser.newContext();
+  const first = await context.newPage();
+  await first.goto((await nido.pair()).link);
+  await expect(first.getByRole("heading", { name: "Personal" }).first()).toBeVisible();
+  const second = await context.newPage();
+  await second.goto(`${nido.webUrl}${nido.nestPath}/trash`);
+  await expect(second.getByRole("heading", { name: "Trash" }).first()).toBeVisible();
+  const tabs = second.getByRole("tab");
+  const openTabs = await tabs.count();
+  expect(openTabs).toBeGreaterThan(0);
+
+  await context.clearCookies();
+  await first.reload();
+  await expect(first.getByRole("heading", { name: heading })).toBeVisible();
+  // The sign-in dialog may already block the click that would trigger a request.
+  const folder = second.getByRole("button", { name: "inbox", exact: true }).first();
+  await folder.click({ timeout: 2_000 }).catch(() => undefined);
+  await expect(second.getByRole("heading", { name: heading })).toBeVisible();
+  await second.getByLabel("8-character code").press("Alt+w");
+
+  const { code } = await nido.pair();
+  await first.getByLabel("8-character code").fill(code);
+  await first.keyboard.press("Enter");
+  await expect(first.getByRole("heading", { name: "Personal" }).first()).toBeVisible();
+  await expect(second.getByRole("heading", { name: heading })).toHaveCount(0);
+  await expect(tabs).toHaveCount(openTabs);
+  await context.close();
+});

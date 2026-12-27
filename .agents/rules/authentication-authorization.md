@@ -29,11 +29,11 @@ Keep `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`,
 
 ### Protecting sign-ins
 
-Keep the random token in an `HttpOnly`, `SameSite=Strict` cookie. HTTPS also requires `Secure` and the `__Host-` prefix. Hash the host and port into the name to avoid collisions across ports. Core expires sessions after 30 days of inactivity even though the cookie requests 400 days.
+Keep the random token in an `HttpOnly`, `SameSite=Strict` cookie. HTTPS also requires `Secure` and the `__Host-` prefix. Hash the host and port into the name to avoid collisions across ports. Core expires sessions after 30 days of inactivity even though the cookie requests 400 days. Close live update streams within 30s of the session ending.
 
 Count code attempts by the last IP in `X-Forwarded-For` (the tunnel's entry), or `unknown` if invalid or missing. Loopback hosts share one count. Five wrong codes pause that visitor for 1m. Count each wrong guess against every pending code. Disable each code at 20 misses across visitors. Leave its link usable. Give used, expired, and invalid links the same refusal.
 
-Keep `nido/access/<home key>/` in this computer's state folder, outside the synced Home. Store only hashes of links, codes, and session tokens in `access.json`. Keep `api-key` private to the account. On Unix, replace a key found accessible to others and discard sign-ins found writable by others. Check the parent folder too. Windows skips Unix ownership and mode checks.
+Keep `nido/access/<home key>/` in this computer's default state folder, outside the synced Home. Ignore `XDG_STATE_HOME` so the CLI and service share sign-ins. Store only hashes of links, codes, and session tokens in `access.json`. Keep `api-key` private to the account. On Unix, replace a key found accessible to others and discard sign-ins found writable by others. Check the parent folder before tightening its permissions, including at startup. If others could write to it, discard all sign-ins and replace the key. Windows skips Unix ownership and mode checks.
 
 Record replacements, sign-outs, pairing, sign-in, and failed attempts in `record.jsonl`. Use the session ID for sign-ins. Never record a link, code, token, or key. Each API process logs up to 60 failed attempts per hour and one notice when it skips more. Once the file exceeds 1 MiB, the next append rotates it to `record.1.jsonl`.
 
