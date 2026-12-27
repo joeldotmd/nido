@@ -10,6 +10,8 @@ import { FOLLOW_MS } from "../nido/use-tab-scroll";
 
 const NEAR_END = 24;
 const OPENED_MS = 200;
+// Only taps shorter than 500ms can resume following beyond the 24px margin.
+const TAP_MS = 500;
 
 /**
  * Keep the end in view as rows arrive or the view changes height. Scrolling up stops
@@ -30,8 +32,13 @@ export function useFollowReply(
     let settled = !returning;
     let openedAt = -Infinity;
     let height = scroller.scrollHeight;
-    let touch: { top: number; followed: boolean } | null = null;
+    let touch: { top: number; followed: boolean; at: number } | null = null;
+    let catchingUp: ReturnType<typeof setTimeout> | undefined;
     const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    const toEnd = () => {
+      scroller.scrollTop = scroller.scrollHeight;
+      top = scroller.scrollTop;
+    };
     const update = () => setAway(settled && !following.current && fromEnd() > NEAR_END);
 
     // Give useTabScroll up to FOLLOW_MS to restore the tab's place. If the reader
@@ -60,15 +67,24 @@ export function useFollowReply(
     };
     const onTouchStart = () => {
       settle();
-      // Hold still under a finger. A tap that leaves the chat in place can resume following.
-      touch ??= { top: scroller.scrollTop, followed: following.current };
+      // Keep the tap target still while the reply grows.
+      touch ??= { top: scroller.scrollTop, followed: following.current, at: performance.now() };
       following.current = false;
     };
     const onTouchEnd = (event: TouchEvent) => {
       if (touch === null || event.touches.length > 0) return;
       const still = touch.followed && scroller.scrollTop >= touch.top;
+      const tapped = still && event.type === "touchend" && performance.now() - touch.at < TAP_MS;
       touch = null;
-      if (fromEnd() <= (still ? NEAR_END : 1)) following.current = true;
+      if (tapped || fromEnd() <= (still ? NEAR_END : 1)) following.current = true;
+      if (tapped) {
+        // Wait 200ms so the browser clicks the tapped target and any row it opens
+        // can stop following before we scroll.
+        clearTimeout(catchingUp);
+        catchingUp = setTimeout(() => {
+          if (following.current) toEnd();
+        }, OPENED_MS);
+      }
       update();
     };
     const onClick = ({ target }: MouseEvent) => {
@@ -87,10 +103,7 @@ export function useFollowReply(
       height = scroller.scrollHeight;
       // Closing a row can leave us at the end without a scroll event or a visible jump button.
       if (shrank && touch === null && fromEnd() <= 1) following.current = true;
-      if (following.current) {
-        scroller.scrollTop = scroller.scrollHeight;
-        top = scroller.scrollTop;
-      }
+      if (following.current) toEnd();
       update();
     });
     observer.observe(scroller);
@@ -107,6 +120,7 @@ export function useFollowReply(
     scroller.addEventListener("keydown", settle);
     return () => {
       clearTimeout(timer);
+      clearTimeout(catchingUp);
       observer.disconnect();
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("wheel", onWheel);

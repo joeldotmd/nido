@@ -37,7 +37,7 @@ function showChat({ returning = false, top = 600 } = {}) {
         scroller.scrollTop = next;
         scroller.dispatchEvent(new Event("scroll"));
       }),
-    touch: (type: "touchstart" | "touchend") =>
+    touch: (type: "touchstart" | "touchend" | "touchcancel") =>
       act(() => {
         scroller.dispatchEvent(Object.assign(new Event(type), { touches: [] }));
       }),
@@ -110,6 +110,50 @@ describe("useFollowReply", () => {
     scroller.click();
     grow(20);
     expect(scroller.scrollTop).toBe(640);
+  });
+
+  it("follows again after a tap, however much the reply grew under the finger", () => {
+    const { scroller, hook, grow, touch } = showChat();
+    touch("touchstart");
+    grow(100);
+    touch("touchend");
+    // Scrolling before the click could change its target.
+    expect(scroller.scrollTop).toBe(600);
+    scroller.click();
+    act(() => vi.advanceTimersByTime(300));
+    expect(scroller.scrollTop).toBe(700);
+    expect(hook.result.current.away).toBe(false);
+    grow(50);
+    expect(scroller.scrollTop).toBe(750);
+  });
+
+  it("keeps a row opened by a tap in view when the reply grew under the finger", () => {
+    const { scroller, hook, grow, touch } = showChat();
+    const row = document.createElement("button");
+    row.setAttribute("aria-expanded", "false");
+    scroller.append(row);
+    touch("touchstart");
+    grow(100);
+    touch("touchend");
+    row.click();
+    grow(300);
+    act(() => vi.advanceTimersByTime(300));
+    expect(scroller.scrollTop).toBe(600);
+    expect(hook.result.current.away).toBe(true);
+  });
+
+  it.each([
+    { what: "a long hold", held: 1000, end: "touchend" as const },
+    { what: "a touch the browser takes over to scroll", held: 0, end: "touchcancel" as const },
+  ])("stays put after $what", ({ held, end }) => {
+    const { scroller, hook, grow, touch } = showChat();
+    touch("touchstart");
+    grow(100);
+    act(() => vi.advanceTimersByTime(held));
+    touch(end);
+    act(() => vi.advanceTimersByTime(300));
+    expect(scroller.scrollTop).toBe(600);
+    expect(hook.result.current.away).toBe(true);
   });
 
   it("stays stopped after a finger scrolls up", () => {
