@@ -50,9 +50,9 @@ Repository references and physical repository location are separate concerns.
 
 **Current State**
 
-No program takes a Nest turn yet. The API uses Core's ordering rule in its own in-memory queue. The CLI and the background monitor don't share that queue.
+The API uses Core's turns for saves, uploads, moves, and other whole-Nest changes. The CLI and the background monitor don't take turns yet.
 
-**Target Direction**
+If the API can't find the Nest folder or Core can't write the ticket, run the change through the API's in-memory queue. Fall back on `NestTurnError` only before the callback starts. Once it starts, propagate any error without retrying the change.
 
 Use Core's `withNestTurn` around the whole action, never in a helper another action calls. Only programs that ask for a turn on the same computer coordinate with each other. Use `takeNestTurn` when holding a turn for another process and release it in `finally`.
 

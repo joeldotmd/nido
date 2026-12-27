@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { NestTurnError, type withNestTurn } from "@nido/core";
 import { NestQueue } from "./nest-queue.js";
 
 /** Log when the task starts and let the test finish or fail it. */
@@ -144,5 +145,63 @@ describe("NestQueue", () => {
     void queue.run("two", two!.run, ["a"]);
     await settle();
     expect(log).toEqual(["move in one", "move in two"]);
+  });
+});
+
+describe("NestQueue when a turn can't be written down", () => {
+  const full = () =>
+    new NestTurnError("nest", Object.assign(new Error("no space left"), { code: "ENOSPC" }));
+
+  /** Simulate ENOSPC for the first `failing` turn requests. */
+  function onFullDisk(failing = Infinity): typeof withNestTurn {
+    let asked = 0;
+    return async (_root, _turn, _options, run) => {
+      asked += 1;
+      if (asked <= failing) throw full();
+      return run();
+    };
+  }
+
+  test("changes still go ahead one at a time, in order", async () => {
+    const queue = new NestQueue(async () => "nest", onFullDisk());
+    const log: string[] = [];
+    const [save, move, after] = ["save", "move", "save after"].map((name) => task(log, name));
+    const saved = queue.share("nest", save!.run);
+    void queue.run("nest", move!.run, ["a"]);
+    void queue.share("nest", after!.run);
+    await settle();
+    expect(log).toEqual(["save"]);
+    save!.end();
+    expect(await saved).toBe("save");
+    await settle();
+    expect(log).toEqual(["save", "move"]);
+    move!.end();
+    await settle();
+    expect(log).toEqual(["save", "move", "save after"]);
+  });
+
+  test("a change with a turn waits for one that has none", async () => {
+    const queue = new NestQueue(async () => "nest", onFullDisk(1));
+    const log: string[] = [];
+    const [without, withTurn] = ["without", "with"].map((name) => task(log, name));
+    void queue.run("nest", without!.run, ["a"]);
+    void queue.run("nest", withTurn!.run, ["b"]);
+    await settle();
+    expect(log).toEqual(["without"]);
+    without!.end();
+    await settle();
+    expect(log).toEqual(["without", "with"]);
+  });
+
+  test("an error of the change itself never runs it twice", async () => {
+    const queue = new NestQueue(async () => "nest", onFullDisk(0));
+    let runs = 0;
+    const change = queue.run("nest", async () => {
+      runs += 1;
+      throw full();
+    });
+    const error = await change.catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(NestTurnError);
+    expect(runs).toBe(1);
   });
 });

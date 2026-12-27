@@ -29,6 +29,7 @@ import { registerPageSaveRoutes } from "./page-save-routes.js";
 import { createLoopbackGuard } from "./loopback-guard.js";
 import { createMovePreviews } from "./move-previews.js";
 import { registerMoveRoutes } from "./move-routes.js";
+import { nestRootOf } from "./registered-nest.js";
 import { registerSettingsRoutes } from "./settings-routes.js";
 import { registerTransferRoutes } from "./transfer-routes.js";
 import { registerTrashRoutes } from "./trash-routes.js";
@@ -72,7 +73,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   });
   // Share one path log across routes. Each Nest has its own count.
   // Use the same queue for all routes that write to item folders. See `nest-queue.ts`.
-  const moves = new NestQueue();
+  const moves = new NestQueue((nestId) => nestRootOf(options.homePath, nestId));
   // Use the same queue so a read can finish even when paths keep changing.
   const counts = new PathLog({ queue: moves });
   const catalogs = createKeptCatalogs(hub, headCache, counts);
