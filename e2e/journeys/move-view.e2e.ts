@@ -142,6 +142,41 @@ test(
   },
 );
 
+test("shows the held tab on reload when Details is the only left panel view", async ({
+  page,
+  nido,
+}) => {
+  await page.request.patch(`${nido.webUrl}/v1/settings`, {
+    data: {
+      set: {
+        "layout.views": {
+          left: ["details"],
+          right: ["explorer", "pages", "projects", "chats"],
+        },
+      },
+    },
+  });
+  await page.goto(nido.nestPath);
+  await page
+    .getByRole("tablist", { name: "Open tabs", exact: true })
+    .getByRole("tab", { name: "Personal" })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Left panel" }).click();
+  const held = sidePanel(page, "left")
+    .getByRole("tablist", { name: "Open tabs in the left panel" })
+    .getByRole("tab");
+  await expect(held).toHaveText(["Personal"]);
+  await icon(page, "left", "Details").click();
+  await expect(held).toHaveCount(0);
+  await page.reload();
+  await expect(held).toHaveText(["Personal"]);
+  await expect(icon(page, "left", "Details")).toBeVisible();
+  await expect(
+    sidePanel(page, "left").getByRole("button", { name: "Settings", exact: true }),
+  ).toBeVisible();
+});
+
 test(
   "closes the first overlay when a view moves to the other panel",
   layout,

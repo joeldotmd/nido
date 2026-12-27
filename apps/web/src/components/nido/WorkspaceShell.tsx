@@ -529,13 +529,12 @@ export function WorkspaceShell({
     const tabId = position === "left" ? leftTabId : rightTabId;
     const views = panelLayout[position];
     const view = viewIn(position);
-    // Keep the left panel available so users can open Settings from its bar.
-    const onlyNoDetails =
-      position === "right" && views.length === 1 && view === "details" && details === null;
+    const onlyNoDetails = views.length === 1 && view === "details" && details === null;
     const shownTab =
       held.find((tab) => tab.id === tabId) ??
       (view === null || onlyNoDetails ? (held[0] ?? null) : null);
-    const nothing = onlyNoDetails && shownTab === null;
+    // Even when Details is empty, the left panel must open so users can reach Settings.
+    const nothing = position === "right" && onlyNoDetails && shownTab === null;
     const { open } = position === "left" ? leftPanel : rightPanel;
     return { held, view, shownTab, onlyNoDetails, nothing, shown: open && !nothing };
   };
@@ -954,7 +953,7 @@ export function WorkspaceShell({
                     }
                     setTabId(null);
                   }}
-                  hideDetails={onlyNoDetails && heldItem === null}
+                  hideDetails={onlyNoDetails && shownTab !== null && heldItem === null}
                   controls={SIDE_VIEW_IDS[position]}
                   tabs={heldTabIcons({
                     tabs: held,
