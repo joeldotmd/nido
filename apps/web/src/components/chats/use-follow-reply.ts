@@ -33,13 +33,20 @@ export function useFollowReply(
     let openedAt = -Infinity;
     let height = scroller.scrollHeight;
     let touch: { top: number; followed: boolean; at: number } | null = null;
-    let catchingUp: ReturnType<typeof setTimeout> | undefined;
+    // Keep the jump button hidden during the 200ms pause after a tap.
+    let catchingUp: ReturnType<typeof setTimeout> | null = null;
     const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
     const toEnd = () => {
       scroller.scrollTop = scroller.scrollHeight;
       top = scroller.scrollTop;
     };
-    const update = () => setAway(settled && !following.current && fromEnd() > NEAR_END);
+    const update = () =>
+      setAway(settled && !following.current && catchingUp === null && fromEnd() > NEAR_END);
+    const stop = () => {
+      following.current = false;
+      if (catchingUp !== null) clearTimeout(catchingUp);
+      catchingUp = null;
+    };
 
     // Give useTabScroll up to FOLLOW_MS to restore the tab's place. If the reader
     // takes over sooner, decide from the position they see.
@@ -56,35 +63,43 @@ export function useFollowReply(
       top = scroller.scrollTop;
       if (!settled) return;
       // scrollTop can be fractional even at the end. Allow 1px for rounding.
-      if (moved < 0 && fromEnd() > 1) following.current = false;
+      if (moved < 0 && fromEnd() > 1) stop();
       else if (moved > 0 && fromEnd() <= NEAR_END && touch === null) following.current = true;
       update();
     };
     const onWheel = (event: WheelEvent) => {
       settle();
       // Stop before the scroll event so a fast reply can't pull the reader back.
-      if (event.deltaY < 0 && !event.ctrlKey && scroller.scrollTop > 0) following.current = false;
+      if (event.deltaY < 0 && !event.ctrlKey && scroller.scrollTop > 0) stop();
     };
     const onTouchStart = () => {
       settle();
-      // Keep the tap target still while the reply grows.
-      touch ??= { top: scroller.scrollTop, followed: following.current, at: performance.now() };
-      following.current = false;
+      // A second tap restarts the wait without losing the intent to follow.
+      const followed = following.current || catchingUp !== null;
+      touch ??= { top: scroller.scrollTop, followed, at: performance.now() };
+      stop();
     };
     const onTouchEnd = (event: TouchEvent) => {
       if (touch === null || event.touches.length > 0) return;
       const still = touch.followed && scroller.scrollTop >= touch.top;
       const tapped = still && event.type === "touchend" && performance.now() - touch.at < TAP_MS;
       touch = null;
-      if (tapped || fromEnd() <= (still ? NEAR_END : 1)) following.current = true;
       if (tapped) {
-        // Wait 200ms so the browser clicks the tapped target and any row it opens
-        // can stop following before we scroll.
-        clearTimeout(catchingUp);
+        // Wait 200ms so a new line can't move the row before the browser clicks it.
+        const liftedAt = performance.now();
         catchingUp = setTimeout(() => {
-          if (following.current) toEnd();
+          catchingUp = null;
+          // Don't scroll past a row the tap opened.
+          if (openedAt < liftedAt || fromEnd() <= 1) {
+            following.current = true;
+            toEnd();
+          }
+          update();
         }, OPENED_MS);
+        update();
+        return;
       }
+      if (fromEnd() <= (still ? NEAR_END : 1)) following.current = true;
       update();
     };
     const onClick = ({ target }: MouseEvent) => {
@@ -120,7 +135,7 @@ export function useFollowReply(
     scroller.addEventListener("keydown", settle);
     return () => {
       clearTimeout(timer);
-      clearTimeout(catchingUp);
+      if (catchingUp !== null) clearTimeout(catchingUp);
       observer.disconnect();
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("wheel", onWheel);

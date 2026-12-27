@@ -108,8 +108,45 @@ describe("useFollowReply", () => {
     touch("touchend");
     // Browsers also send a click after a tap.
     scroller.click();
+    act(() => vi.advanceTimersByTime(300));
+    expect(scroller.scrollTop).toBe(620);
     grow(20);
     expect(scroller.scrollTop).toBe(640);
+  });
+
+  it("keeps what was tapped in place when a line arrives before the click", () => {
+    const { scroller, hook, grow, touch } = showChat();
+    touch("touchstart");
+    touch("touchend");
+    grow(28);
+    expect(scroller.scrollTop).toBe(600);
+    expect(hook.result.current.away).toBe(false);
+    scroller.click();
+    act(() => vi.advanceTimersByTime(300));
+    expect(scroller.scrollTop).toBe(628);
+  });
+
+  it("follows again after two quick taps", () => {
+    const { scroller, grow, touch } = showChat();
+    for (let taps = 0; taps < 2; taps++) {
+      touch("touchstart");
+      grow(28);
+      touch("touchend");
+      act(() => vi.advanceTimersByTime(100));
+    }
+    act(() => vi.advanceTimersByTime(300));
+    expect(scroller.scrollTop).toBe(656);
+  });
+
+  it("stays stopped when the reader scrolls up right after a tap", () => {
+    const { scroller, hook, grow, scrollTo, touch } = showChat();
+    touch("touchstart");
+    touch("touchend");
+    scrollTo(500);
+    act(() => vi.advanceTimersByTime(300));
+    grow(50);
+    expect(scroller.scrollTop).toBe(500);
+    expect(hook.result.current.away).toBe(true);
   });
 
   it("follows again after a tap, however much the reply grew under the finger", () => {
