@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { updateSettings, type AudioDetails, type TextRead, type VideoCaptions } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 
 const MB = 1_048_576;
 let dir = "";
@@ -29,7 +29,7 @@ beforeEach(async () => {
   homePath = home.homePath;
   nest = home.nests[0]!;
   await writeFile(join(nest.path, "inbox/digits.txt"), "0123456789");
-  app = await createApiApp({ homePath });
+  app = await createSignedInApp({ homePath });
 });
 
 afterEach(async () => {
@@ -134,7 +134,7 @@ describe("GET /v1/nests/:nestId/raw", () => {
     });
     const pdf = await raw("resources/samples/sample.pdf");
     expect(pdf.headers["content-type"]).toBe("application/pdf");
-    expect(pdf.headers["content-security-policy"]).toBeUndefined();
+    expect(pdf.headers["content-security-policy"]).not.toContain("sandbox");
     const image = await raw("resources/samples/sample.png");
     expect(image.headers).toMatchObject({
       "content-type": "image/png",

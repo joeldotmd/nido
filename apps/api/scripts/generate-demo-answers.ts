@@ -25,7 +25,7 @@ import {
 } from "@nido/core";
 import { buildSampleHome, sequentialIdFactory, setSampleTimes } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "../src/app.js";
+import { createSignedInApp } from "../src/testing/signed-in-app.js";
 import { differences, type Recorded, writeRecorded } from "./demo-answer-files.js";
 import { recordDemoChats } from "./demo-chats.js";
 
@@ -249,7 +249,7 @@ async function generate(): Promise<Recorded> {
     const home = await buildSampleHome(dir, { variant: "demo", idFactory });
     const nest = home.nests[0]!;
 
-    const lister = await createApiApp({ homePath: home.homePath });
+    const lister = await createSignedInApp({ homePath: home.homePath });
     const all = await walk(lister, nest.id, true).finally(() => lister.close());
     await identifyAll(
       nest.path,
@@ -259,7 +259,7 @@ async function generate(): Promise<Recorded> {
     // IDs written into frontmatter change file times.
     await setSampleTimes(home.homePath);
 
-    const app = await createApiApp({ homePath: home.homePath });
+    const app = await createSignedInApp({ homePath: home.homePath });
     const recorded = await record(app, nest.id, dir).finally(() => app.close());
     if (JSON.stringify(recorded.answers).includes(dir)) {
       throw new Error("An answer names the temporary folder.");

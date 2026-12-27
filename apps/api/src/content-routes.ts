@@ -9,6 +9,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readTrashRetention } from "./web-settings.js";
+import { routeAction } from "./route-actions.js";
 
 type ContentRoutesOptions = {
   homePath: string;
@@ -69,7 +70,10 @@ export async function registerContentRoutes(
 ): Promise<void> {
   app.get<{ Params: NestParams; Querystring: ContentQuery }>(
     "/v1/nests/:nestId/content/inspect",
-    { schema: { params: nestParamsSchema, querystring: contentQuerySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: contentQuerySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, (nest) =>
         inspectContent(nest.rootPath, contentPath(request.query)),
@@ -78,7 +82,10 @@ export async function registerContentRoutes(
 
   app.get<{ Params: NestParams; Querystring: ContentQuery }>(
     "/v1/nests/:nestId/content/list",
-    { schema: { params: nestParamsSchema, querystring: contentQuerySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: contentQuerySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => ({
         entries: await listContent(nest.rootPath, contentPath(request.query)),
@@ -87,7 +94,10 @@ export async function registerContentRoutes(
 
   app.get<{ Params: NestParams; Querystring: TreeQuery }>(
     "/v1/nests/:nestId/content/tree",
-    { schema: { params: nestParamsSchema, querystring: treeQuerySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: treeQuerySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, (nest) =>
         treeContentWithSummary(
@@ -100,7 +110,10 @@ export async function registerContentRoutes(
 
   app.get<{ Params: NestParams; Querystring: ContentQuery }>(
     "/v1/nests/:nestId/content/read",
-    { schema: { params: nestParamsSchema, querystring: contentQuerySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: contentQuerySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) =>
         readContentOrTrashed(nest.rootPath, contentPath(request.query), {

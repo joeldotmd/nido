@@ -10,7 +10,7 @@ import type {
   NidoCopy,
   PausedRecord,
 } from "@nido/core";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { thisCopy } from "./copy.js";
 
 const roots: string[] = [];
@@ -45,7 +45,7 @@ async function homeAnswer(
   const servicePath = join(root, "nido-daemon.service");
   if (installed) await writeFile(servicePath, "installed");
   const service: DaemonServiceLocation = { platform: "linux", targetPath: servicePath };
-  const app = await createApiApp({ homePath, monitor: { stateFolder, service }, apiCopy });
+  const app = await createSignedInApp({ homePath, monitor: { stateFolder, service }, apiCopy });
   try {
     const response = await app.inject({ method: "GET", url: "/v1/home" });
     expect(response.statusCode).toBe(200);

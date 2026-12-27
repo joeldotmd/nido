@@ -15,6 +15,10 @@ Don't report them in public: not in a pull request, a comment or anywhere else. 
 
 ## How Nido is meant to run
 
-Nido has no sign-in yet. Its local API, and the Web app an installed copy serves, accept requests only for `localhost`, `127.0.0.1` and `[::1]`, plus any addresses the owner lists in `NIDO_TRUSTED_HOSTS` (see [how to use your own domain or tunnel](docs/development.md#reach-nido-through-your-own-domain-or-tunnel)). In a checkout, the Web app's dev server also answers any IP address and any `*.localhost` name, but it passes API requests on with the same address, and the API refuses them.
+The API listens on `127.0.0.1`. It checks the hostname on every request, including requests through [a domain or tunnel](docs/development.md#reach-nido-through-your-own-domain-or-tunnel). Anyone at an allowed address can load the Web app, check its health, or submit a sign-in link or code. Reading or changing the Home requires a signed-in browser or the local program key.
 
-Any program on the computer, and anyone who can reach a listed address, can read and change the Home. Through Chats, with a coding agent installed, they can also start the agent in any folder and allow what it asks to do, so they can run programs as the person running Nido. That's by design for now, so it isn't a vulnerability on its own. A way past the API's address check is.
+Treat a sign-in link or code like a key to the whole Home. A signed-in browser can also start an installed coding agent through Chats and approve requests to run programs as your account. Programs running as the account that owns the Home, including agents started by Chats, can read the key and run `nido web pair` in a terminal.
+
+Serve nothing else under the same hostname, even on another port. Browsers send cookies across ports. Another server that receives the cookie can reuse it by supplying its own request headers.
+
+If you lose access, run `nido web pair` in a terminal as the account that owns the Home and [sign in again](docs/development.md#sign-a-browser-in). Report ways to bypass the address or sign-in checks.

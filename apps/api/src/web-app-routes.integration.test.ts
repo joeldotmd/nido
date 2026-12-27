@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 
 const INDEX = "<!doctype html><title>Nido</title>";
 const SCRIPT = "console.log('nido');";
@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 async function start(options: { webAppPath?: string } = { webAppPath }) {
-  const app = await createApiApp({ homePath, ...options });
+  const app = await createSignedInApp({ homePath, ...options });
   apps.push(app);
   return app;
 }
@@ -161,7 +161,7 @@ describe("the built Web app", () => {
     const empty = join(dir, "empty");
     await mkdir(empty);
     for (const path of [empty, join(dir, "missing")]) {
-      await expect(createApiApp({ homePath, webAppPath: path })).rejects.toThrow(
+      await expect(createSignedInApp({ homePath, webAppPath: path })).rejects.toThrow(
         `Unable to serve the Web app: no build in \`${path}\`. Run \`bun run build:web\` first.`,
       );
     }

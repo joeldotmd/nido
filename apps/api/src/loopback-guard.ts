@@ -1,8 +1,9 @@
+import { isTrustedHostname } from "@nido/core";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 // The API listens on 127.0.0.1 only. Checking Host blocks DNS rebinding (a public name that
 // resolves to 127.0.0.1); checking Origin blocks other websites calling it from the browser.
-const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
+export const LOOPBACK_HOSTNAMES: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
 
 /** How many different refused hostnames the guard logs before it goes quiet. */
 export const MAX_LOGGED_HOSTNAMES = 20;
@@ -17,20 +18,8 @@ export function createLoopbackGuard(
   trustedHosts: readonly string[] = [],
   warn: (line: string) => void = console.error,
 ): (request: FastifyRequest, reply: FastifyReply) => Promise<void> {
-  const exactHostnames = new Set([
-    ...LOOPBACK_HOSTNAMES,
-    ...trustedHosts.filter((hostname) => !hostname.startsWith(".")),
-  ]);
-  const trustedDomains = trustedHosts.filter(
-    (hostname) => hostname.startsWith(".") && hostname.length > 1,
-  );
-
-  function isAllowedHostname(hostname: string): boolean {
-    if (exactHostnames.has(hostname)) return true;
-    return trustedDomains.some(
-      (domain) => hostname === domain.slice(1) || hostname.endsWith(domain),
-    );
-  }
+  const isAllowedHostname = (hostname: string) =>
+    LOOPBACK_HOSTNAMES.includes(hostname) || isTrustedHostname(hostname, trustedHosts);
 
   function isAllowedUrl(url: string): boolean {
     try {

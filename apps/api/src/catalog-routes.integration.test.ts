@@ -12,7 +12,7 @@ import {
 } from "@nido/core";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 
 let dir = "";
 let homePath = "";
@@ -26,7 +26,7 @@ beforeEach(async () => {
   ({ homePath } = home);
   nestId = home.nests[0]!.id;
   nestPath = home.nests[0]!.path;
-  app = await createApiApp({ homePath });
+  app = await createSignedInApp({ homePath });
 });
 
 afterEach(async () => {

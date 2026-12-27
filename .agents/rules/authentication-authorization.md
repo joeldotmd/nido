@@ -9,17 +9,35 @@ Do not mix them.
 
 ## Current State
 
-Nido's complete multi-user/authentication model is still evolving.
-
-Do not invent current auth infrastructure that is not implemented.
-
-The initial Web/API proving surface is owner-local and loopback-bound. That local boundary does not
-authorize remote/shared users, devices, agents, or connectors; those require explicit principal/scope
-authorization when those surfaces are introduced.
-
-The API's loopback guard refuses, with 403 `forbidden-host`, any request whose `Host` isn't `localhost`, `127.0.0.1` or `[::1]`, or whose `Origin`, when present, isn't one of those. It blocks DNS rebinding and requests from other websites in the owner's browser. It isn't authentication: any local process can still call the API.
+The API listens on loopback. Before checking the sender, the guard checks `Host` and any `Origin` against `localhost`, `127.0.0.1`, `[::1]`, and the owner's trusted hostnames. It returns 403 `forbidden-host` for any other name, even on open routes. This blocks DNS rebinding and requests from untrusted websites.
 
 The owner widens the guard only through the `NIDO_TRUSTED_HOSTS` environment variable, read at startup: comma-separated hostnames, case-insensitive, accepted in `Host` and `Origin` with any scheme or port. A leading dot (`.example.com`) trusts that domain and its subdomains. A checkout reads it from its `.env`. An installed copy's `nido web` reads it only from `web.env` beside the saved Home (Core's `webEnvPath`), which only sets this variable. `nido web` passes the value from that one place to its processes; one exported in the shell doesn't count. The Web app's service (`nido web install`) gives Bun that same file with `--env-file`, which also keeps Bun from reading any other `.env`. It's not a `settings.json` key because agents can edit settings files, and opening the server is the owner's security decision.
+
+### Adding a route
+
+Give every route an action from `apps/api/src/route-actions.ts`. Pass `routeAction("content.read")` as the route options, for example, or spread it alongside `schema`. The API refuses to start if any action is missing. Only `GET /v1/health`, `POST /v1/sign-in`, and the built Web files are open. Health returns only `{"status":"ok"}`. Health and Web files also accept HEAD. Require a sender everywhere else under `/v1`, including unknown paths (401 `not-signed-in`).
+
+Keep GET and HEAD read-only. `sign-in.integration.test.ts` checks the registered routes for missing senders and compares Home files before and after non-streaming API GET requests. An action describes the operation. It grants no separate permissions.
+
+### Checking the sender
+
+- **Browser.** Match the session token hash and the request's `Host`, including the port. For changes, require the exact saved `Origin` (scheme, hostname, and port). For GET and HEAD, reject a different `Origin` or a `Sec-Fetch-Site` other than `same-origin` or `none` with 403 `other-address`. Plain HTTP reads can omit both headers.
+- **Sign-in.** Require `Origin`. If present, `Sec-Fetch-Site` must be `same-origin`. Otherwise the origin's host and port must match `Host`. A proxy can rewrite `Host`, so keep both values.
+- **Local program.** Accept `Authorization: Bearer <key>` only with a loopback `Host` and no `Origin`. Programs running as the owner, including agents started by Chats, can read the key and pair browsers.
+
+Keep `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`, and `frame-ancestors 'self'` on the raw response so streams get them too. A route with its own CSP replaces the default policy. Keep the frame header in place.
+
+### Protecting sign-ins
+
+Keep the random token in an `HttpOnly`, `SameSite=Strict` cookie. HTTPS also requires `Secure` and the `__Host-` prefix. Hash the host and port into the name to avoid collisions across ports. Core expires sessions after 30 days of inactivity even though the cookie requests 400 days.
+
+Count code attempts by the last IP in `X-Forwarded-For` (the tunnel's entry), or `unknown` if invalid or missing. Loopback hosts share one count. Five wrong codes pause that visitor for 1m. Count each wrong guess against every pending code. Disable each code at 20 misses across visitors. Leave its link usable. Give used, expired, and invalid links the same refusal.
+
+Keep `nido/access/<home key>/` in this computer's state folder, outside the synced Home. Store only hashes of links, codes, and session tokens in `access.json`. Keep `api-key` private to the account. On Unix, replace a key found accessible to others and discard sign-ins found writable by others. Check the parent folder too. Windows skips Unix ownership and mode checks.
+
+Record replacements, sign-outs, pairing, sign-in, and failed attempts in `record.jsonl`. Use the session ID for sign-ins. Never record a link, code, token, or key. Each API process logs up to 60 failed attempts per hour and one notice when it skips more. Once the file exceeds 1 MiB, the next append rotates it to `record.1.jsonl`.
+
+### Protected changes
 
 The API writes through `PATCH /v1/settings`, with Core settings validation, and through the move routes, with Core's transfer: `POST /v1/nests/:nestId/moves/:id/run` runs a previewed move and `POST /v1/nests/:nestId/transfers/:id/recover` finishes one that didn't. A run takes the preview's ID, never a plan from the client, and records its approval as `local-api`; a preview made with `ifTaken: "replace"` moves the item at the target to trash first, recorded as `local-api` too. `POST /v1/nests/:nestId/uploads` saves uploaded files with Core's `receiveUpload`: it never writes in `.nido` or a `.git`, and puts nothing in place while a name it would take has no Merge, Replace, Keep both or Cancel choice from the client. What Replace and Merge replace moves to the Nest's trash, recorded as `local-api`: on a folder, Replace moves the old folder whole, a `.git` inside included; Merge never replaces a folder (see `filesystem-safety.md`); and every Replace or Merge that replaces something records it as `local-api` in `.nido/audit/uploads/`. `POST /v1/nests/:nestId/items/document/edits` saves a Page's edits with Core's `savePageFile`, never in `.nido` or a `.git`. `POST /v1/nests/:nestId/items/document/restore` puts a deleted Page back with Core's `restorePageFile`, never over an existing item and never in `.nido` or a `.git`, then tells the catalog the new file is the deleted item, so one inside a Git repository, whose ID is only in Nido's records, keeps its ID; a Page that's back already gets a save instead, and one in the Nest's trash comes back with Core's `restoreFromTrash` (beside what has its name, recorded as `local-api`) before the edits are saved on top. Both refuse a body whose formatting nests more than 32 levels deep (`MAX_FORMATTING_DEPTH`), or whose blocks do (`MAX_BLOCK_DEPTH`), before reading anything else: Core's Markdown writer slows sharply with nested formatting and holds the API meanwhile, and blocks nested thousands deep fail the save. Use Core's `renamePage` for `POST /v1/nests/:nestId/items/title` and record the change as `local-api`. Refuse a taken name without replacing the other item or adding a number. Never write page content inside `.nido` or `.git`. `POST /v1/nests/:nestId/items/fields/value` sets or clears one of a page's field values with Core's `savePageField`, and `POST /v1/nests/:nestId/items/fields/change` changes a page's own fields with Core's `changePageField`: each writes only frontmatter through Core's careful writer, the page's and, for a value with a choice its Collection's field doesn't list, the Collection's page too to add it, never in `.nido` or a `.git`, and checks the file hasn't changed since it was read, as a page save does.
 

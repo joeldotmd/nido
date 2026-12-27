@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { MIN_COMPRESSED_BYTES } from "./compressed-answers.js";
 import { listenLocally, openEventStream } from "./testing/event-stream.js";
 
@@ -17,7 +17,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "nido-api-compressed-"));
   const home = await buildSampleHome(dir, { variant: "demo" });
   nest = home.nests[0]!;
-  app = await createApiApp({ homePath: home.homePath });
+  app = await createSignedInApp({ homePath: home.homePath });
 });
 
 afterEach(async () => {

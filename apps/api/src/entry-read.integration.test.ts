@@ -15,7 +15,7 @@ import {
 } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 
 let dir = "";
 let homePath = "";
@@ -37,7 +37,7 @@ beforeEach(async () => {
   await writeFile(join(nest.path, "inbox/trip/notes.txt"), "trip notes");
   await writeFile(join(nest.path, "inbox/budget.txt"), "budget");
   trip = await moveToTrash(nest.path, "inbox/trip", { authority: "local-api" });
-  app = await createApiApp({ homePath });
+  app = await createSignedInApp({ homePath });
 });
 
 afterEach(async () => {

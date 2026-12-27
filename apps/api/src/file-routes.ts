@@ -20,6 +20,7 @@ import {
   readWebTextLimits,
   type HtmlScripts,
 } from "./web-settings.js";
+import { routeAction } from "./route-actions.js";
 
 type FileRoutesOptions = {
   homePath: string;
@@ -302,7 +303,10 @@ export async function registerFileRoutes(
 
   app.get<{ Params: NestParams; Querystring: RawQuery }>(
     "/v1/nests/:nestId/raw",
-    { schema: { params: nestParamsSchema, querystring: rawQuerySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: rawQuerySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) =>
         counts.openAt(nest.id, asked(request.query), async ({ path, label, still }) => {
@@ -315,7 +319,10 @@ export async function registerFileRoutes(
 
   app.get<{ Params: NestParams; Querystring: PathSeenQuery }>(
     "/v1/nests/:nestId/archive",
-    { schema: { params: nestParamsSchema, querystring: pathSeenSchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: pathSeenSchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, (nest) =>
         counts.openAt(nest.id, request.query, async ({ path, label, still }) => {
@@ -327,7 +334,10 @@ export async function registerFileRoutes(
 
   app.get<{ Params: NestParams; Querystring: PathEntrySeenQuery }>(
     "/v1/nests/:nestId/html-preview",
-    { schema: { params: nestParamsSchema, querystring: pathEntrySeenSchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: pathEntrySeenSchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) =>
         counts.openAt(nest.id, asked(request.query), async ({ path, label, still }) => {
@@ -340,7 +350,10 @@ export async function registerFileRoutes(
 
   app.get<{ Params: NestParams; Querystring: TextQuery }>(
     "/v1/nests/:nestId/items/text",
-    { schema: { params: nestParamsSchema, querystring: textQuerySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: textQuerySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { path, entry, force = false } = request.query;
@@ -354,7 +367,10 @@ export async function registerFileRoutes(
 
   app.get<{ Params: NestParams; Querystring: PathEntryQuery }>(
     "/v1/nests/:nestId/items/audio-details",
-    { schema: { params: nestParamsSchema, querystring: pathEntrySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: pathEntrySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { root, path } = await readRootOf(
@@ -372,7 +388,10 @@ export async function registerFileRoutes(
 
   app.get<{ Params: NestParams; Querystring: PathEntrySeenQuery }>(
     "/v1/nests/:nestId/items/audio-cover",
-    { schema: { params: nestParamsSchema, querystring: pathEntrySeenSchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: pathEntrySeenSchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) =>
         counts.openAt(nest.id, asked(request.query), async ({ path, label, still }) => {
@@ -385,7 +404,10 @@ export async function registerFileRoutes(
 
   app.get<{ Params: NestParams; Querystring: PathEntryQuery }>(
     "/v1/nests/:nestId/items/captions",
-    { schema: { params: nestParamsSchema, querystring: pathEntrySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: pathEntrySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const read = await readRootOf(nest.rootPath, request.query.path, request.query.entry);

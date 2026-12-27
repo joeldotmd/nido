@@ -11,6 +11,7 @@ import { ANOTHER_MOVE_RUNNING, fromNestTop, sendError, thrownAnswer } from "./mo
 import { NestQueue } from "./nest-queue.js";
 import { PathLog } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
+import { routeAction } from "./route-actions.js";
 
 type TransferRoutesOptions = {
   homePath: string;
@@ -57,7 +58,7 @@ export async function registerTransferRoutes(
 
   app.get<{ Params: NestParams }>(
     "/v1/nests/:nestId/transfers",
-    { schema: { params: nestParamsSchema } },
+    { ...routeAction("content.read"), schema: { params: nestParamsSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         // A move can finish after Core reads its record but before the list comes back.
@@ -106,7 +107,7 @@ export async function registerTransferRoutes(
 
   app.post<{ Params: TransferParams }>(
     "/v1/nests/:nestId/transfers/:id/recover",
-    { schema: { params: transferParamsSchema } },
+    { ...routeAction("content.move"), schema: { params: transferParamsSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { id } = request.params;

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createId, createNidoPageDocument, parseTrustedHosts, readContent } from "@nido/core";
 import type { FastifyInstance } from "fastify";
-import { createApiApp, type CreateApiAppOptions } from "./app.js";
+import type { CreateApiAppOptions } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { listenLocally, openEventStream } from "./testing/event-stream.js";
 
 describe("@nido/api", () => {
@@ -55,7 +56,7 @@ describe("@nido/api", () => {
       "utf8",
     );
     await writeFile(join(nestRoot, ".env"), "PORT=3000\n", "utf8");
-    const app = await createApiApp({ ...options, homePath: root });
+    const app = await createSignedInApp({ ...options, homePath: root });
     testHome = { root, nestId, app };
     return testHome;
   }
@@ -63,7 +64,7 @@ describe("@nido/api", () => {
   it("fails app creation when the configured Nido Home is not registered", async () => {
     const root = await mkdtemp(join(tmpdir(), "nido-api-invalid-home-"));
     try {
-      await expect(createApiApp({ homePath: root })).rejects.toThrow(
+      await expect(createSignedInApp({ homePath: root })).rejects.toThrow(
         "Nido Home metadata is missing",
       );
     } finally {
@@ -218,7 +219,7 @@ describe("@nido/api", () => {
       { host: "localhost:5173", origin: "http://localhost:5173" },
       { host: "[::1]:3001" },
     ]) {
-      const response = await app.inject({ method: "GET", url: "/v1/nests", headers });
+      const response = await app.inject({ method: "GET", url: "/v1/health", headers });
       expect(response.statusCode).toBe(200);
     }
     expect(parseTrustedHosts(undefined)).toEqual([]);
@@ -232,7 +233,7 @@ describe("@nido/api", () => {
       { host: "NIDO.example.com:8443", origin: "https://nido.example.com" },
       { host: "127.0.0.1:3001", origin: "http://nido.example.com:5173" },
     ]) {
-      const response = await app.inject({ method: "GET", url: "/v1/nests", headers });
+      const response = await app.inject({ method: "GET", url: "/v1/health", headers });
       expect(response.statusCode).toBe(200);
     }
     for (const headers of [
@@ -255,7 +256,7 @@ describe("@nido/api", () => {
       { host: "a.b.example.com:8443" },
       { host: "127.0.0.1:3001", origin: "https://storybook.example.com" },
     ]) {
-      const response = await app.inject({ method: "GET", url: "/v1/nests", headers });
+      const response = await app.inject({ method: "GET", url: "/v1/health", headers });
       expect(response.statusCode).toBe(200);
     }
     for (const headers of [

@@ -6,7 +6,7 @@ import { createItem, createPageHeadCache, renamePage, updateSettings } from "@ni
 import type { MovePreview } from "@nido/core/move-review";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { errorReply } from "./error-reply.js";
 import { registerItemRoutes } from "./item-routes.js";
 import { createKeptCatalogs } from "./kept-catalogs.js";
@@ -29,7 +29,7 @@ beforeEach(async () => {
   const home = await buildSampleHome(dir, { variant: "demo" });
   homePath = home.homePath;
   nest = home.nests[0]!;
-  app = await createApiApp({ homePath });
+  app = await createSignedInApp({ homePath });
   base = `/v1/nests/${nest.id}`;
 });
 

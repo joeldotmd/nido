@@ -13,7 +13,7 @@ import {
 import type { MovePreview, MovePreviewEdits } from "@nido/core/move-review";
 import { buildSampleHome, nodeFileSystem, type SampleNest } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { createMovePreviews } from "./move-previews.js";
 import { ANOTHER_MOVE_RUNNING, registerMoveRoutes } from "./move-routes.js";
 
@@ -39,7 +39,7 @@ beforeEach(async () => {
     await mkdir(dirname(join(nest.path, path)), { recursive: true });
     await writeFile(join(nest.path, path), text);
   }
-  app = await createApiApp({ homePath });
+  app = await createSignedInApp({ homePath });
 });
 
 afterEach(async () => {

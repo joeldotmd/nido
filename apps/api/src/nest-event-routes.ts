@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { NestChangeHub } from "./nest-change-hub.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
+import { routeAction } from "./route-actions.js";
 
 type NestEventRoutesOptions = {
   homePath: string;
@@ -19,7 +20,7 @@ export async function registerNestEventRoutes(
 
   app.get<{ Params: NestParams }>(
     "/v1/nests/:nestId/events",
-    { schema: { params: nestParamsSchema } },
+    { ...routeAction("content.read"), schema: { params: nestParamsSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, (nest) => {
         const lastEventId = request.headers["last-event-id"];

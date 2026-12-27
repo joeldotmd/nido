@@ -23,6 +23,7 @@ import {
   type NestParams,
   type PathQuery,
 } from "./registered-nest.js";
+import { routeAction } from "./route-actions.js";
 
 /**
  * Preserve the types sent by the client so "false" stays a string.
@@ -225,7 +226,10 @@ export async function registerPageFieldRoutes(
 
   app.get<{ Params: NestParams; Querystring: PathQuery }>(
     "/v1/nests/:nestId/items/fields",
-    { schema: { params: nestParamsSchema, querystring: pathSchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: pathSchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         return pageFieldsAnswer(await readPageFieldsAt(nest.rootPath, request.query.path));
@@ -235,6 +239,7 @@ export async function registerPageFieldRoutes(
   app.post<{ Params: NestParams; Body: FieldValueBody }>(
     "/v1/nests/:nestId/items/fields/value",
     {
+      ...routeAction("content.edit"),
       // A page that changed since it was read comes with its whole text, as a page save does.
       bodyLimit: PAGE_SAVE_BODY_LIMIT,
       schema: { params: nestParamsSchema, body: valueBodySchema },
@@ -264,6 +269,7 @@ export async function registerPageFieldRoutes(
   app.post<{ Params: NestParams; Body: FieldChangeBody }>(
     "/v1/nests/:nestId/items/fields/change",
     {
+      ...routeAction("content.edit"),
       bodyLimit: PAGE_SAVE_BODY_LIMIT,
       schema: { params: nestParamsSchema, body: changeBodySchema },
       validatorCompiler: exactly,

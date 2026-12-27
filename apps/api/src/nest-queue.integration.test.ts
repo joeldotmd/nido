@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { createId, NestTurnError, withNestTurn } from "@nido/core";
 import type { MovePreview } from "@nido/core/move-review";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
 import { NestQueue } from "./nest-queue.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 
 let home = "";
 let nest = "";
@@ -24,7 +24,7 @@ beforeEach(async () => {
   await writeFile(join(nest, "plan.md"), "one\n\ntwo\n");
   const nests = [{ id: nestId, slug: "one", path: "nests/one" }];
   await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests }));
-  app = await createApiApp({ homePath: home });
+  app = await createSignedInApp({ homePath: home });
 });
 
 afterEach(async () => {

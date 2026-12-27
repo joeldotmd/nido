@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { loadRegisteredNests } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { errorReply } from "./error-reply.js";
 import { registerTrashRoutes } from "./trash-routes.js";
 
@@ -20,7 +20,7 @@ beforeEach(async () => {
   nest = home.nests[0]!;
   homePath = home.homePath;
   await writeFile(join(nest.path, "inbox/boarding-pass.pdf"), "pass");
-  app = await createApiApp({ homePath });
+  app = await createSignedInApp({ homePath });
 });
 
 afterEach(async () => {

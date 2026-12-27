@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { SpeechAnswerSchema } from "@nido/chats/contract";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { startFakeChatsService, type FakeChatsService } from "./testing/fake-chats-service.js";
 
 // This service uses the real catalog. A valid install request would download the model.
@@ -20,7 +20,7 @@ beforeAll(async () => {
   // Keep the socket path short enough for macOS.
   stateFolder = await mkdtemp(join(tmpdir(), "nc-"));
   service = await startFakeChatsService(home.homePath, stateFolder);
-  app = await createApiApp({ homePath: home.homePath, chatsSocket: service.socket });
+  app = await createSignedInApp({ homePath: home.homePath, chatsSocket: service.socket });
 }, 30_000);
 
 afterAll(async () => {

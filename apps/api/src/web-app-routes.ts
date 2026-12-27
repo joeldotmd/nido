@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import fastifyStatic from "@fastify/static";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { routeAction } from "./route-actions.js";
 
 // Vite names the files in `assets/` by their content hash, so a new build never reuses a name.
 const HASHED_FILE_CACHE = "public, max-age=31536000, immutable";
@@ -44,24 +45,29 @@ export async function registerWebAppRoutes(
       `Unable to serve the Web app: no build in \`${root}\`. Run \`bun run build:web\` first.`,
     );
   }
-  await app.register(fastifyStatic, {
-    root,
-    // A folder without a trailing slash (`/assets`) otherwise gets an empty 200 from this version.
-    // Redirected to `/assets/`, it gets the 404 below like any other missing file there.
-    redirect: true,
-    // Serve a .br or .gz copy when the build produced one and the browser accepts it.
-    preCompressed: true,
-    setHeaders(reply, filePath) {
-      const path = relative(root, filePath);
-      if (path === "index.html") reply.header("cache-control", INDEX_CACHE);
-      else if (path.startsWith(`assets${sep}`)) reply.header("cache-control", HASHED_FILE_CACHE);
-    },
-  });
-  app.setNotFoundHandler((request, reply) => {
-    const isPage = request.method === "GET" || request.method === "HEAD";
-    if (!isPage || isUnder(request.url, "/v1") || isUnder(request.url, "/assets")) {
-      return sendRouteNotFound(request, reply);
-    }
-    return reply.sendFile("index.html");
+  await app.register(async (files) => {
+    files.addHook("onRoute", (route) => {
+      route.config = { ...route.config, ...routeAction("open.web-app").config };
+    });
+    await files.register(fastifyStatic, {
+      root,
+      // A folder without a trailing slash (`/assets`) otherwise gets an empty 200 from this version.
+      // Redirected to `/assets/`, it gets the 404 below like any other missing file there.
+      redirect: true,
+      // Serve a .br or .gz copy when the build produced one and the browser accepts it.
+      preCompressed: true,
+      setHeaders(reply, filePath) {
+        const path = relative(root, filePath);
+        if (path === "index.html") reply.header("cache-control", INDEX_CACHE);
+        else if (path.startsWith(`assets${sep}`)) reply.header("cache-control", HASHED_FILE_CACHE);
+      },
+    });
+    files.setNotFoundHandler((request, reply) => {
+      const isPage = request.method === "GET" || request.method === "HEAD";
+      if (!isPage || isUnder(request.url, "/v1") || isUnder(request.url, "/assets")) {
+        return sendRouteNotFound(request, reply);
+      }
+      return reply.sendFile("index.html");
+    });
   });
 }

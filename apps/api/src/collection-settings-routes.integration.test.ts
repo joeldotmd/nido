@@ -7,7 +7,7 @@ import { createPageHeadCache, updateSettings, type CollectionChangeOutcome } fro
 import type { MovePreview } from "@nido/core/move-review";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { registerCollectionSettingsRoutes } from "./collection-settings-routes.js";
 import { createKeptCatalogs } from "./kept-catalogs.js";
 import { createKeptIdMaps } from "./kept-id-maps.js";
@@ -73,7 +73,7 @@ beforeEach(async () => {
     await mkdir(dirname(join(nest.path, path)), { recursive: true });
     await writeFile(join(nest.path, path), text);
   }
-  app = await createApiApp({ homePath: home });
+  app = await createSignedInApp({ homePath: home });
 });
 
 afterEach(async () => {

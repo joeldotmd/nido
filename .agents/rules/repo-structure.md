@@ -120,6 +120,7 @@ e2e/                     → Playwright journeys through the Web app, API and Co
 
 Owns Nido business logic and domain behavior:
 
+- browser pairing, sessions, the local program key, and the access record in `src/access/`
 - domain models and schema validation
 - application services and workflows
 - storage, persistence, and filesystem abstractions
@@ -175,7 +176,7 @@ Owns Nido's look, for every client:
 
 ### `apps/api`
 
-**Current State:** The Fastify server exposes Core to apps on this computer only: it binds to loopback and runs the guard on every route (`authentication-authorization.md`). Broader auth and remote access remain later work.
+**Current State:** Fastify binds to loopback. Every route passes the address guard and declares an action. The sender check protects access to the Home (see [authentication and authorization](authentication-authorization.md)).
 
 **Target Direction:**
 
