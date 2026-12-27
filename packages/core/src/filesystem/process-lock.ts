@@ -3,15 +3,28 @@ import { createId } from "../utils/id.js";
 import { fileErrorCode, NO_HARD_LINKS } from "./file-errors.js";
 import type { FileSystem } from "./filesystem.js";
 import { nidoTempName } from "./nest-exclusions.js";
-import { isProcessAlive } from "./process-liveness.js";
+import {
+  currentProcessIdentity,
+  isProcessAlive,
+  isProcessRunning,
+  type ProcessIdentity,
+} from "./process-liveness.js";
 import { readRecordText } from "./regular-file.js";
 
-/** What a lock file holds. `startedAt` is when the lock was taken. */
+/**
+ * `startedAt` records when the caller began trying to take the lock. Only `processStartedAt`
+ * distinguishes the holder from a later process with the same ID. Older locks omit it.
+ */
 export const ProcessLockSchema = z.object({
   token: z.string().min(1),
   pid: z.number().int().positive(),
   startedAt: z.string().datetime({ offset: true }),
+  processStartedAt: z.string().optional(),
 });
+
+export function lockHolder(lock: z.infer<typeof ProcessLockSchema>): ProcessIdentity {
+  return { pid: lock.pid, startedAt: lock.processStartedAt ?? null };
+}
 
 export type ProcessLockFileSystem = Pick<FileSystem, "stat" | "readText" | "remove"> &
   Required<Pick<FileSystem, "writeTextExclusive">> &
@@ -34,10 +47,14 @@ const LOCK_WRITE_MS = 2000;
 
 const LOCK_POLL_MS = 25;
 
+// Each start time lookup runs `ps` on macOS. Skip short waits and limit repeated lookups.
+const FIRST_START_CHECK_MS = 100;
+const START_CHECK_MS = 1000;
+
 /** What a lock file holds: its holder, nothing readable, or no file. */
 type LockRead =
   | { kind: "gone" }
-  | { kind: "holder"; token: string; pid: number }
+  | { kind: "holder"; token: string; process: ProcessIdentity }
   | { kind: "unreadable"; young: boolean };
 
 function isAlreadyExists(error: unknown): boolean {
@@ -57,16 +74,32 @@ async function readLock(
   if (!entry) return { kind: "gone" };
   if (entry.kind !== "file") return { kind: "unreadable", young: false };
   try {
-    const { token, pid } = ProcessLockSchema.parse(
-      JSON.parse((await readRecordText(fs, path)) ?? ""),
-    );
+    const lock = ProcessLockSchema.parse(JSON.parse((await readRecordText(fs, path)) ?? ""));
     seen.at = null;
-    return { kind: "holder", token, pid };
+    return { kind: "holder", token: lock.token, process: lockHolder(lock) };
   } catch {
     seen.at ??= Date.now();
     const changed = (await fs.describe?.(path))?.mtimeMs ?? seen.at;
     return { kind: "unreadable", young: Date.now() - changed <= LOCK_WRITE_MS };
   }
+}
+
+// Track each lock by token so a new holder gets its own start time check.
+function lockWatch(): (found: LockRead) => Promise<boolean> {
+  let last: { token: string; askAt: number; stopped: boolean } | undefined;
+  return async (found) => {
+    if (found.kind === "gone") return false;
+    if (found.kind === "unreadable") return found.young;
+    if (!isProcessAlive(found.process.pid)) return false;
+    if (last?.token !== found.token) {
+      last = { token: found.token, askAt: Date.now() + FIRST_START_CHECK_MS, stopped: false };
+    }
+    if (!last.stopped && Date.now() >= last.askAt) {
+      last.stopped = !(await isProcessRunning(found.process));
+      last.askAt = Date.now() + START_CHECK_MS;
+    }
+    return !last.stopped;
+  };
 }
 
 /**
@@ -112,15 +145,14 @@ async function takeOver(
   stillStale: (now: LockRead) => boolean,
   token: string,
   payload: string,
+  guardBlocks: (found: LockRead) => Promise<boolean>,
 ): Promise<boolean> {
   const guard = `${path}.takeover`;
   if (!(await placeLock(fs, guard, payload))) {
     const held = await readLock(fs, guard, { at: null });
-    const stopped =
-      held.kind === "holder"
-        ? !isProcessAlive(held.pid)
-        : held.kind === "unreadable" && !held.young;
-    if (stopped) await fs.remove(guard).catch(() => undefined);
+    if (held.kind !== "gone" && !(await guardBlocks(held))) {
+      await fs.remove(guard).catch(() => undefined);
+    }
     return false;
   }
   try {
@@ -144,7 +176,15 @@ export async function takeProcessLock(
 ): Promise<(() => Promise<void>) | null> {
   const token = createId();
   const started = Date.now();
-  const payload = `${JSON.stringify({ token, pid: process.pid, startedAt: new Date().toISOString() })}\n`;
+  const self = await currentProcessIdentity();
+  const payload = `${JSON.stringify({
+    token,
+    pid: self.pid,
+    startedAt: new Date().toISOString(),
+    processStartedAt: self.startedAt ?? undefined,
+  })}\n`;
+  const lockBlocks = lockWatch();
+  const guardBlocks = lockWatch();
   const seen: { at: number | null } = { at: null };
   const wait = () => new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
 
@@ -168,11 +208,7 @@ export async function takeProcessLock(
     }
     const found = await readLock(fs, path, seen);
     if (found.kind === "gone") continue;
-    const held =
-      found.kind === "holder"
-        ? isProcessAlive(found.pid)
-        : found.kind === "unreadable" && found.young;
-    if (held) {
+    if (await lockBlocks(found)) {
       await wait();
       continue;
     }
@@ -181,7 +217,7 @@ export async function takeProcessLock(
       found.kind === "holder"
         ? now.kind === "holder" && now.token === found.token
         : now.kind === "unreadable" && !now.young;
-    if (!(await takeOver(fs, path, stillStale, token, payload))) await wait();
+    if (!(await takeOver(fs, path, stillStale, token, payload, guardBlocks))) await wait();
   }
   return null;
 }
