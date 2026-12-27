@@ -16,7 +16,6 @@ export {
   claudeCodeThinkingDisplay,
   claudeCodeTodoTools,
   claudeIsTooOld,
-  claudeSignInCommand,
   findClaudeProgram,
   readClaudeProgram,
   type ClaudeProgram,

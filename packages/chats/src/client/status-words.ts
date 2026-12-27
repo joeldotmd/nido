@@ -139,6 +139,44 @@ export function repliedWords(
   return turn?.status === "finished" ? `${agentName(turn.id)} replied` : null;
 }
 
+/** ACP's stop reasons for a reply the agent cut at its own limit. */
+const limitReasons: readonly (string | null)[] = ["max_tokens", "max_turn_requests"];
+
+/** The icon and text for the line under a reply that ended early. */
+export type ReplyEnd = { icon: "stopped" | "refused"; words: string };
+
+/**
+ * Returns the line explaining why a reply ended early, or null for a complete reply or a turn
+ * still running or waiting. Failed replies get no line because their error row explains why.
+ */
+export function replyEnd(
+  { status, stopReason }: Pick<TurnRecord, "status" | "stopReason">,
+  agentName: string,
+): ReplyEnd | null {
+  switch (status) {
+    case "stopped":
+      return { icon: "stopped", words: "Stopped" };
+    case "interrupted":
+      return {
+        icon: "stopped",
+        words: "Connection interrupted. Check your connection and try again.",
+      };
+    case "refused":
+      return { icon: "refused", words: "Request refused. Try again." };
+    case "finished":
+      // A turn still ends as "finished" when the agent hits its output limit. Check the stop reason.
+      return limitReasons.includes(stopReason)
+        ? {
+            icon: "stopped",
+            words: `Output limit reached. Try asking ${agentName} to continue.`,
+          }
+        : null;
+    // Nothing sets the separate "limit" status for usage limits yet.
+    default:
+      return null;
+  }
+}
+
 /** The status line's timer at `now`: whole seconds since `since`, as a timer counts ("0s", "12s"). */
 export function statusTime(since: string, now: number): DurationText {
   return formatDuration(Math.floor((now - Date.parse(since)) / 1000) * 1000);

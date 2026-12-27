@@ -18,6 +18,7 @@ import {
   agentErrorText,
   authRequiredCode,
   needsSignIn,
+  signInRequired,
   type TurnEnd as AgentTurnEnd,
   type AgentStep,
   type BackgroundWork,
@@ -106,30 +107,26 @@ function endStatus(end: AgentTurnEnd): TurnStatus {
 }
 
 /**
- * Why a turn failed, for the chat: the agent's own words, or for want of sign-in, which agents
- * send with no reason of their own ("Authentication required"), how to sign in.
+ * Keep the agent's reason unless it asks for sign-in. Use the same sign-in message
+ * as at startup, without a terminal command.
  */
 function failureReason(agent: EngineAgent, end: { code: number; message: string }): string {
-  if (end.code !== authRequiredCode) return end.message;
-  if (agent.signInCommand === undefined)
-    return "Sign in to continue, then send your message again.";
-  return `Sign in to continue. Run "${agent.signInCommand}" in a terminal, then send your message again.`;
+  return end.code === authRequiredCode ? signInRequired(agent.name) : end.message;
 }
 
 /**
- * Why the agent didn't start, as one row for the chat: its own when it gave one, else "Unable to
- * start <agent>:" with the cause: sign-in required, a program that couldn't be opened (its message
- * names the program's path, so it stays out), a program that quit during startup, or the agent's
- * message, "no reason given" when it has none.
+ * Show the agent's reason alone. Use "Unable to start <agent>: …" when it gives no
+ * reason or the program quits or can't open. The original launch error can expose
+ * the program's path, so keep it out of the chat.
  */
 function startFailure(agent: EngineAgent, error: unknown): string {
   if (error instanceof AgentStartError) return error.message;
   const label = `Unable to start ${agent.name}`;
-  if (needsSignIn(error)) return `${label}: sign-in required`;
+  if (needsSignIn(error)) return signInRequired(agent.name);
   if (error instanceof AgentProgramError) return `${label}: the program couldn't be opened`;
   if (error instanceof AgentQuitError) return `${label}: the program quit during startup`;
   const reason = error instanceof Error ? agentErrorText(error).trim() : "";
-  return `${label}: ${reason || "no reason given"}`;
+  return reason || `${label}: no reason given`;
 }
 
 /**

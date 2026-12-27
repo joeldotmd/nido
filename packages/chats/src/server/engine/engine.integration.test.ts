@@ -14,7 +14,6 @@ import {
 } from "../../testing";
 import { clientInfo, within } from "../acp/test-agents";
 import { readAgentOptions, readRecentChoices } from "../agents/agent-options";
-import { claudeSignInCommand } from "../agents/claude-code";
 import { findClaudeAgent } from "../agents/claude-code-sessions";
 import type { ChatIndex } from "../index/chat-index";
 import { openChatIndex } from "../index/open";
@@ -89,7 +88,6 @@ function fakeAgent(
       return startAgentProcess({ ...fakeAgentCommand(script, protocol), cwd, log: () => {} });
     },
     answers: { "allow-once": "allow-once", deny: "reject" },
-    signInCommand: claudeSignInCommand,
   };
 }
 
@@ -537,11 +535,11 @@ test("a new session in a chat with earlier turns reads the transcript first, wit
 describe.each(versions)("a reply the agent ends with an error, in %s", (_, speaks) => {
   test.each([
     [
-      // Claude Code's adapter sends only "Authentication required": the chat says what to do.
+      // Claude Code's adapter sends only "Authentication required".
       "before any text",
       "sign-in-error",
       [],
-      'Sign in to continue. Run "claude auth login" in a terminal, then send your message again.',
+      "Sign-in required. You must sign in to Claude Code to continue.",
     ],
     [
       "after some text",
@@ -626,22 +624,30 @@ describe("a reply that can't start says why in the chat once, keeps the message,
 
   describe.each(versions)("when the agent refuses its session, in %s", (_, speaks) => {
     test.each([
-      ["asking to sign in, for ACP's auth error", "sign-in", "sign-in required"],
+      [
+        "asking to sign in, for ACP's auth error",
+        "sign-in",
+        "Sign-in required. You must sign in to Claude Code to continue.",
+      ],
       [
         "with the agent's reason, without the protocol's \"Internal error\" label",
         "startup-failure",
         startupFailureMessage,
       ],
-      ['with "no reason given" for a bare "Internal error"', "plain-error", "no reason given"],
+      [
+        'with "no reason given" for a bare "Internal error"',
+        "plain-error",
+        "Unable to start Claude Code: no reason given",
+      ],
       [
         "saying the program quit, when it exits instead of answering",
         "quit",
-        "the program quit during startup",
+        "Unable to start Claude Code: the program quit during startup",
       ],
-    ] as const)("%s", async (_, refusal, cause) => {
+    ] as const)("%s", async (_, refusal, text) => {
       protocol = { ...speaks, refuseNewSession: refusal };
       await writeNewThreadState();
-      await expectNotStarted(fakeAgent(["reply"]), `Unable to start Claude Code: ${cause}`);
+      await expectNotStarted(fakeAgent(["reply"]), text);
     });
   });
 

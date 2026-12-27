@@ -22,7 +22,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'A chat\'s conversation, oldest first, in a 768px column (the whole width on a phone): each of your messages as a soft gray bubble on the right, at most 82% of the column (88% on a phone), and the agent\'s reply under it as Markdown drawn like a page, each paragraph reading in the direction of its own text. Each answer to a request is a quiet record row: a shield with a check or a crossed circle, "Allowed once:" or "Denied:", and the request\'s title in the code font; a deny that also ended the turn adds "· Codex stopped this reply", named after the turn\'s agent (on a phone, on its own line under the title). Each run of a reply\'s steps is a list with a thin line on its left: one quiet row per step, with an icon for its kind, the verb ("Read", "Edited", "Ran"…), the detail in the code font, the time when it took a second or more, and a check, a cross or a stop mark; a step still running says so ("Running") with no mark. Each thought appears among the steps as "Thinking". Once it finishes, open "Thought" to read the summary in place. Times appear for thoughts lasting at least a second. Finished thoughts with no text have no row. If a reply fails, a warning below it says why. It also appears when no reply text arrived. While the agent works, a status line shows an activity indicator, a label and elapsed time, such as "Running tests · 12s". The items are a demo chat\'s, as its timeline route answered once it was done. While `items` is null, it draws placeholders in the same places.',
+          'A chat\'s conversation, oldest first, in a 768px column (the whole width on a phone): each of your messages as a soft gray bubble on the right, at most 82% of the column (88% on a phone), and the agent\'s reply under it as Markdown drawn like a page, each paragraph reading in the direction of its own text. Each answer to a request is a quiet record row: a shield with a check or a crossed circle, "Allowed once:" or "Denied:", and the request\'s title in the code font; a deny that also ended the turn adds "· Codex stopped this reply", named after the turn\'s agent (on a phone, on its own line under the title). Each run of a reply\'s steps is a list with a thin line on its left: one quiet row per step, with an icon for its kind, the verb ("Read", "Edited", "Ran"…), the detail in the code font, the time when it took a second or more, and a check, a cross or a stop mark; a step still running says so ("Running") with no mark. Each thought appears among the steps as "Thinking". Once it finishes, open "Thought" to read the summary in place. Times appear for thoughts lasting at least a second. Finished thoughts with no text have no row. If a reply fails, the warning shows just the stored reason. It follows any reply text or appears directly below your message if no text arrived. While the agent works, a status line shows an activity indicator, a label and elapsed time, such as "Running tests · 12s". The items are a demo chat\'s, as its timeline route answered once it was done. While `items` is null, it draws placeholders in the same places.',
       },
     },
   },
@@ -405,38 +405,30 @@ function failedReply(keepText: boolean, text: string) {
   ];
 }
 
-// What the chat says when Claude Agent's sign-in ran out, as its adapter sends no reason of its own.
-const signInExpired =
-  'Sign in to continue. Run "claude auth login" in a terminal, then send your message again.';
+// The adapter reports only "Authentication required", so Chats supplies the message.
+const signInExpired = "Sign-in required. You must sign in to Claude Agent to continue.";
 
-/** A reply that failed before any text: only the agent's reason follows the message. */
+/** Sign-in expired before the first word of the reply. The sign-in message appears on its own. */
 export const FailedBeforeReply: Story = {
   name: "Fails before any reply text",
   args: { items: failedReply(false, signInExpired), agentName: () => "Claude Agent" },
   play: async ({ canvasElement }) => {
-    const row = within(canvasElement)
-      .getByText(/Unable to finish this reply with/)
-      .closest("p");
-    await expect(row).toHaveTextContent(
-      `Unable to finish this reply with Claude Agent: ${signInExpired}`,
-    );
+    await expect(within(canvasElement).getByText(signInExpired)).toBeVisible();
   },
 };
 
-/** A reply that failed partway: what arrived stays, and the reason follows it. */
+/** The partial reply stays visible, followed by the agent’s own words about the failure. */
 export const FailedAfterText: Story = {
   name: "Fails after reply text",
   args: { items: failedReply(true, "The agent is busy. Try again later.") },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("pong")).toBeVisible();
-    await expect(
-      canvas.getByText(/Unable to finish this reply with/).closest("p"),
-    ).toHaveTextContent("Unable to finish this reply with Fake agent: The agent is busy.");
+    await expect(canvas.getByText("The agent is busy. Try again later.")).toBeVisible();
   },
 };
 
-/** A reply that couldn't start: the reason is the whole row, with no "Unable to finish" before it. */
+/** The startup error names the missing program in inline code. */
 export const FailedToStart: Story = {
   name: "Fails to start",
   args: {
@@ -452,12 +444,11 @@ export const FailedToStart: Story = {
     await expect(row).toHaveTextContent(
       "Unable to start Claude Agent: claude isn't installed on this computer",
     );
-    await expect(canvas.queryByText(/Unable to finish this reply/)).toBeNull();
     await expect(within(row ?? canvasElement).getByText("claude")).toHaveClass("nido-inline-code");
   },
 };
 
-/** A backtick with no partner stays as text, and turns nothing after it into code. */
+/** An unmatched backtick in the error stays visible as plain text. */
 export const FailedWithLoneBacktick: Story = {
   name: "Fails with a lone backtick",
   args: {
@@ -466,16 +457,14 @@ export const FailedWithLoneBacktick: Story = {
   },
   play: async ({ canvasElement }) => {
     const row = within(canvasElement)
-      .getByText(/Unable to finish this reply with/)
+      .getByText(/^Internal error:/)
       .closest("p");
-    await expect(row).toHaveTextContent(
-      "Unable to finish this reply with Claude Agent: Internal error: Unexpected character '`' at line 3",
-    );
+    await expect(row).toHaveTextContent("Internal error: Unexpected character '`' at line 3");
     await expect(row?.querySelector("code") ?? null).toBeNull();
   },
 };
 
-/** On a phone a long reason wraps onto more lines, under the sign's line. */
+/** On a phone, the sign-in message wraps beside the warning icon. */
 export const FailedOnPhone: Story = {
   name: "Failed reply on phone",
   args: {
@@ -484,7 +473,7 @@ export const FailedOnPhone: Story = {
   },
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/Unable to finish this reply with/)).toBeVisible();
+    await expect(within(canvasElement).getByText(signInExpired)).toBeVisible();
   },
 };
 

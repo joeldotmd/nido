@@ -22,22 +22,19 @@ async function startChat(page: Page, folder: string, message: string) {
   await expect(page).toHaveURL(/\/chats\/CONV-[0-9a-f]{24}$/);
 }
 
-/** The row under a failed reply that gives the agent's reason. */
-const reasonRow = (page: Page) =>
-  page.getByText(/Unable to finish this reply with/).locator("xpath=ancestor::p[1]");
-
 test("a reply that fails before any text says why, and still does after a reload", async ({
   page,
   nido,
 }) => {
   await page.goto(nido.nestPath);
   await startChat(page, nido.at("resources"), "sign-in-error");
-  await expect(reasonRow(page)).toHaveText(
-    "Unable to finish this reply with Fake agent: Sign in to continue, then send your message again.",
-  );
+  const reason = page.getByText("Sign-in required. You must sign in to Fake agent to continue.", {
+    exact: true,
+  });
+  await expect(reason).toBeVisible();
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
   await page.reload();
-  await expect(reasonRow(page)).toBeVisible();
+  await expect(reason).toBeVisible();
 });
 
 test("a reply that fails after some text keeps the text, and says why after it", async ({
@@ -47,7 +44,22 @@ test("a reply that fails after some text keeps the text, and says why after it",
   await page.goto(nido.nestPath);
   await startChat(page, nido.at("resources"), "error");
   await expect(page.getByText("Let me check", { exact: true })).toBeVisible();
-  await expect(reasonRow(page)).toHaveText(
-    "Unable to finish this reply with Fake agent: The agent is busy. Try again later.",
-  );
+  await expect(
+    page.getByText("The agent is busy. Try again later.", { exact: true }),
+  ).toBeVisible();
+});
+
+test("a reply whose agent dies keeps its text, and says the connection broke", async ({
+  page,
+  nido,
+}) => {
+  await page.goto(nido.nestPath);
+  await startChat(page, nido.at("resources"), "crash");
+  const line = page.getByText("Connection interrupted. Check your connection and try again.", {
+    exact: true,
+  });
+  await expect(page.getByText("Starting", { exact: true })).toBeVisible();
+  await expect(line).toBeVisible();
+  await page.reload();
+  await expect(line).toBeVisible();
 });

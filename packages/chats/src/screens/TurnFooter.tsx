@@ -1,14 +1,18 @@
+import { replyEnd } from "../client/status-words";
 import type { TurnStatus } from "../contract";
 import { CopyReply } from "./MessageActions";
+import { ReplyState } from "./ReplyState";
 
 /**
- * Place below the turn's reply. The footer stays hidden while the turn runs or waits
- * and when the reply can't be copied.
+ * Place below the reply. If the reply ended early, the reason appears above Copy and
+ * stays visible even when Copy is unavailable. Running and waiting turns have no footer.
  */
 export function TurnFooter({
   text,
   loadText,
   status,
+  stopReason,
+  agentName,
 }: {
   /** The full Markdown, including notes but excluding steps. Pass null if the start is missing. */
   text: string | null;
@@ -18,18 +22,25 @@ export function TurnFooter({
    */
   loadText?: () => Promise<string>;
   status: TurnStatus;
+  stopReason: string | null;
+  agentName: string;
 }) {
+  if (status === "running" || status === "waiting") return null;
+  const end = replyEnd({ status, stopReason }, agentName);
   // Browsers can withhold the clipboard on insecure origins. ReplyText hides Copy
   // for code and tables there too.
   const copy = "clipboard" in navigator ? (text ?? loadText) : undefined;
   const canCopy = typeof copy === "string" ? copy.trim() !== "" : copy !== undefined;
-  if (status === "running" || status === "waiting" || copy === undefined || !canCopy) return null;
+  if (end === null && !canCopy) return null;
   return (
     // -mt-4 brings the footer closer to the reply than the column gap allows.
     <div className="-mt-4 flex min-w-0 flex-col gap-1">
-      <div className="-ml-1.5 flex items-center gap-1.5">
-        <CopyReply text={copy} />
-      </div>
+      {end !== null ? <ReplyState end={end} /> : null}
+      {copy !== undefined && canCopy ? (
+        <div className="-ml-1.5 flex items-center gap-1.5">
+          <CopyReply text={copy} />
+        </div>
+      ) : null}
     </div>
   );
 }

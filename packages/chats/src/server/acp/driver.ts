@@ -148,6 +148,10 @@ export function needsSignIn(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === authRequiredCode;
 }
 
+/** The same sign-in message applies at startup and during a reply. */
+export const signInRequired = (agentName: string) =>
+  `Sign-in required. You must sign in to ${agentName} to continue.`;
+
 /**
  * How a turn ended. `stopReason` is the agent's own, kept as sent, or null when the agent gives
  * none, which version 2 allows. `failed` is a turn the agent ended with an error. `known` is a

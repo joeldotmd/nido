@@ -27,9 +27,11 @@ export {
 export {
   chatStatus,
   repliedWords,
+  replyEnd,
   stepStatusWords,
   waitingStatusWords,
   type ChatStatus,
+  type ReplyEnd,
 } from "./status-words";
 export { keyboardOverlay, overlayKeyboard, type OverlayKeyboard } from "./keyboard-overlay";
 export {

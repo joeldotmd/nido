@@ -119,12 +119,9 @@ export type TimelineProps = {
  * named by `agentName` from the row's turn; on a phone that note takes its own line under the title.
  * Each run of steps and thoughts is one list, with a thin line on its left, of quiet `StepRow`s and
  * `ThinkingRow`s, in the order they came. A denied step isn't drawn: its record row says what
- * happened. A thought that ended with no text isn't drawn either. A reply the agent ended with an
- * error gets a quiet row after what arrived: a red warning sign and "Unable to finish this reply
- * with Claude Code:" with the reason: the agent's own words, or for a missing sign-in, Chats' words
- * with the command that signs in. A reason that is already an "Unable to …" sentence, such as why
- * the agent didn't start, shows alone, so the row never says "Unable to" twice. A command or name
- * in backticks shows as code. It wraps onto more lines when it's long. The other rows (other
+ * happened. A thought that ended with no text isn't drawn either. If a reply fails, a red warning icon
+ * follows any text that arrived. The error row shows the stored reason without adding a prefix.
+ * Long reasons wrap, and names or commands in backticks appear as code. The other rows (other
  * notices and the rest) come with the changes that draw them.
  *
  * While the agent works, the status line (`StatusLine`) follows the rows, for example
@@ -373,13 +370,6 @@ export function Timeline({
               className="text-status-error-foreground mt-0.5 shrink-0"
             />
             <span dir="auto" className="min-w-0 break-words">
-              {item.text.startsWith("Unable to ") ? null : (
-                <>
-                  <span className="text-foreground font-medium">
-                    Unable to finish this reply with {agentName(item.turnId)}:
-                  </span>{" "}
-                </>
-              )}
               <CodeInText text={item.text} />
             </span>
           </p>

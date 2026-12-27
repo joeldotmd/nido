@@ -62,11 +62,6 @@ export type EngineAgent = {
    * out, each chat starts its own process.
    */
   sharedProcess?: ProcessIdentity;
-  /**
-   * The command that signs the agent in, run in a terminal. A turn that fails for want of sign-in
-   * names it. Left out, that turn says only to sign in.
-   */
-  signInCommand?: string;
   /** The agent's option ID for each answer the user can give a permission request. */
   answers: Record<RequestAnswer, string>;
   /**

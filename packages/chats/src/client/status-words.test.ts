@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PendingRequest, ThreadHead, TimelineItem, TurnRecord } from "../contract";
-import { chatStatus, repliedWords, statusTime, stepStatusWords } from "./status-words";
+import { chatStatus, repliedWords, replyEnd, statusTime, stepStatusWords } from "./status-words";
 
 type StepItem = Extract<TimelineItem, { kind: "step" }>;
 
@@ -186,6 +186,32 @@ describe("repliedWords", () => {
       expect(repliedWords(turn(ended), agentName)).toBeNull();
     }
     expect(repliedWords(undefined, agentName)).toBeNull();
+  });
+});
+
+describe("replyEnd", () => {
+  const words = (status: TurnRecord["status"], stopReason: string | null = null) =>
+    replyEnd({ status, stopReason }, "Claude Agent")?.words ?? null;
+
+  test("says why a reply ended early", () => {
+    expect(words("stopped", "cancelled")).toBe("Stopped");
+    expect(words("interrupted")).toBe(
+      "Connection interrupted. Check your connection and try again.",
+    );
+    expect(words("refused", "refusal")).toBe("Request refused. Try again.");
+    for (const reason of ["max_tokens", "max_turn_requests"]) {
+      expect(words("finished", reason)).toBe(
+        "Output limit reached. Try asking Claude Agent to continue.",
+      );
+    }
+  });
+
+  test("says nothing for a whole reply, a running one, or a failed one, whose error row says it", () => {
+    expect(words("finished", "end_turn")).toBeNull();
+    expect(words("finished")).toBeNull();
+    for (const status of ["running", "waiting", "failed"] as const) {
+      expect(words(status)).toBeNull();
+    }
   });
 });
 

@@ -195,7 +195,12 @@ export function ChatPage({ chatId }: { chatId: string }) {
             )}
             turns={timeline?.turns}
             turnFooter={({ turn, text }) => (
-              <TurnFooter text={startsLoaded(turn.id) ? text : null} status={turn.status} />
+              <TurnFooter
+                text={startsLoaded(turn.id) ? text : null}
+                status={turn.status}
+                stopReason={turn.stopReason}
+                agentName={turnAgentName(turn.id)}
+              />
             )}
             finishedReplies={finishedReplies}
             todoListPlacement={todoListPlacement}
