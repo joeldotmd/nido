@@ -32,6 +32,8 @@ export function EffortSlider({
         valueText={(step) => efforts[step]?.name ?? ""}
         onValueChange={(to) => setMoved({ from: effort, to })}
         onValueCommitted={(to) => {
+          // Clear the preview so a failed save can restore the previous level.
+          setMoved(null);
           const level = efforts[to];
           if (level && level.id !== effort) onChange(level.id);
         }}

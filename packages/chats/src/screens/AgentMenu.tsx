@@ -68,14 +68,15 @@ function MenuRow({
   );
 }
 
+/** These controls keep focus when a click outside the menu closes it. */
+const takesFocus =
+  "a[href], button, input, textarea, select, [contenteditable=true], [tabindex='0']";
+
 /**
  * The agent chip and the model button open the same menu. Hide the model button until
  * the agent lists models. In a new chat, show agents above recent choices and models.
  * Selecting an installed agent keeps the menu open if it has models to choose from.
- * Selecting a model or a recent choice closes the menu. Moving the effort slider keeps it open.
- *
- * Return focus to the button unless the user clicked elsewhere. On phones, wait for
- * the bottom sheet to close before restoring focus.
+ * Picking a model or changing effort keeps the menu open. Picking a recent choice closes it.
  */
 export function AgentMenu({
   agents,
@@ -88,7 +89,7 @@ export function AgentMenu({
   button = "agent",
   agentRow = true,
   phone = false,
-  afterPick,
+  afterClose,
 }: {
   agents: readonly InstallableAgent[];
   /** The selected agent, model, and effort, or null if no agent is ready to use. */
@@ -105,14 +106,13 @@ export function AgentMenu({
   /** Whether the screen is a phone's, where the menu is a sheet from the bottom. */
   phone?: boolean;
   /**
-   * Use this callback to focus the message field after a selection so Enter sends the message.
-   * Without it, focus returns to the button. Phones always return focus to the button
-   * because focusing the field would open the keyboard.
+   * Use this callback to focus the message field when the menu closes. Skip it if another
+   * control took focus. Without a callback, focus returns to the button.
+   * Phones always return focus to the button to avoid opening the keyboard.
    */
-  afterPick?(): void;
+  afterClose?(): void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   // An agent that isn't installed, picked in the menu, whose install row shows under the logos.
   const [installing, setInstalling] = useState<string | null>(null);
@@ -123,17 +123,17 @@ export function AgentMenu({
   const recent = options && recentRows(options.recent, choice, optionsOf);
   if (button === "model" && !options?.models.length) return null;
 
-  const close = (picked = false) => {
-    // The menu goes with the focus inside it, which would drop the focus to the page.
-    const focused = document.activeElement;
-    const inMenu =
-      focused === null || focused === document.body || menuRef.current?.contains(focused);
+  const close = () => {
     setOpen(false);
     setInstalling(null);
     // On phones, the sheet restores focus in `onCloseAutoFocus`.
-    if (!inMenu || phone) return;
-    if (picked && afterPick) afterPick();
-    else buttonRef.current?.focus();
+    if (phone) return;
+    // Wait for the browser to focus the clicked control before deciding where to return focus.
+    setTimeout(() => {
+      if (document.activeElement?.matches(takesFocus)) return;
+      if (afterClose) afterClose();
+      else buttonRef.current?.focus();
+    });
   };
   const focusButton = (event: Event) => {
     event.preventDefault();
@@ -146,11 +146,11 @@ export function AgentMenu({
     }
     setInstalling(null);
     if (each.id !== choice?.agent) onChange({ agent: each.id, model: null, effort: null });
-    if (!optionsOf(each.id)?.models.length) close(true);
+    if (!optionsOf(each.id)?.models.length) close();
   };
   const choose = (next: RecentChoice) => {
     onChange(next);
-    close(true);
+    close();
   };
   const nameOf = (id: string) => agents.find((agent) => agent.id === id)?.name ?? id;
 
@@ -179,7 +179,8 @@ export function AgentMenu({
           <MenuRow
             key={each.id}
             selected={each.id === model?.id}
-            onSelect={() => choose({ agent: choice.agent, ...withModel(choice, each) })}
+            // Keep the menu open so the user can set effort right away.
+            onSelect={() => onChange({ agent: choice.agent, ...withModel(choice, each) })}
           >
             <span className="truncate">{each.name}</span>
           </MenuRow>
@@ -202,7 +203,7 @@ export function AgentMenu({
       </MenuSection>
     ) : null;
   const menu = (
-    <div ref={menuRef} className="flex flex-col">
+    <div className="flex flex-col">
       {agentRow ? (
         <div className="flex flex-wrap gap-2 p-3">
           {agents.map((each) => (
@@ -286,7 +287,9 @@ export function AgentMenu({
           anchor={buttonRef}
           side="top"
           align="start"
-          onClose={() => close()}
+          // In short windows, let the menu overlap the button to keep the slider visible.
+          coversAnchor
+          onClose={close}
           aria-label="Agent and model"
           className="flex max-h-(--available-height) w-max max-w-[min(500px,calc(100vw-20px))] min-w-[min(360px,calc(100vw-20px))] flex-col overflow-y-auto"
         >

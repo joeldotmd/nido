@@ -213,7 +213,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                     onInstall={installs.install}
                     onCancel={installs.cancel}
                     phone={phone}
-                    afterPick={() => boxRef.current?.focus()}
+                    afterClose={() => boxRef.current?.focus()}
                   />
                 }
                 pickerError={choiceError}

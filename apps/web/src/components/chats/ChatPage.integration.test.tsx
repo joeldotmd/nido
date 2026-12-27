@@ -457,6 +457,8 @@ describe("writing in a chat", () => {
     // A chat keeps the same agent after the first message.
     expect(menu.queryByRole("button", { name: "Fake agent" })).toBeNull();
     fireEvent.click(menu.getByRole("button", { name }));
+    expect(screen.getByRole("dialog", { name: "Agent and model" })).toBeInTheDocument();
+    fireEvent.keyDown(menu.getByRole("button", { name }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   };
 
@@ -508,7 +510,7 @@ describe("writing in a chat", () => {
     await pickModel(box, "Default (recommended)", "Haiku");
     expect(screen.getByRole("button", { name: "Model: Haiku" })).toBeInTheDocument();
     // With focus on the field, Enter sends the message instead of reopening the menu.
-    expect(box).toHaveFocus();
+    await waitFor(() => expect(box).toHaveFocus());
     await waitFor(() => expect(changes).toEqual([{ next: { model: "haiku", effort: null } }]));
     fireEvent.change(box, { target: { value: "Hello" } });
     fireEvent.keyDown(box, { key: "Enter" });
@@ -601,6 +603,28 @@ describe("writing in a chat", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(sent).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("restores the previous effort level when saving fails", async () => {
+    posts();
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", () =>
+        HttpResponse.json(
+          { error: { code: "chats-not-running", message: "Chats isn't running." } },
+          { status: 503 },
+        ),
+      ),
+    );
+    const { box } = await openChat();
+    act(() => box.focus());
+    fireEvent.click(await screen.findByRole("button", { name: /^Model: / }));
+    // jsdom can't measure the track, so the slider thumb stays hidden.
+    const slider = await screen.findByRole("slider", { hidden: true });
+    const before = slider.getAttribute("aria-valuetext");
+    fireEvent.keyDown(slider, { key: "ArrowLeft" });
+    expect(slider.getAttribute("aria-valuetext")).not.toBe(before);
+    await screen.findByRole("alert");
+    expect(slider).toHaveAttribute("aria-valuetext", before);
   });
 
   it("saves the default before sending if the agent no longer lists the chosen model", async () => {

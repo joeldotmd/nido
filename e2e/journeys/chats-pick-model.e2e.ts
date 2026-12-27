@@ -24,7 +24,6 @@ test("changes the model and effort level, then reuses a recent model in a new ch
   await box.press("Enter");
   await expect(page.getByText("pong", { exact: true })).toBeVisible();
 
-  // The empty box must stay expanded so focus can return to the model button.
   await box.click();
   const model = page.getByRole("button", { name: /^Model: / });
   await model.click();
@@ -36,6 +35,9 @@ test("changes the model and effort level, then reuses a recent model in a new ch
   await box.click();
   await model.click();
   await menu.getByRole("button", { name: "Mini" }).click();
+  await expect(menu).toBeVisible();
+  // Click the reply to close the menu without giving focus to another control.
+  await page.getByText("pong", { exact: true }).click();
   await expect(menu).toBeHidden();
   await expect(page.getByRole("button", { name: "Model: Mini" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: /^Message/ })).toBeFocused();
@@ -52,7 +54,6 @@ test("changes the model and effort level, then reuses a recent model in a new ch
     .getByRole("group", { name: "Model" })
     .getByRole("button", { name: /^Default/ })
     .click();
-  await page.getByRole("button", { name: /^Model: Default/ }).click();
   const effort = menu.getByRole("slider", { name: "Effort" });
   await expect(effort).toHaveAttribute("aria-valuetext", "Medium");
   await effort.press("ArrowLeft");
@@ -68,6 +69,7 @@ test("changes the model and effort level, then reuses a recent model in a new ch
   await page.mouse.up();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
+  await expect(box).toBeFocused();
   await box.fill("With less effort, please");
   await box.press("Enter");
   await expect(page.getByText("pong", { exact: true })).toHaveCount(3);
@@ -75,7 +77,10 @@ test("changes the model and effort level, then reuses a recent model in a new ch
 
   // Mini should now appear under Recent in a new chat.
   await page.goto(`${nido.nestPath}/chats/new?in=resources`);
+  // The full Effort row should be visible without scrolling in a short window.
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Agent and model" }).click();
+  await expect(menu.getByRole("group", { name: "Effort" })).toBeInViewport({ ratio: 1 });
   await menu
     .getByRole("group", { name: "Recent" })
     .getByRole("button", { name: "Fake agent · Mini" })
