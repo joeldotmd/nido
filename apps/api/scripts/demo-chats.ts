@@ -3,7 +3,7 @@
  * fake agent, plays a few chats through them, and keeps what they answered and streamed. See
  * `generate-demo-answers.ts`, which writes them.
  */
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import type {
@@ -19,6 +19,7 @@ import type {
   ThreadListAnswer,
   TimelineWindow,
 } from "@nido/chats/contract";
+import { removeFolder } from "@nido/chats/testing";
 import { createApiApp } from "../src/app.js";
 import { chatsEvents } from "../src/testing/chats-events.js";
 import { listenLocally, openEventStream, type EventStream } from "../src/testing/event-stream.js";
@@ -334,6 +335,6 @@ export async function recordDemoChats(
       await service.stop();
     }
   } finally {
-    await rm(stateFolder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(stateFolder);
   }
 }

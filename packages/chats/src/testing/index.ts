@@ -9,6 +9,7 @@ export {
   type NewSessionRefusal,
 } from "./fake-agent/scripts";
 export { readSavedSession, type SavedSession } from "./fake-agent/store";
+export { removeFolder } from "./remove-folder";
 export { replayEvents, replayTimes } from "./replay";
 export {
   bundledFakeAgent,

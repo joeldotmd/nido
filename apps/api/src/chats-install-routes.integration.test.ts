@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isAgentListAnswer } from "@nido/chats/contract/guards";
@@ -7,6 +7,7 @@ import {
   bundledFakeAgent,
   fakeAdapterPackage,
   packPackage,
+  removeFolder,
   startFakeServers,
   type FakeServers,
 } from "@nido/chats/testing";
@@ -63,8 +64,8 @@ describe("Chats install routes, with the service, a fake ACP Registry and a fake
     await app.close();
     await service.stop();
     await servers.stop();
-    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
-    await rm(stateFolder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(dir);
+    await removeFolder(stateFolder);
   });
 
   test("refuses an agent it can't install and a request it can't read, asking for nothing", async () => {
