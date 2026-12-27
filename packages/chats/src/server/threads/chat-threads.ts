@@ -227,7 +227,8 @@ export class ChatThreads {
   /** Saves the model and effort starting with the next turn. */
   async change(nestId: string, id: string, { next }: ChangeThreadBody): Promise<ThreadHead> {
     const chat = await this.#open(nestId, id);
-    const options = await this.threadOptions(nestId, id);
+    // Thread options can report the last model used. A null choice uses the agent's default.
+    const options = await this.agentOptions(chat.next.agent);
     const listed = (model: string | null) => options.models.find((each) => each.id === model);
     if (next.model !== null && next.model !== chat.next.model && !listed(next.model)) {
       throw new ChatsRequestError("model-not-offered", "The agent doesn't offer that model.");

@@ -3,14 +3,15 @@ import path from "node:path";
 import { z } from "zod";
 import { errorCode } from "../../server/process/stop";
 
-// The fake agent's saved sessions, one JSON file each in the folder `--sessions` names, so a
-// session outlives the agent's program as a real agent's does. It saves the history with its keys,
-// the `cwd`, and each pickup and close for tests to count, but no settings: a session picked up
-// again starts on the default settings, as Claude Code's does. Tests read the files to see what
-// reached the agent.
+// The fake agent saves one JSON file per session in the `--sessions` folder so sessions
+// survive restarts. After a restart, the agent restores the last message's model and uses
+// defaults for the other settings. Tests read the files to check the working directory,
+// messages, and keys and to count how often the agent resumed or closed each session.
 
 const SavedSessionSchema = z.object({
   cwd: z.string(),
+  /** The model in use when the last message arrived, or null before the first message. */
+  model: z.string().nullable().default(null),
   /** Each user message the agent inserted, with the key it came with. */
   messages: z.array(
     z.object({ messageId: z.string(), key: z.string().nullable(), text: z.string() }),

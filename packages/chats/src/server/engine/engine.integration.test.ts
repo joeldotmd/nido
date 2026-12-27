@@ -1145,6 +1145,26 @@ describe("a chat's model and effort", () => {
     expect(record).toMatchObject({ status: "finished", model: "default", effort: "medium" });
   });
 
+  test.each([{ v1Only: true }, { v1Only: false }])(
+    "uses the default model after the chat clears its choice and the agent restarts (%p)",
+    async ({ v1Only }) => {
+      protocol = { v1Only, sessions: { folder: await sessionsFolder() } };
+      await writeNewThreadState();
+      const { chat } = await startEngine(fakeAgent(["reply"]), { head, turns: [] });
+      await within((await send(chat, "Ping")).ended);
+      expect((await options())?.model).toBe("default");
+      await chat.choose({ model: null, effort: null });
+      await engine.close();
+      closeIndex();
+
+      const { chat: again } = await startEngine(fakeAgent(["reply"]), await readNestTranscript());
+      const record = await within((await send(again, "Ping")).ended);
+      expect(record).toMatchObject({ status: "finished", model: "default", effort: "medium" });
+      expect((await options())?.model).toBe("default");
+    },
+    crashTestMs,
+  );
+
   test("keeps the last three distinct choices, newest first", async () => {
     const { chat } = await openChat("reply");
     for (const [model, effort] of [

@@ -48,6 +48,10 @@ export class SessionSettings {
   };
   #fast = false;
 
+  get model(): string {
+    return this.#values.model;
+  }
+
   get mode(): string {
     return this.#values.mode;
   }

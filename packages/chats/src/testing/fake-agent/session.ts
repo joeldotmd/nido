@@ -34,15 +34,16 @@ export class Sessions {
 
   open(cwd: string): string {
     const sessionId = crypto.randomUUID();
-    const saved = { cwd, messages: [], pickups: [], closes: 0 };
+    const saved = { cwd, model: null, messages: [], pickups: [], closes: 0 };
     this.#sessions.set(sessionId, { cwd, settings: new SessionSettings(), saved });
     this.#save(sessionId, saved);
     return sessionId;
   }
 
   /**
-   * Picks up a saved session in `cwd`, with `settings` applied, and gives its history. One this
-   * program didn't open starts on the default settings. Fails for a session the store doesn't have.
+   * Resumes a saved session in `cwd` and returns its history. When reading a session from
+   * disk for the first time, restore the last message's model before applying `settings`.
+   * Throws if the store has no record of the session.
    */
   pickUp(
     sessionId: string,
@@ -53,11 +54,11 @@ export class Sessions {
   ): SavedSession["messages"] {
     const saved = this.store ? readSavedSession(this.store, sessionId) : null;
     if (!saved) throw RequestError.invalidParams({ sessionId }, "Unknown session");
-    const session = this.#sessions.get(sessionId) ?? {
-      cwd,
-      settings: new SessionSettings(),
-      saved,
-    };
+    let session = this.#sessions.get(sessionId);
+    if (!session) {
+      session = { cwd, settings: new SessionSettings(), saved };
+      if (saved.model !== null) session.settings.set("model", saved.model);
+    }
     for (const { configId, value } of settings) session.settings.set(configId, value);
     session.cwd = cwd;
     session.saved = {
@@ -84,6 +85,7 @@ export class Sessions {
     const messageId = crypto.randomUUID();
     session.saved = {
       ...session.saved,
+      model: session.settings.model,
       messages: [...session.saved.messages, { messageId, key, text }],
     };
     this.#save(sessionId, session.saved);

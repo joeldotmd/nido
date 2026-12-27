@@ -44,7 +44,6 @@ export class AgentConnection implements ProcessMember {
     readonly agentId: string,
     readonly process: AgentProcess,
     session: OpenedSession,
-    choice: SessionChoice,
     private readonly chat: ConnectionChat,
   ) {
     this.sessionId = session.sessionId;
@@ -52,11 +51,10 @@ export class AgentConnection implements ProcessMember {
     this.#modes = session.modes;
     this.how = session.how;
     this.replayed = session.replayed;
+    // Resumed or loaded sessions can report the model and effort used for the last reply.
+    // Only a new session tells us the agent's defaults.
     const pickedUp = session.how !== "new";
-    this.#chosen = {
-      model: pickedUp && choice.model !== null,
-      effort: pickedUp && choice.effort !== null,
-    };
+    this.#chosen = { model: pickedUp, effort: pickedUp };
     chat.reported(session.config, { model: !this.#chosen.model, effort: !this.#chosen.effort });
   }
 
@@ -93,7 +91,7 @@ export class AgentConnection implements ProcessMember {
       if (quit) throw new AgentQuitError();
       throw error;
     }
-    const connection = new AgentConnection(agentId, process, session, saved.choice, chat);
+    const connection = new AgentConnection(agentId, process, session, chat);
     process.join(connection.sessionId, connection, {
       onEvent: (event) => connection.onAgentEvent(event),
       // A request outside a turn has no one to answer it.

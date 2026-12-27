@@ -229,6 +229,17 @@ describe("Chats routes, with the service and the fake agent", () => {
     expect((await change("sonnet", "high")).json().thread.next).toMatchObject({ effort: "high" });
     expect((await change("default", "high")).json().thread.next).toMatchObject({ effort: null });
 
+    // The default model supports Low but lacks Sonnet's High. Mini has no effort levels.
+    expect((await change(null, "low")).json().thread.next).toMatchObject({ effort: "low" });
+    expect((await change(null, "high")).json().thread.next).toMatchObject({ effort: null });
+    await change("mini", null);
+    await request("POST", `${path}/messages`, { key: newKey(), text: "Again" });
+    await idle(3);
+    expect((await change(null, "low")).json().thread.next).toMatchObject({
+      model: null,
+      effort: "low",
+    });
+
     const refused = await change("no-such-model", null);
     expect(refused.statusCode).toBe(409);
     expect(refused.json()).toMatchObject({ error: { code: "model-not-offered" } });
