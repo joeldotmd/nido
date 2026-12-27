@@ -17,6 +17,7 @@ import {
 } from "./collection-queries";
 import { pageFieldKeys } from "./page-field-queries";
 import { createNidoQueryClient } from "./query-client";
+import { seenPath, seenWith } from "./readings";
 
 const nestId = "home-1";
 
@@ -226,6 +227,21 @@ describe("useCollectionView", () => {
 });
 
 describe("a view's items", () => {
+  it("and its run have the reading their answer came with", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json(RUN, { headers: { "nido-move-count": "home.7" } }),
+    );
+    const { wrapper } = setup();
+    const { result } = renderHook(
+      () => useCollectionView(nestId, "Tasks", { view: null, today: "2027-01-14" }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    const { run } = result.current.data ?? {};
+    expect(run && seenWith(run, "Tasks").seen).toBe("home.7");
+    expect(run?.items[0] && seenPath(run.items[0]).seen).toBe("home.7");
+  });
+
   it("have the Collection's definitions, else their own, else none", async () => {
     respondInTurn([200, RUN]);
     const { wrapper } = setup();
