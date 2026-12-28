@@ -522,8 +522,9 @@ export const BrandActionStates: Story = {
     <div className="bg-background min-h-screen p-8">
       <h1 className="text-ui-title mb-2 font-semibold">Approved action states</h1>
       <p className="text-ui-sm text-muted-foreground mb-6">
-        Primary and destructive have explicit hover and pressed tokens. Keyboard focus uses the
-        separate ring; pointer hover adds no glow.
+        Primary, destructive, and warning actions have hover tokens. Only primary and destructive
+        actions have pressed tokens. Keyboard focus uses a separate ring. Pointer hover adds no
+        glow.
       </p>
       <div className="grid max-w-3xl grid-cols-2 gap-4 sm:grid-cols-3">
         {(
@@ -534,6 +535,8 @@ export const BrandActionStates: Story = {
             ["Destructive", "bg-destructive text-destructive-foreground"],
             ["Hover", "bg-destructive-hover text-destructive-foreground"],
             ["Pressed", "bg-destructive-pressed text-destructive-foreground"],
+            ["Warning", "bg-warning text-warning-foreground"],
+            ["Hover", "bg-warning-hover text-warning-foreground"],
           ] as const
         ).map(([name, className], i) => (
           <div key={i} className={`${className} rounded-control px-4 py-3 text-center font-medium`}>

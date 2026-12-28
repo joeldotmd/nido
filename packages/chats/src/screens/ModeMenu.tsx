@@ -106,7 +106,7 @@ export function ModeMenu({
       className={cn(
         "max-w-56 min-w-0 shrink rounded-full max-sm:size-(--control-height) max-sm:shrink-0 max-sm:p-0",
         mode?.risky
-          ? "bg-status-warning text-status-warning-foreground hover:bg-status-warning/80 hover:text-status-warning-foreground dark:hover:bg-status-warning/80 aria-expanded:bg-status-warning/80 aria-expanded:text-status-warning-foreground"
+          ? "bg-warning text-warning-foreground hover:bg-warning-hover hover:text-warning-foreground dark:hover:bg-warning-hover aria-expanded:bg-warning-hover aria-expanded:text-warning-foreground"
           : "bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12 aria-expanded:bg-foreground/12",
       )}
       aria-label={mode ? `Mode, ${mode.name}` : "Mode"}

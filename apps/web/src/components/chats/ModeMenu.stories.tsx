@@ -229,13 +229,14 @@ export const Asking: Story = {
   },
 };
 
-/** An amber button and a warning below the box show that the agent is bypassing permissions. */
+/** A solid button (dark orange in Light, amber in Dark) and a warning below the box show that the agent is bypassing permissions. */
 export const Bypassing: Story = {
   args: { start: "bypassPermissions", text: words },
   play: async ({ canvasElement }) => {
-    const amber = await button(canvasElement, "Bypass permissions");
-    const line = within(canvasElement).getByText("Claude is bypassing permissions");
-    await expect(getComputedStyle(amber).color).toBe(getComputedStyle(line).color);
+    const solid = getComputedStyle(await button(canvasElement, "Bypass permissions"));
+    const tokens = getComputedStyle(document.documentElement);
+    await expect(solid.backgroundColor).toBe(tokens.getPropertyValue("--warning"));
+    await expect(solid.color).toBe(tokens.getPropertyValue("--warning-foreground"));
     await expect(field(canvasElement)).toHaveAccessibleDescription(
       "Claude is bypassing permissions",
     );
