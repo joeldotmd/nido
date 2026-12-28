@@ -333,7 +333,13 @@ function CurrentCrumb({
       >
         {crumb}
       </ItemContextMenu>
-      {renaming ? <RenameField renaming={renaming} /> : null}
+      {renaming ? (
+        // Match the breadcrumb padding to keep the name in place.
+        <RenameField
+          renaming={renaming}
+          className="nido-rename-row rounded-navigation px-(--crumb-padding-x) py-(--crumb-padding-y)"
+        />
+      ) : null}
     </>
   );
 }

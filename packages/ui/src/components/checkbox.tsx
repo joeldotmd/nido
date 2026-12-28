@@ -14,7 +14,7 @@ function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
       nativeButton
       render={<button type="button" />}
       className={cn(
-        "peer nido-motion-fast data-checked:bg-primary data-checked:text-primary-foreground data-checked:border-primary focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive rounded-checkbox flex size-(--check-size) shrink-0 items-center justify-center border-(length:--control-border-width) border-(--field-edge) bg-(--check-fill) shadow-(--checkbox-shadow) transition-[color,box-shadow] outline-none focus-visible:ring-(length:--focus-ring-width) disabled:cursor-not-allowed disabled:opacity-50",
+        "peer nido-motion-fast data-checked:bg-primary data-checked:text-primary-foreground data-checked:border-primary focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive rounded-checkbox flex size-(--check-size) shrink-0 items-center justify-center border-(length:--control-border-width) border-(--check-edge) bg-(--check-fill) shadow-(--checkbox-shadow) transition-[color,box-shadow] outline-none focus-visible:ring-(length:--focus-ring-width) disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}

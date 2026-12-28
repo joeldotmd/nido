@@ -31,8 +31,8 @@ export function ListHeader({
     >
       <label
         className={cn(
-          "nido-motion-fast text-muted-foreground border-input bg-background/60 flex h-(--search-height) min-w-0 flex-1 items-center gap-(--search-gap) rounded-full border-(length:--control-border-width) px-(--search-padding-x) transition-[color,box-shadow] max-sm:h-(--search-height-phone)",
-          "focus-within:border-ring focus-within:ring-ring focus-within:ring-(length:--focus-ring-width)",
+          "nido-motion-fast text-muted-foreground bg-background/60 flex h-(--search-height) min-w-0 flex-1 items-center gap-(--search-gap) rounded-full border-(length:--control-border-width) border-(--field-edge) px-(--search-padding-x) transition-[color,border-color] max-sm:h-(--search-height-phone)",
+          "has-[input:focus-visible]:border-(--field-edge-active)",
         )}
       >
         <UiIcon icon="ui.list.filter" size={16} />

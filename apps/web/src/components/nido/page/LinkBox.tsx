@@ -78,7 +78,7 @@ function aboveKeyboard(height: number): CSSProperties {
 
 /** A field as a chip and the typing after it: the look `Input` has, around both. */
 const FIELD_FRAME =
-  "rounded-field flex h-(--control-height) w-full min-w-0 items-center gap-1 border-(length:--control-border-width) border-(--field-edge) bg-(--field-fill) px-(--field-padding-x) shadow-(--field-shadow) focus-within:border-ring focus-within:ring-ring focus-within:ring-(length:--focus-ring-width)";
+  "rounded-field flex h-(--control-height) w-full min-w-0 items-center gap-1 border-(length:--control-border-width) border-(--field-edge) bg-(--field-fill) px-(--field-padding-x) shadow-(--field-shadow) has-[input:focus-visible]:border-(--field-edge-active)";
 
 /**
  * With `withText`, for a new link with nothing selected, a second labelled field takes the link's
@@ -167,8 +167,7 @@ export function LinkBox({
       aria-controls={found === null ? undefined : ids.pages}
       aria-activedescendant={row < 0 ? undefined : rowId(row)}
       className={cn(
-        chip !== null &&
-          "h-auto border-0 bg-transparent p-0 shadow-none focus-visible:ring-0 dark:bg-transparent",
+        chip !== null && "h-auto border-0 bg-transparent p-0 shadow-none dark:bg-transparent",
       )}
       onChange={(event) => {
         setChip(null);

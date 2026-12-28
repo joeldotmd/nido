@@ -1,6 +1,5 @@
 import type { ItemSummary } from "@nido/core/content-contract";
 import { useEffect, useId, useRef, useState } from "react";
-import { Input } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import { InlineCodeText } from "../InlineCodeText";
 import type { Renaming } from "./move-actions";
@@ -37,11 +36,25 @@ export function RenameField({
   useEffect(() => {
     field.current?.focus();
     field.current?.setSelectionRange(0, stem.current);
+    // Selecting a long name can scroll to the caret. Keep the beginning visible.
+    if (field.current) field.current.scrollLeft = 0;
+  }, []);
+  // Losing focus submits the name, even if the user just pressed the padding.
+  // Buttons and links still need to take focus.
+  useEffect(() => {
+    const row = field.current?.closest(".nido-rename-row");
+    const keepFocus = (event: Event) => {
+      const pressed = event.target instanceof Element ? event.target : null;
+      if (pressed === field.current || pressed?.closest("a, button")) return;
+      event.preventDefault();
+    };
+    row?.addEventListener("mousedown", keepFocus);
+    return () => row?.removeEventListener("mousedown", keepFocus);
   }, []);
 
   return (
     <div data-rename-field className={cn("relative min-w-0 flex-1", className)}>
-      <Input
+      <input
         ref={field}
         aria-label="Name"
         placeholder={placeholder}
@@ -52,7 +65,7 @@ export function RenameField({
         aria-describedby={error === null ? undefined : errorId}
         autoComplete="off"
         spellCheck={false}
-        className="text-ui-sm h-7 px-1.5 py-0"
+        className="placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground block w-full min-w-0 bg-transparent outline-none"
         onChange={(event) => {
           setName(event.target.value);
           onEdit();
@@ -81,7 +94,7 @@ export function RenameField({
         <div
           id={errorId}
           role="alert"
-          className="bg-popover text-destructive-text border-destructive text-ui-sm rounded-surface absolute inset-x-0 top-full z-20 mt-1 flex flex-col gap-1 border px-2 py-1.5 shadow-(--field-problem-shadow)"
+          className="bg-popover text-destructive-text border-destructive text-ui-sm rounded-surface absolute inset-x-0 top-full z-20 mt-2 flex flex-col gap-1 border px-2 py-1.5 font-normal shadow-(--field-problem-shadow)"
         >
           {error.split("\n").map((line) => (
             <p key={line}>

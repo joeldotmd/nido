@@ -202,7 +202,7 @@ export function ContentsTable({
               data-hidden={hiddenReason(item) === null ? undefined : ""}
               data-drop-path={item.path}
               className={cn(
-                "relative h-(--contents-row-height)",
+                "nido-rename-row relative h-(--contents-row-height)",
                 item.path === dropPath && "nido-drop-target",
               )}
             >

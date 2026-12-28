@@ -892,7 +892,7 @@ function PageField({
         onBlur={() => setDraft(null)}
         onKeyDown={onKeyDown}
         style={{ width: `${String(pages).length + 2}ch` }}
-        className="rounded-control hover:bg-accent focus-visible:ring-ring h-(--control-size) bg-transparent text-center outline-none focus-visible:ring-(length:--focus-ring-width)"
+        className="rounded-control hover:bg-accent h-(--control-size) border-(length:--control-border-width) border-transparent bg-transparent text-center outline-none focus-visible:border-(--field-edge-active)"
       />
       <span aria-hidden className="text-muted-foreground whitespace-nowrap">
         / {pages}

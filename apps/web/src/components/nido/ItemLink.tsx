@@ -57,7 +57,7 @@ export function ItemLink({
           {children}
         </Link>
       </ItemContextMenu>
-      {renaming ? <RenameField renaming={renaming} /> : null}
+      {renaming ? <RenameField renaming={renaming} className="font-medium" /> : null}
     </>
   );
 }

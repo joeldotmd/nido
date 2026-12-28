@@ -238,8 +238,7 @@
   --opacity-dimmed-control: 0.4;
   /* Icon buttons in viewer controls: larger where the pointer is a finger. */
   --control-size: 32px;
-  /* A field's fill and edge are in the style templates (below), from these fills, which are tuned
-     for each theme: a filled field's, a filled and an outlined checkbox's, and a switch's. */
+  /* Style templates choose from these fills. Each theme sets its own values. */
   --field-fill-soft: color-mix(in oklab, var(--input) 50%, transparent);
   --check-fill-soft: color-mix(in oklab, var(--input) 90%, transparent);
   --check-fill-outlined: transparent;
@@ -607,6 +606,9 @@
   --destructive-text: var(--destructive);
   --border: oklch(0.88837 0 0); /* #DADADA */
   --input: var(--border);
+  /* Focus changes the opacity of the edge without changing its color or width. */
+  --soft-border: rgb(0 0 0 / 0.08);
+  --soft-border-active: rgb(0 0 0 / 0.17);
   --ring: oklch(0.6385 0.1625 272.72); /* #6C81ED */
   --status-success: oklch(0.93051 0.03721 156.426);
   --status-success-foreground: oklch(0.44792 0.10832 151.328);
@@ -728,10 +730,9 @@
   --nav-row-height-sm: calc(var(--size-unit) * 8);
   /* A loading placeholder. */
   --shape-placeholder: calc(var(--radius) * 1.8);
-  /* Fields are filled, with no edge until the system asks for more contrast (below); checkboxes,
-     radios and switches are filled a little more. */
+  /* Checkboxes, radio buttons, and switches have a stronger fill than text fields. */
   --field-fill: var(--field-fill-soft);
-  --field-edge: transparent;
+  --check-edge: transparent;
   --check-fill: var(--check-fill-soft);
   --switch-fill: var(--check-fill-soft);
   /* An outline button's fill, and as the pointer is over it. */
@@ -935,10 +936,9 @@
   --nav-row-height-sm: calc(var(--size-unit) * 7);
   /* A loading placeholder. */
   --shape-placeholder: calc(var(--radius) * 1.8);
-  /* Fields are filled, with no edge until the system asks for more contrast (below); checkboxes,
-     radios and switches are filled a little more. */
+  /* Checkboxes, radio buttons, and switches have a stronger fill than text fields. */
   --field-fill: var(--field-fill-soft);
-  --field-edge: transparent;
+  --check-edge: transparent;
   --check-fill: var(--check-fill-soft);
   --switch-fill: var(--check-fill-soft);
   /* An outline button's fill, and as the pointer is over it. */
@@ -1141,10 +1141,9 @@
   --nav-row-height-sm: calc(var(--size-unit) * 8);
   /* A loading placeholder. */
   --shape-placeholder: calc(var(--radius) * 1.4);
-  /* Fields, checkboxes and radios are outlined; fields are filled a little, and checkboxes and
-     radios only in the dark theme. A switch's track is filled with the edge's color. */
+  /* Fields have a light fill in both themes. Checkboxes and radio buttons have a fill only in Dark. */
   --field-fill: color-mix(in oklab, var(--input) 30%, transparent);
-  --field-edge: var(--input);
+  --check-edge: var(--input);
   --check-fill: var(--check-fill-outlined);
   --switch-fill: var(--switch-fill-outlined);
   /* An outline button's fill, and as the pointer is over it. */
@@ -1343,10 +1342,9 @@
   --nav-row-height-sm: calc(var(--size-unit) * 7);
   /* A loading placeholder. */
   --shape-placeholder: calc(var(--radius) * 0.8);
-  /* Fields, checkboxes and radios are outlined, and filled a little only in the dark theme. A
-     switch's track is filled with the edge's color. */
+  /* Fields, checkboxes, and radio buttons have a faint fill only in Dark. */
   --field-fill: var(--field-fill-clear);
-  --field-edge: var(--input);
+  --check-edge: var(--input);
   --check-fill: var(--check-fill-outlined);
   --switch-fill: var(--switch-fill-outlined);
   /* An outline button's fill, and as the pointer is over it. */
@@ -1546,10 +1544,9 @@
   --nav-row-height-sm: calc(var(--size-unit) * 7);
   /* A loading placeholder. */
   --shape-placeholder: calc(var(--radius) * 0.8);
-  /* Fields, checkboxes and radios are outlined, and filled a little only in the dark theme. A
-     switch's track is filled with the edge's color. */
+  /* Fields, checkboxes, and radio buttons have a faint fill only in Dark. */
   --field-fill: var(--field-fill-clear);
-  --field-edge: var(--input);
+  --check-edge: var(--input);
   --check-fill: var(--check-fill-outlined);
   --switch-fill: var(--switch-fill-outlined);
   /* An outline button's fill, and as the pointer is over it. */
@@ -1749,10 +1746,9 @@
   --nav-row-height-sm: calc(var(--size-unit) * 7);
   /* A loading placeholder. */
   --shape-placeholder: calc(var(--radius) * 0.8);
-  /* Fields, checkboxes and radios are outlined, and filled a little only in the dark theme. A
-     switch's track is filled with the edge's color. */
+  /* Fields have a faint fill in Light and a stronger fill in Dark. */
   --field-fill: var(--field-fill-faint);
-  --field-edge: var(--input);
+  --check-edge: var(--input);
   --check-fill: var(--check-fill-outlined);
   --switch-fill: var(--switch-fill-outlined);
   /* An outline button's fill, and as the pointer is over it. */
@@ -1952,10 +1948,9 @@
   --nav-row-height-sm: calc(var(--size-unit) * 7);
   /* A loading placeholder. */
   --shape-placeholder: 0;
-  /* Fields, checkboxes and radios are outlined, and filled a little only in the dark theme. A
-     switch's track is filled with the edge's color. */
+  /* Fields, checkboxes, and radio buttons have a faint fill only in Dark. */
   --field-fill: var(--field-fill-clear);
-  --field-edge: var(--input);
+  --check-edge: var(--input);
   --check-fill: var(--check-fill-outlined);
   --switch-fill: var(--switch-fill-outlined);
   /* An outline button's fill, and as the pointer is over it. */
@@ -2126,6 +2121,8 @@
   --destructive-text: oklch(0.722 0.14818 23.89); /* #F47C77 */
   --border: oklch(0.37909 0 0); /* #424242 */
   --input: oklch(0.56926 0 0); /* #777777 */
+  --soft-border: rgb(255 255 255 / 0.09);
+  --soft-border-active: rgb(255 255 255 / 0.17);
   /* `--input` is a visible edge in Dark, too strong to fill with: fields take a faint white. */
   --field-fill-soft: oklch(1 0 0 / 0.075);
   --check-fill-soft: oklch(1 0 0 / 0.135);
@@ -2211,6 +2208,14 @@
   --field-line: var(--field-line-phone);
 }
 
+/* Templates set the shape and border width. All share one edge color at two strengths. */
+:root,
+[data-style-template],
+.nido-floating-surface {
+  --field-edge: var(--soft-border);
+  --field-edge-active: var(--soft-border-active);
+}
+
 @media (width >= 48rem) {
   :root,
   [data-style-template] {
@@ -2219,11 +2224,14 @@
   }
 }
 
-/* Fields and choices get a visible edge when the system asks for more contrast. */
+/* Increase contrast for both field states and make checkbox and radio button edges visible. */
 @media (prefers-contrast: more) {
   :root,
-  [data-style-template] {
-    --field-edge: var(--input);
+  [data-style-template],
+  .nido-floating-surface {
+    --check-edge: var(--input);
+    --field-edge: var(--muted-foreground);
+    --field-edge-active: var(--foreground);
   }
 }
 
@@ -2248,6 +2256,8 @@ html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
   --popover-foreground: var(--foreground);
   --muted: oklch(0.33289 0 0); /* #363636 */
   --border: oklch(0.37909 0 0); /* #424242 */
+  --soft-border: rgb(255 255 255 / 0.09);
+  --soft-border-active: rgb(255 255 255 / 0.17);
   --ring: oklch(0.72887 0.14018 272.617);
   --destructive-text: oklch(0.722 0.14818 23.89); /* #F47C77 */
 }

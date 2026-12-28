@@ -23,6 +23,8 @@ ARIA supplements semantics; it does not repair the wrong interaction model.
 
 Every meaningful Web action must work without a pointer.
 
+Text fields show focus with the caret and a stronger soft edge. Never add a focus ring to a text field. Keep the keyboard focus ring on all other controls.
+
 Verify:
 
 - logical tab order

@@ -270,18 +270,27 @@ export const WholeRowIsTheTarget: Story = {
 
 const notes = demoItem("resources/samples/notes.txt");
 
-/** An Explorer row and a Pages row showing Rename's field, each above a row it can cover. */
+const rename = fn();
+const openRenamed = fn();
+
+/** The next row shows where the name normally sits and where a rename error appears. */
 function RenamingEntries({ error = null }: { error?: string | null }) {
   const field = (
     <RenameField
-      renaming={{ item: notes, error, busy: false, onRename: fn(), onCancel: fn(), onEdit: fn() }}
+      renaming={{ item: notes, error, busy: false, onRename: rename, onCancel: fn(), onEdit: fn() }}
     />
   );
   const icon = <ItemIcon kind="file" name={notes.name} />;
   return (
     <div className="space-y-6 pb-24">
       <div>
-        <SidebarEntry depth={1} label={notes.name} icon={icon} field={field} />
+        <SidebarEntry
+          depth={1}
+          label={notes.name}
+          icon={icon}
+          field={field}
+          onClick={openRenamed}
+        />
         <SidebarEntry
           depth={1}
           label="roadmap.md"
@@ -299,8 +308,8 @@ function RenamingEntries({ error = null }: { error?: string | null }) {
 const dark = { globals: { theme: "dark" } };
 
 /**
- * Rename's field in place of the entry's button, in an Explorer row and a Pages row. The button is
- * hidden meanwhile, and the row draws no focus ring of its own around the field's.
+ * In Explorer and Pages, Rename replaces the button with the selected name in the same position.
+ * The whole row gets the field fill and the stronger edge.
  */
 export const Renaming: Story = {
   render: () => <RenamingEntries />,
@@ -310,13 +319,36 @@ export const Renaming: Story = {
     await expect(canvas.queryByRole("button", { name: notes.name })).toBeNull();
     for (const field of canvas.getAllByRole("textbox", { name: "Name" })) {
       await expect(field.closest(".nido-focus-row")).toBeNull();
+      await expect(getComputedStyle(field.closest(".nido-rename-row")!).outlineStyle).toBe("solid");
     }
+    // Compare each field with the name in the next row, relative to its own row.
+    const place = (part: Element) => {
+      const box = part.getBoundingClientRect();
+      const row = part.closest("[data-nido-part=sidebar-row]")!.getBoundingClientRect();
+      return [box.left - row.left, box.height, box.top - row.top].map(Math.round);
+    };
+    const names = canvas.getAllByText("roadmap.md");
+    for (const [index, field] of canvas.getAllByRole("textbox", { name: "Name" }).entries()) {
+      await expect(place(field)).toEqual(place(names[index]!));
+    }
+    // Click the row itself to simulate a click on the padding.
+    const [first] = canvas.getAllByRole("textbox", { name: "Name" });
+    await userEvent.click(first!);
+    rename.mockClear();
+    openRenamed.mockClear();
+    await userEvent.click(first!.closest(".nido-rename-row")!);
+    await expect(first).toHaveFocus();
+    await expect(rename).not.toHaveBeenCalled();
+    await expect(openRenamed).not.toHaveBeenCalled();
+    // Clicking the next row should still submit the name.
+    await userEvent.click(names[0]!);
+    await expect(rename).toHaveBeenCalledTimes(1);
   },
 };
 
 export const RenamingDark: Story = { ...Renaming, ...dark };
 
-/** A refused name: why shows under the field, over the row after it. */
+/** The error appears below the name and overlaps the next row. */
 export const RenameRefused: Story = {
   render: () => (
     <RenamingEntries error="A file or folder named `roadmap.md` already exists at this location. Choose a different name." />

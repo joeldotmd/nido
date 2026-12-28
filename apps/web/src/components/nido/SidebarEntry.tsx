@@ -109,6 +109,8 @@ export function SidebarEntry({
     // The field's clicks are its own, such as placing the caret or the browser's menu.
     if (event.target instanceof Element && event.target.closest("[data-rename-field]")) return;
     const control = event.target instanceof Element ? event.target.closest("button") : null;
+    // During Rename, forwarding a click on the padding to the hidden button would open the item.
+    if (field && !control) return;
     // A right-click on the arrow or the action is about the entry too; their other clicks are
     // their own.
     const own = control === mainButton.current || event.type !== "contextmenu";
@@ -144,10 +146,10 @@ export function SidebarEntry({
       className={cn(
         "group/entry nido-motion-fast rounded-navigation text-navigation flex items-center transition-colors",
         height,
-        // The rename field shows its own focus ring, so the row doesn't draw one around it.
-        !field && "nido-focus-row",
+        // During rename, the whole row shows field focus.
+        field ? "nido-rename-row" : "nido-focus-row",
         tree && "nido-ui-navigation group pr-(--tree-row-padding-end)",
-        active ? "bg-selection text-selection-foreground" : "hover:bg-sidebar-accent",
+        !field && (active ? "bg-selection text-selection-foreground" : "hover:bg-sidebar-accent"),
         rowClassName,
       )}
       style={

@@ -11,7 +11,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Multiline form field for longer editable text. Unlike ordinary single-line pill inputs, it uses its own smaller multiline corner so wrapped paragraphs retain usable space. Shares the UI typography and focus-ring tokens.",
+          "This multiline field uses smaller corner radii than Input to leave room for wrapped text. Both use the same typography and show focus with the caret and a stronger edge.",
       },
     },
   },

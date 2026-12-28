@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Input } from "./input";
 import { Label } from "./label";
 
@@ -12,7 +12,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Single-line form or search input. Provide a Label or accessible name; placeholder is not a label. Review disabled, invalid, focus and ordinary input states It's filled, with no edge until the system asks for more contrast.",
+          "Give this single-line field a label or accessible name even when it has a placeholder. The caret and a stronger edge show focus. Invalid values keep the red edge.",
       },
     },
   },
@@ -36,7 +36,17 @@ export const Default: Story = {
   },
 };
 export const Disabled: Story = { args: { disabled: true, defaultValue: "Disabled value" } };
-export const Invalid: Story = { args: { "aria-invalid": true, defaultValue: "Invalid value" } };
+export const Invalid: Story = {
+  args: { "aria-invalid": true, defaultValue: "Invalid value" },
+  play: async ({ canvasElement }) => {
+    const input = within(canvasElement).getByRole("textbox");
+    const red = getComputedStyle(input).borderTopColor;
+    await userEvent.click(input);
+    // Wait for the focus transition to finish before checking the error color.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect(getComputedStyle(input).borderTopColor).toBe(red);
+  },
+};
 export const WithLabel: Story = {
   render: () => (
     <div className="space-y-2">
@@ -50,7 +60,12 @@ export const Filled: Story = { args: { defaultValue: "Nido workspace" } };
 export const Focused: Story = {
   play: async ({ canvasElement }) => {
     const input = within(canvasElement).getByPlaceholderText("Search workspace...");
+    const edge = () => getComputedStyle(input).borderTopColor;
+    const atRest = edge();
     await userEvent.click(input);
     await expect(input).toHaveFocus();
+    await waitFor(() => expect(edge()).not.toBe(atRest));
+    // The keyboard focus ring would add a 3px shadow.
+    await expect(getComputedStyle(input).boxShadow).not.toContain("3px");
   },
 };

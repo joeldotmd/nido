@@ -109,16 +109,16 @@ export function ContentsGrid({
                   data-drop-path={item.path}
                   data-nido-part="contents-card"
                   className={cn(
-                    "rounded-card relative h-(--contents-card-height) p-(--contents-card-padding)",
+                    "nido-rename-row rounded-card relative h-(--contents-card-height) p-(--contents-card-padding)",
                     item.path === dropPath ? "nido-drop-target" : "bg-subtle hover:bg-accent",
                   )}
                 >
-                  <div className="flex h-(--contents-card-head-height) items-center gap-(--contents-card-gap) px-(--contents-card-text-inset)">
+                  <div className="text-ui-base flex h-(--contents-card-head-height) items-center gap-(--contents-card-gap) px-(--contents-card-text-inset)">
                     <ItemIcon kind={contentKind(item)} name={item.name} />
                     {/* The link covers the card, so the whole card opens the item. */}
                     <ItemLink
                       item={item}
-                      className="text-ui-base min-w-0 flex-1 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline"
+                      className="min-w-0 flex-1 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline"
                     >
                       {item.name}
                     </ItemLink>
