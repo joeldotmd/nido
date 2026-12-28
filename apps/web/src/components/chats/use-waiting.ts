@@ -1,4 +1,5 @@
 import {
+  sendMessageNow,
   takeBackMessage,
   waitingText,
   type ChatsHost,
@@ -11,7 +12,7 @@ import { ApiError } from "@/api/api-client";
 import type { useDraft } from "./use-draft";
 import type { useOutbox } from "./use-outbox";
 
-/** Allow up to four retries for Undo send, with 15s of waiting in total. */
+/** Retry Undo send and Send now up to four times over 15s. */
 const REPEAT_AFTER_MS = [1000, 2000, 4000, 8000];
 
 /**
@@ -51,7 +52,7 @@ export function resetUndos(): void {
 
 /**
  * Lists the server's waiting messages first, then local messages.
- * Handles Copy message and Undo send.
+ * Handles Copy message, Undo send, and Send now.
  */
 export function useWaiting(
   host: ChatsHost,
@@ -106,6 +107,18 @@ export function useWaiting(
     unsent: new Set(unsent.map(({ key }) => key)),
     undos: allUndos,
     loadText,
+    onSendNow: ({ key }: WaitingMessage) => {
+      // The service stops only this reply, so a late or repeated request can't stop the next one.
+      const running = timeline?.turns.findLast(({ endedAt }) => endedAt === null)?.id ?? null;
+      // Clear the previous error unless Undo send is still pending.
+      if (!onTheirWay.has(`${chatId}/${key}`)) setUndo(key, null);
+      // The link disappears with the bubble. Move keyboard focus to the message box.
+      // Focusing it after a tap would open the phone's keyboard.
+      if (document.activeElement?.matches(":focus-visible")) boxRef.current?.focus();
+      untilAnswered(() => sendMessageNow(host, chatId, key, running)).catch((error: unknown) =>
+        setUndo(key, { failure: reasonOf(error) }),
+      );
+    },
     onUndo: (message: WaitingMessage) => {
       const { key } = message;
       const kept = unsent.some((each) => each.key === key);

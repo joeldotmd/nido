@@ -396,6 +396,19 @@ describe("Chats routes, with the service and the fake agent", () => {
     const repeated = await request("DELETE", `${threadPath}/queue/${key}`);
     expect(repeated.json<unknown>()).toEqual({ text: long });
 
+    const sendNow = (key: string, body: object) =>
+      request("POST", `${threadPath}/queue/${key}/send-now`, body);
+    const missing = await sendNow(key, { turnId: started.turn.id });
+    expect(missing.statusCode).toBe(409);
+    expect(missing.json()).toMatchObject({
+      error: { code: "message-not-waiting", message: "Message not found." },
+    });
+    expect((await sendNow(key, {})).statusCode).toBe(400);
+    const next = newKey();
+    await request("POST", `${threadPath}/messages`, { key: next, text: "Ping" });
+    expect((await sendNow(next, { turnId: null })).json<unknown>()).toEqual({ turnId: null });
+    await request("DELETE", `${threadPath}/queue/${next}`);
+
     const stopped = await request("POST", `${nestPath()}/threads/${thread.id}/stop`);
     expect(stopped.json<unknown>()).toEqual({ turnId: started.turn.id });
     await resumed.readUntil('"status":"stopped"');

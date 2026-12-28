@@ -21,6 +21,7 @@ import {
   type SendMessageAnswer,
   type SendMessageBody,
   type StepAnswer,
+  type SendNowBody,
   type StopAnswer,
   type ThreadHead,
   type ThreadState,
@@ -375,6 +376,17 @@ export class ChatThreads {
   async takeBack(nestId: string, id: string, key: string): Promise<WaitingMessageAnswer> {
     const chat = await this.#open(nestId, id);
     return stillWaiting(chat, key, await chat.takeBack(key));
+  }
+
+  async sendNow(
+    nestId: string,
+    id: string,
+    key: string,
+    { turnId }: SendNowBody,
+  ): Promise<StopAnswer> {
+    const answer = await (await this.#open(nestId, id)).sendNow(key, turnId);
+    if (!answer) throw new ChatsRequestError("message-not-waiting", "Message not found.");
+    return answer;
   }
 
   /** Stops the running turn. */

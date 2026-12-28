@@ -42,7 +42,7 @@ const meta = {
     },
   },
   beforeEach: fakeClipboard,
-  args: { messages, onUndo: fn(), loadText: async () => "The whole text" },
+  args: { messages, onUndo: fn(), onSendNow: fn(), loadText: async () => "The whole text" },
   render: (args) => (
     <ChatView
       items={[{ id: "a:1", turnId: null, kind: "reply-text", text: "Two reviews are still open." }]}
@@ -64,9 +64,18 @@ const pick = async (name: string) => {
 
 /** The agent answers the top waiting message first. */
 export const Default: Story = {
-  play: async ({ canvasElement }) => {
-    await expect(bubble(canvasElement)).toHaveTextContent("Also check the open pull requests");
-    await expect(within(canvasElement).getAllByText("Waiting")).toHaveLength(2);
+  play: async ({ canvasElement, args }) => {
+    await expect(bubble(canvasElement)).toHaveTextContent(/pull requestsWaiting·Send now$/);
+    const second = within(bubble(canvasElement, 1)).getByRole("button", { name: "Send now" });
+    await userEvent.click(second);
+    await expect(args.onSendNow).toHaveBeenCalledTimes(1);
+    await expect(args.onSendNow).toHaveBeenCalledWith(messages[1]);
+    // Check near the top and bottom of the 40px touch area.
+    const { left, top, bottom } = second.getBoundingClientRect();
+    await expect(bottom + 20 - (top - 4)).toBeGreaterThanOrEqual(40);
+    for (const y of [top - 3, bottom + 19]) {
+      await expect(document.elementFromPoint(left + 5, y)).toBe(second);
+    }
   },
 };
 
@@ -77,8 +86,11 @@ export const OnPhone: Story = { globals: { viewport: { value: "phone" } } };
 export const NoConnection: Story = {
   args: { unsent: new Set([messages[1]!.key]) },
   play: async ({ canvasElement }) => {
-    await expect(bubble(canvasElement)).toHaveTextContent(/requestsWaiting$/);
+    await expect(bubble(canvasElement)).toHaveTextContent(/requestsWaiting·Send now$/);
     await expect(bubble(canvasElement, 1)).toHaveTextContent(/Waiting to send: no connection$/);
+    await expect(within(canvasElement).getAllByRole("button", { name: "Send now" })).toHaveLength(
+      1,
+    );
   },
 };
 

@@ -10,7 +10,7 @@ import type { WaitingMessage } from "../contract";
 import { writeClipboard } from "./MessageActions";
 import { MessageBubble } from "./Timeline";
 
-/** While Undo send is pending, `failure` is null. On failure, it holds the reason. */
+/** `failure` is null during Undo send and holds the reason if Undo send or Send now fails. */
 export type UndoState = { failure: string | null };
 
 export type WaitingMessagesProps = {
@@ -21,6 +21,8 @@ export type WaitingMessagesProps = {
   undos?: ReadonlyMap<string, UndoState>;
   /** Takes the message out of the queue and puts its text back in the box. */
   onUndo: (message: WaitingMessage) => void;
+  /** Stops the current reply and sends this message next. Messages in `unsent` don't offer it. */
+  onSendNow: (message: WaitingMessage) => void;
   /** Loads the full text for Copy message when the bubble shows only a preview. */
   loadText: (message: WaitingMessage) => Promise<string>;
 };
@@ -43,6 +45,7 @@ function WaitingBubble({
   unsent,
   undo,
   onUndo,
+  onSendNow,
   loadText,
 }: { message: WaitingMessage; unsent: boolean; undo: UndoState | undefined } & Omit<
   WaitingMessagesProps,
@@ -91,6 +94,19 @@ function WaitingBubble({
             <p className="text-ui-sm text-muted-foreground flex items-center gap-1.5 pr-1">
               <UiIcon icon="ui.chats.waiting" size={14} />
               {unsent ? "Waiting to send: no connection" : "Waiting"}
+              {unsent ? null : (
+                <>
+                  <span aria-hidden>·</span>
+                  <button
+                    type="button"
+                    // Extend the 40px touch area downward, away from the bubble.
+                    className="text-link focus-visible:ring-ring rounded-control-sm relative underline underline-offset-4 outline-none after:absolute after:-inset-x-2 after:-top-1 after:-bottom-5 focus-visible:ring-2"
+                    onClick={() => onSendNow(message)}
+                  >
+                    Send now
+                  </button>
+                </>
+              )}
             </p>
           )}
           {failure !== null ? (

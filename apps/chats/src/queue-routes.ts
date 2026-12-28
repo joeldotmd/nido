@@ -1,4 +1,4 @@
-import { ConversationIdSchema, KeySchema } from "@nido/chats/contract";
+import { ConversationIdSchema, KeySchema, SendNowBodySchema } from "@nido/chats/contract";
 import type { ChatThreads } from "@nido/chats/server";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -21,5 +21,10 @@ export function registerQueueRoutes(app: FastifyInstance, threads: ChatThreads):
   app.delete(path, async (request) => {
     const { nestId, id, key } = checked(ParamsSchema, request.params);
     return threads.takeBack(nestId, id, key);
+  });
+
+  app.post(`${path}/send-now`, async (request) => {
+    const { nestId, id, key } = checked(ParamsSchema, request.params);
+    return threads.sendNow(nestId, id, key, checked(SendNowBodySchema, request.body));
   });
 }

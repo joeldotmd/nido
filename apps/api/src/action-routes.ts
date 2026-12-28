@@ -104,6 +104,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   "POST /v1/nests/:nestId/chats/threads/:id/messages": "chat send",
   "GET /v1/nests/:nestId/chats/threads/:id/queue/:key": "chat read",
   "DELETE /v1/nests/:nestId/chats/threads/:id/queue/:key": "chat undo send",
+  "POST /v1/nests/:nestId/chats/threads/:id/queue/:key/send-now": "chat send now",
   "POST /v1/nests/:nestId/chats/threads/:id/turns/:turnId/retry": "chat retry",
   "POST /v1/nests/:nestId/chats/threads/:id/stop": "chat stop",
   "POST /v1/nests/:nestId/chats/threads/:id/requests/:requestId": "chat answer",
