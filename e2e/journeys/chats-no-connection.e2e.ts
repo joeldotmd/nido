@@ -33,13 +33,17 @@ test(
     await expect(waiting).toHaveCount(0);
     const sent = page.getByRole("paragraph").filter({ hasText: /^steps$/ });
     await expect(sent).toHaveCount(1);
+    // The turn appears in the timeline only after it ends.
+    await expect(page.getByText("The tests pass.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
     const chat = page.url().split("/").at(-1);
-    const answer = await page.request.get(
-      `/v1/nests/${nido.personal.id}/chats/threads/${chat}/timeline?limit=50`,
-    );
-    const { items } = (await answer.json()) as { items: { kind: string; text?: string }[] };
-    expect(items.filter(({ kind, text }) => kind === "message" && text === "steps")).toHaveLength(
-      1,
-    );
+    const stored = async () => {
+      const answer = await page.request.get(
+        `/v1/nests/${nido.personal.id}/chats/threads/${chat}/timeline?limit=50`,
+      );
+      const { items } = (await answer.json()) as { items: { kind: string; text?: string }[] };
+      return items.filter(({ kind, text }) => kind === "message" && text === "steps").length;
+    };
+    await expect.poll(stored).toBe(1);
   },
 );

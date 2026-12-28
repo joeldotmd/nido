@@ -110,30 +110,39 @@ export function OutboxSender() {
     let closed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let retryMs = FIRST_RETRY_MS;
+    let trying = false;
+    // True if the last failed send started while the connection was live.
+    let onlySendFails = false;
     const attempt = () => {
+      if (trying) return;
+      trying = true;
       clearTimeout(timer);
+      const wasLive = apiConnection.getState() === "live";
       void flush(outbox, host).then((done) => {
-        clearTimeout(timer);
+        trying = false;
         if (done || closed) return;
-        // Retry on a timer too. A request can fail while the streams stay open.
+        onlySendFails = wasLive;
+        // A send can fail while streams stay open, so we still need a timer.
         timer = setTimeout(attempt, retryMs);
         retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
       });
     };
-    const soon = () => {
+    // A failed send marks the server unreachable. If it was already live when the send
+    // started, keep the delay so other responses cannot trigger a retry loop.
+    const unsubscribe = apiConnection.subscribe(() => {
+      if (apiConnection.getState() === "live" && !onlySendFails) attempt();
+    });
+    const onOnline = () => {
       retryMs = FIRST_RETRY_MS;
       attempt();
     };
-    const unsubscribe = apiConnection.subscribe(() => {
-      if (apiConnection.getState() === "live") soon();
-    });
-    window.addEventListener("online", soon);
+    window.addEventListener("online", onOnline);
     attempt();
     return () => {
       closed = true;
       clearTimeout(timer);
       unsubscribe();
-      window.removeEventListener("online", soon);
+      window.removeEventListener("online", onOnline);
     };
   }, [waiting, outbox, host]);
   return null;

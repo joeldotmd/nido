@@ -11,6 +11,7 @@ import { server } from "@/test/msw-server";
 import { firstPage, renderNido } from "@/test/render-nido";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import type { SettingsStreamState } from "@/settings/settings-stream";
+import { apiConnection } from "@/api/api-connection";
 import { resetDrafts } from "./use-draft";
 import { resetOutboxes } from "./use-outbox";
 import { resetUndos } from "./use-waiting";
@@ -1192,6 +1193,36 @@ describe("writing in a chat", () => {
     backOnline();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(tried).toHaveLength(before);
+  });
+
+  it("waits between retries when other requests succeed", async () => {
+    const { tried } = droppedConnection();
+    const { box } = await openChat();
+    // Simulate a response to another request after each failed send.
+    const unsubscribe = apiConnection.subscribe(() => {
+      if (apiConnection.getState() !== "live") setTimeout(() => apiConnection.report("live"), 0);
+    });
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(unsent()).toHaveLength(1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2500)));
+    unsubscribe();
+    // The outbox tries immediately, then at 1s and 3s. Allow for timing differences.
+    expect(tried.length).toBeGreaterThanOrEqual(2);
+    expect(tried.length).toBeLessThanOrEqual(4);
+  });
+
+  it("retries immediately when the server comes back online", async () => {
+    const { line, tried, sent } = droppedConnection();
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(tried.length).toBeGreaterThanOrEqual(3), { timeout: 4000 });
+    await waitFor(() => expect(apiConnection.getState()).toBe("unreachable"));
+    line.answer = "ok";
+    act(() => apiConnection.report("live"));
+    // The next scheduled retry is 2s away.
+    await waitFor(() => expect(sent).toHaveLength(1), { timeout: 900 });
   });
 
   it("keeps the message in the box when the browser can't store it", async () => {
