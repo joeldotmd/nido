@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { request } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SpeechAnswerSchema } from "@nido/chats/contract";
+import { ChatsLimits, DictationStartedSchema, SpeechAnswerSchema } from "@nido/chats/contract";
 import {
   fakeRuntimePackages,
+  standInSpeechProgram,
   startFakeSpeech,
   testModel,
   testPlatform,
@@ -25,8 +26,13 @@ afterEach(async () => {
 
 async function send(method: "GET" | "POST" | "DELETE", path: string, body?: unknown) {
   const { promise, resolve, reject } = Promise.withResolvers<{ status: number; body: unknown }>();
-  const text = body === undefined ? undefined : JSON.stringify(body);
-  const headers = { host: "chats", ...(text && { "content-type": "application/json" }) };
+  const bytes = body instanceof Uint8Array ? body : null;
+  const text = bytes ?? (body === undefined ? undefined : JSON.stringify(body));
+  const headers = {
+    host: "chats",
+    ...(text && { "content-type": bytes ? "application/octet-stream" : "application/json" }),
+    ...(bytes && { "content-length": bytes.length }),
+  };
   const outgoing = request({ socketPath: service.socket, method, path, headers }, (answer) => {
     let read = "";
     answer.setEncoding("utf8");
@@ -62,7 +68,7 @@ function eventsUntil(text: string): { opened: Promise<void>; read: Promise<strin
   return { opened: opened.promise, read: read.promise };
 }
 
-test("reports model installation on the agent event stream and supports removal", async () => {
+async function startService(): Promise<void> {
   fake = startFakeSpeech(await fakeRuntimePackages());
   // Keep the socket path short enough for macOS.
   stateFolder = await mkdtemp(join(tmpdir(), "nc-"));
@@ -77,7 +83,12 @@ test("reports model installation on the agent event stream and supports removal"
       platform: testPlatform,
       npmRegistry: fake.servers.npmUrl,
     },
+    speechProcess: { program: standInSpeechProgram },
   });
+}
+
+test("reports model installation on the agent event stream and supports removal", async () => {
+  await startService();
   const model = `/v1/chats/speech/models/${testModel}`;
 
   expect(
@@ -109,4 +120,60 @@ test("reports model installation on the agent event stream and supports removal"
     status: 200,
     body: { inUse: null, models: [{ state: "not-installed" }, {}] },
   });
+}, 30_000);
+
+test("returns new text at a pause and when dictation ends", async () => {
+  await startService();
+  const dictations = "/v1/chats/speech/dictations";
+  const code = (answer: { body: unknown }) =>
+    (answer.body as { error: { code: string } }).error.code;
+  const refused = await send("POST", dictations);
+  expect(refused.status).toBe(409);
+  expect(code(refused)).toBe("speech-model-not-installed");
+
+  const { opened, read } = eventsUntil('"install-ended"');
+  await opened;
+  const model = `/v1/chats/speech/models/${testModel}`;
+  await send("POST", `${model}/install`, { fromScreen: true });
+  await read;
+
+  const started = await send("POST", dictations);
+  expect(started.status).toBe(200);
+  const { id } = DictationStartedSchema.parse(started.body);
+  const spoken = new Uint8Array(new Int16Array(1_024).fill(9).buffer);
+  const sound = (bytes: Uint8Array) => send("POST", `${dictations}/${id}/sound`, bytes);
+  expect(await sound(spoken)).toEqual({ status: 200, body: { text: "" } });
+  expect(await sound(new Uint8Array(8_000))).toEqual({
+    status: 200,
+    body: { text: "1024 samples" },
+  });
+  expect((await sound(new Uint8Array(3))).status).toBe(400);
+  await sound(spoken);
+  expect(await send("POST", `${dictations}/${id}/finish`)).toEqual({
+    status: 200,
+    body: { text: "1024 samples" },
+  });
+  const ended = await sound(spoken);
+  expect(ended.status).toBe(409);
+  expect(code(ended)).toBe("dictation-stopped");
+  expect((await sound(new Uint8Array(ChatsLimits.speechSoundBytes + 2))).status).toBe(413);
+
+  // Only timings belong in state.json. Sound and text stay out of it.
+  const state = JSON.parse(await readFile(join(stateFolder, "speech", "state.json"), "utf8"));
+  expect(state).toMatchObject({ inUse: testModel });
+  expect(state.decodes[testModel]).toHaveLength(2);
+  expect(state.decodes[testModel][0]).toEqual({
+    soundMs: expect.any(Number),
+    ms: expect.any(Number),
+  });
+
+  const again = DictationStartedSchema.parse((await send("POST", dictations)).body).id;
+  expect((await send("DELETE", `${dictations}/${again}`)).status).toBe(200);
+  expect(code(await send("POST", `${dictations}/${again}/finish`))).toBe("dictation-stopped");
+  expect((await send("DELETE", `${dictations}/not-an-id`)).status).toBe(400);
+
+  // Removing the active model also ends dictations that use it.
+  const removed = DictationStartedSchema.parse((await send("POST", dictations)).body).id;
+  await send("DELETE", model);
+  expect(code(await send("POST", `${dictations}/${removed}/finish`))).toBe("dictation-stopped");
 }, 30_000);

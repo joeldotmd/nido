@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { z } from "zod";
 import type { SpeechModelEntry } from "./catalog";
+import { sampleRate, windowSize, type VoiceDetector } from "./segments";
 
 // Chats installs sherpa-onnx on demand, so its types are unavailable at build time. Describe only
 // the methods we use and validate each transcription.
@@ -10,12 +11,16 @@ type Recognizer = {
   createStream(): { acceptWaveform(sound: { samples: Float32Array; sampleRate: number }): void };
   decodeAsync(stream: unknown): Promise<unknown>;
 };
+type Vad = {
+  acceptWaveform(samples: Float32Array): void;
+  isDetected(): boolean;
+  isEmpty(): boolean;
+  pop(): void;
+};
 type Runtime = {
+  Vad: new (config: unknown, bufferSeconds: number) => Vad;
   OfflineRecognizer: { createAsync(config: unknown): Promise<Recognizer> };
 };
-
-/** Chats sends mono audio at 16 kHz. */
-export const sampleRate = 16_000;
 
 const ResultSchema = z.object({ text: z.string() });
 
@@ -50,5 +55,32 @@ export async function loadModel(
     const stream = recognizer.createStream();
     stream.acceptWaveform({ samples, sampleRate });
     return ResultSchema.parse(await recognizer.decodeAsync(stream)).text.trim();
+  };
+}
+
+export function loadDetector(runtime: Runtime, folder: string, file: string): () => VoiceDetector {
+  const config = {
+    sileroVad: {
+      model: path.join(folder, file),
+      threshold: 0.5,
+      minSpeechDuration: 0.25,
+      minSilenceDuration: 0.5,
+      // After 8s of speech, the detector also accepts pauses shorter than 500ms.
+      maxSpeechDuration: 8,
+      windowSize,
+    },
+    sampleRate,
+    numThreads: 1,
+    debug: false,
+  };
+  return () => {
+    // Each detector tracks one stream of speech, so each dictation needs its own.
+    const vad = new runtime.Vad(config, 60);
+    return (samples) => {
+      vad.acceptWaveform(samples);
+      // We only need the speech flag. The detector would otherwise retain every finished segment.
+      while (!vad.isEmpty()) vad.pop();
+      return vad.isDetected();
+    };
   };
 }

@@ -36,6 +36,7 @@ import type {
 import type { ThreadHead, ThreadState, WaitingMessage } from "./thread";
 import type { PendingRequest, RequestAnswer, TimelineItem } from "./timeline";
 import type { ChatMatch, ChatSearchAnswer } from "./search";
+import type { DictatedText, DictationStarted } from "./speech";
 import type { TurnRecord, TurnStatus } from "./turn";
 
 type Guard<T> = (value: unknown) => value is T;
@@ -490,4 +491,12 @@ export function isAgentInstallEvent(value: unknown): value is AgentInstallEvent 
   }
   if (value.type === "install-step") return isInstallStep(value.step);
   return value.type === "install-ended" && isInstallEnd(value.end);
+}
+
+export function isDictationStarted(value: unknown): value is DictationStarted {
+  return isRecord(value) && isString(value.id);
+}
+
+export function isDictatedText(value: unknown): value is DictatedText {
+  return isRecord(value) && isString(value.text);
 }

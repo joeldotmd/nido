@@ -8,6 +8,8 @@ export const SpeechStartSchema = z.strictObject({
   runtimeFolder: z.string(),
   main: z.string(),
   modelFolder: z.string(),
+  /** File name of the voice detector model. */
+  detector: z.string(),
   load: z.strictObject({
     kind: z.literal("transducer"),
     modelType: z.string(),
@@ -19,13 +21,28 @@ export const SpeechStartSchema = z.strictObject({
 });
 export type SpeechStart = z.infer<typeof SpeechStartSchema>;
 
-/** Base64-encoded audio with signed 16-bit little-endian samples. */
-export const DecodeRequestSchema = z.strictObject({ id: z.int(), sound: z.string() });
-export type DecodeRequest = z.infer<typeof DecodeRequestSchema>;
+const requestBase = { id: z.int(), session: z.string() };
+
+export const SpeechRequestSchema = z.discriminatedUnion("type", [
+  /** Base64-encoded audio with signed 16-bit little-endian samples. */
+  z.strictObject({ ...requestBase, type: z.literal("sound"), sound: z.string() }),
+  z.strictObject({ ...requestBase, type: z.literal("finish") }),
+  z.strictObject({ ...requestBase, type: z.literal("drop") }),
+]);
+export type SpeechRequest = z.infer<typeof SpeechRequestSchema>;
+
+/** Duration of one piece of audio and the time it took to transcribe it, both in milliseconds. */
+export const DecodeSchema = z.strictObject({ soundMs: z.number(), ms: z.number() });
+export type Decode = z.infer<typeof DecodeSchema>;
 
 export const SpeechMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("ready") }),
-  z.strictObject({ type: z.literal("text"), id: z.int(), text: z.string(), ms: z.number() }),
+  z.strictObject({
+    type: z.literal("text"),
+    id: z.int(),
+    text: z.string(),
+    decodes: z.array(DecodeSchema),
+  }),
   z.strictObject({ type: z.literal("failed"), id: z.int() }),
 ]);
 export type SpeechMessage = z.infer<typeof SpeechMessageSchema>;

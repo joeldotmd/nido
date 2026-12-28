@@ -246,6 +246,9 @@ export async function registerChatsRoutes(
   await app.register(async (scope) => {
     acceptByteBodies(scope);
     registerChatsAttachmentsRoute(scope, chats, pass);
+    registerChatsSpeechRoutes(scope, chats, (reply, send, schema) =>
+      withService(reply, async () => passOn(reply, await send(), schema)),
+    );
   });
 
   app.get(
@@ -357,10 +360,6 @@ export async function registerChatsRoutes(
         passOn(reply, await chats.send("GET", path), AgentOptionsAnswerSchema),
       );
     },
-  );
-
-  registerChatsSpeechRoutes(app, chats, (reply, send, schema) =>
-    withService(reply, async () => passOn(reply, await send(), schema)),
   );
 
   const installRoute = (agentId: string) => `/v1/chats/agents/${segment(agentId)}/install`;

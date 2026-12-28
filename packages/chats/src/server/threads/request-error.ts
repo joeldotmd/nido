@@ -18,6 +18,10 @@ export type ChatsRequestErrorCode =
   | "disk-full"
   | "speech-model-not-found"
   | "speech-not-supported"
+  | "speech-model-not-installed"
+  | "not-enough-memory"
+  | "dictation-stopped"
+  | "transcription-failed"
   | "invalid-request";
 
 /** A request about chats that can't be done. The message is the one the route answers with. */

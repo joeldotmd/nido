@@ -1,15 +1,21 @@
 import {
+  ChatsLimits,
+  DictatedTextSchema,
+  DictationIdSchema,
+  DictationStartedSchema,
   SpeechInstallBodySchema,
   SpeechAnswerSchema,
   SpeechModelIdSchema,
 } from "@nido/chats/contract";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
+import { byteBody } from "./chats-byte-body.js";
 import { checked } from "./chats-routes.js";
 import type { ChatsServiceAnswer, ChatsServiceClient } from "./chats-service-client.js";
 import { routeAction } from "./route-actions.js";
 
 const ModelParamsSchema = z.strictObject({ modelId: SpeechModelIdSchema });
+const DictationParamsSchema = z.strictObject({ id: DictationIdSchema });
 
 /** Forwards speech model requests to the Chats service. All chats in a Home share the models. */
 export function registerChatsSpeechRoutes(
@@ -47,5 +53,40 @@ export function registerChatsSpeechRoutes(
     const params = checked(ModelParamsSchema, request.params, reply);
     if (!params) return reply;
     return pass(reply, () => chats.send("DELETE", modelRoute(params.modelId)), SpeechAnswerSchema);
+  });
+
+  const dictations = "/v1/chats/speech/dictations";
+
+  app.post(dictations, routeAction("chats.change"), async (_request, reply) =>
+    pass(reply, () => chats.send("POST", dictations), DictationStartedSchema),
+  );
+
+  app.post(
+    `${dictations}/:id/sound`,
+    { ...routeAction("chats.change"), bodyLimit: ChatsLimits.speechSoundBytes },
+    async (request, reply) => {
+      const params = checked(DictationParamsSchema, request.params, reply);
+      const body = params && byteBody(request, reply, ChatsLimits.speechSoundBytes);
+      if (!params || !body) return reply;
+      const path = `${dictations}/${params.id}/sound`;
+      return pass(reply, () => chats.sendBytes(path, body), DictatedTextSchema);
+    },
+  );
+
+  app.post(`${dictations}/:id/finish`, routeAction("chats.change"), async (request, reply) => {
+    const params = checked(DictationParamsSchema, request.params, reply);
+    if (!params) return reply;
+    const path = `${dictations}/${params.id}/finish`;
+    return pass(reply, () => chats.send("POST", path), DictatedTextSchema);
+  });
+
+  app.delete(`${dictations}/:id`, routeAction("chats.change"), async (request, reply) => {
+    const params = checked(DictationParamsSchema, request.params, reply);
+    if (!params) return reply;
+    return pass(
+      reply,
+      () => chats.send("DELETE", `${dictations}/${params.id}`),
+      DictatedTextSchema,
+    );
   });
 }
