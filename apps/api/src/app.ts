@@ -142,7 +142,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   await registerPageDocumentRoutes(app, { homePath: options.homePath, idMaps });
   await registerCollectionRoutes(app, { homePath: options.homePath, idMaps, counts });
   const pageQueue = createPageQueue();
-  await registerPageFieldRoutes(app, { homePath: options.homePath, pageQueue, moves });
+  await registerPageFieldRoutes(app, { homePath: options.homePath, pageQueue, moves, counts });
   await registerCollectionSettingsRoutes(app, {
     homePath: options.homePath,
     idMaps,

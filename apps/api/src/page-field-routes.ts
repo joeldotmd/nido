@@ -16,6 +16,7 @@ import { NestQueue } from "./nest-queue.js";
 import { pageFieldsAnswer } from "./page-field-answer.js";
 import { PAGE_SAVE_BODY_LIMIT } from "./page-save-routes.js";
 import { itemFolderKey, queuedAtPath, type PageQueue } from "./page-queue.js";
+import { PathLog, seenProperty, sendFollowed, type SeenQuery } from "./path-log.js";
 import {
   nestParamsSchema,
   pathSchema,
@@ -37,6 +38,8 @@ export const exactly: FastifySchemaCompiler<object> = ({ schema }) =>
 /** What a change to a page's fields is made against: the revision it was read at. */
 export type StartedFrom = {
   path: string;
+  /** The `nido-move-count` value returned with this path. Use it to follow later moves. */
+  seen?: string;
   revision: string;
   /** The file's text at that revision, sent once the answer asks for it. */
   startText?: string;
@@ -51,10 +54,16 @@ type FieldChangeBody = StartedFrom & { change: PageFieldChange };
 
 export const startedFrom = {
   path: { type: "string", minLength: 1 },
+  ...seenProperty,
   revision: { type: "string", minLength: 1 },
   startText: { type: "string" },
   startBom: { type: "boolean" },
   saveAnyway: { type: "boolean" },
+};
+
+const fieldsQuerySchema = {
+  ...pathSchema,
+  properties: { ...pathSchema.properties, ...seenProperty },
 };
 
 const valueBodySchema = {
@@ -200,6 +209,8 @@ type PageFieldRoutesOptions = {
   pageQueue: PageQueue;
   /** The Nest's moves, which a write waits for so its page can't move meanwhile. */
   moves?: NestQueue;
+  /** The Nest's move history maps an earlier path to the current one. */
+  counts?: PathLog;
 };
 
 /**
@@ -214,26 +225,33 @@ type PageFieldRoutesOptions = {
  *
  * Field edits and document saves for the same page run one at a time.
  * Both wait for moves in the Nest.
+ *
+ * Send the `nido-move-count` value that came with the path in `seen`. If the
+ * API can't follow the path, it returns 409 without writing anything. The code
+ * is `item-gone` for a page moved to the trash and `reading-stale` for an
+ * unusable reading.
  */
 export async function registerPageFieldRoutes(
   app: FastifyInstance,
   options: PageFieldRoutesOptions,
 ): Promise<void> {
-  const { homePath, pageQueue, moves = new NestQueue() } = options;
+  const { homePath, pageQueue, moves = new NestQueue(), counts = new PathLog() } = options;
 
   const queuedAt = <Result>(nest: RegisteredNest, path: string, work: () => Promise<Result>) =>
     queuedAtPath(pageQueue, nest, path, work);
 
-  app.get<{ Params: NestParams; Querystring: PathQuery }>(
+  app.get<{ Params: NestParams; Querystring: PathQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/fields",
     {
       ...routeAction("content.read"),
-      schema: { params: nestParamsSchema, querystring: pathSchema },
+      schema: { params: nestParamsSchema, querystring: fieldsQuerySchema },
     },
     async (request, reply) =>
-      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        return pageFieldsAnswer(await readPageFieldsAt(nest.rootPath, request.query.path));
-      }),
+      withRegisteredNest(homePath, request.params.nestId, reply, (nest) =>
+        sendFollowed(reply, counts, nest.id, request.query, async (path) =>
+          pageFieldsAnswer(await readPageFieldsAt(nest.rootPath, path)),
+        ),
+      ),
   );
 
   app.post<{ Params: NestParams; Body: FieldValueBody }>(
@@ -248,20 +266,22 @@ export async function registerPageFieldRoutes(
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { body } = request;
-        const save = () =>
-          queuedAt(nest, body.path, () =>
-            savePageField(nest.rootPath, body.path, {
-              ...startOf(body),
-              name: body.name,
-              value: body.value,
-            }),
-          );
-        // A new choice also changes the Collection page. Queue the Collection first,
-        // then the item, so both kinds of edit take the queues in the same order.
-        const folder = itemFolderKey(nest, body.path);
-        const outcome = await moves.share(nest.id, () =>
-          folder === null ? save() : pageQueue.queued(folder, save),
-        );
+        const outcome = await moves.share(nest.id, async () => {
+          // Resolve the path here because Nido can't move the page again until the save finishes.
+          const path = counts.follow(nest.id, body.path, body.seen);
+          const save = () =>
+            queuedAt(nest, path, () =>
+              savePageField(nest.rootPath, path, {
+                ...startOf(body),
+                name: body.name,
+                value: body.value,
+              }),
+            );
+          // A new choice also changes the Collection page. Queue the Collection first,
+          // then the item, so both kinds of edit take the queues in the same order.
+          const folder = itemFolderKey(nest, path);
+          return folder === null ? save() : pageQueue.queued(folder, save);
+        });
         return reply.code(ANSWER_STATUS[outcome.status]).send(outcome);
       }),
   );
@@ -277,11 +297,12 @@ export async function registerPageFieldRoutes(
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { body } = request;
-        const outcome = await moves.share(nest.id, () =>
-          queuedAt(nest, body.path, () =>
-            changePageField(nest.rootPath, body.path, { ...startOf(body), change: body.change }),
-          ),
-        );
+        const outcome = await moves.share(nest.id, async () => {
+          const path = counts.follow(nest.id, body.path, body.seen);
+          return queuedAt(nest, path, () =>
+            changePageField(nest.rootPath, path, { ...startOf(body), change: body.change }),
+          );
+        });
         return reply.code(ANSWER_STATUS[outcome.status]).send(outcome);
       }),
   );
