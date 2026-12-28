@@ -95,6 +95,8 @@ Follow [Keyboard and Focus](accessibility.md#keyboard-and-focus). Use `--field-e
 
 The keyboard focus ring follows the shape it outlines. Draw it on the element that carries the corner radius, so a rounded row gets a rounded ring and a pill button a pill ring. A row with several focusable parts uses the shared `nido-focus-row` (`styles/globals.css`): one ring around the whole row, none on its parts.
 
+Use named shapes such as `rounded-card` or `var(--radius-card)` for corners and `--focus-ring-width` for focus rings. Use `rounded-round` for bars and handles. The test in `packages/ui/src/radius-classes.integration.test.ts` flags fixed radii, including `rounded-full`, and fixed ring widths. Document each exception there and remove it when the component follows the style.
+
 Anything that expands and collapses (a Settings subsection, an Explorer folder) uses the shadcn Collapsible (`Collapsible` from `@nido/ui`). Give its trigger a fixed name, such as "planning contents" or "Icon overrides", and let `aria-expanded` say whether it's open. Never put "Expand" or "Collapse" in the name.
 
 An item's right-click menu is `ItemContextMenu` (`components/nido/ItemContextMenu.tsx`), on shadcn's ContextMenu (`ContextMenu` from `@nido/ui`, styled like the DropdownMenu): it opens at the pointer, or under the item from the Menu key or Shift+F10, with focus going back to the item when it closes. Wrap the item's element in it; a `SidebarEntry` passes right-clicks on its padding and arrow to its main button.

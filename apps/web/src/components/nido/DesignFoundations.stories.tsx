@@ -114,9 +114,9 @@ const shapeRoles = [
     label: "Cards / popovers",
     token: "--shape-surface",
     utility: "rounded-surface",
-    value: "28px",
+    value: "26px",
   },
-  { label: "Nested panels", token: "--shape-nested", utility: "rounded-nested", value: "21px" },
+  { label: "Nested panels", token: "--shape-nested", utility: "rounded-nested", value: "18px" },
 ] as const;
 
 const roundnessPresets = [

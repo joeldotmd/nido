@@ -34,7 +34,7 @@ function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {
         className="relative flex size-(--check-size) items-center justify-center"
       >
         {/* A plain dot, so the control doesn't depend on an icon library. */}
-        <span className="bg-primary-foreground absolute top-1/2 left-1/2 size-(--radio-dot-size) -translate-x-1/2 -translate-y-1/2 rounded-full" />
+        <span className="bg-primary-foreground rounded-radio absolute top-1/2 left-1/2 size-(--radio-dot-size) -translate-x-1/2 -translate-y-1/2" />
       </RadioPrimitive.Indicator>
     </RadioPrimitive.Root>
   );

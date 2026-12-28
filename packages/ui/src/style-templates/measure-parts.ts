@@ -3,7 +3,7 @@
  * (`shadcn-values.json`), for the style tests. It runs in a browser because it needs real layout.
  * It compares shape, size and text, never color: shadows are compared without theirs.
  */
-import { followedParts, nidoParts, type FollowedPart, type NidoPart } from "./parts";
+import { agreedValues, followedParts, nidoParts, type FollowedPart, type NidoPart } from "./parts";
 import { shadcnValues, type ShadcnStyle } from "./shadcn-values";
 
 /** Each property the test compares, and the computed properties it sets. */
@@ -143,6 +143,11 @@ function declarationsFor(element: Element, style: ShadcnStyle): Map<string, stri
           declarations.set(property, value);
         }
       }
+    }
+  }
+  for (const part of partsOf(element)) {
+    for (const [property, value] of Object.entries(agreedValues[style]?.[part] ?? {})) {
+      declarations.set(property, value);
     }
   }
   return declarations;
