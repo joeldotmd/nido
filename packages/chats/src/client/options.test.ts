@@ -74,13 +74,14 @@ test("sends only the model and effort to the selected chat", async () => {
   const host: ChatsHost = {
     get: unused,
     post: unused,
+    postBytes: unused,
     patch: (path, body) => {
       asked.push([path, body]);
-      return Promise.reject(new Error("The agent doesn't offer that model."));
+      return Promise.reject(new Error("Model not available."));
     },
     follow: () => ({ close() {} }),
   };
   // A recent choice includes an agent, but the chat already has one.
-  await expect(changeChat(host, "CONV-1", choice("big", "high"))).rejects.toThrow("doesn't offer");
+  await expect(changeChat(host, "CONV-1", choice("big", "high"))).rejects.toThrow("not available");
   expect(asked).toEqual([["/chats/threads/CONV-1", { next: { model: "big", effort: "high" } }]]);
 });

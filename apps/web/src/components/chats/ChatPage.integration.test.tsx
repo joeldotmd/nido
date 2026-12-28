@@ -562,7 +562,7 @@ describe("writing in a chat", () => {
       http.patch("/v1/nests/:nestId/chats/threads/:id", async () => {
         await refused;
         return HttpResponse.json(
-          { error: { code: "model-not-offered", message: "The agent doesn't offer that model." } },
+          { error: { code: "model-not-offered", message: "Model not available." } },
           { status: 409 },
         );
       }),
@@ -573,7 +573,7 @@ describe("writing in a chat", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     refuse();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to send: The agent doesn't offer that model.",
+      "Unable to send: Model not available.",
     );
     expect(sent).toEqual([]);
     expect(
@@ -589,16 +589,14 @@ describe("writing in a chat", () => {
     server.use(
       http.patch("/v1/nests/:nestId/chats/threads/:id", () =>
         HttpResponse.json(
-          { error: { code: "model-not-offered", message: "The agent doesn't offer that model." } },
+          { error: { code: "model-not-offered", message: "Model not available." } },
           { status: 409 },
         ),
       ),
     );
     const { box } = await openChat();
     await pickModel(box, "Default (recommended)", "Haiku");
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "The agent doesn't offer that model.",
-    );
+    expect((await screen.findByRole("alert")).textContent).toBe("Model not available.");
     expect(
       screen.getByRole("button", { name: "Model: Default (recommended)" }),
     ).toBeInTheDocument();
