@@ -10,7 +10,7 @@ import {
 } from "@nido/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
-import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from "storybook/test";
 
 /** The story holds the draft and clears it after a successful send. */
 function BoxWithDraft({ text: start, ...props }: ComponentProps<typeof MessageBox>) {
@@ -524,11 +524,11 @@ export const Dictating: Story = {
     await expect(canvas.getByRole("status")).toHaveTextContent("Dictating");
     await expect(canvas.getByRole("button", { name: "Stop dictating" })).toHaveFocus();
     const hide = canvas.getByRole("button", { name: "Hide dictated text" });
-    // At level 0.8 the middle bar grows from 3px toward 19.8px, 80% of the way to 24px.
+    // At level 0.8, the middle bar reaches 19.8px, 80% of the way from 3px to 24px.
     const middle = hide.querySelectorAll<HTMLElement>("span > span")[4];
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      await waitFor(() => expect(parseFloat(middle?.style.height ?? "")).toBeCloseTo(19.8, 1));
-    }
+    // With reduced motion, the bar keeps its full height of 24px.
+    const height = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 24 : 19.8;
+    await waitFor(() => expect(parseFloat(middle?.style.height ?? "")).toBeCloseTo(height, 1));
     await expect(hide).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(hide);
     await expect(text).not.toBeVisible();
@@ -579,6 +579,34 @@ export const MicrophoneDenied: Story = {
     await expect(within(canvasElement).getByRole("alert")).toHaveTextContent(
       "Microphone access denied.Allow the microphone for this site in the browser's settings.",
     );
+  },
+};
+
+/** The dictation error disappears after you send the message successfully. */
+export const DictationProblemAfterSend: Story = {
+  args: {
+    text: "Read my notes",
+    dictation: dictationIn({ problem: { kind: "too-slow" } }),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Speech model too slow.");
+    await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+    await expect(args.onSend).toHaveBeenCalledOnce();
+    await waitFor(() => expect(canvas.queryByRole("alert")).toBeNull());
+  },
+};
+
+/** If the last words can’t be transcribed, selecting Send leaves the message unsent. */
+export const SendDictationFails: Story = {
+  args: {
+    text: "Read my notes",
+    dictation: { ...dictationIn({ phase: "listening" }), finish: fn(async () => null) },
+  },
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Send" }));
+    await expect(args.dictation?.finish).toHaveBeenCalledOnce();
+    await expect(args.onSend).not.toHaveBeenCalled();
   },
 };
 
@@ -681,15 +709,26 @@ export const StopDictation: Story = {
   },
 };
 
+const pickModel = fn();
+
 /** Discard dictation restores the draft as it was before you started speaking. */
 export const DiscardDictation: Story = {
-  args: { text: "Read my notes" },
+  args: { text: "Read my notes", leading: <Button onClick={pickModel}>Model</Button> },
+  beforeEach: () => void pickModel.mockClear(),
   render: (args) => <BoxWithDictation {...args} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Dictate" }));
-    await userEvent.click(await canvas.findByRole("button", { name: "Discard dictation" }));
+    const discard = await canvas.findByRole("button", { name: "Discard dictation" });
+    await pastDoubleClick();
+    await userEvent.click(discard);
     await expect(await canvas.findByRole("textbox")).toHaveValue("Read my notes");
+    // Model replaces Discard dictation. Only a fresh click should open it.
+    const model = canvas.getByRole("button", { name: "Model" });
+    fireEvent.click(model, { detail: 2 });
+    await expect(pickModel).not.toHaveBeenCalled();
+    fireEvent.click(model, { detail: 1 });
+    await expect(pickModel).toHaveBeenCalledOnce();
   },
 };
 

@@ -329,7 +329,7 @@ describe("a new chat", () => {
     },
   );
 
-  it("stays on the tab you switched to while the chat was starting", firstPageTest, async () => {
+  const whileStarting = async (leave: (router: ReturnType<typeof renderNido>) => Promise<void>) => {
     const answer = Promise.withResolvers<void>();
     let started = 0;
     server.use(
@@ -343,15 +343,33 @@ describe("a new chat", () => {
     fireEvent.change(await box(), { target: { value: "Hello" } });
     fireEvent.click(send());
     await waitFor(() => expect(started).toBe(1));
-    await act(() => router.navigate({ to: nest }));
+    await leave(router);
     answer.resolve();
     // The cleared draft tells us the chat has started.
     await waitFor(() =>
       expect(localStorage.getItem(`nido.chatDraft.${demoAnswers.nest.id}:new`)).toBeNull(),
     );
     await act(() => new Promise((done) => setTimeout(done, 100)));
-    expect(router.state.location.pathname).toBe(nest);
+    return router.state.location.pathname;
+  };
+
+  it("stays on the tab you switched to while the chat was starting", firstPageTest, async () => {
+    const at = await whileStarting((router) => act(() => router.navigate({ to: nest })));
+    expect(at).toBe(nest);
   });
+
+  it(
+    "opens the chat if you leave New chat and return before it starts",
+    firstPageTest,
+    async () => {
+      const at = await whileStarting(async (router) => {
+        await act(() => router.navigate({ to: nest }));
+        await act(() => router.navigate({ to: `${nest}/chats/new` }));
+        await box();
+      });
+      expect(at).toMatch(/\/chats\/CONV-/);
+    },
+  );
 
   it("sends the first message with the model picked in the box", firstPageTest, async () => {
     const started: unknown[] = [];

@@ -271,6 +271,11 @@ export function MessageBox({
             if (!inside.current) setInUse(false);
           });
         }}
+        onClickCapture={(event) => {
+          // After Discard dictation or Stop dictating, the second click of a double-click
+          // can land on the control that takes its place.
+          if (event.detail > 1 && !settled()) event.stopPropagation();
+        }}
         onClick={(event) => {
           if (event.target === event.currentTarget) {
             event.currentTarget.querySelector("textarea")?.focus();

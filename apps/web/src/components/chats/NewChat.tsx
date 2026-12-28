@@ -213,13 +213,6 @@ export function NewChat({
 
   const draft = useDraft(newChatDraft(nest.id));
   const dictation = useDictation(draft);
-  const open = useRef(false);
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-    };
-  }, []);
   const send = async () => {
     if (folder === null || choice === null) return;
     const { agent, model, effort } = choice;
@@ -237,8 +230,10 @@ export function NewChat({
     // Don't carry edits made while the chat was starting into the next new chat.
     draft.clear();
     void queryClient.invalidateQueries({ queryKey: chatThreadsKey(nest.id) });
-    // Send can outlast a tab switch. Don't open the chat over the new tab.
-    if (!open.current) return;
+    // Send can outlast a tab switch. Open the chat only if this Nest's New chat page
+    // is open now, even if you left and came back.
+    const newChat = router.buildLocation(newChatLink(nestParam, null)).pathname;
+    if (router.state.location.pathname !== newChat) return;
     // The chat takes this tab's place, so Back doesn't return to an empty new chat.
     void router.navigate({ ...chatLink(nestParam, thread.id), replace: true });
   };
