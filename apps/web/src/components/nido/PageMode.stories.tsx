@@ -127,14 +127,17 @@ export const CodeBlocks: Story = {
     const block = (lang: string) =>
       blocks().find((each) => each.querySelector(`pre[data-language="${lang}"]`));
     await waitFor(() => expect(blocks()).toHaveLength(codeSamples.length), { timeout: 10_000 });
-    // Each known language colors its keywords, Prisma once Shiki loads.
+    // Each grammar loads independently, so wait for each language's highlighting.
     for (const lang of ["ts", "py", "sh", "prisma"]) {
       await waitFor(
         () => expect(block(lang)?.querySelector(".nido-syntax-keyword")).not.toBeNull(),
         { timeout: 20_000 },
       );
     }
-    await expect(block("json")?.querySelector(".nido-syntax-property")).not.toBeNull();
+    await waitFor(
+      () => expect(block("json")?.querySelector(".nido-syntax-property")).not.toBeNull(),
+      { timeout: 20_000 },
+    );
     // The class's `--syntax-*` variable is a real color, set apart from the plain text.
     const ts = colorsIn(block("ts")!, "keyword");
     await expect(ts.word).toMatch(/^rgb|^oklch|^color/);
