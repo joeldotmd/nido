@@ -7,6 +7,7 @@ import {
   UploadIncompleteError,
 } from "@nido/core";
 import { errorReply } from "./error-reply.js";
+import { PathLogError } from "./path-log.js";
 
 describe("errorReply", () => {
   test("maps each item identity error to its status", () => {
@@ -42,6 +43,15 @@ describe("errorReply", () => {
       expect(errorReply(new TrashError(code, "Sentence."))).toEqual({
         status,
         body: { error: { code, message: "Sentence." } },
+      });
+    }
+  });
+
+  test("maps each path log refusal to 409", () => {
+    for (const code of ["reading-stale", "item-gone"] as const) {
+      expect(errorReply(new PathLogError(code, "Detail"))).toEqual({
+        status: 409,
+        body: { error: { code, message: "Detail" } },
       });
     }
   });

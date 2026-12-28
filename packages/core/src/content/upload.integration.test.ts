@@ -549,6 +549,43 @@ describe("uploading", () => {
     expect(await namesIn("docs")).toEqual(["photos", "report.pdf"]);
   });
 
+  test("names each path whose item a Replace or a Merge sent to trash", async () => {
+    const replaced: string[] = [];
+    await receiveUpload(
+      nest,
+      parseUploadPlan({ folder: "docs", choices: { photos: "merge", "report.pdf": "replace" } }),
+      filesOf({ "photos/old.png": "new photo", "photos/fresh.png": "f", "report.pdf": "r" }),
+      { ...byApi, replaced: (path) => replaced.push(path) },
+    );
+    expect(replaced.sort()).toEqual(["docs/photos/old.png", "docs/report.pdf"]);
+  });
+
+  test("a Merge that stops partway names what it already sent to trash", async () => {
+    await writeFile(join(nest, "docs/photos/a.png"), "old a");
+    await writeFile(join(nest, "docs/photos/b.png"), "old b");
+    const realRename = fsPromises.rename;
+    const rename = spyOn(fsPromises, "rename").mockImplementation(async (from, to) => {
+      if (String(to).endsWith(join("photos", "b.png"))) {
+        throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+      }
+      return realRename(from, to);
+    });
+    const replaced: string[] = [];
+    try {
+      await failure(
+        receiveUpload(
+          nest,
+          parseUploadPlan({ folder: "docs", choices: { photos: "merge" } }),
+          filesOf({ "photos/a.png": "a", "photos/b.png": "b" }),
+          { ...byApi, replaced: (path) => replaced.push(path) },
+        ),
+      );
+    } finally {
+      rename.mockRestore();
+    }
+    expect(replaced).toContain("docs/photos/a.png");
+  });
+
   test("Replace on a folder moves it whole to trash, a `.git` inside too, and keeps a record", async () => {
     await mkdir(join(nest, "docs/photos/.git"), { recursive: true });
     await writeFile(join(nest, "docs/photos/.git/HEAD"), "ref");

@@ -12,11 +12,13 @@ import type { FastifyInstance } from "fastify";
 import type { KeptCatalogs } from "./kept-catalogs.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebListSettings, showHiddenProperty, type ShowHiddenQuery } from "./web-settings.js";
+import { sendLabelled, type PathLog } from "./path-log.js";
 
 type CatalogRoutesOptions = {
   homePath: string;
   headCache: PageHeadCache;
   catalogs: KeptCatalogs;
+  counts: PathLog;
 };
 
 /**
@@ -82,63 +84,69 @@ export async function registerCatalogRoutes(
   app: FastifyInstance,
   options: CatalogRoutesOptions,
 ): Promise<void> {
-  const { homePath, headCache, catalogs } = options;
+  const { homePath, headCache, catalogs, counts } = options;
 
   app.get<{ Params: NestParams; Querystring: ShowHiddenQuery }>(
     "/v1/nests/:nestId/projects",
     { schema: { params: nestParamsSchema, querystring: showHiddenQuerySchema } },
     async (request, reply) =>
-      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const { hidden } = await readWebListSettings(homePath, request.query.showHidden ?? false);
-        return listProjects(nest.rootPath, {
-          hidden,
-          headCache,
-          catalog: await catalogs.get(nest),
-        });
-      }),
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) =>
+        sendLabelled(reply, counts, nest.id, async () => {
+          const { hidden } = await readWebListSettings(homePath, request.query.showHidden ?? false);
+          return listProjects(nest.rootPath, {
+            hidden,
+            headCache,
+            catalog: await catalogs.get(nest),
+          });
+        }),
+      ),
   );
 
   app.get<{ Params: NestParams; Querystring: ListQuery }>(
     "/v1/nests/:nestId/pages",
     { schema: { params: nestParamsSchema, querystring: pagesQuerySchema } },
     async (request, reply) =>
-      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const [settings, nestName] = await Promise.all([
-          readWebListSettings(homePath, request.query.showHidden ?? false),
-          nestDisplayName(nest),
-        ]);
-        const catalog = await catalogs.get(nest);
-        const groups = await listPagesByFolder(nest.rootPath, {
-          hidden: settings.hidden,
-          sortOrder: settings.pagesSortOrder,
-          nestName,
-          headCache,
-          catalog,
-          pagesOnly: request.query.pagesOnly
-            ? await catalogs.pageFolders(nest, catalog)
-            : undefined,
-        });
-        return { groups };
-      }),
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) =>
+        sendLabelled(reply, counts, nest.id, async () => {
+          const [settings, nestName] = await Promise.all([
+            readWebListSettings(homePath, request.query.showHidden ?? false),
+            nestDisplayName(nest),
+          ]);
+          const catalog = await catalogs.get(nest);
+          const groups = await listPagesByFolder(nest.rootPath, {
+            hidden: settings.hidden,
+            sortOrder: settings.pagesSortOrder,
+            nestName,
+            headCache,
+            catalog,
+            pagesOnly: request.query.pagesOnly
+              ? await catalogs.pageFolders(nest, catalog)
+              : undefined,
+          });
+          return { groups };
+        }),
+      ),
   );
 
   app.get<{ Params: NestParams; Querystring: SearchQuery }>(
     "/v1/nests/:nestId/items/search",
     { schema: { params: nestParamsSchema, querystring: searchQuerySchema } },
     async (request, reply) =>
-      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const settings = await readWebListSettings(homePath, request.query.showHidden ?? false);
-        const catalog = await catalogs.get(nest);
-        return findItemsByName(nest.rootPath, request.query.name, {
-          hidden: settings.hidden,
-          sortOrder: settings.explorerSortOrder,
-          types: searchTypes(request.query.type),
-          headCache,
-          catalog,
-          pagesOnly: request.query.pagesOnly
-            ? await catalogs.pageFolders(nest, catalog)
-            : undefined,
-        });
-      }),
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) =>
+        sendLabelled(reply, counts, nest.id, async () => {
+          const settings = await readWebListSettings(homePath, request.query.showHidden ?? false);
+          const catalog = await catalogs.get(nest);
+          return findItemsByName(nest.rootPath, request.query.name, {
+            hidden: settings.hidden,
+            sortOrder: settings.explorerSortOrder,
+            types: searchTypes(request.query.type),
+            headCache,
+            catalog,
+            pagesOnly: request.query.pagesOnly
+              ? await catalogs.pageFolders(nest, catalog)
+              : undefined,
+          });
+        }),
+      ),
   );
 }

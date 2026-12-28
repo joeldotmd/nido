@@ -6,6 +6,7 @@ import {
   type PageHeadCache,
   type RegisteredNest,
 } from "@nido/core";
+import type { PathLog } from "./path-log.js";
 import type { NestChangeHub } from "./nest-change-hub.js";
 
 export type KeptCatalogs = {
@@ -33,8 +34,19 @@ export type KeptCatalogs = {
  * changes. Derive the pages-only set once per catalog, with the page heads that say which folders
  * are Collections, and keep it for that catalog's lifetime.
  */
-export function createKeptCatalogs(hub: NestChangeHub, headCache: PageHeadCache): KeptCatalogs {
-  const kept = new Map<string, { filesGeneration: number; catalog: Promise<NestCatalog> }>();
+export function createKeptCatalogs(
+  hub: NestChangeHub,
+  headCache: PageHeadCache,
+  /**
+   * Reuse a catalog only if no title save has started or finished in this Nest since the catalog
+   * was built.
+   */
+  counts: Pick<PathLog, "stamp">,
+): KeptCatalogs {
+  const kept = new Map<
+    string,
+    { filesGeneration: number; moves: number; catalog: Promise<NestCatalog> }
+  >();
   // Keyed by the catalog itself, so a set goes when nothing holds its catalog any more.
   const folders = new WeakMap<NestCatalog, Promise<PageFolders>>();
   return {
@@ -46,10 +58,17 @@ export function createKeptCatalogs(hub: NestChangeHub, headCache: PageHeadCache)
         return read();
       }
       const entry = kept.get(nest.id);
-      if (entry?.filesGeneration === state.filesGeneration) return entry.catalog;
+      const moves = counts.stamp(nest.id);
+      if (
+        entry?.filesGeneration === state.filesGeneration &&
+        entry.moves === moves &&
+        moves % 2 === 0
+      ) {
+        return entry.catalog;
+      }
       // The counter is read before the read starts, so a change during the read makes the next
       // request read the Nest again.
-      const next = { filesGeneration: state.filesGeneration, catalog: read() };
+      const next = { filesGeneration: state.filesGeneration, moves, catalog: read() };
       kept.set(nest.id, next);
       next.catalog.catch(() => {
         if (kept.get(nest.id) === next) kept.delete(nest.id);

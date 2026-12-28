@@ -3,6 +3,10 @@ import type { FastifyInstance } from "fastify";
 import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readPageNaming } from "./web-settings.js";
+import { MOVE_COUNT_HEADER, PathLog } from "./path-log.js";
+
+/** `folderSeen` is the optional reading for the destination folder. */
+type NewItemBody = NewItem & { folderSeen?: string };
 
 const newItemSchema = {
   type: "object",
@@ -11,6 +15,7 @@ const newItemSchema = {
   properties: {
     kind: { type: "string", enum: ["page", "folder", "file", "project"] },
     folder: { type: "string", minLength: 1 },
+    folderSeen: { type: "string", minLength: 1 },
     name: { type: "string" },
     template: { type: "string", enum: NEW_PROJECT_TEMPLATES },
   },
@@ -28,19 +33,28 @@ const newItemSchema = {
  */
 export async function registerCreateRoutes(
   app: FastifyInstance,
-  options: { homePath: string; moves?: NestQueue },
+  options: { homePath: string; moves?: NestQueue; counts?: PathLog },
 ): Promise<void> {
-  app.post<{ Params: NestParams; Body: NewItem }>(
+  const counts = options.counts ?? new PathLog();
+  app.post<{ Params: NestParams; Body: NewItemBody }>(
     "/v1/nests/:nestId/items/create",
     { schema: { params: nestParamsSchema, body: newItemSchema } },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
         const naming = await readPageNaming(options.homePath);
         // Wait for moves to finish so a new item can't appear halfway through a folder copy.
-        const created = await (options.moves ?? new NestQueue()).share(nest.id, () =>
-          createItem(nest.rootPath, request.body, { naming }),
+        // Capture the count inside the shared task, before a title save can move the new item in
+        // this Nest.
+        const { created, label } = await (options.moves ?? new NestQueue()).share(
+          nest.id,
+          async () => {
+            const { folderSeen, ...item } = request.body;
+            const folder = counts.follow(nest.id, item.folder, folderSeen);
+            const made = await createItem(nest.rootPath, { ...item, folder }, { naming });
+            return { created: made, label: counts.label(nest.id) };
+          },
         );
-        return reply.code(201).send(created);
+        return reply.code(201).header(MOVE_COUNT_HEADER, label).send(created);
       }),
   );
 }

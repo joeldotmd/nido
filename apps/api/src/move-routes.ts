@@ -1,4 +1,4 @@
-import { relative, resolve, sep } from "node:path";
+import { posix, relative, resolve, sep } from "node:path";
 import {
   createId,
   executeContentTransfer,
@@ -8,6 +8,7 @@ import {
   transferIfNameTaken,
   type ApiErrorBody,
   type ContentTransferConflict,
+  type ContentTransferExecutionResult,
   type ContentTransferIfTaken,
   type RegisteredNest,
 } from "@nido/core";
@@ -28,6 +29,14 @@ import {
   type MoveRun,
 } from "./move-previews.js";
 import { NestQueue } from "./nest-queue.js";
+import { MovePathsChangedError, unsureUnlessNothing } from "./path-changes.js";
+import {
+  MOVE_COUNT_HEADER,
+  PathLog,
+  PathLogError,
+  seenProperty,
+  type PathChange,
+} from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readDuplicateNames } from "./web-settings.js";
 
@@ -37,6 +46,7 @@ type MoveRoutesOptions = {
   /** The Nests with a move or a finish running, shared with the transfer routes. */
   movingNests: Set<string>;
   moves?: NestQueue;
+  counts?: PathLog;
   idMaps: Pick<KeptIdMaps, "forget">;
   /** Core's plan. Tests pass one that throws. */
   plan?: typeof planContentTransfer;
@@ -47,9 +57,41 @@ type MoveRoutesOptions = {
 /** Refuses a move or a finish while another runs in the same Nest. */
 export const ANOTHER_MOVE_RUNNING = "Unable to move: another move is running in this Nest.";
 
+/** Limit retries so repeated path changes can’t delay the move indefinitely. */
+const PLAN_TRIES = 3;
+
+/** Convert a plan’s root and path to a path relative to the Nest. */
+function inNest(nest: RegisteredNest, root: string, path: string): string {
+  return relative(resolve(nest.rootPath), resolve(root, path)).split(sep).join("/") || ".";
+}
+
+/**
+ * Record any item sent to the trash by Replace, even if the move fails. After a rollback, mark the
+ * target as gone because a list may have shown a partial copy there. If recovery is still needed,
+ * mark both paths as uncertain.
+ */
+function moveChanges(
+  source: string,
+  target: string,
+  result: ContentTransferExecutionResult,
+): PathChange[] {
+  const replaced: PathChange[] = result.replaced
+    ? [{ kind: "gone", paths: [result.replaced.path] }]
+    : [];
+  if (result.status === "complete")
+    return [...replaced, { kind: "moved", from: source, to: target }];
+  if (result.status === "blocked") return replaced;
+  if (result.recovery === "rolled-back") return [...replaced, { kind: "gone", paths: [target] }];
+  return [...replaced, { kind: "unsure", paths: [source, target] }];
+}
+
 type MoveBody = {
   from: string;
+  /** The reading for the source item in `from`. */
+  fromSeen?: string;
   to: string;
+  /** The reading for the destination folder in `to`. */
+  toSeen?: string;
   leaveLinks?: boolean;
   leaveLinksIn?: string[];
   /**
@@ -73,7 +115,9 @@ const moveBodySchema = {
   required: ["from", "to"],
   properties: {
     from: nestPath,
+    fromSeen: seenProperty.seen,
     to: nestPath,
+    toSeen: seenProperty.seen,
     leaveLinks: { type: "boolean" },
     leaveLinksIn: { type: "array", items: nestPath },
     ifTaken: { enum: ["keep-both", "replace"] },
@@ -143,6 +187,7 @@ function conflictsAnswer(
 
 async function previewAnswer(nest: RegisteredNest, preview: KeptMovePreview): Promise<MovePreview> {
   const { id, from, to, plan, run } = preview;
+  if (preview.done) return { id, from, to, state: "complete", links: null };
   if (run) {
     if (isRunning(preview)) {
       const progress = await readTransferProgress(nest.rootPath, id);
@@ -210,6 +255,7 @@ export async function registerMoveRoutes(
     previews,
     movingNests,
     moves = new NestQueue(),
+    counts = new PathLog(),
     idMaps,
     plan = planContentTransfer,
     execute = executeContentTransfer,
@@ -222,37 +268,69 @@ export async function registerMoveRoutes(
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { body } = request;
         // Refuses a path that leaves the Nest before anything starts, with `outside-root`.
-        const from = resolveContentPath(nest.rootPath, body.from).relativePath;
-        const to = resolveContentPath(nest.rootPath, body.to).relativePath;
+        const sentFrom = resolveContentPath(nest.rootPath, body.from).relativePath;
+        const sentTo = resolveContentPath(nest.rootPath, body.to).relativePath;
         const leaveLinksIn = (body.leaveLinksIn ?? []).map(
           (path) => resolveContentPath(nest.rootPath, path).absolutePath,
         );
-        const ifTaken = transferIfNameTaken(
-          "move",
-          from,
-          to,
-          body.ifTaken,
-          await readDuplicateNames(homePath),
-        );
+        const duplicateNames = await readDuplicateNames(homePath);
+        // Treat paths sent with the same parent as a rename. Keep the item in its current folder
+        // and reject a name that’s already taken.
+        const rename = posix.dirname(sentFrom) === posix.dirname(sentTo);
+        const followed = () => {
+          const from = counts.follow(nest.id, sentFrom, body.fromSeen);
+          const folder = rename
+            ? posix.dirname(from)
+            : counts.follow(nest.id, posix.dirname(sentTo), body.toSeen);
+          return { from, to: posix.join(folder, posix.basename(sentTo)) };
+        };
+        // A reading the log can't follow is refused here, before anything starts.
+        const first = followed();
         const id = createId();
-        const preview = previews.add({ id, nestId: nest.id, from, to });
-        // The plan's own ID is the preview's. A move asks for no other, but any would get its own.
-        const ids = [id];
-        plan("move", nest.rootPath, from, nest.rootPath, to, {
-          idFactory: () => ids.shift() ?? createId(),
-          leaveLinks: body.leaveLinks === true,
-          leaveLinksIn,
-          ifTaken,
-        }).then(
-          (planned) => {
+        const preview = previews.add({ id, nestId: nest.id, ...first });
+        void (async () => {
+          for (let tries = 1; ; tries += 1) {
+            const reading = counts.label(nest.id);
+            const { from, to } = followed();
+            preview.from = from;
+            preview.to = to;
+            // Both paths now point to the same place, so there’s nothing to move.
+            if (posix.normalize(from) === posix.normalize(to)) {
+              preview.done = { label: reading };
+              return;
+            }
+            const ifTaken = transferIfNameTaken("move", from, to, body.ifTaken, duplicateNames);
+            // A Replace choice for the original folder could overwrite a different item at the new
+            // location. If the name is taken there, ask the user to check again.
+            const followedTarget = posix.normalize(to) !== posix.normalize(sentTo);
+            const noReplace = followedTarget && ifTaken === "replace";
+            // The plan's own ID is the preview's. A move asks for no other, but any would get its
+            // own.
+            const ids = [id];
+            const planned = await plan("move", nest.rootPath, from, nest.rootPath, to, {
+              idFactory: () => ids.shift() ?? createId(),
+              leaveLinks: body.leaveLinks === true,
+              leaveLinksIn,
+              ifTaken: noReplace ? undefined : ifTaken,
+            });
+            if (noReplace && planned.status === "conflict") {
+              throw new PathLogError(
+                "reading-stale",
+                "The destination folder moved. Check the item there before replacing it.",
+              );
+            }
+            // Retry if a path changed during planning. Once we reach the limit, the check before
+            // execution still protects both paths.
+            if (counts.label(nest.id) !== reading && tries < PLAN_TRIES) continue;
             // Keep both moves it to the first free "name (2)".
             preview.to = planned.targetPath;
+            preview.reading = reading;
             preview.plan = planned;
-          },
-          (error: unknown) => {
-            preview.error = error;
-          },
-        );
+            return;
+          }
+        })().catch((error: unknown) => {
+          preview.error = error;
+        });
         return reply.code(202).send({ id });
       }),
   );
@@ -264,6 +342,9 @@ export async function registerMoveRoutes(
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const preview = previews.get(nest.id, request.params.id);
         if (!preview) return sendError(reply, 404, "move-not-found");
+        // Use the reading from when the move finished, even if other paths have changed since then.
+        const label = preview.done?.label ?? preview.run?.label;
+        if (label !== undefined) reply.header(MOVE_COUNT_HEADER, label);
         return previewAnswer(nest, preview);
       }),
   );
@@ -303,19 +384,39 @@ export async function registerMoveRoutes(
         preview.run = run;
         // The dialog marks this Nest as busy before its move starts. Earlier moves and title saves
         // still run first.
-        const source = relative(
-          resolve(nest.rootPath),
-          resolve(planned.sourceRootPath, planned.sourcePath),
-        );
+        const source = inNest(nest, planned.sourceRootPath, planned.sourcePath);
+        const target = inNest(nest, planned.targetRootPath, planned.targetPath);
+        // Check both full paths against the reading from before planning. Core checks the rest of
+        // the plan when it runs.
+        const unchanged = (path: string) => {
+          try {
+            return counts.follow(nest.id, path, preview.reading) === path;
+          } catch {
+            return false;
+          }
+        };
         void moves
           .run(
             nest.id,
-            () => execute(planned, { confirmed: true, planId: planned.id, authority: "local-api" }),
-            [source.split(sep).join("/") || "."],
+            async () => {
+              if (!unchanged(source) || !unchanged(target)) throw new MovePathsChangedError();
+              return counts.during(
+                nest.id,
+                () =>
+                  execute(planned, { confirmed: true, planId: planned.id, authority: "local-api" }),
+                {
+                  after: () => idMaps.forget(nest.id),
+                  changes: (result) => moveChanges(source, target, result),
+                  failed: unsureUnlessNothing(source, target),
+                },
+              );
+            },
+            [source],
           )
           .then(
-            (result) => {
-              run.result = result;
+            ({ value, label }) => {
+              run.result = value;
+              run.label = label;
             },
             (error: unknown) => {
               run.error = error;

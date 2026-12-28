@@ -11,14 +11,9 @@ import {
 } from "@nido/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { parseByteRange } from "./byte-range.js";
+import { asked, MOVE_COUNT_HEADER, PathLog, seenProperty, type SeenQuery } from "./path-log.js";
 import { entryProperty, readRootOf, type EntryQuery, type ReadRoot } from "./entry-read.js";
-import {
-  nestParamsSchema,
-  pathSchema,
-  withRegisteredNest,
-  type NestParams,
-  type PathQuery,
-} from "./registered-nest.js";
+import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import {
   readHtmlScripts,
   readWebAudioDetailsLimits,
@@ -29,13 +24,15 @@ import {
 type FileRoutesOptions = {
   homePath: string;
   audioDetailsCache: AudioDetailsCache;
+  counts?: PathLog;
 };
 
-type RawQuery = EntryQuery & {
-  path: string;
-  /** `1` saves the file instead of showing it. */
-  download?: "1";
-};
+type RawQuery = EntryQuery &
+  SeenQuery & {
+    path: string;
+    /** `1` saves the file instead of showing it. */
+    download?: "1";
+  };
 
 const rawQuerySchema = {
   type: "object",
@@ -45,11 +42,22 @@ const rawQuerySchema = {
     path: { type: "string", minLength: 1 },
     download: { type: "string", enum: ["1"] },
     ...entryProperty,
+    ...seenProperty,
   },
 } as const;
 
+/** The archive path and the optional reading that came with it. */
+type PathSeenQuery = { path: string } & SeenQuery;
+
+const pathSeenSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["path"],
+  properties: { path: { type: "string", minLength: 1 }, ...seenProperty },
+} as const;
+
 /** A path, and the trash entry it's read from, if any. */
-type PathEntryQuery = PathQuery & EntryQuery;
+type PathEntryQuery = { path: string } & EntryQuery;
 
 const pathEntrySchema = {
   type: "object",
@@ -57,6 +65,26 @@ const pathEntrySchema = {
   required: ["path"],
   properties: { path: { type: "string", minLength: 1 }, ...entryProperty },
 } as const;
+
+/** The path, its optional reading, and the trash entry to read from, if any. */
+type PathEntrySeenQuery = PathEntryQuery & SeenQuery;
+
+const pathEntrySeenSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["path"],
+  properties: { ...pathEntrySchema.properties, ...seenProperty },
+} as const;
+
+/** Close the stream before retrying if a path change finished while the stream was opening. */
+function stillOpen(stream: { destroy(): void }, still: () => void): void {
+  try {
+    still();
+  } catch (error) {
+    stream.destroy();
+    throw error;
+  }
+}
 
 type TextQuery = EntryQuery & {
   path: string;
@@ -112,10 +140,12 @@ async function sendSealedHtml(
   reply: FastifyReply,
   { root, path }: ReadRoot,
   homePath: string,
+  still: () => void,
 ): Promise<FastifyReply> {
   // Read before opening the file, so a broken settings.json leaves nothing open.
   const scripts = await readHtmlScripts(homePath);
   const file = await openFileBytes(root, path);
+  stillOpen(file.stream, still);
   if (file.mediaType !== "text/html") {
     file.stream.destroy();
     throw new ContentReadError(`Content path is not an HTML file: "${path}"`, "it isn't HTML");
@@ -140,11 +170,13 @@ async function sendAudioCover(
   reply: FastifyReply,
   { root, path }: ReadRoot,
   options: FileRoutesOptions,
+  still: () => void,
 ): Promise<FastifyReply> {
   const limits = await readWebAudioDetailsLimits(options.homePath);
   const { cover, revision } = await readAudioDetails(root, path, limits, {
     cache: options.audioDetailsCache,
   });
+  still();
   if (!cover) {
     throw new ContentInspectError("not-found", `Audio file has no cover art: "${path}"`);
   }
@@ -171,11 +203,14 @@ function encodeFileName(name: string): string {
 
 /** A folder as a zip download, streamed as it's read. */
 async function sendFolderArchive(
-  request: FastifyRequest<{ Querystring: PathQuery }>,
+  request: FastifyRequest,
   reply: FastifyReply,
   nestRoot: string,
+  path: string,
+  still: () => void,
 ): Promise<FastifyReply> {
-  const archive = await openFolderArchive(nestRoot, request.query.path);
+  const archive = await openFolderArchive(nestRoot, path);
+  stillOpen(archive.stream, still);
   reply.headers({
     "content-type": "application/zip",
     "content-disposition": `attachment; filename*=UTF-8''${encodeFileName(archive.name)}`,
@@ -192,6 +227,7 @@ async function sendFileBytes(
   request: FastifyRequest<{ Querystring: RawQuery }>,
   reply: FastifyReply,
   { root, path }: ReadRoot,
+  still: () => void,
 ): Promise<FastifyReply> {
   const { query } = request;
   reply.headers({
@@ -208,6 +244,7 @@ async function sendFileBytes(
       path,
       range !== null && range !== "invalid" ? { range } : {},
     );
+    stillOpen(file.stream, still);
     if (range === "invalid") {
       file.stream.destroy();
       throw new FileBytesError("invalid-range", "Unable to read the Range header.", file.size);
@@ -261,43 +298,44 @@ export async function registerFileRoutes(
   app: FastifyInstance,
   options: FileRoutesOptions,
 ): Promise<void> {
-  const { homePath } = options;
+  const { homePath, counts = new PathLog() } = options;
 
   app.get<{ Params: NestParams; Querystring: RawQuery }>(
     "/v1/nests/:nestId/raw",
     { schema: { params: nestParamsSchema, querystring: rawQuerySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) =>
-        sendFileBytes(
-          request,
-          reply,
-          await readRootOf(nest.rootPath, request.query.path, request.query.entry),
-        ),
+        counts.openAt(nest.id, asked(request.query), async ({ path, label, still }) => {
+          reply.header(MOVE_COUNT_HEADER, label);
+          const read = await readRootOf(nest.rootPath, path, request.query.entry);
+          return sendFileBytes(request, reply, read, still);
+        }),
       ),
   );
 
-  app.get<{ Params: NestParams; Querystring: PathQuery }>(
+  app.get<{ Params: NestParams; Querystring: PathSeenQuery }>(
     "/v1/nests/:nestId/archive",
-    { schema: { params: nestParamsSchema, querystring: pathSchema } },
+    { schema: { params: nestParamsSchema, querystring: pathSeenSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, (nest) =>
-        sendFolderArchive(request, reply, nest.rootPath),
+        counts.openAt(nest.id, request.query, async ({ path, label, still }) => {
+          reply.header(MOVE_COUNT_HEADER, label);
+          return sendFolderArchive(request, reply, nest.rootPath, path, still);
+        }),
       ),
   );
 
-  app.get<{ Params: NestParams; Querystring: PathEntryQuery }>(
+  app.get<{ Params: NestParams; Querystring: PathEntrySeenQuery }>(
     "/v1/nests/:nestId/html-preview",
-    { schema: { params: nestParamsSchema, querystring: pathEntrySchema } },
+    { schema: { params: nestParamsSchema, querystring: pathEntrySeenSchema } },
     async (request, reply) =>
-      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const { path, entry } = request.query;
-        return sendSealedHtml(
-          request,
-          reply,
-          await readRootOf(nest.rootPath, path, entry),
-          homePath,
-        );
-      }),
+      withRegisteredNest(homePath, request.params.nestId, reply, async (nest) =>
+        counts.openAt(nest.id, asked(request.query), async ({ path, label, still }) => {
+          reply.header(MOVE_COUNT_HEADER, label);
+          const read = await readRootOf(nest.rootPath, path, request.query.entry);
+          return sendSealedHtml(request, reply, read, homePath, still);
+        }),
+      ),
   );
 
   app.get<{ Params: NestParams; Querystring: TextQuery }>(
@@ -332,16 +370,16 @@ export async function registerFileRoutes(
       }),
   );
 
-  app.get<{ Params: NestParams; Querystring: PathEntryQuery }>(
+  app.get<{ Params: NestParams; Querystring: PathEntrySeenQuery }>(
     "/v1/nests/:nestId/items/audio-cover",
-    { schema: { params: nestParamsSchema, querystring: pathEntrySchema } },
+    { schema: { params: nestParamsSchema, querystring: pathEntrySeenSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) =>
-        sendAudioCover(
-          reply,
-          await readRootOf(nest.rootPath, request.query.path, request.query.entry),
-          options,
-        ),
+        counts.openAt(nest.id, asked(request.query), async ({ path, label, still }) => {
+          reply.header(MOVE_COUNT_HEADER, label);
+          const read = await readRootOf(nest.rootPath, path, request.query.entry);
+          return sendAudioCover(reply, read, options, still);
+        }),
       ),
   );
 

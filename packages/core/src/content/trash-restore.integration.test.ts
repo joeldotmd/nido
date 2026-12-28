@@ -652,10 +652,12 @@ describe("restoreFromTrash, stops and stale state", () => {
       },
     });
 
-    await trashError(
+    const error = await trashError(
       restoreFromTrash(nest, entry.id, { ...restoreByCli, ifTaken: "replace", fs: failing }),
     );
 
+    // Check that the error reports the original path of the item sent to the trash.
+    expect(error.replaced).toBe("inbox/draft-letter");
     expect(await exists(join(nest, "inbox/draft-letter"))).toBe(false);
     const other = (await listTrash(nest)).find((row) => row.id !== entry.id);
     if (!other) throw new Error("Expected the replaced item in the trash");

@@ -120,7 +120,8 @@ export type ItemDetails = {
 
 /** Several items found by ID at once: each ID asked for, with its item or null when none has it. */
 export type ItemsById = {
-  items: Record<string, ItemDetails | null>;
+  /** Each item carries the reading for its own Nest because a batch can span Nests. */
+  items: Record<string, (ItemDetails & { seen: string }) | null>;
 };
 
 /** An item's stable ID, given or found. */
@@ -708,6 +709,8 @@ export type TextChange = { from: number; to: number; text: string };
 export type PageTitleBody = {
   /** Path to the page's folder before the save. */
   path: string;
+  /** The optional reading that came with `path`. */
+  seen?: string;
   title: string;
 };
 
@@ -787,6 +790,8 @@ export type PageSaveAnswer =
 export type PageRestoreBody = {
   /** Where the Page was. */
   path: string;
+  /** The optional reading that came with `path`. */
+  seen?: string;
   /** The Page's ID. */
   id: string;
   /** The file's text as the editor loaded it, without a BOM. */

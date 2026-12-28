@@ -25,6 +25,7 @@ import {
 } from "./page-field-routes.js";
 import { NestQueue } from "./nest-queue.js";
 import { pageKey, queuedAtPath, type PageQueue } from "./page-queue.js";
+import { MOVE_COUNT_HEADER, PathLog } from "./path-log.js";
 import { PAGE_SAVE_BODY_LIMIT } from "./page-save-routes.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebListSettings } from "./web-settings.js";
@@ -172,6 +173,7 @@ type CollectionSettingsRoutesOptions = {
   pageQueue: PageQueue;
   /** Wait for moves in the Nest before writing the Collection or its items. */
   moves?: NestQueue;
+  counts?: PathLog;
 };
 
 /**
@@ -192,7 +194,7 @@ export async function registerCollectionSettingsRoutes(
   app: FastifyInstance,
   options: CollectionSettingsRoutesOptions,
 ): Promise<void> {
-  const { homePath, idMaps, pageQueue, moves = new NestQueue() } = options;
+  const { homePath, idMaps, pageQueue, moves = new NestQueue(), counts = new PathLog() } = options;
 
   /**
    * Use the original text sent by the client. Otherwise, read it from disk
@@ -279,7 +281,9 @@ export async function registerCollectionSettingsRoutes(
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { body } = request;
+        let label = "";
         const answer = await moves.share(nest.id, async (): Promise<CollectionChangeAnswer> => {
+          label = counts.label(nest.id);
           const { outcome, blocks } = await queuedAtPath(pageQueue, nest, body.path, async () => {
             const outcome = await change(nest, body);
             return {
@@ -289,7 +293,10 @@ export async function registerCollectionSettingsRoutes(
           });
           return outcome.status === "saved" ? { ...outcome, blocks: await blocks } : outcome;
         });
-        return reply.code(ANSWER_STATUS[answer.status]).send(answer);
+        return reply
+          .code(ANSWER_STATUS[answer.status])
+          .header(MOVE_COUNT_HEADER, label)
+          .send(answer);
       }),
   );
 }

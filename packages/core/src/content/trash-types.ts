@@ -173,4 +173,10 @@ export class TrashError extends Error {
     super(message);
     this.name = "TrashError";
   }
+
+  /**
+   * The Nest-relative path of the item sent to the trash before a restore with Replace failed, or
+   * null if no such path is known.
+   */
+  replaced: string | null = null;
 }

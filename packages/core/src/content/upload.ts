@@ -1,5 +1,5 @@
 import { mkdir, open, readdir, rename, rm } from "node:fs/promises";
-import { basename, dirname, join, posix } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { fileErrorCode } from "../filesystem/file-errors.js";
@@ -41,6 +41,7 @@ import type { TransferAuthority } from "./transfer-types.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { moveToTrash } from "./trash.js";
 import { putBackFromTrash } from "./trash-restore.js";
+import { listedName, listedPath } from "../filesystem/listed-name.js";
 
 const UPLOAD_CHOICES = [
   "merge",
@@ -178,6 +179,11 @@ type TrashContext = {
   authority: TransferAuthority;
   journal: UploadJournal;
   now: () => Date;
+  /**
+   * Report the Nest-relative path of each displaced item that stays in the trash, including one we
+   * couldn’t put back.
+   */
+  replaced: (path: string) => void;
 };
 
 /**
@@ -193,8 +199,11 @@ async function replaceWith(
   by: ReplacedItem["by"],
   context: TrashContext,
 ): Promise<ReplacedItem> {
+  // Capture the full path before replacing the item. On a case-insensitive disk, the upload can use
+  // different capitalization for the item or any parent folder.
+  const listed = await listedPath(nodeFileSystem, context.nestRoot, path);
   // Described before it's gone, recorded once the new item has taken its place.
-  const old = await describeReplaced(place, path, by);
+  const old = await describeReplaced(place, listed, by);
   const trashOptions = {
     authority: context.authority,
     now: context.now,
@@ -210,9 +219,13 @@ async function replaceWith(
   try {
     await rename(temp, place);
   } catch (error) {
-    await putBackFromTrash(context.nestRoot, entry.id, trashOptions);
+    await putBackFromTrash(context.nestRoot, entry.id, trashOptions).catch((putBack: unknown) => {
+      context.replaced(listed);
+      throw putBack;
+    });
     throw error;
   }
+  context.replaced(listed);
   return { ...old, trashEntryId: entry.id, digest: await snapshotDigestAt(nodeFileSystem, place) };
 }
 
@@ -260,7 +273,9 @@ async function mergeInto(
       continue;
     }
     if (existing.kind === "directory") {
-      if (child.isDirectory()) await mergeInto(from, to, childPath, replaced, context, progress);
+      // Use the existing subfolder’s spelling for all replacements inside it.
+      const listedChild = posix.join(path, await listedName(nodeFileSystem, place, child.name));
+      if (child.isDirectory()) await mergeInto(from, to, listedChild, replaced, context, progress);
       else progress.leftOut.push(childPath);
       continue;
     }
@@ -321,7 +336,12 @@ async function placeItem(
     changes.added.push(await addedItem(place, path));
     return { name: item.name, path, outcome: "created" };
   }
-  if (choice === "merge") return mergeItem(item, place, path, changes, context, failed);
+  if (choice === "merge") {
+    // Start the merge with the destination folder’s listed name so replaced paths match earlier
+    // listings.
+    const listed = await listedPath(nodeFileSystem, folder.rootPath, path);
+    return mergeItem(item, place, listed, changes, context, failed);
+  }
   if (choice === "replace") {
     changes.replaced.push(await replaceWith(item.temp, place, path, "replace", context));
     return { name: item.name, path, outcome: "replaced" };
@@ -352,6 +372,11 @@ export type ReceiveUploadOptions = {
    * Without this callback, place the files immediately.
    */
   place?: <T>(places: string[], step: () => Promise<T>) => Promise<T>;
+  /**
+   * Report each Nest-relative path where Replace or Merge sent an item to the trash, even if the
+   * upload later fails.
+   */
+  replaced?: (path: string) => void;
 };
 
 /**
@@ -470,7 +495,13 @@ export async function receiveRecordedUpload(
               choice(item.name),
               stillToPlace,
               changes,
-              { nestRoot: folder.rootPath, authority: options.authority, journal, now },
+              {
+                nestRoot: folder.rootPath,
+                authority: options.authority,
+                journal,
+                now,
+                replaced: options.replaced ?? (() => {}),
+              },
               failed,
             );
             if (placed) items.push(placed);

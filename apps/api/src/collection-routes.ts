@@ -2,6 +2,7 @@ import { runCollectionView } from "@nido/core";
 import type { FastifyInstance } from "fastify";
 import { collectionAnswer } from "./collection-answer.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
+import { sendLabelled, type PathLog } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebListSettings, showHiddenProperty, type ShowHiddenQuery } from "./web-settings.js";
 
@@ -22,6 +23,7 @@ const collectionQuerySchema = {
 type CollectionRoutesOptions = {
   homePath: string;
   idMaps: KeptIdMaps;
+  counts: PathLog;
 };
 
 /**
@@ -32,7 +34,8 @@ type CollectionRoutesOptions = {
  * zone. Its items are the ones the Web app's hidden-file settings show; `&showHidden=true` adds the
  * hidden ones. Each of the Collection's definitions comes once, in `collection.fields`; an item's
  * fields name theirs. The view is run at each read; a change to an item reaches the reader as any
- * change does.
+ * change does. The `nido-move-count` header tells the client which title moves the paths in this
+ * Collection already reflect.
  */
 export async function registerCollectionRoutes(
   app: FastifyInstance,
@@ -42,14 +45,16 @@ export async function registerCollectionRoutes(
     "/v1/nests/:nestId/items/collection",
     { schema: { params: nestParamsSchema, querystring: collectionQuerySchema } },
     async (request, reply) =>
-      withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
-        const { path, view, today, showHidden = false } = request.query;
-        const { hidden } = await readWebListSettings(options.homePath, showHidden);
-        // With the Nest's ID map, a copied item comes without the ID it doesn't own.
-        const idMap = await options.idMaps.get(nest);
-        return collectionAnswer(
-          await runCollectionView(nest.rootPath, path, { view, today, hidden, idMap }),
-        );
-      }),
+      withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) =>
+        sendLabelled(reply, options.counts, nest.id, async () => {
+          const { path, view, today, showHidden = false } = request.query;
+          const { hidden } = await readWebListSettings(options.homePath, showHidden);
+          // With the Nest's ID map, a copied item comes without the ID it doesn't own.
+          const idMap = await options.idMaps.get(nest);
+          return collectionAnswer(
+            await runCollectionView(nest.rootPath, path, { view, today, hidden, idMap }),
+          );
+        }),
+      ),
   );
 }

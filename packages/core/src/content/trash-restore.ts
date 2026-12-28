@@ -250,35 +250,42 @@ export async function restoreTrashEntry(
   // 6 and 7. Look at the place, without following a link, and rename the item there.
   let replaced: TrashEntry | null = null;
   let attempt = 0;
-  for (;;) {
-    if (attempt > MAX_RESTORED_NAMES) {
-      throw new TrashError("no-free-name", cannot(path, "every “(restored)” name is taken"));
-    }
-    if (attempt > 0) {
-      place = await resolvePlace(fs, nestRoot, restoredName(path, attempt, isFolder));
-    }
-    if (await taken(place.absolutePath)) {
-      if (options.ifTaken === "keep-both") {
-        attempt += 1;
-        continue;
+  try {
+    for (;;) {
+      if (attempt > MAX_RESTORED_NAMES) {
+        throw new TrashError("no-free-name", cannot(path, "every “(restored)” name is taken"));
       }
-      if (options.ifTaken !== "replace" || replaced) throw nameTaken(path);
-      // Its errors pass through: nothing is restored.
-      replaced = await moveToTrash(nestRoot, place.absolutePath, {
-        authority: options.authority,
-        fs,
-        now,
-      });
-      if (await taken(place.absolutePath)) throw nameTaken(path);
+      if (attempt > 0) {
+        place = await resolvePlace(fs, nestRoot, restoredName(path, attempt, isFolder));
+      }
+      if (await taken(place.absolutePath)) {
+        if (options.ifTaken === "keep-both") {
+          attempt += 1;
+          continue;
+        }
+        if (options.ifTaken !== "replace" || replaced) throw nameTaken(path);
+        // Its errors pass through: nothing is restored.
+        replaced = await moveToTrash(nestRoot, place.absolutePath, {
+          authority: options.authority,
+          fs,
+          now,
+        });
+        if (await taken(place.absolutePath)) throw nameTaken(path);
+      }
+      try {
+        await fs.rename(from, place.absolutePath);
+        break;
+      } catch (error) {
+        if (!isTaken(error)) throw restoreFailure(place.relativePath, error, "rename");
+        if (options.ifTaken !== "keep-both") throw nameTaken(path);
+        attempt += 1;
+      }
     }
-    try {
-      await fs.rename(from, place.absolutePath);
-      break;
-    } catch (error) {
-      if (!isTaken(error)) throw restoreFailure(place.relativePath, error, "rename");
-      if (options.ifTaken !== "keep-both") throw nameTaken(path);
-      attempt += 1;
-    }
+  } catch (error) {
+    // If the restore failed after moving the existing item to the trash, report its path exactly as
+    // the folder listed it. Callers need that spelling to invalidate old references.
+    if (replaced && error instanceof TrashError) error.replaced = replaced.path;
+    throw error;
   }
 
   // The item is back. What follows doesn't undo that: a leftover entry has no item, so it isn't

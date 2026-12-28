@@ -15,6 +15,7 @@ import { createNestChangeHub } from "./nest-change-hub.js";
 import { NestQueue } from "./nest-queue.js";
 import { registerPageFieldRoutes } from "./page-field-routes.js";
 import { createPageQueue, type PageQueue } from "./page-queue.js";
+import { MOVE_COUNT_HEADER, PathLog } from "./path-log.js";
 
 const TASKS = [
   "---",
@@ -124,7 +125,11 @@ async function changeTasks(body: object) {
     revision: revisionOf(await read("Tasks/page.md")),
     change: body,
   });
-  return { status: response.statusCode, outcome: response.json<CollectionChangeOutcome>() };
+  return {
+    status: response.statusCode,
+    outcome: response.json<CollectionChangeOutcome>(),
+    label: response.headers[MOVE_COUNT_HEADER],
+  };
 }
 
 /** Replaces the app with the field and Collection routes alone, sharing `pageQueue`. */
@@ -134,7 +139,8 @@ async function routesSharing(pageQueue: PageQueue, moves?: NestQueue) {
   const headCache = createPageHeadCache();
   const hub = createNestChangeHub();
   app.addHook("preClose", async () => hub.close());
-  const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache));
+  const counts = new PathLog();
+  const idMaps = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache, counts), counts);
   await registerPageFieldRoutes(app, { homePath: home, pageQueue });
   await registerCollectionSettingsRoutes(app, { homePath: home, idMaps, pageQueue, moves });
 }
@@ -550,8 +556,13 @@ describe("POST /v1/nests/:nestId/items/collection/change", () => {
     const home = '# Home\n\n<!-- nido:collection views="Board, All" -->\n[Tasks](Tasks/page.md)\n';
     await writeFile(join(nest.path, "home.md"), home);
 
+    const reading = async () =>
+      (await app.inject({ method: "GET", url: `/v1/nests/${nest.id}/items?path=.` })).headers[
+        MOVE_COUNT_HEADER
+      ];
     const renamed = await changeTasks({ kind: "rename-view", name: "Board", to: "Cards" });
     expect(renamed.status).toBe(200);
+    expect(renamed.label).toBe(await reading());
     expect(renamed.outcome).toMatchObject({
       status: "saved",
       blocks: { updated: ["home.md"], skipped: [], checked: true },
@@ -562,8 +573,12 @@ describe("POST /v1/nests/:nestId/items/collection/change", () => {
     expect(renamed.outcome).toMatchObject({ text, revision: revisionOf(text) });
     expect(await read("home.md")).toBe(home.replace('views="Board, All"', 'views="Cards, All"'));
 
+    await writeFile(join(nest.path, "elsewhere.md"), "# Elsewhere\n");
+    await moveInNido("elsewhere.md", "moved.md");
     const removed = await changeTasks({ kind: "remove-view", name: "All" });
     expect(removed.outcome).toMatchObject({ blocks: { updated: ["home.md"] } });
+    expect(removed.label).toBe(await reading());
+    expect(removed.label).not.toBe(renamed.label);
     expect(await read("home.md")).toBe(home.replace('views="Board, All"', 'views="Cards"'));
 
     // Any other change looks at no block.

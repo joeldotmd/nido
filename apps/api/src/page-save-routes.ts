@@ -27,8 +27,10 @@ import { Ajv } from "ajv";
 import type { FastifyInstance, FastifyReply, FastifyRequest, FastifySchemaCompiler } from "fastify";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { createLookupRefresh, type LookupRefresh } from "./lookup-refresh.js";
+import { posix } from "node:path";
 import { NestQueue } from "./nest-queue.js";
 import { createPageQueue, pageKey, type PageQueue } from "./page-queue.js";
+import { PathLog, PathLogError, seenProperty } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebTableColumnPadding } from "./web-settings.js";
 
@@ -417,6 +419,7 @@ const restoreBodySchema = {
   required: ["path", "id", "startText", "startBom", "edits"],
   properties: {
     path: { type: "string", minLength: 1 },
+    ...seenProperty,
     id: { type: "string", minLength: 1 },
     startText: { type: "string" },
     startBom: { type: "boolean" },
@@ -452,6 +455,7 @@ type PageSaveRoutesOptions = {
   moves?: NestQueue;
   /** The writes to each page, shared with the routes that save a page's fields. */
   pageQueue?: PageQueue;
+  counts?: PathLog;
 };
 
 /**
@@ -476,6 +480,7 @@ export async function registerPageSaveRoutes(
     refresh = createLookupRefresh(),
     moves = new NestQueue(),
     pageQueue = createPageQueue(),
+    counts = new PathLog(),
   } = options;
   const { queued } = pageQueue;
   /** The ID of the item at `path`, or null when nothing is there. */
@@ -624,9 +629,19 @@ export async function registerPageSaveRoutes(
       );
     }
     return moves.share(nest.id, async (): Promise<PageRestoreAnswer> => {
+      // Restore the page under its original name in its parent’s current folder. If we can’t locate
+      // the parent, use the folder in the request. The “Keep both” option prevents the restore from
+      // overwriting another item.
+      const sent = posix.dirname(body.path);
+      let folder = sent;
+      try {
+        folder = counts.follow(nest.id, sent, body.seen);
+      } catch (error) {
+        if (!(error instanceof PathLogError)) throw error;
+      }
       const outcome = await restorePageFile(
         nest.rootPath,
-        body.path,
+        posix.join(folder, posix.basename(body.path)),
         { startText, startBom, edits },
         { parser: mdastParser, tableColumnPadding: await readWebTableColumnPadding(homePath) },
       );

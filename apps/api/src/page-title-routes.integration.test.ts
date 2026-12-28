@@ -35,6 +35,9 @@ import { registerPageSaveRoutes } from "./page-save-routes.js";
 import { registerPageTitleRoutes } from "./page-title-routes.js";
 import { registerUploadRoutes } from "./upload-routes.js";
 import { listenLocally, openEventStream } from "./testing/event-stream.js";
+import { PathLog } from "./path-log.js";
+
+const counts = new PathLog();
 
 let dir = "";
 let homePath = "";
@@ -296,7 +299,7 @@ describe("Title saves and moves in the same Nest", () => {
     // Use the app's shared queue for title changes, text saves, item creation, and uploads.
     const hub = createNestChangeHub();
     const headCache = createPageHeadCache();
-    const kept = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache));
+    const kept = createKeptIdMaps(hub, createKeptCatalogs(hub, headCache, counts), counts);
     app.addHook("preClose", async () => hub.close());
     await registerPageSaveRoutes(app, {
       homePath,
