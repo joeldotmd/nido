@@ -81,6 +81,11 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
   await expect(page.getByText(/^Writing· \d+s$/)).toBeVisible();
   // The two finished replies have Copy, and the running one doesn't yet.
   await expect(page.getByRole("button", { name: /^(Copy|Copied)$/ })).toHaveCount(2);
+  // While the agent works, clearing the draft should hide Send and leave Stop available.
+  await box.fill("Not yet");
+  await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+  await box.fill("");
+  await expect(page.getByRole("button", { name: "Send" })).toBeHidden();
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();

@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * The least an on-screen keyboard takes from the visible part of the page, in CSS pixels: more than
- * a browser's toolbars take, less than any keyboard.
+ * Use the same minimum height in CSS pixels for keyboard overlays and changes in viewport
+ * height so a short toolbar doesn't count as an on-screen keyboard.
  */
-const KEYBOARD_MIN_HEIGHT = 150;
+export const KEYBOARD_MIN_HEIGHT = 150;
 
 /** Input types that take no typing, so focusing one opens no keyboard. */
 const NO_TYPING = new Set([
