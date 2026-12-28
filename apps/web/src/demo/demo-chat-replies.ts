@@ -12,7 +12,7 @@ import type {
   ThreadHead,
   TurnRecord,
 } from "@nido/chats/contract";
-import { textMatches } from "@nido/chats/client";
+import { rowMatches } from "@nido/chats/client";
 import { ChatsLimits } from "@nido/chats/contract";
 import { isChatsEvent } from "@nido/chats/contract/guards";
 import { replayEvents } from "@nido/chats/testing/replay";
@@ -461,7 +461,7 @@ export function searchDemoChat(
 ): ChatSearchAnswer | null {
   const chat = liveChat(thread);
   if (!chat) return null;
-  const rows = new Map<string, { turnId: string; text: string }>();
+  const rows = new Map<string, { turnId: string; kind: string; text: string }>();
   for (const event of [...(demoChatStreams[thread] ?? []), ...chat.log]) {
     if (event.type === "text") {
       const row = rows.get(event.itemId);
@@ -470,11 +470,11 @@ export function searchDemoChat(
       const { item } = event;
       if (item.kind !== "message" && item.kind !== "reply-text") continue;
       if (item.turnId === null) continue;
-      rows.set(item.id, { turnId: item.turnId, text: item.text });
+      rows.set(item.id, { turnId: item.turnId, kind: item.kind, text: item.text });
     }
   }
-  const matches = [...rows].flatMap(([itemId, { turnId, text }]) =>
-    textMatches(text, words).map(({ from, to }, place) => ({
+  const matches = [...rows].flatMap(([itemId, { turnId, kind, text }]) =>
+    rowMatches({ kind, text }, words).map(({ from, to }, place) => ({
       itemId,
       turnId,
       place,

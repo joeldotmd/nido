@@ -108,6 +108,23 @@ describe("useFollowReply", () => {
     scroller.remove();
   });
 
+  it("holds the scroll position at the old end until Latest message resumes following", () => {
+    const { scroller, hook, grow, scrollTo } = showChat();
+    act(() => {
+      scroller.scrollTop = 590;
+      scroller.scrollTop = 600;
+      hook.result.current.stay();
+    });
+    // The browser reports that scroll later.
+    scrollTo(600);
+    grow(300);
+    expect(scroller.scrollTop).toBe(600);
+    expect(hook.result.current.away).toBe(true);
+    act(() => hook.result.current.jump());
+    grow(50);
+    expect(scroller.scrollTop).toBe(950);
+  });
+
   it("jumps to the end and follows again", () => {
     const { scroller, hook, grow, scrollTo } = showChat();
     scrollTo(100);

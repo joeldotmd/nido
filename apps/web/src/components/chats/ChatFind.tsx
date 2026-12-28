@@ -20,7 +20,10 @@ export function ChatFindBar({ find }: { find: ReturnType<typeof useFindInChat> }
         className="absolute end-4 top-4 max-w-[calc(100%-2rem)]"
         onKeyDown={(event) => {
           // The field handles Escape itself. Handle it here when a button has focus.
-          if (event.key === "Escape" && !event.defaultPrevented) find.close();
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          // Keep Escape from also restoring a maximized chat.
+          event.preventDefault();
+          find.close();
         }}
       >
         <SearchRow
@@ -35,7 +38,8 @@ export function ChatFindBar({ find }: { find: ReturnType<typeof useFindInChat> }
           onClose={find.close}
         />
         <div aria-live="polite" className="sr-only">
-          {find.count === "" || find.count === "No matches" ? find.count : `Match ${find.count}`}
+          <div>{/^\d/.test(find.count) ? `Match ${find.count}` : find.count}</div>
+          {find.around === "" ? null : <div>“{find.around}”</div>}
         </div>
       </div>
     </div>
@@ -45,10 +49,11 @@ export function ChatFindBar({ find }: { find: ReturnType<typeof useFindInChat> }
 /** On phones, the chat bar offers Find in a menu, as code files do, without a shortcut key. */
 export function ChatMenu({ onFind }: { onFind(): void }) {
   const finding = useRef(false);
+  const button = useRef<HTMLButtonElement>(null);
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="More actions">
+        <Button ref={button} variant="ghost" size="icon-sm" aria-label="More actions">
           <UiIcon icon="ui.action.more" />
         </Button>
       </DropdownMenuTrigger>
@@ -60,6 +65,8 @@ export function ChatMenu({ onFind }: { onFind(): void }) {
           if (!finding.current) return;
           finding.current = false;
           event.preventDefault();
+          // Return focus to the element that had it before Find opened.
+          button.current?.focus({ preventScroll: true });
           onFind();
         }}
       >

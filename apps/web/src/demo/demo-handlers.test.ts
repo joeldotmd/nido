@@ -364,6 +364,19 @@ describe("demo chat replies", () => {
     vi.useRealTimers();
   });
 
+  it("returns chat matches oldest first and skips the first `after` matches", async () => {
+    const search = async (after: number) =>
+      (await (await fetch(chatUrl(`/search?q=PONG&after=${after}`))).json()) as {
+        total: number;
+        matches: { text: string }[];
+      };
+    const { total, matches } = await search(0);
+    expect(total).toBeGreaterThan(1);
+    expect(matches).toHaveLength(total);
+    expect((await search(1)).matches).toEqual(matches.slice(1));
+    expect((await fetch(chatUrl("/search?q="))).status).toBe(400);
+  });
+
   /** Follows the chat after `after`; `events()` gives what it streamed so far. */
   async function follow(after: number) {
     const response = await fetch(

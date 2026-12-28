@@ -25,6 +25,7 @@ export function useFollowReply(
 ) {
   const [away, setAway] = useState(false);
   const following = useRef(!returning);
+  const stayHere = useRef(() => {});
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -55,6 +56,14 @@ export function useFollowReply(
       following.current = false;
       if (catchingUp !== null) clearTimeout(catchingUp);
       catchingUp = null;
+    };
+
+    stayHere.current = () => {
+      settle();
+      stop();
+      // Ignore the pending scroll event so it doesn’t restart following.
+      top = scroller.scrollTop;
+      update();
     };
 
     // Give useTabScroll up to FOLLOW_MS to restore the tab's place. If the reader
@@ -149,6 +158,7 @@ export function useFollowReply(
     scroller.addEventListener("pointerdown", settle, passive);
     scroller.addEventListener("keydown", settle);
     return () => {
+      stayHere.current = () => {};
       clearTimeout(timer);
       correct(false);
       if (catchingUp !== null) clearTimeout(catchingUp);
@@ -172,6 +182,9 @@ export function useFollowReply(
     setAway(false);
   }, [scrollRef]);
 
+  /** Hold the scroll position even at the end of a growing reply until the reader scrolls down. */
+  const stay = useCallback(() => stayHere.current(), []);
+
   const onBoxKeyDown = useCallback(
     (event: KeyboardEvent) => {
       const scroller = scrollRef.current;
@@ -193,5 +206,5 @@ export function useFollowReply(
     [jump, scrollRef],
   );
 
-  return { away, jump, onBoxKeyDown };
+  return { away, jump, stay, onBoxKeyDown };
 }

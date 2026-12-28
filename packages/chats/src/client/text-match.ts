@@ -26,7 +26,9 @@ function foldWithPlaces(text: string): { folded: string; places: number[] } {
   let folded = "";
   const places: number[] = [];
   for (const { 0: letter, index } of text.matchAll(letters)) {
-    const piece = foldText(letter);
+    // Most letters are plain ASCII. Normalizing each of those made long replies slow to search.
+    const plain = letter.length === 1 && letter < "\u0080";
+    const piece = plain ? letter.toLowerCase() : foldText(letter);
     folded += piece;
     for (let at = 0; at < piece.length; at += 1) places.push(index);
   }

@@ -35,6 +35,7 @@ import { installableAgents, isChatsNotRunning, useChatAgents } from "@/api/chats
 import { WithoutTab } from "@/routes/WithoutTab";
 import { useSettings } from "@/settings/settings-context";
 import { useCommandShortcuts, useShortcutHint } from "../nido/keyboard-shortcuts";
+import { useInPanel } from "../nido/in-panel";
 import { LoadError, loadErrorReason } from "../nido/LoadError";
 import { PanelMaximizeButton } from "../nido/panel-maximize";
 import { openSearch, shownViews } from "../nido/source-search";
@@ -176,9 +177,22 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const boxShows = timeline !== null && agentName !== null;
   useBottomStaysPut(scrollRef, boxShows || !returning);
   // After `useBottomStaysPut`, so its observer has the last word while it follows.
-  const { away, jump, onBoxKeyDown } = useFollowReply(scrollRef, { ready: boxShows, returning });
+  const { away, jump, stay, onBoxKeyDown } = useFollowReply(scrollRef, {
+    ready: boxShows,
+    returning,
+  });
 
-  const find = useFindInChat({ host, chatId, timeline, timelineRef, scrollRef, loadOlder });
+  const inPanel = useInPanel();
+  const find = useFindInChat({
+    host,
+    chatId,
+    timeline,
+    timelineRef,
+    scrollRef,
+    loadOlder,
+    stay,
+    inPanel,
+  });
   const { open: finding, openBar } = find;
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -189,9 +203,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
       openBar();
       return true;
     };
-    shownViews.set(scroller, { inPanel: false, open });
+    shownViews.set(scroller, { inPanel, open });
     return () => void shownViews.delete(scroller);
-  }, [finding, openBar]);
+  }, [finding, openBar, inPanel]);
 
   useEffect(() => {
     if (title === null) return;
@@ -218,7 +232,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
         boxShows ? (
           <div className="relative" onKeyDown={onBoxKeyDown}>
             {away ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-full flex [scrollbar-gutter:stable] justify-center overflow-hidden px-5 pt-2 pb-2 *:pointer-events-auto max-sm:px-4">
+              <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 flex [scrollbar-gutter:stable] justify-center overflow-hidden px-5 pt-2 pb-2 *:pointer-events-auto max-sm:px-4">
                 <JumpToLatest
                   status={status}
                   indicator={indicator}

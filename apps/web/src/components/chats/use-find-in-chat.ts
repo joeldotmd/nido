@@ -1,4 +1,4 @@
-import { searchChat, textMatches, type ChatsHost, type ChatTimeline } from "@nido/chats/client";
+import { rowMatches, searchChat, type ChatsHost, type ChatTimeline } from "@nido/chats/client";
 import type { ChatMatch } from "@nido/chats/contract";
 import type { TimelineHandle } from "@nido/chats/screens";
 import {
@@ -11,13 +11,17 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { markRow } from "./match-marks";
-import { shownMatches } from "./shown-matches";
+import { isMacPlatform } from "../nido/use-show-hidden";
+import { boxesOf, drawMarks, markRow, placeOf, type Mark } from "./match-marks";
+import { shownMatches, wordsAround, type ShownRow } from "./shown-matches";
 
 /** Page size for search results and for requests to load older rows. */
 const PAGE = 200;
 const TYPING_MS = 150;
+/** Minimum distance to draw marks beyond the viewport. */
+const BEYOND = 1_000;
 
+type TextItem = Extract<ChatTimeline["items"][number], { kind: "message" | "reply-text" }>;
 type Found = { words: string; total: number; pages: Map<number, readonly ChatMatch[]> };
 
 const rowIn = (scroller: Element | null, rowId: string) =>
@@ -36,6 +40,8 @@ export function useFindInChat({
   timelineRef,
   scrollRef,
   loadOlder,
+  stay,
+  inPanel,
 }: {
   host: ChatsHost;
   chatId: string;
@@ -43,6 +49,10 @@ export function useFindInChat({
   timelineRef: RefObject<TimelineHandle | null>;
   scrollRef: RefObject<HTMLElement | null>;
   loadOlder(limit?: number): Promise<boolean>;
+  /** Stops following the newest reply, so a match keeps its place while the reply grows. */
+  stay(): void;
+  /** Whether the chat is in a side panel. */
+  inPanel: boolean;
 }) {
   const fieldRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -50,8 +60,13 @@ export function useFindInChat({
   const layerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  /** A fresh object triggers a search even when the same text is selected again. */
+  const [picked, setPicked] = useState<object | null>(null);
   const [found, setFound] = useState<Found | null>(null);
   const [current, setCurrent] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  /** The words around the current match, for screen readers. */
+  const [around, setAround] = useState("");
   const returnTo = useRef<Element | null>(null);
   // Read the latest rows here after waiting for older messages to load.
   const items = useRef(timeline?.items ?? []);
@@ -64,6 +79,7 @@ export function useFindInChat({
   const start = () => {
     running.current.abort();
     running.current = new AbortController();
+    setFailed(false);
     return running.current.signal;
   };
 
@@ -79,38 +95,71 @@ export function useFindInChat({
 
   // Reuse each row's result until its text or the search query changes.
   const matched = useRef({ words: "", rows: new WeakMap<object, boolean>() });
-  const hasMatch = (item: { text: string }, words: string) => {
+  const hasMatch = (item: TextItem, words: string) => {
     if (matched.current.words !== words) matched.current = { words, rows: new WeakMap() };
-    const known = matched.current.rows.get(item) ?? textMatches(item.text, words).length > 0;
+    const known = matched.current.rows.get(item) ?? rowMatches(item, words).length > 0;
     matched.current.rows.set(item, known);
     return known;
   };
 
-  /** Highlight matches in loaded rows and return the box around the current match. */
-  const paint = useEffectEvent((reveal: boolean) => {
-    const layer = layerRef.current;
-    const now = shown.current;
-    if (!layer) return null;
-    const all: HTMLElement[] = [];
-    let at = null;
-    for (const item of now ? items.current : []) {
-      if (item.kind !== "message" && item.kind !== "reply-text") continue;
-      if (!now || !hasMatch(item, now.words)) continue;
-      const row = rowIn(scrollRef.current, item.id);
-      if (!row) continue;
-      const found = shownMatches(row, item.text, now.words);
-      const current = now.match?.itemId === item.id ? found.spans[now.match.place] : null;
-      const { marks, currentBox } = markRow(layer, row, found, current ?? null, reveal);
-      at ??= currentBox;
-      all.push(...marks);
+  // Reuse match positions until the row text, markup, or query changes.
+  const placed = useRef(new WeakMap<Element, { item: object; words: string; row: ShownRow }>());
+  const changes = useRef<MutationObserver | null>(null);
+  /** Invalidate changed rows and report whether anything besides the marks changed. */
+  const forget = useCallback((records: MutationRecord[]) => {
+    const others = records.filter(({ target }) => target !== layerRef.current);
+    for (const { target } of others) {
+      const element = target instanceof Element ? target : target.parentElement;
+      const row = element?.closest("[data-row-id]");
+      if (row) placed.current.delete(row);
     }
-    layer.replaceChildren(...all);
-    return at;
+    return others.length > 0;
+  }, []);
+  const placesIn = (row: Element, item: TextItem, words: string): ShownRow => {
+    forget(changes.current?.takeRecords() ?? []);
+    const known = placed.current.get(row);
+    if (known?.item === item && known.words === words) return known.row;
+    const now = shownMatches(row, item, words);
+    placed.current.set(row, { item, words, row: now });
+    return now;
+  };
+  /** Return the loaded message or reply text and its DOM row for `itemId`. */
+  const loadedRow = (itemId: string) => {
+    const item = items.current.find(({ id }) => id === itemId);
+    const row = rowIn(scrollRef.current, itemId);
+    return row && (item?.kind === "message" || item?.kind === "reply-text") ? { item, row } : null;
+  };
+
+  const paintedAt = useRef(0);
+  const beyond = (scroller: Element) => Math.max(scroller.clientHeight, BEYOND);
+  /** Mark the matches in and near the visible part of the chat. */
+  const paint = useEffectEvent(() => {
+    const layer = layerRef.current;
+    const scroller = scrollRef.current;
+    const now = shown.current;
+    if (!layer || !scroller) return;
+    const all: Mark[] = [];
+    if (now) {
+      const [origin, view] = [layer.getBoundingClientRect(), scroller.getBoundingClientRect()];
+      const zone = { top: view.top - beyond(scroller), bottom: view.bottom + beyond(scroller) };
+      for (const item of items.current) {
+        if (item.kind !== "message" && item.kind !== "reply-text") continue;
+        if (!hasMatch(item, now.words)) continue;
+        const row = rowIn(scroller, item.id);
+        if (!row) continue;
+        const found = placesIn(row, item, now.words);
+        const current = now.match?.itemId === item.id ? found.spans[now.match.place] : null;
+        all.push(...markRow(origin, row, found, current ?? null, zone));
+      }
+    }
+    paintedAt.current = scroller.scrollTop;
+    drawMarks(layer, all);
   });
   const shown = useRef<{ words: string; match: ChatMatch | null } | null>(null);
 
   /** Load the row, expand any enclosing fold, and center the match in the chat. */
   const show = async (from: Found, place: number, signal: AbortSignal) => {
+    const before = current;
     setCurrent(place);
     const match = await matchAt(from, place, signal);
     if (!match || signal.aborted) return;
@@ -118,40 +167,75 @@ export function useFindInChat({
     while (!loaded()) {
       const more = await loadOlder(PAGE);
       if (signal.aborted) return;
-      if (!more && !loaded()) return;
+      if (more || loaded()) continue;
+      // The top row of the chat explains the error.
+      setCurrent(before);
+      setFailed(true);
+      return;
     }
     const scroller = scrollRef.current;
     const rows = timelineRef.current;
     if (!scroller || !rows) return;
-    // Treat navigation like a keypress so new replies won't pull the reader away.
-    scroller.dispatchEvent(new Event("keydown"));
+    // Stop following first, so a reply that grows can't pull the reader away.
+    stay();
     shown.current = { words: from.words, match };
     flushSync(() => rows.showRow(match.itemId, { scroll: false }));
-    const box = paint(true);
-    if (!box) return rows.showRow(match.itemId);
-    const view = scroller.getBoundingClientRect();
-    scroller.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.height / 2);
+    const at = loadedRow(match.itemId);
+    const found = at && placesIn(at.row, at.item, from.words);
+    const span = found?.spans[match.place];
+    setAround(
+      found && span
+        ? wordsAround(found.shown, span)
+        : wordsAround(match.text, { from: match.start, to: match.start + match.length }),
+    );
+    const box = at && found && span ? boxesOf(at.row, found, span, { reveal: true })[0] : null;
+    if (box) {
+      const view = scroller.getBoundingClientRect();
+      scroller.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.height / 2);
+    } else rows.showRow(match.itemId);
+    stay();
+    paint();
   };
 
-  /** Find the first match at or below the current row or viewport top. Fall back to the last. */
+  /**
+   * Start at the current match or the top of the viewport. Use the last match if none
+   * occur at or after that point.
+   */
   const nearest = async (from: Found, signal: AbortSignal) => {
-    const last = from.total - 1;
     const order = new Map(items.current.map(({ id }, place) => [id, place]));
-    const scroller = scrollRef.current;
-    const edge = scroller?.getBoundingClientRect().top ?? 0;
-    const topRow = [...(scroller?.querySelectorAll("[data-row-id]") ?? [])].find(
+    const edge = scrollRef.current?.getBoundingClientRect().top ?? 0;
+    const now = shown.current;
+    const topRow = [...(scrollRef.current?.querySelectorAll("[data-row-id]") ?? [])].find(
       (row) => row.getBoundingClientRect().bottom > edge,
     );
-    const rowId = shown.current?.match?.itemId ?? topRow?.getAttribute("data-row-id");
-    const first = order.get(rowId ?? "") ?? 0;
-    let place = last;
-    for (let each = last; each >= 0 && each > last - PAGE; each -= 1) {
-      const match = await matchAt(from, each, signal);
-      const row = match && order.get(match.itemId);
-      if (row === null || row === undefined || row < first) break;
-      place = each;
+    const rowId = now?.match?.itemId ?? topRow?.getAttribute("data-row-id") ?? "";
+    const first = order.get(rowId) ?? 0;
+    // The first row can start far above the visible part, so look inside it.
+    const at = loadedRow(rowId);
+    let firstPlace = 0;
+    if (at) {
+      const before = now?.match ? placesIn(at.row, at.item, now.words) : null;
+      const start = now?.match ? before?.spans[now.match.place]?.from : undefined;
+      const found = placesIn(at.row, at.item, from.words);
+      const place = found.spans.findIndex(
+        (span) =>
+          span !== null &&
+          (start === undefined
+            ? (placeOf(found, span)?.bottom ?? -Infinity) > edge
+            : span.from >= start),
+      );
+      firstPlace = place === -1 ? Infinity : place;
     }
-    return place;
+    // Matches arrive oldest first, so binary search can skip whole pages.
+    let [low, high] = [0, from.total];
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      const match = await matchAt(from, middle, signal);
+      const row = (match && order.get(match.itemId)) ?? -1;
+      if (row > first || (row === first && (match?.place ?? 0) >= firstPlace)) high = middle;
+      else low = middle + 1;
+    }
+    return Math.min(low, from.total - 1);
   };
 
   const search = async (words: string) => {
@@ -160,7 +244,7 @@ export function useFindInChat({
       setFound(null);
       setCurrent(null);
       shown.current = null;
-      paint(false);
+      paint();
       return;
     }
     try {
@@ -172,11 +256,15 @@ export function useFindInChat({
       setFound(answer);
       setCurrent(place);
       shown.current = { words, match: null };
-      paint(false);
+      paint();
       if (place !== null) await show(answer, place, signal);
     } catch {
-      // Hide the count after a failed search. Enter retries it.
-      if (!signal.aborted) setFound(null);
+      // Enter retries a failed search.
+      if (signal.aborted) return;
+      setFailed(true);
+      setFound(null);
+      shown.current = null;
+      paint();
     }
   };
 
@@ -200,7 +288,12 @@ export function useFindInChat({
           ? total - 1
           : 0
         : (current + (previous ? -1 : 1) + total) % total;
-    show(found, next, start()).catch(() => {});
+    const signal = start();
+    show(found, next, signal).catch(() => {
+      if (signal.aborted) return;
+      setCurrent(current);
+      setFailed(true);
+    });
   };
 
   /** Use the chat selection when Find opens if it fits on one line and is at most 100 characters. */
@@ -208,13 +301,15 @@ export function useFindInChat({
     const selection = document.getSelection();
     const scroller = scrollRef.current;
     const inChat = selection?.anchorNode && scroller?.contains(selection.anchorNode);
-    const picked = inChat ? selection.toString() : "";
-    const words = picked.length <= 100 && !picked.includes("\n") ? picked.trim() : "";
+    const text = inChat ? selection.toString() : "";
+    const words = text.length <= 100 && !text.includes("\n") ? text.trim() : "";
     returnTo.current ??= document.activeElement;
     // Focus the field during the tap so the phone opens its keyboard.
     flushSync(() => {
       setOpen(true);
-      if (words !== "") setQuery(words);
+      if (words === "") return;
+      setQuery(words);
+      setPicked({});
     });
     fieldRef.current?.focus();
     fieldRef.current?.select();
@@ -232,35 +327,49 @@ export function useFindInChat({
     if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
   };
 
-  // Repeat the last search when Find reopens to include any new rows.
+  // Include new rows when Find opens and search selected text when requested.
   const searchOnOpen = useEffectEvent(() => {
     if (query !== "") void search(query);
   });
   useEffect(() => {
+    if (open) searchOnOpen();
+  }, [open, picked]);
+  useEffect(() => {
     if (!open) return;
-    searchOnOpen();
     const scroller = scrollRef.current;
     const layer = layerRef.current;
     if (!scroller || !layer) return;
-    const again = () => void paint(false);
-    // Redraw as rows arrive, grow, expand, or change width, and as code scrolls sideways.
-    const changes = new MutationObserver((records) => {
-      if (records.some(({ target }) => target !== layer)) again();
+    // Redraw at most once per frame when rows appear or resize, code scrolls sideways,
+    // or the chat scrolls beyond the marked area.
+    let frame: number | null = null;
+    const again = () => {
+      frame ??= requestAnimationFrame(() => {
+        frame = null;
+        paint();
+      });
+    };
+    const mutations = new MutationObserver((records) => {
+      if (forget(records)) again();
     });
-    changes.observe(scroller, { childList: true, characterData: true, subtree: true });
+    mutations.observe(scroller, { childList: true, characterData: true, subtree: true });
+    changes.current = mutations;
     const sizes = new ResizeObserver(again);
     for (const content of scroller.children) sizes.observe(content);
     const onScroll = ({ target }: Event) => {
-      if (target !== scroller) again();
+      const moved = Math.abs(scroller.scrollTop - paintedAt.current);
+      if (target !== scroller || moved > beyond(scroller) / 2) again();
     };
     scroller.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return () => {
-      changes.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
+      mutations.disconnect();
+      changes.current = null;
+      placed.current = new WeakMap();
       sizes.disconnect();
       scroller.removeEventListener("scroll", onScroll, { capture: true });
       layer.replaceChildren();
     };
-  }, [open, scrollRef]);
+  }, [open, scrollRef, forget]);
   useEffect(
     () => () => {
       running.current.abort();
@@ -314,8 +423,12 @@ export function useFindInChat({
     const page = scrollRef.current?.parentElement;
     const { target } = event;
     if (event.defaultPrevented || !(target instanceof Element)) return;
-    if (target !== document.body && !page?.contains(target)) return;
-    const again = event.code === "KeyG" && (event.ctrlKey || event.metaKey) && !event.altKey;
+    // The main panel handles shortcuts when the document body has focus.
+    if (target === document.body ? inPanel : !page?.contains(target)) return;
+    const [primary, other] = isMacPlatform()
+      ? [event.metaKey, event.ctrlKey]
+      : [event.ctrlKey, event.metaKey];
+    const again = event.code === "KeyG" && primary && !other && !event.altKey;
     if (event.key !== "F3" && !again) return;
     event.preventDefault();
     if (open && query !== "") step(event.shiftKey);
@@ -329,11 +442,13 @@ export function useFindInChat({
 
   const total = found?.total ?? 0;
   const count =
-    found === null || query === ""
-      ? ""
-      : total === 0
-        ? "No matches"
-        : `${current === null ? 0 : current + 1} of ${total}`;
+    failed && query !== ""
+      ? "Search failed"
+      : found === null || query === ""
+        ? ""
+        : total === 0
+          ? "No matches"
+          : `${current === null ? 0 : current + 1} of ${total}`;
   return {
     open,
     openBar,
@@ -342,6 +457,7 @@ export function useFindInChat({
     onQuery,
     step,
     count,
+    around: found !== null && !failed ? around : "",
     canFind: total > 0,
     fieldRef,
     barRef,

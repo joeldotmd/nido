@@ -78,7 +78,9 @@ test(
     await field.press("Escape");
     await expect(search).toHaveCount(0);
     await expect(marks).toHaveCount(0);
-    if (!phone) await expect(box).toBeFocused();
+    if (phone)
+      await expect(page.getByRole("button", { name: "More actions" }).last()).toBeFocused();
+    else await expect(box).toBeFocused();
 
     // F3 reopens Find with the previous search term.
     await page.keyboard.press("F3");
@@ -91,14 +93,26 @@ test(
       await expect(count).toHaveText("4 of 4", { timeout: 500 });
     }).toPass();
     await expect(bubble(TURNS)).toBeInViewport();
-    await expect(marks).toHaveCount(3);
+    await expect.poll(() => isOn(TURNS)).toBe(true);
+
+    // The match at the end of the chat stays in view while new replies arrive below it.
+    for (let turn = TURNS + 1; turn <= TURNS + 8; turn++) {
+      const sent = await page.request.post(`${chats}/${thread.id}/messages`, {
+        data: message(turn),
+      });
+      expect(sent.ok(), await sent.text()).toBe(true);
+    }
+    await expect(page.getByText(`Message ${TURNS + 8}`, { exact: true })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /Latest message$/ })).toBeVisible();
+    await expect(bubble(TURNS)).toBeInViewport();
     await expect.poll(() => isOn(TURNS)).toBe(true);
 
     // Wrapping to the first match loads the first message in the chat.
     await field.press("Enter");
     await expect(count).toHaveText("1 of 4");
     await expect(bubble(1)).toBeInViewport();
-    await expect(marks).toHaveCount(4);
+    // Only matches in and near the visible part have marks.
+    await expect(marks).toHaveCount(1);
     await expect.poll(() => isOn(1)).toBe(true);
     await expect(page.getByText("Match 1 of 4")).toBeAttached();
 

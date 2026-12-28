@@ -4,7 +4,8 @@ import {
   type ChatSearchAnswer,
   type ChatSearchQuery,
 } from "../../contract";
-import { foldText, textMatches } from "../../client/text-match";
+import { rowMatches, rowWords } from "../../client/reply-words";
+import { foldText } from "../../client/text-match";
 import { arrivedRows, isOpenTurn } from "../engine/recover";
 import { rowId } from "../index/records";
 import type { ChatMoment } from "./timeline-window";
@@ -15,10 +16,6 @@ function countMatches(folded: string, words: string): number {
     count += 1;
   }
   return count;
-}
-
-function rowMatches(text: string, words: string): Pick<ChatMatch, "text" | "start" | "length">[] {
-  return textMatches(text, words).map(({ from, to }) => pieceAround(text, from, to));
 }
 
 // A short query can match a letter with thousands of combining marks. Cap the entire
@@ -60,15 +57,24 @@ export function searchChat(
       if (row.kind !== "message" && row.kind !== "reply-text") continue;
       // Count every row for the total. Only rows that contribute to this page need
       // a map back to the original text.
-      const count = countMatches(foldText(row.text), words);
+      const { text, addresses } = rowWords(row);
+      let count = countMatches(foldText(text), words);
+      for (const { from, to } of addresses) {
+        count += countMatches(foldText(row.text.slice(from, to)), words);
+      }
       const before = total;
       total += count;
       if (total <= after || matches.length === ChatsLimits.searchMatches || count === 0) continue;
-      const found = rowMatches(row.text, words);
-      for (const [nth, match] of found.entries()) {
+      const found = rowMatches(row, words);
+      for (const [nth, { from, to }] of found.entries()) {
         if (before + nth < after || matches.length === ChatsLimits.searchMatches) continue;
         const { id: turnId } = turn.record;
-        matches.push({ itemId: rowId(turnId, place), turnId, place: nth, ...match });
+        matches.push({
+          itemId: rowId(turnId, place),
+          turnId,
+          place: nth,
+          ...pieceAround(row.text, from, to),
+        });
       }
     }
   }

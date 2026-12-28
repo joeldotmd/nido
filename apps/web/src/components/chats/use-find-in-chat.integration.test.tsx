@@ -1,4 +1,4 @@
-import { textMatches } from "@nido/chats/client";
+import { rowMatches } from "@nido/chats/client";
 import { compactId } from "@nido/core/addresses";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
@@ -8,6 +8,7 @@ import { demoAnswers } from "@/demo/demo-answers";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
 import { firstPage, renderNido } from "@/test/render-nido";
+import { resetKeptChats } from "./kept-chats";
 
 const chatId = "CONV-000000000000000000000001";
 const recorded = chatsAnswers.chats[chatId];
@@ -65,14 +66,16 @@ beforeEach(() => {
       const words = new URL(request.url).searchParams.get("q") ?? "";
       const matches = items.flatMap((item) =>
         item.kind === "message" || item.kind === "reply-text"
-          ? textMatches(item.text ?? "", words).map(({ from, to }, place) => ({
-              itemId: item.id,
-              turnId,
-              place,
-              text: (item.text ?? "").slice(from, to),
-              start: 0,
-              length: to - from,
-            }))
+          ? rowMatches({ kind: item.kind, text: item.text ?? "" }, words).map(
+              ({ from, to }, place) => ({
+                itemId: item.id,
+                turnId,
+                place,
+                text: (item.text ?? "").slice(from, to),
+                start: 0,
+                length: to - from,
+              }),
+            )
           : [],
       );
       return HttpResponse.json({ total: matches.length, matches });
@@ -82,6 +85,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetKeptChats();
   Reflect.deleteProperty(Range.prototype, "getClientRects");
   Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   localStorage.clear();
@@ -121,6 +125,7 @@ it("expands folded reply steps to show a match", async () => {
   fireEvent.change(field, { target: { value: "pier" } });
   expect(await screen.findByText("I look for the pier first.")).toBeInTheDocument();
   expect(screen.getByText("Match 1 of 1")).toBeInTheDocument();
+  expect(screen.getByText("“I look for the pier first.”").closest("[aria-live]")).not.toBeNull();
   await waitFor(() => expect(marks()).toEqual(["current"]));
 });
 
@@ -139,4 +144,104 @@ it("lets the browser handle a second Find and restores focus on Escape", async (
   expect(marks()).toEqual([]);
   expect(box).toHaveFocus();
   expect(await openFind()).toHaveValue("harbor");
+});
+
+it("finds a phrase that runs into a link", async () => {
+  await openChat();
+  const field = await openFind();
+  fireEvent.change(field, { target: { value: "see the map" } });
+  expect(await screen.findByText("Match 1 of 1")).toBeInTheDocument();
+  await waitFor(() => expect(marks()).toContain("current"));
+});
+
+it("closes Find on Escape from a button and marks the key as handled", async () => {
+  await openChat();
+  const field = await openFind();
+  fireEvent.change(field, { target: { value: "harbor" } });
+  await screen.findByText(/^[12] of 2$/);
+  const next = screen.getByRole("button", { name: "Find next" });
+  // `fireEvent` returns false when the handler prevents the default action.
+  expect(fireEvent.keyDown(next, { key: "Escape" })).toBe(false);
+  await waitFor(() => expect(screen.queryByRole("search")).toBeNull());
+});
+
+it("starts at the first visible match in a long message", async () => {
+  await openChat();
+  const text = "Where is the harbor?";
+  const long = `${text} ${text} ${text}`;
+  items[0]!.text = long;
+  try {
+    cleanup();
+    resetKeptChats();
+    renderNido(`/n/Personal-${compactId(demoAnswers.nest.id)}/chats/${chatId}`);
+    await screen.findByText(long, {}, firstPage);
+    await screen.findByRole("textbox", { name: /^Message / });
+    // The message's bottom is in view, but its first two matches are above the top edge.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return DOMRect.fromRect({ x: 0, y: this.dataset.rowId ? -40 : 0, width: 400, height: 100 });
+    });
+    Range.prototype.getBoundingClientRect = function (this: Range) {
+      const nth = Math.floor(this.startOffset / (text.length + 1));
+      return DOMRect.fromRect({ x: 10, y: -60 + nth * 40, width: 40, height: 16 });
+    };
+    const field = await openFind();
+    fireEvent.change(field, { target: { value: "harbor" } });
+    expect(await screen.findByText("Match 3 of 4")).toBeInTheDocument();
+  } finally {
+    items[0]!.text = text;
+  }
+});
+
+it("reports a failed search, clears highlights, and retries on Enter", async () => {
+  await openChat();
+  const field = await openFind();
+  fireEvent.change(field, { target: { value: "harbor" } });
+  await waitFor(() => expect(marks()).toHaveLength(2));
+  server.use(
+    http.get("/v1/nests/:nestId/chats/threads/:id/search", () => HttpResponse.error(), {
+      once: true,
+    }),
+  );
+  fireEvent.change(field, { target: { value: "pier" } });
+  expect(await screen.findAllByText("Search failed")).toHaveLength(2);
+  expect(marks()).toEqual([]);
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(await screen.findByText("Match 1 of 1")).toBeInTheDocument();
+});
+
+it("searches for text selected in the chat while Find is open", async () => {
+  await openChat();
+  const field = await openFind();
+  expect(field).toHaveValue("");
+  const text = screen.getByText("Where is the harbor?").firstChild!;
+  document.getSelection()?.setBaseAndExtent(text, 13, text, 19);
+  fireEvent.keyDown(screen.getByText("Where is the harbor?"), { key: "F3", code: "F3" });
+  expect(field).toHaveValue("harbor");
+  expect(await screen.findByText(/^[12] of 2$/)).toBeInTheDocument();
+  document.getSelection()?.removeAllRanges();
+});
+
+it("leaves F3 to the main panel when the side panel lacks focus", async () => {
+  const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
+  const { id } = demoAnswers.nest;
+  const tab = {
+    id: "held",
+    key: chatId,
+    label: "Chat",
+    kind: "page",
+    path: null,
+    href: `${nest}/chats/${chatId}`,
+    panel: "right",
+  };
+  localStorage.setItem(`nido.tabs.${id}`, JSON.stringify([tab]));
+  localStorage.setItem("nido.rightPanel.open", "true");
+  sessionStorage.setItem(`nido.rightPanelTab.${id}`, JSON.stringify("held"));
+  renderNido(nest);
+  const message = await screen.findByText("Where is the harbor?", {}, firstPage);
+  fireEvent.keyDown(document.body, { key: "F3", code: "F3" });
+  expect(screen.queryByRole("search")).toBeNull();
+  fireEvent.keyDown(message, { key: "F3", code: "F3" });
+  expect(await screen.findByRole("search")).toBeInTheDocument();
 });

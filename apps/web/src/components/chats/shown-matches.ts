@@ -1,4 +1,4 @@
-import { textMatches } from "@nido/chats/client";
+import { rowMatches, rowWords, textMatches } from "@nido/chats/client";
 
 const BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, td, th, div";
 /** Skip content outside the message text, including code buttons and screen reader labels. */
@@ -6,9 +6,17 @@ const NOT_TEXT = "button, .sr-only, svg, style, script";
 
 export type Piece = { node: Text; from: number };
 export type Span = { from: number; to: number };
+/**
+ * `spans` has one entry per service match, with null for hidden text.
+ * `ordered` lists each visible span once, from top to bottom.
+ */
+export type ShownRow = { shown: string; pieces: Piece[]; spans: (Span | null)[]; ordered: Span[] };
 
-/** Separate visible blocks with newlines and record each text node’s starting offset. */
-function shownText(row: Element): { text: string; pieces: Piece[] } {
+/**
+ * Separate visible blocks with newlines and record each text node’s starting offset. In a reply,
+ * a line break inside a paragraph shows as a space.
+ */
+function shownText(row: Element, reply: boolean): { text: string; pieces: Piece[] } {
   const pieces: Piece[] = [];
   let text = "";
   let block: Element | null = null;
@@ -25,12 +33,17 @@ function shownText(row: Element): { text: string; pieces: Piece[] } {
     if (pieces.length > 0 && parent !== block) text += "\n";
     block = parent;
     pieces.push({ node, from: text.length });
-    text += node.data;
+    text +=
+      reply && !node.parentElement?.closest("pre") ? node.data.replace(/\n/g, " ") : node.data;
   }
   return { text, pieces };
 }
 
-const AROUND = 40;
+/** How many characters to read out on each side of a match. */
+const BESIDE = 60;
+const AROUND = 80;
+/** Sample fewer than `AROUND` characters to allow for punctuation and spaces. */
+const LETTERS = 30;
 const lettersOnly = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Surrounding letters and digits help distinguish repeated matches in a row. */
@@ -38,8 +51,8 @@ export type Beside = { before: string; after: string };
 
 const besides = (text: string, found: readonly { from: number; to: number }[]): Beside[] =>
   found.map(({ from, to }) => ({
-    before: lettersOnly(text.slice(Math.max(0, from - AROUND), from)),
-    after: lettersOnly(text.slice(to, to + AROUND)),
+    before: lettersOnly(text.slice(Math.max(0, from - AROUND), from)).slice(-LETTERS),
+    after: lettersOnly(text.slice(to, to + AROUND)).slice(0, LETTERS),
   }));
 
 function alike(one: Beside, two: Beside): number {
@@ -62,6 +75,29 @@ export function pairMatches(
   shown: readonly Beside[],
 ): (number | null)[] {
   if (written.length === shown.length) return written.map((_, place) => place);
+  // Pair matches with identical context from both ends first. A single hidden match
+  // would otherwise force us to compare every pair in a long row.
+  const same = (one: Beside | undefined, two: Beside | undefined) =>
+    one !== undefined && one.before === two?.before && one.after === two.after;
+  const shorter = Math.min(written.length, shown.length);
+  let head = 0;
+  while (head < shorter && same(written[head], shown[head])) head += 1;
+  let tail = 0;
+  while (tail < shorter - head && same(written.at(-1 - tail), shown.at(-1 - tail))) tail += 1;
+  const middle = pairByContext(
+    written.slice(head, written.length - tail),
+    shown.slice(head, shown.length - tail),
+  );
+  return [
+    ...written.slice(0, head).map((_, place) => place),
+    ...middle.map((place) => (place === null ? null : place + head)),
+    ...written.slice(written.length - tail).map((_, place) => shown.length - tail + place),
+  ];
+}
+
+function pairByContext(written: readonly Beside[], shown: readonly Beside[]): (number | null)[] {
+  // Skip the table when thousands of matches would make it too large.
+  if (written.length * shown.length > 250_000) return written.map(() => null);
   // best[w][s] holds the highest total score starting at written[w] and shown[s].
   const best = Array.from({ length: written.length + 1 }, () =>
     new Array<number>(shown.length + 1).fill(0),
@@ -87,9 +123,14 @@ export function pairMatches(
   return pairs;
 }
 
-/** Check whether the match falls inside the address in Markdown's `[words](address)`. */
-const inAddress = (text: string, from: number) =>
-  /\]\([^()\n]*$/.test(text.slice(Math.max(0, from - 2_000), from));
+/** One line of text around the match for screen readers. */
+export function wordsAround(text: string, { from, to }: Span): string {
+  let [start, end] = [Math.max(0, from - BESIDE), Math.min(text.length, to + BESIDE)];
+  // Don't start or end inside a word.
+  while (start > 0 && start < from && /\S/.test(text[start - 1] ?? "")) start += 1;
+  while (end < text.length && end > to && /\S/.test(text[end] ?? "")) end -= 1;
+  return text.slice(start, end).replace(/\s+/g, " ").trim();
+}
 
 /** Return the link text span once per match in each link address in `row`. */
 function linksWith(row: Element, pieces: readonly Piece[], words: string): Span[] {
@@ -103,34 +144,33 @@ function linksWith(row: Element, pieces: readonly Piece[], words: string): Span[
     } catch {
       // If the address has invalid encoding, compare it as written.
     }
+    // A bare address is its own link text, so its matches are in the text already.
+    const label = own.map(({ node }) => node.data).join("");
+    if (label !== "" && address.replace(/\/$/, "").endsWith(label.replace(/\/$/, ""))) return [];
     const span = { from: first.from, to: last.from + last.node.length };
     return textMatches(address, words).map(() => span);
   });
 }
 
 /**
- * Map each match of `words` in the row's Markdown `text` to a span in `shown`. Use the link text
- * for matches in a link address and null for matches with no visible text.
+ * Map each match of `words` in the row to a span in `shown`. Use the link text for matches in a
+ * link address and null for matches with no visible text.
  */
 export function shownMatches(
   row: Element,
-  text: string,
+  item: { kind: string; text: string },
   words: string,
-): { shown: string; pieces: Piece[]; spans: (Span | null)[] } {
-  const written = textMatches(text, words);
-  const { text: shown, pieces } = shownText(row);
-  const seen = written.length === 0 ? [] : textMatches(shown, words);
-  // Skip pairwise comparisons when thousands of matches would make the table too large.
-  const places =
-    written.length !== seen.length && written.length * seen.length > 1_000_000
-      ? written.map(() => null)
-      : pairMatches(besides(text, written), besides(shown, seen));
-  let links: Span[] | null = null;
-  const spans = places.map((place, match) => {
-    if (place !== null) return seen[place] ?? null;
-    if (!inAddress(text, written[match]?.from ?? 0)) return null;
-    links ??= linksWith(row, pieces, words);
-    return links.shift() ?? null;
-  });
-  return { shown, pieces, spans };
+): ShownRow {
+  const matches = rowMatches(item, words);
+  const { text: shown, pieces } = shownText(row, item.kind === "reply-text");
+  if (matches.length === 0) return { shown, pieces, spans: [], ordered: [] };
+  const written = matches.flatMap((match) => match.shown ?? []);
+  const seen = textMatches(shown, words);
+  const places = pairMatches(besides(rowWords(item).text, written), besides(shown, seen));
+  const inText = places.map((place) => (place === null ? null : (seen[place] ?? null)));
+  const links = written.length < matches.length ? linksWith(row, pieces, words) : [];
+  const spans = matches.map((match) => (match.shown ? inText : links).shift() ?? null);
+  const once = new Map(spans.flatMap((span) => (span ? [[`${span.from} ${span.to}`, span]] : [])));
+  const ordered = [...once.values()].sort((one, two) => one.from - two.from);
+  return { shown, pieces, spans, ordered };
 }
