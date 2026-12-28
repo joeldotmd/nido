@@ -29,7 +29,7 @@ function setKey(tr: Transaction, position: number, key: string | null, blockId: 
  * the first one's, its items each their own, and an item's text gives its up, as a save reads an
  * item's text as the item.
  */
-function keepKeys(from: number, to: number) {
+export function keepKeys(from: number, to: number) {
   return ({ tr }: CommandProps) => {
     // Each key the document still holds, and whether a block holding it has its ID. A list whose
     // type a key switched loses its key and ID while its first item keeps the key without the ID:
@@ -144,7 +144,7 @@ function asText(tr: Transaction, type: NodeType) {
  * Makes each block the selection touches a `name` block with `attrs`, keeping the rest of its own,
  * its key and ID among them. False where none could be.
  */
-function setBlocks(name: string, attrs: Attrs = {}) {
+export function setBlocks(name: string, attrs: Attrs = {}) {
   return ({ tr }: CommandProps) => {
     const type = tr.doc.type.schema.nodes[name];
     if (type === undefined) return false;

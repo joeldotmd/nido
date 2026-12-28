@@ -99,6 +99,37 @@ test("moves, duplicates, deletes and turns blocks into quotes from the handle's 
   await expect.poll(() => saved(page, file)).toBe(opened);
 });
 
+test("turns a block into another type from the handle's menu", async ({ page, nido }) => {
+  const { file, opened } = await openPage(
+    page,
+    nido,
+    "block-turn-into",
+    `Packing.\n\n${list}\n- Rope\n\nAfter.\n`,
+  );
+  const reads = (...blocks: string[]) =>
+    expect.poll(() => body(page, file)).toBe(`${blocks.join("\n\n")}\n`);
+  const turn = async (words: string, ...names: string[]) => {
+    await openMenu(page, words);
+    await menu(page).getByRole("menuitem", { name: "Turn into" }).click();
+    for (const name of names.slice(0, -1)) await page.getByRole("menuitem", { name }).click();
+    await page.getByRole("menuitemradio", { name: names.at(-1)!, exact: true }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  };
+
+  await endOf(page, "After.");
+  await turn("Packing.", "Headings", "Heading 2");
+  await reads("## Packing.", `${list}\n- Rope`, "After.");
+  expect(await cursorBlock(page)).toBe("Packing.");
+
+  // Only Map changes type. Its nested item, Compass, joins Rope in the list below.
+  await turn("Map", "Text");
+  await reads("## Packing.", "- Boots", "Map", "- Compass\n- Rope", "After.");
+  await page.keyboard.press(`${mod}+z`);
+  await reads("## Packing.", `${list}\n- Rope`, "After.");
+  await page.keyboard.press(`${mod}+z`);
+  await expect.poll(() => saved(page, file)).toBe(opened);
+});
+
 test("an open menu follows its block when the file changes, and closes when it's gone", async ({
   page,
   nido,

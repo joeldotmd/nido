@@ -76,13 +76,13 @@ function bodyOf(block: ProseMirrorNode): readonly ProseMirrorNode[] {
  * paragraph's text, a quote's lines or a whole list as the body, under an empty title, or a
  * heading's words as the title. The note takes the block's key and ID, so the save sends it as the
  * same block and its ID line stays; a quote's lines and a list's items keep their keys. The cursor
- * stays where it was in the text. One undo step of its own.
+ * stays in the same text. One undo restores the original block. Pass `depth` to choose which block
+ * around the cursor becomes a callout.
  */
-export function turnIntoCallout(state: EditorState): Transaction {
+export function turnIntoCallout(state: EditorState, depth = turningBlock(state)): Transaction {
   const { $from } = state.selection;
   const { callout, calloutTitle, blockquote, heading } = state.schema.nodes;
   if (callout === undefined || calloutTitle === undefined) return state.tr;
-  const depth = turningBlock(state);
   const block = $from.node(depth);
   const at = $from.before(depth);
   const { key, blockId } = block.attrs;
