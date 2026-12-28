@@ -3,7 +3,13 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { acquireCatalogLock, catalogLockPath, createId } from "@nido/core";
+import {
+  acquireCatalogLock,
+  catalogLockPath,
+  createId,
+  nestChangesPath,
+  takeNestTurn,
+} from "@nido/core";
 import { copyNestRecords, recordsCopiesFolder } from "./records-copy.js";
 
 let root: string | undefined;
@@ -56,6 +62,19 @@ describe("copyNestRecords", () => {
     const relative = catalogLockPath(nest).slice(join(nest, ".nido").length);
     expect(existsSync(join(copy, ids[0] ?? "", relative))).toBe(false);
     expect(existsSync(join(copy, ids[0] ?? "", "catalog", "index.json"))).toBe(true);
+  });
+
+  test("leaves the tickets of running changes out of the copy", async () => {
+    const { home, stateDir, ids } = await homeWithNests();
+    const nest = join(home, "nests", "nest-0");
+    const turn = await takeNestTurn(nest, { kind: "alone" }, { what: "change" });
+    try {
+      expect(existsSync(nestChangesPath(nest))).toBe(true);
+      const copy = await copyNestRecords(home, stateDir);
+      expect(await readdir(join(copy, ids[0] ?? "", "catalog"))).toEqual(["index.json"]);
+    } finally {
+      await turn.release();
+    }
   });
 
   test("says which Nest it couldn't back up, and why", async () => {

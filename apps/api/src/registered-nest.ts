@@ -31,6 +31,11 @@ async function resolveNest(homePath: string, nestId: string) {
   return nests.find((nest) => nest.id === nestId) ?? null;
 }
 
+/** Return null if the Home has no Nest registered under this ID. */
+export async function nestRootOf(homePath: string, nestId: string): Promise<string | null> {
+  return (await resolveNest(homePath, nestId))?.rootPath ?? null;
+}
+
 /** Answers 404 `nest-not-found`. */
 export function nestNotFound(reply: FastifyReply): FastifyReply {
   return reply.code(404).send({ error: { code: "nest-not-found" } });

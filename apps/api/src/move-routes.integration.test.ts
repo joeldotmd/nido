@@ -145,6 +145,21 @@ async function homeState(): Promise<Record<string, string>> {
   return state;
 }
 
+/** Even a blocked move can create the ticket folder and change its parent folders' timestamps. */
+function withoutTickets(state: Record<string, string>): Record<string, string> {
+  const nido = join(nest.path, ".nido");
+  const tickets = join(nido, "catalog", "changes");
+  return Object.fromEntries(
+    Object.entries(state).filter(
+      ([path]) =>
+        path !== nido &&
+        path !== join(nido, "catalog") &&
+        path !== tickets &&
+        !path.startsWith(tickets + sep),
+    ),
+  );
+}
+
 describe("POST /v1/nests/:nestId/moves", () => {
   test("previews a move with its links, and writes nothing", async () => {
     const before = await homeState();
@@ -572,7 +587,7 @@ describe("POST /v1/nests/:nestId/moves/:id/run", () => {
   test("is blocked by a file changed after the preview, and moves nothing", async () => {
     const ready = await preview({ from: "trip", to: "archive/trip" });
     await writeFile(join(nest.path, "inbox/kept.md"), "[[trip/plan]] and more\n");
-    const before = await homeState();
+    const before = withoutTickets(await homeState());
 
     expect((await runMove(ready.id)).statusCode).toBe(202);
     const blocked = await finished(ready.id);
@@ -581,7 +596,7 @@ describe("POST /v1/nests/:nestId/moves/:id/run", () => {
       conflicts: [{ code: "stale-links", reason: "links-changed", path: "inbox/kept.md" }],
     });
     expect(JSON.stringify(blocked)).not.toContain(dir);
-    expect(await homeState()).toEqual(before);
+    expect(withoutTickets(await homeState())).toEqual(before);
   });
 
   test("refuses a second run of the same move", async () => {

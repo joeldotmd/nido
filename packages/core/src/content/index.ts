@@ -54,6 +54,17 @@ export {
   type ItemLookupFileSystem,
   type MissingItem,
 } from "./item-lookup.js";
+export { cleanNestTurn, nestTurnWaits, type QueuedNestTurn } from "./nest-turn-rule.js";
+export { nestChangesPath } from "./nest-turn-tickets.js";
+export type {
+  ChangeAhead,
+  ChangeWord,
+  HeldNestTurn,
+  NestTurn,
+  NestTurnOptions,
+  NestTurnSource,
+} from "./nest-turn-types.js";
+export { NestTurnError, takeNestTurn, withNestTurn, withNestTurns } from "./nest-turns.js";
 export { listProjects } from "./projects.js";
 export { listPagesByFolder, type ListPagesOptions } from "./pages.js";
 export {

@@ -140,6 +140,21 @@ describe("a file system that refuses", () => {
     expect(await readdir(folder)).toEqual([]);
   });
 
+  test("to remove a lock once is tried again, so the next caller gets it", async () => {
+    const remove = refusing(nodeFileSystem.remove, "EACCES", 1);
+    const fs: ProcessLockFileSystem = {
+      ...nodeFileSystem,
+      remove: (path) => (path === lockPath() ? remove(path) : nodeFileSystem.remove(path)),
+    };
+    const release = await takeProcessLock(lockPath(), { fs, timeoutMs: 1000, platform: "linux" });
+    await release?.();
+    expect(await readdir(folder)).toEqual(["lock.json"]);
+    const next = await take(5000);
+    expect(next).not.toBeNull();
+    await next?.();
+    expect(await readdir(folder)).toEqual([]);
+  });
+
   test("a lock Windows never allows fails with its own error", async () => {
     const error = await takeProcessLock(lockPath(), {
       fs: inUse(Infinity),

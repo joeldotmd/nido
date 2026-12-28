@@ -46,6 +46,30 @@ Nido never writes in `.nido` or a `.git` on the user's behalf. One exception: wh
 
 Repository references and physical repository location are separate concerns.
 
+## Taking turns in a Nest
+
+**Current State**
+
+The API uses Core's turns for saves, uploads, moves, and other whole-Nest changes. The CLI and the background monitor don't take turns yet.
+
+If paths can change while you wait, pass `takeNestTurn` or `withNestTurn` a function that returns the current turn and never throws. Use the paths Core grants for the whole change. Check the paths again before starting.
+
+Never wait in the API's queue while holding the turn you just received. If a local task blocks you or the paths changed, release the turn, wait until nothing local blocks you, then ask Core again. The new request takes a new place in Core's queue.
+
+If moves keep interrupting a read, use `hold` to reserve a place in the API's in-memory queue for the final attempt. Reads never write tickets or wait for other programs.
+
+If the Nest lookup fails, use the API's in-memory queue. Otherwise, fall back only if Core rejects the request with `NestTurnError` before the task starts. Once the task starts, propagate any error without retrying the change.
+
+A failed ticket or lock write doesn't always end the wait. If Core can still see a live change blocking an existing ticket, let Core keep waiting. In the API's queue, skip changes still waiting in Core to avoid a deadlock.
+
+Use Core's `withNestTurn` around the whole action, never in a helper another action calls. Only programs that ask for a turn on the same computer coordinate with each other. Use `takeNestTurn` when holding a turn for another process and release it in `finally`.
+
+Inside a `withNestTurn` or `withNestTurns` callback, requesting another turn throws unless an upload is placing files inside its receiving folder. For several Nests, use `withNestTurns` so every caller takes turns in the same order.
+
+Take the turn first, then the transfer or trash entry lock, the item ID lock, the catalog lock, and the file lock. Never ask for a turn while holding any of those locks.
+
+Never take a turn away from a live process, even if it hangs. Once the process exits, the next change waiting on its ticket removes it. Core sets no time limit and prints no waiting message. Pass an `AbortSignal` to cancel the wait. Cancellation rejects the request with the signal's reason.
+
 ## Atomicity and Recovery
 
 Use atomic/recoverable patterns where feasible:
