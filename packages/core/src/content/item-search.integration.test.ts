@@ -199,6 +199,21 @@ describe("finding items without a Nest catalog", () => {
     }
   });
 
+  test("skips a page deleted just before the search reads its text", async () => {
+    const folder = join(dir, "deleting");
+    await mkdir(folder);
+    for (const name of ["a.md", "b.md"]) await writeFile(join(folder, name), "Text\n");
+    const fs = {
+      ...nodeFileSystem,
+      describe: async (path: string) => {
+        const details = await nodeFileSystem.describe(path);
+        if (path === join(folder, "a.md")) await rm(path, { force: true });
+        return details;
+      },
+    };
+    expect(paths(await search({ folder }, pattern("*.md"), { fs }))).toEqual(["b.md"]);
+  });
+
   test("reports an unclosed bracket and rejects a zero result limit", async () => {
     expect(await findItems({ folder: shop }, pattern("src/[ab*"))).toEqual({
       status: "invalid-pattern",

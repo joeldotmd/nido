@@ -1,5 +1,5 @@
 import { join, posix, resolve } from "node:path";
-import { isPermissionError } from "../filesystem/file-errors.js";
+import { isMissingPathError, isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem, type FileSystemDetails } from "../filesystem/filesystem.js";
 import {
   classifyCatalogEntries,
@@ -280,7 +280,8 @@ async function summarizeFolderItems(
       // A page can declare an ID, but only a Nest can confirm it.
       if (item) items.push({ ...item.summary, id: null });
     } catch (error) {
-      if (!(error instanceof ContentInspectError) && !isPermissionError(error)) throw error;
+      if (error instanceof ContentInspectError) continue;
+      if (!isPermissionError(error) && !isMissingPathError(error)) throw error;
     }
   }
   return items;
