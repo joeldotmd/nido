@@ -158,6 +158,11 @@ function LineMark({ kind }: { kind: InstallLine["kind"] }) {
   }
 }
 
+/** Screen readers announce “Downloading” once and skip the changing numbers. */
+export function LineCount({ line }: { line: InstallLine | undefined }) {
+  return line?.count === undefined ? null : <span aria-live="off"> {line.count}</span>;
+}
+
 /** The seconds' timer: a new time each second while the install runs. */
 export function useNow(running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
@@ -263,6 +268,7 @@ export function InstallRowLayout({
             ) : null}
             <span className="min-w-0 break-words">
               <WithCode text={line.text} />
+              <LineCount line={line} />
             </span>
           </li>
         ))}

@@ -1,3 +1,4 @@
+import { formatDuration } from "@nido/core/durations";
 import type { SpeechInstallEnd, SpeechInstallEvent, SpeechModel } from "../contract";
 import { failureText, megabytes, type InstallView } from "./install-view";
 
@@ -13,6 +14,7 @@ export function speechProgressFrom(
   event: SpeechInstallEvent,
   receivedAt: number,
 ): SpeechInstallProgress {
+  if (event.type === "removed") return { kind: "none" };
   if (event.type === "install-ended") return { kind: "ended", end: event.end };
   const { bytes, totalBytes } = event.step;
   return { kind: "running", bytes, totalBytes, startedAt: receivedAt - event.elapsedMs };
@@ -34,11 +36,14 @@ export function speechInstallView(
   if (progress.kind === "running") {
     const seconds = Math.max(0, Math.floor((now - progress.startedAt) / 1000));
     const done = Math.round(progress.bytes / 1_000_000);
-    const text = `Downloading ${done} of ${megabytes(progress.totalBytes)}…`;
+    const total = megabytes(progress.totalBytes);
+    const count = total.endsWith("GB")
+      ? `${(done / 1_000).toFixed(1)} of ${total}…`
+      : `${done} of ${total}…`;
     return {
-      status: `Installing · ${seconds}s`,
+      status: `Installing · ${formatDuration(seconds * 1_000).text}`,
       action: cancel,
-      lines: [{ kind: "working", text }],
+      lines: [{ kind: "working", text: "Downloading", count }],
     };
   }
   if (progress.kind === "ended" && progress.end.kind === "installed") {

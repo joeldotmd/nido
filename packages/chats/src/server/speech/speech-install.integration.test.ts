@@ -286,6 +286,35 @@ test("replaces the runtime without downloading the model again", async () => {
   expect(await names(path.dirname(places().runtime("1.0.0")))).toEqual([fake.runtime.version]);
 });
 
+test("refuses installs with too little memory but still reports installed models", async () => {
+  const [entry] = Object.values(fake.models);
+  const models = { [testModel]: { ...entry!, memoryBytes: 1_500 } };
+  const small = speechInstalls({ models, totalMemory: () => 1_499 });
+  expect((await small.answer()).supported).toBe(false);
+  const refused = await small.install(testModel).catch((error: unknown) => error);
+  expect(refused).toMatchObject({ code: "speech-not-supported" });
+  expect(fake.paths).toEqual([]);
+
+  // Install at the limit, then check the same Home with less memory.
+  await install(speechInstalls({ models, totalMemory: () => 1_500 }));
+  expect((await small.answer()).supported).toBe(true);
+});
+
+test("caches the installed size and reports model removal", async () => {
+  const installs = speechInstalls();
+  await install(installs);
+  const before = (await installs.answer()).models[0]?.installedBytes;
+  // A fresh scan would include the extra file.
+  await writeFile(path.join(places().model(testModel), "extra"), "extra");
+  expect((await installs.answer()).models[0]?.installedBytes).toBe(before!);
+  const events: SpeechInstallEvent[] = [];
+  installs.follow((event) => events.push(SpeechInstallEventSchema.parse(event)));
+  await installs.remove(testModel);
+  expect(events).toEqual([{ type: "removed", modelId: testModel }]);
+  await install(installs);
+  expect((await installs.answer()).models[0]?.installedBytes).toBe(before!);
+});
+
 test("downloads a saved file again if it fails verification", async () => {
   const download = path.join(places().folder, `.download-${testModel}`);
   await mkdir(download, { recursive: true });

@@ -23,7 +23,7 @@ import {
 } from "react";
 import { joinWords, keyboardOverlay, overlayKeyboard } from "../client";
 import { DictateButton, DictatingBox, dictationProblemLines, type BoxDictation } from "./Dictation";
-import { DictationInstallCard } from "./DictationInstall";
+import { DictationInstallCard, doubleClickMs } from "./DictationInstall";
 
 /** Why a send failed, in the server's or the app's own words. */
 const reasonOf = (error: unknown) =>
@@ -43,9 +43,6 @@ function phoneTextLimit(covered: number): CSSProperties {
 /** Match the height of a single line to the buttons so the text stays vertically aligned. */
 const fieldClassName =
   "text-field max-h-[calc(7lh+var(--control-height))] min-w-0 px-2.5 py-[calc((var(--control-height)-1lh)/2)] max-sm:max-h-(--phone-text-max)";
-
-/** Ignore a second click when one button replaces another under the pointer. */
-const doubleClickMs = 500;
 
 /**
  * The page owns the draft. Pass its text in `text` and update it through `onTextChange`.
@@ -197,6 +194,8 @@ export function MessageBox({
 
   const dictating = dictation !== null && dictation.state.phase !== "idle";
   const [dictated, setDictated] = useState(false);
+  const installId = useId();
+  const [openedByKey, setOpenedByKey] = useState(false);
   // Dictate and Stop dictating appear in the same spot. Without a delay, a double-click
   // would undo itself.
   const switchedAt = useRef(-Infinity);
@@ -272,7 +271,14 @@ export function MessageBox({
       className="flex flex-col gap-1.5"
       style={keyboardHeight > 0 ? { paddingBottom: keyboardHeight } : undefined}
     >
-      {!dictating && dictation?.install ? <DictationInstallCard {...dictation.install} /> : null}
+      {!dictating && dictation?.install ? (
+        <DictationInstallCard
+          id={installId}
+          focusButton={openedByKey}
+          install={dictation.install}
+          onFocusLost={() => frame.current?.querySelector<HTMLElement>("[data-dictate]")?.focus()}
+        />
+      ) : null}
       <div
         ref={frame}
         // Let the frame take focus when the browser doesn't focus a clicked button.
@@ -376,7 +382,9 @@ export function MessageBox({
               {dictation ? (
                 <DictateButton
                   expanded={dictation.install !== null || undefined}
-                  onClick={() => {
+                  controls={dictation.install === null ? undefined : installId}
+                  onClick={(byKey) => {
+                    setOpenedByKey(byKey);
                     if (settled()) dictation.start();
                   }}
                 />

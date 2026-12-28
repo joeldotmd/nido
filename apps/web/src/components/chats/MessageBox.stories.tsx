@@ -550,7 +550,7 @@ export const DictationInstalling: Story = {
   },
   play: async ({ canvasElement, args }) => {
     const card = installCard(canvasElement);
-    await expect(card.getByText("Downloading 212 of 717 MB…")).toBeVisible();
+    await expect(card.getByRole("status")).toHaveTextContent("Downloading 212 of 717 MB…");
     await expect(within(canvasElement).getByRole("textbox")).toBeEnabled();
     await userEvent.click(card.getByRole("button", { name: "Cancel" }));
     await expect(args.dictation?.install?.onCancel).toHaveBeenCalledOnce();

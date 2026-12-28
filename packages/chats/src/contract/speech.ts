@@ -31,7 +31,7 @@ export type SpeechModel = z.infer<typeof SpeechModelSchema>;
 
 /** Every speech model route returns the current catalog and install status. */
 export const SpeechAnswerSchema = z.strictObject({
-  /** Whether the runtime has a package for this computer. */
+  /** The runtime must support this computer, and at least one model must fit in memory or be installed. */
   supported: z.boolean(),
   /** The installed model that dictation uses. */
   inUse: SpeechModelIdSchema.nullable(),
@@ -86,5 +86,7 @@ export const SpeechInstallEventSchema = z.discriminatedUnion("type", [
     step: SpeechInstallStepSchema,
   }),
   z.strictObject({ ...installBase, type: z.literal("install-ended"), end: SpeechInstallEndSchema }),
+  /** Other windows need to refresh their model lists after removal. */
+  z.strictObject({ type: z.literal("removed"), modelId: SpeechModelIdSchema }),
 ]);
 export type SpeechInstallEvent = z.infer<typeof SpeechInstallEventSchema>;

@@ -425,6 +425,12 @@ const cases: Case[] = [
     },
     guard: isSpeechInstallEvent,
   },
+  {
+    name: "speech model removal",
+    schema: SpeechInstallEventSchema,
+    value: { type: "removed", modelId: "sample-model" },
+    guard: isSpeechInstallEvent,
+  },
   ...installEvents.map((event) => ({
     name: `${event.type} ${"step" in event ? event.step.kind : event.end.kind} event`,
     schema: AgentInstallEventSchema,

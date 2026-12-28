@@ -4,7 +4,7 @@ test.use({
   launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] },
 });
 
-test("installs dictation and adds speech to a typed draft", layout, async ({ page, nido }) => {
+test("installs dictation, dictates, and removes the model", layout, async ({ page, nido }) => {
   const box = page.getByRole("textbox", { name: "Message Fake agent" });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const card = page.getByRole("region", { name: "Dictation" });
@@ -34,4 +34,16 @@ test("installs dictation and adds speech to a typed draft", layout, async ({ pag
   await page.waitForTimeout(600);
   await button("Stop dictating").click();
   await expect(box).toHaveValue("Typed first. Dictated words.");
+
+  await page.keyboard.press("Control+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Chats", exact: true }).click();
+  await settings.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(settings.getByText("Not installed")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+  // Dictate ignores clicks for 500ms after dictation stops. A fast run can return from Settings before then, so we wait.
+  await page.waitForTimeout(600);
+  await button("Dictate").click();
+  await expect(card).toContainText("Not installed");
 });

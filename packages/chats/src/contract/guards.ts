@@ -560,14 +560,9 @@ const isSpeechInstallStep = (value: unknown): value is SpeechInstallStep =>
   isCount(value.totalBytes);
 
 export function isSpeechInstallEvent(value: unknown): value is SpeechInstallEvent {
-  if (
-    !isRecord(value) ||
-    !isString(value.modelId) ||
-    !isString(value.startedAt) ||
-    !isCount(value.elapsedMs)
-  ) {
-    return false;
-  }
+  if (!isRecord(value) || !isString(value.modelId)) return false;
+  if (value.type === "removed") return true;
+  if (!isString(value.startedAt) || !isCount(value.elapsedMs)) return false;
   if (value.type === "install-step") return isSpeechInstallStep(value.step);
   return value.type === "install-ended" && isSpeechInstallEnd(value.end);
 }

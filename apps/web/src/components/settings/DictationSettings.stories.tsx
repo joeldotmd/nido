@@ -1,8 +1,8 @@
-import type { SpeechAnswer, SpeechModel } from "@nido/chats/contract";
+import type { SpeechAnswer, SpeechInstallEvent, SpeechModel } from "@nido/chats/contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, userEvent, within } from "storybook/test";
-import { resetSpeechInstallProgress } from "@/api/speech-installs";
+import { followSpeechInstall, resetSpeechInstallProgress } from "@/api/speech-installs";
 import { DictationSettings } from "./DictationSettings";
 
 const model: SpeechModel = {
@@ -53,7 +53,8 @@ export const Installed: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("720 MB")).toBeVisible();
     await expect(canvas.getByText(/^Speech model: Parakeet TDT 0\.6B v3 by NVIDIA/)).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
+    // The second click on Remove must not reinstall the model.
+    await userEvent.dblClick(canvas.getByRole("button", { name: "Remove" }));
     await expect(await canvas.findByText("Not installed")).toBeVisible();
     await expect(canvas.getByText("About 700 MB")).toBeVisible();
   },
@@ -73,8 +74,55 @@ export const NotInstalled: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole("button", { name: "Install" }));
     await expect(canvas.getByText(/^Installing · \d+s$/)).toBeVisible();
-    await expect(canvas.getByText("Downloading 0 of 717 MB…")).toBeVisible();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Downloading 0 of 717 MB…");
     await expect(canvas.getByRole("button", { name: "Cancel" })).toBeVisible();
+  },
+};
+
+const event = { modelId: model.id, startedAt: "2026-12-28T08:00:00.000Z", elapsedMs: 48_000 };
+const after = (change: SpeechInstallEvent) => () => {
+  resetSpeechInstallProgress();
+  followSpeechInstall(change);
+};
+
+/** Screen readers announce “Downloading” once as the numbers change. */
+export const Installing: Story = {
+  beforeEach: after({
+    ...event,
+    type: "install-step",
+    step: { kind: "downloading", bytes: 212_000_000, totalBytes: 716_514_953 },
+  }),
+  parameters: { demoHandlers: [speech(notInstalled)] },
+  play: async ({ canvasElement }) => {
+    const status = await within(canvasElement).findByRole("status");
+    await expect(status).toHaveTextContent("Downloading 212 of 717 MB…");
+    await expect(within(status).getByText("212 of 717 MB…")).toHaveAttribute("aria-live", "off");
+  },
+};
+
+/** If verification fails, the row explains why and offers Try again. */
+export const InstallFailed: Story = {
+  beforeEach: after({
+    ...event,
+    type: "install-ended",
+    end: { kind: "failed", reason: "integrity" },
+  }),
+  parameters: { demoHandlers: [speech(notInstalled)] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Download failed verification.");
+  },
+};
+
+/** After you cancel, the row shows “Installation canceled.” and offers Install again. */
+export const InstallCanceled: Story = {
+  beforeEach: after({ ...event, type: "install-ended", end: { kind: "canceled" } }),
+  parameters: { demoHandlers: [speech(notInstalled)] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("button", { name: "Install" })).toBeVisible();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Installation canceled.");
   },
 };
 
@@ -99,7 +147,7 @@ export const RemoveFails: Story = {
   },
 };
 
-/** Without a runtime package for this computer, Settings explains that dictation is unavailable and shows no button. */
+/** On unsupported computers, Settings shows a message without an Install button. */
 export const NotSupported: Story = {
   parameters: { demoHandlers: [speech({ supported: false, inUse: null, models: [model] })] },
   play: async ({ canvasElement }) => {

@@ -158,9 +158,19 @@ describe("a chat in its tab", () => {
     await new Promise((done) => setTimeout(done, 600));
     fireEvent.click(mic);
     const card = await screen.findByRole("region", { name: "Dictation" });
-    fireEvent.click(within(card).getByRole("button", { name: "Install" }));
+    expect(mic).toHaveAttribute("aria-controls", card.id);
+    const install = within(card).getByRole("button", { name: "Install" });
+    expect(install).toHaveFocus();
+    await new Promise((done) => setTimeout(done, 600));
+    fireEvent.click(install);
     expect(card.textContent).toMatch(/Installing · 0s.*Downloading 0 of 716 MB…/);
+    // Double-clicking Install should leave the download running.
     fireEvent.click(within(card).getByRole("button", { name: "Cancel" }));
+    await new Promise((done) => setTimeout(done, 600));
+    expect(requests).toHaveLength(1);
+    const cancel = within(card).getByRole("button", { name: "Cancel" });
+    cancel.focus();
+    fireEvent.click(cancel);
     await waitFor(() => expect(requests).toEqual(['POST {"fromScreen":true}', "DELETE {}"]));
 
     answer = { supported: true, inUse: model.id, models: [{ ...model, state: "installed" }] };
@@ -176,7 +186,65 @@ describe("a chat in its tab", () => {
       }),
     );
     expect(card).toHaveTextContent("Dictation is ready.");
+    expect(mic).toHaveFocus();
     await waitForElementToBeRemoved(card, { timeout: 5_000 });
+  });
+
+  it("catches up after a hidden tab misses the end of a dictation install", async () => {
+    const model = {
+      id: "sample-model",
+      name: "Sample",
+      maker: "Sample",
+      license: "MIT",
+      credit: null,
+      downloadBytes: 716_000_000,
+      installedBytes: null,
+      languages: ["English"],
+      state: "installing",
+    };
+    let answer: object = { supported: true, inUse: null, models: [model] };
+    server.use(http.get("/v1/chats/speech", () => HttpResponse.json(answer)));
+    vi.stubGlobal("AudioWorkletNode", class {});
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {} });
+    vi.stubGlobal("isSecureContext", true);
+    renderNido(`${nest}/chats/${chatId}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Dictate" }, firstPage));
+    const card = await screen.findByRole("region", { name: "Dictation" });
+    // The simulated click has detail 0, just like a keyboard click.
+    expect(within(card).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    const stream = () =>
+      FakeEventSource.instances.findLast(({ url }) => url === "/v1/chats/agents/events");
+    act(() =>
+      stream()?.emit("speech-install", {
+        modelId: model.id,
+        startedAt: "2026-12-28T08:00:00.000Z",
+        elapsedMs: 1_000,
+        type: "install-step",
+        step: { kind: "downloading", bytes: 212_000_000, totalBytes: 716_000_000 },
+      }),
+    );
+    expect(card).toHaveTextContent("Downloading 212 of 716 MB…");
+    const first = stream();
+
+    showTab("hidden");
+    answer = { supported: true, inUse: model.id, models: [{ ...model, state: "installed" }] };
+    showTab("visible");
+    await waitFor(() => expect(stream()).not.toBe(first));
+    act(() => stream()?.emit("open", ""));
+    await waitFor(() => expect(card).not.toBeInTheDocument());
+
+    // Another window removes the model while this tab is visible.
+    answer = {
+      supported: true,
+      inUse: null,
+      models: [{ ...model, state: "not-installed" }],
+    };
+    act(() => stream()?.emit("speech-install", { type: "removed", modelId: model.id }));
+    await waitFor(() => {
+      const open = screen.queryByRole("region", { name: "Dictation" });
+      if (!open) fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
+      expect(open).toHaveTextContent("Not installed");
+    });
   });
 
   it("catches up on a reload: what the window holds, then the stream after its number", async () => {

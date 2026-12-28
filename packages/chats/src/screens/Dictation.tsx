@@ -18,7 +18,15 @@ export type BoxDictation = {
 /** Match the background of the model and mode buttons. */
 const fill = "bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12";
 
-export function DictateButton({ expanded, onClick }: { expanded?: boolean; onClick(): void }) {
+export function DictateButton({
+  expanded,
+  controls,
+  onClick,
+}: {
+  expanded?: boolean;
+  controls?: string;
+  onClick(byKey: boolean): void;
+}) {
   return (
     <Button
       variant="ghost"
@@ -26,8 +34,10 @@ export function DictateButton({ expanded, onClick }: { expanded?: boolean; onCli
       className={fill}
       aria-label="Dictate"
       aria-expanded={expanded}
+      aria-controls={controls}
       data-dictate=""
-      onClick={onClick}
+      // Keyboard clicks have a click count of zero.
+      onClick={({ detail }) => onClick(detail === 0)}
     >
       <UiIcon icon="ui.chats.dictate" />
     </Button>

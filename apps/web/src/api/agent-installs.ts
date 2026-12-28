@@ -36,7 +36,7 @@ function subscribeToVisibility(onChange: () => void) {
 
 /**
  * Visible windows follow agent and speech model installs on the same live stream.
- * On reconnect, refresh both lists to catch installs that ended while the page was hidden.
+ * On reconnect, refresh both lists to catch installs and removals the hidden page missed.
  * The stream replays the latest step for each install still running.
  * Show a toast when another agent successfully installs an agent.
  */
@@ -80,7 +80,7 @@ export function useAgentInstallEvents(): void {
           const event = parseEventData(data);
           if (!isSpeechInstallEvent(event)) return;
           followSpeechInstall(event);
-          if (event.type === "install-ended") {
+          if (event.type !== "install-step") {
             void queryClient.invalidateQueries({ queryKey: speechKey });
           }
         },
