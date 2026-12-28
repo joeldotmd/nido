@@ -572,9 +572,7 @@ describe("writing in a chat", () => {
     fireEvent.change(box, { target: { value: "Hello" } });
     fireEvent.keyDown(box, { key: "Enter" });
     refuse();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to send: Model not available.",
-    );
+    expect((await screen.findByRole("alert")).textContent).toBe("Model not available.");
     expect(sent).toEqual([]);
     expect(
       screen.getByRole("button", { name: "Model: Default (recommended)" }),
@@ -681,7 +679,7 @@ describe("writing in a chat", () => {
     fail = false;
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(box).toHaveValue(""));
-    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
   });
