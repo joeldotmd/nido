@@ -189,7 +189,12 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     // watched yet can still miss a change: either way it stays pending.
     if ((lastSignal.get(nest.id) ?? 0) < started && watchSets.has(nest.id)) settle(entry, written);
     nestHealth.set(nest.id, entry);
-    await watchSets.get(nest.id)?.refresh();
+    // The catalog is already saved, so a watcher failure doesn't invalidate this refresh.
+    // The next refresh tries again.
+    await watchSets
+      .get(nest.id)
+      ?.refresh()
+      .catch(() => undefined);
   };
 
   /**
@@ -267,6 +272,39 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     timers.delete(id);
   };
 
+  /** Keep a Nest from appearing up to date after a failed refresh. */
+  const markPending = (id: string) => {
+    const entry = nestHealth.get(id);
+    if (entry) entry.pendingSince ??= now().toISOString();
+  };
+
+  /** Start watching the Nest unless it already has a watcher. */
+  const watchOnce = async (nest: RegisteredNest) => {
+    const watching = watchSets.get(nest.id);
+    if (watching) {
+      // The Nest's folder may have been missing or unreadable at the last check. Look for
+      // folders to watch again before the refresh reads them.
+      if (nestHealth.get(nest.id)?.pendingSince !== undefined) await watching.refresh();
+      return;
+    }
+    const watchSet = await watchNest(nest.rootPath, () => schedule(nest));
+    // Stopped meanwhile: `stop` already closed the watchers, and a new one would keep it running.
+    if (stopping) {
+      watchSet.close();
+      return;
+    }
+    // A newer read of `home.json` may have dropped this Nest during the walk. It had no watcher
+    // yet, so that read's cleanup didn't see it.
+    if (!registered.has(nest.id)) {
+      watchSet.close();
+      forget(nest.id);
+      return;
+    }
+    // A read running alongside watched it first.
+    if (watchSets.has(nest.id)) watchSet.close();
+    else watchSets.set(nest.id, watchSet);
+  };
+
   const refreshRegistry = async (source: "startup" | "periodic") => {
     const read = ++registryReads;
     const nests = await loadRegisteredNests(options.homePath);
@@ -292,27 +330,12 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     for (const nest of nests) {
       // Watched, then refreshed: the refresh covers what changed before the watcher was up, and
       // the watcher what changed after. The refresh clears the Nest's pending mark (`refreshOne`).
-      if (!watchSets.has(nest.id)) {
-        const watchSet = await watchNest(nest.rootPath, () => schedule(nest));
-        // Stopped meanwhile: `stop` already closed the watchers, and a new one would keep it
-        // running.
-        if (stopping) {
-          watchSet.close();
-          return;
-        }
-        // A newer read of `home.json` may have dropped this Nest during the walk. It had no
-        // watcher yet, so that read's cleanup above didn't see it.
-        if (!registered.has(nest.id)) {
-          watchSet.close();
-          forget(nest.id);
-          continue;
-        }
-        // A read running alongside watched it first.
-        if (watchSets.has(nest.id)) watchSet.close();
-        else watchSets.set(nest.id, watchSet);
-      }
+      // Refresh even if watching failed. If a Nest is gone or its refresh otherwise fails,
+      // leave it pending for a later check and continue with the other Nests.
+      await watchOnce(nest).catch(() => undefined);
+      if (stopping) return;
       // A Nest dropped during this refresh is watched by now, so that read's cleanup forgets it.
-      await queueRefresh(nest, source);
+      await queueRefresh(nest, source).catch(() => markPending(nest.id));
       if (stopping) return;
     }
     await writeHealth();

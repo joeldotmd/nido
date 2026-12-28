@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { execFile, spawn } from "node:child_process";
 import {
   access,
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
   utimes,
   writeFile,
@@ -24,7 +26,12 @@ import {
   updateSettings,
   watchDirectoryTree,
 } from "@nido/core";
-import { acquireCatalogLock, temporaryLocatorEnv, writeGitRepository } from "@nido/core/testing";
+import {
+  acquireCatalogLock,
+  canLockFolders,
+  temporaryLocatorEnv,
+  writeGitRepository,
+} from "@nido/core/testing";
 import { getDaemonStatus, stopDaemon } from "./api.js";
 import { CHATS_SERVICE_ENV } from "./chats-service.js";
 import { monitorHome, runDaemon } from "./runtime.js";
@@ -701,6 +708,209 @@ describe("daemon runtime integration", () => {
       await rm(base, { recursive: true, force: true });
     }
   }, 60_000);
+});
+
+describe("a Home where one Nest fails", () => {
+  /** Two registered Nests, `first` and `second`, and a monitor that `start` runs in this process. */
+  async function twoNests() {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-failing-"));
+    const home = join(base, "nido");
+    const nestAt = (slug: string) => ({ id: createId(), slug, path: join(home, "nests", slug) });
+    const first = nestAt("first");
+    const second = nestAt("second");
+    await mkdir(join(home, ".nido"), { recursive: true });
+    // Rewriting `home.json` makes the monitor check every Nest again, as its timer does.
+    let checks = 0;
+    const checkAgain = () =>
+      writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({
+          version: 1,
+          nests: [first, second].map(({ id, slug }) => ({ id, slug, path: `nests/${slug}` })),
+        }) + "\n".repeat(checks++),
+      );
+    await checkAgain();
+    for (const { path, id, slug } of [first, second]) {
+      await mkdir(join(path, ".nido"), { recursive: true });
+      await writeFile(
+        join(path, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id, displayName: slug, purpose: "personal" }),
+      );
+      await writeFile(join(path, "note.txt"), "note");
+    }
+    const { env, stateDir } = monitorPlaces(base, home);
+    let stopRequested = false;
+    let ended: Promise<unknown> = Promise.resolve();
+    return {
+      home,
+      first,
+      second,
+      checkAgain,
+      start(watchNest: typeof watchDirectoryTree = watchDirectoryTree) {
+        ended = monitorHome({
+          homePath: home,
+          stateFolder: stateDir,
+          releaseLock: async () => undefined,
+          debounceMs: 20,
+          heartbeatMs: 50,
+          watchDirectoryTree: watchNest,
+          yieldWhen: async () => (stopRequested ? "paused" : null),
+        });
+        // Awaited in `stop`. Until then a failed monitor shows as a condition that isn't met.
+        ended.catch(() => undefined);
+      },
+      upToDate: (nest: { id: string }) => upToDate(home, env, nest.id),
+      async status(nest: { id: string }) {
+        const { health } = await getDaemonStatus(home, { env });
+        return health?.nests.find((entry) => entry.id === nest.id);
+      },
+      async stop() {
+        stopRequested = true;
+        try {
+          await ended;
+        } finally {
+          await rm(base, { recursive: true, force: true });
+        }
+      },
+    };
+  }
+
+  type Home = Awaited<ReturnType<typeof twoNests>>;
+
+  /** The second Nest is cataloged, and a change in it is seen. */
+  async function secondWorks({ second, upToDate }: Home): Promise<void> {
+    await waitFor(() => upToDate(second), 15_000);
+    await writeFile(join(second.path, "live.txt"), "live");
+    await waitFor(async () =>
+      (await readContentHistory(second.path)).some((event) => event.path === "live.txt"),
+    );
+  }
+
+  const cases: { name: string; breakNest: (path: string) => Promise<() => Promise<void>> }[] = [
+    {
+      name: "its folder is gone",
+      async breakNest(path) {
+        await rename(path, `${path}-away`);
+        return () => rename(`${path}-away`, path);
+      },
+    },
+    {
+      name: "its .nido is a file",
+      async breakNest(path) {
+        await rename(join(path, ".nido"), `${path}-nido`);
+        await writeFile(join(path, ".nido"), "not a folder");
+        return async () => {
+          await rm(join(path, ".nido"));
+          await rename(`${path}-nido`, join(path, ".nido"));
+        };
+      },
+    },
+  ];
+  for (const { name, breakNest } of cases) {
+    test(`keeps the other Nest going when ${name}, and catches up once it's back`, async () => {
+      const running = await twoNests();
+      const { first, checkAgain, start, status } = running;
+      try {
+        const mend = await breakNest(first.path);
+        start();
+        await secondWorks(running);
+        expect((await status(first))?.pendingSince).toBeDefined();
+        expect((await status(first))?.lastReconcileAt).toBeUndefined();
+
+        await mend();
+        await checkAgain();
+        await waitFor(() => running.upToDate(first), 15_000);
+        await writeFile(join(first.path, "live.txt"), "live");
+        await waitFor(async () =>
+          (await readContentHistory(first.path)).some((event) => event.path === "live.txt"),
+        );
+      } finally {
+        await running.stop();
+      }
+    }, 60_000);
+  }
+
+  test("marks a Nest pending when a later check of it fails", async () => {
+    const running = await twoNests();
+    const { first, checkAgain, start, status } = running;
+    try {
+      start();
+      await waitFor(() => running.upToDate(first), 15_000);
+      await secondWorks(running);
+      const mend = await cases[1]!.breakNest(first.path);
+      await checkAgain();
+      await waitFor(async () => (await status(first))?.pendingSince !== undefined);
+      await mend();
+      await checkAgain();
+      await waitFor(() => running.upToDate(first), 15_000);
+    } finally {
+      await running.stop();
+    }
+  }, 60_000);
+
+  test("keeps a Nest it can't watch pending, and watches it at a later check", async () => {
+    const running = await twoNests();
+    const { first, checkAgain, start, status } = running;
+    let refuse = true;
+    try {
+      start(async (path, onSignal) => {
+        if (refuse && path === first.path) throw new Error("no watcher");
+        return watchDirectoryTree(path, onSignal);
+      });
+      await secondWorks(running);
+      // Cataloged all the same, but a change could go unseen.
+      await waitFor(async () => (await status(first))?.lastReconcileAt !== undefined);
+      expect((await status(first))?.pendingSince).toBeDefined();
+      refuse = false;
+      await checkAgain();
+      await waitFor(() => running.upToDate(first), 15_000);
+    } finally {
+      await running.stop();
+    }
+  }, 60_000);
+
+  test("counts a refresh as done when only the watcher fails after it", async () => {
+    const running = await twoNests();
+    const { first } = running;
+    try {
+      running.start(async (path, onSignal) => {
+        const watching = await watchDirectoryTree(path, onSignal);
+        if (path !== first.path) return watching;
+        return { ...watching, refresh: () => Promise.reject(new Error("no watcher")) };
+      });
+      await secondWorks(running);
+      await waitFor(() => running.upToDate(first), 15_000);
+    } finally {
+      await running.stop();
+    }
+  }, 60_000);
+
+  test.skipIf(!canLockFolders)(
+    "catalogs and watches both past a folder that can't be read",
+    async () => {
+      const running = await twoNests();
+      const { first } = running;
+      const locked = join(first.path, "locked");
+      await mkdir(locked);
+      await writeFile(join(locked, "inside.txt"), "inside");
+      await chmod(locked, 0o000);
+      try {
+        running.start();
+        await secondWorks(running);
+        await waitFor(() => running.upToDate(first), 15_000);
+        await chmod(locked, 0o755);
+        await writeFile(join(first.path, "live.txt"), "live");
+        await waitFor(async () => {
+          const found = (await readContentHistory(first.path)).map((event) => event.path);
+          return found.includes("live.txt") && found.includes("locked/inside.txt");
+        });
+      } finally {
+        await chmod(locked, 0o755);
+        await running.stop();
+      }
+    },
+    60_000,
+  );
 });
 
 describe("expired trash", () => {

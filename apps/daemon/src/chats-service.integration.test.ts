@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import {
   chatsServicePlaces,
   chatsStatePlaces,
+  createId,
   isProcessAlive,
   readChatsServiceHealth,
 } from "@nido/core";
@@ -325,6 +326,34 @@ describe("the monitor and the Chats service", () => {
       chatsService: fakeLaunch(base),
     });
     const pid = await runningService(base);
+
+    await requestDaemonStop(daemonStopRequestPath(stateFolder));
+    expect(await ended).toBe("stop-requested");
+    expect(isProcessAlive(pid)).toBe(false);
+  });
+
+  test("starts the service and keeps it running when every Nest fails", async () => {
+    const base = await tempFolder();
+    const home = join(base, "home");
+    const stateFolder = join(base, "monitor");
+    await mkdir(join(home, ".nido"), { recursive: true });
+    // Neither Nest's folder exists.
+    const nests = ["one", "two"].map((slug) => ({ id: createId(), slug, path: `nests/${slug}` }));
+    await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests }));
+
+    let ready = false;
+    const ended = monitorHome({
+      homePath: home,
+      stateFolder,
+      releaseLock: async () => undefined,
+      chatsService: fakeLaunch(base),
+      onReady: () => {
+        ready = true;
+      },
+    });
+    const pid = await runningService(base);
+    await waitFor(async () => ready, 5000, "The end of the monitor's first check");
+    expect(isProcessAlive(pid)).toBe(true);
 
     await requestDaemonStop(daemonStopRequestPath(stateFolder));
     expect(await ended).toBe("stop-requested");
