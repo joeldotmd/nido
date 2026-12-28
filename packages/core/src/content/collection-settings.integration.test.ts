@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { parseFrontmatter } from "../utils/frontmatter.js";
 import {
   changeCollection,
+  itemsChangedBy,
   type CollectionViewInput,
   type CollectionChange,
   type CollectionChangeOptions,
@@ -1246,7 +1247,68 @@ describe("a Collection's field named like one of Chats' own", () => {
   });
 });
 
+describe("the items a field's change rewrites", () => {
+  test("are those with its value, but one that defines a field being removed, and nothing is written", async () => {
+    await writeTasks();
+    const items = (made: PageFieldChange) => itemsChangedBy(nest, "Tasks", made);
+    type Changed = Awaited<ReturnType<typeof itemsChangedBy>>;
+    const paths = (...changed: string[]): Changed => ({ status: "items", paths: changed });
+    expect(await items({ kind: "rename", name: "status", to: "stage" })).toEqual(
+      paths("Tasks/fix-login.md", "Tasks/gate/page.md"),
+    );
+    expect(await items({ kind: "remove", name: "status" })).toEqual(paths("Tasks/fix-login.md"));
+    expect(await items({ kind: "remove", name: "priority" })).toEqual(
+      paths("Tasks/fix-login.md", "Tasks/plan-the-week.md"),
+    );
+    expect(await items({ kind: "type", name: "status", type: "text" })).toEqual(paths());
+    // A rename to its own name changes nothing.
+    expect(await items({ kind: "rename", name: "status", to: "status" })).toEqual(paths());
+    // A change the Collection would refuse gives the reason, not the items with a value.
+    await write("Tasks/gate/page.md", GATE.replace("status: Done", "status: Done\nowner: Kim"));
+    const refused = (reason: "no-such-field" | "name-taken"): Changed => ({
+      status: "refused",
+      reason,
+    });
+    expect(await items({ kind: "remove", name: "owner" })).toEqual(refused("no-such-field"));
+    for (const to of ["priority", "owner"]) {
+      expect(await items({ kind: "rename", name: "status", to })).toEqual(refused("name-taken"));
+    }
+    expect(await read("Tasks/page.md")).toBe(TASKS);
+    expect(await read("Tasks/fix-login.md")).toBe(FIX_LOGIN);
+  });
+});
+
 describe("a page with pages inside it that isn't a Collection yet", () => {
+  test("without a `nido:` block, says what else is wrong with a change first", async () => {
+    await write("Plain/page.md", "---\ntitle: Plain\n---\n");
+    const add = async (view: CollectionViewInput) =>
+      changeCollection(nest, "Plain", {
+        revision: revisionOf(await read("Plain/page.md")),
+        change: { kind: "add-view", view },
+      });
+    expect(
+      await add({ name: "Soon", layout: "list", sort: [{ field: "due", order: "ascending" }] }),
+    ).toMatchObject({ status: "refused", reason: "bad-view" });
+    expect(await add({ name: "All", layout: "table" })).toEqual({
+      status: "refused",
+      reason: "no-nido-block",
+    });
+    expect(await read("Plain/page.md")).toBe("---\ntitle: Plain\n---\n");
+  });
+
+  test("says when the `nido:` block can't be added without changing something else", async () => {
+    for (const text of ["---\n  title: A\n  tags: [a]\n---\n", "---\n{title: A}\n---\n"]) {
+      await write("Plain/page.md", text);
+      expect(
+        await changeCollection(nest, "Plain", {
+          revision: revisionOf(text),
+          change: { kind: "add-view", view: { name: "All", layout: "table" } },
+        }),
+      ).toEqual({ status: "refused", reason: "changes-more" });
+      expect(await read("Plain/page.md")).toBe(text);
+    }
+  });
+
   const PROJECT = [
     "---",
     "title: Trip",

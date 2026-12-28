@@ -391,6 +391,7 @@ export {
 } from "./page-own-fields.js";
 export {
   changeCollection,
+  itemsChangedBy,
   type CollectionChange,
   type CollectionChangeOptions,
   type CollectionChangeOutcome,

@@ -14,4 +14,8 @@ describe("parseFrontmatter", () => {
       content: "Body\n",
     });
   });
+
+  test("gives an empty frontmatter text for an empty file", () => {
+    expect(parseFrontmatter("")).toMatchObject({ data: {}, matter: "", content: "" });
+  });
 });

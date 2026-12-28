@@ -38,6 +38,8 @@ import {
   type FieldType,
 } from "./fields/field-definitions.js";
 import { Spelling, type Frontmatter } from "./fields/spelling.js";
+import { createId } from "../utils/id.js";
+import { withReplacedMarkdownId } from "./markdown-id-write.js";
 import {
   editFrontmatter,
   type FrontmatterEdit,
@@ -857,14 +859,26 @@ function regroupedEdits(before: Written, after: Written): FrontmatterEdit[] {
   });
 }
 
-/** Apply the planned edits to the current text of the Collection page. */
+/**
+ * Apply the planned edits to the current text of the Collection page. If the block is missing, try
+ * the edits in memory with a temporary ID. Return `no-nido-block` only if adding the block would let
+ * the edits succeed, and `changes-more` if the block can't be added safely.
+ */
 function changeText(
-  file: PageSaveFile,
+  file: Pick<PageSaveFile, "text">,
   planned: Extract<Planned, { edits: unknown }>,
 ): PageRewrite<{ text: string; issues: FieldIssue[] }, CollectionChangeOutcome> {
   const answer = (outcome: CollectionChangeOutcome) => ({ answer: outcome });
   const made = editAll(file.text, planned.edits);
-  if (!made.ok) return answer({ status: "refused", reason: made.reason });
+  if (!made.ok) {
+    if (made.reason === "no-nido-block") {
+      const text = withReplacedMarkdownId(file.text, createId());
+      if (text === null) return answer({ status: "refused", reason: "changes-more" });
+      const tried = changeText({ text }, planned);
+      if ("answer" in tried) return tried;
+    }
+    return answer({ status: "refused", reason: made.reason });
+  }
   const cleared = planned.canRegroup
     ? editAll(made.text, regroupedEdits(writtenIn(file.text), writtenIn(made.text)))
     : made;
@@ -944,6 +958,65 @@ async function rewriteItems(
   return skipped;
 }
 
+/**
+ * List the items that would change and flag the read-only ones. Return null if a rename would
+ * overwrite a value or conflict with a built-in chat field.
+ */
+async function affectedItems(
+  nestRoot: string,
+  paths: readonly string[],
+  items: ItemChange,
+  options: CollectionChangeOptions,
+): Promise<{ having: string[]; readOnly: string[] } | null> {
+  const having: string[] = [];
+  const readOnly: string[] = [];
+  for (const item of paths) {
+    const state = await itemState(nestRoot, item, options);
+    if (state === null || itemEdits(state.text, items).length === 0) continue;
+    having.push(item);
+    const to = "rename" in items ? itemHas(state.text, items.to) : null;
+    if (to !== null && (to.value || to.chats)) return null;
+    if (state.readOnly) readOnly.push(item);
+  }
+  return { having, readOnly };
+}
+
+/** Return the folder path relative to the Nest root, or null for the root itself. */
+const folderAt = (nestRoot: string, path: string) =>
+  relative(resolve(nestRoot), resolve(nestRoot, path)).split(sep).join("/") || null;
+
+/**
+ * Check the field change before asking for confirmation. Return the reason for refusal or the
+ * affected paths in code-unit order. Removing a Collection field leaves items with their own field
+ * of the same name untouched.
+ */
+export async function itemsChangedBy(
+  nestRoot: string,
+  path: string,
+  change: PageFieldChange,
+  options: CollectionChangeOptions = {},
+): Promise<
+  { status: "items"; paths: string[] } | Extract<CollectionChangeOutcome, { status: "refused" }>
+> {
+  const none = { status: "items" as const, paths: [] };
+  const folder = folderAt(nestRoot, path);
+  const page = folder === null ? null : await itemState(nestRoot, `${folder}/page.md`, options);
+  // The save says why it can't read the page.
+  if (folder === null || page === null) return none;
+  const planned = planField(writtenIn(page.text), change);
+  if ("refused" in planned) return { status: "refused", reason: planned.refused };
+  if ("unreadable" in planned) {
+    return { status: "refused", reason: "unreadable-choice", entry: planned.unreadable };
+  }
+  const made = changeText(page, planned);
+  if ("answer" in made && made.answer.status === "refused") return made.answer;
+  if (planned.items === null) return none;
+  const paths = await itemPaths(nestRoot, folder, options);
+  const affected = await affectedItems(nestRoot, paths, planned.items, options);
+  if (affected === null) return { status: "refused", reason: "name-taken" };
+  return { status: "items", paths: affected.having.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
+}
+
 /** What a view's rename or removal changes in the blocks' lists; null for any other change. */
 function blockViewsChange(change: CollectionChange): BlockViewsChange | null {
   if (change.kind === "remove-view") return { remove: change.name };
@@ -976,8 +1049,8 @@ export async function changeCollection(
     async (file, pagePath) => {
       const answer = (outcome: CollectionChangeOutcome) => ({ answer: outcome });
       // Use the folder path, just as we do when running a view.
-      const asked = relative(resolve(nestRoot), resolve(nestRoot, path)).split(sep).join("/");
-      if (asked === "" || pagePath !== `${asked}/page.md`) {
+      const asked = folderAt(nestRoot, path);
+      if (asked === null || pagePath !== `${asked}/page.md`) {
         return answer({ status: "refused", reason: "not-a-page-folder" });
       }
       const page = writtenIn(file.text);
@@ -996,19 +1069,9 @@ export async function changeCollection(
       const { items } = planned;
       if (items !== null) {
         written.paths = await itemPaths(nestRoot, posix.dirname(pagePath), options);
-        const having: string[] = [];
-        const readOnly: string[] = [];
-        for (const item of written.paths) {
-          const state = await itemState(nestRoot, item, options);
-          if (state === null || itemEdits(state.text, items).length === 0) continue;
-          having.push(item);
-          // Reject a rename that would overwrite an existing value or use a reserved chat field.
-          const to = "rename" in items ? itemHas(state.text, items.to) : null;
-          if (to !== null && (to.value || to.chats)) {
-            return answer({ status: "refused", reason: "name-taken" });
-          }
-          if (state.readOnly) readOnly.push(item);
-        }
+        const affected = await affectedItems(nestRoot, written.paths, items, options);
+        if (affected === null) return answer({ status: "refused", reason: "name-taken" });
+        const { having, readOnly } = affected;
         if (deletesChoice(items) && having.length > 0 && !request.removeFromItems) {
           return answer({ status: "items-have-choice", paths: having });
         }

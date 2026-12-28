@@ -7,6 +7,12 @@ import type { HiddenFlags, PagesOnlyFlag, ViewFlags } from "./commands/content-v
 import type { AdoptCliOptions, UnregisterCliOptions } from "./commands/nests.js";
 import type { TransferCliOptions } from "./commands/content-transfer.js";
 import type { TrashRestoreChoice } from "./commands/trash.js";
+import {
+  SETTING_KINDS,
+  type FieldGroups,
+  type SettingKind,
+  type ViewOptions,
+} from "./commands/collection-setup.js";
 import type { WebCliOptions } from "./commands/web.js";
 import { INSTALLED_WEB_PORT } from "./commands/web-plan.js";
 import { WEB_SERVICE_ACTIONS, type WebServiceAction } from "./commands/web-service.js";
@@ -31,6 +37,11 @@ import { isCliIconMode, type CliIconMode } from "./ui/icons.js";
 import { configureCliColor, danger, isCliColorMode, type CliColorMode } from "./ui/style.js";
 
 const NEST_OPTION_DESCRIPTION = "Work in this Nest; paths start at its top";
+const YES_OPTION_DESCRIPTION = "Go ahead when a field's change rewrites items";
+
+/** An option typed any number of times, as a list. */
+const texts = (value: unknown): string[] =>
+  value === undefined ? [] : (Array.isArray(value) ? value : [value]).map(String);
 const PAGES_ONLY_OPTION_DESCRIPTION = "Show only Nido pages";
 
 type IconOptions = {
@@ -189,6 +200,34 @@ export type CliDeps = {
   set(path: string, name: string, values: string[]): void | Promise<void>;
   unset(path: string, name: string): void | Promise<void>;
   items(path: string, options: { view?: string }): void | Promise<void>;
+  /** A field for the Collection at a folder's path, or for the page at a file's. */
+  createField(
+    path: string,
+    name: string,
+    type: string,
+    choices: string[],
+    groups: FieldGroups,
+  ): void | Promise<void>;
+  createView(
+    path: string,
+    name: string,
+    layout: string,
+    options: ViewOptions,
+  ): void | Promise<void>;
+  /** `yes` goes ahead with a field's change that rewrites items. */
+  renameSetting(
+    kind: SettingKind,
+    path: string,
+    name: string,
+    to: string,
+    options: { yes: boolean },
+  ): void | Promise<void>;
+  deleteSetting(
+    kind: SettingKind,
+    path: string,
+    name: string,
+    options: { yes: boolean },
+  ): void | Promise<void>;
   /** Without an action, runs the monitor in the terminal. */
   daemon(action: DaemonCliAction | undefined): void | Promise<void>;
   web(options: WebCliOptions): void | Promise<void>;
@@ -771,6 +810,53 @@ export function createCli(deps: CliDeps) {
     await deps.createFile(path, iconMode);
   });
 
+  cli
+    .command("create field <path> <name> <type> [...choices]", "Create a field")
+    .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .option("--in-progress <status>", "A status in In progress (any number of times)")
+    .option("--done <status>", "A status in Done (any number of times)")
+    .example("nido create field tasks points number")
+    .example("nido create field tasks priority single-choice Low Medium High")
+    .example("nido create field tasks stage status Backlog --in-progress Doing --done Shipped")
+    .example("nido create field notes.md mood text")
+    .action(
+      (
+        path: string,
+        name: string,
+        type: string,
+        choices: unknown[],
+        options: { inProgress?: unknown; done?: unknown },
+      ) =>
+        deps.createField(String(path), String(name), String(type), choices.map(String), {
+          inProgress: texts(options.inProgress),
+          done: texts(options.done),
+        }),
+    );
+
+  cli
+    .command("create view <path> <name> <layout>", "Create a Collection's view")
+    .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .option("--group <field>", "Group its items by this field")
+    .option("--sort <field>", "Sort its items by this field")
+    .option("--descending", "Sort from the last to the first")
+    .option("--show <field>", "Show this field (any number of times, in order)")
+    .example("nido create view tasks Board board --group status")
+    .example("nido create view tasks Soon list --sort due --show due --show status")
+    .action(
+      (
+        path: string,
+        name: string,
+        layout: string,
+        options: { group?: unknown; sort?: unknown; descending?: boolean; show?: unknown },
+      ) =>
+        deps.createView(String(path), String(name), String(layout), {
+          ...(options.group !== undefined && { group: String(options.group) }),
+          ...(options.sort !== undefined && { sort: String(options.sort) }),
+          descending: options.descending === true,
+          show: texts(options.show),
+        }),
+    );
+
   addIconOption(
     cli
       .command("convert <target> <type>", "Convert existing content to another Nido type")
@@ -858,11 +944,31 @@ export function createCli(deps: CliDeps) {
   });
 
   cli
-    .command("rename <page> <title>", "Change a page title and rename its folder if needed")
+    .command("rename <page> <title> [...setting]", "Rename a page, or a field or a view")
     .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .option("-y, --yes", YES_OPTION_DESCRIPTION)
     .example('nido rename untitled "Trip plan"')
-    .action(async (path: string, title: string) => {
-      await deps.rename(String(path), String(title));
+    .example("nido rename field tasks status stage --yes")
+    .example('nido rename view tasks Board "By status"')
+    .action(async (page: string, title: string, setting: unknown[], options: { yes?: boolean }) => {
+      // `rename field <path> <name> <to>` and `rename view …`; a page's path and title come alone.
+      const kind = SETTING_KINDS.find((known) => known === String(page));
+      if (kind !== undefined && setting.length === 2) {
+        await deps.renameSetting(kind, String(title), String(setting[0]), String(setting[1]), {
+          yes: options.yes === true,
+        });
+        return;
+      }
+      if (setting.length > 0) {
+        deps.printError(
+          danger(
+            "Usage: `nido rename <page> <title>`, with the title in quotes, or `nido rename field|view <path> <name> <to>`",
+          ),
+        );
+        deps.setExitCode(1);
+        return;
+      }
+      await deps.rename(String(page), String(title));
     });
 
   cli
@@ -936,25 +1042,44 @@ export function createCli(deps: CliDeps) {
   });
 
   cli
-    .command("delete [path]", "Delete an item permanently")
+    .command("delete [path] [...setting]", "Delete an item permanently, or a field or a view")
     .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
     .option("--trashed", "Delete an item from the trash")
+    .option("-y, --yes", YES_OPTION_DESCRIPTION)
     .example("nido delete inbox/boarding-pass.pdf")
     .example("nido delete --trashed inbox/boarding-pass.pdf")
-    .action(async (path: unknown, options: { trashed?: boolean }) => {
-      if (path === undefined) {
-        deps.printError(
-          danger(
-            options.trashed
-              ? "Usage: `nido delete --trashed <path>`"
-              : "Usage: `nido delete <path>`",
-          ),
-        );
-        deps.setExitCode(1);
-        return;
-      }
-      await deps.delete(String(path), { trashed: options.trashed === true });
-    });
+    .example("nido delete field tasks priority --yes")
+    .action(
+      async (path: unknown, setting: unknown[], options: { trashed?: boolean; yes?: boolean }) => {
+        // `delete field <path> <name>` and `delete view <path> <name>`; an item's path comes alone.
+        const kind = SETTING_KINDS.find((known) => known === path);
+        if (kind !== undefined && setting.length === 2 && !options.trashed) {
+          await deps.deleteSetting(kind, String(setting[0]), String(setting[1]), {
+            yes: options.yes === true,
+          });
+          return;
+        }
+        if (setting.length > 0) {
+          deps.printError(
+            danger("Usage: `nido delete <path>`, or `nido delete field|view <path> <name>`"),
+          );
+          deps.setExitCode(1);
+          return;
+        }
+        if (path === undefined) {
+          deps.printError(
+            danger(
+              options.trashed
+                ? "Usage: `nido delete --trashed <path>`"
+                : "Usage: `nido delete <path>`",
+            ),
+          );
+          deps.setExitCode(1);
+          return;
+        }
+        await deps.delete(String(path), { trashed: options.trashed === true });
+      },
+    );
 
   cli
     .command("links", "Check the links in the current Nest's Markdown")

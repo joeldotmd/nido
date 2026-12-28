@@ -10,6 +10,7 @@ import {
   savePageField,
   type FieldType,
   type FieldValue,
+  type FrontmatterEditRefusal,
   type FrontmatterValue,
   type PageField,
   type PageFieldSaveOutcome,
@@ -28,7 +29,7 @@ export type FieldsCommandDeps = {
   printError(line: string): void;
 };
 
-const TYPE_LABELS: Readonly<Record<FieldType, string>> = {
+export const TYPE_LABELS: Readonly<Record<FieldType, string>> = {
   text: "Text",
   number: "Number",
   checkbox: "Checkbox",
@@ -235,14 +236,27 @@ function refusalReason(
   }
   switch (outcome.reason) {
     case "not-a-field":
-      if (name === "title") return "`title` is the page's title, not a field.";
-      if (name === "nido") return "`nido` is Nido's own block, not a field.";
-      // Core refuses any other name only on a chat, for the fields Chats writes.
-      return `\`${oneLine(name)}\` is the chat's own, kept by Chats, not a field.`;
+      return notAFieldReason(name);
     case "doesnt-fit":
       return `“${oneLine(typed.join(" "))}” doesn't fit its type.`;
     case "collection-unreadable":
       return "the folder's `page.md` can't be read in full, so the field's type isn't known.";
+    default:
+      return frontmatterRefusalReason(outcome.reason);
+  }
+}
+
+/** Why `name` isn't a field: the title, Nido's own block, or one of Chats' own on a chat. */
+export function notAFieldReason(name: string): string {
+  if (name === "title") return "`title` is the page's title, not a field.";
+  if (name === "nido") return "`nido` is Nido's own block, not a field.";
+  // Core refuses any other name only on a chat, for the fields Chats writes.
+  return `\`${oneLine(name)}\` is the chat's own, kept by Chats, not a field.`;
+}
+
+/** Why the careful frontmatter writer refused, as the end of an "Unable to …" sentence. */
+export function frontmatterRefusalReason(reason: FrontmatterEditRefusal): string {
+  switch (reason) {
     case "unreadable":
       return "its frontmatter can't be read.";
     case "value":

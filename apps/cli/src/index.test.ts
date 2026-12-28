@@ -1301,6 +1301,8 @@ describe("@nido/cli", () => {
       "create folder",
       "create markdown",
       "create file",
+      "create field",
+      "create view",
       "convert",
       "assess",
       "copy",
@@ -1468,6 +1470,9 @@ describe("@nido/cli", () => {
       [["create", "folder"], "create folder", "<path>"],
       [["create", "markdown"], "create markdown", "<path>"],
       [["create", "file"], "create file", "<path>"],
+      [["create", "field"], "create field", "<path>, <name>, and <type>"],
+      [["create", "view"], "create view", "<path>, <name>, and <layout>"],
+      [["rename"], "rename", "<page> and <title>"],
       [["convert"], "convert", "<target> and <type>"],
       [["find"], "find", "<name>"],
       [["copy"], "copy", "<source> and <target>"],
@@ -1769,6 +1774,21 @@ describe("@nido/cli", () => {
       run: (flag, word) => ["delete", flag, word],
       seen: (word) => `delete:${word}:true`,
     },
+    {
+      flag: "--descending",
+      run: (flag, word) => ["create", "view", flag, word, "Soon", "list"],
+      seen: (word) => `view:${word}:true`,
+    },
+    {
+      flag: "--yes",
+      run: (flag, word) => ["rename", "field", flag, word, "status", "stage"],
+      seen: (word) => `rename:field:${word}:true`,
+    },
+    {
+      flag: "--yes",
+      run: (flag, word) => ["delete", "field", flag, word, "status"],
+      seen: (word) => `delete-setting:field:${word}:true`,
+    },
   ];
 
   const flagCli = (calls: string[]) =>
@@ -1806,8 +1826,50 @@ describe("@nido/cli", () => {
         delete: (path, options) => {
           calls.push(`delete:${path}:${options.trashed}`);
         },
+        createView: (path, _name, _layout, options) => {
+          calls.push(`view:${path}:${options.descending}`);
+        },
+        renameSetting: (kind, path, _name, _to, options) => {
+          calls.push(`rename:${kind}:${path}:${options.yes}`);
+        },
+        deleteSetting: (kind, path, _name, options) => {
+          calls.push(`delete-setting:${kind}:${path}:${options.yes}`);
+        },
       }),
     );
+
+  it("renames a page, or a field or a view, by what's typed", async () => {
+    const calls: string[] = [];
+    const errors: string[] = [];
+    const run = async (...words: string[]) => {
+      const cli = createCli(
+        testDeps({
+          rename: (path, title) => void calls.push(`page:${path}:${title}`),
+          renameSetting: (kind, path, name, to, { yes }) =>
+            void calls.push(`${kind}:${path}:${name}:${to}:${yes}`),
+          printError: (line) => errors.push(line),
+        }),
+      );
+      cli.parse(["bun", "nido", "rename", ...words], { run: false });
+      await cli.runMatchedCommand();
+    };
+    await run("untitled", "Trip plan");
+    // A page can be named `field` too.
+    await run("field", "Trip plan");
+    await run("field", "tasks", "status", "stage", "--yes");
+    await run("view", "tasks", "Board", "By status");
+    expect(calls).toEqual([
+      "page:untitled:Trip plan",
+      "page:field:Trip plan",
+      "field:tasks:status:stage:true",
+      "view:tasks:Board:By status:false",
+    ]);
+    await run("untitled", "Trip", "plan");
+    await run("field", "tasks", "status");
+    expect(calls).toHaveLength(4);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toContain("Usage: `nido rename <page> <title>`");
+  });
 
   it("never lets a flag that takes no value take the next word", async () => {
     const wrong: string[] = [];
@@ -2104,7 +2166,7 @@ describe("@nido/cli", () => {
     }
 
     const kinds =
-      "choose page, project, folder, markdown, or file. Run `nido create --help` to see how to use it.";
+      "choose page, project, field, view, folder, markdown, or file. Run `nido create --help` to see how to use it.";
     expect(errors).toEqual([
       `Unable to run \`nido create area\`: ${kinds}`,
       `Unable to run \`nido create container\`: ${kinds}`,
