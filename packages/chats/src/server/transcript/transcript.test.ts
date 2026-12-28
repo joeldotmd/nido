@@ -129,6 +129,7 @@ describe("the transcript's format", () => {
     };
     expect(pathFor("<../../../../../my files/a.png>")).toBe("my files/a.png");
     expect(pathFor("../../../../../../a.png")).toBeNull();
+    expect(pathFor("..%5C..%5C..%5C..%5C..%5C..%5Csecret.txt")).toBeNull();
     expect(pathFor("https://example.com/a.png")).toBeNull();
     expect(() => readTranscript(written.replace("- [a.png](attachments/a.png)\n", ""))).toThrow(
       TranscriptReadError,
@@ -397,6 +398,7 @@ describe("TranscriptFile", () => {
   const writer = (start: Transcript = { head, turns: [] }) => {
     const writes: { nestId: string; path: string; text: string }[] = [];
     const host = {
+      nestFolder: async () => "/no-nest",
       writeTranscript: async (nestId: string, path: string, text: string) => {
         writes.push({ nestId, path, text });
         return { id: "01a1f775-1bb9-7115-bdc5-781648b990a1", created: writes.length === 1 };
@@ -494,6 +496,7 @@ describe("TranscriptFile", () => {
   test("includes the step from a failed write in the next full transcript", async () => {
     const texts: string[] = [];
     const host = {
+      nestFolder: async () => "/no-nest",
       writeTranscript: async (_nestId: string, _path: string, text: string) => {
         texts.push(text);
         if (texts.length === 2) throw new Error("The disk is full.");
@@ -514,6 +517,7 @@ describe("TranscriptFile", () => {
     const texts: string[] = [];
     const answers: PromiseWithResolvers<void>[] = [];
     const host = {
+      nestFolder: async () => "/no-nest",
       writeTranscript: async (_nestId: string, _path: string, text: string) => {
         texts.push(text);
         const answer = Promise.withResolvers<void>();

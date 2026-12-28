@@ -6,6 +6,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   utimes,
   writeFile,
@@ -2439,6 +2440,55 @@ describe("a message with files", () => {
       expect(await readdir(path.join(nest, attachments))).toEqual(["notes.txt"]);
     },
   );
+
+  test("keeps the new link on retry and on the next message after a file moves", async () => {
+    protocol = { sessions: { folder: await sessionsFolder() } };
+    const { chat } = await openChat("crash", "hand-off", "reply");
+    const file = await upload("notes.txt", "The first line\n");
+    const first = await within((await sendFiles(chat, "Read it", [file])).ended);
+    // Update the transcript link manually, as Core would when moving the file.
+    const moved = `${attachments}/moved notes.txt`;
+    await rename(path.join(nest, attachments, "notes.txt"), path.join(nest, moved));
+    const transcript = path.join(nest, transcriptPath(head.id, head.createdAt));
+    const text = await readFile(transcript, "utf8");
+    await writeFile(
+      transcript,
+      text.replace("attachments/notes.txt", "attachments/moved%20notes.txt"),
+    );
+    const paths = async () => {
+      const row = (await readNestTranscript()).turns[0]?.rows[0];
+      return row?.kind === "message" ? row.files?.map((each) => each.path) : [];
+    };
+    expect(await paths()).toEqual([moved]);
+    await chat.followFiles();
+    expect(chat.live().transcript.turns[0]?.rows[0]).toMatchObject({ files: [{ path: moved }] });
+
+    const again = await chat.retry(first.id, "retry-key-1");
+    await within(again?.ended ?? Promise.reject(new Error("Refused.")));
+    expect(await paths()).toEqual([moved]);
+    const { turns } = await readNestTranscript();
+    expect(turns.at(-1)?.rows.at(-1)).toEqual({ kind: "reply-text", text: "The first line" });
+    await within((await send(chat, "Ping")).ended);
+    expect(await paths()).toEqual([moved]);
+  });
+
+  test("refuses to reuse a waiting message's upload until Undo send", async () => {
+    const { chat } = await openChat("slow");
+    const started = nextEvent(chat, (event) => event.type === "text");
+    await send(chat, "Take your time");
+    await within(started);
+    const file = await upload("notes.txt", "kept");
+    const { key } = await sendFiles(chat, "First", [file]);
+    await expect(sendFiles(chat, "Second", [file])).rejects.toMatchObject({
+      code: "attachment-not-found",
+    });
+    // Undo send frees the upload.
+    await chat.takeBack(key);
+    const again = await sendFiles(chat, "Again", [file]);
+    expect(again.queued).toBe(true);
+    await chat.takeBack(again.key);
+    chat.stop();
+  });
 
   test("a file that can't be saved ends the turn with why, and the agent gets nothing", async () => {
     const { chat } = await openChat("reply");

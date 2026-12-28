@@ -43,6 +43,7 @@ import {
   type ThreadStateFile,
 } from "../thread-state/state";
 import type { SessionModes } from "../acp/driver";
+import { ChatsRequestError } from "../threads/request-error";
 import type { ChatMoment } from "../threads/timeline-window";
 import type { TranscriptRow, TranscriptTurn } from "../transcript/format";
 import { indexedTranscript } from "../transcript/read";
@@ -214,6 +215,11 @@ export class Chat {
     return this.parts.events;
   }
 
+  /** Updates paths for files moved or renamed in Nido since the last check. */
+  followFiles(): Promise<void> {
+    return this.parts.file.followFiles();
+  }
+
   /**
    * The transcript as the chat has it now, with the running turn's live events and the last event
    * number, read at one moment, so a window of the timeline and the stream after it miss nothing.
@@ -287,6 +293,11 @@ export class Chat {
     const answer = { key, turnId: message.turnId, queued: this.#queued > 0 };
     const stored = this.#updateState(async (state) => {
       const files = uploads && (await this.options.uploads.find(uploads));
+      // The first message removes the upload when it runs, so the next one can't save it.
+      const taken = new Set(state.queue.flatMap((each) => (each.files ?? []).map(({ id }) => id)));
+      if (files?.some(({ id }) => taken.has(id))) {
+        throw new ChatsRequestError("attachment-not-found", "File not found.");
+      }
       return {
         ...state,
         sent: [...state.sent, answer].slice(-sentKeys),
@@ -868,6 +879,8 @@ export class Chat {
     this.#turn = running;
     const agentId = this.#state.next.agent;
     const agent = this.options.agent(agentId);
+    // A retry reuses the original message's file links.
+    if (retryOf !== undefined) await this.followFiles();
     const transcript = this.parts.file.transcript;
     let record: TurnRecord = {
       id: turnId,

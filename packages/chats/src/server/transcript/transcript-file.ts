@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { MessageFile } from "../../contract";
 import type { ChatsHost } from "../host";
@@ -5,6 +6,7 @@ import type { IndexedTurn } from "../index/records";
 import type { PlanRowEntry, Transcript, TranscriptRow, TranscriptTurn } from "./format";
 import { transcriptPath } from "./place";
 import { oneLine } from "./markers";
+import { readTranscriptInPieces } from "./read";
 import { joinedText, trimBlankLines, turnGap, turnText } from "./write";
 
 export type TurnStart = {
@@ -35,6 +37,39 @@ function copyOf({ head, turns }: Transcript): Transcript {
   return { head: { ...head }, turns: last ? [...turns.slice(0, -1), structuredClone(last)] : [] };
 }
 
+const filesOf = ({ rows }: TranscriptTurn): readonly MessageFile[] =>
+  rows.flatMap((row) => (row.kind === "message" ? (row.files ?? []) : []));
+
+/** Turns from the transcript in the Nest, keyed by turn ID. */
+type TurnsOnDisk = ReadonlyMap<string, TranscriptTurn>;
+
+/** Uses file paths from the Nest and returns the same turn object if no paths changed. */
+function withPaths(turn: TranscriptTurn, onDisk: TurnsOnDisk): TranscriptTurn {
+  const saved = onDisk.get(turn.record.id);
+  const moved = saved ? filesOf(saved) : [];
+  const files = filesOf(turn);
+  if (
+    files.length !== moved.length ||
+    files.every((file, at) => file.path === null || file.path === moved[at]?.path)
+  ) {
+    return turn;
+  }
+  return {
+    ...turn,
+    rows: turn.rows.map((row) =>
+      row.kind === "message" && row.files
+        ? {
+            ...row,
+            files: row.files.map((file, at) => ({
+              ...file,
+              path: file.path === null ? null : (moved[at]?.path ?? file.path),
+            })),
+          }
+        : row,
+    ),
+  };
+}
+
 /**
  * One chat's transcript in its Nest. It writes the whole file through the host's transcript
  * writer when the user's message is sent, at the end of each step, and when the turn ends, and
@@ -49,11 +84,11 @@ export class TranscriptFile {
   #writes: Promise<unknown> = Promise.resolve();
   /** The write that hasn't started yet. */
   #waiting: Promise<void> | null = null;
-  /** Cached Markdown for the first `turns` turns. These turns can no longer change. */
+  /** Cached Markdown for the first `turns` turns. Only a moved file can still change them. */
   #ended = { turns: 0, text: "" };
 
   constructor(
-    private readonly host: Pick<ChatsHost, "writeTranscript">,
+    private readonly host: Pick<ChatsHost, "nestFolder" | "writeTranscript">,
     /** The Nest open when the chat started. */
     readonly nestId: string,
     transcript: Transcript,
@@ -65,6 +100,16 @@ export class TranscriptFile {
   /** Treat this snapshot as read-only. It shares earlier turns with the writer. */
   get transcript(): Transcript {
     return copyOf(this.#transcript);
+  }
+
+  /**
+   * Nido updates the transcript on disk when you move or rename a file.
+   * Read the new paths so the open chat can still find the files.
+   */
+  followFiles(): Promise<void> {
+    return this.#inOrder(async () => {
+      this.#take(await this.#turnsOnDisk());
+    });
   }
 
   /** The first turn creates the file. Pass `null` for the message only on a retry. */
@@ -157,13 +202,47 @@ export class TranscriptFile {
   /** Resolves once the file holds everything added so far. */
   #write(): Promise<void> {
     if (this.#waiting) return this.#waiting;
-    const write = this.#writes.then(async () => {
+    const write = this.#inOrder(async () => {
+      // Writing paths from memory could restore old links if files moved since the last write.
+      this.#take(await this.#turnsOnDisk());
       this.#waiting = null;
       await this.host.writeTranscript(this.nestId, this.path, this.#text());
     });
     this.#waiting = write;
-    // Each caller gets the error, but the next write can still run.
-    this.#writes = write.catch(() => undefined);
     return write;
+  }
+
+  /** The caller handles failures. `#writes` never rejects, so the next operation still runs. */
+  #inOrder(run: () => Promise<void>): Promise<void> {
+    const done = this.#writes.then(run);
+    this.#writes = done.catch(() => undefined);
+    return done;
+  }
+
+  #take(onDisk: TurnsOnDisk): void {
+    const { turns } = this.#transcript;
+    turns.forEach((turn, at) => {
+      const latest = withPaths(turn, onDisk);
+      if (latest === turn) return;
+      turns[at] = latest;
+      // The cached Markdown still has the old link.
+      if (at < this.#ended.turns) this.#ended = { turns: 0, text: "" };
+    });
+  }
+
+  /** Returns an empty map if no message has a file path or the transcript can't be read. */
+  async #turnsOnDisk(): Promise<TurnsOnDisk> {
+    if (!this.#transcript.turns.some((turn) => filesOf(turn).some(({ path }) => path !== null))) {
+      return new Map();
+    }
+    try {
+      const nest = await this.host.nestFolder(this.nestId);
+      const text = await readFile(path.join(nest, ...this.path.split("/")), "utf8");
+      return new Map(
+        (await readTranscriptInPieces(text)).turns.map((turn) => [turn.record.id, turn]),
+      );
+    } catch {
+      return new Map();
+    }
   }
 }

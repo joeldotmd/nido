@@ -283,8 +283,12 @@ export class ChatThreads {
    * After a restart, the first window can return before we parse earlier turns.
    */
   async timeline(nestId: string, id: string, query: TimelineQuery): Promise<TimelineWindow> {
-    const moment =
-      (await this.#newestTurns(nestId, id, query)) ?? (await this.#open(nestId, id)).live();
+    let moment = await this.#newestTurns(nestId, id, query);
+    if (!moment) {
+      const chat = await this.#open(nestId, id);
+      await chat.followFiles();
+      moment = chat.live();
+    }
     const window = await this.#window(nestId, id, moment, query);
     setImmediate(() => {
       if (this.#closed) return;

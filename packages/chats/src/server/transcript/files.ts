@@ -4,7 +4,7 @@ import { markerLine, oneLine, type MarkerValue } from "./markers";
 
 // Each link stores the file's name and path. Moving a file in Nido rewrites the link,
 // so the next transcript read follows the new path. A chat already open in the service
-// keeps the path it read.
+// calls `followFiles` before writing, showing its timeline, or starting a retry.
 
 const linkLine = /^- \[((?:\\.|[^\\\]])*)\]\((.*)\)$/;
 
@@ -52,11 +52,16 @@ function nestPath(folder: string, link: string): string | null {
   const written = link.replace(/^<(.*)>$/, "$1");
   if (written.startsWith("/") || /^[a-z][a-z\d+.-]*:/i.test(written)) return null;
   try {
-    const file = path.posix.join(folder, decodeURIComponent(unescaped(written)));
-    return file === ".." || file.startsWith("../") ? null : file;
+    const target = decodeURIComponent(unescaped(written));
+    // Windows treats both slashes and backslashes as path separators.
+    const onWindows = path.posix.join(folder, target.replaceAll("\\", "/"));
+    const file = path.posix.join(folder, target);
+    return leadsOut(onWindows) || leadsOut(file) ? null : file;
   } catch {
     return null;
   }
 }
+
+const leadsOut = (file: string) => file === ".." || file.startsWith("../");
 
 const unescaped = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");

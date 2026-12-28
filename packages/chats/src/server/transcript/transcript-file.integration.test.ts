@@ -21,6 +21,7 @@ afterEach(async () => {
 const ids: { id: string; created: boolean }[] = [];
 const host = {
   ids,
+  nestFolder: async () => nestRoot,
   async writeTranscript(_nestId: string, file: string, text: string) {
     const result = await writeTranscript(path.join(nestRoot, ...file.split("/")), text);
     this.ids.push(result);
