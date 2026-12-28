@@ -39,6 +39,9 @@ test("installs dictation, dictates, and removes the model", layout, async ({ pag
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "Chats", exact: true }).click();
   await settings.getByRole("button", { name: "Remove", exact: true }).click();
+  const asking = page.getByRole("dialog", { name: "Remove dictation?" });
+  await asking.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(asking).toBeHidden();
   await expect(settings.getByText("Not installed")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();

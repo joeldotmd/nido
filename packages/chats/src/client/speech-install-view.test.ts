@@ -24,7 +24,7 @@ test("shows the status, message, and action for each stage of a speech model ins
   expect(textOf({ kind: "none" })).toEqual([
     "Not installed",
     "Install",
-    "About 700 MB. Speech is turned into text on this Home's computer.",
+    "About 700 MB. Turns speech into text.",
   ]);
   const step = { kind: "downloading", bytes: 212_400_000, totalBytes: 716_514_953 } as const;
   const running = speechProgressFrom({ ...base, type: "install-step", step }, 100_000);

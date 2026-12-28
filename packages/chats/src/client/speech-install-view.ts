@@ -70,7 +70,7 @@ export function speechInstallView(
   const text =
     progress.kind === "ended"
       ? "Installation canceled."
-      : `${aboutSize(model.downloadBytes)}. Speech is turned into text on this Home's computer.`;
+      : `${aboutSize(model.downloadBytes)}. Turns speech into text.`;
   return {
     status,
     action: { kind: "install", label: "Install" },

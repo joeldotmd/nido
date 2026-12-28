@@ -522,7 +522,7 @@ const installing = (progress: SpeechInstallProgress): BoxDictation => ({
 const installCard = (canvasElement: HTMLElement) =>
   within(within(canvasElement).getByRole("region", { name: "Dictation" }));
 
-/** Tap Dictate to see the download size and where speech is turned into text before you install. */
+/** Tap Dictate to see what dictation does and how much you’ll need to download. */
 export const DictationNotInstalled: Story = {
   args: { dictation: installing({ kind: "none" }) },
   play: async ({ canvasElement, args }) => {

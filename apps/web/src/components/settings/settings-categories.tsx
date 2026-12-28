@@ -462,7 +462,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
           {
             id: "chats.dictation",
             label: "Dictation",
-            description: "Speech is turned into text on this Home's computer.",
+            description: "Turns speech into text.",
             blocks: [{ kind: "dictation" }],
           },
         ],

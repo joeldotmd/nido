@@ -1,7 +1,7 @@
 import type { SpeechAnswer, SpeechInstallEvent, SpeechModel } from "@nido/chats/contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { followSpeechInstall, resetSpeechInstallProgress } from "@/api/speech-installs";
 import { DictationSettings } from "./DictationSettings";
 
@@ -25,6 +25,8 @@ const installed: SpeechAnswer = {
 const speech = (answer: SpeechAnswer) =>
   http.get("/v1/chats/speech", () => HttpResponse.json(answer));
 const path = "/v1/chats/speech/models/parakeet";
+const removeDialog = async () =>
+  within(await screen.findByRole("dialog", { name: "Remove dictation?" }));
 
 const meta = {
   title: "Settings/DictationSettings",
@@ -53,10 +55,19 @@ export const Installed: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("720 MB")).toBeVisible();
     await expect(canvas.getByText(/^Speech model: Parakeet TDT 0\.6B v3 by NVIDIA/)).toBeVisible();
-    // The second click on Remove must not reinstall the model.
-    await userEvent.dblClick(canvas.getByRole("button", { name: "Remove" }));
+    const remove = canvas.getByRole("button", { name: "Remove" });
+    await userEvent.click(remove);
+    const asking = await removeDialog();
+    await expect(asking.getByText("This will delete the speech model.")).toBeVisible();
+    await userEvent.click(asking.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await expect(canvas.getByText("720 MB")).toBeVisible();
+    await waitFor(() => expect(remove).toHaveFocus());
+    await userEvent.click(remove);
+    await userEvent.click((await removeDialog()).getByRole("button", { name: "Remove" }));
     await expect(await canvas.findByText("Not installed")).toBeVisible();
     await expect(canvas.getByText("About 700 MB")).toBeVisible();
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Install" })).toHaveFocus());
   },
 };
 
@@ -142,8 +153,22 @@ export const RemoveFails: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole("button", { name: "Remove" }));
+    await userEvent.click((await removeDialog()).getByRole("button", { name: "Remove" }));
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Chats isn't running.");
     await expect(canvas.getByRole("button", { name: "Remove" })).toBeEnabled();
+  },
+};
+
+/**
+ * Remove asks before deleting the speech model. Cancel, X, and Escape
+ * leave it installed and return focus to Remove.
+ */
+export const RemoveAsks: Story = {
+  parameters: { demoHandlers: [speech(installed)] },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Remove" }));
+    const asking = await removeDialog();
+    await waitFor(() => expect(asking.getByRole("button", { name: "Remove" })).toBeVisible());
   },
 };
 

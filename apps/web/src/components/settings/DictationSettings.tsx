@@ -1,8 +1,17 @@
 import { aboutSize, megabytes, type SpeechInstallProgress } from "@nido/chats/client";
 import type { SpeechModel } from "@nido/chats/contract";
 import { LineCount, useDoubleClickGuard, useSpeechInstallView } from "@nido/chats/screens";
-import { Button, Skeleton } from "@nido/ui";
-import { useState } from "react";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Skeleton,
+} from "@nido/ui";
+import { useRef, useState } from "react";
 import { isChatsNotRunning, speechModel, useSpeech } from "@/api/chats-queries";
 import { refusalText } from "@/api/install-store";
 import { useSpeechInstallActions, useSpeechInstallProgress } from "@/api/speech-installs";
@@ -40,12 +49,15 @@ export function DictationSettings() {
 function ModelRow({ model, progress }: { model: SpeechModel; progress: SpeechInstallProgress }) {
   const installs = useSpeechInstallActions();
   const view = useSpeechInstallView(model, progress);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [asking, setAsking] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const label = view.action?.label ?? "Remove";
   const guard = useDoubleClickGuard(label);
   const line = view.lines[0];
   const remove = () => {
+    setAsking(false);
     setRemoving(true);
     setError(null);
     installs
@@ -87,13 +99,17 @@ function ModelRow({ model, progress }: { model: SpeechModel; progress: SpeechIns
       }
     >
       <Button
+        ref={buttonRef}
         size="sm"
         variant={view.action === null || view.action.kind === "cancel" ? "outline" : "default"}
-        className="rounded-full"
-        disabled={removing}
+        className="aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:pointer-events-none aria-disabled:shadow-none"
+        // A disabled button can't regain focus when the dialog closes.
+        // Use aria-disabled and ignore clicks until removal finishes.
+        aria-disabled={removing || undefined}
         onClick={() =>
           guard(() => {
-            if (view.action === null) return remove();
+            if (removing) return;
+            if (view.action === null) return setAsking(true);
             if (view.action.kind === "cancel") return installs.cancel(model.id);
             setError(null);
             installs.install(model);
@@ -102,6 +118,19 @@ function ModelRow({ model, progress }: { model: SpeechModel; progress: SpeechIns
       >
         {label}
       </Button>
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent onCloseAutoFocus={() => buttonRef.current?.focus()}>
+          <DialogHeader>
+            <DialogTitle>Remove dictation?</DialogTitle>
+            <DialogDescription>This will delete the speech model.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="destructive" onClick={remove}>
+              Remove
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </SettingsRow>
   );
 }
