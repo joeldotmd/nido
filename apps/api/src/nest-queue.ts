@@ -6,6 +6,7 @@ import {
   withNestTurn,
   type ChangeWord,
   type NestTurn,
+  type QueuedNestTurn,
 } from "@nido/core";
 
 /**
@@ -114,35 +115,34 @@ export class NestQueue {
       turnNow: () => cleanNestTurn(turnNow()),
       started: null,
       inMemory: rootOf === undefined,
-      start: () => undefined,
+      free: () => undefined,
     };
     const tasks = this.#tasks.get(nestId) ?? [];
     tasks.push(entry);
     this.#tasks.set(nestId, tasks);
     let ran = false;
-    const inOrder = async (granted?: NestTurn): Promise<{ value: T } | "moved"> => {
-      const turn = await this.#turnInMemory(nestId, entry);
-      // A local change without a ticket may have moved the item since Core granted the turn.
-      // Release the old turn and request one for the new paths before running the task.
-      if (granted && JSON.stringify(granted) !== JSON.stringify(turn)) {
-        entry.started = null;
-        this.#next(nestId);
-        return "moved";
-      }
+    const runTask = async (turn: NestTurn): Promise<T> => {
       ran = true;
       try {
-        return { value: await this.#inside.run(inside, () => task(turn)) };
+        return await this.#inside.run(inside, () => task(turn));
       } finally {
         // Clear the local entry before Core lets the next task start.
         this.#end(nestId, entry);
       }
     };
+    // Return "again" so Core releases the turn before we wait in the local queue.
+    // Otherwise an upload we're waiting for could need that turn to place its files.
+    const runGranted = async (granted: NestTurn): Promise<{ value: T } | "again"> => {
+      const turn = this.#startNow(nestId, entry, granted);
+      return turn ? { value: await runTask(turn) } : "again";
+    };
     if (rootOf && what !== null) {
       const root = await this.#lookUp(nestId, rootOf);
       try {
         while (root !== null) {
-          const done = await this.#withTurn(root, entry.turnNow, { what }, inOrder);
-          if (done !== "moved") return done.value;
+          const done = await this.#withTurn(root, entry.turnNow, { what }, runGranted);
+          if (done !== "again") return done.value;
+          await this.#untilFree(nestId, entry);
         }
       } catch (error) {
         // The task itself can throw NestTurnError. Retrying it could repeat a write.
@@ -153,9 +153,8 @@ export class NestQueue {
       }
       entry.inMemory = true;
     }
-    const done = await inOrder();
-    if (done === "moved") throw new Error("Only a turn from Core can be asked for again.");
-    return done.value;
+    const turn = await this.#untilFree(nestId, entry, true);
+    return runTask(turn);
   }
 
   /** Return null on lookup failure so the route can report its usual error. */
@@ -169,12 +168,22 @@ export class NestQueue {
     return lookup;
   }
 
-  /** Use the paths in effect when the local queue lets the task start. */
-  #turnInMemory(nestId: string, entry: Task): Promise<NestTurn> {
+  /** Mark the task as running only if the local queue allows it and the granted paths still match. */
+  #startNow(nestId: string, entry: Task, granted: NestTurn): NestTurn | null {
+    const queued = this.#scan(nestId);
+    const own = queued.find(({ task }) => task === entry);
+    if (!own || this.#isBlocked(queued, own)) return null;
+    if (JSON.stringify(own.turn) !== JSON.stringify(granted)) return null;
+    entry.started = granted;
+    return granted;
+  }
+
+  /** Only tasks without tickets reserve a local slot here. Others must ask Core again. */
+  #untilFree(nestId: string, entry: Task, start = false): Promise<NestTurn> {
     return new Promise((resolve) => {
-      entry.start = (turn) => {
-        entry.started = turn;
-        entry.start = () => undefined;
+      entry.free = (turn) => {
+        if (start) entry.started = turn;
+        entry.free = () => undefined;
         resolve(turn);
       };
       this.#next(nestId);
@@ -188,28 +197,36 @@ export class NestQueue {
     this.#next(nestId);
   }
 
-  /** Start every task that can run now, in arrival order. */
-  #next(nestId: string): void {
-    // Resolve each task's paths once per scan so all checks use the same locations.
-    const queued = (this.#tasks.get(nestId) ?? []).map((task) => ({
+  /** Use the same paths throughout a scan. A running upload keeps its original folder. */
+  #scan(nestId: string): Queued[] {
+    return (this.#tasks.get(nestId) ?? []).map((task) => ({
       task,
       turn: task.started?.kind === "receive" ? task.started : task.turnNow(),
       running: task.started !== null,
     }));
+  }
+
+  #isBlocked(queued: readonly Queued[], entry: Queued): boolean {
+    // Ignore pending requests for Core turns. They may depend on this task and
+    // must check the local queue again when Core grants a turn.
+    const others = queued.filter(
+      (other) => other === entry || other.running || other.task.inMemory,
+    );
+    return nestTurnWaits(others).get(entry) !== null;
+  }
+
+  /** Notify unblocked tasks in arrival order. Only some claim a slot immediately. */
+  #next(nestId: string): void {
+    const queued = this.#scan(nestId);
     for (const entry of queued) {
-      const { task, turn } = entry;
-      if (entry.running) continue;
-      // A task still waiting in Core may depend on a later task that needs this queue.
-      // Skip it here to avoid a deadlock. It checks the local queue before it starts.
-      const others = queued.filter(
-        (other) => other === entry || other.running || other.task.inMemory,
-      );
-      if (nestTurnWaits(others).get(entry) !== null) continue;
-      task.start(turn);
-      entry.running = task.started !== null;
+      if (entry.running || this.#isBlocked(queued, entry)) continue;
+      entry.task.free(entry.turn);
+      entry.running = entry.task.started !== null;
     }
   }
 }
+
+type Queued = QueuedNestTurn & { task: Task };
 
 /** Return null for an unregistered Nest. */
 type RootOf = (nestId: string) => Promise<string | null>;
@@ -221,6 +238,6 @@ type Task = {
   started: NestTurn | null;
   /** True when only the local queue orders this task. */
   inMemory: boolean;
-  /** Does nothing until the task is ready to start. */
-  start: (turn: NestTurn) => void;
+  /** Wake the task once per local wait. Ignore scans between waits. */
+  free: (turn: NestTurn) => void;
 };

@@ -52,7 +52,9 @@ Repository references and physical repository location are separate concerns.
 
 The API uses Core's turns for saves, uploads, moves, and other whole-Nest changes. The CLI and the background monitor don't take turns yet.
 
-If paths can change while you wait, pass `takeNestTurn` or `withNestTurn` a function that returns the current turn and never throws. Use the paths Core grants for the whole change. If a local move without a ticket changed them before the task starts, release the turn and ask again.
+If paths can change while you wait, pass `takeNestTurn` or `withNestTurn` a function that returns the current turn and never throws. Use the paths Core grants for the whole change. Check the paths again before starting.
+
+Never wait in the API's queue while holding the turn you just received. If a local task blocks you or the paths changed, release the turn, wait until nothing local blocks you, then ask Core again. The new request takes a new place in Core's queue.
 
 If moves keep interrupting a read, use `hold` to reserve a place in the API's in-memory queue for the final attempt. Reads never write tickets or wait for other programs.
 

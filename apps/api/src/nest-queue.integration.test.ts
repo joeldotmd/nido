@@ -3,10 +3,11 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createId } from "@nido/core";
+import { createId, NestTurnError, withNestTurn } from "@nido/core";
 import type { MovePreview } from "@nido/core/move-review";
 import type { FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
+import { NestQueue } from "./nest-queue.js";
 
 let home = "";
 let nest = "";
@@ -138,6 +139,76 @@ describe("changes from other programs", () => {
       }
     }
   }, 30_000);
+});
+
+describe("an upload that places its files beside a change without a ticket", () => {
+  /** Refuse the listed requests, counting from 1. All other requests use real tickets. */
+  function queueFailing(...failing: number[]) {
+    let asked = 0;
+    return new NestQueue(
+      async () => nest,
+      async (root, turn, options, run) => {
+        asked += 1;
+        if (failing.includes(asked)) throw new NestTurnError(root, new Error("refused once"));
+        return withNestTurn(root, turn, options, run);
+      },
+    );
+  }
+
+  /** Keep the upload active while it requests a separate turn to place its files. */
+  const upload = (
+    queue: NestQueue,
+    log: string[],
+    folder: string,
+    path: string,
+    arrived: Promise<void>,
+  ) =>
+    queue.stage("nest", folder, async () => {
+      log.push(`receive ${folder}`);
+      await arrived;
+      await queue.run("nest", async () => log.push(`place ${path}`), [path]);
+    });
+
+  const finish = (all: Promise<unknown>[]) =>
+    Promise.race([Promise.all(all).then(() => "done"), Bun.sleep(5000).then(() => "stuck")]);
+
+  test("a delete of its folder with a ticket waits without holding its turn", async () => {
+    const queue = queueFailing(1);
+    const log: string[] = [];
+    let arrive = () => {};
+    const arrived = new Promise<void>((done) => (arrive = done));
+    const uploaded = upload(queue, log, "rack", "rack/a.txt", arrived);
+    const deleted = queue.run("nest", async () => log.push("delete rack"), ["rack"]);
+    await Bun.sleep(300);
+    expect(log).toEqual(["receive rack"]);
+    arrive();
+    const saved = queue.share("nest", async () => log.push("save"));
+    expect(await finish([uploaded, deleted, saved])).toBe("done");
+    expect(log.indexOf("place rack/a.txt")).toBeLessThan(log.indexOf("delete rack"));
+  }, 15_000);
+
+  test("a second upload with a ticket waits for the delete without holding its turn", async () => {
+    const queue = queueFailing(2);
+    const log: string[] = [];
+    let arrive = () => {};
+    const arrived = new Promise<void>((done) => (arrive = done));
+    const first = upload(queue, log, "rack", "rack/photos", arrived);
+    await Bun.sleep(300);
+    const deleted = queue.run("nest", async () => log.push("delete rack"), ["rack"]);
+    await Bun.sleep(100);
+    const second = upload(queue, log, "rack/photos", "rack/photos/b.jpg", Promise.resolve());
+    await Bun.sleep(300);
+    expect(log).toEqual(["receive rack"]);
+    arrive();
+    expect(await finish([first, deleted, second])).toBe("done");
+    expect(log).toEqual([
+      "receive rack",
+      "place rack/photos",
+      "delete rack",
+      "receive rack/photos",
+      "place rack/photos/b.jpg",
+    ]);
+  }, 15_000);
 });
 
 describe("changes in a Nest whose .nido can't be written", () => {
