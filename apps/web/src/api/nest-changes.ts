@@ -57,16 +57,28 @@ const isPagesOnly = (queryKey: QueryKey) => {
   return queryKey[2] === "folder" && isRecord(options) && options.pagesOnly === true;
 };
 
-/** Answers about one path, which `contentKeys` puts fourth. */
-const PATH_ANSWERS: readonly unknown[] = ["folder", "item", "text", "document", "audio-details"];
+/**
+ * Answers about one path, which `contentKeys` puts fourth, as do `pageFieldKeys` and
+ * `collectionKeys`.
+ */
+const PATH_ANSWERS: readonly unknown[] = [
+  "folder",
+  "item",
+  "text",
+  "document",
+  "audio-details",
+  "fields",
+  "collection",
+];
 
 /**
  * Whether `event` may have changed the answer under `queryKey`, a key from `contentKeys`. A changed
  * folder touches its listing and what's directly inside it, `page.md` included; a moved or deleted
  * folder touches everything inside. Items by ID are read again after any change outside the trash,
  * because a move or delete may arrive only as folder changes, but a `missing` one only when the
- * change could bring it back or the trash changed. Lists across the Nest and Pages-only listings
- * follow any change to its files.
+ * change could bring it back or the trash changed. A Collection's view follows a change to its
+ * folder or to a page folder in it. Lists across the Nest and pages-only listings follow any
+ * change to its files.
  */
 export function isStaleAfter(
   nestId: string,
@@ -97,6 +109,8 @@ export function isStaleAfter(
   return (
     folders.includes(path) ||
     folders.includes(parentPath(path)) ||
+    // A Collection's view also reads the `page.md` of each page folder inside it.
+    (answer === "collection" && folders.some((folder) => parentPath(folder) === path)) ||
     gone.some((goneFrom) => path.startsWith(`${goneFrom}/`))
   );
 }

@@ -233,6 +233,7 @@ Owns the React Web UI:
 - `import type` from `@nido/core/settings-contract` (it imports only zod, and the import is erased at build);
 - `import type` from `@nido/core/content-contract`, the shapes of the API's content answers (it imports only other type-only contract files);
 - `import type` from `@nido/core/daemon-contract`, the shape of `GET /v1/home`'s answer (it imports only another type-only file);
+- `import type` from `@nido/core/fields-contract` for API requests and responses related to page fields and Collection views;
 - imports from `@nido/core/icon-roles` and `@nido/core/setting-choices`, which import nothing;
 - imports from `@nido/core/addresses`, the pure functions that build and read an item's address (its kind letter, title, compact ID and Nest segment), which imports only erased types from the content contract;
 - imports from `@nido/core/item-modes`, the modes an item offers and those its address most likely offers, which imports only erased types from the content contract and Core's pure media types (`media-types.ts`), which import only erased types;
