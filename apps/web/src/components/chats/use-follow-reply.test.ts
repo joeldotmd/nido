@@ -95,6 +95,14 @@ describe("useFollowReply", () => {
     top += 67;
     grow(67);
     expect(scroller.scrollTop).toBe(167);
+    // The replacement row should stay put when a picture loads above it.
+    const fold = document.createElement("p");
+    fold.getBoundingClientRect = text.getBoundingClientRect;
+    text.replaceWith(fold);
+    grow(0);
+    top += 40;
+    grow(40);
+    expect(scroller.scrollTop).toBe(207);
     hook.unmount();
     expect(scroller.style.overflowAnchor).toBe("");
     scroller.remove();

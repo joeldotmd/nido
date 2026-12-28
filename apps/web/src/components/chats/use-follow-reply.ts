@@ -132,7 +132,8 @@ export function useFollowReply(
       // Closing a row can leave us at the end without a scroll event or a visible jump button.
       if (shrank && touch === null && fromEnd() <= 1) following.current = true;
       if (following.current) toEnd();
-      else place.keep();
+      // If all held text folds away, anchor the replacement text.
+      else if (!place.keep()) place.hold();
       update();
     });
     observer.observe(scroller);

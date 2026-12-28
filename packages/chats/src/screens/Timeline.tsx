@@ -214,6 +214,13 @@ export function Timeline({
   const runningTurn = working
     ? (turns?.find(({ endedAt }) => endedAt === null)?.id ?? shown.at(-1)?.turnId)
     : undefined;
+  // Skip waiting messages when choosing where to anchor the reply.
+  const runningEnd = shown.findLastIndex(({ turnId }) => turnId === runningTurn);
+  const belowReply = new Set(
+    runningTurn === undefined || runningEnd === -1
+      ? []
+      : shown.slice(runningEnd + 1).map(({ id }) => id),
+  );
   // By default, the list appears after the text even while the agent is writing it.
   const newestId = shown.findLast(({ kind }) => kind !== "plan")?.id;
   const folds = turns ? replyFolds(shown, turns, finishedReplies) : [];
@@ -364,6 +371,7 @@ export function Timeline({
           <MessageBubble
             key={item.id}
             data-row-id={item.id}
+            data-below-reply={belowReply.has(item.id) ? "" : undefined}
             text={item.text}
             colored={isColored(item.id)}
             aria-current={item.id === currentRow || undefined}

@@ -182,6 +182,17 @@ describe("the slot after a turn", () => {
   });
 });
 
+it("marks only waiting messages and status lines below the reply", () => {
+  const { container } = draw({
+    items: [message("A", "Check"), reply("A", 1, "Looking"), message("B", "Also this")],
+    turns: [turn("A", { status: "running", endedAt: null })],
+    working: true,
+    status: { words: "Writing", since: null },
+  });
+  const marked = [...container.querySelectorAll("[data-below-reply]")];
+  expect(marked.map(({ textContent }) => textContent)).toEqual(["Also this", "Writing", "Writing"]);
+});
+
 it("draws the end slot after the status line, in the same column", () => {
   draw({
     working: true,

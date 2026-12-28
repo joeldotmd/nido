@@ -80,6 +80,20 @@ it("scrolls once when older rows load and Copy appears", () => {
   expect(scroller.scrollTop).toBe(350);
 });
 
+it("keeps reply lines still as the reply grows above the midpoint", () => {
+  const { scroller, grow } = showRows({ above: 100, reply: 60, sent: 40, status: 300 }, 120);
+  for (const id of ["sent", "status"]) document.getElementById(id)!.dataset.belowReply = "";
+  const place = readingPlace(scroller);
+  place.hold();
+  grow("reply", 50);
+  place.keep();
+  expect(scroller.scrollTop).toBe(120);
+  // Scroll only to offset growth above the reply.
+  grow("above", 30);
+  place.keep();
+  expect(scroller.scrollTop).toBe(150);
+});
+
 it("holds the text below a reply footer when Copy appears in the footer", () => {
   const { scroller, grow } = showRows({ reply: 80, footer: 60, next: 400 }, 0);
   document.getElementById("footer")!.dataset.replyFooter = "";

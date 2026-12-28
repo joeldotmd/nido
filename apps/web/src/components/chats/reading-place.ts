@@ -49,12 +49,22 @@ function elementsInMiddle(scroller: HTMLElement): Element[] {
   const found: Element[] = [];
   let inside: Element | undefined = scroller.lastElementChild ?? undefined;
   while (inside) {
-    let next: Element | undefined = inside.children[firstBelow(inside.children, middle)];
-    // Copy can appear in a reply's footer and move the text below it, so hold that text.
-    if (next?.matches("[data-reply-footer]")) next = next.nextElementSibling ?? next;
+    const next = readRow(
+      inside.children[firstBelow(inside.children, middle)] ?? inside.lastElementChild,
+    );
     if (next) found.unshift(next);
     // If the midpoint falls in a gap, use the next element.
     inside = next && next.getBoundingClientRect().top <= middle ? next : undefined;
   }
   return found;
+}
+
+/** Choose a row that stays put as the reply or footer grows. */
+function readRow(row: Element | null): Element | undefined {
+  const isBelowReply = (each: Element | null) => each?.matches("[data-below-reply]") ?? false;
+  // Holding a row below the reply would pull earlier lines up as new ones arrive.
+  while (isBelowReply(row) && row?.previousElementSibling) row = row.previousElementSibling;
+  // Hold the text below the footer so it stays put when Copy appears.
+  const after = row?.matches("[data-reply-footer]") ? row.nextElementSibling : null;
+  return (isBelowReply(after) ? row : (after ?? row)) ?? undefined;
 }
