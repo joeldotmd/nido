@@ -65,9 +65,141 @@
          instead. -->
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <title>Nido</title>
+    <style>
+      /* TODO(codex): the page until the stylesheet arrives, in its colors (`tokens.css`). The first
+         layer is the weakest, so the stylesheet's own rules win. */
+      @layer first-paint {
+        html {
+          color-scheme: light;
+        }
+        html.dark {
+          color-scheme: dark;
+        }
+        body {
+          margin: 0;
+          background-color: oklch(0.97315 0 0);
+        }
+        .dark body {
+          background-color: oklch(0.21779 0 0);
+        }
+      }
+      #loading-outline {
+        --outline-sidebar: oklch(0.94912 0 0);
+        --outline-page: oklch(1 0 0);
+        --outline-line: oklch(0.88837 0 0);
+        --outline-shape: oklch(0.50676 0 0 / 15%);
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        overflow: hidden;
+        pointer-events: none;
+        background-color: oklch(0.97315 0 0);
+      }
+      .dark #loading-outline {
+        --outline-sidebar: oklch(0.24776 0 0);
+        --outline-page: oklch(0.28908 0 0);
+        --outline-line: oklch(0.37909 0 0);
+        --outline-shape: oklch(0.79837 0 0 / 15%);
+        background-color: oklch(0.21779 0 0);
+      }
+      #loading-outline > div {
+        position: absolute;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // TODO(codex): draws gray shapes where the last screen's title, text and lists were, until
+      // the app draws. Reloading the same page in a window of the same size shows its shapes.
+      // Another page shows only the panels, and with nothing usable saved, the panels are drawn as
+      // the workspace first lays them out. `src/loading-outline/loading-outline.ts` saves the
+      // shapes and takes the outline away; keep the two in step.
+      (function () {
+        var FILLS = ["--outline-sidebar", "--outline-page", "--outline-line"];
+        var width = window.innerWidth;
+        var height = window.innerHeight;
+        function read(area, key) {
+          try {
+            return JSON.parse(window[area].getItem(key));
+          } catch {
+            // Blocked storage or an unreadable value: as if nothing was saved.
+            return null;
+          }
+        }
+        function isList(list) {
+          return (
+            Array.isArray(list) &&
+            list.length <= 1000 &&
+            list.every(function (entry) {
+              return Array.isArray(entry) && entry.length === 5 && entry.every(Number.isFinite);
+            })
+          );
+        }
+        // A side panel's width beside the page, as `use-side-panels.ts` keeps it.
+        function panelWidth(side, first) {
+          var stored = read("localStorage", "nido." + side + "Panel.width");
+          return Math.round(Math.max(240, Number.isFinite(stored) ? stored : first));
+        }
+        function firstPanels() {
+          var beside = window.matchMedia("(min-width: 1024px)").matches;
+          var left =
+            beside && read("localStorage", "nido.leftPanel.open") !== false
+              ? panelWidth("left", 296)
+              : 0;
+          var right =
+            beside && read("localStorage", "nido.rightPanel.open") === true
+              ? Math.max(240, Math.min(panelWidth("right", 384), width - left - 240))
+              : 0;
+          var panels = [
+            [1, left, 40, width - left - right, height - 40],
+            [2, left, 39, width - left - right, 1],
+          ];
+          if (left)
+            panels.push(
+              [0, 0, 0, left, height],
+              [2, 47, 0, 1, height],
+              [2, left - 1, 0, 1, height],
+            );
+          if (right)
+            panels.push([1, width - right, 0, right, height], [2, width - right, 0, 1, height]);
+          return panels;
+        }
+        var saved = read("sessionStorage", "nido.loadingOutline");
+        var fits =
+          saved !== null &&
+          typeof saved === "object" &&
+          saved.version === 1 &&
+          saved.width === width &&
+          saved.height === height &&
+          isList(saved.panels) &&
+          isList(saved.shapes);
+        var step = window.history.state && window.history.state.__TSR_key;
+        var samePage = fits && typeof step === "string" && saved.step === step;
+
+        var outline = document.createElement("div");
+        outline.id = "loading-outline";
+        outline.setAttribute("aria-hidden", "true");
+        function add(color, x, y, w, h, radius) {
+          var box = document.createElement("div");
+          box.style.cssText =
+            "left:" + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px";
+          box.style.borderRadius = radius + "px";
+          box.style.backgroundColor = "var(" + color + ")";
+          outline.appendChild(box);
+        }
+        (fits ? saved.panels : firstPanels()).forEach(function (panel) {
+          if (FILLS[panel[0]]) add(FILLS[panel[0]], panel[1], panel[2], panel[3], panel[4], 0);
+        });
+        if (samePage) {
+          saved.shapes.forEach(function (shape) {
+            add("--outline-shape", shape[0], shape[1], shape[2], shape[3], shape[4]);
+          });
+        }
+        document.body.appendChild(outline);
+      })();
+    </script>
+    <!-- loading outline ends -->
     <script type="module" src="/src/frontend.tsx"></script>
   </body>
 </html>

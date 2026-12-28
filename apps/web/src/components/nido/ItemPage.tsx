@@ -207,7 +207,12 @@ export function ItemPage({
             )
           }
         >
-          <p role="status" className="sr-only">
+          <p
+            role="status"
+            className="sr-only"
+            // TODO(codex): the page is still blank, so the loading outline stays over it.
+            data-placeholders-wait={(loading && !shown) || undefined}
+          >
             {shown && loading ? loadingStatus(shownTitle, address.kind) : null}
           </p>
           <KeptPageContext value={deleted !== null}>

@@ -15,6 +15,7 @@ import {
 } from "./src/lib/modern-file-icons-manifest.ts";
 import { collectIconThemeAssetPaths } from "./src/lib/vscode-icon-theme-manifest.ts";
 import { nidoIconData } from "./icon-data/icon-data-plugin.ts";
+import { stylesAfterOutlinePlugin } from "./first-paint/styles-after-outline-plugin.ts";
 import { compressedCopiesPlugin } from "./compressed-copies/compressed-copies-plugin.ts";
 import { StoryEvents, storyStarted } from "./.storybook/story-events.ts";
 import { storyTimeout } from "./.storybook/story-limits.ts";
@@ -223,6 +224,8 @@ export default defineConfig({
         },
       ],
     }),
+    // TODO(codex): the loading outline paints without waiting for the stylesheet.
+    stylesAfterOutlinePlugin(),
     // Build smaller gzip and Brotli copies of scripts and styles for the API to serve.
     compressedCopiesPlugin(),
   ],
