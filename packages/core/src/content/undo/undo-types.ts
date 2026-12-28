@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { isValidUuidv7 } from "../../utils/id.js";
+import type { UndoResult, UndoStep } from "../content-contract.js";
 import { TransferAuthoritySchema, type TransferAuthority } from "../transfer-types.js";
+
+export type { UndoResult, UndoStep };
 
 const IdSchema = z.string().refine(isValidUuidv7, "Expected UUIDv7");
 
@@ -36,8 +39,7 @@ export const UndoStepSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("trash"), id: IdSchema, path: z.string() }),
   z.object({ action: z.literal("restore"), id: IdSchema, path: z.string() }),
   z.object({ action: z.literal("retitle"), id: IdSchema, path: z.string() }),
-]);
-export type UndoStep = z.infer<typeof UndoStepSchema>;
+]) satisfies z.ZodType<UndoStep>;
 
 /**
  * An undo while it runs, `.nido/transactions/undos/<id>.json`: the actions it planned and those
@@ -76,9 +78,6 @@ export const UndoRecordSchema = z.object({
   steps: z.array(UndoStepSchema),
 });
 export type UndoRecord = z.infer<typeof UndoRecordSchema>;
-
-/** What an undo did: the undo's own ID, to undo it by, and each action it ran, in order. */
-export type UndoResult = { id: string; undid: string; steps: UndoStep[] };
 
 /** An undo that stopped partway, as `listUnfinishedUndos` gives it. */
 export type UnfinishedUndo = {
