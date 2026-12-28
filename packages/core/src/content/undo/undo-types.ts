@@ -94,6 +94,15 @@ export type UndoChangeOptions = {
   /** How the undo was asked: `local-cli` from `nido undo`, `local-api` from the API. */
   authority: TransferAuthority;
   now?: () => Date;
+  /** Supply a fresh UUIDv7 when the caller needs the undo ID before the undo starts. */
+  id?: string;
+  /**
+   * Wrap each step to record its effects as soon as it ends. Call `run` once and pass through its
+   * result or error.
+   */
+  aroundStep?: (action: UndoAction, run: () => Promise<UndoStep>) => Promise<UndoStep>;
+  /** Receives the move ID after Core saves it in the journal and before the move starts. */
+  onMove?: (transferId: string) => void;
 };
 
 /**
@@ -120,6 +129,11 @@ export class UndoError extends Error {
     message: string,
     /** For `incomplete`: the undo's ID, to recover it by, and the steps that ran. */
     readonly partial: UndoResult | null = null,
+    /**
+     * A failed move can roll back or stop partway. If it stops partway, some or all of the item may
+     * be at either path. `null` means nothing moved.
+     */
+    readonly moveEnded: "rolled-back" | "stopped" | null = null,
   ) {
     super(message);
     this.name = "UndoError";

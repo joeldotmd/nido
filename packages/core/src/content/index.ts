@@ -100,10 +100,17 @@ export {
 export { openFolderArchive, type FolderArchive } from "./folder-archive.js";
 export { ifNameTaken, transferIfNameTaken, type DuplicateNames } from "./duplicate-names.js";
 export { findUploadClashes } from "./upload-clashes.js";
-export { listUnfinishedUndos, recoverUndo, undoChange } from "./undo/undo.js";
+export {
+  listUnfinishedUndos,
+  readPathsUndoEmpties,
+  readUndoResult,
+  recoverUndo,
+  undoChange,
+} from "./undo/undo.js";
 export { undoText } from "./undo/undo-text.js";
 export {
   UndoError,
+  type UndoAction,
   type UndoChangeOptions,
   type UndoErrorCode,
   type UndoResult,
