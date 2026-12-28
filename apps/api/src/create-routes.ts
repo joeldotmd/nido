@@ -1,5 +1,6 @@
 import { createItem, NEW_PROJECT_TEMPLATES, type NewItem } from "@nido/core";
 import type { FastifyInstance } from "fastify";
+import type { KeptIdMaps } from "./kept-id-maps.js";
 import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readPageNaming } from "./web-settings.js";
@@ -33,7 +34,12 @@ const newItemSchema = {
  */
 export async function registerCreateRoutes(
   app: FastifyInstance,
-  options: { homePath: string; moves?: NestQueue; counts?: PathLog },
+  options: {
+    homePath: string;
+    idMaps: Pick<KeptIdMaps, "forget">;
+    moves?: NestQueue;
+    counts?: PathLog;
+  },
 ): Promise<void> {
   const counts = options.counts ?? new PathLog();
   app.post<{ Params: NestParams; Body: NewItemBody }>(
@@ -51,6 +57,9 @@ export async function registerCreateRoutes(
             const { folderSeen, ...item } = request.body;
             const folder = counts.follow(nest.id, item.folder, folderSeen);
             const made = await createItem(nest.rootPath, { ...item, folder }, { naming });
+            // The app can request a new page by ID before the watcher reports its creation. Drop
+            // the cached ID map and file list now.
+            options.idMaps.forget(nest.id);
             return { created: made, label: counts.label(nest.id) };
           },
         );
