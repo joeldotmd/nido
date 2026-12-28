@@ -651,14 +651,21 @@ describe("undoChange", () => {
     const moved = await transfer("move", "inbox/plan.md", "archive/notes.md", "replace");
     const id = createId();
     const script = `
-      const { existsSync } = await import("node:fs");
+      const { readFileSync } = await import("node:fs");
       const { undoChange } = await import(${JSON.stringify(import.meta.resolve("./undo.js"))});
       const [nest, changeId, id] = process.argv.slice(1);
-      const dieOnceCopying = () => {
-        if (existsSync(nest + "/inbox/plan.md")) process.kill(process.pid, "SIGKILL");
-        setImmediate(dieOnceCopying);
+      const isCopied = () => {
+        try {
+          return readFileSync(nest + "/inbox/plan.md", "utf8") === "# Plan\\n";
+        } catch {
+          return false;
+        }
       };
-      await undoChange(nest, changeId, { authority: "local-api", id, onMove: dieOnceCopying });
+      const dieOnceCopied = () => {
+        if (isCopied()) process.kill(process.pid, "SIGKILL");
+        setImmediate(dieOnceCopied);
+      };
+      await undoChange(nest, changeId, { authority: "local-api", id, onMove: dieOnceCopied });
     `;
     const child = Bun.spawn([process.execPath, "-e", script, nest, moved.id, id], {
       stderr: "inherit",
