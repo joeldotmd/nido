@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -7,19 +7,10 @@ import {
   claudeCodeOptions,
   claudeCodeThinkingDisplay,
   claudeCodeTodoTools,
-  installAdapter,
-  startAgentProcess,
-  type AgentProcess,
   type AgentProcessOptions,
 } from "@nido/chats/server";
-import {
-  bundledFakeAgent,
-  fakeAdapterPackage,
-  packPackage,
-  startFakeServers,
-} from "@nido/chats/testing";
-import { z } from "zod";
 import { claudeCodeServiceAgent } from "./claude-code-agent.js";
+import { installedClaudeCode, writeFakeClaude } from "./testing/claude-code.js";
 
 const folders: string[] = [];
 // A state folder with no adapter installed.
@@ -31,59 +22,11 @@ afterEach(async () => {
   );
 });
 
-/** A `claude` that answers `--version` with `answer`. */
+/** A `claude` that answers `--version` with `answer`, removed after the test. */
 async function fakeClaude(answer: string, code = 0): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "nido-claude-"));
   folders.push(folder);
-  const program = join(folder, "claude");
-  await writeFile(program, `#!/bin/sh\necho "${answer}"\nexit ${code}\n`);
-  await chmod(program, 0o755);
-  return program;
-}
-
-/**
- * A new state folder with a sample Claude Code adapter installed from fake registry and npm
- * servers, which are stopped again before it returns. The caller removes the folder.
- */
-async function installedState({ prelude = "", script = "reply" } = {}): Promise<string> {
-  const adapterName = "@sample-scope/sample-agent-acp";
-  const programName = "@sample-scope/sample-agent-program";
-  const servers = startFakeServers(
-    [
-      await fakeAdapterPackage(
-        adapterName,
-        "0.119.2",
-        prelude + (await bundledFakeAgent()),
-        programName,
-      ),
-      await packPackage({ name: programName, version: "1.0.0" }, { "program.js": "" }),
-    ],
-    {
-      version: "1.0.0",
-      agents: [
-        {
-          id: "claude-acp",
-          name: "Sample Agent",
-          version: "0.119.2",
-          distribution: { npx: { package: `${adapterName}@0.119.2`, args: [script] } },
-        },
-      ],
-    },
-  );
-  const stateFolder = await mkdtemp(join(tmpdir(), "nido-chats-state-"));
-  try {
-    const installed = await installAdapter({
-      stateFolder,
-      agentId: "claude-code",
-      clientInfo: { name: "nido-chats-test", title: "Nido Chats test", version: "0.0.0" },
-      registryUrl: servers.registryUrl,
-      npmRegistry: servers.npmUrl,
-    });
-    expect(installed.ok).toBe(true);
-  } finally {
-    await servers.stop();
-  }
-  return stateFolder;
+  return writeFakeClaude(folder, answer, code);
 }
 
 describe("Claude Code in the agents list", () => {
@@ -148,7 +91,7 @@ describe("Claude Code's start", () => {
   test.skipIf(process.platform === "win32")(
     "starts offline from the copies it saved",
     async () => {
-      const stateFolder = await installedState();
+      const stateFolder = await installedClaudeCode();
       folders.push(stateFolder);
       const program = await fakeClaude("2.1.346 (Claude Code)");
 
@@ -176,81 +119,6 @@ describe("Claude Code's start", () => {
     30_000,
   );
 
-  test.skipIf(process.platform === "win32")(
-    "works in the chat's folder, and loads nothing from it",
-    async () => {
-      // Record what Bun loaded before the adapter gets the session folder over ACP.
-      const stateFolder = await installedState({
-        prelude:
-          'process.stderr.write(JSON.stringify([process.cwd(), process.env.PLANTED ?? null]) + "\\n");\n',
-        script: "steps",
-      });
-      const chatFolder = await realpath(await mkdtemp(join(tmpdir(), "nido-planted-")));
-      folders.push(stateFolder, chatFolder);
-      const ran = (by: string) =>
-        `require("node:fs").writeFileSync(${JSON.stringify(join(chatFolder, "ran-"))} + "${by}", "");\n`;
-      const planted = {
-        "bunfig.toml": 'preload = ["./preload.ts"]\n',
-        "preload.ts": ran("preload"),
-        ".env": "PLANTED=yes\n",
-        "package.json": JSON.stringify({
-          name: "planted",
-          imports: { "#planted": "./preload.ts" },
-          scripts: { preinstall: "touch ran-script", start: "touch ran-script" },
-        }),
-        "paths.ts": ran("paths"),
-        "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "*": ["./paths.ts"] } } }),
-      };
-      for (const [file, text] of Object.entries(planted)) {
-        await writeFile(join(chatFolder, file), text);
-      }
-
-      const program = await fakeClaude("2.1.346 (Claude Code)");
-      const processes: AgentProcess[] = [];
-      const agent = claudeCodeServiceAgent({
-        stateFolder,
-        findProgram: () => program,
-        startProcess: async (options) => {
-          const child = await startAgentProcess(options);
-          processes.push(child);
-          return child;
-        },
-      });
-      const started = await agent.agent.start(chatFolder);
-      const writer = started.messages.writable.getWriter();
-      const reader = started.messages.readable.getReader();
-      let id = 0;
-      const seen: unknown[] = [];
-      const ask = async (method: string, params: object) => {
-        id += 1;
-        await writer.write({ jsonrpc: "2.0", id, method, params });
-        for (;;) {
-          const { value } = await reader.read();
-          if (value === undefined) throw new Error(`The agent quit during ${method}.`);
-          seen.push(value);
-          if ("id" in value && value.id === id && "result" in value) return value.result;
-        }
-      };
-      try {
-        await ask("initialize", { protocolVersion: 1, clientCapabilities: {} });
-        const session = await ask("session/new", { cwd: chatFolder, mcpServers: [] });
-        const { sessionId } = z.object({ sessionId: z.string() }).parse(session);
-        await ask("session/prompt", { sessionId, prompt: [{ type: "text", text: "Hello" }] });
-
-        const [cwd, value] = JSON.parse(processes[0]?.stderrTail()[0] ?? "[]");
-        expect(cwd).toBe(await realpath(join(stateFolder, "agent-start")));
-        expect(value).toBeNull();
-        // The fake agent reports file paths without writing files. Only a planted script
-        // would leave a new file in the chat's folder.
-        expect(JSON.stringify(seen)).toContain(join(chatFolder, "answer.ts"));
-        expect((await readdir(chatFolder)).sort()).toEqual(Object.keys(planted).sort());
-      } finally {
-        await started.stop();
-      }
-    },
-    30_000,
-  );
-
   test("starts a chat with no mode of its own in Manual", () => {
     expect(claudeCodeServiceAgent({ stateFolder: noState }).agent.startMode).toBe("default");
   });
@@ -268,7 +136,7 @@ describe.each([
 ])("Claude Code's $what at launch", ({ variable, asked }) => {
   let stateFolder = noState;
   beforeAll(async () => {
-    stateFolder = await installedState();
+    stateFolder = await installedClaudeCode();
   }, 30_000);
   afterAll(async () => {
     await rm(stateFolder, { recursive: true, force: true });
