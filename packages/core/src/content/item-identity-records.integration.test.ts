@@ -1,18 +1,37 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix, relative } from "node:path";
 import { buildSampleHome, type SampleNest } from "../testing/sample-home.js";
 import { createId } from "../utils/id.js";
+import { refreshNestCatalog } from "./catalog.js";
 import { scanNestForCatalog } from "./catalog-scan.js";
 import type { ItemIdentityKind } from "./catalog-types.js";
+import { buildIdMap } from "./id-map.js";
+import { ensureItemId } from "./item-identity.js";
 import {
   identityRecordsStamp,
+  isOldIdRecordsError,
   loadIdentityRecords,
   removeItemIdentityRecord,
   saveItemIdentityRecord,
 } from "./item-identity-records.js";
+import { findItemById } from "./item-lookup.js";
+import { listItems } from "./listing.js";
 import { createNidoPageDocument } from "./page-metadata.js";
+import { planContentTransfer } from "./transfer-plan.js";
+import { restoreFromTrash } from "./trash-restore.js";
+import { moveToTrash } from "./trash.js";
 
 let dir = "";
 let nest: SampleNest;
@@ -33,16 +52,6 @@ const itemRecord = (path: string, kind: ItemIdentityKind) => ({
   path,
   status: "active" as const,
 });
-
-/** A Nest of its own, for records in the old layout. */
-async function emptyNest(): Promise<string> {
-  const root = await mkdtemp(join(dir, "old-layout-"));
-  await mkdir(join(root, ".nido", "content", "items"), { recursive: true });
-  return root;
-}
-
-const writeRecord = (root: string, relativePath: string, record: object) =>
-  writeFile(join(root, ".nido", "content", relativePath), `${JSON.stringify(record, null, 2)}\n`);
 
 describe("item identity records", () => {
   test("keep every kind in .nido/content, one file per record", async () => {
@@ -103,87 +112,118 @@ describe("item identity records", () => {
   });
 });
 
-describe("item identity records in the old layout", () => {
-  test("read in the new shape, by their folder and fields", async () => {
-    const root = await emptyNest();
-    const [file, folder, page, link, reference, broken, socket] = Array.from({ length: 7 }, () =>
-      createId(),
-    );
-    await writeRecord(root, `${file}.json`, {
+describe("Item ID records in the old layout", () => {
+  const OLD = {
+    file: {
+      folder: "",
       schema: "nido.content.v1",
-      id: file,
       kind: "file",
-      path: "a.bin",
-    });
-    await writeRecord(root, `${folder}.json`, {
-      schema: "nido.content.v1",
-      id: folder,
-      kind: "container",
-      path: "box",
-      status: "missing",
-    });
-    const old = (id: string, kind: string, path: string) =>
-      writeRecord(root, `items/${id}.json`, { schema: "nido.item-identity.v1", id, kind, path });
-    await old(page!, "markdown", "code/notes.md");
-    await old(link!, "symlink", "link");
-    await old(reference!, "reference", "a.nido-ref");
-    await old(broken!, "invalid-reference", "b.nido-ref");
-    await old(socket!, "unsupported", "socket");
-
-    const expected = (id: string, kind: ItemIdentityKind, path: string, status = "active") => ({
+      path: "resources/samples/notes.txt",
+    },
+    // The symlink record has the same fields as a current record. Only its location in `items/`
+    // identifies the old layout.
+    link: {
+      folder: "items",
       schema: "nido.item-identity.v1",
-      id,
-      kind,
-      path,
-      status,
-    });
-    expect(await loadIdentityRecords(root)).toEqual(
-      expect.arrayContaining([
-        expected(file!, "file", "a.bin"),
-        expected(folder!, "container", "box", "missing"),
-        expected(page!, "page", "code/notes.md"),
-        expected(link!, "symlink", "link"),
-        expected(reference!, "reference", "a.nido-ref"),
-        expected(broken!, "reference", "b.nido-ref"),
-        expected(socket!, "unsupported", "socket"),
-      ]),
+      kind: "symlink",
+      path: "resources/syntax-tour-link",
+    },
+  };
+
+  /**
+   * Create a separate Home and move a file to the trash before adding an old ID record to the first
+   * Nest. This lets the test try a restore.
+   */
+  async function oldNest(
+    { folder, ...fields }: (typeof OLD)["file"],
+    variant: "demo" | "full" = "demo",
+  ) {
+    const home = await buildSampleHome(await mkdtemp(join(dir, "old-")), { variant });
+    const root = home.nests[0]!.path;
+    await writeFile(join(root, "trashed.txt"), "Text\n");
+    const { id: entryId } = await moveToTrash(root, "trashed.txt", { authority: "local-cli" });
+    const record = { ...fields, id: createId(), status: "active" };
+    await mkdir(join(root, ".nido", "content", folder), { recursive: true });
+    await writeFile(
+      join(root, ".nido", "content", folder, `${record.id}.json`),
+      JSON.stringify(record),
     );
-    expect(await loadIdentityRecords(root)).toHaveLength(7);
-  });
+    return { home, root, record, entryId };
+  }
 
-  test("give way to a record in .nido/content with the same ID", async () => {
-    const root = await emptyNest();
-    const id = createId();
-    const record = itemRecord("link", "symlink");
-    await writeRecord(root, `items/${id}.json`, { ...record, id, path: "old-link" });
-    await saveItemIdentityRecord(root, { ...record, id });
-    expect(await loadIdentityRecords(root)).toEqual([{ ...record, id }]);
+  /**
+   * Capture file contents and symbolic link targets by relative path so the test can detect changes
+   * anywhere in the Nest.
+   */
+  async function everything(root: string): Promise<Record<string, string>> {
+    const found: Record<string, string> = {};
+    for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+      const path = join(entry.parentPath, entry.name);
+      if (entry.isSymbolicLink()) found[relative(root, path)] = await readlink(path);
+      if (entry.isFile()) found[relative(root, path)] = await readFile(path, "base64");
+    }
+    return found;
+  }
 
-    // Removing it removes both copies.
-    await removeItemIdentityRecord(root, id);
-    expect(await loadIdentityRecords(root)).toEqual([]);
-  });
-
-  test("never pass for a new record: an old kind in .nido/content fails to parse", async () => {
-    const root = await emptyNest();
-    const id = createId();
-    await writeRecord(root, `${id}.json`, {
-      schema: "nido.item-identity.v1",
-      id,
-      kind: "markdown",
-      path: "notes.md",
-      status: "active",
+  for (const [name, old] of Object.entries(OLD)) {
+    test(`rejects operations that need an old ${name} record without changing the Nest`, async () => {
+      const { root, record, entryId } = await oldNest(old);
+      const before = await everything(root);
+      const target = `code/${posix.basename(record.path)}`;
+      for (const run of [
+        () => loadIdentityRecords(root),
+        () => refreshNestCatalog(root),
+        () => listItems(root, "resources"),
+        () => buildIdMap(root),
+        () => ensureItemId(root, record.path),
+        () => ensureItemId(root, "resources/notes"),
+        () => moveToTrash(root, record.path, { authority: "local-cli" }),
+        () => restoreFromTrash(root, entryId, { authority: "local-cli" }),
+      ]) {
+        const error = await run().then(
+          () => null,
+          (thrown: unknown) => thrown,
+        );
+        expect(isOldIdRecordsError(error)).toBe(true);
+        expect(String(error)).not.toContain(root);
+      }
+      for (const operation of ["move", "copy"] as const) {
+        const planned = await planContentTransfer(
+          operation,
+          root,
+          "resources/samples/notes.txt",
+          root,
+          `${operation}-${posix.basename(target)}`,
+        ).catch((error: unknown) => {
+          expect(isOldIdRecordsError(error)).toBe(true);
+          return null;
+        });
+        expect(planned?.status ?? "refused").not.toBe("ready");
+      }
+      expect(await everything(root)).toEqual(before);
     });
-    await expect(loadIdentityRecords(root)).rejects.toThrow();
+  }
+
+  test("finds IDs in other Nests and reports the old layout when no Nest recognizes the ID", async () => {
+    const { home, record } = await oldNest(OLD.link, "full");
+    const [, other] = home.nests;
+    const [path, id] = Object.entries(other!.pageIds)[0]!;
+    expect(await findItemById(home.homePath, id)).toMatchObject({
+      nestId: other!.id,
+      summary: { path },
+    });
+    for (const unknown of [record.id, createId()]) {
+      const error = await findItemById(home.homePath, unknown).catch((thrown: unknown) => thrown);
+      expect(isOldIdRecordsError(error)).toBe(true);
+    }
   });
 
-  test("change the stamp when one is changed by hand", async () => {
-    const root = await emptyNest();
-    const items = join(root, ".nido", "content", "items");
-    const before = await identityRecordsStamp(root);
-    const { atime, mtime } = await stat(items);
-    await writeRecord(root, `items/${createId()}.json`, itemRecord("link", "symlink"));
-    await utimes(items, atime, new Date(mtime.getTime() + 5000));
-    expect(await identityRecordsStamp(root)).not.toBe(before);
+  test("accepts an empty items folder and rejects the obsolete markdown kind in .nido/content", async () => {
+    const root = await mkdtemp(join(dir, "no-old-records-"));
+    await mkdir(join(root, ".nido", "content", "items"), { recursive: true });
+    expect(await loadIdentityRecords(root)).toEqual([]);
+    const record = { ...itemRecord("notes.md", "page"), kind: "markdown" };
+    await writeFile(join(root, ".nido", "content", `${record.id}.json`), JSON.stringify(record));
+    await expect(loadIdentityRecords(root)).rejects.toThrow();
   });
 });

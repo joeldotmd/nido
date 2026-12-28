@@ -9,6 +9,7 @@ import {
   findTrashedAtPath,
   findTrashedItemByPath,
   findTrashedForId,
+  isOldIdRecordsError,
   loadRegisteredNests,
   type ApiErrorBody,
   type IdMap,
@@ -144,7 +145,13 @@ export async function registerItemLookupRoutes(
       await Promise.all(
         nests.map(async (nest) => {
           if (!lookup.idMaps.has(nest.id)) {
-            lookup.idMaps.set(nest.id, await buildIdMap(nest.rootPath));
+            try {
+              lookup.idMaps.set(nest.id, await buildIdMap(nest.rootPath));
+            } catch (error) {
+              // Leave this Nest out of the batch’s ID maps so `findItemById` can keep searching the
+              // others.
+              if (!isOldIdRecordsError(error)) throw error;
+            }
           }
         }),
       );

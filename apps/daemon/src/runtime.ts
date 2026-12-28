@@ -16,7 +16,6 @@ import {
   type NidoCopy,
   type RegisteredNest,
 } from "@nido/core";
-import pkg from "../package.json";
 import {
   superviseChatsService,
   type ChatsServiceLaunch,
@@ -167,12 +166,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
 
   const refreshOne = async (nest: RegisteredNest, source: "startup" | "daemon" | "periodic") => {
     const started = now().getTime();
-    // The version goes in the audit file of a migration that the refresh runs.
-    const result = await refreshNestCatalog(nest.rootPath, {
-      source,
-      now,
-      nidoVersion: pkg.version,
-    });
+    const result = await refreshNestCatalog(nest.rootPath, { source, now });
     // Unregistered while this refresh ran: its status and watcher are already gone.
     if (!registered.has(nest.id)) return;
     const written = now();

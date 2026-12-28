@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { join, posix } from "node:path";
+import { z } from "zod";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import {
   CONTENT_IDENTITY_RELATIVE_DIR,
@@ -14,11 +15,28 @@ import {
   type ItemIdentityKind,
   type ItemIdentityRecord,
 } from "./catalog-types.js";
-import {
-  OLD_ITEM_RECORDS_RELATIVE_DIR,
-  OldItemLayoutRecordSchema,
-  TopLevelRecordSchema,
-} from "./item-identity-old-layout.js";
+import { ItemIdentityError } from "./types.js";
+
+/** Used only to detect records that older versions stored in `.nido/content/items/`. */
+const OLD_ITEM_RECORDS_RELATIVE_DIR = posix.join(CONTENT_IDENTITY_RELATIVE_DIR, "items");
+
+const oldRecordsError = () =>
+  new ItemIdentityError(
+    "old-id-records",
+    "Unable to read this Nest's item IDs. The records in `.nido/content/` use an old format. This action made no changes to the Nest. To update the records, run `nido catalog refresh` in this Nest with an older version of Nido that supports the old format.",
+  );
+
+/** Checks whether Core rejected the Nest’s item ID records because they use the old layout. */
+export function isOldIdRecordsError(error: unknown): error is ItemIdentityError {
+  return error instanceof ItemIdentityError && error.code === "old-id-records";
+}
+
+const RecordFileSchema = z.unknown().transform((value) => {
+  if (z.object({ schema: z.literal("nido.content.v1") }).safeParse(value).success) {
+    throw oldRecordsError();
+  }
+  return ItemIdentityRecordSchema.parse(value);
+});
 
 /** The catalog entry kind a record is for, or null for an entry the catalog leaves out. */
 export function recordEntryKind(kind: ItemIdentityKind): CatalogEntryKind | null {
@@ -27,27 +45,23 @@ export function recordEntryKind(kind: ItemIdentityKind): CatalogEntryKind | null
 }
 
 /**
- * Includes missing records. Until a Nest is migrated, records in both old layouts are read in the
- * new shape. When an ID is in both folders, `.nido/content/` wins over `items/`.
+ * Includes missing records.
+ *
+ * Reject the old layout before returning any records. Skipping old records could give existing
+ * items new IDs.
  */
 export async function loadIdentityRecords(
   nestRoot: string,
   fs: Pick<FileSystem, "stat" | "readdir" | "readText"> = nodeFileSystem,
 ): Promise<ItemIdentityRecord[]> {
-  const records = await loadIdentityRecordFiles(
-    nestRoot,
-    CONTENT_IDENTITY_RELATIVE_DIR,
-    TopLevelRecordSchema,
-    fs,
-  );
-  const ids = new Set(records.map((record) => record.id));
-  const oldItems = await loadIdentityRecordFiles(
-    nestRoot,
-    OLD_ITEM_RECORDS_RELATIVE_DIR,
-    OldItemLayoutRecordSchema,
-    fs,
-  );
-  return [...records, ...oldItems.filter((record) => !ids.has(record.id))];
+  const oldItems = join(nestRoot, OLD_ITEM_RECORDS_RELATIVE_DIR);
+  if (
+    (await fs.stat(oldItems))?.kind === "directory" &&
+    (await fs.readdir(oldItems)).some((name) => name.endsWith(".json"))
+  ) {
+    throw oldRecordsError();
+  }
+  return loadIdentityRecordFiles(nestRoot, CONTENT_IDENTITY_RELATIVE_DIR, RecordFileSchema, fs);
 }
 
 /** Match both path and kind so a replacement of another kind can't inherit the ID. */
@@ -68,8 +82,7 @@ export function isIdTaken(records: ItemIdentityRecord[], id: string, path: strin
 
 /**
  * Changes whenever any process writes or removes a record, so a caller can keep an ID map until
- * then. The folders' times also catch a record changed manually; `.nido/content/items/` counts
- * until the Nest is migrated.
+ * then. The folder’s modification time also catches record files added or removed manually.
  */
 export async function identityRecordsStamp(
   nestRoot: string,
@@ -77,12 +90,8 @@ export async function identityRecordsStamp(
 ): Promise<string> {
   const versionPath = join(nestRoot, IDENTITY_RECORDS_VERSION_RELATIVE_PATH);
   const version = (await fs.describe(versionPath)) ? await fs.readText(versionPath) : null;
-  const times = await Promise.all(
-    [CONTENT_IDENTITY_RELATIVE_DIR, OLD_ITEM_RECORDS_RELATIVE_DIR].map(
-      async (dir) => (await fs.describe(join(nestRoot, dir)))?.mtimeMs ?? null,
-    ),
-  );
-  return [version, ...times].join(":");
+  const folder = await fs.describe(join(nestRoot, CONTENT_IDENTITY_RELATIVE_DIR));
+  return [version, folder?.mtimeMs ?? null].join(":");
 }
 
 /** Writes `record` as `.nido/content/<id>.json`. */
@@ -99,23 +108,16 @@ export async function saveItemIdentityRecord(
   );
 }
 
-/**
- * Remove the record from `.nido/content/items/` too, so an old copy can't come back after the
- * record is replaced or moves to another Nest.
- */
+/** Remove `.nido/content/<id>.json` if it exists. */
 export async function removeItemIdentityRecord(
   nestRoot: string,
   id: string,
   fs: CatalogStateFileSystem = nodeFileSystem,
 ): Promise<void> {
-  let removed = false;
-  for (const dir of [CONTENT_IDENTITY_RELATIVE_DIR, OLD_ITEM_RECORDS_RELATIVE_DIR]) {
-    const path = join(nestRoot, dir, `${id}.json`);
-    const stat = await fs.stat(path);
-    if (!stat) continue;
-    if (stat.kind !== "file") throw new Error(`Content identity record is not a file: "${path}"`);
-    await fs.remove(path);
-    removed = true;
-  }
-  if (removed) await markIdentityRecordsChanged(nestRoot, fs);
+  const path = join(nestRoot, CONTENT_IDENTITY_RELATIVE_DIR, `${id}.json`);
+  const stat = await fs.stat(path);
+  if (!stat) return;
+  if (stat.kind !== "file") throw new Error(`Content identity record is not a file: "${path}"`);
+  await fs.remove(path);
+  await markIdentityRecordsChanged(nestRoot, fs);
 }

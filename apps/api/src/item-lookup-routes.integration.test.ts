@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -501,4 +501,30 @@ test("refuses a host that isn't local", async () => {
   const response = await byPath("areas/health", { host: "evil.example" });
   expect(response.statusCode).toBe(403);
   expect(response.json()).toMatchObject({ error: { code: "forbidden-host" } });
+});
+
+describe("Item lookups with old ID records in one Nest", () => {
+  test("returns 409 for listings in the affected Nest and finds IDs in other Nests", async () => {
+    await app.close();
+    const home = await buildSampleHome(join(dir, "two-nests"), { variant: "full" });
+    const [old, other] = home.nests;
+    app = await createSignedInApp({ homePath: home.homePath });
+    const items = join(old!.path, ".nido", "content", "items");
+    await mkdir(items, { recursive: true });
+    await writeFile(join(items, `${createId()}.json`), "{}");
+
+    const listed = await app.inject({ method: "GET", url: `/v1/nests/${old!.id}/items?path=.` });
+    expect(listed.statusCode).toBe(409);
+    expect(listed.json()).toMatchObject({
+      error: { code: "old-id-records", message: expect.stringContaining("old format") },
+    });
+    expect(listed.body).not.toContain(dir);
+
+    const [one, two] = [Object.values(other!.pageIds)[0]!, createId()];
+    await writeFile(join(other!.path, "two.md"), createNidoPageDocument(two, "Two\n"));
+    expect((await byId(one)).json()).toMatchObject({ nestId: other!.id });
+    const both = await app.inject({ method: "GET", url: `/v1/items?ids=${one},${two}` });
+    expect(both.statusCode).toBe(200);
+    expect((await byId(createId())).json()).toMatchObject({ error: { code: "old-id-records" } });
+  });
 });

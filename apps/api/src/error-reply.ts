@@ -30,7 +30,12 @@ const invalidRequest: ErrorReply = {
   body: { error: { code: "invalid-request", message: "Invalid request." } },
 };
 
-const itemIdentityStatus = { "not-identifiable": 400, "item-changed": 409, "catalog-busy": 503 };
+const itemIdentityStatus = {
+  "not-identifiable": 400,
+  "item-changed": 409,
+  "catalog-busy": 503,
+  "old-id-records": 409,
+};
 
 const trashStatus = {
   "not-found": 404,

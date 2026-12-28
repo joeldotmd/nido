@@ -126,7 +126,8 @@ export class ContentInspectError extends Error {
   }
 }
 
-export type ItemIdentityErrorCode = "not-identifiable" | "item-changed" | "catalog-busy";
+export type ItemIdentityErrorCode =
+  "not-identifiable" | "item-changed" | "catalog-busy" | "old-id-records";
 
 export class ItemIdentityError extends Error {
   readonly code: ItemIdentityErrorCode;
