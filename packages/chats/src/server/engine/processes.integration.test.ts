@@ -1,17 +1,21 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chatsStatePlaces } from "@nido/core";
 import type { ChatsEvent } from "../../contract";
-import { fakeAgentCommand, readSavedSession, type FakeAgentProtocol } from "../../testing";
+import {
+  fakeAgentCommand,
+  readSavedSession,
+  removeFolder,
+  type FakeAgentProtocol,
+} from "../../testing";
 import type { StartedAgent } from "../acp/connect";
 import type { AgentDriver } from "../acp/driver";
 import { clientInfo, within } from "../acp/test-agents";
 import type { ChatIndex } from "../index/chat-index";
 import { openChatIndex } from "../index/open";
 import { startAgentProcess, type AgentProcess } from "../process/agent-process";
-import { errorCode } from "../process/stop";
 import { readThreadState, writeThreadState } from "../thread-state/state";
 import type { Chat } from "./chat";
 import { ChatsEngine } from "./engine";
@@ -66,24 +70,6 @@ afterEach(async () => {
   await Promise.all(started.map((agent) => within(agent.stop())));
   await removeFolder(root);
 });
-
-/**
- * Removes `folder`, trying again while Windows still holds it: a file handle can outlive its
- * process for a moment. `rm` takes `maxRetries` but Bun doesn't act on it, so the retries are here.
- */
-async function removeFolder(folder: string): Promise<void> {
-  const end = Date.now() + 10_000;
-  for (let wait = 50; ; wait = Math.min(wait * 2, 1_000)) {
-    try {
-      return await rm(folder, { recursive: true, force: true });
-    } catch (error) {
-      const code = errorCode(error);
-      if (!(code === "EBUSY" || code === "EPERM" || code === "ENOTEMPTY") || Date.now() > end)
-        throw error;
-      await Bun.sleep(wait);
-    }
-  }
-}
 
 /** The fake agent, as one process for all its chats unless `shared` is false. */
 function fakeAgent(protocol: FakeAgentProtocol = {}, shared = true): EngineAgent {

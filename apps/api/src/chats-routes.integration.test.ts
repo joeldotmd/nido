@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type {
@@ -8,6 +8,7 @@ import type {
   ThreadHead,
   TimelineWindow,
 } from "@nido/chats/contract";
+import { removeFolder } from "@nido/chats/testing";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
@@ -37,8 +38,8 @@ async function setUp(): Promise<Setup> {
 }
 
 async function tearDown({ dir, stateFolder }: Setup): Promise<void> {
-  await rm(dir, { recursive: true, force: true, maxRetries: 5 });
-  await rm(stateFolder, { recursive: true, force: true, maxRetries: 5 });
+  await removeFolder(dir);
+  await removeFolder(stateFolder);
 }
 
 const choice = { agent: "fake", model: null, effort: null, mode: null };
