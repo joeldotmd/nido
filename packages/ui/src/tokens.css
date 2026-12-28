@@ -281,14 +281,13 @@
   /* The pressed choice in a row of choices, such as the Trash's All, Pages and Projects. */
   --choice-pressed-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   /* Menus and select lists: the floating list, then its rows, headings and separators. */
-  /* A floating list has no border: a faint ring (`--surface-ring`) and its shadow (in the style
-     templates) edge it. */
+  /* The first shadow layer draws a 1px line around the list without changing its size. */
   --menu-border-width: 0px;
   --menu-edge: transparent;
   /* A right-click menu's submenu has the same shadow in every template; a dropdown menu's
      submenu has it in some. */
   --context-submenu-shadow:
-    0 0 0 1px var(--surface-ring), 0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 0 0 1px var(--floating-edge), 0 10px 15px -3px rgb(0 0 0 / 0.1),
     0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The end padding of a row with a check mark, which leaves room for it, and the mark's place. */
   --select-row-padding-end: calc(var(--size-unit) * 8);
@@ -447,8 +446,7 @@
    */
   /* The space a dialog keeps from the window's edges below its widest size (in the templates). */
   --dialog-margin: calc(var(--fixed-unit) * 4);
-  /* Like a floating list, a dialog has a faint ring instead of a border, and a shadow in the
-     style templates. */
+  /* The first shadow layer already draws the 1px line around the dialog. */
   --dialog-border-width: 0px;
   --dialog-edge: transparent;
   --dialog-footer-gap: calc(var(--size-unit) * 2);
@@ -459,7 +457,7 @@
   --sheet-max-width: calc(var(--fixed-unit) * 96);
   --sheet-gap: calc(var(--size-unit) * 4);
   --sheet-border-width: 1px;
-  --sheet-edge: var(--border);
+  --sheet-edge: var(--floating-edge);
   --sheet-footer-gap: calc(var(--size-unit) * 2);
   /* A card. The space around its parts and between them is in the style templates. */
   --card-border-width: 0px;
@@ -746,10 +744,10 @@
   --context-menu-check-row-gap: calc(var(--size-unit) * 2.5);
   /* Shadows: a floating list's, a dialog's and a sheet's. */
   --menu-shadow:
-    0 0 0 1px var(--surface-ring), 0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 0 0 1px var(--floating-edge), 0 10px 15px -3px rgb(0 0 0 / 0.1),
     0 4px 6px -4px rgb(0 0 0 / 0.1);
   --dialog-shadow:
-    0 0 0 1px var(--surface-ring), 0 20px 25px -5px rgb(0 0 0 / 0.1),
+    0 0 0 1px var(--floating-edge), 0 20px 25px -5px rgb(0 0 0 / 0.1),
     0 8px 10px -6px rgb(0 0 0 / 0.1);
   --sheet-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: a filled circle. */
@@ -952,10 +950,10 @@
   --context-menu-check-row-gap: calc(var(--size-unit) * 2);
   /* Shadows: a floating list's, a dialog's and a sheet's. */
   --menu-shadow:
-    0 0 0 1px var(--surface-ring), 0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 0 0 1px var(--floating-edge), 0 10px 15px -3px rgb(0 0 0 / 0.1),
     0 4px 6px -4px rgb(0 0 0 / 0.1);
   --dialog-shadow:
-    0 0 0 1px var(--surface-ring), 0 20px 25px -5px rgb(0 0 0 / 0.1),
+    0 0 0 1px var(--floating-edge), 0 20px 25px -5px rgb(0 0 0 / 0.1),
     0 8px 10px -6px rgb(0 0 0 / 0.1);
   --sheet-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: a filled circle. */
@@ -1156,8 +1154,8 @@
   /* The gap in a right-click menu's rows with a check mark or a dot. */
   --context-menu-check-row-gap: calc(var(--size-unit) * 2);
   /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
-  --menu-shadow: 0 0 0 1px var(--surface-ring), 0 25px 50px -12px rgb(0 0 0 / 0.25);
-  --dialog-shadow: 0 0 0 1px var(--surface-ring);
+  --menu-shadow: 0 0 0 1px var(--floating-edge), 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  --dialog-shadow: 0 0 0 1px var(--floating-edge);
   --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
   --dialog-close-fill: transparent;
@@ -1358,8 +1356,8 @@
   --context-menu-check-row-gap: calc(var(--size-unit) * 2);
   /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
   --menu-shadow:
-    0 0 0 1px var(--surface-ring), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  --dialog-shadow: 0 0 0 1px var(--surface-ring);
+    0 0 0 1px var(--floating-edge), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --dialog-shadow: 0 0 0 1px var(--floating-edge);
   --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
   --dialog-close-fill: transparent;
@@ -1560,8 +1558,8 @@
   --context-menu-check-row-gap: calc(var(--size-unit) * 1.5);
   /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
   --menu-shadow:
-    0 0 0 1px var(--surface-ring), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  --dialog-shadow: 0 0 0 1px var(--surface-ring);
+    0 0 0 1px var(--floating-edge), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --dialog-shadow: 0 0 0 1px var(--floating-edge);
   --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
   --dialog-close-fill: transparent;
@@ -1762,8 +1760,8 @@
   --context-menu-check-row-gap: calc(var(--size-unit) * 2);
   /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
   --menu-shadow:
-    0 0 0 1px var(--surface-ring), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  --dialog-shadow: 0 0 0 1px var(--surface-ring);
+    0 0 0 1px var(--floating-edge), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --dialog-shadow: 0 0 0 1px var(--floating-edge);
   --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
   --dialog-close-fill: transparent;
@@ -1964,8 +1962,8 @@
   --context-menu-check-row-gap: calc(var(--size-unit) * 2);
   /* Shadows: a floating list's, a dialog's (its ring only) and a sheet's. */
   --menu-shadow:
-    0 0 0 1px var(--surface-ring), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  --dialog-shadow: 0 0 0 1px var(--surface-ring);
+    0 0 0 1px var(--floating-edge), 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --dialog-shadow: 0 0 0 1px var(--floating-edge);
   --sheet-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   /* The Close button of a dialog or a sheet: no fill until the pointer is over it. */
   --dialog-close-fill: transparent;
@@ -2213,6 +2211,7 @@
 [data-style-template],
 .nido-floating-surface {
   --field-edge: var(--soft-border);
+  --floating-edge: var(--soft-border);
   --field-edge-active: var(--soft-border-active);
 }
 
@@ -2231,7 +2230,17 @@
   .nido-floating-surface {
     --check-edge: var(--input);
     --field-edge: var(--muted-foreground);
+    --floating-edge: var(--muted-foreground);
     --field-edge-active: var(--foreground);
+  }
+}
+
+/* Use a border to keep the line visible when browsers remove shadows in forced colors mode. */
+@media (forced-colors: active) {
+  :root,
+  [data-size] {
+    --menu-border-width: 1px;
+    --dialog-border-width: 1px;
   }
 }
 

@@ -262,7 +262,7 @@ export function SelectionToolbar({ editor, hidden }: { editor: Editor; hidden: b
       ref={toolbarRef}
       role="toolbar"
       aria-label="Text styles"
-      className="bg-popover text-popover-foreground border-border shadow-nido-floating fixed z-50 inline-flex items-center gap-0.5 rounded-full border p-1"
+      className="bg-popover text-popover-foreground shadow-nido-floating fixed z-50 inline-flex items-center gap-0.5 rounded-full border border-(--floating-edge) p-1"
       style={{ left: 0, top: 0, visibility: "hidden" }}
       // The selection and the focus stay in the Page.
       onMouseDown={(event) => event.preventDefault()}

@@ -175,7 +175,7 @@ function OpenSearch({
       className={cn(
         "bg-popover text-popover-foreground z-50 flex flex-col overflow-y-auto overscroll-contain",
         phone
-          ? "border-border shadow-nido-floating fixed inset-x-0 max-h-[236px] -translate-y-full border-t p-1"
+          ? "shadow-nido-floating fixed inset-x-0 max-h-[236px] -translate-y-full border-t border-(--floating-edge) p-1"
           : "rounded-menu max-h-[320px] w-[236px] border-(length:--menu-border-width) border-(--menu-edge) p-(--menu-padding) shadow-(--menu-shadow)",
       )}
       // On a phone, above the phone bar, which stays.

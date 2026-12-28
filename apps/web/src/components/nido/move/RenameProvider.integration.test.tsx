@@ -8,7 +8,7 @@ import { toast } from "@nido/ui";
 import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
-import { renderNido } from "@/test/render-nido";
+import { firstPage, renderNido } from "@/test/render-nido";
 import { demoItem } from "../../../../.storybook/demo-items";
 import {
   blockedPreview,
@@ -434,7 +434,7 @@ describe("Rename", () => {
 
   it("renames the card that has keyboard focus on F2", async () => {
     renderNido(samples);
-    const card = await screen.findByRole("link", { name: "notes.txt" });
+    const card = await screen.findByRole("link", { name: "notes.txt" }, firstPage);
     card.focus();
     fireEvent.keyDown(card, { key: "F2" });
     expect(await screen.findByRole("textbox", { name: "Name" })).toHaveFocus();

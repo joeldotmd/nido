@@ -37,8 +37,11 @@ const meta = {
   },
   decorators: [
     (Story) => (
+      // Include the row so the background and outline cover the padding around the name.
       <div className="w-72 pb-24">
-        <Story />
+        <div className="nido-rename-row rounded-navigation flex min-h-(--nav-row-height) items-center px-(--nav-row-padding-x)">
+          <Story />
+        </div>
       </div>
     ),
   ],

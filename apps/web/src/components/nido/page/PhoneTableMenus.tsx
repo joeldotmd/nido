@@ -552,7 +552,7 @@ function Panel({
       role="menu"
       aria-label={NAMES[menu.kind]}
       data-slot="phone-table-menu"
-      className="bg-popover text-popover-foreground border-border shadow-nido-floating fixed inset-x-0 z-50 -translate-y-full overflow-y-auto overscroll-contain border-t"
+      className="bg-popover text-popover-foreground shadow-nido-floating fixed inset-x-0 z-50 -translate-y-full overflow-y-auto overscroll-contain border-t border-(--floating-edge)"
       // Above the phone bar, which stays.
       style={{
         top: bottom - PHONE_BAR_HEIGHT,
