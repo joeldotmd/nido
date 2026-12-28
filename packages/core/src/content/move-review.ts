@@ -18,7 +18,10 @@ export type BreakingLinkReason =
   | "no-path"
   /** Its file is left as written: by `leaveLinks`, or under one of `leaveLinksIn`. */
   | "left"
-  /** Outside a copy: once the copy is there, it matches the copy too, or the copy instead. */
+  /**
+   * A link outside the copy now matches both the original and the copy.
+   * No path can point it to the original alone.
+   */
   | "matches-copy";
 
 export type SkippedLinkFileReason =
