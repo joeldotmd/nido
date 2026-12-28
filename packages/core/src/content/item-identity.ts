@@ -34,6 +34,8 @@ export type EnsureItemIdOptions = {
   idMap?: IdMap;
   /** Makes each new ID; the demo answers use it so their IDs stay the same between runs. */
   idFactory?: () => string;
+  /** Move the recorded ID into the page's frontmatter if it has no ID and is safe to edit. */
+  moveIntoFile?: boolean;
 };
 
 type Context = {
@@ -42,6 +44,7 @@ type Context = {
   createId: () => string;
   /** Whether another path owns `id`. */
   isCopy: (id: string, path: string) => boolean;
+  moveIntoFile: boolean;
 };
 
 /**
@@ -101,15 +104,18 @@ async function recordedId(
 }
 
 /**
- * The record wins, then the frontmatter's ID; otherwise a new ID is written into the frontmatter.
- * Inside a repository below the Nest top, or when the frontmatter can't be edited safely, the ID
- * goes in a record and the file isn't touched.
+ * Prefer the recorded ID, then the ID in frontmatter. Assign a new ID if
+ * neither is available. Keep IDs in records for pages in Git repositories
+ * below the Nest root and for pages we can't safely edit.
+ * With `moveIntoFile`, reuse the recorded ID when the page becomes editable
+ * outside a repository and still has no ID in its frontmatter.
  */
 async function markdownId(context: Context, page: PageNode): Promise<EnsuredItemId> {
   const { root, fs, isCopy, createId } = context;
   const current = await activeRecord(context, page.path, "page");
-  if (current && !isCopy(current.id, page.path)) {
-    return { id: current.id, created: false, store: "records" };
+  const recorded = current && !isCopy(current.id, page.path) ? current.id : null;
+  if (recorded !== null && !context.moveIntoFile) {
+    return { id: recorded, created: false, store: "records" };
   }
 
   const filePath = join(root, page.pagePath);
@@ -123,6 +129,13 @@ async function markdownId(context: Context, page: PageNode): Promise<EnsuredItem
   const leaveFile =
     page.repository !== undefined || (await repositoryRootBelowNest(root, page.path, fs)) !== null;
 
+  if (recorded !== null) {
+    const moved =
+      !leaveFile &&
+      !frontmatterId &&
+      (await moveRecordedId(context, page.path, filePath, recorded));
+    return { id: recorded, created: false, store: moved ? "frontmatter" : "records" };
+  }
   if (!current && ownId && !leaveFile) {
     return { id: ownId, created: false, store: "frontmatter" };
   }
@@ -171,6 +184,37 @@ async function writeNewMarkdownId(
 }
 
 /**
+ * Write the recorded ID into the file before removing the record. Otherwise
+ * the old path could still claim the ID after a move outside Nido.
+ * If the file already has an ID or the write fails, keep the record.
+ */
+async function moveRecordedId(
+  { root, fs }: Context,
+  path: string,
+  filePath: string,
+  id: string,
+): Promise<boolean> {
+  const releaseItem = await acquireItemIdLock(root, path, fs);
+  try {
+    const details = await fs.describe(filePath);
+    if (details?.kind !== "file") {
+      throw new ItemIdentityError("item-changed", `The page file is gone: "${path}"`);
+    }
+    if ((await readPageHead(filePath, details, fs)).id) return false;
+    if (!(await writeMarkdownId(fs, filePath, id))) return false;
+  } finally {
+    await releaseItem();
+  }
+  const releaseCatalog = await acquireCatalogLock(root, fs);
+  try {
+    await removeItemIdentityRecord(root, id, fs);
+  } finally {
+    await releaseCatalog();
+  }
+  return true;
+}
+
+/**
  * Use on open only. Listing must never assign IDs. Keep IDs in editable Markdown frontmatter when
  * safe, otherwise in records. Protected paths raise `not-identifiable` and paths outside the Nest
  * raise `outside-root`.
@@ -194,6 +238,7 @@ export async function ensureItemId(
       const owner = options.idMap?.get(id);
       return owner !== undefined && owner !== itemPath;
     },
+    moveIntoFile: options.moveIntoFile ?? false,
   };
 
   try {

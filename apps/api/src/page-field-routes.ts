@@ -30,10 +30,11 @@ import {
  * could alter the request before we check the next kind.
  */
 const exactValidator = new Ajv({ coerceTypes: false, allowUnionTypes: true });
-const exactly: FastifySchemaCompiler<object> = ({ schema }) => exactValidator.compile(schema);
+export const exactly: FastifySchemaCompiler<object> = ({ schema }) =>
+  exactValidator.compile(schema);
 
 /** What a change to a page's fields is made against: the revision it was read at. */
-type StartedFrom = {
+export type StartedFrom = {
   path: string;
   revision: string;
   /** The file's text at that revision, sent once the answer asks for it. */
@@ -47,7 +48,7 @@ type FieldValueBody = StartedFrom & { name: string; value: FrontmatterValue | nu
 
 type FieldChangeBody = StartedFrom & { change: PageFieldChange };
 
-const startedFrom = {
+export const startedFrom = {
   path: { type: "string", minLength: 1 },
   revision: { type: "string", minLength: 1 },
   startText: { type: "string" },
@@ -94,7 +95,7 @@ const fieldType = { enum: [...FIELD_TYPES] };
 const show = { enum: ["always", "never", null] };
 
 /** Each change by its `kind`, as `PageFieldChange` has them. */
-const changeSchema = {
+export const fieldChangeSchema = {
   oneOf: [
     {
       type: "object",
@@ -145,7 +146,7 @@ const changeBodySchema = {
   type: "object",
   additionalProperties: false,
   required: ["path", "revision", "change"],
-  properties: { ...startedFrom, change: changeSchema },
+  properties: { ...startedFrom, change: fieldChangeSchema },
 };
 
 /** A value save can add a Collection choice even if the item write later fails. */
@@ -164,7 +165,7 @@ const ANSWER_STATUS: Record<
 };
 
 /** The request Core takes: the start text only once it's sent. */
-function startOf(body: StartedFrom) {
+export function startOf(body: StartedFrom) {
   const request = { revision: body.revision, writeAnyway: body.saveAnyway };
   return body.startText === undefined
     ? request
@@ -229,7 +230,8 @@ export async function registerPageFieldRoutes(
               value: body.value,
             }),
           );
-        // A new choice also changes the Collection page. Queue the Collection first, then the item.
+        // A new choice also changes the Collection page. Queue the Collection first,
+        // then the item, so both kinds of edit take the queues in the same order.
         const folder = itemFolderKey(nest, body.path);
         const outcome = await moves.share(nest.id, () =>
           folder === null ? save() : pageQueue.queued(folder, save),

@@ -20,6 +20,7 @@ import { createLookupRefresh } from "./lookup-refresh.js";
 import { createNestChangeHub } from "./nest-change-hub.js";
 import { registerNestEventRoutes } from "./nest-event-routes.js";
 import { registerNestRoutes } from "./nest-routes.js";
+import { registerCollectionSettingsRoutes } from "./collection-settings-routes.js";
 import { registerPageDocumentRoutes } from "./page-document-routes.js";
 import { registerPageFieldRoutes } from "./page-field-routes.js";
 import { createPageQueue } from "./page-queue.js";
@@ -102,6 +103,12 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   await registerCollectionRoutes(app, { homePath: options.homePath, idMaps });
   const pageQueue = createPageQueue();
   await registerPageFieldRoutes(app, { homePath: options.homePath, pageQueue, moves });
+  await registerCollectionSettingsRoutes(app, {
+    homePath: options.homePath,
+    idMaps,
+    pageQueue,
+    moves,
+  });
   await registerUploadRoutes(app, { homePath: options.homePath, moves });
   await registerTrashRoutes(app, { homePath: options.homePath, idMaps, moves });
   await registerCreateRoutes(app, { homePath: options.homePath, moves });

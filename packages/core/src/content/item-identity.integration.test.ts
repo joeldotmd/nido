@@ -10,6 +10,7 @@ import { createId } from "../utils/id.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { findItemsByName } from "./name-search.js";
 import { HISTORY_RELATIVE_PATH, INDEX_RELATIVE_PATH } from "./catalog-state.js";
+import type { EnsuredItemId } from "./content-contract.js";
 import { ensureItemId } from "./item-identity.js";
 import { loadIdentityRecords } from "./item-identity-records.js";
 import { listItems } from "./listing.js";
@@ -138,6 +139,34 @@ describe("giving an item an ID on first open", () => {
     expect((await itemRecord(path))?.id).toBe(result.id);
     expect(await readFile(at(path), "utf8")).toBe("# Kept\n");
     expect((await stat(at(path))).mode & 0o222).toBe(0);
+  });
+
+  test("moves a recorded ID into a page's file only when asked and the file can be written", async () => {
+    const path = "inbox/was-locked.md";
+    await writeFile(at(path), "---\ntitle: Was locked # keep\n---\nText.\n");
+    await chmod(at(path), 0o444);
+    const { id } = await ensureItemId(nest.path, path);
+    const inRecords: EnsuredItemId = { id, created: false, store: "records" };
+    expect(await ensureItemId(nest.path, path, { moveIntoFile: true })).toEqual(inRecords);
+    await chmod(at(path), 0o644);
+    expect(await ensureItemId(nest.path, path)).toEqual(inRecords);
+
+    const moved = await ensureItemId(nest.path, path, { moveIntoFile: true });
+    expect(moved).toEqual({ id, created: false, store: "frontmatter" });
+    const text = await readFile(at(path), "utf8");
+    expect(readNidoPageMetadata(text)?.id).toBe(id);
+    expect(text).toContain("title: Was locked # keep\n");
+    expect(await itemRecord(path)).toBeUndefined();
+    expect(await ensureItemId(nest.path, path)).toEqual(moved);
+
+    const repository = "code/app/kept-in-records.md";
+    await writeFile(at(repository), "Text.\n");
+    const kept = await ensureItemId(nest.path, repository);
+    expect(await ensureItemId(nest.path, repository, { moveIntoFile: true })).toEqual({
+      ...kept,
+      created: false,
+    });
+    expect(await readFile(at(repository), "utf8")).toBe("Text.\n");
   });
 
   test("keeps file and folder IDs in records too", async () => {
