@@ -4,8 +4,8 @@ import type { ClientInfo } from "../acp/v1";
 import type { ChatsHost } from "../host";
 
 /**
- * What the engine logs. IDs and counts only: never a message, a reply, a path or an error's text,
- * which can hold what the user or the agent wrote.
+ * Log only IDs, counts, timings, and codes. Messages, replies, paths, and error text
+ * can contain private data.
  */
 export type EngineLogEvent =
   | { event: "chats.engine.events_not_saved"; thread: string; count: number }
@@ -17,7 +17,8 @@ export type EngineLogEvent =
   | { event: "chats.engine.stuck_agent_stopped"; thread: string; turn: string }
   | { event: "chats.engine.stuck_session_closed"; thread: string; turn: string }
   | { event: "chats.engine.idle_agent_stopped"; agent: string; chats: number }
-  | { event: "chats.engine.agent_restarting"; agent: string; waitMs: number };
+  | { event: "chats.engine.agent_restarting"; agent: string; waitMs: number }
+  | { event: "chats.uploads.not_removed"; count: number };
 
 export type EngineLog = (event: EngineLogEvent) => void;
 

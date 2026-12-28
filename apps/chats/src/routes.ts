@@ -15,10 +15,16 @@ import {
   type AgentListAnswer,
   type ChatsEvent,
 } from "@nido/chats/contract";
-import { ChatsRequestError, type AgentInstalls, type ChatThreads } from "@nido/chats/server";
+import {
+  ChatsRequestError,
+  type AgentInstalls,
+  type ChatThreads,
+  type Uploads,
+} from "@nido/chats/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import type { ChatsServiceAgent } from "./agents.js";
+import { registerAttachmentsRoute } from "./attachments-route.js";
 import { checked } from "./checked.js";
 import { registerSearchRoute } from "./search-route.js";
 
@@ -26,6 +32,7 @@ type ChatsRoutesOptions = {
   threads: ChatThreads;
   agents: readonly ChatsServiceAgent[];
   installs: AgentInstalls;
+  uploads: Uploads;
 };
 
 const NestParamsSchema = z.strictObject({ nestId: z.string().min(1).max(200) });
@@ -45,7 +52,7 @@ const heartbeatMs = 25_000;
  */
 export function registerChatsRoutes(
   app: FastifyInstance,
-  { threads, agents, installs }: ChatsRoutesOptions,
+  { threads, agents, installs, uploads }: ChatsRoutesOptions,
 ) {
   const nestPath = "/v1/nests/:nestId/chats";
 
@@ -87,6 +94,7 @@ export function registerChatsRoutes(
   });
 
   registerSearchRoute(app, threads);
+  registerAttachmentsRoute(app, uploads);
 
   app.get(`${nestPath}/threads/:id/steps/:stepId`, async (request) => {
     const { nestId, id, stepId } = checked(StepParamsSchema, request.params);

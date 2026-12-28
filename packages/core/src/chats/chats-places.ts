@@ -42,6 +42,8 @@ export type ChatsStatePlaces = {
   agentVersion: (agentId: string, version: string) => string;
   /** Private folder where Bun starts adapters without loading settings from the chat's folder. */
   agentStart: string;
+  /** Files uploaded for messages that aren't sent yet. */
+  uploads: string;
   /** One folder's hidden Git database for checkpoints, with its `folder.json`. */
   checkpoints: (folderKey: string) => string;
   /** One folder's rules and worktree setup. */
@@ -68,6 +70,7 @@ export function chatsStatePlaces(folder: string): ChatsStatePlaces {
     agentVersion: (agentId, version) =>
       join(folder, "agents", segment(agentId, "agent ID"), segment(version, "agent version")),
     agentStart: join(folder, "agent-start"),
+    uploads: join(folder, "uploads"),
     checkpoints: (folderKey) => join(folder, "checkpoints", segment(folderKey, "folder key")),
     folderRules: (folderKey) => join(folder, "folders", `${segment(folderKey, "folder key")}.json`),
     nestIndex: (nestId) => join(nest(nestId), "index.sqlite"),

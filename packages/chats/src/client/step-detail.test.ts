@@ -96,6 +96,7 @@ describe("loading a step", () => {
         return answer;
       },
       post: () => Promise.reject(new Error("Not used here")),
+      postBytes: () => Promise.reject(new Error("Not used here")),
       follow: () => ({ close() {} }),
     };
     const signal = new AbortController().signal;

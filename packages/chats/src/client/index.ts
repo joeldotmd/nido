@@ -8,7 +8,8 @@ export {
   stopChat,
 } from "./chat-actions";
 export { followChat, loadChat } from "./chat-stream";
-export type { ChatsHost } from "./host";
+export type { ByteOptions, ChatsHost } from "./host";
+export { uploadAttachment } from "./attachments";
 export {
   cutWords,
   loadStep,

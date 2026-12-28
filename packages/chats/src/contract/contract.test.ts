@@ -29,6 +29,10 @@ import {
   TimelineWindowSchema,
   type TurnRecord,
   TurnRecordSchema,
+  AttachmentSchema,
+  AttachmentUploadQuerySchema,
+  attachmentKind,
+  type AttachmentKind,
 } from "./index";
 import {
   isAgentInstallAnswer,
@@ -47,6 +51,7 @@ import {
   isChatSearchAnswer,
   isTimelineWindow,
   isTurnRecord,
+  isAttachment,
 } from "./guards";
 
 const thread = "CONV-6f1c0a9be4d27c3a5b8e9f10";
@@ -228,6 +233,17 @@ const cases: Case[] = [
     guard: isThreadListAnswer,
   },
   { name: "thread", schema: ThreadAnswerSchema, value: { thread: head }, guard: isThreadAnswer },
+  {
+    name: "attachment",
+    schema: AttachmentSchema,
+    value: {
+      id: "0b7e4a52-6f1d-4c3a-9e58-2d9f7a1c6b30",
+      name: "report.pdf",
+      kind: "pdf",
+      size: 20_480,
+    },
+    guard: isAttachment,
+  },
   {
     name: "new thread",
     schema: NewThreadAnswerSchema,
@@ -630,5 +646,36 @@ describe("the browser's guards", () => {
     const schemaFor = cases.find((c) => c.guard === guard)?.schema;
     expect(schemaFor?.safeParse(value).success).toBe(false);
     expect(guard(value)).toBe(false);
+  });
+});
+
+describe("an attachment", () => {
+  test.each([
+    ["png", "\x89PNG\r\n\x1a\n...."],
+    ["jpeg", "\xff\xd8\xff\xe0........"],
+    ["gif", "GIF87a......"],
+    ["gif", "GIF89a......"],
+    ["webp", "RIFF\x10\0\0\0WEBPVP8 "],
+    ["pdf", "%PDF-1.7...."],
+    ["file", "RIFF\x10\0\0\0WAVEfmt "],
+    ["file", "<svg></svg>"],
+    ["file", "GIF"],
+    ["file", ""],
+  ])("is a %s by its first bytes: %j", (kind, start) => {
+    expect(attachmentKind(Buffer.from(start, "latin1"))).toBe(kind as AttachmentKind);
+  });
+
+  test.each([
+    ["report.pdf", "report.pdf"],
+    ["../../a b.txt", "a b.txt"],
+    ["C:\\photos\\Übersicht.png", "Übersicht.png"],
+    ["a\u0000\nb.txt", "ab.txt"],
+    [".env", ".env"],
+  ])("keeps only the file's name of %j", (sent, name) => {
+    expect(AttachmentUploadQuerySchema.parse({ name: sent })).toEqual({ name });
+  });
+
+  test.each(["", " ", "..", "a/..", "a/", "x".repeat(256)])("refuses the name %j", (name) => {
+    expect(AttachmentUploadQuerySchema.safeParse({ name }).success).toBe(false);
   });
 });

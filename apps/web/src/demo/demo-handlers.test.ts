@@ -2,6 +2,7 @@ import { applyChatsEvent, timelineFromWindow } from "@nido/chats/client";
 import { TurnIdSchema, type ChatsEvent, type TimelineItem } from "@nido/chats/contract";
 import {
   isAgentOptionsAnswer,
+  isAttachment,
   isChatsEvent,
   isFolderCheckAnswer,
   isNewThreadAnswer,
@@ -204,6 +205,16 @@ describe("demo handlers", () => {
       expect(status, route).toBe(404);
       expect(isApiErrorBody(body) && body.error.code, route).toBe(code);
     }
+  });
+});
+
+describe("demo attachments", () => {
+  it("answer with the file's last name, kind and size", async () => {
+    const route = nestPath(nestId, "/chats/attachments", { name: "docs/report.pdf" });
+    const { status, body } = await answer(route, { method: "POST", body: "%PDF-1.7" });
+    expect(status).toBe(200);
+    expect(isAttachment(body)).toBe(true);
+    expect(body).toMatchObject({ name: "report.pdf", kind: "pdf", size: 8 });
   });
 });
 

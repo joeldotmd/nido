@@ -28,12 +28,15 @@ import {
 } from "@nido/chats/contract";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
+import { UploadStalledError } from "./chats-byte-body.js";
 import {
   ChatsServiceUnavailableError,
   readText,
   type ChatsServiceAnswer,
   type ChatsServiceClient,
 } from "./chats-service-client.js";
+import { registerChatsAttachmentsRoute } from "./chats-attachments-route.js";
+import { acceptByteBodies } from "./chats-byte-body.js";
 import { registerChatsSearchRoute } from "./chats-search-route.js";
 import { withRegisteredNest } from "./registered-nest.js";
 
@@ -111,6 +114,10 @@ async function withService<Result>(
     return await request();
   } catch (error) {
     if (error instanceof ChatsServiceUnavailableError) return reply.code(503).send(notRunning);
+    // Browsers may automatically retry the upload after a 408.
+    if (error instanceof UploadStalledError) {
+      return reply.code(409).send({ error: { code: "upload-stalled", message: error.message } });
+    }
     throw error;
   }
 }
@@ -212,6 +219,10 @@ export async function registerChatsRoutes(
   });
 
   registerChatsSearchRoute(app, chats, pass);
+  await app.register(async (scope) => {
+    acceptByteBodies(scope);
+    registerChatsAttachmentsRoute(scope, chats, pass);
+  });
 
   app.get("/v1/nests/:nestId/chats/threads/:id/steps/:stepId", async (request, reply) => {
     const params = checked(StepParamsSchema, request.params, reply);

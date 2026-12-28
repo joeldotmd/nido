@@ -21,6 +21,7 @@ import type {
   ThreadListAnswer,
   TimelineWindow,
 } from "./api";
+import type { Attachment, AttachmentKind } from "./attachments";
 import type { AgentChoice, FileChange } from "./basics";
 import type { ChatsEvent } from "./events";
 import type { AgentInstallEvent, InstallEnd, InstallFailureReason, InstallStep } from "./installs";
@@ -313,6 +314,26 @@ function isChatMatch(value: unknown): value is ChatMatch {
 
 export function isChatSearchAnswer(value: unknown): value is ChatSearchAnswer {
   return isRecord(value) && isCount(value.total) && isArrayOf(value.matches, isChatMatch);
+}
+
+const attachmentKinds: Record<AttachmentKind, true> = {
+  png: true,
+  jpeg: true,
+  gif: true,
+  webp: true,
+  pdf: true,
+  file: true,
+};
+
+export function isAttachment(value: unknown): value is Attachment {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isCount(value.size) &&
+    isString(value.kind) &&
+    Object.hasOwn(attachmentKinds, value.kind)
+  );
 }
 
 export function isStopAnswer(value: unknown): value is StopAnswer {

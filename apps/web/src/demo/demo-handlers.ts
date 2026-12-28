@@ -1,7 +1,10 @@
 import type { ApiErrorBody, PageSaveAnswer } from "@nido/core/content-contract";
 import {
   ChangeThreadBodySchema,
+  attachmentKind,
+  AttachmentUploadQuerySchema,
   NewThreadBodySchema,
+  type Attachment,
   type ChatsEvent,
   type NewThreadBody,
   type ThreadHead,
@@ -377,6 +380,21 @@ export const demoHandlers = [
     if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
     const answer = typeof params.id === "string" ? stopDemoChat(params.id) : null;
     return answer ? HttpResponse.json(answer) : notFound("thread-not-found");
+  }),
+  http.post("/v1/nests/:nestId/chats/attachments", async ({ request, params }) => {
+    if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+    const query = AttachmentUploadQuerySchema.safeParse(
+      Object.fromEntries(new URL(request.url).searchParams),
+    );
+    if (!query.success) return invalidRequest();
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    const answer: Attachment = {
+      id: crypto.randomUUID(),
+      name: query.data.name,
+      kind: attachmentKind(bytes),
+      size: bytes.length,
+    };
+    return HttpResponse.json(answer);
   }),
   http.get("/v1/chats/agents", () => HttpResponse.json(demoChatAgents)),
   http.get("/v1/chats/agents/:agentId/options", ({ params }) =>

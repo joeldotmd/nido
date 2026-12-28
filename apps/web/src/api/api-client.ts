@@ -55,23 +55,28 @@ async function request<T>(
     throw new ApiError("unreachable", null, null, "Unable to connect to the server.");
   }
   const body: unknown = await response.json().catch(() => undefined);
+  return checkedAnswer(response.status, body, guard, answers);
+}
+
+/** The answer's `body` once `guard` accepts it, or an `ApiError` that says why not. */
+function checkedAnswer<T>(
+  status: number,
+  body: unknown,
+  guard: Guard<T>,
+  answers: readonly number[] = [],
+): T {
   const details = isApiErrorBody(body) ? body.error : null;
   // The dev and preview proxy answers 502–504 without the API's error body when it isn't running.
-  if (!details && response.status >= 502 && response.status <= 504) {
+  if (!details && status >= 502 && status <= 504) {
     apiConnection.report("unreachable");
-    throw new ApiError("unreachable", response.status, null, "Unable to connect to the server.");
+    throw new ApiError("unreachable", status, null, "Unable to connect to the server.");
   }
   apiConnection.report("live");
-  if (!response.ok && !(answers.includes(response.status) && guard(body))) {
-    throw new ApiError(
-      errorKind(response.status),
-      response.status,
-      details,
-      `The Nido API answered HTTP ${response.status}.`,
-    );
+  if ((status < 200 || status > 299) && !(answers.includes(status) && guard(body))) {
+    throw new ApiError(errorKind(status), status, details, `The Nido API answered HTTP ${status}.`);
   }
   if (!guard(body)) {
-    throw new ApiError("server", response.status, null, "The Nido API sent an unexpected answer.");
+    throw new ApiError("server", status, null, "The Nido API sent an unexpected answer.");
   }
   return body;
 }
@@ -109,4 +114,49 @@ export function apiSend<T>(
 /** Sends `form` as `multipart/form-data`, in the order its fields were added. */
 export function apiSendForm<T>(path: string, form: FormData, guard: Guard<T>): Promise<T> {
   return request(path, { method: "POST", body: form }, guard);
+}
+
+/**
+ * Posts `bytes` as they are. It uses `XMLHttpRequest`, because `fetch` can't say how much it has
+ * sent. `onProgress` gets that from 0 to 1.
+ */
+export function apiSendBytes<T>(
+  path: string,
+  bytes: Blob,
+  guard: Guard<T>,
+  { signal, onProgress }: { signal?: AbortSignal; onProgress?: (sent: number) => void } = {},
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const request = new XMLHttpRequest();
+    const abort = () => request.abort();
+    request.open("POST", path);
+    request.setRequestHeader("content-type", "application/octet-stream");
+    if (onProgress) {
+      request.upload.addEventListener("progress", ({ loaded, total }) => {
+        if (total > 0) onProgress(loaded / total);
+      });
+    }
+    request.addEventListener("load", () => {
+      let body: unknown;
+      try {
+        body = JSON.parse(request.responseText);
+      } catch {
+        body = undefined;
+      }
+      try {
+        resolve(checkedAnswer(request.status, body, guard));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    request.addEventListener("error", () => {
+      apiConnection.report("unreachable");
+      reject(new ApiError("unreachable", null, null, "Unable to connect to the server."));
+    });
+    request.addEventListener("abort", () => reject(signal?.reason));
+    request.addEventListener("loadend", () => signal?.removeEventListener("abort", abort));
+    signal?.addEventListener("abort", abort);
+    request.send(bytes);
+  });
 }
