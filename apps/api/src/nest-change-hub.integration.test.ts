@@ -75,7 +75,7 @@ describe("createNestChangeHub", () => {
   test("streams changes on disk, starting with the stream's position", async () => {
     await serve();
     const stream = await open();
-    const opened = await stream.readUntil("retry:");
+    const opened = await stream.readUntil("event: start");
     expect(firstId(opened)).toMatch(/^[0-9a-f-]{36}:\d+$/);
 
     const changed = await writeUntilSeen(stream, "inbox/new-note.md", "# New\n");
@@ -138,18 +138,19 @@ describe("createNestChangeHub", () => {
   test("replays what a reconnecting stream missed after its Last-Event-ID", async () => {
     await serve();
     const first = await open();
-    const position = firstId(await first.readUntil("retry:"));
+    const position = firstId(await first.readUntil("event: start"));
     await writeUntilSeen(first, "inbox/missed.md", "# Missed\n");
 
     const again = await open(position);
     const replayed = await again.readUntil(INBOX_CHANGED);
     expect(replayed).not.toContain('"type":"reset"');
+    expect(replayed).not.toContain("event: start");
   });
 
   test("sends reset for an ID from another process or older than the buffer", async () => {
     await serve(1);
     const first = await open();
-    const position = firstId(await first.readUntil("retry:"));
+    const position = firstId(await first.readUntil("event: start"));
     for (const name of ["one", "two"]) {
       await writeUntilSeen(first, `inbox/${name}.md`, `# ${name}\n`);
     }

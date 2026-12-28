@@ -7,6 +7,7 @@ import {
 } from "@nido/core";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerCatalogRoutes } from "./catalog-routes.js";
+import { stampChangePosition } from "./change-position.js";
 import { registerChatsRoutes } from "./chats-routes.js";
 import { chatsServiceSocket, createChatsServiceClient } from "./chats-service-client.js";
 import { registerCollectionRoutes } from "./collection-routes.js";
@@ -93,6 +94,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   });
   // One change watcher per Nest someone streams; while it runs, ID maps are kept between requests.
   const hub = createNestChangeHub();
+  stampChangePosition(app, () => hub.label());
   // Open streams would keep `app.close()` waiting, so end them first.
   app.addHook("preClose", async () => {
     hub.close();

@@ -5,6 +5,7 @@ import { useQueryClient, type Query, type QueryKey } from "@tanstack/react-query
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { parentPath } from "@/lib/nest-path";
 import { useSettings } from "@/settings/settings-context";
+import { readSince } from "./answer-positions";
 import { ApiError } from "./api-client";
 import { apiConnection } from "./api-connection";
 import { isNestChangeEvent } from "./api-guards";
@@ -123,10 +124,9 @@ function subscribeToVisibility(onChange: () => void) {
 /**
  * Follows the Nest's changes while its tab is visible and the data source is live. A hidden tab
  * lets go of its stream, because a browser allows only six connections to the API over HTTP/1.1.
- * The API starts watching the Nest only as the stream opens, so a stream that opens over answers
- * read, or being read, before it did may have missed changes, as may one opened again after the
- * browser gave up. Both load everything about the Nest again. Changes that arrive together load
- * once.
+ * The API can miss changes between a read and the start of the Nest watcher. When a new stream
+ * sends `start`, refresh results that predate that position or have no comparable position. Let
+ * pending reads finish before checking them. Changes that arrive together trigger one refresh.
  */
 export function useNestChanges(nestId: string) {
   const { liveChanges } = useDataSource();
@@ -138,19 +138,36 @@ export function useNestChanges(nestId: string) {
 
   useEffect(() => {
     if (!liveChanges || !visible || typeof EventSource === "undefined") return;
-    // Checked as the stream opens, because the page's first reads usually start after this effect
-    // and finish before then. The Nest's details don't count: they load first and say nothing a
-    // change makes stale.
-    const readBefore = () =>
-      queryClient
-        .getQueryCache()
-        .findAll({ queryKey: contentKeys.nest(nestId) })
-        .some(
-          ({ queryKey, state }) =>
-            queryKey[2] !== "details" &&
-            (state.dataUpdatedAt > 0 || state.fetchStatus === "fetching"),
-        );
-    let opened = false;
+    const cache = queryClient.getQueryCache();
+    // Remember the stream’s starting position for each read still in progress.
+    const running = new Map<Query, string>();
+    const readAgain = (stale: ReadonlySet<Query>) =>
+      void queryClient.invalidateQueries({ predicate: (query) => stale.has(query) });
+    const missed = ({ state }: Query, start: string) =>
+      state.status !== "pending" && !(state.status === "success" && readSince(state.data, start));
+    const start = (position: string) => {
+      running.clear();
+      const stale = new Set<Query>();
+      let details: Query | undefined;
+      for (const query of cache.getAll()) {
+        if (!isStaleAfter(nestId, { type: "reset" }, query.queryKey)) continue;
+        // The Nest name and home path have no position. Refresh them only if another result already
+        // needs a refresh.
+        if (query.queryKey[2] === "details") details = query;
+        else if (query.state.fetchStatus !== "idle") running.set(query, position);
+        else if (missed(query, position)) stale.add(query);
+      }
+      if (stale.size === 0) return;
+      if (details) stale.add(details);
+      readAgain(stale);
+    };
+    const unsubscribe = cache.subscribe(({ query }) => {
+      const position = running.get(query);
+      if (position === undefined || query.state.fetchStatus !== "idle") return;
+      running.delete(query);
+      // Let the cache notify other listeners of the first result before requesting it again.
+      if (missed(query, position)) queueMicrotask(() => readAgain(new Set([query])));
+    });
     let pending: NestChangeEvent[] = [];
     const refresh = (event: NestChangeEvent) => {
       pending.push(event);
@@ -179,17 +196,18 @@ export function useNestChanges(nestId: string) {
           const event = parseEventData(data);
           if (isNestChangeEvent(event)) refresh(event);
         },
+        start(data) {
+          const event = parseEventData(data);
+          if (isRecord(event) && typeof event.position === "string") start(event.position);
+        },
       },
-      onOpen(reopened) {
-        apiConnection.report("live");
-        // When the browser resumes the stream, the API sends what came after the last event's ID.
-        // So only the first open, or one after the browser gave up, can have missed anything.
-        if ((!opened && readBefore()) || reopened) refresh({ type: "reset" });
-        opened = true;
-      },
+      onOpen: () => apiConnection.report("live"),
       onError: () => apiConnection.report("unreachable"),
     });
-    return () => stream.close();
+    return () => {
+      stream.close();
+      unsubscribe();
+    };
   }, [liveChanges, visible, nestId, queryClient]);
 }
 
