@@ -156,7 +156,7 @@ describe("moveLinkResultReview", () => {
       ],
       skipped: [{ ...outcome, outcome: "skipped", reason: "changed", links: 1 }],
     };
-    expect(moveLinkResultReview(result)).toEqual({
+    expect(moveLinkResultReview(result, "move")).toEqual({
       links: "1,234 updated in 2 files",
       unfixed: [
         {
@@ -169,12 +169,23 @@ describe("moveLinkResultReview", () => {
     });
   });
 
+  test("says whether the file changed during the move or the copy", () => {
+    const result: TransferLinkResult = {
+      edited: [],
+      skipped: [{ ...outcome, outcome: "skipped", reason: "changed", links: 1 }],
+    };
+    const reasons = (operation: "move" | "copy") =>
+      moveLinkResultReview(result, operation)?.unfixed.map((entry) => entry.reason);
+    expect(reasons("move")).toEqual(["Changed during the move (1 link)"]);
+    expect(reasons("copy")).toEqual(["Changed during the copy (1 link)"]);
+  });
+
   test("says none were updated when every file was left, and is null when none was touched", () => {
     const skipped: TransferLinkResult["skipped"] = [
       { ...outcome, outcome: "skipped", reason: "unreadable", links: null },
     ];
-    expect(moveLinkResultReview({ edited: [], skipped })?.links).toBe("None updated");
-    expect(moveLinkResultReview({ edited: [], skipped: [] })).toBeNull();
+    expect(moveLinkResultReview({ edited: [], skipped }, "move")?.links).toBe("None updated");
+    expect(moveLinkResultReview({ edited: [], skipped: [] }, "move")).toBeNull();
   });
 });
 

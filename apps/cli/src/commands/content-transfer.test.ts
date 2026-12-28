@@ -462,13 +462,13 @@ describe("a move's link updates", () => {
       reason: "unreadable" as const,
       links: null,
     };
-    const resultLines = async (links: TransferLinkResult) => {
+    const resultLines = async (links: TransferLinkResult, operation: "copy" | "move" = "move") => {
       const output: string[] = [];
       await printExecutionResult(
         {
           status: "complete",
           id: "transfer-1",
-          operation: "move",
+          operation,
           sourcePath: "a",
           targetPath: "b",
           auditPath: "/nest/.nido/audit/transfers/transfer-1.json",
@@ -495,6 +495,13 @@ describe("a move's link updates", () => {
       "Files not updated: 1",
       "  busy.md  Unable to read file",
     ]);
+    const changed = { ...skipped, reason: "changed" as const, links: 1 };
+    expect((await resultLines({ edited: [], skipped: [changed] }, "copy")).at(-1)).toBe(
+      "  busy.md  Changed during the copy (1 link)",
+    );
+    expect((await resultLines({ edited: [], skipped: [changed] }, "move")).at(-1)).toBe(
+      "  busy.md  Changed during the move (1 link)",
+    );
     expect(await resultLines({ edited: [], skipped: [] })).toEqual([]);
   });
 });

@@ -178,8 +178,12 @@ function printUnfixed(unfixed: MoveReviewUnfixed[], deps: Pick<TransferResultDep
 }
 
 /** What a finished move did to links: how many it updated, and the files it had to leave. */
-function printLinkResult(links: TransferLinkResult, deps: TransferResultDeps): void {
-  const review = moveLinkResultReview(links);
+function printLinkResult(
+  links: TransferLinkResult,
+  operation: ContentTransferOperation,
+  deps: TransferResultDeps,
+): void {
+  const review = moveLinkResultReview(links, operation);
   if (!review) return;
   deps.print(field(MOVE_REVIEW_LABELS.links, review.links));
   printUnfixed(review.unfixed, deps);
@@ -251,7 +255,7 @@ export async function printExecutionResult(
       )}`,
     );
     deps.print(`${secondary("Transfer ID:")} ${secondary(result.id)}`);
-    if (result.links) printLinkResult(result.links, deps);
+    if (result.links) printLinkResult(result.links, result.operation, deps);
     await printUndo(result, deps);
     return true;
   }

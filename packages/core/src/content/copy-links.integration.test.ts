@@ -54,8 +54,8 @@ const approve = (plan: { id: string }) => ({
   authority: "local-api" as const,
 });
 
-async function copy(nest: string, from: string, to: string) {
-  const plan = await planContentTransfer("copy", nest, from, nest, to);
+async function copy(nest: string, from: string, to: string, options = {}) {
+  const plan = await planContentTransfer("copy", nest, from, nest, to, options);
   expect(plan.conflicts).toEqual([]);
   const result = await executeContentTransfer(plan, approve(plan));
   expect(result).toMatchObject({ status: "complete" });
@@ -190,6 +190,52 @@ describe("a copy's links", () => {
       files: [],
       breaking: [{ path: "other.md", link: "[[itinerary]]", reason: "left" }],
     });
+  });
+
+  test("a link left as written is only listed when it stops working", async () => {
+    const nest = await nestWith({
+      "project/a.md": "[[project/b]] [b](/project/b.md) [up](../other.md)\n",
+      "project/b.md": "# B\n",
+      "other.md": "# Other\n",
+      "archive/.keep": "",
+    });
+    const { plan } = await copy(nest, "project", "archive/project", { leaveLinks: true });
+    // The first two still open the original. `../other.md` leads nowhere from the copy's place.
+    expect(moveReview(plan).unfixed.map(({ path, link, reason }) => [path, link, reason])).toEqual([
+      ["archive/project/a.md", "[up](../other.md)", "You chose not to update links"],
+    ]);
+    const { links } = await findBrokenLinks(nest);
+    expect(links.map(({ path, link }) => [path, link])).toEqual([
+      ["archive/project/a.md", "[up](../other.md)"],
+    ]);
+  });
+
+  test("a left link that opens the copy works, and one that opens another item is listed", async () => {
+    const nest = await nestWith({
+      "area/project/a.md": "[[project/b]] [c](../c.md)\n",
+      "area/project/b.md": "# B\n",
+      "area/c.md": "# C\n",
+      "c.md": "# Another C\n",
+    });
+    await record(nest, "area/project/b.md");
+    const { plan } = await copy(nest, "area/project", "project", { leaveLinks: true });
+    // From the copy, `[[project/b]]` opens the copied page, and `../c.md` opens the wrong page.
+    expect(moveReview(plan).unfixed.map(({ path, link }) => [path, link])).toEqual([
+      ["project/a.md", "[c](../c.md)"],
+    ]);
+    expect((await findBrokenLinks(nest)).links).toEqual([]);
+  });
+
+  test("a link with the page's ID keeps opening the original when it's left", async () => {
+    const id = createId();
+    const nest = await nestWith({
+      "project/a.md": `[b](b.md "nido:${id}")\n`,
+      "project/b.md": createNidoPageDocument(id, "# B\n"),
+      "archive/.keep": "",
+    });
+    const { plan } = await copy(nest, "project", "archive/project", { leaveLinks: true });
+    expect(moveReview(plan).unfixed).toEqual([]);
+    expect((await findBrokenLinks(nest)).links).toEqual([]);
   });
 
   test("a copied file's links left as written show at its place in the copy", async () => {

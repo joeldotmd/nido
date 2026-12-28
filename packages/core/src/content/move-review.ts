@@ -1,4 +1,4 @@
-// Browser-safe: a move's review, the words every client shows for a move's links. The Web imports
+// Browser-safe: every client uses these words to review links for moves and copies. The Web imports
 // it through `@nido/core/move-review`. Keep it free of imports but type-only contract files, so it
 // never pulls in code that touches files.
 
@@ -10,7 +10,7 @@ import type { ItemKind } from "./content-contract.js";
  */
 export type LinkEditNote = "made-full-path" | "still-broken";
 
-/** Why a link that reaches its item now won't after the move. */
+/** Why a link that works now will break after a move or copy. */
 export type BreakingLinkReason =
   /** Its item and the file holding it end up in different Nests, and no link crosses Nests. */
   | "another-nest"
@@ -33,7 +33,7 @@ export type SkippedLinkFileReason =
   /** It changed while its links were being updated. */
   | "changed";
 
-/** The parts of a move's plan the review reads. A `ContentTransferPlan` is one. */
+/** The fields the review reads from a `ContentTransferPlan` for a move or copy. */
 export type MoveReviewPlan = {
   /** Count edits by file location. Originals and other existing files count as "staying". */
   operation?: "move" | "copy";
@@ -44,7 +44,7 @@ export type MoveReviewPlan = {
       /** Where the file is edited: for a copy, a copied file's place in the copy. */
       editPath?: string;
       movesWithSource: boolean;
-      edits: { line: number; before: string; after: string; note: LinkEditNote | null }[];
+      edits: { line: number; before: string; after: string }[];
     }[];
     breaking: {
       path: string;
@@ -66,15 +66,15 @@ export type MoveReviewPlan = {
   } | null;
 };
 
-/** The parts of a finished move's link result the review reads. A `TransferLinkResult` is one. */
+/** The fields the review reads from a `TransferLinkResult` after a move or copy. */
 export type MoveReviewLinkResult = {
   edited: { links: number }[];
   skipped: { editPath: string; links: number | null; reason: SkippedLinkFileReason }[];
 };
 
 /**
- * One file a move will edit. Paths are from the Nest's top, before the move; a copied file's is
- * its place in the copy, since its original may get edits of its own.
+ * One file a move or copy will edit. Paths start at the Nest's top. Show a moved file at its
+ * original path and a copied file at its new path, since its original may get edits of its own.
  */
 export type MoveReviewFile = {
   path: string;
@@ -88,7 +88,7 @@ export type MoveReviewFile = {
   edits: { line: number; before: string; after: string }[];
 };
 
-/** One thing the edits won't fix: a link (with its line) or a whole file, and why. */
+/** A link that will break (with its line) or a skipped file or folder, and why. */
 export type MoveReviewUnfixed = {
   path: string;
   line: number | null;
@@ -118,7 +118,7 @@ export const BREAKING_LINK_REASONS: Record<BreakingLinkReason, string> = {
 
 /**
  * `nido links --broken` also uses these reasons for files it couldn't check.
- * `skippedFile` gives unreadable folders their own message.
+ * `skippedFile` gives unreadable folders their own message and names the operation if a file changed.
  */
 export const SKIPPED_LINK_FILE_REASONS: Record<SkippedLinkFileReason, string> = {
   "git-repository": "In a Git repository",
@@ -168,19 +168,19 @@ function linksLine(files: NonNullable<MoveReviewPlan["links"]>["files"], copy: b
 function skippedFile(
   path: string,
   file: { links: number | null; reason: SkippedLinkFileReason; folder?: boolean },
+  copy: boolean,
 ) {
-  const reason =
-    file.folder && file.reason === "unreadable"
-      ? "Unable to read folder"
-      : SKIPPED_LINK_FILE_REASONS[file.reason];
+  let reason = SKIPPED_LINK_FILE_REASONS[file.reason];
+  if (file.folder && file.reason === "unreadable") reason = "Unable to read folder";
+  if (copy && file.reason === "changed") reason = "Changed during the copy";
   const links = file.links === null ? "" : ` (${plural(file.links, "link")})`;
   return { path, line: null, link: null, reason: reason + links };
 }
 
 /**
- * What a move will do to links, in the words every client shows: the Links line, the files it will
- * edit with each edit, then what it won't fix (links that will break, edits with a note, files it
- * has to leave). Paths are from the Nest's top; nothing in it names a Home or a hash.
+ * The link preview every client shows for a move or copy. It lists the link counts and edits
+ * by file, then links that will break and files it has to leave alone. Paths start at the
+ * Nest's top. The preview includes no Home names or hashes.
  */
 export function moveReview(plan: MoveReviewPlan): MoveReview {
   const links = plan.links ?? { files: [], breaking: [], skipped: [] };
@@ -205,17 +205,18 @@ export function moveReview(plan: MoveReviewPlan): MoveReview {
         link: link.link,
         reason: BREAKING_LINK_REASONS[link.reason],
       })),
-      ...links.skipped.map((file) => skippedFile(file.copyPath ?? file.path, file)),
+      ...links.skipped.map((file) => skippedFile(file.copyPath ?? file.path, file, copy)),
     ],
   };
 }
 
 /**
- * What a finished move did to links: "3 updated in 2 files" or "None updated", and the files it had
- * to leave, by their place after the move. Null when it touched no file.
+ * Summarize link updates after a move or copy and list skipped files at their final paths.
+ * Use the operation to say whether a file changed during the move or the copy. Return null if no files were edited or skipped.
  */
 export function moveLinkResultReview(
   result: MoveReviewLinkResult,
+  operation: "move" | "copy",
 ): { links: string; unfixed: MoveReviewUnfixed[] } | null {
   if (result.edited.length === 0 && result.skipped.length === 0) return null;
   const updated = result.edited.reduce((sum, file) => sum + file.links, 0);
@@ -224,7 +225,7 @@ export function moveLinkResultReview(
       updated === 0
         ? "None updated"
         : `${count(updated)} updated in ${plural(result.edited.length, "file")}`,
-    unfixed: result.skipped.map((file) => skippedFile(file.editPath, file)),
+    unfixed: result.skipped.map((file) => skippedFile(file.editPath, file, operation === "copy")),
   };
 }
 
