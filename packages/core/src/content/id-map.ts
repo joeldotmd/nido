@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { readNestCatalog, type CatalogItemsFileSystem, type NestCatalog } from "./catalog-items.js";
 import { loadIdentityRecords, recordEntryKind } from "./item-identity-records.js";
@@ -18,6 +19,19 @@ export type BuildIdMapOptions = {
   fs?: CatalogItemsFileSystem;
 };
 
+/**
+ * A missing item returns `null`. Permission denial returns `undefined` so the ID keeps its path
+ * in case the item is still there.
+ */
+async function describeIfAllowed(fs: CatalogItemsFileSystem, path: string) {
+  try {
+    return await fs.describe(path);
+  } catch (error) {
+    if (isPermissionError(error)) return undefined;
+    throw error;
+  }
+}
+
 /** The copy with the earliest birthtime, else the lexically first path. */
 async function earliestCopy(
   nestRoot: string,
@@ -26,9 +40,9 @@ async function earliestCopy(
 ): Promise<string> {
   const born = new Map<string, number>();
   for (const path of paths) {
-    const birthtimeMs = (await fs.describe(resolve(nestRoot, path)))?.birthtimeMs;
+    const details = await describeIfAllowed(fs, resolve(nestRoot, path));
     // 0 when the file system doesn't record it.
-    born.set(path, birthtimeMs || Number.POSITIVE_INFINITY);
+    born.set(path, (details && details.birthtimeMs) || Number.POSITIVE_INFINITY);
   }
   // Two unknown birthtimes give NaN, which falls through to the path.
   return [...paths].sort((a, b) => born.get(a)! - born.get(b)! || a.localeCompare(b))[0]!;
@@ -48,9 +62,9 @@ export async function buildIdMap(
   // The catalog index can be stale, so an ID's path counts only while it is there.
   const indexed = (await readNestCatalog(root, fs)).entries;
   const there = await Promise.all(
-    indexed.map((entry) => !entry.id || fs.describe(resolve(root, entry.path))),
+    indexed.map((entry) => !entry.id || describeIfAllowed(fs, resolve(root, entry.path))),
   );
-  const catalogEntries = indexed.filter((_, index) => there[index]);
+  const catalogEntries = indexed.filter((_, index) => there[index] !== null);
   const entries =
     options.catalog?.entries ??
     (options.fresh ? (await readNestCatalog(root, fs, { fresh: true })).entries : catalogEntries);

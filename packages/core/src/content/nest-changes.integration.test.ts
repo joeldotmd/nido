@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   appendFile,
+  chmod,
   mkdir,
   mkdtemp,
   rename,
@@ -12,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildSampleHome, type SampleNest } from "../testing/sample-home.js";
+import { canLockFolders, UNREADABLE_MODES } from "../testing/unreadable-folder.js";
 import { createId } from "../utils/id.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { HISTORY_RELATIVE_PATH } from "./catalog-state.js";
@@ -137,6 +139,36 @@ describe("watching a Nest's changes", () => {
     await truncate(join(nest.path, HISTORY_RELATIVE_PATH), 0);
     await seen({ type: "reset" });
   });
+});
+
+describe.skipIf(!canLockFolders)("watching a Nest with a folder that can't be read", () => {
+  for (const mode of UNREADABLE_MODES) {
+    test(`starts, settles, and picks the folder up later (mode ${mode.toString(8).padStart(3, "0")})`, async () => {
+      const locked = join(nest.path, "inbox/locked");
+      feed.close();
+      await mkdir(join(locked, "inside"), { recursive: true });
+      await chmod(locked, mode);
+      try {
+        feed = await watchNestChanges(nest.path, (event) => events.push(event), {
+          debounceMs: 20,
+          pollMs: 20,
+        });
+        await settle();
+        await writeFile(join(nest.path, "inbox/fresh.txt"), "Fresh\n");
+        await seen({ type: "folder-changed", path: "inbox" });
+        await settle();
+        // Quiet again: the folder it can't watch doesn't keep it going.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(events.filter((event) => event.type === "folder-changed")).toEqual([]);
+
+        await chmod(locked, 0o755);
+        await writeFile(join(nest.path, "inbox/unlocked.txt"), "Unlocked\n");
+        await seen({ type: "folder-changed", path: "inbox/locked/inside" });
+      } finally {
+        await chmod(locked, 0o755);
+      }
+    });
+  }
 });
 
 describe("watching the trash", () => {

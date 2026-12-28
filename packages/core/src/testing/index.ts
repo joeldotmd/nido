@@ -16,4 +16,5 @@ export {
   sequentialIdFactory,
   setSampleTimes,
 } from "./sample-home.js";
+export { canLockFolders } from "./unreadable-folder.js";
 export { largePageBody } from "./sample-home-content.js";

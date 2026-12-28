@@ -1,8 +1,8 @@
 import { lstat, readdir } from "node:fs/promises";
-import { watch, type FSWatcher } from "node:fs";
+import { watch, type Dirent, type FSWatcher, type WatchListener } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { createChangeStamps } from "./change-stamps.js";
-import { isMissingPathError } from "./file-errors.js";
+import { fileErrorCode, isMissingPathError, isPermissionError } from "./file-errors.js";
 import { isGitName, isInsideGit, isNidoName, isNidoTempName } from "./nest-exclusions.js";
 
 export type DirectoryWatchSet = {
@@ -14,28 +14,66 @@ export type DirectoryWatchSet = {
   close(): void;
 };
 
+/** Tests can replace these file system calls to simulate read and watch failures. */
+export type DirectoryWatchFileSystem = {
+  lstat: typeof lstat;
+  readdir: (path: string, options: { withFileTypes: true }) => Promise<Dirent[]>;
+  watch: (
+    path: string,
+    options: { persistent: boolean; recursive?: boolean },
+    listener: WatchListener<string>,
+  ) => FSWatcher;
+};
+
+const nodeWatchFileSystem: DirectoryWatchFileSystem = { lstat, readdir, watch };
+
+/**
+ * ENOSPC means the system has no watches left. EMFILE means the process has reached its open
+ * file limit.
+ */
+const WATCH_LIMIT_CODES: ReadonlySet<string | undefined> = new Set(["ENOSPC", "EMFILE"]);
+
+type Directories = {
+  /** Each folder's file system identity, keyed by path. */
+  identities: Map<string, string | null>;
+  /** Folders whose names couldn't be listed or whose subfolders couldn't be inspected. */
+  unreadable: Set<string>;
+};
+
 /**
  * A folder's identity includes its birth time because Linux can reuse an inode immediately. It's
  * null when the file system reports no inode. Folders that vanish mid-walk are skipped.
+ * Skip unreadable subfolders, but require access to the root of the watched tree.
  */
-async function collectDirectories(rootPath: string): Promise<Map<string, string | null>> {
-  const directories = new Map<string, string | null>();
+async function collectDirectories(
+  basePath: string,
+  rootPath: string,
+  fs: DirectoryWatchFileSystem,
+): Promise<Directories> {
+  const identities = new Map<string, string | null>();
+  const unreadable = new Set<string>();
 
   async function walk(path: string): Promise<void> {
-    const stat = await lstat(path);
-    if (!stat.isDirectory() || stat.isSymbolicLink()) return;
-    directories.set(path, stat.ino === 0 ? null : `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`);
-    for (const entry of await readdir(path, { withFileTypes: true })) {
-      if (isNidoName(entry.name) || isGitName(entry.name)) continue;
-      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-      await walk(join(path, entry.name)).catch((error: unknown) => {
-        if (!isMissingPathError(error)) throw error;
-      });
+    try {
+      const stat = await fs.lstat(path);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) return;
+      identities.set(path, stat.ino === 0 ? null : `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`);
+      for (const entry of await fs.readdir(path, { withFileTypes: true })) {
+        if (isNidoName(entry.name) || isGitName(entry.name)) continue;
+        if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+        await walk(join(path, entry.name)).catch((error: unknown) => {
+          if (!isMissingPathError(error)) throw error;
+        });
+      }
+    } catch (error) {
+      if (path === rootPath || !isPermissionError(error)) throw error;
+      // If we can list names but can't inspect a child, the parent needs a permission change.
+      unreadable.add(identities.has(path) ? path : dirname(path));
     }
   }
 
-  await walk(rootPath);
-  return directories;
+  await walk(basePath);
+  return { identities, unreadable };
 }
 
 /**
@@ -76,14 +114,20 @@ function within(folder: string, path: string): boolean {
 }
 
 /** The folders below each of `bases`. A base that's gone has none. */
-async function collectBelow(bases: readonly string[]): Promise<Map<string, string | null>> {
-  const directories = new Map<string, string | null>();
+async function collectBelow(
+  bases: readonly string[],
+  rootPath: string,
+  fs: DirectoryWatchFileSystem,
+): Promise<Directories> {
+  const directories: Directories = { identities: new Map(), unreadable: new Set() };
   for (const base of bases) {
-    const below = await collectDirectories(base).catch((error: unknown) => {
-      if (isMissingPathError(error)) return new Map<string, string | null>();
+    const below = await collectDirectories(base, rootPath, fs).catch((error: unknown) => {
+      if (isMissingPathError(error)) return null;
       throw error;
     });
-    for (const [path, identity] of below) directories.set(path, identity);
+    if (!below) continue;
+    for (const [path, identity] of below.identities) directories.identities.set(path, identity);
+    for (const path of below.unreadable) directories.unreadable.add(path);
   }
   return directories;
 }
@@ -97,7 +141,10 @@ export async function watchDirectoryTree(
   rootPath: string,
   /** Called with the folder the change happened in. */
   onSignal: (directory: string) => void,
+  fs: DirectoryWatchFileSystem = nodeWatchFileSystem,
 ): Promise<DirectoryWatchSet> {
+  /** Signal permission changes for folders we lack permission to read or watch. */
+  let unread = new Set<string>();
   const watchers = new Map<string, { watcher: FSWatcher; identity: string | null }>();
   let recursiveWatcher: FSWatcher | undefined;
   let closed = false;
@@ -114,9 +161,13 @@ export async function watchDirectoryTree(
     directory: string,
   ) => {
     void isGitFolderChange(eventType, folder, name, (at, entry) => stamps.wasFolder(at, entry))
-      .then(
-        (ignored) => !ignored && stamps.changed(eventType, folder, name ?? null).catch(() => true),
-      )
+      .then(async (ignored) => {
+        if (ignored) return false;
+        const changed = await stamps.changed(eventType, folder, name ?? null).catch(() => true);
+        // A permission change leaves the kind, size, and modification time unchanged. Even with
+        // the same stamp, the folder may now be readable.
+        return changed || (name !== undefined && unread.has(join(folder, name)));
+      })
       .then((changed) => {
         if (changed && !closed) onSignal(directory);
       });
@@ -138,9 +189,13 @@ export async function watchDirectoryTree(
     const bases = [...new Set(below)]
       .sort()
       .filter((path, index, all) => !all.slice(0, index).some((other) => within(other, path)));
-    const wanted = await collectBelow(bases);
+    const { identities: wanted, unreadable } = await collectBelow(bases, rootPath, fs);
     // Closed during the walk: opening watchers now would leak them.
     if (closed) return [];
+    unread = new Set([
+      ...[...unread].filter((path) => !bases.some((base) => within(base, path))),
+      ...unreadable,
+    ]);
     for (const [path, { watcher, identity }] of watchers) {
       if (!bases.some((base) => within(base, path))) continue;
       const now = wanted.get(path);
@@ -153,11 +208,21 @@ export async function watchDirectoryTree(
     const started: string[] = [];
     for (const [path, identity] of wanted) {
       if (watchers.has(path)) continue;
-      const watcher = watch(path, { persistent: true }, (eventType, filename) => {
-        const name = filename?.toString().replaceAll("\\", "/");
-        if (unwatched(name)) return;
-        signalIfChanged(eventType, path, name, path);
-      });
+      let watcher: FSWatcher;
+      try {
+        watcher = fs.watch(path, { persistent: true }, (eventType, filename) => {
+          const name = filename?.toString().replaceAll("\\", "/");
+          if (unwatched(name)) return;
+          signalIfChanged(eventType, path, name, path);
+        });
+      } catch (error) {
+        // Further watches would hit the same limit, so retry on the next refresh. The monitor's
+        // periodic check covers unwatched folders.
+        if (WATCH_LIMIT_CODES.has(fileErrorCode(error))) break;
+        if (path === rootPath || !isPermissionError(error)) throw error;
+        unread.add(path);
+        continue;
+      }
       watcher.on("error", () => onSignal(path));
       watchers.set(path, { watcher, identity });
       started.push(path);
@@ -168,10 +233,26 @@ export async function watchDirectoryTree(
     return started;
   }
 
-  await refresh();
+  const close = () => {
+    closed = true;
+    recursiveWatcher?.close();
+    recursiveWatcher = undefined;
+    for (const [path, { watcher }] of watchers) {
+      watcher.close();
+      stamps.forget(path);
+    }
+    watchers.clear();
+  };
+
+  try {
+    await refresh();
+  } catch (error) {
+    close();
+    throw error;
+  }
   if (process.platform === "win32" || process.platform === "darwin") {
     try {
-      recursiveWatcher = watch(
+      recursiveWatcher = fs.watch(
         rootPath,
         { persistent: true, recursive: true },
         signalRecursiveChange,
@@ -181,17 +262,5 @@ export async function watchDirectoryTree(
       // Per-directory watchers remain the portable fallback.
     }
   }
-  return {
-    refresh,
-    close() {
-      closed = true;
-      recursiveWatcher?.close();
-      recursiveWatcher = undefined;
-      for (const [path, { watcher }] of watchers) {
-        watcher.close();
-        stamps.forget(path);
-      }
-      watchers.clear();
-    },
-  };
+  return { refresh, close };
 }

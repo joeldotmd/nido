@@ -1,5 +1,6 @@
 import { posix, resolve } from "node:path";
 import { ZodError } from "zod";
+import { isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isInternalPath } from "../filesystem/nest-exclusions.js";
 import type { CatalogScanFileSystem } from "./catalog-scan.js";
@@ -130,22 +131,26 @@ export async function summarizeCatalogEntries(
   const collectionFolders: CollectionFolders = new Map();
   const summaries: ItemSummary[] = [];
   for (const { entry, hidden } of entries) {
-    let discovered;
+    let item;
     try {
-      discovered = await inspectContent(root, entry.path, { fs, isRepositoryRoot });
+      const discovered = await inspectContent(root, entry.path, {
+        fs,
+        isRepositoryRoot,
+        unreadableAsFolder: true,
+      });
+      item = await listedItem(
+        root,
+        { entry: discovered, hidden },
+        ids,
+        fs,
+        options.headCache,
+        undefined,
+        collectionFolders,
+      );
     } catch (error) {
-      if (error instanceof ContentInspectError) continue;
+      if (error instanceof ContentInspectError || isPermissionError(error)) continue;
       throw error;
     }
-    const item = await listedItem(
-      root,
-      { entry: discovered, hidden },
-      ids,
-      fs,
-      options.headCache,
-      undefined,
-      collectionFolders,
-    );
     if (item) summaries.push(item.summary);
   }
   return summaries;

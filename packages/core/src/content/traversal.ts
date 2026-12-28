@@ -1,4 +1,5 @@
 import { join, posix, relative, resolve, sep } from "node:path";
+import { isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { isNidoTempName } from "../filesystem/nest-exclusions.js";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
@@ -31,7 +32,7 @@ import {
   type DiscoveryEntry,
 } from "./types.js";
 
-export type ListContentOptions = Omit<InspectContentOptions, "fs"> & {
+export type ListContentOptions = Omit<InspectContentOptions, "fs" | "unreadableAsFolder"> & {
   fs?: Pick<FileSystem, "stat" | "readText" | "readdir" | "describe">;
   /** Which items to hide. Defaults to `DEFAULT_HIDDEN_RULES`. */
   hidden?: HiddenRules;
@@ -233,6 +234,7 @@ export async function listContentWithHidden(
       resolveReference: options.resolveReference,
       isRepositoryRoot,
       pageFileAsFile: isPageFile(parentEntry, name),
+      unreadableAsFolder: true,
     });
     if (!(await entryMatchesItemTypes(rootPath, entry, options.types ?? [], fs))) continue;
     entries.push({ entry, hidden: { gitIgnored, revealedBy: reason } });
@@ -428,9 +430,15 @@ async function* walkContentTree(
       ? canonicalTraversalPath(absolutePath)
       : repositoryRoot;
 
-    const names = (await fs.readdir(absolutePath))
-      .filter((name) => !isNidoTempName(name))
-      .sort((a, b) => a.localeCompare(b));
+    // Show unreadable subfolders as leaves. If the requested folder itself is unreadable, fail
+    // the listing.
+    const skipUnreadable = (error: unknown): null => {
+      if (depth === 0 || !isPermissionError(error)) throw error;
+      return null;
+    };
+    const found = await fs.readdir(absolutePath).catch(skipUnreadable);
+    if (!found) return;
+    const names = found.filter((name) => !isNidoTempName(name)).sort((a, b) => a.localeCompare(b));
     const ignoredRelativePaths =
       currentRepositoryRoot && !explicitIgnoredRoot && names.length > 0
         ? await ignoredSnapshot(currentRepositoryRoot)
@@ -474,7 +482,9 @@ async function* walkContentTree(
         fs,
         resolveReference: options.resolveReference,
         pageFileAsFile: isPageFile(entry, name),
-      });
+        unreadableAsFolder: true,
+      }).catch(skipUnreadable);
+      if (!child) continue;
       visibleChildren.push({
         child,
         absolutePath: childAbsolutePath,

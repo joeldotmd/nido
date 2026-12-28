@@ -1,4 +1,5 @@
 import { join, posix, resolve } from "node:path";
+import { isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import {
   classifyCatalogEntries,
@@ -87,15 +88,21 @@ async function pageTitles(
       .map((entry) =>
         run(async (): Promise<[string, string]> => {
           const name = posix.basename(entry.path);
-          const found = await fs.describe(join(root, entry.path));
-          // The name can't tell: a page folder may be named like `notes.md`.
-          const folder = found?.kind === "directory";
-          const named = titleFromName(folder ? name : posix.basename(name, posix.extname(name)));
-          const pagePath = folder ? join(root, entry.path, "page.md") : join(root, entry.path);
-          const details = folder ? await fs.describe(pagePath) : found;
-          if (details?.kind !== "file") return [entry.path, named];
-          const head = await readPageHead(pagePath, details, fs, options.headCache);
-          return [entry.path, head.title ?? named];
+          let named = titleFromName(posix.basename(name, posix.extname(name)));
+          try {
+            const found = await fs.describe(join(root, entry.path));
+            // The name can't tell: a page folder may be named like `notes.md`.
+            const folder = found?.kind === "directory";
+            if (folder) named = titleFromName(name);
+            const pagePath = folder ? join(root, entry.path, "page.md") : join(root, entry.path);
+            const details = folder ? await fs.describe(pagePath) : found;
+            if (details?.kind !== "file") return [entry.path, named];
+            const head = await readPageHead(pagePath, details, fs, options.headCache);
+            return [entry.path, head.title ?? named];
+          } catch (error) {
+            if (isPermissionError(error)) return [entry.path, named];
+            throw error;
+          }
         }),
       ),
   );

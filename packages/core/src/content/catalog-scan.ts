@@ -4,6 +4,7 @@ import {
   recordKindChangedText,
   severalRecordsText,
 } from "./catalog-finding-text.js";
+import { isPermissionError } from "../filesystem/file-errors.js";
 import {
   nodeFileSystem,
   type FileSystem,
@@ -28,6 +29,12 @@ export type CatalogReadFileSystem = Pick<FileSystem, "stat" | "readdir" | "readT
 export type CatalogScanResult = {
   entries: CatalogEntry[];
   findings: CatalogFinding[];
+  /**
+   * Nest-relative paths in scan order for folders the scan couldn't list or whose `page.md`
+   * it couldn't inspect. Such pages appear as plain folders, and items omitted from `entries`
+   * may still be there.
+   */
+  unreadable: string[];
 };
 
 function relativePath(root: string, path: string): string {
@@ -90,6 +97,7 @@ function associateRecordedIdentity(
   entries: CatalogEntry[],
   records: ItemIdentityRecord[],
   findings: CatalogFinding[],
+  unreadable: readonly string[],
 ): void {
   const byPathAndKind = new Map<string, ItemIdentityRecord[]>();
   for (const record of records) {
@@ -117,6 +125,9 @@ function associateRecordedIdentity(
     const entry = entries.find((candidate) => candidate.path === path);
     if (!entry) continue;
     if (entry.kind !== expectedKind) {
+      // An unreadable page can look like a plain folder even when its record has the right
+      // kind.
+      if (unreadable.includes(path)) continue;
       findings.push({
         code: "invalid-content-identity",
         id: record.id,
@@ -151,6 +162,24 @@ function findDuplicatePageIds(entries: CatalogEntry[], findings: CatalogFinding[
 export type FoundCatalogEntry = { entry: CatalogEntry; readInside: boolean };
 
 /**
+ * If permission is denied, record the path in `unreadable` and return `null`. A failed read of
+ * the Nest root still throws.
+ */
+async function ifReadable<T>(
+  path: string,
+  unreadable: string[],
+  read: () => Promise<T>,
+): Promise<{ value: T } | null> {
+  try {
+    return { value: await read() };
+  } catch (error) {
+    if (path === "." || !isPermissionError(error)) throw error;
+    unreadable.push(path);
+    return null;
+  }
+}
+
+/**
  * Returns null for missing or uncataloged entries. Alternate Page readers must match
  * `readWholePageId` on IDs and findings.
  */
@@ -159,11 +188,12 @@ export async function catalogEntryAt(
   path: string,
   fs: CatalogReadFileSystem,
   findings: CatalogFinding[],
+  unreadable: string[],
   readPageId: PageIdReader = readWholePageId,
 ): Promise<FoundCatalogEntry | null> {
-  const details = await describe(fs, path);
-  if (!details) return null;
   const rel = relativePath(nestRoot, path);
+  const details = (await ifReadable(rel, unreadable, () => describe(fs, path)))?.value;
+  if (!details) return null;
 
   if (details.kind === "symlink") {
     return {
@@ -206,7 +236,8 @@ export async function catalogEntryAt(
   }
 
   const pagePath = join(path, "page.md");
-  const pageDetails = await describe(fs, pagePath);
+  const page = await ifReadable(rel, unreadable, () => describe(fs, pagePath));
+  const pageDetails = page?.value ?? null;
   const isPage = pageDetails?.kind === "file";
   const entry: CatalogEntry = {
     path: rel,
@@ -219,15 +250,24 @@ export async function catalogEntryAt(
     objectKey: details.objectKey,
     revision: isPage ? revision(pageDetails) : undefined,
   };
-  return { entry, readInside: true };
+  return { entry, readInside: page !== null };
 }
 
 /**
  * The names in `folder` a read of the Nest visits: not `.nido`, Nido's temp files, nor a Page
  * folder's own `page.md`.
+ * If permissions block the listing, record the folder in `unreadable` and return no names.
  */
-export function namesToRead(names: string[], folder: CatalogEntry): string[] {
-  return names.filter(
+export async function namesToRead(
+  nestRoot: string,
+  folder: CatalogEntry,
+  fs: CatalogReadFileSystem,
+  unreadable: string[],
+): Promise<string[]> {
+  const names = await ifReadable(folder.path, unreadable, () =>
+    fs.readdir(join(nestRoot, folder.path)),
+  );
+  return (names?.value ?? []).filter(
     (name) =>
       !isNidoName(name) && !isNidoTempName(name) && !(folder.kind === "page" && name === "page.md"),
   );
@@ -253,10 +293,11 @@ export async function finishCatalogScan(
   nestRoot: string,
   entries: CatalogEntry[],
   findings: CatalogFinding[],
+  unreadable: string[],
   fs: CatalogReadFileSystem,
 ): Promise<CatalogScanResult> {
   // A Page's record wins over its frontmatter ID, so the records are applied after the read.
-  associateRecordedIdentity(entries, await loadIdentityRecords(nestRoot, fs), findings);
+  associateRecordedIdentity(entries, await loadIdentityRecords(nestRoot, fs), findings, unreadable);
   findDuplicatePageIds(entries, findings);
 
   for (const finding of findings) {
@@ -268,6 +309,7 @@ export async function finishCatalogScan(
   return {
     entries: entries.sort((a, b) => a.path.localeCompare(b.path)),
     findings,
+    unreadable,
   };
 }
 
@@ -277,18 +319,20 @@ export async function scanNestForCatalog(
 ): Promise<CatalogScanResult> {
   const entries: CatalogEntry[] = [];
   const findings: CatalogFinding[] = [];
+  const unreadable: string[] = [];
 
   async function visit(path: string): Promise<void> {
-    const found = await catalogEntryAt(nestRoot, path, fs, findings);
+    const found = await catalogEntryAt(nestRoot, path, fs, findings, unreadable);
     if (!found) return;
     entries.push(found.entry);
     if (!found.readInside) return;
-    for (const name of namesToRead((await fs.readdir(path)).sort(), found.entry)) {
+    const names = await namesToRead(nestRoot, found.entry, fs, unreadable);
+    for (const name of names.sort()) {
       await visit(join(path, name));
     }
   }
 
   await checkCatalogRoot(nestRoot, fs);
   await visit(nestRoot);
-  return finishCatalogScan(nestRoot, entries, findings, fs);
+  return finishCatalogScan(nestRoot, entries, findings, unreadable, fs);
 }

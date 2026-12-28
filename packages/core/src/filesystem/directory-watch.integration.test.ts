@@ -1,10 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
+import { watch, type FSWatcher } from "node:fs";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rename,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { writeGitRepository } from "../testing/git-repository.js";
+import { canLockFolders, UNREADABLE_MODES } from "../testing/unreadable-folder.js";
 import { createId } from "../utils/id.js";
-import { watchDirectoryTree } from "./directory-watch.js";
+import { watchDirectoryTree, type DirectoryWatchFileSystem } from "./directory-watch.js";
 import { nidoTempName } from "./nest-exclusions.js";
 
 const WAIT_MS = 3_000;
@@ -267,6 +279,151 @@ describe("watchDirectoryTree", () => {
         await next;
       } finally {
         watch.close();
+      }
+    });
+  });
+});
+
+/**
+ * Refuse the reads and watch requests the test selects. `open` tracks live watchers, and
+ * `asked` lists requested folders except for recursive watches on Windows and macOS.
+ */
+function refusingFileSystem(refusals: {
+  read?: (path: string) => string | undefined;
+  watch?: (path: string, open: number) => string | undefined;
+}): { fs: DirectoryWatchFileSystem; open: Set<FSWatcher>; asked: string[] } {
+  const open = new Set<FSWatcher>();
+  const asked: string[] = [];
+  const refuse = (code: string | undefined, path: string) => {
+    if (code) throw Object.assign(new Error(`${code}: refused '${path}'`), { code });
+  };
+  const fs: DirectoryWatchFileSystem = {
+    lstat,
+    async readdir(path, options) {
+      refuse(refusals.read?.(path), path);
+      return readdir(path, options);
+    },
+    watch(path, options, listener) {
+      if (!options.recursive) {
+        asked.push(path);
+        refuse(refusals.watch?.(path, open.size), path);
+      }
+      const watcher = watch(path, options, listener);
+      const close = watcher.close.bind(watcher);
+      open.add(watcher);
+      watcher.close = () => {
+        open.delete(watcher);
+        close();
+      };
+      return watcher;
+    },
+  };
+  return { fs, open, asked };
+}
+
+describe("watchDirectoryTree beside folders it can't read or watch", () => {
+  test("watches the others, and the folder too once it can be read", async () => {
+    await withRoot(async (root) => {
+      const locked = join(root, "locked");
+      await mkdir(join(locked, "inside"), { recursive: true });
+      let isLocked = true;
+      const code = (path: string) => (isLocked && path === locked ? "EACCES" : undefined);
+      const { fs, open } = refusingFileSystem({ read: code, watch: code });
+      const signals = signalRecorder();
+      const set = await watchDirectoryTree(root, signals.onSignal, fs);
+      try {
+        await signals.quiet();
+        const next = signals.next();
+        await writeFile(join(root, "notes/today.md"), "Today\n");
+        await next;
+        // Never reported as newly watched, so a caller that repeats until nothing is new ends.
+        expect(await set.refresh()).toEqual([]);
+        expect(await set.refresh([locked])).toEqual([]);
+
+        isLocked = false;
+        expect((await set.refresh()).sort()).toEqual([locked, join(locked, "inside")]);
+      } finally {
+        set.close();
+      }
+      expect(open.size).toBe(0);
+    });
+  });
+
+  for (const limit of ["ENOSPC", "EMFILE"]) {
+    test(`keeps what it could watch when the computer's limit is reached (${limit})`, async () => {
+      await withRoot(async (root) => {
+        for (const name of ["one", "two", "three"]) await mkdir(join(root, name));
+        let most = 2;
+        const { fs, open, asked } = refusingFileSystem({
+          watch: (_, count) => (count >= most ? limit : undefined),
+        });
+        const signals = signalRecorder();
+        const set = await watchDirectoryTree(root, signals.onSignal, fs);
+        try {
+          // It stopped asking after the first refusal.
+          expect(asked).toHaveLength(3);
+          await signals.quiet();
+          const next = signals.next();
+          await writeFile(join(root, "today.md"), "Today\n");
+          await next;
+          most = Infinity;
+          expect(await set.refresh()).toHaveLength(3);
+          expect(await set.refresh()).toEqual([]);
+        } finally {
+          set.close();
+        }
+        expect(open.size).toBe(0);
+      });
+    });
+  }
+
+  test("closes what it opened when it fails to start", async () => {
+    await withRoot(async (root) => {
+      const { fs, open, asked } = refusingFileSystem({
+        watch: (_, count) => (count === 1 ? "EIO" : undefined),
+      });
+      await expect(watchDirectoryTree(root, () => undefined, fs)).rejects.toThrow("EIO");
+      expect(asked).toHaveLength(2);
+      expect(open.size).toBe(0);
+    });
+  });
+
+  test("fails when the top folder can't be read, or a drive fails", async () => {
+    await withRoot(async (root) => {
+      const top = refusingFileSystem({ read: (path) => (path === root ? "EACCES" : undefined) });
+      await expect(watchDirectoryTree(root, () => undefined, top.fs)).rejects.toThrow("EACCES");
+      const drive = refusingFileSystem({
+        read: (path) => (path === join(root, "notes") ? "EIO" : undefined),
+      });
+      await expect(watchDirectoryTree(root, () => undefined, drive.fs)).rejects.toThrow("EIO");
+    });
+  });
+
+  // On Linux, the parent watcher reports changes to a subfolder's permissions.
+  // This test relies on that behavior, which we haven't checked on other systems.
+  const testOnLinux = test.skipIf(!canLockFolders || process.platform !== "linux");
+  testOnLinux("signals when a folder's permissions let it in", async () => {
+    await withRoot(async (root) => {
+      const locked = join(root, "locked");
+      await mkdir(join(locked, "inside"), { recursive: true });
+      for (const mode of UNREADABLE_MODES) {
+        await chmod(locked, mode);
+        const signals = signalRecorder();
+        const set = await watchDirectoryTree(root, signals.onSignal);
+        try {
+          await signals.quiet();
+          let next = signals.next();
+          await chmod(locked, 0o755);
+          await next;
+          expect(await set.refresh()).toContain(join(locked, "inside"));
+          await signals.quiet();
+          next = signals.next();
+          await writeFile(join(locked, "inside", `${mode}.md`), "Inside\n");
+          await next;
+        } finally {
+          set.close();
+          await chmod(locked, 0o755);
+        }
       }
     });
   });

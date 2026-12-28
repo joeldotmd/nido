@@ -1,4 +1,5 @@
 import { basename, dirname, extname, join, posix } from "node:path";
+import { isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { isNidoName } from "../filesystem/nest-exclusions.js";
 import {
@@ -29,6 +30,12 @@ export type InspectContentOptions = {
   isRepositoryRoot?: (absolutePath: string) => Promise<boolean>;
   /** Gives a Page folder's `page.md` as the file it is, instead of as its Page. */
   pageFileAsFile?: boolean;
+  /**
+   * Listings can show a plain folder when permissions block access to `.git` or `page.md`.
+   * Leave this off when opening, changing, or assigning an ID to the folder so a page can't get
+   * a second ID.
+   */
+  unreadableAsFolder?: boolean;
 };
 
 function parentPathFor(path: string): string | null {
@@ -140,10 +147,16 @@ export async function inspectContent(
   }
 
   if (entry.kind === "directory") {
-    const repository = (await isRepositoryRoot(resolved.absolutePath))
-      ? { kind: "git" as const }
-      : undefined;
-    const pageEntry = await fs.stat(join(resolved.absolutePath, "page.md"));
+    let repository: { kind: "git" } | undefined;
+    let pageEntry: Awaited<ReturnType<typeof fs.stat>>;
+    try {
+      if (await isRepositoryRoot(resolved.absolutePath)) repository = { kind: "git" };
+      pageEntry = await fs.stat(join(resolved.absolutePath, "page.md"));
+    } catch (error) {
+      if (!options.unreadableAsFolder || !isPermissionError(error)) throw error;
+      const unreadable: ContainerNode = { kind: "container", ...base };
+      return unreadable;
+    }
     if (pageEntry?.kind === "file") {
       const node: PageNode = {
         kind: "page",

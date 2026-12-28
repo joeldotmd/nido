@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { writeGitRepository } from "../testing/git-repository.js";
+import { UNREADABLE_MODES, withUnreadable } from "../testing/unreadable-folder.js";
 import { createId } from "../utils/id.js";
 import { scanNestForCatalog, type CatalogReadFileSystem } from "./catalog-scan.js";
 import { readNestInParallel } from "./catalog-parallel-read.js";
@@ -168,6 +169,25 @@ describe("readNestInParallel", () => {
       await readNestInParallel(root, fs);
       expect(fs.mostOpen()).toBeGreaterThan(1);
       expect(fs.mostOpen()).toBeLessThanOrEqual(64);
+    });
+  });
+
+  test("agrees with the scan on folders and a page that can't be read", async () => {
+    await withNest(async (root) => {
+      await writeParityNest(root);
+      const file = join(root, "notes/kept.md");
+      for (const folder of ["Plans", "wide", "repo"]) {
+        for (const mode of UNREADABLE_MODES) {
+          const fs = withUnreadable({ folder: join(root, folder), mode, file });
+          const scanned = await scanNestForCatalog(root, fs);
+          expect(await readNestInParallel(root, fs)).toEqual(scanned);
+          expect(await readNestInParallel(root, fs, createPageHeadCache())).toEqual(scanned);
+          expect(scanned.unreadable).toEqual([folder]);
+          expect(
+            scanned.findings.filter((finding) => finding.path === "notes/kept.md"),
+          ).toMatchObject([{ code: "invalid-page-metadata" }]);
+        }
+      }
     });
   });
 

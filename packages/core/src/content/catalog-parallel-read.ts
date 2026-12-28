@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import {
   catalogEntryAt,
@@ -50,6 +51,7 @@ function limitedFileSystem(fs: CatalogReadFileSystem, size: number): CatalogRead
  * Reuse only trusted, unchanged heads. Reading small Pages whole is about twice as fast as
  * streaming. For malformed metadata or frontmatter beyond 64 KiB, defer to the scan for consistent
  * IDs and findings.
+ * Unreadable pages also go to the scan's reader so both readers report the same finding.
  */
 function headPageId(cache: PageHeadCache | undefined): PageIdReader {
   return async (fs, pagePath, details, nestPath, findings) => {
@@ -58,8 +60,11 @@ function headPageId(cache: PageHeadCache | undefined): PageIdReader {
       details,
       { readText: (path) => fs.readText(path) },
       cache,
-    );
-    if (head.issue) return readWholePageId(fs, pagePath, details, nestPath, findings);
+    ).catch((error: unknown) => {
+      if (isPermissionError(error)) return null;
+      throw error;
+    });
+    if (!head || head.issue) return readWholePageId(fs, pagePath, details, nestPath, findings);
     return head.id ?? undefined;
   };
 }
@@ -95,9 +100,10 @@ export async function readNestInParallel(
   const limited = limitedFileSystem(fs, READ_CONCURRENCY);
   const readPageId = headPageId(headCache);
   const visited: Visited[] = [];
+  const unreadable: string[] = [];
   const visit = async (path: string) => {
     const findings: CatalogFinding[] = [];
-    const found = await catalogEntryAt(nestRoot, path, limited, findings, readPageId);
+    const found = await catalogEntryAt(nestRoot, path, limited, findings, unreadable, readPageId);
     if (found) visited.push({ entry: found.entry, findings });
     return found;
   };
@@ -108,7 +114,7 @@ export async function readNestInParallel(
     const next: typeof folders = [];
     await Promise.all(
       folders.map(async (folder) => {
-        const names = namesToRead(await limited.readdir(folder.path), folder.entry);
+        const names = await namesToRead(nestRoot, folder.entry, limited, unreadable);
         await Promise.all(
           names.map(async (name) => {
             const path = join(folder.path, name);
@@ -127,6 +133,7 @@ export async function readNestInParallel(
     nestRoot,
     visited.map(({ entry }) => entry),
     visited.flatMap(({ findings }) => findings),
+    unreadable.sort(scanOrder),
     fs,
   );
 }
