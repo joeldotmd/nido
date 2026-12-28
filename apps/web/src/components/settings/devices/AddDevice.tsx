@@ -8,7 +8,7 @@ import {
   DialogTrigger,
   toast,
 } from "@nido/ui";
-import { useEffect, useEffectEvent, useId, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import {
   deviceErrorReason,
   endDeviceCode,
@@ -18,8 +18,8 @@ import {
   useRefreshDevices,
 } from "@/api/devices-queries";
 import { useClock } from "@/components/nido/use-minute-clock";
-import { SettingsMessage } from "../SettingsMessage";
 import { deviceAddedText, expiresInText } from "./device-text";
+import { DialogError, KEEP_BUTTONS_IN_PLACE } from "./DialogError";
 import { linkQrCode, type QrCode } from "./link-qr-code";
 
 /** Dark squares on white in both themes, since some cameras can't read the reverse. */
@@ -87,7 +87,6 @@ type CodeState = { attempt: number; made?: MadeDeviceCode; error?: unknown };
 
 /** Cancel the code even if the dialog closes before the server returns it. */
 function AddDeviceBody({ onAdded }: { onAdded: (browser: string) => void }) {
-  const errorId = useId();
   const [attempt, setAttempt] = useState(0);
   const [{ made, error, attempt: answered }, setState] = useState<CodeState>({ attempt: -1 });
   const [expiredId, setExpiredId] = useState<string | null>(null);
@@ -103,7 +102,7 @@ function AddDeviceBody({ onAdded }: { onAdded: (browser: string) => void }) {
         setState({ attempt, made: code });
       },
       (reason: unknown) => {
-        if (!gone) setState({ attempt, error: reason });
+        if (!gone) setState((last) => ({ attempt, made: last.made, error: reason }));
       },
     );
     const end = () => {
@@ -138,9 +137,7 @@ function AddDeviceBody({ onAdded }: { onAdded: (browser: string) => void }) {
   if (!made && !error) return <div aria-hidden className="h-24" />;
   return (
     <div className="flex flex-col items-center gap-3 py-4">
-      {error ? (
-        <SettingsMessage id={errorId} error={deviceErrorReason(error)} />
-      ) : (
+      {made && (
         <p role="status" className="text-ui-base">
           Code expired
         </p>
@@ -148,6 +145,12 @@ function AddDeviceBody({ onAdded }: { onAdded: (browser: string) => void }) {
       <Button disabled={answered !== attempt} onClick={() => setAttempt(attempt + 1)}>
         Get a new code
       </Button>
+      {Boolean(error) && (
+        <DialogError
+          message={deviceErrorReason(error)}
+          className="mt-[calc(var(--dialog-footer-gap)-0.75rem)]"
+        />
+      )}
     </div>
   );
 }
@@ -169,7 +172,7 @@ export function AddDevice() {
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
-        className="sm:max-w-[24rem]"
+        className={`sm:max-w-[24rem] ${KEEP_BUTTONS_IN_PLACE}`}
       >
         <DialogHeader>
           <DialogTitle>Add a device</DialogTitle>

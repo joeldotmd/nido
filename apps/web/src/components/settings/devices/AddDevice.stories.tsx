@@ -3,6 +3,7 @@ import { http, HttpResponse } from "msw";
 import { Toaster } from "@nido/ui";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import { AddDevice } from "./AddDevice";
+import { expectErrorBelowButton } from "./expect-error-below-button";
 
 const meta = {
   title: "Settings/AddDevice",
@@ -123,6 +124,30 @@ export const DeviceAdded: Story = {
     await openDialog(canvasElement);
     await waitFor(() => expect(screen.getByText("iPhone added")).toBeVisible());
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a device" })).toBeNull());
+  },
+};
+
+let asked = 0;
+export const NoNewCode: Story = {
+  parameters: {
+    demoHandlers: [
+      http.post("/v1/devices/codes", () =>
+        asked++ === 0
+          ? HttpResponse.json({ id: "c1", code: "K7QF-2MXW", link: null, expiresInMs: 600_000 })
+          : HttpResponse.error(),
+      ),
+      http.get("/v1/devices/codes/:id", () => HttpResponse.json({ status: "ended" })),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    asked = 0;
+    const dialog = await openDialog(canvasElement);
+    await expectErrorBelowButton(
+      () => dialog.findByRole("button", { name: "Get a new code" }),
+      () => dialog.findByRole("alert"),
+      "Unable to connect to the server.",
+    );
+    await expect(dialog.getByText("Code expired")).toBeVisible();
   },
 };
 

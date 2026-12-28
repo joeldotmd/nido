@@ -9,14 +9,14 @@ import {
   DialogTitle,
   Skeleton,
 } from "@nido/ui";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { deviceErrorReason, useDevices, useSignOutDevice } from "@/api/devices-queries";
 import { LoadError } from "@/components/nido/LoadError";
 import { useMinuteClock } from "@/components/nido/use-minute-clock";
 import { usePlaceholderTiming } from "@/components/nido/use-placeholder-timing";
-import { SettingsMessage } from "../SettingsMessage";
 import { SettingsRow } from "../SettingsRow";
 import { lastActiveText } from "./device-text";
+import { DialogError, KEEP_BUTTONS_IN_PLACE } from "./DialogError";
 
 /** Full navigation lets the browser warn about unsaved edits. */
 const openSignInPage = () => window.location.assign("/");
@@ -32,7 +32,6 @@ function SignOutDialog({
   onClose: () => void;
   onSignedOut: () => void;
 }) {
-  const errorId = useId();
   const signOut = useSignOutDevice();
   return (
     <Dialog
@@ -43,18 +42,17 @@ function SignOutDialog({
         onClose();
       }}
     >
-      <DialogContent showCloseButton={false} className="sm:max-w-[24rem]">
+      <DialogContent
+        showCloseButton={false}
+        className={`sm:max-w-[24rem] ${KEEP_BUTTONS_IN_PLACE}`}
+      >
         <DialogHeader>
           <DialogTitle>Sign out</DialogTitle>
         </DialogHeader>
         <DialogDescription className="max-sm:text-center">
           Sign out of {device.browser}? You'll need a new code to sign in again.
         </DialogDescription>
-        <SettingsMessage
-          id={errorId}
-          error={signOut.error ? deviceErrorReason(signOut.error) : null}
-        />
-        <DialogFooter>
+        <DialogFooter className="sm:flex-wrap">
           <Button
             disabled={signOut.isPending}
             onClick={() =>
@@ -68,6 +66,12 @@ function SignOutDialog({
           >
             Sign out
           </Button>
+          {signOut.error && (
+            <DialogError
+              message={deviceErrorReason(signOut.error)}
+              className="order-last sm:basis-full sm:text-right"
+            />
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

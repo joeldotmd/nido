@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import { DeviceRows } from "./DeviceRows";
+import { expectErrorBelowButton } from "./expect-error-below-button";
 
 const meta = {
   title: "Settings/DeviceRows",
@@ -70,8 +71,11 @@ export const SignOutFailed: Story = {
       await rows.findByRole("button", { name: "Sign out of Safari on iPhone" }),
     );
     const dialog = within(await screen.findByRole("dialog", { name: "Sign out" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Sign out" }));
-    await waitFor(() => expect(dialog.getByText("Unable to connect to the server.")).toBeVisible());
+    await expectErrorBelowButton(
+      () => dialog.findByRole("button", { name: "Sign out" }),
+      () => dialog.findByRole("alert"),
+      "Unable to connect to the server.",
+    );
   },
 };
 
