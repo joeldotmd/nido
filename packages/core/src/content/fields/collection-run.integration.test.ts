@@ -69,6 +69,22 @@ const FILES: Record<string, string> = {
   // A one-file item whose extension is in capitals: the listing gives its title.
   "Loud/page.md": COLLECTION,
   "Loud/UPPER.MD": "---\nstatus: Done\n---\n",
+  // A calendar and a timeline.
+  "Plans/page.md": `---
+nido:
+  schema: nido.page.v1
+  collection:
+    fields:
+      start: {type: date}
+      due: {type: date}
+    views:
+      - {name: Month, layout: calendar}
+      - {name: Time, layout: timeline}
+---
+`,
+  "Plans/backward.md": "---\nstart: 2027-01-20\ndue: 2027-01-10\n---\n",
+  "Plans/later.md": "---\ndue: 2027-03-01\n---\n",
+  "Plans/someday.md": "---\n---\n",
   // Choices that YAML reads as numbers: 1.10 and 1.1 are one number, but two choices.
   "Releases/page.md": `---
 nido:
@@ -160,6 +176,26 @@ describe("running a Collection's view", () => {
     expect(titles(read.run.items)).toEqual(["Fix login", "Write docs"]);
     const later = await runCollectionView(nest, "Tasks", { today: "2027-01-21" });
     expect(later.run.items).toEqual([]);
+  });
+
+  test("a calendar runs between the days given, and a timeline's item that ends first says so", async () => {
+    const days = { first: "2027-01-01", last: "2027-01-31" };
+    const month = await runCollectionView(nest, "Plans", { days });
+    expect(month.run.dates).toEqual({
+      fields: ["due"],
+      placed: [{ path: "Plans/backward.md", first: "2027-01-10", last: "2027-01-10" }],
+      undated: ["Plans/someday.md"],
+    });
+    expect(month.run.items.flatMap((item) => item.issues)).toEqual([]);
+    const time = await runCollectionView(nest, "Plans", { view: "Time" });
+    expect(time.run.dates?.undated).toEqual(["Plans/backward.md", "Plans/someday.md"]);
+    expect(time.run.items.flatMap((item) => item.issues)).toEqual([
+      { kind: "field", name: "due", message: "`due` is before `start`." },
+    ]);
+    const backward = { first: "2027-01-31", last: "2027-01-01" };
+    await expect(runCollectionView(nest, "Plans", { days: backward })).rejects.toMatchObject({
+      code: "invalid-option",
+    });
   });
 
   test("a view the Collection doesn't have is an error", async () => {

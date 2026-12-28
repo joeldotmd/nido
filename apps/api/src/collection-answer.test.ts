@@ -35,7 +35,13 @@ function answeredItem(page: CollectionItem, shared: FieldDefinition[] = []): Col
     collection: { fields: shared, views: [view], issues: [] },
     views: [view],
     view,
-    run: { items: [page], group: null, needsGroupField: false },
+    run: {
+      items: [page],
+      group: null,
+      needsGroupField: false,
+      dates: null,
+      needsDateField: false,
+    },
     issues: [],
   });
   return answer.run.items[0]!;

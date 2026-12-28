@@ -142,7 +142,7 @@ describe("settings that hold themselves or a value with no text", () => {
       "The field `kind` has a list as its type, which Nido can't read yet.",
       "The field `due` has a group of settings as its `show`, which isn't `always` or `never`.",
       "The status Shut in `status` has a group of settings as its group, which isn't `to-do`, `in-progress`, or `done`.",
-      "The view A has a group of settings as its layout, which isn't `list`, `table`, or `board`.",
+      "The view A has a group of settings as its layout, which isn't `list`, `table`, `board`, `calendar`, or `timeline`.",
       "The view B looks for `due` to be a group of settings, which isn't a date, today, this-week, or overdue.",
       "The view B looks for `status` in a group of settings, which isn't `to-do`, `in-progress`, or `done`.",
       "The view B looks for `tags` to have a group of settings, which isn't one of its choices.",
@@ -596,6 +596,59 @@ describe("a Collection's views", () => {
     ]);
   });
 
+  test("a calendar's `date` and a timeline's `dates` are read in any layout, or left out with an issue", () => {
+    const dates = [
+      "date: due, dates: [start, due]",
+      "date: trip, dates: [trip]",
+      "date: at, dates: [at, due]",
+      "date: 2026, dates: [2026, due]",
+      "date: , dates: ",
+      "dates: []",
+      "date: note",
+      "date: gone",
+      "date: [due]",
+      "dates: due",
+      "dates: [due]",
+      "dates: [start, trip]",
+      "dates: [due, due]",
+      "dates: [start, due, at]",
+      "dates: [start, gone]",
+    ];
+    const read = collectionOf(
+      [
+        "    fields:",
+        "      start: {type: date}",
+        "      due: {type: date}",
+        "      at: {type: date-time}",
+        "      trip: {type: date-range}",
+        "      2026: {type: date}",
+        "      note: {type: text}",
+        "    views:",
+        ...dates.map((written, at) => `      - {name: V${at}, layout: list, ${written}}`),
+      ].join("\n"),
+    );
+    expect(read?.views.map((view) => [view.date, view.dates])).toEqual([
+      ["due", ["start", "due"]],
+      ["trip", ["trip"]],
+      ["at", ["at", "due"]],
+      ["2026", ["2026", "due"]],
+      ...Array.from({ length: dates.length - 4 }, () => [undefined, undefined]),
+    ]);
+    const misfit =
+      "has `dates` that aren't one date range field, or two date or date and time fields.";
+    expect(messages(read)).toEqual([
+      "The view V6 places items by `note`, which isn't a date, date and time or date range field.",
+      "The view V7 places items by `gone`, which the Collection doesn't have.",
+      "The view V8 places items by a list, which isn't a field's name.",
+      "The view V9 has `dates` that aren't a list of fields.",
+      `The view V10 ${misfit}`,
+      `The view V11 ${misfit}`,
+      `The view V12 ${misfit}`,
+      `The view V13 ${misfit}`,
+      "The view V14 places items by `gone`, which the Collection doesn't have.",
+    ]);
+  });
+
   test("names are checked as Nido checks them when typed, and a view named twice is left out", () => {
     const read = collectionOf(
       [
@@ -626,7 +679,7 @@ describe("a Collection's views", () => {
       "The view “a --> b” has `-->` in its name.",
       "A view has no name.",
       "A view has no name.",
-      "The view Later has the layout `gallery`, which isn't `list`, `table`, or `board`.",
+      "The view Later has the layout `gallery`, which isn't `list`, `table`, `board`, `calendar`, or `timeline`.",
       "A view isn't a list of settings, such as `{name: All, layout: table}`.",
       "The view “a\nb” has a line break in its name.",
     ]);

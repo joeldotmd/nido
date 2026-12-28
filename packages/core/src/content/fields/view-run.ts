@@ -16,20 +16,27 @@
 //   values counts as no text, so those tie.
 // - A board's groups: one per choice in that order. On a choice field, then one per unlisted value
 //   and the empty one; on a status field, those two come first, so Done's statuses come last.
+// - Calendars and timelines list items with no usable date separately, in view order, even when the
+//   caller requests specific days.
 
 import {
+  calendarField,
   groupedBy,
+  timelineFields,
   type CollectionView,
   type FilterCondition,
   type FilterGroup,
 } from "./collection-views.js";
 import {
   calendarDay,
+  fieldIssue,
+  isBefore,
   isCalendarDate,
   momentOf,
   STATUS_GROUPS,
   type FieldChoice,
   type FieldDefinition,
+  type FieldIssue,
 } from "./field-definitions.js";
 import type { FieldValue, PageField } from "./page-fields.js";
 
@@ -42,6 +49,27 @@ export interface ViewItem {
   path: string;
   title: string;
   fields: PageField[];
+  /**
+   * Field errors for this item. If the end precedes the start, the view reports the error on a copy
+   * of the item.
+   */
+  issues?: FieldIssue[];
+}
+
+/** First and last days in YYYY-MM-DD format. For a single day, both dates are the same. */
+export interface PlacedItem {
+  path: string;
+  first: string;
+  last: string;
+}
+
+export interface ViewDates {
+  /** The fields the days come from: one, or a timeline's start and end. */
+  fields: string[];
+  /** The items with a date, in the view's order. */
+  placed: PlacedItem[];
+  /** The paths of the items with no date, or with one that can't be read, in the view's order. */
+  undated: string[];
 }
 
 export interface ViewGroup {
@@ -61,12 +89,24 @@ export interface ViewRun<Item extends ViewItem> {
   group: { field: string; groups: ViewGroup[] } | null;
   /** A board with no status or single choice field to group by asks which field to use. */
   needsGroupField: boolean;
+  /**
+   * Date fields, dated items and undated paths for calendars and timelines. Other layouts return
+   * null.
+   */
+  dates: ViewDates | null;
+  /** True when a calendar or timeline has no suitable date fields. */
+  needsDateField: boolean;
 }
 
 export interface RunViewOptions {
   /** The day the view runs on, as `2027-01-14`, in the reader's own time zone. */
   today: string;
   weekStartsOn?: number;
+  /**
+   * Calendars and timelines include items that overlap these days, including both endpoints.
+   * Undated items always remain. Other layouts ignore this option.
+   */
+  days?: { first: string; last: string };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -82,8 +122,8 @@ function checkWeekStart(weekStartsOn: number) {
 }
 
 /**
- * Throws a `RangeError` unless `today` is a calendar date as `2027-01-14` and the week starts on a
- * day from 0 to 6.
+ * Throws a `RangeError` unless `today` is a calendar date as `2027-01-14`, the week starts on a day
+ * from 0 to 6, and any `days` are two dates in order.
  */
 export function checkRunOptions(options: RunViewOptions) {
   if (!isCalendarDate(options.today)) {
@@ -91,6 +131,12 @@ export function checkRunOptions(options: RunViewOptions) {
   }
   // Only a missing day means Monday: null, from outside TypeScript, is refused.
   checkWeekStart(options.weekStartsOn === undefined ? WEEK_STARTS_ON : options.weekStartsOn);
+  if (options.days === undefined) return;
+  const { first, last } = options.days;
+  for (const day of [first, last]) {
+    if (!isCalendarDate(day)) throw new RangeError(`"${day}" isn't a date as 2027-01-14.`);
+  }
+  if (last < first) throw new RangeError(`The last day, ${last}, is before the first, ${first}.`);
 }
 
 /** The first and last day of the week `date` is in. */
@@ -400,6 +446,64 @@ function groupItems<Item extends ViewItem>(field: FieldDefinition, items: Item[]
   return field.type === "status" ? [empty, ...others, ...listed] : [...listed, ...others, empty];
 }
 
+/**
+ * Return the item's first and last day, null if the item cannot be placed, or a field error if the
+ * end precedes the start.
+ */
+function placeOf(
+  item: ViewItem,
+  fields: readonly FieldDefinition[],
+): { first: string; last: string } | FieldIssue | null {
+  const values = fields.map((field) => valueOf(item, field.name));
+  const [only] = values;
+  if (values.length === 1 && only?.kind === "date-range") return daysOf(only);
+  const written: string[] = [];
+  for (const value of values) {
+    if (value.kind === "date") written.push(value.date);
+    else if (value.kind === "date-time") written.push(value.dateTime);
+    // A blank date lets the other date stand alone. An invalid date leaves the whole item undated.
+    else if (value.kind !== "empty") return null;
+  }
+  const [start, end = null] = written;
+  if (start === undefined) return null;
+  if (end !== null && isBefore(end, start)) {
+    const [from, to] = fields;
+    return fieldIssue(to!.name, `\`${to!.name}\` is before \`${from!.name}\`.`);
+  }
+  return daysOf({ start, end });
+}
+
+/** Keep undated items and any dated item that overlaps the requested days. */
+function placeItems<Item extends ViewItem>(
+  items: readonly Item[],
+  fields: readonly FieldDefinition[],
+  days: RunViewOptions["days"],
+): { items: Item[]; dates: ViewDates } {
+  const kept: Item[] = [];
+  const dates: ViewDates = { fields: fields.map((field) => field.name), placed: [], undated: [] };
+  for (const item of items) {
+    const place = placeOf(item, fields);
+    if (place === null) {
+      kept.push(item);
+      dates.undated.push(item.path);
+    } else if ("message" in place) {
+      kept.push({ ...item, issues: [...(item.issues ?? []), place] });
+      dates.undated.push(item.path);
+    } else if (!days || (place.first <= days.last && place.last >= days.first)) {
+      kept.push(item);
+      dates.placed.push({ path: item.path, ...place });
+    }
+  }
+  return { items: kept, dates };
+}
+
+/** The fields a calendar or a timeline places its items by, or null when it has none. */
+function dateFields(view: CollectionView, fields: readonly FieldDefinition[]) {
+  if (view.layout === "timeline") return timelineFields(view, fields);
+  const field = view.layout === "calendar" ? calendarField(view, fields) : null;
+  return field && [field];
+}
+
 /** `view` run over `items`, with `fields` as the Collection defines them. */
 export function runView<Item extends ViewItem>(
   view: CollectionView,
@@ -412,10 +516,15 @@ export function runView<Item extends ViewItem>(
   const kept =
     filter === null ? [...items] : items.filter((item) => matches(item, filter, fields, options));
   const sorted = sortItems(kept, view, fields);
+  const placedBy = dateFields(view, fields);
+  const placed =
+    placedBy === null ? { items: sorted, dates: null } : placeItems(sorted, placedBy, options.days);
   const field = groupField(view, fields);
   return {
-    items: sorted,
-    group: field === null ? null : { field: field.name, groups: groupItems(field, sorted) },
+    items: placed.items,
+    group: field === null ? null : { field: field.name, groups: groupItems(field, placed.items) },
     needsGroupField: field === null && view.layout === "board",
+    dates: placed.dates,
+    needsDateField: placedBy === null && (view.layout === "calendar" || view.layout === "timeline"),
   };
 }
