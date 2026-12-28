@@ -16,7 +16,7 @@ export function TabHoldTip({ shown }: { shown: boolean }) {
     <div
       role="note"
       aria-label="Tip"
-      className="bg-popover text-popover-foreground border-divider rounded-surface shadow-nido-floating absolute top-22 right-2 left-2 z-20 flex items-center gap-3 border py-3 pr-2 pl-4"
+      className="bg-popover text-popover-foreground rounded-surface shadow-nido-floating absolute top-22 right-2 left-2 z-20 flex items-center gap-3 border border-(--floating-edge) py-3 pr-2 pl-4"
     >
       <p className="text-ui-base flex-1">
         Press and hold a tab for more options, such as Close other tabs.

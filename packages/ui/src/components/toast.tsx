@@ -110,7 +110,7 @@ function Toast({
       data-slot="toast"
       swipeDirection={swipeDirections(edge, side)}
       className={cn(
-        "group/toast bg-popover text-popover-foreground text-toast rounded-toast focus-visible:border-ring focus-visible:ring-ring/50 pointer-events-auto absolute right-0 z-[calc(1000-var(--toast-index))] w-full border-(length:--toast-border-width) shadow-(--toast-shadow) will-change-transform outline-none select-none focus-visible:ring-(length:--focus-ring-width)",
+        "group/toast bg-popover text-popover-foreground text-toast rounded-toast focus-visible:border-ring focus-visible:ring-ring/50 pointer-events-auto absolute right-0 z-[calc(1000-var(--toast-index))] w-full border-(length:--toast-border-width) border-(--floating-edge) shadow-(--toast-shadow) will-change-transform outline-none select-none focus-visible:ring-(length:--focus-ring-width)",
         "[--gap:0.75rem] [--height:var(--toast-frontmost-height,var(--toast-height))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]",
         "nido-motion-panel h-(--height) transition-[transform,opacity,height]",
         "after:absolute after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",

@@ -461,7 +461,7 @@ function OpenMenu({ editor, state }: { editor: Editor; state: SlashMenuState }) 
         data-slot="slash-menu"
         ref={panelRef}
         data-shape="phone"
-        className="bg-popover text-popover-foreground border-border shadow-nido-floating fixed inset-x-0 z-50 max-h-[236px] -translate-y-full overflow-y-auto overscroll-contain border-t"
+        className="bg-popover text-popover-foreground shadow-nido-floating fixed inset-x-0 z-50 max-h-[236px] -translate-y-full overflow-y-auto overscroll-contain border-t border-(--floating-edge)"
         // Above the phone bar, which stays.
         style={{ top: bottom - PHONE_BAR_HEIGHT }}
         onMouseDown={keepFocus}
