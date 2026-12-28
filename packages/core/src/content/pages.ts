@@ -117,7 +117,10 @@ export async function listPagesByFolder(
   const shown = (await classifyCatalogEntries(nestRoot, catalog, pages, options)).filter(
     (item) => item.show,
   );
-  const summaries = await summarizeCatalogEntries(nestRoot, shown, options);
+  // An unreadable page can appear as a plain folder, so exclude it from the page list.
+  const summaries = (await summarizeCatalogEntries(nestRoot, shown, options)).filter(
+    (item) => item.kind === "page",
+  );
 
   const pagePaths = new Set(pages.map((entry) => entry.path));
   const groups = new Map<string, ItemSummary[]>();

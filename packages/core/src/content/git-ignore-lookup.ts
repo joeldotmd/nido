@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { isPermissionError } from "../filesystem/file-errors.js";
 import { gitRelativePath, isGitIgnored, type GitRepositoryService } from "./git-repository.js";
 
 /**
@@ -28,7 +29,12 @@ export function gitIgnoreLookup(
     } else {
       let innerRoot = found.get(inner);
       if (!innerRoot) {
-        innerRoot = git.findRepositoryRoot(join(root, inner));
+        // We can't ask a repository inside an unreadable folder for its ignore rules. Listings
+        // already omit its contents.
+        innerRoot = git.findRepositoryRoot(join(root, inner)).catch((error: unknown) => {
+          if (isPermissionError(error)) return null;
+          throw error;
+        });
         found.set(inner, innerRoot);
       }
       repositoryRoot = await innerRoot;

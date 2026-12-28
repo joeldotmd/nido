@@ -14,6 +14,15 @@ export function isMissingPathError(error: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
+/**
+ * Only EACCES and EPERM indicate a lack of permission to read or watch the path. Treating I/O
+ * errors the same way could hide a failing drive.
+ */
+export function isPermissionError(error: unknown): boolean {
+  const code = fileErrorCode(error);
+  return code === "EACCES" || code === "EPERM";
+}
+
 /** Codes for making a hard link on a file system without them, such as FAT or exFAT. */
 export const NO_HARD_LINKS: ReadonlySet<string | undefined> = new Set([
   "EPERM",
