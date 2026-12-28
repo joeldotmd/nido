@@ -563,6 +563,39 @@ describe("a Collection's views", () => {
     ]);
   });
 
+  test("hidden groups are read by name, with null for the items with no value", () => {
+    const read = collectionOf(
+      [
+        "    fields:",
+        "      status: {type: status, choices: [{name: Done, group: done}, {name: 1.10, group: done}]}",
+        "    views:",
+        '      - {name: A, layout: board, hidden-groups: [Done, 1.10, 1.1, Gone, true, null, "null"]}',
+        '      - {name: B, layout: board, hidden-groups: [~, "", Done, Done]}',
+        "      - {name: C, layout: list, hidden-groups: [Done]}",
+        "      - {name: D, layout: board, hidden-groups: []}",
+        "      - {name: E, layout: board, hidden-groups: }",
+        "      - {name: F, layout: board}",
+        "      - {name: G, layout: board, hidden-groups: Done}",
+        "      - {name: H, layout: board, hidden-groups: [[Done], Done, {a: 1}]}",
+      ].join("\n"),
+    );
+    expect(read?.views.map((view) => view.hiddenGroups)).toEqual([
+      ["Done", "1.10", "1.1", "Gone", "true", null, "null"],
+      [null, "Done"],
+      ["Done"],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ["Done"],
+    ]);
+    expect(messages(read)).toEqual([
+      "The view G has a `hidden-groups` that isn't a list of values.",
+      "The view H hides a list, which isn't a value.",
+      "The view H hides a group of settings, which isn't a value.",
+    ]);
+  });
+
   test("names are checked as Nido checks them when typed, and a view named twice is left out", () => {
     const read = collectionOf(
       [

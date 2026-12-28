@@ -18,6 +18,7 @@ import { isChatsOwnField } from "./fields/chat-fields.js";
 import { readCollection, type Collection } from "./fields/collection.js";
 import {
   FILTER_OPS,
+  groupedBy,
   VIEW_LAYOUTS,
   viewNameProblem,
   type CollectionView,
@@ -61,14 +62,19 @@ import { isReadOnlyMode } from "../filesystem/replace-file.js";
 
 /** Write only the settings supplied for the new view. */
 export type CollectionViewInput = Pick<CollectionView, "name" | "layout"> &
-  Partial<Pick<CollectionView, "filter" | "sort" | "group" | "show" | "checkbox">>;
+  Partial<Pick<CollectionView, "filter" | "sort" | "group" | "hiddenGroups" | "show" | "checkbox">>;
 
 /**
- * Omit a setting to leave it unchanged. To remove it, pass `null` for filter or group, an empty
- * list for sort or show, or `false` for checkbox.
+ * Omitted settings normally stay unchanged. To clear a setting, pass null
+ * for filter or group, an empty list for sort, hiddenGroups or show, or
+ * false for checkbox. Switching grouping fields clears hiddenGroups
+ * unless the same edit supplies a new list.
  */
 export type ViewSettings = Partial<
-  Pick<CollectionView, "layout" | "filter" | "sort" | "group" | "show" | "checkbox">
+  Pick<
+    CollectionView,
+    "layout" | "filter" | "sort" | "group" | "hiddenGroups" | "show" | "checkbox"
+  >
 >;
 
 export type CollectionChange =
@@ -154,6 +160,7 @@ export type CollectionChangeOptions = {
 
 const VIEWS = ["collection", "views"];
 const FIELDS = ["collection", "fields"];
+const HIDDEN_GROUPS = "hidden-groups";
 
 const isText = (value: unknown) => typeof value === "string";
 const isTexts = (value: unknown) => Array.isArray(value) && value.every(isText);
@@ -189,12 +196,15 @@ const isSort = (sort: unknown) =>
 /** Check the structure of the supplied view settings. */
 function areSettings(settings: unknown): boolean {
   if (!isPlainObject(settings)) return false;
-  const { layout, filter, sort, group, show, checkbox } = settings;
+  const { layout, filter, sort, group, hiddenGroups, show, checkbox } = settings;
   return (
     (layout === undefined || isOneOf(VIEW_LAYOUTS, layout)) &&
     (filter === undefined || filter === null || isFilter(filter)) &&
     (sort === undefined || isSort(sort)) &&
     (group === undefined || group === null || isText(group)) &&
+    (hiddenGroups === undefined ||
+      (Array.isArray(hiddenGroups) &&
+        hiddenGroups.every((value: unknown) => value === null || isText(value)))) &&
     (show === undefined || isTexts(show)) &&
     (checkbox === undefined || typeof checkbox === "boolean")
   );
@@ -242,9 +252,14 @@ function writtenFilter(group: FilterGroup): Record<string, unknown> {
  */
 function writtenSettings(settings: ViewSettings): [string, unknown][] {
   const written: [string, unknown][] = [];
-  const { layout, group, filter, sort, show, checkbox } = settings;
+  const { layout, group, hiddenGroups, filter, sort, show, checkbox } = settings;
   if (layout !== undefined) written.push(["layout", layout]);
   if (group !== undefined) written.push(["group", group ?? undefined]);
+  if (hiddenGroups !== undefined) {
+    // Text that is blank is no value, as in an item.
+    const hidden = [...new Set(hiddenGroups.map(choiceName))];
+    written.push([HIDDEN_GROUPS, hidden.length > 0 ? hidden : undefined]);
+  }
   if (filter !== undefined)
     written.push(["filter", filter === null ? undefined : writtenFilter(filter)]);
   if (sort !== undefined) {
@@ -431,6 +446,8 @@ type Planned =
       issuesOf: { kind: "view" | "field"; name: string } | null;
       /** Does this change supply view settings that Core needs to validate? */
       givesSettings: boolean;
+      /** Should we check whether this edit changed the grouping field before keeping hidden columns? */
+      canRegroup?: boolean;
       view: string | null;
       items: { rename: string; to: string } | { remove: string } | null;
     }
@@ -521,6 +538,7 @@ function planView(page: Written, change: Exclude<CollectionChange, { kind: "fiel
         subject: viewSubject([change.name]),
         issuesOf: { kind: "view", name: change.name },
         givesSettings: true,
+        canRegroup: change.settings.hiddenGroups === undefined,
       };
     }
   }
@@ -547,6 +565,7 @@ function planField(page: Written, change: PageFieldChange): Planned {
       subject: subject(names),
       issuesOf: { kind: "field", name: names.at(-1)! },
       givesSettings: false,
+      canRegroup: change.kind !== "rename",
       view: null,
       items,
     };
@@ -658,18 +677,50 @@ function itemHas(text: string, name: string) {
 const readCount = (collection: Collection | null) =>
   (collection?.fields.length ?? 0) + (collection?.views.length ?? 0);
 
+/** Apply the edits in order, or return the reason the first one was refused. */
+function editAll(text: string, edits: readonly FrontmatterEdit[]) {
+  let made: ReturnType<typeof editFrontmatter> = { ok: true, text };
+  for (const edit of edits) {
+    if (!made.ok) break;
+    made = editFrontmatter(made.text, edit);
+  }
+  return made;
+}
+
+/**
+ * Clear hidden columns only when the field used for grouping changes.
+ * Removing an explicit group can leave the same field in use by default.
+ * Adding a status field can change the default without a view edit.
+ */
+function regroupedEdits(before: Written, after: Written): FrontmatterEdit[] {
+  const groupings = (page: Written) => {
+    const fields = readCollection(page.frontmatter)?.fields ?? [];
+    return writtenViews(page).map(({ view }) =>
+      isPlainObject(view) ? groupedBy(choiceName(view.group), fields)?.name : undefined,
+    );
+  };
+  const now = groupings(after);
+  const views = writtenViews(after);
+  return groupings(before).flatMap((field, at) => {
+    const view = views[at]?.view;
+    const hides = isPlainObject(view) && view[HIDDEN_GROUPS] !== undefined;
+    return hides && field !== now[at] ? settingEdits(at, [[HIDDEN_GROUPS, undefined]]) : [];
+  });
+}
+
 /** Apply the planned edits to the current text of the Collection page. */
 function changeText(
   file: PageSaveFile,
   planned: Extract<Planned, { edits: unknown }>,
 ): PageRewrite<{ text: string; issues: FieldIssue[] }, CollectionChangeOutcome> {
   const answer = (outcome: CollectionChangeOutcome) => ({ answer: outcome });
-  let text = file.text;
-  for (const edit of planned.edits) {
-    const made = editFrontmatter(text, edit);
-    if (!made.ok) return answer({ status: "refused", reason: made.reason });
-    text = made.text;
-  }
+  const made = editAll(file.text, planned.edits);
+  if (!made.ok) return answer({ status: "refused", reason: made.reason });
+  const cleared = planned.canRegroup
+    ? editAll(made.text, regroupedEdits(writtenIn(file.text), writtenIn(made.text)))
+    : made;
+  if (!cleared.ok) return answer({ status: "refused", reason: cleared.reason });
+  const { text } = cleared;
   const { issuesOf, givesSettings } = planned;
   const isAsked = (issue: FieldIssue) =>
     issue.kind === issuesOf?.kind && issue.name === issuesOf.name;

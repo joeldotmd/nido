@@ -204,7 +204,8 @@ describe("a view", () => {
           ],
         },
         sort: [{ field: "due", order: "descending" }],
-        group: null,
+        group: "status",
+        hiddenGroups: ["Done"],
         show: [],
         checkbox: true,
       },
@@ -213,12 +214,17 @@ describe("a view", () => {
       lines([
         "      - name: Soon",
         "        layout: list",
+        "        group: status",
+        "        hidden-groups: [Done]",
         "        filter: {all: [{field: due, is: overdue}, {any: [{field: tags, has: web}]}]}",
         "        sort: [{field: due, order: descending}]",
         "        checkbox: true",
       ]),
     );
-    await change({ kind: "add-view", view: { name: "Later", layout: "list", checkbox: false } });
+    await change({
+      kind: "add-view",
+      view: { name: "Later", layout: "list", hiddenGroups: [], checkbox: false },
+    });
     expect(await read("Tasks/page.md")).toContain(
       lines(["      - name: Later", "        layout: list", "---"]),
     );
@@ -380,6 +386,11 @@ describe("changing one view", () => {
       from: ["        show: [priority, due]"],
       to: ["        show: [priority, due]", "        checkbox: true"],
     },
+    {
+      settings: { hiddenGroups: ["Done", "Waiting", "1.10", null] },
+      from: ["        show: [priority, due]"],
+      to: ["        show: [priority, due]", "        hidden-groups: [Done, Waiting, '1.10', null]"],
+    },
   ];
 
   for (const { settings, from, to } of changes) {
@@ -419,6 +430,125 @@ describe("changing one view", () => {
     expect(await set(TASKS, { checkbox: false })).toBe(TASKS);
     // Turning the checkbox off also removes an invalid setting.
     expect(await set(on.replace("true #", "maybe #"), { checkbox: false })).toBe(TASKS);
+  });
+
+  describe("that hides groups", () => {
+    const HIDDEN = "        hidden-groups: [Done, null] # not now\n";
+    const board = (group: string) =>
+      TASKS.replace(
+        "        group: status\n",
+        `${group === "" ? "" : `        ${group}\n`}${HIDDEN}`,
+      );
+    const set = async (from: string, settings: ViewSettings) => {
+      await write("Tasks/page.md", from);
+      const outcome = await change({ kind: "view", name: "Board", settings });
+      expect(outcome.status).toBe("saved");
+      return read("Tasks/page.md");
+    };
+
+    test("takes the setting out when none is hidden", async () => {
+      const on = board("group: status");
+      expect(await set(on, { hiddenGroups: [] })).toBe(TASKS);
+      expect(await set(TASKS, { hiddenGroups: [] })).toBe(TASKS);
+      expect(await set(on, { hiddenGroups: ["Done", null] })).toBe(on);
+      expect(await set(on, { hiddenGroups: ["", "Done", "Done", null] })).toBe(
+        on.replace("[Done, null]", "[null, Done]"),
+      );
+    });
+
+    test("takes them out when it's grouped by another field, and only then", async () => {
+      const on = board("group: status");
+      const byPriority = TASKS.replace("        group: status\n", "        group: priority\n");
+      expect(await set(on, { group: "priority" })).toBe(byPriority);
+      expect(await set(on, { group: "priority", hiddenGroups: ["Low"] })).toBe(
+        on.replace("group: status", "group: priority").replace("[Done, null]", "[Low]"),
+      );
+      expect(await set(on, { group: "status" })).toBe(on);
+      for (const layout of ["list", "table"] satisfies ViewSettings["layout"][]) {
+        expect(await set(on, { layout })).toBe(on.replace("layout: board", `layout: ${layout}`));
+      }
+      // A board with no `group` is grouped by the first status field.
+      const none = board("");
+      expect(await set(on, { group: null })).toBe(none);
+      expect(collectionOf(await set(none, { group: "status" }))?.views[1]).toMatchObject({
+        group: "status",
+        hiddenGroups: ["Done", null],
+      });
+      expect(collectionOf(await set(none, { group: "priority" }))?.views[1]).not.toHaveProperty(
+        "hiddenGroups",
+      );
+      expect(
+        collectionOf(await set(board("group: priority"), { group: null }))?.views[1],
+      ).not.toHaveProperty("hiddenGroups");
+    });
+
+    test("loses them with the field it's grouped by, and keeps them through a rename", async () => {
+      const made = async (from: string, made: PageFieldChange) => {
+        await write("Tasks/page.md", from);
+        expect((await change({ kind: "field", change: made })).status).toBe("saved");
+        return collectionOf(await read("Tasks/page.md"))?.views[1];
+      };
+      for (const from of [board("group: status"), board("")]) {
+        expect(await made(from, { kind: "remove", name: "status" })).not.toHaveProperty(
+          "hiddenGroups",
+        );
+        for (const other of [
+          { kind: "rename", name: "status", to: "stage" },
+          { kind: "remove", name: "priority" },
+        ] satisfies PageFieldChange[]) {
+          expect(await made(from, other)).toMatchObject({ hiddenGroups: ["Done", null] });
+        }
+      }
+    });
+
+    describe("on a board grouped by the first single choice field, as there's no status", () => {
+      const STATUS = TASKS.slice(
+        TASKS.indexOf("      status:\n"),
+        TASKS.indexOf("      priority:"),
+      );
+      const SIZE = "      size: {type: single-choice, choices: [{name: Low}, {name: Huge}]}\n";
+      const noStatus = (from: string) =>
+        from.replace(STATUS, "").replace("      tags:", `${SIZE}      tags:`);
+      const none = noStatus(board(""));
+      const explicit = noStatus(board("group: priority"));
+
+      test("keeps them when that field is set or no longer set, and not for another", async () => {
+        expect(await set(none, { group: "priority" })).toContain(HIDDEN);
+        expect(await set(explicit, { group: null })).toBe(none);
+        expect(await set(none, { group: "size" })).not.toContain("hidden-groups");
+      });
+
+      test("loses them when a change to the fields groups it by another", async () => {
+        const made = async (from: string, made: PageFieldChange) => {
+          await write("Tasks/page.md", from);
+          expect((await change({ kind: "field", change: made })).status).toBe("saved");
+          return read("Tasks/page.md");
+        };
+        for (const gone of [
+          { kind: "remove", name: "priority" },
+          { kind: "type", name: "priority", type: "text" },
+          { kind: "add", name: "stage", type: "status" },
+        ] satisfies PageFieldChange[]) {
+          expect(await made(none, gone)).not.toContain("hidden-groups");
+        }
+        for (const kept of [
+          { kind: "remove", name: "size" },
+          { kind: "rename", name: "priority", to: "urgency" },
+          { kind: "type", name: "size", type: "text" },
+          { kind: "add", name: "color", type: "single-choice" },
+        ] satisfies PageFieldChange[]) {
+          expect(await made(none, kept)).toContain(HIDDEN);
+        }
+        // The view's own field comes first, whatever is added.
+        expect(await made(explicit, { kind: "add", name: "stage", type: "status" })).toContain(
+          HIDDEN,
+        );
+        const byStatus = board("group: status");
+        expect(await made(byStatus, { kind: "type", name: "status", type: "text" })).not.toContain(
+          "hidden-groups",
+        );
+      });
+    });
   });
 
   test("refuses a setting that can't be read, naming why, and writes nothing", async () => {
@@ -1182,6 +1312,9 @@ describe("refusing a change", () => {
       { kind: "view", name: "Board", settings: { show: "due" } },
       { kind: "view", name: "Board", settings: { checkbox: "true" } },
       { kind: "view", name: "Board", settings: { checkbox: null } },
+      { kind: "view", name: "Board", settings: { hiddenGroups: "Done" } },
+      { kind: "view", name: "Board", settings: { hiddenGroups: null } },
+      { kind: "view", name: "Board", settings: { hiddenGroups: ["Done", 1] } },
       { kind: "add-view", view: { name: "X", layout: "list", checkbox: 1 } },
       { kind: "view", name: "Board", settings: [] },
       { kind: "order-views", names: "All" },
