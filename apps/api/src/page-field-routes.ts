@@ -136,6 +136,27 @@ export const fieldChangeSchema = {
     {
       type: "object",
       additionalProperties: false,
+      required: ["kind", "name", "choice", "to"],
+      properties: {
+        kind: { const: "rename-choice" },
+        name: { type: "string" },
+        choice: { type: "string" },
+        to: { type: "string" },
+      },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "name", "choice"],
+      properties: {
+        kind: { const: "remove-choice" },
+        name: { type: "string" },
+        choice: { type: "string" },
+      },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
       required: ["kind", "name", "show"],
       properties: { kind: { const: "show" }, name: { type: "string" }, show },
     },
