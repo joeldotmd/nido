@@ -217,7 +217,9 @@ export type RetryTurnBody = z.infer<typeof RetryTurnBodySchema>;
  *
  * The service keeps the last 10 messages taken back in each open chat until the chat closes
  * or the service restarts. Repeating DELETE for one of them returns the same text, even from
- * another device. Otherwise, both methods return 409 for a message outside the queue.
+ * another device. Otherwise, both methods return 409 for messages outside the queue.
+ * If the chat still has the key among its sent messages, the error is "Message already sent."
+ * For all other keys, it's "Message not found."
  */
 export const WaitingMessageAnswerSchema = z.strictObject({
   text: z.string().min(1).max(ChatsLimits.textChars),

@@ -438,7 +438,9 @@ describe("a chat in its tab", () => {
       (await fetch(`${path}/queue/demo-key-5`, { method })).json();
     expect(await take("GET")).toEqual({ text: "x".repeat(300) });
     expect(await take("DELETE")).toEqual({ text: "x".repeat(300) });
-    expect(await take("DELETE")).toMatchObject({ error: { code: "message-not-waiting" } });
+    expect(await take("DELETE")).toEqual({
+      error: { code: "message-not-waiting", message: "Message not found." },
+    });
   });
 
   it("says when the window can't load again after a resync, and picks up from Try again", async () => {

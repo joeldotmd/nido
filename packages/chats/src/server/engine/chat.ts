@@ -423,6 +423,11 @@ export class Chat {
     return waitingMessages({ queue, sent: this.#state.sent });
   }
 
+  /** The chat keeps up to `sentKeys` recent keys. Taking a message back removes its key. */
+  wasSent(key: string): boolean {
+    return this.#state.sent.some((sent) => sent.key === key);
+  }
+
   async waitingText(key: string): Promise<string | null> {
     await this.#stateWrites;
     return this.#waitingMessage(key)?.text ?? null;

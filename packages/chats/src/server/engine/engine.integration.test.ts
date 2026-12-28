@@ -1146,6 +1146,8 @@ describe("messages that wait", () => {
     expect(headWaiting(events)).toEqual(["First", "Third"]);
     expect(await chat.waitingText(second.key)).toBeNull();
     expect(await chat.takeBack(running.key)).toBeNull();
+    expect(chat.wasSent(second.key)).toBe(false);
+    expect(chat.wasSent(running.key)).toBe(true);
     expect(events.findLast((event) => event.type === "thread")?.head.state).toBe("running");
 
     const firstReplies = replyTo(chat, first.turnId);

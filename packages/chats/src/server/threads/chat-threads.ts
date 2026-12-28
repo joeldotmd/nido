@@ -102,9 +102,11 @@ function newChatId(nestId: string, { message, folder, choice }: NewThreadBody): 
   return `CONV-${hash.slice(0, 24)}`;
 }
 
-function stillWaiting(text: string | null): WaitingMessageAnswer {
+/** A missing queue entry alone doesn't tell us whether the message was sent. */
+function stillWaiting(chat: Chat, key: string, text: string | null): WaitingMessageAnswer {
   if (text === null) {
-    throw new ChatsRequestError("message-not-waiting", "Message already sent.");
+    const reason = chat.wasSent(key) ? "Message already sent." : "Message not found.";
+    throw new ChatsRequestError("message-not-waiting", reason);
   }
   return { text };
 }
@@ -361,11 +363,13 @@ export class ChatThreads {
   }
 
   async waitingMessage(nestId: string, id: string, key: string): Promise<WaitingMessageAnswer> {
-    return stillWaiting(await (await this.#open(nestId, id)).waitingText(key));
+    const chat = await this.#open(nestId, id);
+    return stillWaiting(chat, key, await chat.waitingText(key));
   }
 
   async takeBack(nestId: string, id: string, key: string): Promise<WaitingMessageAnswer> {
-    return stillWaiting(await (await this.#open(nestId, id)).takeBack(key));
+    const chat = await this.#open(nestId, id);
+    return stillWaiting(chat, key, await chat.takeBack(key));
   }
 
   /** Stops the running turn. */

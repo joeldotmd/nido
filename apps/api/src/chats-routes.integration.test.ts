@@ -336,7 +336,7 @@ describe("Chats routes, with the service and the fake agent", () => {
 
   test("streams a running turn, and a reconnect gets what it missed", async () => {
     const base = await baseUrl();
-    const { thread } = await newChat("slow");
+    const { thread, message } = await newChat("slow");
     const first = await follow(base, `threads=${thread.id}`);
     const block = await first.readUntil("Working on it");
     const read = events(block);
@@ -365,7 +365,14 @@ describe("Chats routes, with the service and the fake agent", () => {
     expect(taken.json<unknown>()).toEqual({ text: long });
     const gone = await request("GET", `${threadPath}/queue/${key}`);
     expect(gone.statusCode).toBe(409);
-    expect(gone.json()).toMatchObject({ error: { code: "message-not-waiting" } });
+    expect(gone.json()).toMatchObject({
+      error: { code: "message-not-waiting", message: "Message not found." },
+    });
+    const running = await request("DELETE", `${threadPath}/queue/${message.key}`);
+    expect(running.statusCode).toBe(409);
+    expect(running.json()).toMatchObject({
+      error: { code: "message-not-waiting", message: "Message already sent." },
+    });
     const repeated = await request("DELETE", `${threadPath}/queue/${key}`);
     expect(repeated.json<unknown>()).toEqual({ text: long });
 

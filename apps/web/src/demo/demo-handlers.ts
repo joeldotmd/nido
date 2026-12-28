@@ -21,6 +21,7 @@ import {
 } from "./chats-answers";
 import {
   changeDemoChat,
+  demoMessageSent,
   demoWaitingText,
   followDemoChat,
   retryDemoTurn,
@@ -212,12 +213,11 @@ function demoWaiting(read: (thread: string, key: string) => string | null): Http
   return ({ params }) => {
     if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
     const { id, key } = params;
-    const text = typeof id === "string" && typeof key === "string" ? read(id, key) : null;
+    if (typeof id !== "string" || typeof key !== "string") return notFound("thread-not-found");
+    const text = read(id, key);
     if (text !== null) return HttpResponse.json({ text });
-    return HttpResponse.json(
-      { error: { code: "message-not-waiting", message: "Message already sent." } },
-      { status: 409 },
-    );
+    const message = demoMessageSent(id, key) ? "Message already sent." : "Message not found.";
+    return HttpResponse.json({ error: { code: "message-not-waiting", message } }, { status: 409 });
   };
 }
 

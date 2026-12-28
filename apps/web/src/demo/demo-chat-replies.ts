@@ -253,6 +253,11 @@ export function demoWaitingText(thread: string, key: string): string | null {
   return liveChat(thread)?.queue.find((message) => message.key === key)?.text ?? null;
 }
 
+/** Taking a message back removes its key from the demo chat's sent messages. */
+export function demoMessageSent(thread: string, key: string): boolean {
+  return liveChat(thread)?.sent.has(key) ?? false;
+}
+
 /** Removes the message and returns its full text, or null if it was already gone. */
 export function takeBackDemoMessage(thread: string, key: string): string | null {
   const text = demoWaitingText(thread, key);
