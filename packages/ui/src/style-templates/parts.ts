@@ -164,6 +164,17 @@ export const agreedValues: Partial<
   },
 };
 
+/**
+ * These differences from shadcn apply to every style. The radio indicator fills the space inside
+ * the border. This test skips percentage dimensions, so `CenteredMarks.stories.tsx` checks the
+ * dot’s position directly.
+ */
+export const agreedInEveryStyle: Partial<
+  Record<NidoPart, Partial<Record<MeasuredProperty, string>>>
+> = {
+  "radio-group-indicator": { width: "100%", height: "100%" },
+};
+
 /** Every shadcn part in both lists, once each. */
 export const mappedShadcnParts: readonly string[] = [
   ...new Set([

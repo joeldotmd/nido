@@ -31,7 +31,9 @@ function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {
     >
       <RadioPrimitive.Indicator
         data-slot="radio-group-indicator"
-        className="relative flex size-(--check-size) items-center justify-center"
+        // Size the indicator to fit inside the border. Using the full button size shifts the dot
+        // down and to the right.
+        className="relative flex size-full items-center justify-center"
       >
         {/* A plain dot, so the control doesn't depend on an icon library. */}
         <span className="bg-primary-foreground rounded-radio absolute top-1/2 left-1/2 size-(--radio-dot-size) -translate-x-1/2 -translate-y-1/2" />
