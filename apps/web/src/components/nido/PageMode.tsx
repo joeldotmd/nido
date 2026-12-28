@@ -18,12 +18,15 @@ import { type PageSaving } from "./page/use-page-saving";
 import { useSaveKey } from "./page/use-save-key";
 import type { SaveTarget } from "./save-queue";
 import { useLargePage } from "./page/use-large-page";
+import { placeOf } from "./collection/use-page-turns";
 import { usePageLinks } from "./page/use-page-links";
 import type { KnownItem } from "./known-item";
 import { PagePlaceholder, pagePlaceholderBlocks } from "./page/PagePlaceholder";
 import { usePlaceholders } from "./page-loading";
 import { PageHeading } from "./PageHeading";
 import { PageIssues } from "./PageIssues";
+import { PageProperties } from "./properties/PageProperties";
+import { usePageProperties } from "./properties/use-page-properties";
 import { useTrashedPlace } from "./trash/trashed-place";
 import { holdsItems } from "./upload/picked-files";
 import { UploadDropOverlay } from "./upload/UploadDropOverlay";
@@ -63,13 +66,13 @@ function PageContent({
 }
 
 /**
- * When a page has a title, it appears above the text, in `PageTitleField`. The page's text is
- * typed in and saved as it changes, unless Nido can't write the file. `title` is the name a failed
- * save's toast gives it. While `item` is null, the Page's shape shows from what's `known`. A Page
- * with more blocks than `pages.warnAboveBlocks` waits for Open anyway or opens in Source; without
- * settings, or at 0, none waits. Files dropped on it upload into its folder and don't change it;
- * `scrollRef` is the scrolling element the highlight covers. A trashed Page, and one deleted while
- * it was open, are only shown: nothing typed, saved or dropped.
+ * When a page has a title, it appears above the text, in `PageTitleField`, with its properties
+ * under it. The page's text is typed in and saved as it changes, unless Nido can't write the file.
+ * `title` is the name a failed save's toast gives it. While `item` is null, the page's shape shows
+ * from what's `known`. A page with more blocks than `pages.warnAboveBlocks` waits for Open anyway
+ * or opens in Source; without settings, or at 0, none waits. Files dropped on it upload into its
+ * folder and don't change it; `scrollRef` is the scrolling element the highlight covers. A trashed
+ * Page, and one deleted while it was open, are only shown: nothing typed, saved or dropped.
  */
 export function PageMode({
   item,
@@ -106,7 +109,11 @@ export function PageMode({
   // error shows.
   const othersRead = read.data !== undefined && readForAnother(read.data, item?.id ?? null);
   const readsOwn = othersRead && !kept && !(read.error instanceof ApiError);
-  const loading = item === null || read.isPending || readsOwn;
+  // Properties show under the title, for as long as the page can be read where it is. They're read
+  // with the text, so the page shows both at once; once it shows, a later read leaves it.
+  const propertiesAt = item?.title == null || trashed !== null || kept ? null : item.path;
+  const properties = usePageProperties(nest.id, item?.id ?? null, propertiesAt);
+  const loading = item === null || read.isPending || readsOwn || properties.isPending;
   const { isFetching, refetch } = read;
   useEffect(() => {
     if (readsOwn && !isFetching) void refetch();
@@ -127,6 +134,24 @@ export function PageMode({
     item?.title == null ? null : (
       <PageHeading item={{ ...item, title: item.title }} writable={read.data?.writable !== false} />
     );
+  const area =
+    // A page that can't be read says so itself.
+    item?.title == null || loading || failed || propertiesAt === null ? null : properties.data ? (
+      <PageProperties
+        // Each page has its own, with what was opened or typed there.
+        key={item.id ?? item.path}
+        page={{ ...placeOf(item), title: item.title }}
+        read={properties.data}
+        editable={read.data?.writable !== false}
+      />
+    ) : properties.error ? (
+      <LoadError
+        subject="Page properties"
+        error={properties.error}
+        onRetry={() => void properties.refetch()}
+        className="mt-3.5"
+      />
+    ) : null;
   const textClass = cn("max-w-4xl", top && "mt-[var(--content-title-gap)]");
 
   if (kept) {
@@ -142,6 +167,7 @@ export function PageMode({
     // Taken before the editor sees it: a file drop there uploads and doesn't change the Page.
     <article className={viewportClass} {...drop.captureHandlers}>
       {top}
+      {area}
       <div className={textClass}>
         {placeholders || loading ? (
           <PagePlaceholder

@@ -5,7 +5,7 @@
 // when the field itself still reads the same.
 
 import { isDeepStrictEqual } from "node:util";
-import { posix } from "node:path";
+import { basename, posix, resolve } from "node:path";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isReadOnlyMode, leadingBom } from "../filesystem/replace-file.js";
@@ -32,6 +32,7 @@ import {
 } from "./frontmatter-edit.js";
 import { resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { pageFilePath } from "./page-document.js";
+import { savedTitle, titleFromName } from "./page-title.js";
 import {
   rewritePageFile,
   type PageFileSaveOptions,
@@ -47,6 +48,11 @@ export type PageFieldsAt = {
   /** The file's revision, as the page document gives it. */
   revision: string;
   fields: PageField[];
+  /**
+   * The Collection the page is an item of, or null: its folder, its title, and the names of the
+   * fields it defines. The page itself defines the others, or they have no type.
+   */
+  collection: { path: string; title: string; fields: string[] } | null;
   issues: FieldIssue[];
 };
 
@@ -110,10 +116,15 @@ function itemFolder(pagePath: string): string | null {
   return posix.basename(pagePath) === "page.md" ? posix.dirname(folder) : folder;
 }
 
-/** The folder's Collection, if any, and whether the read limit left out any fields. */
-type FolderCollection = ReturnType<typeof readCollectionAndCut>;
+/**
+ * The folder's Collection, if any, and whether the read limit left out any fields. `at` is the
+ * folder and its page's title, null without a page there.
+ */
+type FolderCollection = ReturnType<typeof readCollectionAndCut> & {
+  at: { path: string; title: string } | null;
+};
 
-const NO_COLLECTION: FolderCollection = { collection: null, cut: false };
+const NO_COLLECTION: FolderCollection = { collection: null, cut: false, at: null };
 
 /**
  * Look for the Collection that has the page at `pagePath` as an item. For a page folder's
@@ -143,8 +154,11 @@ export async function collectionOf(
     throw error;
   }
   const text = decodeText(bytes);
-  const frontmatter = text === null ? null : frontmatterOf(text);
-  return frontmatter === null ? "unreadable" : readCollectionAndCut(frontmatter);
+  const page = text === null ? null : frontmatterOf(text);
+  if (page === null) return "unreadable";
+  const name = basename(resolve(nestRoot, folder));
+  const title = savedTitle(page.data, page.matter) ?? titleFromName(name);
+  return { ...readCollectionAndCut(page), at: { path: folder, title } };
 }
 
 /** Can we tell whether the Collection defines this field? */
@@ -235,13 +249,19 @@ export async function readPageFieldsAt(
     throw new ContentReadError(`Page is not UTF-8 text: "${path}"`, "it isn't valid UTF-8 text");
   }
   const found = await collectionOf(nestRoot, pagePath, fs);
-  const read = fieldsOf(text, found === "unreadable" ? null : found.collection);
+  const { collection, at } = found === "unreadable" ? NO_COLLECTION : found;
+  const read = fieldsOf(text, collection);
   // Frontmatter that can't be parsed reads as none: say so, rather than show the fields as empty.
   const issues = [...read.issues];
   if (found === "unreadable") issues.unshift(fieldIssue(null, COLLECTION_UNREADABLE));
   else if (found.cut) issues.unshift(fieldIssue(null, COLLECTION_CUT));
   if (frontmatterOf(text) === null) issues.unshift(fieldIssue(null, UNREADABLE));
-  return { revision: textRevision(text, leadingBom(bytes) !== ""), fields: read.fields, issues };
+  return {
+    revision: textRevision(text, leadingBom(bytes) !== ""),
+    fields: read.fields,
+    collection: collection && at && { ...at, fields: collection.fields.map((field) => field.name) },
+    issues,
+  };
 }
 
 /** The edit a request makes: an empty value clears the field, and a multi choice takes a list. */
