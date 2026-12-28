@@ -82,6 +82,24 @@ describe("useFollowReply", () => {
     expect(hook.result.current.away).toBe(true);
   });
 
+  it("keeps text in place when rows above it grow", () => {
+    const { scroller, hook, grow, scrollTo } = showChat();
+    const text = document.createElement("p");
+    scroller.append(document.createElement("div"));
+    scroller.firstElementChild!.append(text);
+    document.body.append(scroller);
+    let top = 250;
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 100, 400);
+    text.getBoundingClientRect = () => new DOMRect(0, top - scroller.scrollTop, 100, 300);
+    scrollTo(100);
+    top += 67;
+    grow(67);
+    expect(scroller.scrollTop).toBe(167);
+    hook.unmount();
+    expect(scroller.style.overflowAnchor).toBe("");
+    scroller.remove();
+  });
+
   it("jumps to the end and follows again", () => {
     const { scroller, hook, grow, scrollTo } = showChat();
     scrollTo(100);

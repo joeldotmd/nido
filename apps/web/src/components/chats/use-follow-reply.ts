@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { FOLLOW_MS } from "../nido/use-tab-scroll";
+import { readingPlace } from "./reading-place";
 
 const NEAR_END = 24;
 const OPENED_MS = 200;
@@ -14,9 +15,9 @@ const OPENED_MS = 200;
 const TAP_MS = 500;
 
 /**
- * Keep the end in view as rows arrive or the view changes height. Scrolling up stops
- * this immediately, but `away` only shows the jump button beyond the 24px margin.
- * Scrolling back into that margin resumes following.
+ * Follow the reply until the reader scrolls up, then hold their place as rows resize.
+ * Show the jump button only beyond 24px from the end. Scrolling back within 24px
+ * resumes following.
  */
 export function useFollowReply(
   scrollRef: RefObject<HTMLElement | null>,
@@ -28,8 +29,16 @@ export function useFollowReply(
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!ready || !scroller) return;
+    const place = readingPlace(scroller);
+    // Some browsers lack scroll anchoring. Disable it elsewhere to avoid scrolling twice.
+    const correct = (on: boolean) => {
+      place.correcting = on;
+      scroller.style.overflowAnchor = on ? "none" : "";
+      if (on) place.hold();
+    };
     let top = scroller.scrollTop;
     let settled = !returning;
+    if (settled) correct(true);
     let openedAt = -Infinity;
     let height = scroller.scrollHeight;
     let touch: { top: number; followed: boolean; at: number } | null = null;
@@ -53,6 +62,7 @@ export function useFollowReply(
     const settle = () => {
       if (settled) return;
       settled = true;
+      correct(true);
       following.current = fromEnd() <= NEAR_END;
       update();
     };
@@ -62,6 +72,7 @@ export function useFollowReply(
       const moved = scroller.scrollTop - top;
       top = scroller.scrollTop;
       if (!settled) return;
+      place.hold();
       // scrollTop can be fractional even at the end. Allow 1px for rounding.
       if (moved < 0 && fromEnd() > 1) stop();
       else if (moved > 0 && fromEnd() <= NEAR_END && touch === null) following.current = true;
@@ -105,6 +116,8 @@ export function useFollowReply(
     const onClick = ({ target }: MouseEvent) => {
       const row = target instanceof Element ? target.closest("[aria-expanded]") : null;
       if (row === null) return;
+      // Anchor the clicked row as it opens or closes.
+      place.hold(row);
       // Closing a row clears any recent opening so the next reply update can scroll.
       openedAt = row.getAttribute("aria-expanded") === "false" ? performance.now() : -Infinity;
     };
@@ -119,6 +132,7 @@ export function useFollowReply(
       // Closing a row can leave us at the end without a scroll event or a visible jump button.
       if (shrank && touch === null && fromEnd() <= 1) following.current = true;
       if (following.current) toEnd();
+      else place.keep();
       update();
     });
     observer.observe(scroller);
@@ -135,6 +149,7 @@ export function useFollowReply(
     scroller.addEventListener("keydown", settle);
     return () => {
       clearTimeout(timer);
+      correct(false);
       if (catchingUp !== null) clearTimeout(catchingUp);
       observer.disconnect();
       scroller.removeEventListener("scroll", onScroll);
