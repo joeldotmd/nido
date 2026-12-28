@@ -217,6 +217,40 @@ it.each(["Enter", "Try again"])(
   },
 );
 
+it("moves focus from Find previous to Try again when the search fails", async () => {
+  await openChat();
+  server.use(
+    http.get("/v1/nests/:nestId/chats/threads/:id/search", ({ request }) => {
+      const from = Number(new URL(request.url).searchParams.get("after") ?? 0);
+      if (from >= 400) return HttpResponse.error();
+      const { id: itemId } = items[from === 0 ? 0 : 3]!;
+      const match = { itemId, turnId, text: "harbor", start: 0, length: 6 };
+      const matches = Array.from({ length: 200 }, (_, place) => ({ ...match, place }));
+      return HttpResponse.json({ total: 600, matches });
+    }),
+  );
+  fireEvent.change(await openFind(), { target: { value: "harbor" } });
+  await screen.findByText("Match 1 of 600");
+  const previous = screen.getByRole("button", { name: "Find previous" });
+  previous.focus();
+  fireEvent.click(previous);
+  const again = await screen.findByRole("button", { name: "Try again" });
+  expect(again).toHaveFocus();
+  fireEvent.keyDown(again, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("search")).toBeNull());
+});
+
+it("returns focus from Find next to the search field when nothing matches", async () => {
+  await openChat();
+  const field = await openFind();
+  fireEvent.change(field, { target: { value: "harbor" } });
+  await screen.findByText(/^[12] of 2$/);
+  fireEvent.change(field, { target: { value: "nowhere" } });
+  screen.getByRole("button", { name: "Find next" }).focus();
+  await screen.findAllByText("No results.");
+  expect(field).toHaveFocus();
+});
+
 it("searches for text selected in the chat while Find is open", async () => {
   await openChat();
   const field = await openFind();

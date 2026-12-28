@@ -30,10 +30,18 @@ const matchesOf = (words: string) =>
 const unused = () => Promise.reject(new Error("This story only searches."));
 const host: ChatsHost = {
   get: async (path, guard) => {
-    const words = new URLSearchParams(path.split("?")[1]).get("q") ?? "";
-    if (words === "fail") throw new Error("This search fails.");
+    const params = new URLSearchParams(path.split("?")[1]);
+    const words = params.get("q") ?? "";
+    const later = Number(params.get("after") ?? 0) > 0;
+    if (words === "fail" || later) throw new Error("This search fails.");
     const matches = matchesOf(words);
-    const answer: unknown = { total: matches.length, matches };
+    let total = matches.length;
+    if (words === "sign") {
+      // Find previous wraps to the last match on the second page, which fails to load.
+      while (matches.length < 200) matches.push(matches.at(-1)!);
+      total = 201;
+    }
+    const answer: unknown = { total, matches };
     if (!guard(answer)) throw new Error("The search answer has the wrong shape.");
     return answer;
   },
@@ -182,6 +190,25 @@ export const Phone: Story = {
     await expect(targets()).toHaveLength(3);
     await expect(targets().every(big)).toBe(true);
     await userEvent.type(field, "{Escape}");
+    await waitFor(() => expect(more).toHaveFocus());
+  },
+};
+
+/** On phones, Try again gets focus when Find previous fails. Escape closes Find. */
+export const PhoneStepFailed: Story = {
+  args: { phone: true },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const more = canvas.getByRole("button", { name: "More actions" });
+    await userEvent.click(more);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Find" }));
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search text" }), "sign");
+    await canvas.findByText("1 of 201");
+    await userEvent.click(canvas.getByRole("button", { name: "Find previous" }));
+    const again = await canvas.findByRole("button", { name: "Try again" });
+    await waitFor(() => expect(again).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(more).toHaveFocus());
   },
 };

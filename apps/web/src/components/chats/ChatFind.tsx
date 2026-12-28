@@ -6,7 +6,13 @@ import {
   DropdownMenuTrigger,
   UiIcon,
 } from "@nido/ui";
-import { useRef, type KeyboardEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { SearchField, SearchRow } from "../nido/SearchRow";
 import type { useFindInChat } from "./use-find-in-chat";
 
@@ -20,8 +26,44 @@ const closesOnEscape = (find: Find) => (event: KeyboardEvent) => {
   find.close();
 };
 
+const showsNote = ({ state }: Find) => state === "none" || state === "failed";
+
+/** Keep focus in Find so Escape still works when the focused arrow disappears. */
+function useNoteFocus(find: Find) {
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const focused = useRef<Element | null>(null);
+  const { fieldRef } = find;
+  const note = showsNote(find);
+  useLayoutEffect(() => {
+    // Restore focus only if removing the button left focus on the page body.
+    if (!note || !focused.current || focused.current.isConnected) return;
+    focused.current = null;
+    if (document.activeElement !== document.body) return;
+    // Focus Try again first to avoid opening the on-screen keyboard.
+    (retryRef.current ?? fieldRef.current)?.focus();
+  }, [note, fieldRef]);
+  return {
+    retryRef,
+    onFocus: (event: FocusEvent) => {
+      focused.current = event.target;
+    },
+    // Removing the focused button can skip onBlur.
+    onBlur: () => {
+      focused.current = null;
+    },
+  };
+}
+
 /** Replace the count and arrows when nothing matches or the search fails. */
-function FindNote({ find, className }: { find: Find; className?: string }) {
+function FindNote({
+  find,
+  retryRef,
+  className,
+}: {
+  find: Find;
+  retryRef: RefObject<HTMLButtonElement | null>;
+  className?: string;
+}) {
   if (find.state === "none") {
     return (
       <span className="text-muted-foreground px-(--viewer-text-padding-x) text-sm whitespace-nowrap">
@@ -35,13 +77,16 @@ function FindNote({ find, className }: { find: Find; className?: string }) {
         Search failed.
       </span>
       <Button
+        ref={retryRef}
         variant="outline"
         size="sm"
         className={className}
         onClick={(event) => {
           // Return keyboard focus to the field before the button disappears.
           // Skip this on taps to avoid opening the on-screen keyboard.
-          if (event.detail === 0) find.fieldRef.current?.focus();
+          const { nativeEvent } = event;
+          const tapped = nativeEvent instanceof PointerEvent && nativeEvent.pointerType === "touch";
+          if (!tapped) find.fieldRef.current?.focus();
           find.retry();
         }}
       >
@@ -50,8 +95,6 @@ function FindNote({ find, className }: { find: Find; className?: string }) {
     </>
   );
 }
-
-const showsNote = ({ state }: Find) => state === "none" || state === "failed";
 
 /** Screen readers announce the search status and any text around the current match. */
 function FindAnnouncement({ find }: { find: Find }) {
@@ -71,6 +114,7 @@ function FindAnnouncement({ find }: { find: Find }) {
 
 /** Show the code file search row in the upper right corner of the chat. */
 export function ChatFindBar({ find }: { find: Find }) {
+  const { retryRef, onFocus, onBlur } = useNoteFocus(find);
   if (!find.open) return null;
   return (
     <div className="relative z-10 h-0">
@@ -78,6 +122,8 @@ export function ChatFindBar({ find }: { find: Find }) {
         ref={find.barRef}
         className="absolute end-4 top-4 max-w-[calc(100%-2rem)]"
         onKeyDown={closesOnEscape(find)}
+        onFocus={onFocus}
+        onBlur={onBlur}
       >
         <SearchRow
           fieldRef={find.fieldRef}
@@ -86,7 +132,7 @@ export function ChatFindBar({ find }: { find: Find }) {
           canFind={find.canFind}
           tooltipSide="bottom"
           className="relative"
-          end={showsNote(find) ? <FindNote find={find} /> : undefined}
+          end={showsNote(find) ? <FindNote find={find} retryRef={retryRef} /> : undefined}
           onQuery={find.onQuery}
           onFind={find.step}
           onClose={find.close}
@@ -136,15 +182,18 @@ export function ChatFindField({ find }: { find: Find }) {
 
 /** On phones, the match count and arrows replace the message box. */
 export function ChatFindSteps({ find }: { find: Find }) {
+  const { retryRef, onFocus, onBlur } = useNoteFocus(find);
   return (
     <div
       role="group"
       aria-label="Matches"
       className="flex min-h-11 items-center justify-between"
       onKeyDown={closesOnEscape(find)}
+      onFocus={onFocus}
+      onBlur={onBlur}
     >
       {showsNote(find) ? (
-        <FindNote find={find} className="h-11" />
+        <FindNote find={find} retryRef={retryRef} className="h-11" />
       ) : (
         <>
           <span className="text-muted-foreground px-(--viewer-text-padding-x) text-sm tabular-nums">
