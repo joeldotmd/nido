@@ -606,9 +606,9 @@
   --destructive-pressed: oklch(0.39584 0.13307 25.723); /* #7F1D1D */
   --destructive-foreground: oklch(1 0 0);
   /* Use this solid warning fill for controls that must stand out. Use the pale `--status-warning` for notices. */
-  --warning: oklch(0.55528 0.14551 48.998); /* #B45309 */
-  --warning-hover: oklch(0.47319 0.1247 46.201); /* #92400E */
-  --warning-foreground: oklch(1 0 0);
+  --warning: oklch(0.87213 0.13568 87.271); /* #FBCF62 */
+  --warning-hover: oklch(0.83484 0.14335 85.368); /* #F3C14B */
+  --warning-foreground: oklch(0.23672 0.04931 78.216); /* #2B1B00 */
   /* Error text, such as a failed save or a field's error: `--destructive` where it's dark enough. */
   --destructive-text: var(--destructive);
   --border: oklch(0.88837 0 0); /* #DADADA */
@@ -2124,9 +2124,8 @@
   --destructive-hover: oklch(0.44369 0.16132 26.899);
   --destructive-pressed: oklch(0.39584 0.13307 25.723);
   --destructive-foreground: oklch(1 0 0);
-  --warning: oklch(0.80405 0.1439 79.296); /* #F0B341 */
-  --warning-hover: oklch(0.85242 0.12508 83.218); /* #F6C768 */
-  --warning-foreground: oklch(0.23672 0.04931 78.216); /* #2B1B00 */
+  --warning: oklch(0.83748 0.1393 83.476); /* #F5C152 */
+  --warning-hover: oklch(0.87213 0.13568 87.271); /* #FBCF62 */
   /* Lighter than `--destructive`, so error text keeps 4.5:1 on dark surfaces. */
   --destructive-text: oklch(0.722 0.14818 23.89); /* #F47C77 */
   --border: oklch(0.37909 0 0); /* #424242 */

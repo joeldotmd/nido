@@ -229,7 +229,7 @@ export const Asking: Story = {
   },
 };
 
-/** A solid button (dark orange in Light, amber in Dark) and a warning below the box show that the agent is bypassing permissions. */
+/** A light yellow button and a warning below the box show that the agent is bypassing permissions. */
 export const Bypassing: Story = {
   args: { start: "bypassPermissions", text: words },
   play: async ({ canvasElement }) => {
