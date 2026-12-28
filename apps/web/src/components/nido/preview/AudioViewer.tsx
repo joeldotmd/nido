@@ -29,6 +29,7 @@ import { CenteredCard, drawnWhenHeldBack, fileVersion, type ViewerProps } from "
 import { barHeights, decodePeaks, fitsWaveform } from "./waveform-peaks";
 import { COMPACT_WIDTH, useAreaSize } from "./ZoomViewer";
 import { useEntryFor } from "../trash/trashed-place";
+import { useAddressSeen } from "../use-address-seen";
 
 /** The waveform's bars and the gaps between them, in CSS pixels; flat bars are this tall too. */
 const BAR_WIDTH = 2;
@@ -260,6 +261,7 @@ function Artwork({
   /** The trash entry a trashed file's cover comes from. */
   entry: string | undefined;
 }) {
+  const seen = useAddressSeen(item);
   const [coverFailed, setCoverFailed] = useState(false);
   if (choice === "nothing") return null;
   const iconAndName = (
@@ -276,7 +278,7 @@ function Artwork({
   return (
     <>
       <img
-        src={audioCoverUrl(nestId, item.path, { entry })}
+        src={audioCoverUrl(nestId, item.path, { entry, seen })}
         alt="Cover art"
         onError={() => setCoverFailed(true)}
         className="nido-preview-file block max-h-[min(20rem,50cqh)] min-h-0 max-w-full object-contain"

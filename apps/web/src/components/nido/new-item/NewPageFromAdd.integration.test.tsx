@@ -53,7 +53,7 @@ describe("New page in the main panel's +", () => {
     const router = renderNido(address);
     expect((await openAdd())[0]).toBe("New page");
     fireEvent.click(screen.getByRole("menuitem", { name: "New page" }));
-    await waitFor(() => expect(bodies).toEqual([{ kind: "page", folder }]));
+    await waitFor(() => expect(bodies).toEqual([{ kind: "page", folder, folderSeen: "demo.0" }]));
     await waitFor(() => expect(router.state.location.search).toEqual({ path: made }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

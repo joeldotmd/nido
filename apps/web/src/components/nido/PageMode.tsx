@@ -1,6 +1,7 @@
 import type { ItemSummary, ItemMode, PageDocument } from "@nido/core/content-contract";
 import { useEffect, useMemo, type RefObject } from "react";
 import { ApiError } from "@/api/api-client";
+import { useDataSource } from "@/api/data-source";
 import {
   AnotherPageAtPath,
   readForAnother,
@@ -26,6 +27,7 @@ import type { KnownItem } from "./known-item";
 import { PagePlaceholder, pagePlaceholderBlocks } from "./page/PagePlaceholder";
 import { usePlaceholders } from "./page-loading";
 import { PageTitle } from "./PageTitle";
+import { PageTitleField } from "./PageTitleField";
 import { FileCard } from "./preview/FileCard";
 import { tabPart, useTabChoice } from "./tab-places";
 import { useTrashedPlace } from "./trash/trashed-place";
@@ -90,8 +92,8 @@ function PageContent({
 }
 
 /**
- * When a page has a title, it appears above the text. The title can't be edited yet. The page's text
- * is typed in and saved as it changes, unless Nido can't write the file. `title` is the name a failed
+ * When a page has a title, it appears above the text, in `PageTitleField`. The page's text is
+ * typed in and saved as it changes, unless Nido can't write the file. `title` is the name a failed
  * save's toast gives it. While `item` is null, the Page's shape shows from what's `known`. A Page
  * with more blocks than `pages.warnAboveBlocks` waits for Open anyway or opens in Source; without
  * settings, or at 0, none waits. Files dropped on it upload into its folder and don't change it;
@@ -112,6 +114,7 @@ export function PageMode({
   onModeChange(mode: ItemMode): void;
 }) {
   const { nest } = useWorkspace();
+  const { moves } = useDataSource();
   const [showHidden] = useShowHidden();
   const trashed = useTrashedPlace();
   const kept = useKeptPage();
@@ -160,8 +163,23 @@ export function PageMode({
   const tooLarge = asks && blocks > warnAbove;
 
   // A page in folder form or a file in a Collection has a title; it shows once its item is in.
+  // Only pages stored as folders have editable titles. Show a heading if the page is missing,
+  // trashed, or read-only, if the server can't move it, or if the title belongs to a file in a
+  // Collection.
   const pageTitle = item?.title ?? null;
-  const top = pageTitle === null ? null : <PageTitle title={pageTitle} length={pageTitle.length} />;
+  const titled = item !== null && pageTitle !== null ? { ...item, title: pageTitle } : null;
+  const editable =
+    titled?.pageRepresentation === "page-container" &&
+    moves &&
+    trashed === null &&
+    !kept &&
+    read.data?.writable !== false;
+  const top =
+    titled === null ? null : editable ? (
+      <PageTitleField item={titled} />
+    ) : (
+      <PageTitle title={titled.title} length={titled.title.length} />
+    );
   const textClass = cn("max-w-4xl", top && "mt-[var(--content-title-gap)]");
 
   if (kept) {

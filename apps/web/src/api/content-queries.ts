@@ -12,13 +12,15 @@ import {
 import { MAX_IDS_PER_LOOKUP } from "@nido/core/addresses";
 import type {
   ItemDetails,
+  ItemsById,
   PageDocument,
   PageRestoreAnswer,
   PageRestoreBody,
   PageSaveAnswer,
   PageSaveBody,
 } from "@nido/core/content-contract";
-import { ApiError, apiGet, apiSend } from "./api-client";
+import { ApiError, apiGet, apiGetLabelled, apiSend, type Labelled } from "./api-client";
+import { isPathRefusal, markRead, readingOf } from "./readings";
 import {
   isEnsuredItemId,
   isItemDetails,
@@ -133,6 +135,33 @@ export function useNest(nestId: string) {
   return useQuery(nestQuery(nestId));
 }
 
+/**
+ * Mark each object with the response's reading so we know which moves its paths already reflect.
+ */
+async function readItems<T>(answer: Promise<Labelled<T>>): Promise<T> {
+  const { body, label } = await answer;
+  return markRead(body, label);
+}
+
+/** A batch lookup can span Nests. Use each item’s own reading. */
+function markEach(answer: ItemsById): ItemsById {
+  for (const item of Object.values(answer.items)) if (item) markRead(item, item.seen);
+  return answer;
+}
+
+/**
+ * Update the reading even when the cache reuses an unchanged item. When only the reading changes,
+ * copy the outer object so previews render again and see the new reading. Reuse the items inside.
+ */
+const keepReadings = (old: unknown, next: unknown) => {
+  const shared = replaceEqualDeep(old, next);
+  const seen = readingOf(next as object);
+  const renewed =
+    shared === old && typeof old === "object" && old !== null && readingOf(old) !== seen;
+  if (!renewed) return markRead(shared, seen);
+  return markRead(Array.isArray(shared) ? [...shared] : { ...(shared as object) }, seen);
+};
+
 /** A folder's listing, for `useFolder` and for the sidebar's `useQueries` over its open folders. */
 export function folderQuery(
   nestId: string,
@@ -142,11 +171,14 @@ export function folderQuery(
   return queryOptions({
     queryKey: entryKey(contentKeys.folder(nestId, path, { showHidden, pagesOnly }), entry),
     queryFn: ({ signal }) =>
-      apiGet(
-        nestPath(nestId, "/items", { path, showHidden, pagesOnly, entry: entry ?? false }),
-        isItemListing,
-        { signal },
+      readItems(
+        apiGetLabelled(
+          nestPath(nestId, "/items", { path, showHidden, pagesOnly, entry: entry ?? false }),
+          isItemListing,
+          { signal },
+        ),
       ),
+    structuralSharing: keepReadings,
     placeholderData: keepPreviousData,
   });
 }
@@ -172,7 +204,8 @@ export function itemByIdQuery(id: string) {
   return queryOptions({
     queryKey: contentKeys.itemById(id),
     queryFn: ({ signal }) =>
-      apiGet(`/v1/items/${encodeURIComponent(id)}`, isItemDetails, { signal }),
+      readItems(apiGetLabelled(`/v1/items/${encodeURIComponent(id)}`, isItemDetails, { signal })),
+    structuralSharing: keepReadings,
   });
 }
 
@@ -194,7 +227,11 @@ export function useItemsByIds(ids: readonly string[]) {
     queries: parts.map((part) => ({
       queryKey: contentKeys.itemsByIds(part),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        apiGet(`/v1/items?ids=${part.map(encodeURIComponent).join(",")}`, isItemsById, { signal }),
+        apiGet(`/v1/items?ids=${part.map(encodeURIComponent).join(",")}`, isItemsById, {
+          signal,
+        }).then(markEach),
+      structuralSharing: (old: unknown, next: unknown) =>
+        markEach(replaceEqualDeep(old, next) as ItemsById),
     })),
     combine: (results) => {
       const items = new Map<string, ItemDetails | null>();
@@ -218,22 +255,46 @@ export function useItemsByIds(ids: readonly string[]) {
  * An item's lookup by path, for `useItemByPath` and for the first screen's reads. Include the trash
  * entry in the query key so a trashed item and a live one can share a path.
  */
-export function itemByPathQuery(nestId: string, path: string, { entry }: FromEntry = {}) {
+export function itemByPathQuery(
+  nestId: string,
+  path: string,
+  { entry, seen }: FromEntry & { seen?: string | null } = {},
+) {
+  const read = (signal: AbortSignal, withSeen: string | null) =>
+    readItems(
+      apiGetLabelled(
+        nestPath(nestId, "/items/by-path", {
+          path,
+          entry: entry ?? false,
+          seen: withSeen ?? false,
+        }),
+        isItemSummary,
+        { signal },
+      ),
+    );
+  const key = entryKey(contentKeys.itemByPath(nestId, path), entry);
   return queryOptions({
-    queryKey: entryKey(contentKeys.itemByPath(nestId, path), entry),
+    // Include the reading in the cache key. The original item may have moved, and another item may
+    // now have this path.
+    queryKey: seen ? [...key, { seen }] : key,
+    // If the API rejects a stale reading, look up the current contents of the path without it.
     queryFn: ({ signal }) =>
-      apiGet(nestPath(nestId, "/items/by-path", { path, entry: entry ?? false }), isItemSummary, {
-        signal,
+      read(signal, seen ?? null).catch((error: unknown) => {
+        if (seen && isPathRefusal(error) && error.code === "reading-stale") {
+          return read(signal, null);
+        }
+        throw error;
       }),
+    structuralSharing: keepReadings,
   });
 }
 
 export function useItemByPath(
   nestId: string,
   path: string,
-  { enabled = true, entry }: FromEntry & { enabled?: boolean } = {},
+  { enabled = true, entry, seen }: FromEntry & { enabled?: boolean; seen?: string | null } = {},
 ) {
-  return useQuery({ ...itemByPathQuery(nestId, path, { entry }), enabled });
+  return useQuery({ ...itemByPathQuery(nestId, path, { entry, seen }), enabled });
 }
 
 /** `force` reads a file above the warning size. */
@@ -439,7 +500,10 @@ export function useProjects(nestId: string, { showHidden = false }: Peek = {}) {
   return useQuery({
     queryKey: contentKeys.projects(nestId, { showHidden }),
     queryFn: ({ signal }) =>
-      apiGet(nestPath(nestId, "/projects", { showHidden }), isProjectList, { signal }),
+      readItems(
+        apiGetLabelled(nestPath(nestId, "/projects", { showHidden }), isProjectList, { signal }),
+      ),
+    structuralSharing: keepReadings,
     placeholderData: keepPreviousData,
   });
 }
@@ -453,7 +517,10 @@ export function usePages(
     enabled,
     queryKey: contentKeys.pages(nestId, { showHidden }),
     queryFn: ({ signal }) =>
-      apiGet(nestPath(nestId, "/pages", { showHidden }), isPageGroups, { signal }),
+      readItems(
+        apiGetLabelled(nestPath(nestId, "/pages", { showHidden }), isPageGroups, { signal }),
+      ),
+    structuralSharing: keepReadings,
     placeholderData: keepPreviousData,
   });
 }
@@ -484,11 +551,14 @@ export function useNameSearch(
   return useQuery({
     queryKey: contentKeys.nameSearch(nestId, name, { showHidden, type, pagesOnly }),
     queryFn: ({ signal }) =>
-      apiGet(
-        nestPath(nestId, "/items/search", { name, showHidden, type: type ?? false, pagesOnly }),
-        isNameSearchResult,
-        { signal },
+      readItems(
+        apiGetLabelled(
+          nestPath(nestId, "/items/search", { name, showHidden, type: type ?? false, pagesOnly }),
+          isNameSearchResult,
+          { signal },
+        ),
       ),
+    structuralSharing: keepReadings,
     placeholderData: keepPreviousData,
     enabled: name.trim() !== "",
   });
@@ -501,8 +571,21 @@ export function useNameSearch(
 export function useIdentifyItem() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ nestId, path }: { nestId: string; path: string }) =>
-      apiSend("POST", nestPath(nestId, "/items/identify"), { path }, isEnsuredItemId),
+    mutationFn: ({
+      nestId,
+      path,
+      seen = null,
+    }: {
+      nestId: string;
+      path: string;
+      seen?: string | null;
+    }) =>
+      apiSend(
+        "POST",
+        nestPath(nestId, "/items/identify"),
+        { path, ...(seen === null ? {} : { seen }) },
+        isEnsuredItemId,
+      ),
     retry: (failureCount, error) =>
       retryQuietly(failureCount, error) ||
       (failureCount < 1 && error instanceof ApiError && error.code === "item-changed"),

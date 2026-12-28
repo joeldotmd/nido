@@ -66,6 +66,46 @@ test("a row's + makes a Page inside it at once, its hover offers the rest, and �
   }
 });
 
+test("clicking + on a newly titled page creates a child in the renamed folder", async ({
+  page,
+  nido,
+}) => {
+  const folder = "row-buttons-title";
+  const seed = "row-buttons-title-seed";
+  const title = "Row Buttons Title Seed";
+  await mkdir(nido.at(folder, seed), { recursive: true });
+  try {
+    await writeFile(nido.at(folder, seed, "page.md"), "# Title seed\n");
+    await page.goto(nido.nestPath);
+    await page
+      .getByRole("tablist", { name: "Left panel views" })
+      .getByRole("tab", { name: "Pages" })
+      .click();
+    const pages = page.getByRole("navigation", { name: "Pages" });
+    await pages.getByRole("button", { name: `${folder} contents`, exact: true }).click();
+    await pages.getByRole("button", { name: title, exact: true }).hover();
+    await pages.getByRole("button", { name: `New page in ${title}`, exact: true }).click();
+    await expect(page).toHaveURL(/\/p\/untitled-/);
+    const field = page.getByRole("textbox", { name: "Title" });
+    await expect(field).toBeFocused();
+    await page.keyboard.type("Trip plan");
+
+    // Clicking the "+" button saves the title on blur. Check that the child appears under
+    // `trip-plan` even though the row still says “Untitled”.
+    await pages.getByRole("button", { name: "Untitled", exact: true }).hover();
+    await pages.getByRole("button", { name: "New page in Untitled", exact: true }).click();
+    await expect
+      .poll(async () => (await readdir(nido.at(folder, seed))).sort())
+      .toEqual(["page.md", "trip-plan"]);
+    await expect
+      .poll(async () => (await readdir(nido.at(folder, seed, "trip-plan"))).sort())
+      .toEqual(["page.md", "untitled"]);
+    await expect(page.getByText(/doesn.t exist/u)).toHaveCount(0);
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
 test("resting the pointer on a row's + while writing in a Page leaves the writing where it was", async ({
   page,
   nido,

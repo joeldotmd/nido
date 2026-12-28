@@ -2,6 +2,7 @@ import { ListHeader } from "@nido/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useCreateItem } from "@/api/create-queries";
 import { baseName } from "@/lib/nest-path";
+import { readingOf } from "@/api/readings";
 import { pathLink } from "@/routes/item-address";
 import { ItemIcon } from "../ItemIcon";
 import { RenameField } from "../move/RenameField";
@@ -13,6 +14,7 @@ import { createError, newItemFromName } from "./new-item-sentences";
 import { NewItemButton, NewItemFloat, useNewItemFloats, type NewItemChoice } from "./NewItemButton";
 import { useNewPage } from "./use-new-page";
 import { useNewProject } from "./use-new-project";
+import type { SeenPath } from "@/api/readings";
 
 /** The empty name a new item's field starts from. */
 const NEW_NAME = { kind: "file", name: "" } as const;
@@ -22,10 +24,11 @@ type Kind = "folder" | "file";
 /**
  * The Explorer's header over `children`, its list: "Search files" and "New", whose menu offers
  * Page, Folder, File and Project, all in `folder`, which its tooltip names. On a phone, "New"
- * floats over the bottom right of the list instead. Page makes an "Untitled" Page at once and
- * opens it (`useNewPage`); Project opens the New project dialog with Location at `folder`. Folder
- * and File open a name field like Rename's, first among `folder`'s items in the tree, or over the
- * list while a search shows instead of the tree or the folder isn't in it. New folder and New file
+ * floats over the bottom right of the list instead. Page makes an "Untitled" page at once and
+ * opens it with its title ready to type over (`useNewPage`); Project opens the New project dialog
+ * with Location at `folder`. Folder and File open a name field like Rename's, first among
+ * `folder`'s items in the tree, or over the list while a search shows instead of the tree or the
+ * folder isn't in it. New folder and New file
  * in a menu inside the list, a row's or its empty space's, open the same field in that row's
  * folder; closing it gives focus back to that row, or to "New" from the empty space's. Closing the
  * folder closes the field. Enter, or clicking away, makes the item in its folder and opens it: a
@@ -40,8 +43,8 @@ export function ExplorerListHeader({
 }: {
   filter: string;
   onFilterChange(filter: string): void;
-  /** The Nest path a new item goes in: `newItemFolder`'s answer for the shown item. */
-  folder: string;
+  /** The destination path and reading from `newItemFolder` for the item on screen. */
+  folder: SeenPath;
   /** The tree, or the search's results while `filter` isn't empty. */
   children: ReactNode;
 }) {
@@ -50,7 +53,7 @@ export function ExplorerListHeader({
   const create = useCreateItem(nest.id);
   const floats = useNewItemFloats();
   // The kind the field makes, and the Nest path of the folder it goes in.
-  const [naming, setNaming] = useState<{ kind: Kind; folder: string } | null>(null);
+  const [naming, setNaming] = useState<{ kind: Kind; folder: SeenPath } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Each opening of the field, and whether its folder turned out not to be in the tree.
   const [opening, setOpening] = useState(0);
@@ -58,8 +61,9 @@ export function ExplorerListHeader({
   const newButton = useRef<HTMLButtonElement | null>(null);
   const { newPage } = useNewPage();
   const project = useNewProject(null);
-  // Whether Project was chosen, so the closing menu leaves focus in its dialog.
-  const projectChosen = useRef(false);
+  // Whether Project or Page was chosen, so the closing menu leaves focus in the dialog or the new
+  // page's title.
+  const leaveFocus = useRef(false);
   // Whether the field still takes a name. Closing it moves focus away, and the field's blur that
   // follows must not make the item it was closed without. A choice in the menu sets it too, so the
   // closing menu leaves focus in the field.
@@ -76,7 +80,7 @@ export function ExplorerListHeader({
 
   // Kept from one render to the next, so the rows that read it through context don't draw again.
   const start = useCallback(
-    (kind: Kind, into: string = folder, returnFocus: HTMLElement | null = null) => {
+    (kind: Kind, into: SeenPath = folder, returnFocus: HTMLElement | null = null) => {
       open.current = true;
       focusBack.current = returnFocus;
       setError(null);
@@ -101,14 +105,17 @@ export function ExplorerListHeader({
     create.mutate(
       { kind: asked.kind, folder: into, name: asked.name },
       {
-        onSuccess: ({ path }) => {
+        onSuccess: (created) => {
+          const { path } = created;
           open.current = false;
           setNaming(null);
           setError(null);
-          openInWorkspace({ path }, pathLink(nestParam, path));
+          openInWorkspace({ path }, pathLink(nestParam, path, readingOf(created)));
         },
         onError: (failure) =>
-          setError(createError(failure, { ...asked, folder: into, nestName: nest.displayName })),
+          setError(
+            createError(failure, { ...asked, folder: into.path, nestName: nest.displayName }),
+          ),
       },
     );
   };
@@ -141,7 +148,7 @@ export function ExplorerListHeader({
   const newItemField: NewItemField | null =
     naming !== null && inTree
       ? {
-          folder: naming.folder,
+          folder: naming.folder.path,
           opening,
           entry,
           onFolderClosed: () => {
@@ -152,14 +159,27 @@ export function ExplorerListHeader({
       : null;
 
   const menu: NewItemChoice[] = [
-    { label: "Page", kind: "page", onSelect: () => newPage(folder) },
+    {
+      label: "Page",
+      kind: "page",
+      onSelect: () => {
+        leaveFocus.current = true;
+        // A page that can't be made opens no title: focus goes back to "New", from the menu
+        // still closing or once it has gone, unless something else has taken it.
+        newPage(folder, undefined, () => {
+          leaveFocus.current = false;
+          const now = document.activeElement;
+          if (now === null || now === document.body) newButton.current?.focus();
+        });
+      },
+    },
     { label: "Folder", kind: "container", onSelect: () => start("folder") },
     { label: "File", kind: "file", onSelect: () => start("file") },
     {
       label: "Project",
       kind: "project",
       onSelect: () => {
-        projectChosen.current = true;
+        leaveFocus.current = true;
         project.start(folder, { returnFocus: newButton.current });
       },
     },
@@ -167,16 +187,16 @@ export function ExplorerListHeader({
   const newProps = {
     label: "New",
     tooltip:
-      folder === "."
+      folder.path === "."
         ? "New page, folder, file, or project"
-        : `New page, folder, file, or project in \`${baseName(folder)}\``,
+        : `New page, folder, file, or project in \`${baseName(folder.path)}\``,
     menu,
     buttonRef: (button: HTMLButtonElement | null) => {
       newButton.current = button;
     },
     onMenuCloseAutoFocus: (event: Event) => {
-      if (open.current || projectChosen.current) event.preventDefault();
-      projectChosen.current = false;
+      if (open.current || leaveFocus.current) event.preventDefault();
+      leaveFocus.current = false;
     },
   };
 

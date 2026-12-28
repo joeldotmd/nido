@@ -9,4 +9,5 @@ export const motionStoryFiles = [
   "../../packages/ui/src/components/dialog.stories.tsx",
   "../../packages/ui/src/components/dropdown-menu.stories.tsx",
   "../../packages/ui/src/components/tooltip.stories.tsx",
+  "../../packages/ui/src/panels/SidePanel.stories.tsx",
 ];

@@ -6,6 +6,8 @@ import { toast } from "@nido/ui";
 import { ApiError, apiGet, apiSend } from "@/api/api-client";
 import { isDeleted, isDeletePreview, isTrashEmptied, trashedIn } from "@/api/api-guards";
 import { contentKeys, nestPath } from "@/api/content-queries";
+import { readAgain } from "@/api/read-again";
+import { freshPath, seenField, seenPath, withFreshPaths } from "@/api/readings";
 import { parentPath } from "@/lib/nest-path";
 import { InlineCodeText } from "../InlineCodeText";
 import {
@@ -118,13 +120,13 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
   const ask = useCallback(
     async (
       toastId: string,
-      previewPath: string,
+      readPreview: () => Promise<DeletePreview>,
       returnFocus: HTMLElement | null,
       run: (preview: DeletePreview) => Promise<void>,
     ) => {
       let preview: DeletePreview;
       try {
-        preview = await apiGet(nestPath(nest.id, previewPath), isDeletePreview);
+        preview = await readPreview();
       } catch (error) {
         showError(toastId, error);
         return;
@@ -136,42 +138,50 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
         run: () => run(preview),
       });
     },
-    [nest.id, showError],
+    [showError],
   );
 
   const deleteItem = useCallback(
     (item: ItemSummary, returnFocus: HTMLElement | null = null) => {
       const toastId = `delete-${item.id ?? item.path}`;
-      void ask(
-        toastId,
-        `/items/delete-preview?path=${encodeURIComponent(item.path)}`,
-        returnFocus,
-        async () => {
-          try {
-            const { path } = await apiSend(
+      // Include the row’s reading in the preview and delete requests so the API can follow renames.
+      // Show any refusal in a toast.
+      const at = freshPath(nest.id, seenPath(item));
+      const readPreview = () =>
+        withFreshPaths(nest.id, [at], readAgain, ([now]) => {
+          const query = new URLSearchParams({ path: now!.path, ...seenField(now!) });
+          return apiGet(
+            nestPath(nest.id, `/items/delete-preview?${query.toString()}`),
+            isDeletePreview,
+          );
+        });
+      void ask(toastId, readPreview, returnFocus, async () => {
+        try {
+          const { path } = await withFreshPaths(nest.id, [at], readAgain, ([now]) =>
+            apiSend(
               "POST",
               nestPath(nest.id, "/items/delete"),
-              { path: item.path, confirmed: true },
+              { path: now!.path, ...seenField(now!), confirmed: true },
               isDeleted,
-            );
-            showDone(toastId, deletedText(path));
-            closeTabsWhere(
-              (tab) => (item.id !== null && tab.key === item.id) || showsLiveItemAt(tab, path),
-            );
-          } catch (error) {
-            showError(toastId, error);
-          } finally {
-            if (item.id)
-              void queryClient.invalidateQueries({ queryKey: contentKeys.itemById(item.id) });
-            void queryClient.invalidateQueries({
-              queryKey: contentKeys.itemByPath(nest.id, item.path),
-            });
-            void queryClient.invalidateQueries({
-              queryKey: [...contentKeys.nest(nest.id), "folder", parentPath(item.path)],
-            });
-          }
-        },
-      );
+            ),
+          );
+          showDone(toastId, deletedText(path));
+          closeTabsWhere(
+            (tab) => (item.id !== null && tab.key === item.id) || showsLiveItemAt(tab, path),
+          );
+        } catch (error) {
+          showError(toastId, error);
+        } finally {
+          if (item.id)
+            void queryClient.invalidateQueries({ queryKey: contentKeys.itemById(item.id) });
+          void queryClient.invalidateQueries({
+            queryKey: contentKeys.itemByPath(nest.id, item.path),
+          });
+          void queryClient.invalidateQueries({
+            queryKey: [...contentKeys.nest(nest.id), "folder", parentPath(item.path)],
+          });
+        }
+      });
     },
     [ask, closeTabsWhere, nest.id, queryClient, showDone, showError],
   );
@@ -180,7 +190,8 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
     (entry: DeleteEntry, returnFocus: HTMLElement | null = null) => {
       const toastId = `delete-${entry.id}`;
       const at = `/trash/${encodeURIComponent(entry.id)}`;
-      void ask(toastId, `${at}/delete-preview`, returnFocus, async () => {
+      const readPreview = () => apiGet(nestPath(nest.id, `${at}/delete-preview`), isDeletePreview);
+      void ask(toastId, readPreview, returnFocus, async () => {
         // Read before the delete: once it's gone, the tabs read it again and their answers change.
         const showing = tabKeysShowing(queryClient, nest.id, new Set([entry.id]));
         try {

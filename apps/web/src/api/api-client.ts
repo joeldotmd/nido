@@ -49,8 +49,22 @@ async function request<T>(
   path: string,
   init: RequestInit,
   guard: Guard<T>,
-  { answers = [] }: Answers = {},
+  options: Answers = {},
 ): Promise<T> {
+  return (await requestLabelled(path, init, guard, options)).body;
+}
+
+/**
+ * The response body and the value of `nido-move-count`. The label is null if the header is missing.
+ */
+export type Labelled<T> = { body: T; label: string | null };
+
+async function requestLabelled<T>(
+  path: string,
+  init: RequestInit,
+  guard: Guard<T>,
+  { answers = [] }: Answers = {},
+): Promise<Labelled<T>> {
   let response: Response;
   try {
     response = await fetch(path, init);
@@ -61,7 +75,10 @@ async function request<T>(
     throw new ApiError("unreachable", null, null, "Unable to connect to the server.");
   }
   const body: unknown = await response.json().catch(() => undefined);
-  return checkedAnswer(response.status, body, guard, answers);
+  return {
+    body: checkedAnswer(response.status, body, guard, answers),
+    label: response.headers.get("nido-move-count"),
+  };
 }
 
 /** The answer's `body` once `guard` accepts it, or an `ApiError` that says why not. */
@@ -95,6 +112,30 @@ export function apiGet<T>(
   { signal }: { signal?: AbortSignal } = {},
 ): Promise<T> {
   return request(path, { signal }, guard);
+}
+
+/** Like `apiGet`, but also returns the `nido-move-count` header. */
+export function apiGetLabelled<T>(
+  path: string,
+  guard: Guard<T>,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<Labelled<T>> {
+  return requestLabelled(path, { signal }, guard);
+}
+
+/** Like `apiSend`, but also returns the `nido-move-count` header. */
+export function apiSendLabelled<T>(
+  method: "POST",
+  path: string,
+  body: object,
+  guard: Guard<T>,
+): Promise<Labelled<T>> {
+  const init: RequestInit = {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  };
+  return requestLabelled(path, init, guard);
 }
 
 /** The most a `keepalive` request may send: the Fetch standard's limit on its body. */

@@ -12,7 +12,13 @@ import {
 } from "react";
 import { ApiError } from "@/api/api-client";
 import { contentKeys } from "@/api/content-queries";
-import { useMovePreview, useRunMove, useStartMove, type MoveIfTaken } from "@/api/move-queries";
+import {
+  useMovePreview,
+  useRunMove,
+  useStartMove,
+  type MoveIfTaken,
+  type MoveTo,
+} from "@/api/move-queries";
 import { toast } from "@nido/ui";
 import { parentPath } from "@/lib/nest-path";
 import { useWorkspace } from "../workspace-context";
@@ -38,6 +44,7 @@ import {
   showRenamed,
   showStopped,
 } from "./rename-toasts";
+import { seenPath, seenWith } from "@/api/readings";
 
 /** A rename or move Core is still checking after this long gets the toast that says why. */
 export const SLOW_PREVIEW_MS = 5000;
@@ -64,7 +71,7 @@ type Run =
       key: number;
       item: ItemSummary;
       rename: false;
-      to: string;
+      to: MoveTo;
       ifTaken?: MoveIfTaken;
       /** Where the Move dialog gave focus back, for the question when the name is taken. */
       returnFocus?: HTMLElement | null;
@@ -125,7 +132,8 @@ export function RenameProvider({ children }: { children: ReactNode }) {
   // The element to focus once the field has gone and it's shown again.
   const focusAfter = useRef<HTMLElement | null>(null);
   // Moves whose new name is taken, waiting in turn for their answer.
-  const [taken, setTaken] = useState<readonly MoveNameTaken[]>([]);
+  // Keep the original destination and its reading with each name conflict.
+  const [taken, setTaken] = useState<readonly (MoveNameTaken & { place?: MoveTo })[]>([]);
   const start = useStartMove(nest.id);
   const preview = useMovePreview(nest.id, moveId);
   const queryClient = useQueryClient();
@@ -186,7 +194,10 @@ export function RenameProvider({ children }: { children: ReactNode }) {
     const sent = ++attempt.current;
     update({ error: null, busy: true });
     start.mutate(
-      { from: shown.item.path, to: folder === "." ? name : `${folder}/${name}` },
+      {
+        from: seenPath(shown.item),
+        to: { folder: seenWith(shown.item, folder), name },
+      },
       {
         onSuccess: ({ id }) => {
           if (attempt.current === sent) setMoveId(id);
@@ -252,7 +263,8 @@ export function RenameProvider({ children }: { children: ReactNode }) {
   const onTaken = useCallback((run: Run, to: string) => {
     setRuns((all) => all.filter((other) => other.key !== run.key));
     const returnFocus = run.rename ? null : run.returnFocus;
-    setTaken((waiting) => [...waiting, { key: run.key, item: run.item, to, returnFocus }]);
+    const place = run.rename ? undefined : run.to;
+    setTaken((waiting) => [...waiting, { key: run.key, item: run.item, to, returnFocus, place }]);
   }, []);
   const answerTaken = (choice: MoveIfTaken | null) => {
     const question = taken[0];
@@ -260,9 +272,15 @@ export function RenameProvider({ children }: { children: ReactNode }) {
     setTaken((waiting) => waiting.filter((one) => one !== question));
     if (choice === null) return;
     const { item, to } = question;
+    // Reuse the destination’s original reading so the API can follow a folder that moved while the
+    // question was open. Core picks the new name for Keep both.
+    const place = question.place ?? {
+      folder: seenWith(item, parentPath(to)),
+      name: to.slice(to.lastIndexOf("/") + 1),
+    };
     setRuns((all) => [
       ...all,
-      { key: nextRun.current++, item, rename: false, to, ifTaken: choice },
+      { key: nextRun.current++, item, rename: false, to: place, ifTaken: choice },
     ]);
   };
 
@@ -399,13 +417,13 @@ function MoveRun({
     if (to === null || started.current) return;
     started.current = true;
     startMove.mutate(
-      { from: item.path, to, ifTaken },
+      { from: seenPath(item), to, ifTaken },
       {
         onSuccess: ({ id }) => setId(id),
         onError: (error) => end(null, requestError(error, false)),
       },
     );
-  }, [to, ifTaken, item.path, startMove, end]);
+  }, [to, ifTaken, item, startMove, end]);
 
   // Core can take a while to check a big folder's links: after a while, the toast says so.
   useEffect(() => {

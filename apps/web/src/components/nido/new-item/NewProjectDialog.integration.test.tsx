@@ -23,7 +23,8 @@ function answerCreates(answer: () => Response): unknown[] {
   return bodies;
 }
 
-const created = (path: string) => () => HttpResponse.json({ path }, { status: 201 });
+const created = (path: string) => () =>
+  HttpResponse.json({ path }, { status: 201, headers: { "nido-move-count": "made.1" } });
 
 /** Opens the Projects view's + and picks New project; answers the dialog and its Name field. */
 async function newProjectFromView() {
@@ -102,6 +103,7 @@ describe("the New project dialog", () => {
       expect(bodies).toEqual([{ kind: "project", folder: ".", name: "Kitchen", template }]),
     );
     await waitFor(() => expect(router.state.location.search).toEqual({ path: "Kitchen" }));
+    expect(router.state.location.state.seen).toBe("made.1");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
@@ -145,7 +147,13 @@ describe("the New project dialog", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     await waitFor(() =>
       expect(bodies).toEqual([
-        { kind: "project", folder: "inbox", name: "Kitchen", template: "general" },
+        {
+          kind: "project",
+          folder: "inbox",
+          folderSeen: "demo.0",
+          name: "Kitchen",
+          template: "general",
+        },
       ]),
     );
   });
@@ -248,6 +256,7 @@ describe("the Projects list's header", () => {
         {
           kind: "project",
           folder: "projects/general-project",
+          folderSeen: "demo.0",
           name: "Kitchen",
           template: "general",
         },

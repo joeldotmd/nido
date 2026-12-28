@@ -14,6 +14,7 @@ import { CenteredCard, fileVersion, type Size, type ViewerProps } from "./viewer
 import { svgSize } from "./zoom-math";
 import { ZoomViewer } from "./ZoomViewer";
 import { useEntryFor } from "../trash/trashed-place";
+import { useAddressSeen } from "../use-address-seen";
 
 /** The kinds the browser draws in Preview's frame; HTML too, where an API can seal it. */
 const FRAMED: ReadonlySet<PreviewKind> = new Set(["image", "svg", "pdf", "video", "audio"]);
@@ -211,6 +212,7 @@ export function PreviewViewer({
 }) {
   const { nest } = useWorkspace();
   const entryFor = useEntryFor();
+  const seen = useAddressSeen(item);
   const Viewer = item.preview && viewers[item.preview];
   if (!Viewer || !isFramed(item.preview, sealedHtml)) {
     return (
@@ -223,7 +225,7 @@ export function PreviewViewer({
     <PreviewFrame name={item.name}>
       <Viewer
         item={item}
-        src={rawUrl(nest.id, item.path, { entry: entryFor(item.path) })}
+        src={rawUrl(nest.id, item.path, { entry: entryFor(item.path), seen })}
         onDrawn={onDrawn}
       />
     </PreviewFrame>

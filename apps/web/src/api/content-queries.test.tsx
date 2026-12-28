@@ -16,6 +16,7 @@ import {
   usePages,
 } from "./content-queries";
 import { createNidoQueryClient } from "./query-client";
+import { readingOf } from "./readings";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -47,6 +48,34 @@ describe("content queries", () => {
       "/v1/nests/home-1/items?path=inbox%2Fa+b",
       "/v1/nests/home-1/items?path=.&showHidden=true",
     ]);
+  });
+
+  it("returns a new folder listing with the same row objects when only the reading changes", async () => {
+    const listing = {
+      parent: demoAnswers.byPath["inbox"],
+      items: [demoAnswers.byPath["inbox/quick-note.md"]],
+      hiddenCount: 0,
+      revision: "r",
+    };
+    let count = 3;
+    server.use(
+      http.get("/v1/nests/:nestId/items", () =>
+        HttpResponse.json(listing, { headers: { "nido-move-count": `run.${count}` } }),
+      ),
+    );
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useFolder("nest-1", "inbox"), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    const first = result.current.data!;
+    expect(readingOf(first)).toBe("run.3");
+
+    count = 4;
+    await queryClient.refetchQueries({ queryKey: contentKeys.folder("nest-1", "inbox") });
+    await waitFor(() => expect(result.current.data).not.toBe(first));
+    const second = result.current.data!;
+    expect(readingOf(second)).toBe("run.4");
+    expect(second.items[0]).toBe(first.items[0]);
+    expect(readingOf(second.items[0]!)).toBe("run.4");
   });
 
   it("doesn't search for a blank name", () => {

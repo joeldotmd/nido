@@ -18,6 +18,8 @@ import type { ReactNode } from "react";
 import { ApiError } from "@/api/api-client";
 import { isUploadIncomplete } from "@/api/api-guards";
 import { findUploadClashes, isStaleAfterUpload, sendUpload } from "@/api/upload-queries";
+import { readAgain } from "@/api/read-again";
+import { freshPath, seenPath, withFreshPaths } from "@/api/readings";
 import { useSettings } from "@/settings/settings-context";
 import { useMediaQuery } from "../use-media-query";
 import { useWorkspace } from "../workspace-context";
@@ -139,15 +141,21 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       const folderName = folder.path === "." ? nest.displayName : folder.name;
       const kinds = new Map(picked.items.map((item) => [item.name, item.kind]));
       const id = `upload-${nextToastId++}`;
+      // Send the folder’s reading with both the name conflict check and the upload. If the API
+      // rejects the path, refresh the folder for the next attempt.
+      const at = seenPath(folder);
+      const send = <T,>(write: (now: typeof at) => Promise<T>) =>
+        withFreshPaths(nest.id, [at], readAgain, ([now]) => write(now!));
       const reload = (paths: readonly string[]) =>
         queryClient.invalidateQueries({
-          predicate: ({ queryKey }) => isStaleAfterUpload(nest.id, folder.path, paths, queryKey),
+          predicate: ({ queryKey }) =>
+            isStaleAfterUpload(nest.id, freshPath(nest.id, at).path, paths, queryKey),
         });
 
       const choices: Record<string, UploadChoice> = {};
       let clashes;
       try {
-        clashes = asks ? await findUploadClashes(nest.id, folder.path, picked.items) : [];
+        clashes = asks ? await send((now) => findUploadClashes(nest.id, now, picked.items)) : [];
       } catch (error) {
         showUploadError(id, error);
         return;
@@ -160,7 +168,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         const entries = picked.entries.filter((entry) => choices[topName(entry.path)] !== "cancel");
         showUploading(id, sent, folderName);
         try {
-          const result = await sendUpload(nest.id, folder.path, choices, entries);
+          const result = await send((now) => sendUpload(nest.id, now, choices, entries));
           const landed = result.items.filter((item) => item.outcome !== "cancelled");
           showUploaded(
             id,

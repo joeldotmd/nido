@@ -86,6 +86,10 @@ export class SaveQueue<Changes, Start extends SaveStart> {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #saving = false;
   #saveWhenBack = false;
+  /** Writes `between` runs now and waiting; no save starts while there are any. */
+  #holds = 0;
+  /** Settles when the save on its way has its answer. */
+  #answered: Promise<void> = Promise.resolve();
   #failed = false;
   #error: unknown = null;
   /** Tries after the last failure that went through; 0 when the last save did. */
@@ -136,7 +140,7 @@ export class SaveQueue<Changes, Start extends SaveStart> {
    * nothing unsaved.
    */
   saveNow(): void {
-    if (this.#saving) {
+    if (this.#saving || this.#holds > 0) {
       this.#saveWhenBack = true;
       return;
     }
@@ -183,6 +187,25 @@ export class SaveQueue<Changes, Start extends SaveStart> {
     return true;
   }
 
+  /**
+   * Wait for the current text save before running `write`. Hold new text saves until it settles.
+   * Send queued edits against their original revision so Core can merge them with the change.
+   */
+  async between<T>(write: () => Promise<T>): Promise<T> {
+    this.#holds++;
+    clearTimeout(this.#timer);
+    try {
+      while (this.#saving) await this.#answered;
+      return await write();
+    } finally {
+      this.#holds--;
+      if (this.#holds === 0) {
+        if (this.#saveWhenBack) void this.#send();
+        else this.#schedule();
+      }
+    }
+  }
+
   /** The state to show; the same object until it changes, as `useSyncExternalStore` needs. */
   getState = (): SaveQueueState => this.#state;
 
@@ -193,7 +216,7 @@ export class SaveQueue<Changes, Start extends SaveStart> {
 
   #schedule(): void {
     clearTimeout(this.#timer);
-    if (this.#saving || this.#firstChangeAt === null) return;
+    if (this.#saving || this.#holds > 0 || this.#firstChangeAt === null) return;
     const due = Math.min(
       this.#lastChangeAt + SAVE_AFTER_PAUSE_MS,
       this.#firstChangeAt + SAVE_AT_LEAST_EVERY_MS,
@@ -223,6 +246,10 @@ export class SaveQueue<Changes, Start extends SaveStart> {
   async #send(): Promise<void> {
     clearTimeout(this.#timer);
     const sent = this.#unsaved;
+    if (this.#holds > 0) {
+      if (sent !== null) this.#saveWhenBack = true;
+      return;
+    }
     if (this.#saving || sent === null) return;
     this.#clearRetry();
     this.#unsaved = null;
@@ -230,6 +257,8 @@ export class SaveQueue<Changes, Start extends SaveStart> {
     this.#firstChangeAt = null;
     this.#saveWhenBack = false;
     this.#saving = true;
+    let answered = () => {};
+    this.#answered = new Promise((done) => (answered = done));
     this.#update();
 
     let failure: { error: unknown } | null = null;
@@ -249,6 +278,7 @@ export class SaveQueue<Changes, Start extends SaveStart> {
     } finally {
       this.#saving = false;
       this.#sending = null;
+      answered();
     }
 
     // A change made during the save is sent on its own timing. A failure waits for its timer, or

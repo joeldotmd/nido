@@ -1,4 +1,5 @@
 import { createContext, type ReactNode } from "react";
+import type { SeenPath } from "@/api/readings";
 
 /**
  * The Explorer's name field for a new item while it's open. The tree draws `entry` first in
@@ -18,12 +19,12 @@ export type NewItemField = {
 export const NewItemFieldContext = createContext<NewItemField | null>(null);
 
 /**
- * Starts the Explorer's name field for a new folder or file in `folder`, a Nest path. Closing the
- * field gives focus back to `returnFocus`, or else to "New".
+ * Open the Explorer name field for a new folder or file using the path and reading in `folder`.
+ * When the field closes, return focus to `returnFocus` or, by default, to "New".
  */
 export type NewItemNamingStart = (
   kind: "folder" | "file",
-  folder: string,
+  folder: SeenPath,
   returnFocus?: HTMLElement | null,
 ) => void;
 

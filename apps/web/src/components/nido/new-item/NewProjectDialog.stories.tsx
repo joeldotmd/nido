@@ -44,7 +44,7 @@ const meta = {
     ),
     withWorkspace,
   ],
-  args: { folder: ".", open: true, onOpenChange, returnFocus: null },
+  args: { folder: { path: ".", seen: null }, open: true, onOpenChange, returnFocus: null },
   beforeEach: () => {
     onOpenChange.mockClear();
   },
@@ -79,7 +79,7 @@ export const PhoneDark: Story = { ...Phone, globals: { ...Phone.globals, theme: 
 
 /** Started in a folder, Location is that folder. */
 export const InFolder: Story = {
-  args: { folder: "inbox" },
+  args: { folder: { path: "inbox", seen: null } },
   play: async () => {
     const shown = await dialog();
     await expect(

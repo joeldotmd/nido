@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoItem } from "../../../.storybook/demo-items";
 import { storyWorkspace } from "../../../.storybook/story-router";
+import { readNow } from "@/test/move-labels";
 import { ItemActionsMenu } from "./ItemActionsMenu";
 import { WorkspaceContext } from "./workspace-context";
 
@@ -14,7 +15,7 @@ async function menuRows({ inNest = false } = {}) {
     <ItemActionsMenu
       label="More actions"
       onShowDetails={() => undefined}
-      item={demoItem("resources/samples")}
+      item={readNow(demoItem("resources/samples"))}
       barActions
       link={() => "/n/samples"}
     />

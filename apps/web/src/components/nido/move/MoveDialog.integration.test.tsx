@@ -89,6 +89,11 @@ async function openMove(address = samples, name = "notes.txt", menu = `More acti
 
 /** Moving notes.txt up to `resources`, as the API answers it. */
 const moved = <T extends MovePreview>(preview: T): T => ({ ...preview, ...moveNotes });
+/**
+ * Send the reading for `notes.txt` with the source path and the picker’s reading with the
+ * destination.
+ */
+const sent = { from: moveNotes.from, fromSeen: "demo.0", to: moveNotes.to, toSeen: "demo.0" };
 
 describe("Move", () => {
   it("opens with the item's folder picked and focused, and Move off until another is picked", async () => {
@@ -127,7 +132,14 @@ describe("Move", () => {
     fireEvent.click(button(dialog, "Move"));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Move" })).toBeNull());
     await waitFor(() =>
-      expect(started).toEqual([{ from: "resources/samples/notes.txt", to: "resources/notes.txt" }]),
+      expect(started).toEqual([
+        {
+          from: "resources/samples/notes.txt",
+          fromSeen: "demo.0",
+          to: "resources/notes.txt",
+          toSeen: "demo.0",
+        },
+      ]),
     );
 
     const toastTitle = await screen.findByText(/^Moved/, {}, { timeout: 3000 });
@@ -186,7 +198,9 @@ describe("Move", () => {
     fireEvent.click(top!);
     fireEvent.click(button(dialog, "Move"));
     await waitFor(() =>
-      expect(started).toEqual([{ from: "resources/samples/notes.txt", to: "notes.txt" }]),
+      expect(started).toEqual([
+        { from: "resources/samples/notes.txt", fromSeen: "demo.0", to: "notes.txt" },
+      ]),
     );
   });
 
@@ -282,10 +296,7 @@ describe("Move", () => {
       expect(await screen.findByText(/^Moved/, {}, { timeout: 3000 })).toHaveTextContent(
         "Moved resources/samples/notes.txt to resources/notes (2).txt",
       );
-      expect(started).toEqual([
-        { from: moveNotes.from, to: moveNotes.to },
-        { from: moveNotes.from, to: moveNotes.to, ifTaken: "keep-both" },
-      ]);
+      expect(started).toEqual([{ ...sent }, { ...sent, ifTaken: "keep-both" }]);
       expect(runs).toEqual([{ confirmed: true }]);
       expect(screen.queryByText(/to trash$/)).toBeNull();
     });
@@ -326,7 +337,7 @@ describe("Move", () => {
           { timeout: 3000 },
         );
       await findMessage("Moved resources/samples/notes.txt to resources/notes.txt");
-      expect(started.at(-1)).toEqual({ ...moveNotes, ifTaken: "replace" });
+      expect(started.at(-1)).toEqual({ ...sent, ifTaken: "replace" });
       const message = await findMessage("Moved resources/notes.txt to trash");
       fireEvent.click(within(message).getByRole("button", { name: "Undo" }));
       await waitFor(() => expect(restores).toEqual([replaced.id]));

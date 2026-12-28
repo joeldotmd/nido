@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { demoAnswers } from "@/demo/demo-answers";
+import { DataSourceProvider } from "@/api/data-source";
 import { SettingsContext } from "@/settings/settings-context";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import { demoItem } from "../../../.storybook/demo-items";
@@ -28,7 +29,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A demo Nest page in Tiptap, under its title, read-only for now: a Nido page's `title:`, or one made from its name. A plain Markdown file has no title and starts with its own text, its name being in the tab and the breadcrumb. Paragraphs, headings, lists, quotes, code, and callouts' titles and bodies can be typed in and save themselves (the demo stores nothing); a callout's label opens a menu of its kinds. Code shows in plain DOM blocks (`CodeView`), colored as a chat reply's code is once its grammar, or Shiki, loads. A colon fence named after a callout kind (`:::{note}`) is a callout; any other name shows as a plain block with its name as the label. HTML, footnotes, fences whose body is code or data and fences left open show as their source, typed in as plain text under a label naming their kind. Metadata that can't be read gets a notice above the body. Links to items open them, and broken links say why. A page above the `pages.warnAboveBlocks` setting first offers Open anyway or Open in Source mode. These stories also cover PageEditor, which draws the page.",
+          "A demo Nest page in Tiptap, under its title: a Nido page's `title:`, or one made from its name. Where Nido can change the page's files, the title is a field: Enter saves it and moves to the text, Escape puts it back, clicking away saves it, and a taken name says why under it. These stories can't change files, so their title is a heading, except where a story says otherwise. A plain Markdown file has no title and starts with its own text, its name being in the tab and the breadcrumb. Paragraphs, headings, lists, quotes, code, and callouts' titles and bodies can be typed in and save themselves (the demo stores nothing); a callout's label opens a menu of its kinds. Code shows in plain DOM blocks (`CodeView`), colored as a chat reply's code is once its grammar, or Shiki, loads. A colon fence named after a callout kind (`:::{note}`) is a callout; any other name shows as a plain block with its name as the label. HTML, footnotes, fences whose body is code or data and fences left open show as their source, typed in as plain text under a label naming their kind. Metadata that can't be read gets a notice above the body. Links to items open them, and broken links say why. A page above the `pages.warnAboveBlocks` setting first offers Open anyway or Open in Source mode. These stories also cover PageEditor, which draws the page.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -172,6 +173,63 @@ export const BrokenMetadata: Story = {
 
 export const ProjectPage: Story = {
   args: { item: demoItem("projects/general-project"), title: "general-project" },
+};
+
+/** Pressing Enter saves the title and moves the cursor into the page body. */
+export const EditableTitle: Story = {
+  args: { item: demoItem("resources/manual-page"), title: "manual-page" },
+  decorators: [
+    (Story) => (
+      <DataSourceProvider liveChanges={false} sealedHtml={false} moves>
+        <Story />
+      </DataSourceProvider>
+    ),
+  ],
+  parameters: {
+    demoHandlers: [
+      http.post("/v1/nests/:nestId/items/title", () =>
+        HttpResponse.json({ path: "resources/trip-plan", moved: true, changeId: "change-1" }),
+      ),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = await canvas.findByRole("textbox", { name: "Title" });
+    await expect(title).toHaveValue("Manual Page");
+    await expect(title.closest("h1")).toHaveClass("nido-page-title");
+  },
+};
+
+/** If the folder name is taken, keep the typed title and show the reason below it. */
+export const TitleNameTaken: Story = {
+  args: EditableTitle.args,
+  decorators: EditableTitle.decorators,
+  parameters: {
+    demoHandlers: [
+      http.post("/v1/nests/:nestId/items/title", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "name-taken",
+              message:
+                "Unable to rename `resources/manual-page`: an item named `samples` already exists in this folder",
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = await canvas.findByRole("textbox", { name: "Title" });
+    await userEvent.clear(title);
+    await userEvent.type(title, "Samples{Enter}");
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "An item with this name already exists in this folder.",
+    );
+    await expect(title).toHaveValue("Samples");
+  },
 };
 
 /** A plain Markdown file: no title, it starts with its own text. */

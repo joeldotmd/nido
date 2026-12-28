@@ -9,21 +9,25 @@ import type {
 import { apiSend, apiSendForm } from "./api-client";
 import { isUploadClashes, isUploadResult } from "./api-guards";
 import { nestPath } from "./content-queries";
+import { seenField, type SeenPath } from "./readings";
 import { isStaleAfter } from "./nest-changes";
 
 /** A file to upload: where it goes, relative to the folder it's uploaded into, and its bytes. */
 export type UploadEntry = { path: string; file: File };
 
-/** Which of `items`' names are taken in `folder`, Nest-relative (`.` for the top level). */
+/**
+ * Which of `items`' names are taken in `folder`, Nest-relative (`.` for the top level), sent with
+ * the folder's reading.
+ */
 export async function findUploadClashes(
   nestId: string,
-  folder: string,
+  folder: SeenPath,
   items: UploadItem[],
 ): Promise<UploadClash[]> {
   const answer = await apiSend(
     "POST",
     nestPath(nestId, "/uploads/clashes"),
-    { folder, items },
+    { folder: folder.path, ...seenField(folder, "folderSeen"), items },
     isUploadClashes,
   );
   return answer.clashes;
@@ -32,12 +36,13 @@ export async function findUploadClashes(
 /** The order matters: the API reads the `plan` first, then a `path` before each `file`. */
 export function sendUpload(
   nestId: string,
-  folder: string,
+  folder: SeenPath,
   choices: Record<string, UploadChoice>,
   entries: UploadEntry[],
 ): Promise<UploadResult> {
   const form = new FormData();
-  form.append("plan", JSON.stringify({ folder, choices, folders: [] }));
+  const plan = { folder: folder.path, ...seenField(folder, "folderSeen"), choices, folders: [] };
+  form.append("plan", JSON.stringify(plan));
   for (const { path, file } of entries) {
     form.append("path", path);
     form.append("file", file);

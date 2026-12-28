@@ -7,6 +7,7 @@ import { useWorkspace } from "../workspace-context";
 import { sealedPageHolder } from "./sealed-page";
 import { SealedPageNotice } from "./SealedPageNotice";
 import { useEntryFor } from "../trash/trashed-place";
+import { useAddressSeen } from "../use-address-seen";
 
 /** The least time between two returns, so a file that navigates as soon as it loads can't spin. */
 const RETURN_GAP_MS = 1000;
@@ -49,6 +50,7 @@ function returnOnNavigation(event: SyntheticEvent<HTMLIFrameElement>) {
 export function HtmlViewer({ item, onLoad }: { item: ItemSummary; onLoad?(): void }) {
   const { nest } = useWorkspace();
   const entryFor = useEntryFor();
+  const seen = useAddressSeen(item);
   const { snapshot } = useSettings();
   // The version of the file that tried to leave, so another file or a change starts without it.
   const [leftFrom, setLeftFrom] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export function HtmlViewer({ item, onLoad }: { item: ItemSummary; onLoad?(): voi
   // `sandbox` and the file's policy both apply, so the stricter one wins.
   const runScripts = snapshot !== null && htmlScriptsInEffect(snapshot) === "run";
   const page = new URL(
-    sealedHtmlUrl(nest.id, item.path, { entry: entryFor(item.path) }),
+    sealedHtmlUrl(nest.id, item.path, { entry: entryFor(item.path), seen }),
     window.location.href,
   );
   const holder = sealedPageHolder(page, { title: item.name, runScripts });

@@ -336,11 +336,13 @@ describe("PreviewMode", () => {
   it("shows an HTML file as a file card where no API can seal it, as on /demo", () => {
     const path = "resources/samples/sample.html";
     render(
-      <DataSourceProvider liveChanges={false} sealedHtml={false} moves={false}>
-        <WorkspaceContext value={workspace}>
-          <PreviewMode item={demoItem(path)} title="sample.html" />
-        </WorkspaceContext>
-      </DataSourceProvider>,
+      <QueryClientProvider client={createNidoQueryClient()}>
+        <DataSourceProvider liveChanges={false} sealedHtml={false} moves={false}>
+          <WorkspaceContext value={workspace}>
+            <PreviewMode item={demoItem(path)} title="sample.html" />
+          </WorkspaceContext>
+        </DataSourceProvider>
+      </QueryClientProvider>,
     );
     expect(screen.queryByTitle("sample.html")).toBeNull();
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute(
@@ -391,20 +393,23 @@ function knownFile(path: string): KnownItem {
 /** Shows `path` loading in Preview mode, its title known or not; `arrive` shows it loaded. */
 function showLoading(path: string, { title = true, sealedHtml = true } = {}) {
   const item = demoItem(path);
+  const queryClient = createNidoQueryClient();
   const view = (loaded: boolean) => (
-    <DataSourceProvider liveChanges={false} sealedHtml={sealedHtml} moves={false}>
-      <SettingsContext value={{ connection: "live", snapshot: null, ready: true }}>
-        <WorkspaceContext value={workspace}>
-          <TooltipProvider>
-            <PreviewMode
-              item={loaded ? item : null}
-              known={knownFile(path)}
-              title={title ? item.name : null}
-            />
-          </TooltipProvider>
-        </WorkspaceContext>
-      </SettingsContext>
-    </DataSourceProvider>
+    <QueryClientProvider client={queryClient}>
+      <DataSourceProvider liveChanges={false} sealedHtml={sealedHtml} moves={false}>
+        <SettingsContext value={{ connection: "live", snapshot: null, ready: true }}>
+          <WorkspaceContext value={workspace}>
+            <TooltipProvider>
+              <PreviewMode
+                item={loaded ? item : null}
+                known={knownFile(path)}
+                title={title ? item.name : null}
+              />
+            </TooltipProvider>
+          </WorkspaceContext>
+        </SettingsContext>
+      </DataSourceProvider>
+    </QueryClientProvider>
   );
   const { container, rerender } = render(view(false));
   return { container, arrive: () => rerender(view(true)) };

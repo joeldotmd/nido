@@ -14,6 +14,7 @@ import { useShowHidden } from "./use-show-hidden";
 import { viewportClass } from "./viewport";
 import { FIXED_TAB_KEYS, useWorkspace } from "./workspace-context";
 import { WorkspacePage } from "./WorkspacePage";
+import { NEST_TOP } from "@/api/readings";
 
 /**
  * The Pages context's home view: the Nest's Pages by their titles, grouped by the folder they're
@@ -70,7 +71,7 @@ export function PagesView() {
           ))
         )}
         <AddButton>
-          <NewItemRows Item={DropdownMenuItem} actions={{ "new-page": () => newPage(".") }} />
+          <NewItemRows Item={DropdownMenuItem} actions={{ "new-page": () => newPage(NEST_TOP) }} />
         </AddButton>
       </div>
     </WorkspacePage>

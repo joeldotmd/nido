@@ -9,6 +9,7 @@ import { TreeStatusRow } from "../SidebarTree";
 import { useSidebarRows, type SidebarRow } from "../use-sidebar-rows";
 import { useWorkspace } from "../workspace-context";
 import { useNavRowHeight } from "../use-nav-row-height";
+import { NEST_TOP, seenPath, type SeenPath } from "@/api/readings";
 
 /** The Nest's top, then its folders a level below it. */
 type PickerRow = { type: "top"; depth: 0 } | SidebarRow;
@@ -38,7 +39,8 @@ export function FolderPicker({
   labelledBy,
 }: {
   selected: string;
-  onSelect(path: string): void;
+  /** Pass the selected folder and the reading from its list. */
+  onSelect(folder: SeenPath): void;
   labelledBy: string;
 }) {
   const { nest } = useWorkspace();
@@ -126,7 +128,7 @@ export function FolderPicker({
                     icon={<ItemIcon kind="container" path="." ownIcon={nest.icon} />}
                     active={selected === "."}
                     aria-pressed={selected === "."}
-                    onClick={() => onSelect(".")}
+                    onClick={() => onSelect(NEST_TOP)}
                   />
                 ) : row.type === "item" ? (
                   <SidebarEntry
@@ -142,7 +144,7 @@ export function FolderPicker({
                     }
                     active={row.item.path === selected}
                     aria-pressed={row.item.path === selected}
-                    onClick={() => onSelect(row.item.path)}
+                    onClick={() => onSelect(seenPath(row.item))}
                     expand={
                       // Opened, a folder with no folders inside has nothing to show or hide.
                       openAndEmpty(rows, virtualRow.index)

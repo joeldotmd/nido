@@ -59,12 +59,15 @@ const notFoundMessages: Record<string, string> = {
 const peek = <T>(answers: PerPeek<T>, url: URL) =>
   url.searchParams.get("showHidden") === "true" ? answers.withHidden : answers.shown;
 
+/** Demo items never move. Label item responses `demo.0` so the app can verify their paths. */
+const unmoved = { headers: { "nido-move-count": "demo.0" } };
+
 /** Answers `answer(url)` for the demo Nest; anything it doesn't know, or another Nest, is 404. */
 function nestAnswer(answer: (url: URL) => object | undefined): HttpResponseResolver {
   return ({ request, params }) => {
     if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
     const body = answer(new URL(request.url));
-    return body ? HttpResponse.json(body) : notFound();
+    return body ? HttpResponse.json(body, unmoved) : notFound();
   };
 }
 
@@ -435,11 +438,16 @@ export const demoHandlers = [
   ),
   http.get("/v1/items", ({ request }) => {
     const ids = new URL(request.url).searchParams.get("ids")?.split(",") ?? [];
-    const items = Object.fromEntries(ids.map((id) => [id, demoAnswers.byId[id] ?? null]));
-    return HttpResponse.json({ items });
+    const items = Object.fromEntries(
+      ids.map((id) => {
+        const details = demoAnswers.byId[id];
+        return [id, details ? { ...details, seen: unmoved.headers["nido-move-count"] } : null];
+      }),
+    );
+    return HttpResponse.json({ items }, unmoved);
   }),
   http.get("/v1/items/:id", ({ params }) => {
     const details = typeof params.id === "string" ? demoAnswers.byId[params.id] : undefined;
-    return details ? HttpResponse.json(details) : notFound("item-not-found");
+    return details ? HttpResponse.json(details, unmoved) : notFound("item-not-found");
   }),
 ];

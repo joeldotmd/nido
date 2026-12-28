@@ -160,7 +160,9 @@ describe("what the New rows make", () => {
     const router = renderNido(nest);
     await rightClick(await listRow("inbox"));
     fireEvent.click(screen.getByRole("menuitem", { name: "New page" }));
-    await waitFor(() => expect(bodies).toEqual([{ kind: "page", folder: "inbox" }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ kind: "page", folder: "inbox", folderSeen: "demo.0" }]),
+    );
     await waitFor(() => expect(router.state.location.search).toEqual({ path: "inbox/Untitled" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -183,7 +185,9 @@ describe("what the New rows make", () => {
     fireEvent.change(field, { target: { value: "photos" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() =>
-      expect(bodies).toEqual([{ kind: "folder", folder: "inbox", name: "photos" }]),
+      expect(bodies).toEqual([
+        { kind: "folder", folder: "inbox", folderSeen: "demo.0", name: "photos" },
+      ]),
     );
   });
 
@@ -228,7 +232,12 @@ describe("what the New rows make", () => {
     fireEvent.submit(field.closest("form")!);
     await waitFor(() =>
       expect(bodies).toEqual([
-        { kind: "file", folder: "projects/general-project", name: "plan.txt" },
+        {
+          kind: "file",
+          folder: "projects/general-project",
+          folderSeen: "demo.0",
+          name: "plan.txt",
+        },
       ]),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -263,7 +272,9 @@ describe("what the New rows make", () => {
     fireEvent.change(field, { target: { value: "visits" } });
     fireEvent.submit(field.closest("form")!);
     await waitFor(() =>
-      expect(bodies).toEqual([{ kind: "folder", folder: "areas/health", name: "visits" }]),
+      expect(bodies).toEqual([
+        { kind: "folder", folder: "areas/health", folderSeen: "demo.0", name: "visits" },
+      ]),
     );
   });
 });
@@ -302,7 +313,13 @@ describe("New project in the New menus", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     await waitFor(() =>
       expect(bodies).toEqual([
-        { kind: "project", folder: "inbox", name: "Kitchen", template: "general" },
+        {
+          kind: "project",
+          folder: "inbox",
+          folderSeen: "demo.0",
+          name: "Kitchen",
+          template: "general",
+        },
       ]),
     );
   });
@@ -363,7 +380,9 @@ describe("the Explorer's New", () => {
     const bodies = answerCreates("inbox/Untitled");
     const router = renderNido(address("inbox", "d"));
     fireEvent.click(within(await openNew()).getByRole("menuitem", { name: "Page" }));
-    await waitFor(() => expect(bodies).toEqual([{ kind: "page", folder: "inbox" }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ kind: "page", folder: "inbox", folderSeen: "demo.0" }]),
+    );
     await waitFor(() => expect(router.state.location.search).toEqual({ path: "inbox/Untitled" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

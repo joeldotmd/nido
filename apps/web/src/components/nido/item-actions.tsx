@@ -18,6 +18,8 @@ import { holdsItems } from "./upload/picked-files";
 import { useUploads } from "./upload/UploadProvider";
 import { isMacPlatform } from "./use-show-hidden";
 import { WorkspaceContext } from "./workspace-context";
+import { readingOf } from "@/api/readings";
+import { checkedDownload } from "./checked-download";
 
 /**
  * Every action on an item, by ID. Share isn't available yet; Favorite and History do nothing yet.
@@ -136,11 +138,12 @@ export function useDownloadAddress(item: ItemSummary | null | undefined) {
   const { moves } = useDataSource();
   const entry = useEntryFor()(item?.path ?? "");
   if (!item || !workspace) return undefined;
+  const seen = readingOf(item);
   if (item.size !== null) {
-    return rawUrl(workspace.nest.id, item.path, { download: true, entry });
+    return rawUrl(workspace.nest.id, item.path, { download: true, entry, seen });
   }
   return moves && holdsItems(item) && entry === undefined
-    ? archiveUrl(workspace.nest.id, item.path)
+    ? archiveUrl(workspace.nest.id, item.path, { seen })
     : undefined;
 }
 
@@ -311,7 +314,7 @@ export function ItemActionRows({
           </Item>
         ) : (
           <Item key={id} asChild>
-            <a href={action.download} download>
+            <a href={action.download} download onClick={checkedDownload}>
               {content}
             </a>
           </Item>

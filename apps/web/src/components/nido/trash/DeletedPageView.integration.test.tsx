@@ -141,6 +141,9 @@ describe("a Page deleted outside Nido while it's open", firstPageTest, () => {
     expect(restores).toEqual([
       {
         path,
+        // Restore with the page’s original reading so the API can find its parent folder after a
+        // move.
+        seen: "demo.0",
         id,
         startText: loaded.text,
         startBom: false,

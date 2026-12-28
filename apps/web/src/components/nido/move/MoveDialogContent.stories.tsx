@@ -104,7 +104,10 @@ export const PickFolder: Story = {
   play: async ({ args }) => {
     const destination = await within(document.body).findByRole("list", { name: "Destination" });
     await userEvent.click(await within(destination).findByRole("button", { name: "inbox" }));
-    await expect(args.onFolderChange).toHaveBeenCalledWith("inbox");
+    // The selected folder keeps the reading from the picker’s list.
+    await expect(args.onFolderChange).toHaveBeenCalledWith(
+      expect.objectContaining({ path: "inbox", seen: "demo.0" }),
+    );
     const archive = within(destination).getByRole("button", { name: "archive contents" });
     await userEvent.click(archive);
     await expect(archive).toHaveAttribute("aria-expanded", "true");

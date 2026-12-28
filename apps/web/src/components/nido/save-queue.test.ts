@@ -85,6 +85,61 @@ describe("SaveQueue", () => {
     expect(queue.start).toBe(saved);
   });
 
+  it("runs a write between saves: after the one on its way, with none starting meanwhile", async () => {
+    const { save, calls } = fakeSave();
+    const queue = new SaveQueue(loaded, save);
+    const order: string[] = [];
+    let finishWrite = () => {};
+
+    queue.change("a");
+    vi.advanceTimersByTime(SAVE_AFTER_PAUSE_MS);
+    expect(calls).toHaveLength(1);
+    const written = queue.between(async () => {
+      order.push("write");
+      await new Promise<void>((done) => (finishWrite = done));
+      return "titled";
+    });
+    await settle();
+    // The save on its way comes first.
+    expect(order).toEqual([]);
+
+    calls[0]?.answer({ revision: "r2", text: "a" });
+    await settle();
+    expect(order).toEqual(["write"]);
+
+    // A change made during the write waits for it, past its 1s and Ctrl/⌘+S.
+    queue.change("ab");
+    vi.advanceTimersByTime(SAVE_AT_LEAST_EVERY_MS);
+    queue.saveNow();
+    await settle();
+    expect(calls).toHaveLength(1);
+
+    finishWrite();
+    expect(await written).toBe("titled");
+    await settle();
+    expect(calls.map((call) => call.changes)).toEqual(["a", "ab"]);
+  });
+
+  it("runs a write at once when nothing is saving, and saves a change after it on its own timing", async () => {
+    const { save, calls } = fakeSave();
+    const queue = new SaveQueue(loaded, save);
+    const written = queue.between(async () => "titled");
+    queue.change("a");
+    expect(await written).toBe("titled");
+    expect(calls).toHaveLength(0);
+    vi.advanceTimersByTime(SAVE_AFTER_PAUSE_MS);
+    expect(calls.map((call) => call.changes)).toEqual(["a"]);
+  });
+
+  it("starts saving again after a write that fails", async () => {
+    const { save, calls } = fakeSave();
+    const queue = new SaveQueue(loaded, save);
+    queue.change("a");
+    await expect(queue.between(() => Promise.reject(new Error("taken")))).rejects.toThrow("taken");
+    vi.advanceTimersByTime(SAVE_AFTER_PAUSE_MS);
+    expect(calls.map((call) => call.changes)).toEqual(["a"]);
+  });
+
   it("gives what's unsaved, also while a save sends it, and after it fails", async () => {
     const { save, calls } = fakeSave();
     const queue = new SaveQueue(loaded, save);

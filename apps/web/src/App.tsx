@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { DataSourceProvider } from "@/api/data-source";
 import { useHomeAnswer } from "@/api/home-query";
 import { createNidoQueryClient } from "@/api/query-client";
+import { refreshWhenRefused } from "@/api/title-queries";
 import { AppearanceProvider } from "@/appearance/AppearanceProvider";
 import { rememberedTheme, rememberTheme } from "@/appearance/remembered-theme";
 import {
@@ -124,6 +125,8 @@ function AppContent({ isDemo, startDemo }: { isDemo: boolean; startDemo: () => P
 export function App({ startDemo = loadAndStartDemo }: { startDemo?: () => Promise<void> }) {
   const isDemo = isDemoPath(window.location.pathname);
   const [queryClient] = useState(createNidoQueryClient);
+  // Refresh the Nest's lists when the app can't verify a path.
+  useEffect(() => refreshWhenRefused(queryClient), [queryClient]);
   return (
     <QueryClientProvider client={queryClient}>
       <SettingsProvider>

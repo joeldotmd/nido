@@ -11,14 +11,16 @@ import {
   cn,
 } from "@nido/ui";
 import { useCreateItem } from "@/api/create-queries";
+import { readingOf } from "@/api/readings";
 import { pathLink } from "@/routes/item-address";
 import { InlineCodeText } from "../InlineCodeText";
 import { useOpenInWorkspace } from "../open-item";
 import { useWorkspace } from "../workspace-context";
 import { createError, NEW_NAME_HAS_SLASH } from "./new-item-sentences";
+import type { SeenPath } from "@/api/readings";
 
-/** What the dialog makes, and the Nest path of the folder it goes in. */
-export type NewItemNaming = { kind: "folder" | "file"; folder: string };
+/** The kind of item to create and its destination folder with the folder's reading. */
+export type NewItemNaming = { kind: "folder" | "file"; folder: SeenPath };
 
 const TITLES = { folder: "New folder", file: "New file" } as const;
 
@@ -60,16 +62,20 @@ export function NewItemDialog({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!canCreate) return;
-    const asked = { kind: naming.kind, folder: naming.folder, name };
-    create.mutate(asked, {
-      onSuccess: ({ path }) => {
-        onOpenChange(false);
-        openInWorkspace({ path }, pathLink(nestParam, path));
-        onOpened?.();
+    const asked = { kind: naming.kind, folder: naming.folder.path, name };
+    create.mutate(
+      { ...asked, folder: naming.folder },
+      {
+        onSuccess: (created) => {
+          const { path } = created;
+          onOpenChange(false);
+          openInWorkspace({ path }, pathLink(nestParam, path, readingOf(created)));
+          onOpened?.();
+        },
+        onError: (failure) =>
+          setRefusal(createError(failure, { ...asked, nestName: nest.displayName })),
       },
-      onError: (failure) =>
-        setRefusal(createError(failure, { ...asked, nestName: nest.displayName })),
-    });
+    );
   };
 
   return (

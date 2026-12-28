@@ -35,6 +35,8 @@ import { useIdleControls } from "./use-idle-controls";
 import type { ZoomPreset } from "./ZoomField";
 import { stepScale, zoomPercent, type Size } from "./zoom-math";
 import { useEntryFor } from "../trash/trashed-place";
+import { useAddressSeen } from "../use-address-seen";
+import { checkedDownload } from "../checked-download";
 
 /** How a PDF's zoom follows the area: a fit mode, or null for a set zoom. */
 type PdfFit = "fit-width-up-to-125" | "fit" | "fit-width";
@@ -213,6 +215,7 @@ function PdfReader({
 
   const { nest } = useWorkspace();
   const entryFor = useEntryFor();
+  const seen = useAddressSeen(item);
   const tabPlace = useTabPart(pdfPlaces, item.id ?? item.path);
   const frame = usePreviewFrame();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -650,7 +653,11 @@ function PdfReader({
   }, [pagesElement]);
 
   const shown = (id: PdfControlId) => !compact && shownControls.includes(id);
-  const downloadUrl = rawUrl(nest.id, item.path, { download: true, entry: entryFor(item.path) });
+  const downloadUrl = rawUrl(nest.id, item.path, {
+    download: true,
+    entry: entryFor(item.path),
+    seen,
+  });
 
   const pageButton = (direction: 1 | -1) => (
     <InfoTooltip
@@ -713,7 +720,7 @@ function PdfReader({
       {shown("download") && (
         <InfoTooltip label="Download" side={tooltipSide}>
           <Button variant="ghost" size="icon-control" asChild>
-            <a href={downloadUrl} download aria-label="Download">
+            <a href={downloadUrl} download aria-label="Download" onClick={checkedDownload}>
               <UiIcon icon="ui.viewer.download" size={16} />
             </a>
           </Button>
@@ -743,7 +750,7 @@ function PdfReader({
       )}
       {hidden("download") && (
         <DropdownMenuItem asChild>
-          <a href={downloadUrl} download>
+          <a href={downloadUrl} download onClick={checkedDownload}>
             Download
           </a>
         </DropdownMenuItem>
