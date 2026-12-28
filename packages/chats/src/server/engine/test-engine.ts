@@ -55,6 +55,7 @@ const engine = new ChatsEngine({
     start: (cwd) =>
       startAgentProcess({ ...fakeAgentCommand(script, protocol), cwd, log: () => {} }),
     answers: { "allow-once": "allow-once", deny: "reject" },
+    riskyModes: [],
   }),
   clientInfo,
   log: () => {},

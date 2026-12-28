@@ -174,6 +174,11 @@ export const fakeAgentScripts = {
     { type: "mode", mode: "acceptEdits" },
     { type: "say", chunks: ["I edit without asking now."] },
   ],
+  /** The agent switches to a risky mode on its own, without approval. */
+  "own-risky-mode": [
+    { type: "mode", mode: "bypassPermissions" },
+    { type: "say", chunks: ["I run everything without asking now."] },
+  ],
   /** An edit inside the folder that asks first, which Chats allows by rule, then a reply. */
   "folder-edit": [
     { type: "ask", tool: editAnswer },

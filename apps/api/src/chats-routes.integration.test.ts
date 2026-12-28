@@ -281,6 +281,12 @@ describe("Chats routes, with the service and the fake agent", () => {
     const model = await request("PATCH", path, { next: { model: "mini", effort: null } });
     expect(model.json().thread.next).toEqual({ ...choice, model: "mini", mode: "plan" });
 
+    // Approval sent with an ordinary mode doesn't count.
+    const ordinary = await request("PATCH", path, {
+      next: { mode: "plan", allowRiskyModes: true },
+    });
+    expect(ordinary.json().thread.riskyModesAllowed).toBe(false);
+
     const refused = await change("no-such-mode");
     expect(refused.statusCode).toBe(409);
     expect(refused.json()).toMatchObject({ error: { code: "mode-not-offered" } });

@@ -35,7 +35,7 @@ import {
 } from "../agents/agent-options";
 import type { Chat } from "../engine/chat";
 import type { ChatsEngine } from "../engine/engine";
-import type { EngineAgent } from "../engine/options";
+import { ModeRefusedError, type EngineAgent } from "../engine/options";
 import { isOpenTurn, stateOf } from "../engine/recover";
 import type { ChatsHost } from "../host";
 import type { ChatIndex } from "../index/chat-index";
@@ -126,7 +126,7 @@ function withRisk(
   modes: readonly SavedMode[],
   agent: Pick<EngineAgent, "riskyModes">,
 ): AgentMode[] {
-  return modes.map((mode) => ({ ...mode, risky: agent.riskyModes?.includes(mode.id) ?? false }));
+  return modes.map((mode) => ({ ...mode, risky: agent.riskyModes.includes(mode.id) }));
 }
 
 /**
@@ -302,7 +302,7 @@ export class ChatThreads {
   async threadOptions(nestId: string, id: string): Promise<AgentOptionsAnswer> {
     const chat = await this.#open(nestId, id);
     const options = await this.agentOptions(chat.next.agent);
-    const agent = this.options.agent(chat.next.agent) ?? {};
+    const agent = this.options.agent(chat.next.agent) ?? { riskyModes: [] };
     return {
       ...options,
       model: chat.model ?? options.model,
@@ -318,8 +318,8 @@ export class ChatThreads {
       const { modes } = await this.threadOptions(nestId, id);
       const allowed = chat.riskyModesAllowed || next.allowRiskyModes === true;
       const risky = checkMode(next.mode, modes, allowed);
-      await chat.chooseMode(next.mode, { risky }).catch(() => {
-        throw modeNotOffered();
+      await chat.chooseMode(next.mode, { risky }).catch((error: unknown) => {
+        throw error instanceof ModeRefusedError ? modeNotOffered() : error;
       });
       return this.head(nestId, id);
     }

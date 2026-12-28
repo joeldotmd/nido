@@ -418,8 +418,16 @@ export class Chat {
     this.#keepWarm.touch();
     return this.#inTurn(async () => {
       const connection = this.#connection;
-      if (connection?.agentId === this.#state.next.agent) await connection.setMode(mode);
-      await this.#changeNext({ mode }, { allowRisky: risky });
+      const live = connection?.agentId === this.#state.next.agent ? connection : null;
+      const before = live?.choice.mode ?? null;
+      await live?.setMode(mode);
+      try {
+        await this.#changeNext({ mode }, { allowRisky: risky });
+      } catch (error) {
+        // Try to restore the previous mode without hiding the save error.
+        if (before !== null) await live?.setMode(before).catch(() => undefined);
+        throw error;
+      }
     });
   }
 
@@ -917,10 +925,17 @@ export class Chat {
     }
   }
 
-  /** The model, effort and mode the chat chose, with `agent`'s start mode when it chose none. */
+  /** The agent may have set this mode itself, or the chat may predate approvals. */
+  #unapproved(agent: EngineAgent): boolean {
+    const { mode } = this.#state.next;
+    return mode !== null && agent.riskyModes.includes(mode) && !this.#state.riskyModesAllowed;
+  }
+
+  /** Use the start mode if the saved mode is missing or still needs approval. */
   #choice(agent: EngineAgent): SessionChoice {
     const { model, effort, mode } = this.#state.next;
-    return { model, effort, mode: mode ?? agent.startMode ?? null };
+    const chosen = this.#unapproved(agent) ? null : mode;
+    return { model, effort, mode: chosen ?? agent.startMode ?? null };
   }
 
   /** Applies the chat's settings before sending the prompt. */
@@ -928,6 +943,13 @@ export class Chat {
     const known = await readAgentOptions(this.options.host.stateFolder, connection.agentId);
     await this.#inTurn(async () => {
       await connection.apply(this.#choice(agent), known);
+      if (this.#unapproved(agent)) {
+        // Without a known start mode, keep the live mode and its saved value in sync.
+        const start = agent.startMode ?? known?.mode ?? null;
+        if (start === null && connection.choice.mode === this.#state.next.mode) return;
+        if (start !== null && connection.modes !== null) await connection.setMode(start);
+        return this.#changeNext({ mode: null });
+      }
       const { mode } = this.#choice(agent);
       if (mode === null || connection.modes === null) return;
       if (connection.offersMode(mode)) return connection.setMode(mode);
@@ -954,9 +976,8 @@ export class Chat {
   }
 
   /**
-   * The chat's agent, started when it isn't running. It picks up the agent's saved session, with
-   * the chat's model, effort and mode, or opens a new one. With `replay`, a version 2 agent sends
-   * the session's history first.
+   * Resume the saved session or open a new one without reapplying an unapproved risky mode.
+   * With `replay`, a version 2 agent sends the session's history first.
    */
   async #connect(
     agentId: string,

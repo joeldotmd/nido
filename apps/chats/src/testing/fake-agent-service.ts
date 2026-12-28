@@ -68,6 +68,7 @@ const installable: ChatsServiceAgent = {
     name: "Claude Agent",
     start: () => Promise.reject(new Error("This test agent doesn't run chats.")),
     answers: { "allow-once": "allow-once", deny: "reject" },
+    riskyModes: [],
   },
   summary: async () => ({
     id: "claude-code",

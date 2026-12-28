@@ -62,6 +62,7 @@ function installable(programEnv: ChatsServiceAgent["programEnv"]): ChatsServiceA
       name: "Claude Agent",
       start: () => Promise.reject(new Error("Not run here.")),
       answers: { "allow-once": "allow-once", deny: "reject" },
+      riskyModes: [],
     },
     summary: async () => ({
       id: "claude-code",

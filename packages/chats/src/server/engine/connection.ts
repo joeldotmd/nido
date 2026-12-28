@@ -7,7 +7,7 @@ import type {
 } from "../acp/driver";
 import type { AgentOptions, OfferedSettings, OwnSettings } from "../agents/agent-options";
 import type { AgentSessionState } from "../thread-state/state";
-import { AgentQuitError } from "./options";
+import { AgentQuitError, ModeRefusedError } from "./options";
 import type { AgentProcess, ProcessMember } from "./processes";
 import {
   choiceCategories as categories,
@@ -196,11 +196,17 @@ export class AgentConnection implements ProcessMember {
     this.#settingMode = mode;
     try {
       await this.#set("mode", mode);
+    } catch (error) {
+      // A numeric RPC error code means the agent replied. A disconnect has no such code.
+      if (error instanceof Error && "code" in error && typeof error.code === "number") {
+        throw new ModeRefusedError(error.message, { cause: error });
+      }
+      throw error;
     } finally {
       this.#settingMode = null;
     }
     // Claude Code can acknowledge a request for an unlisted mode without switching modes.
-    if (this.choice.mode !== mode) throw new Error("The agent didn't take the mode.");
+    if (this.choice.mode !== mode) throw new ModeRefusedError("The agent didn't take the mode.");
   }
 
   #report(own: OwnSettings): void {
