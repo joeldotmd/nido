@@ -255,9 +255,22 @@ export const demoHandlers = [
       const found = peek(pagesOnlyOr(url, demoAnswers.search, demoAnswers.pageSearch), url)[
         url.searchParams.get("name") ?? ""
       ];
-      // As the real API: `type=page` finds only Pages.
-      if (found === undefined || url.searchParams.get("type") !== "page") return found;
-      return { ...found, items: found.items.filter((item) => item.kind === "page") };
+      if (found === undefined) return found;
+      // Match the API. `type=page` restricts results to pages. `canContain` excludes files and
+      // single-file pages. `outside` excludes an item and its contents.
+      const pages = url.searchParams.get("type") === "page";
+      const holders = url.searchParams.get("canContain") === "true";
+      const outside = url.searchParams.get("outside");
+      if (!pages && !holders && outside === null) return found;
+      return {
+        ...found,
+        items: found.items.filter(
+          (item) =>
+            (!pages || item.kind === "page") &&
+            (!holders || item.canContain) &&
+            (outside === null || !`${item.path}/`.startsWith(`${outside}/`)),
+        ),
+      };
     }),
   ),
   // Only the answers without `force` were recorded.

@@ -119,6 +119,52 @@ describe("Move", () => {
     expect(button(dialog, "Move")).toBeEnabled();
   });
 
+  it("disables Move while results from the previous search are still visible", async () => {
+    const started = answerMoves(moved(planningPreview));
+    const { dialog } = await openMove();
+    const search = within(dialog).getByRole("textbox", { name: "Search pages and folders" });
+    fireEvent.change(search, { target: { value: "notes" } });
+    await within(dialog).findByRole("listbox", { name: "Destination" });
+    await waitFor(() => expect(button(dialog, "Move")).toBeEnabled());
+    // Previous results stay visible, but Move waits for the current search.
+    fireEvent.change(search, { target: { value: "health" } });
+    expect(within(dialog).getAllByRole("option").length).toBeGreaterThan(1);
+    expect(button(dialog, "Move")).toBeDisabled();
+    await waitFor(() => expect(button(dialog, "Move")).toBeEnabled());
+    expect(within(dialog).getAllByRole("option")).toHaveLength(1);
+    fireEvent.click(button(dialog, "Move"));
+    await waitFor(() =>
+      expect(started).toEqual([
+        expect.objectContaining({ to: "areas/health/notes.txt", toSeen: "demo.0" }),
+      ]),
+    );
+  });
+
+  it("keeps Move disabled if a previous result is selected and the new search finds no matches", async () => {
+    server.use(
+      http.get("/v1/nests/:nestId/items/search", ({ request }) =>
+        new URL(request.url).searchParams.get("name") === "trib"
+          ? HttpResponse.json({ items: [], truncated: false })
+          : undefined,
+      ),
+    );
+    const { dialog } = await openMove();
+    const search = within(dialog).getByRole("textbox", { name: "Search pages and folders" });
+    fireEvent.change(search, { target: { value: "notes" } });
+    const list = await within(dialog).findByRole("listbox", { name: "Destination" });
+    fireEvent.click(within(list).getAllByRole("option")[1]!);
+    expect(button(dialog, "Move")).toBeEnabled();
+    fireEvent.change(search, { target: { value: "trib" } });
+    expect(button(dialog, "Move")).toBeDisabled();
+    // While the new search runs, click a previous result and press the down arrow.
+    fireEvent.click(within(dialog).getAllByRole("option")[1]!);
+    expect(button(dialog, "Move")).toBeDisabled();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(button(dialog, "Move")).toBeDisabled();
+    await within(dialog).findByText("No matches");
+    expect(button(dialog, "Move")).toBeDisabled();
+  });
+
   it("closes as Move is pressed, moves to the picked folder at once, then shows the toast", async () => {
     const started = answerMoves(
       moved(planningPreview),
