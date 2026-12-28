@@ -69,8 +69,9 @@ export function SimpleSetting({
       descriptionId={descriptionId}
       note={
         note && (
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <p id={noteId} className="nido-settings-meta">
+          // On desktop, limit the note's width only when it shares the row with a button.
+          <div className="group/note mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p id={noteId} className="nido-settings-note sm:group-has-[button]/note:max-w-72">
               {note}
             </p>
             {NoteAction && <NoteAction />}

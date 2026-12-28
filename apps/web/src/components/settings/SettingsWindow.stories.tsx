@@ -220,7 +220,9 @@ export const Editor: Story = {
     await expect(within(layout).getByRole("radio", { name: "Grid" })).toBeChecked();
     await expect(within(layout).getByRole("radio", { name: "List" })).not.toBeChecked();
     await expect(
-      within(contents).getByText("Folders with their own layout keep it."),
+      within(contents).getByText(
+        "Changing the default layout won't affect layouts you chose for individual folders.",
+      ),
     ).toBeVisible();
     // No folder has its own layout yet.
     await expect(within(contents).queryByRole("button", { name: "Reset selections" })).toBeNull();
@@ -238,6 +240,47 @@ export const Editor: Story = {
       }),
     ).toHaveValue(50);
     await expect(within(dialog).getAllByText(saveNote)).toHaveLength(1);
+  },
+};
+
+/** On desktop, Reset selections sits beside the layout note, vertically centered. */
+export const EditorWithFolderLayouts: Story = {
+  decorators: [
+    (Story) => (
+      <SettingsContext.Provider
+        value={{
+          connection: "live",
+          ready: true,
+          snapshot: {
+            status: "ok",
+            revision: "0".repeat(64),
+            client: "web",
+            values: {
+              ...DEFAULT_SETTING_VALUES,
+              "contents.folderLayouts": { "01900000-0000-7000-8000-0000000000ff": "list" },
+            },
+            sources: { ...DEFAULT_SETTING_SOURCES, "contents.folderLayouts": "file" },
+            issues: [],
+          },
+        }}
+      >
+        <Story />
+      </SettingsContext.Provider>
+    ),
+  ],
+  play: async () => {
+    const dialog = within(document.body).getByRole("dialog", { name: "Settings" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Editor" }));
+    const contents = await within(dialog).findByRole("region", { name: "Contents mode" });
+    const note = within(contents)
+      .getByText(/^Changing the default layout/)
+      .getBoundingClientRect();
+    const reset = within(contents)
+      .getByRole("button", { name: "Reset selections" })
+      .getBoundingClientRect();
+    await expect(reset.left).toBeGreaterThan(note.right);
+    const offCenter = note.top + note.height / 2 - (reset.top + reset.height / 2);
+    await expect(Math.abs(offCenter)).toBeLessThanOrEqual(1);
   },
 };
 

@@ -235,7 +235,7 @@ describe("setting choices", () => {
     expect(SETTING_TEXT["contents.layout"]).toEqual({
       title: "Layout",
       description: "Show files and folders in Contents mode as a grid or a list.",
-      note: "Folders with their own layout keep it.",
+      note: "Changing the default layout won't affect layouts you chose for individual folders.",
     });
     expect(SETTING_CHOICES["contents.layout"]).toEqual([
       { value: "grid", label: "Grid" },
