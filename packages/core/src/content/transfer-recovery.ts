@@ -214,8 +214,8 @@ async function removeInterruptedWrites(
       );
     });
     if (left.length === 0) continue;
-    // Skip cleanup if the path crosses a symlink. Locking or deleting files there could affect
-    // files outside the Nest. The snapshot check will reject the symlink.
+    // Skip cleanup through symlinks inside the item. Taking a lock or deleting a file there could
+    // affect files outside the Nest. The snapshot check rejects these symlinks.
     const { relativePath } = resolvePathWithinRoot(contentRoot, folder);
     if (await inspectPathChain(fs, contentRoot, relativePath)) continue;
     // Take over a stale lock or wait for the current writer. Skip cleanup if the lock is still
@@ -246,6 +246,23 @@ async function recoverTransfer(
   now: () => string,
 ): Promise<ContentTransferExecutionResult> {
   try {
+    // The snapshot check starts at the item and misses symlinks above it. Check the full
+    // destination path from the Nest root before writing or deleting files.
+    if (await inspectPathChain(fs, tx.targetRootPath, tx.targetPath)) {
+      throw new Error("Unable to verify the transfer destination during recovery");
+    }
+    // Rolling back a partial copy leaves the source untouched. A move no longer needs the source
+    // once it starts updating links.
+    const usesSource =
+      tx.stage !== "copying" &&
+      (tx.operation === "copy" || (tx.stage !== "updating-links" && tx.stage !== "finalizing"));
+    if (usesSource && (await inspectPathChain(fs, tx.sourceRootPath, tx.sourcePath))) {
+      throw new Error(
+        tx.operation === "copy"
+          ? "Recovery found changed copy source"
+          : "Unable to finish cleaning up the move's source during recovery",
+      );
+    }
     if (tx.stage === "copying") {
       const rollback = await rollbackCreatedTarget(fs, tx);
       if (!rollback.complete) {

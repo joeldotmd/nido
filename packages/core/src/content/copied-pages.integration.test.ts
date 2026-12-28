@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileLockPath, fileLockTakeoverPath } from "../filesystem/file-lock.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isNidoTempName, nidoTempName } from "../filesystem/nest-exclusions.js";
@@ -351,7 +351,10 @@ describe("copying Pages", () => {
    * Fail the rename to `to` and all later changes so cleanup can’t remove the temporary file or
    * lock.
    */
-  function goneBefore(to: string): typeof nodeFileSystem {
+  function goneBefore(
+    to: string,
+    isAt = (args: unknown[], name: string) => name === "rename" && args[1] === to,
+  ): typeof nodeFileSystem {
     let gone = false;
     return new Proxy(nodeFileSystem, {
       get(target, name) {
@@ -359,7 +362,7 @@ describe("copying Pages", () => {
         if (typeof method !== "function") return method;
         if (!/^(write|append|mkdir|remove|rename|copy|chmod)/u.test(String(name))) return method;
         return async (...args: unknown[]): Promise<unknown> => {
-          if (name === "rename" && args[1] === to) gone = true;
+          if (isAt(args, String(name))) gone = true;
           if (gone) throw new Error("simulated stop");
           return Reflect.apply(method, target, args);
         };
@@ -483,5 +486,117 @@ describe("copying Pages", () => {
       message: "Unable to verify the transfer destination during recovery",
     });
     expect(await leftovers(outside, "sub")).toEqual(before);
+  });
+
+  // `leave` controls what remains beside the page after interruption. Keep both the lock and the
+  // temporary file, just the lock, or neither.
+  test("stops at a symlink above the destination and resumes when the original folder returns", async () => {
+    for (const leave of ["both", "lock", "nothing"] as const) {
+      const nest = await tempNest();
+      const outside = await tempNest();
+      const files = ["a.md", "b.md", "c.md"];
+      for (const file of files) await writePage(nest, `notes/${file}`);
+      await mkdir(join(nest, "archive"));
+      const id = await stopBefore(nest, "copy", "notes", "archive/copy", "archive/copy/b.md");
+      const lock = basename(fileLockPath("b.md"));
+      for (const name of await leftovers(nest, "archive/copy")) {
+        if (leave === "nothing" || (leave === "lock" && name !== lock)) {
+          await rm(join(nest, "archive/copy", name));
+        }
+      }
+      const moved = join(outside, "archive");
+      await rename(join(nest, "archive"), moved);
+      await symlink(moved, join(nest, "archive"), "junction");
+      const contents = async () =>
+        Promise.all(
+          (await readdir(join(moved, "copy")))
+            .sort()
+            .map(async (name) => [name, await readFile(join(moved, "copy", name), "utf8")]),
+        );
+      const before = await contents();
+
+      expect(await recoverContentTransfer(nest, id)).toMatchObject({
+        status: "interrupted",
+        recovery: "required",
+        message: "Unable to verify the transfer destination during recovery",
+      });
+      expect(await contents()).toEqual(before);
+
+      // The same transfer can finish once the original folder is back.
+      await rm(join(nest, "archive"));
+      await rename(moved, join(nest, "archive"));
+      expect(await recoverContentTransfer(nest, id)).toMatchObject({ status: "complete" });
+    }
+  });
+
+  test("leaves the source lock and page links intact when a symlink replaces a parent folder", async () => {
+    const nest = await tempNest();
+    const outside = await tempNest();
+    await writePage(nest, "work/trip/page.md");
+    await writeFile(join(nest, "work/trip/links.md"), "[[itinerary]]\n");
+    await writePage(nest, "work/trip/days/itinerary.md");
+    await refreshNestCatalog(nest);
+    const id = await stopBefore(nest, "copy", "work/trip", "copy", "work/trip/links.md");
+    const moved = join(outside, "work");
+    await rename(join(nest, "work"), moved);
+    await symlink(moved, join(nest, "work"), "junction");
+    // Keep only the lock. A leftover temporary file could stop recovery even without the symlink
+    // check.
+    const lock = basename(fileLockPath("links.md"));
+    for (const name of await leftovers(moved, "trip")) {
+      if (name !== lock) await rm(join(moved, "trip", name));
+    }
+
+    expect(await recoverContentTransfer(nest, id)).toMatchObject({
+      status: "interrupted",
+      recovery: "required",
+      message: "Recovery found changed copy source",
+    });
+    expect(await leftovers(moved, "trip")).toEqual([lock]);
+    expect(await read(moved, "trip/links.md")).toBe("[[itinerary]]\n");
+  });
+
+  test("refuses to delete files through a symlink during copy rollback or move cleanup", async () => {
+    // Interrupt the copy while it writes the destination and the move while it removes the source.
+    for (const [operation, stopAt, linked, message] of [
+      ["copy", "write", "archive", "Unable to verify the transfer destination during recovery"],
+      [
+        "move",
+        "removeFile",
+        "work",
+        "Unable to finish cleaning up the move's source during recovery",
+      ],
+    ] as const) {
+      const nest = await tempNest();
+      const outside = await tempNest();
+      for (const file of ["a.md", "b.md"]) await writePage(nest, `work/notes/${file}`);
+      await mkdir(join(nest, "archive"));
+      const plan = await planContentTransfer(operation, nest, "work/notes", nest, "archive/notes");
+      const approval = {
+        confirmed: true as const,
+        planId: plan.id,
+        authority: "local-api" as const,
+      };
+      const fs =
+        stopAt === "write"
+          ? goneBefore("", (args) => args.some((arg) => arg === join(nest, "archive/notes/b.md")))
+          : goneBefore(
+              "",
+              (args, name) => name === "removeFile" && args[0] === join(nest, "work/notes/a.md"),
+            );
+      await executeContentTransfer(plan, approval, { fs }).catch(() => undefined);
+      const moved = join(outside, linked);
+      await rename(join(nest, linked), moved);
+      await symlink(moved, join(nest, linked), "junction");
+      const before = await readdir(moved, { recursive: true });
+      expect(before).toContain(join("notes", "a.md"));
+
+      expect(await recoverContentTransfer(nest, plan.id)).toMatchObject({
+        status: "interrupted",
+        recovery: "required",
+        message,
+      });
+      expect(await readdir(moved, { recursive: true })).toEqual(before);
+    }
   });
 });
