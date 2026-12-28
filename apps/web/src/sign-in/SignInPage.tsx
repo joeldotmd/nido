@@ -49,24 +49,11 @@ export function SignInPage({ linkProblem = null, onSignedIn, send = sendSignIn }
     fieldRef.current?.focus();
   }
 
-  const aboutLink = problem?.kind === "wrong-link";
-  const aboutCode = problem !== null && !aboutLink;
-  const problemLine = problem && (
-    <p
-      id={problemId}
-      role="alert"
-      className={`text-ui-sm text-destructive-text ${aboutLink ? "mt-3 text-center" : ""}`}
-    >
-      {PROBLEM_TEXT[problem.kind]}
-    </p>
-  );
-
   return (
     <main className="bg-canvas text-foreground min-h-app grid place-items-center px-6 py-12 max-sm:px-5 max-sm:py-10">
       <div className="flex w-full max-w-[19rem] flex-col items-center">
         <NidoLogo size={48} decorative />
         <h1 className="nido-page-title mt-3 text-center">Sign in to Nido</h1>
-        {aboutLink && problemLine}
         <form onSubmit={submit} className="mt-7 flex w-full flex-col gap-2" noValidate>
           <Label htmlFor={fieldId} className="sr-only">
             8-character code
@@ -87,15 +74,22 @@ export function SignInPage({ linkProblem = null, onSignedIn, send = sendSignIn }
             maxLength={40}
             className="text-center font-mono tracking-[0.18em] uppercase placeholder:font-sans placeholder:tracking-normal placeholder:normal-case"
           />
-          {aboutCode && problemLine}
           <Button type="submit" disabled={waiting}>
             Sign in
           </Button>
+          {/* Reserve a line for errors so the Sign in button stays in place. */}
+          <div className="text-ui-sm text-destructive-text min-h-5 text-center leading-5">
+            {problem && (
+              <p id={problemId} role="alert">
+                {PROBLEM_TEXT[problem.kind]}
+              </p>
+            )}
+          </div>
         </form>
         <Button
           variant="link"
           size="sm"
-          className="mt-4"
+          className="mt-1"
           aria-expanded={helpOpen}
           aria-controls={helpId}
           onClick={() => setHelpOpen(!helpOpen)}

@@ -17,6 +17,20 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const buttonTop = (canvasElement: HTMLElement) =>
+  within(canvasElement).getByRole("button", { name: "Sign in" }).getBoundingClientRect().top;
+
+async function expectErrorBelowButton(canvasElement: HTMLElement, text: string) {
+  const page = within(canvasElement);
+  const alert = await page.findByRole("alert");
+  await expect(alert).toHaveTextContent(text);
+  const button = page.getByRole("button", { name: "Sign in" });
+  await expect(alert.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    button.getBoundingClientRect().bottom,
+  );
+  await expect(page.getByLabelText("8-character code")).toHaveAccessibleDescription(text);
+}
+
 const enter = async (canvasElement: HTMLElement, code: string) => {
   const page = within(canvasElement);
   await userEvent.type(page.getByLabelText("8-character code"), `${code}{Enter}`);
@@ -48,10 +62,10 @@ export const HelpOpen: Story = {
 export const WrongCode: Story = {
   args: { send: answering({ kind: "wrong-code" }) },
   play: async ({ canvasElement, args }) => {
+    const top = buttonTop(canvasElement);
     const page = await enter(canvasElement, "K7QF-2MXV");
-    await expect(await page.findByRole("alert")).toHaveTextContent(
-      "That code didn't work. Please try again.",
-    );
+    await expectErrorBelowButton(canvasElement, "That code didn't work. Please try again.");
+    await expect(buttonTop(canvasElement)).toBe(top);
     const field = page.getByLabelText("8-character code");
     await expect(field).toHaveValue("K7QF-2MXV");
     await expect(field).toBeInvalid();
@@ -63,12 +77,22 @@ export const WrongCode: Story = {
 export const TooManyTries: Story = {
   args: { send: answering({ kind: "too-many-tries", retryAfterSeconds: 60 }) },
   play: async ({ canvasElement }) => {
+    const top = buttonTop(canvasElement);
     const page = await enter(canvasElement, "K7QF-2MXV");
-    await expect(await page.findByRole("alert")).toHaveTextContent(
-      "Too many tries. Try again in 1 minute.",
-    );
+    await expectErrorBelowButton(canvasElement, "Too many tries. Try again in 1 minute.");
+    await expect(buttonTop(canvasElement)).toBe(top);
     await expect(page.getByLabelText("8-character code")).toBeDisabled();
     await expect(page.getByRole("button", { name: "Sign in" })).toBeDisabled();
+  },
+};
+
+export const NoConnection: Story = {
+  args: { send: answering({ kind: "unavailable" }) },
+  play: async ({ canvasElement }) => {
+    const top = buttonTop(canvasElement);
+    await enter(canvasElement, "K7QF-2MXV");
+    await expectErrorBelowButton(canvasElement, "Unable to sign in.");
+    await expect(buttonTop(canvasElement)).toBe(top);
   },
 };
 
@@ -89,9 +113,7 @@ export const LinkDidNotWork: Story = {
   args: { linkProblem: { kind: "wrong-link" } },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await expect(page.getByRole("alert")).toHaveTextContent(
-      "The link didn't work. Get a new code below.",
-    );
+    await expectErrorBelowButton(canvasElement, "The link didn't work. Get a new code below.");
     await expect(page.getByText("On the computer")).toBeVisible();
   },
 };
