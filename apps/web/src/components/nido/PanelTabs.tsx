@@ -10,8 +10,8 @@ type PanelTabsProps = ComponentProps<typeof AppTabs> &
     /** The router whose history the panel's Back and Forward move through. */
     router: AnyRouter;
     /**
-     * The side panels' open buttons, each at its own panel's end of the row: the left panel's
-     * first, the right panel's last.
+     * On phones, put Open left panel first and Open right panel last in the main tab row. On wider
+     * screens, each button sits above its activity bar.
      */
     toggles?: { left?: ReactNode; right?: ReactNode };
   };

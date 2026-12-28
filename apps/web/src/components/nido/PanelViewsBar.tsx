@@ -1,18 +1,15 @@
 import { ActivityBar, moved, type ActivityBarTab, type SidePanelPosition } from "@nido/ui";
 import type { ReactElement } from "react";
 import { useOpenSettingsWindow } from "@/components/settings/settings-window-context";
-import { pathLink } from "@/routes/item-address";
-import { useOpenInWorkspace } from "./open-item";
 import { DETAILS_VIEW, panelViews, type PanelLayout, type PanelViewId } from "./panel-views";
 import { ViewContextMenu } from "./ViewContextMenu";
-import { FIXED_TAB_KEYS, useWorkspace } from "./workspace-context";
 
 /**
  * Show views in layout order, with Details last and held tabs below the views.
  * Settings stays at the bottom of the left bar.
  *
- * Choosing Explorer, Pages, or Projects also opens its home in the main panel unless a held
- * tab is active. Choosing a view keeps the panel open even when it overlays the page.
+ * Pass every view selection to `onChoose`, including clicks on the current view. The shell decides
+ * whether to open or close the panel or switch views. The main panel stays on the same page.
  */
 export function PanelViewsBar({
   position,
@@ -32,7 +29,7 @@ export function PanelViewsBar({
   onLayoutChange(layout: PanelLayout): void;
   /** Omit on phones to hide “Move to…”. */
   onMoveTo?(view: PanelViewId, panel: SidePanelPosition): void;
-  /** Selected view, or null if the panel has no views. */
+  /** The selected view, or `null` when the panel is closed or has no views. */
   current: PanelViewId | null;
   onChoose(view: PanelViewId): void;
   /** Hide the Details icon when it is the only view and has no item to show. */
@@ -43,36 +40,11 @@ export function PanelViewsBar({
   currentTab?: string | null;
   onChooseTab?(id: string): void;
 }) {
-  const { nestParam } = useWorkspace();
-  const openInWorkspace = useOpenInWorkspace();
   const openSettings = useOpenSettingsWindow();
   const hasDetails = layout[position].includes("details");
   const ids = layout[position].filter((id) => id !== "details");
   const reorder = (order: PanelViewId[]) =>
     onLayoutChange({ ...layout, [position]: hasDetails ? [...order, "details"] : order });
-
-  const choose = (chosen: PanelViewId) => {
-    onChoose(chosen);
-    if (currentTab !== null) return;
-    const options = { keepOverlay: true };
-    // Chats and Details leave the main panel unchanged.
-    if (chosen === "chats" || chosen === "details") return;
-    if (chosen === "projects") {
-      openInWorkspace(
-        { id: FIXED_TAB_KEYS.projects },
-        { to: "/n/$nest/projects", params: { nest: nestParam } },
-        options,
-      );
-    } else if (chosen === "pages") {
-      openInWorkspace(
-        { id: FIXED_TAB_KEYS.pages },
-        { to: "/n/$nest/pages", params: { nest: nestParam } },
-        options,
-      );
-    } else {
-      openInWorkspace({ path: "." }, pathLink(nestParam, "."), options);
-    }
-  };
 
   const contexts = panelViews(ids).map((view, index) => ({
     ...view,
@@ -114,7 +86,7 @@ export function PanelViewsBar({
       contexts={contexts}
       last={hasDetails && !hideDetails ? details : undefined}
       current={current}
-      onChoose={choose}
+      onChoose={onChoose}
       onReorder={reorder}
       controls={controls}
       actions={

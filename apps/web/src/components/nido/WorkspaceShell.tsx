@@ -86,7 +86,8 @@ import { ListViews, ListViewsHeader, useListFilters } from "./ListViews";
  * the bar's views; picking a view shows the view, with the tab waiting behind its icon, and the
  * panel goes back to its view once the tab closes or moves out. Both side panels hold tabs the same
  * way. A new tab opened from a held tab's page opens in the main panel, and a panel over the page
- * closes for it.
+ * closes for it. At 640 px and wider, closing a side panel leaves its activity bar visible. Choose
+ * a view or tab to reopen the panel. A panel that opens over the page covers its own bar.
  */
 export function WorkspaceShell({
   nest,
@@ -234,11 +235,14 @@ export function WorkspaceShell({
     (position: SidePanelPosition) => (drawn: number) => {
       const main = tabPanelRef.current?.parentElement;
       if (!main?.parentElement) return drawn;
-      const mainWidth = main.getBoundingClientRect().width;
-      const spare = mainWidth - (parseFloat(getComputedStyle(main).minWidth) || 0);
+      const spare =
+        main.getBoundingClientRect().width - (parseFloat(getComputedStyle(main).minWidth) || 0);
       if (spare < 1) {
         const other = position === "left" ? "right" : "left";
-        const otherDrawn = main.parentElement.getBoundingClientRect().width - mainWidth - drawn;
+        // Only an open panel can shrink. Measuring a closed panel would save the bar’s width as the
+        // panel width.
+        const open = main.parentElement.querySelector(`:scope > [data-panel="${other}"]`);
+        const otherDrawn = open?.getBoundingClientRect().width ?? 0;
         if (otherDrawn >= 1) {
           (other === "left" ? setLeftWidth : setRightWidth)(sidePanelWidth(other, otherDrawn));
         }
@@ -571,7 +575,10 @@ export function WorkspaceShell({
   movedTabElement.current = () => {
     if (!movedFocus) return null;
     if ("view" in movedFocus) {
-      return document.querySelector<HTMLElement>(`[data-context="${movedFocus.view}"]`);
+      // When the panel overlays the page, focus the icon in the dialog. The same icon also appears
+      // on the bar underneath.
+      const panel = sidebarBeside ? "" : '[role="dialog"] ';
+      return document.querySelector<HTMLElement>(`${panel}[data-context="${movedFocus.view}"]`);
     }
     const moved = tabsNow.current.find((tab) => tab.key === movedFocus.key);
     if (!moved) return null;
@@ -902,11 +909,58 @@ export function WorkspaceShell({
       </>
     );
   };
+  // Put the open button above the activity bar or, on phones, in the main tab row.
+  const openToggle = (position: SidePanelPosition) => (
+    <PanelToggle
+      position={position}
+      action="open"
+      empty={sides[position].nothing}
+      onClick={() => (position === "left" ? leftPanel : rightPanel).setOpen(true)}
+      ref={position === "left" ? openSidebarRef : undefined}
+    />
+  );
   const sidePanel = (position: SidePanelPosition) => {
     const left = position === "left";
     const panel = left ? leftPanel : rightPanel;
-    const { held, view, shownTab, onlyNoDetails, shown } = sides[position];
+    const { held, view, shownTab, onlyNoDetails, nothing, shown } = sides[position];
     const setTabId = left ? setLeftTabId : setRightTabId;
+    // A closed panel highlights no icon. Choosing a view or tab opens the panel with that
+    // selection. Choosing the current view closes the panel unless it’s maximized. Use Restore to
+    // leave maximized mode.
+    const barFor = (closed: boolean) => (
+      <PanelViewsBar
+        position={position}
+        layout={panelLayout}
+        onLayoutChange={setPanelLayout}
+        onMoveTo={phone ? undefined : moveViewTo}
+        current={closed ? null : view}
+        onChoose={(chosen) => {
+          if (!closed && !shownTab && chosen === view) {
+            if (maximized !== position) panel.setOpen(false);
+            return;
+          }
+          chooseView(chosen);
+          if (chosen === "details" && shownTab && heldItem) {
+            pick(heldItem, activeKey ?? null);
+          }
+          setTabId(null);
+          if (closed) panel.setOpen(true);
+        }}
+        hideDetails={onlyNoDetails && (nothing || shownTab !== null) && heldItem === null}
+        controls={SIDE_VIEW_IDS[position]}
+        tabs={heldTabIcons({
+          tabs: held,
+          shown: closed ? undefined : shownTab?.key,
+          onClose: (closing) => void closeTabs(closing),
+          canReopen,
+          onReopen: () => void reopenTabs(),
+          onMove: onTabMove,
+          moving: movedFromBar,
+        })}
+        currentTab={closed ? null : (shownTab?.id ?? null)}
+        onChooseTab={closed ? (id) => showHeldIn(position, id) : setTabId}
+      />
+    );
     return (
       <SidePanelRouter position={position} tab={shownTab}>
         {(router) => (
@@ -941,35 +995,8 @@ export function WorkspaceShell({
               toggle={(close) => <PanelToggle position={position} action="close" onClick={close} />}
               // Match the main panel’s tab row.
               topRow={sideTopRow(position, shownTab ? "bg-chrome" : undefined)}
-              bar={
-                <PanelViewsBar
-                  position={position}
-                  layout={panelLayout}
-                  onLayoutChange={setPanelLayout}
-                  onMoveTo={phone ? undefined : moveViewTo}
-                  current={view}
-                  onChoose={(chosen) => {
-                    chooseView(chosen);
-                    if (chosen === "details" && shownTab && heldItem) {
-                      pick(heldItem, activeKey ?? null);
-                    }
-                    setTabId(null);
-                  }}
-                  hideDetails={onlyNoDetails && shownTab !== null && heldItem === null}
-                  controls={SIDE_VIEW_IDS[position]}
-                  tabs={heldTabIcons({
-                    tabs: held,
-                    shown: shownTab?.key,
-                    onClose: (closing) => void closeTabs(closing),
-                    canReopen,
-                    onReopen: () => void reopenTabs(),
-                    onMove: onTabMove,
-                    moving: movedFromBar,
-                  })}
-                  currentTab={shownTab?.id ?? null}
-                  onChooseTab={setTabId}
-                />
-              }
+              bar={barFor(false)}
+              closed={phone ? undefined : { toggle: openToggle(position), bar: barFor(true) }}
             >
               {shownTab && router ? (
                 <div
@@ -1019,29 +1046,13 @@ export function WorkspaceShell({
               focusRequest={focusRequest}
               panelId={tabPanelId}
               onTabMove={onTabMove}
-              toggles={{
-                // Opening a side panel is Restore's job while maximized. The left panel's overlay
-                // opener stays, under the overlay, so focus can go back to it when it closes.
-                left:
-                  (sidebarBeside && sides.left.shown) || maximized !== null ? null : (
-                    <PanelToggle
-                      position="left"
-                      action="open"
-                      empty={sides.left.nothing}
-                      onClick={() => leftPanel.setOpen(true)}
-                      ref={openSidebarRef}
-                    />
-                  ),
-                right:
-                  (sidebarBeside && sides.right.shown) || maximized !== null ? null : (
-                    <PanelToggle
-                      position="right"
-                      action="open"
-                      empty={sides.right.nothing}
-                      onClick={() => rightPanel.setOpen(true)}
-                    />
-                  ),
-              }}
+              // Opening a side panel is Restore's job while maximized. The left panel's overlay
+              // opener stays, under the overlay, so focus can go back to it when it closes.
+              toggles={
+                phone && maximized === null
+                  ? { left: openToggle("left"), right: openToggle("right") }
+                  : undefined
+              }
             />
 
             <TabHoldTip shown={phone && touch && mainTabs.length >= 2} />

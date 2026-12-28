@@ -100,6 +100,11 @@ export type SidePanelProps = {
   topRow?: SidePanelTopRowProps;
   /** The panel's activity bar, at its outer edge from top to bottom, under `toggle`. */
   bar?: ReactNode;
+  /**
+   * The activity bar and open button to keep at the window edge when the panel closes. An overlay
+   * covers these controls with its own. Omit `closed` to hide the panel entirely when it closes.
+   */
+  closed?: { toggle: ReactNode; bar: ReactNode };
   children: ReactNode;
   /** Its colors and border color, where they differ from the page's. */
   className?: string;
@@ -116,8 +121,8 @@ export type SidePanelProps = {
   opener?: RefObject<HTMLElement | null>;
   /**
    * Takes focus when the panel closes with focus in it and nothing else should get it: beside the
-   * main panel, from its toggle; over the page, once what had focus before it is gone,
-   * such as a menu's item.
+   * main panel, unless focus is on the bar that stays (`closed`); over the page, once what had
+   * focus before it is gone, such as a menu's item.
    */
   returnFocus?(): void;
   /**
@@ -136,6 +141,7 @@ export type SidePanelProps = {
  * fills the screen on a phone, and closes with Escape or a tap on the dimmed page too. Its top row
  * holds the shown view's header; its activity bar runs down its outer edge beside the view, with its
  * toggle at the top. Screen readers call it "Left panel" or "Right panel" either way.
+ * Pass `closed` to keep the activity bar and its toggle visible when the panel closes.
  */
 export function SidePanel({
   position,
@@ -150,6 +156,7 @@ export function SidePanel({
   toggle,
   topRow,
   bar,
+  closed,
   children,
   className,
   touchHandlers,
@@ -165,8 +172,12 @@ export function SidePanel({
   // What had focus when the panel opened over the page, to go back to when it closes.
   const focusedBefore = useRef<Element | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const close = () => {
-    const focusIn = panelRef.current?.contains(document.activeElement) === true;
+    const focused = document.activeElement;
+    // Leave focus on the toggle or icon if it stays visible when the panel closes.
+    const stays = closed !== undefined && barRef.current?.contains(focused) === true;
+    const focusIn = !stays && panelRef.current?.contains(focused) === true;
     onClose();
     if (focusIn) returnFocus?.();
   };
@@ -174,27 +185,25 @@ export function SidePanel({
   // The toggle goes at the top of the bar where there is one, otherwise in the top row.
   const rowToggle = bar === undefined ? shownToggle : null;
   const rowSlidesAway = maximized && topRow?.["data-maximize-row"] === true;
-  const barColumn =
-    bar === undefined ? null : rowSlidesAway ? (
-      bar
-    ) : (
-      // The cell above the bar stays while the toggle doesn't show, so the bar never moves.
-      <div className="grid shrink-0 grid-rows-[auto_minmax(0,1fr)]">
-        {/* Set in from the outer edge as the main panel's opener is, so it lands where that was. */}
-        <div
-          className={cn(
-            // The top row's bottom border, unseen, so the toggle sits level with the row's buttons.
-            "border-divider flex h-(--panel-header-height) items-center border-b-(length:--panel-edge-width) border-b-transparent",
-            position === "left"
-              ? "justify-start border-r-(length:--activity-bar-edge-width) pl-(--bar-padding-x)"
-              : "justify-end border-l-(length:--activity-bar-edge-width) pr-(--bar-padding-x)",
-          )}
-        >
-          {shownToggle}
-        </div>
-        {bar}
+  const columnOf = (toggleAbove: ReactNode, barBelow: ReactNode) => (
+    // The cell above the bar stays while the toggle doesn't show, so the bar never moves.
+    <div ref={barRef} className="grid shrink-0 grid-rows-[auto_minmax(0,1fr)]">
+      {/* Set in from the outer edge as the main panel's opener is, so it lands where that was. */}
+      <div
+        className={cn(
+          // The top row's bottom border, unseen, so the toggle sits level with the row's buttons.
+          "border-divider flex h-(--panel-header-height) items-center border-b-(length:--panel-edge-width) border-b-transparent",
+          position === "left"
+            ? "justify-start border-r-(length:--activity-bar-edge-width) pl-(--bar-padding-x)"
+            : "justify-end border-l-(length:--activity-bar-edge-width) pr-(--bar-padding-x)",
+        )}
+      >
+        {toggleAbove}
       </div>
-    );
+      {barBelow}
+    </div>
+  );
+  const barColumn = bar === undefined ? null : rowSlidesAway ? bar : columnOf(shownToggle, bar);
   const contents = (
     <div className="flex min-h-0 flex-1">
       {position === "left" ? barColumn : null}
@@ -219,8 +228,27 @@ export function SidePanel({
     </div>
   );
 
+  // Reuse the same element and bar position beside the page so the toggle and icons keep focus.
+  // Remove the panel landmark while the panel is closed.
+  const closedBar = closed && (
+    <aside
+      ref={beside ? panelRef : undefined}
+      role="none"
+      hidden={hidden}
+      data-panel-bar={position}
+      className={cn("bg-canvas border-divider relative flex h-full shrink-0 flex-col", className)}
+    >
+      {null}
+      <div className="flex min-h-0 flex-1">
+        {position === "left" ? columnOf(closed.toggle, closed.bar) : null}
+        {null}
+        {position === "right" ? columnOf(closed.toggle, closed.bar) : null}
+      </div>
+    </aside>
+  );
+
   if (!beside) {
-    return (
+    const sheet = (
       <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
         <SheetContent
           side={position}
@@ -267,8 +295,14 @@ export function SidePanel({
         </SheetContent>
       </Sheet>
     );
+    return (
+      <>
+        {closedBar}
+        {sheet}
+      </>
+    );
   }
-  if (!open) return null;
+  if (!open) return closedBar ?? null;
   return (
     <aside
       ref={panelRef}

@@ -89,7 +89,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A panel's tab row, the same for any panel: Back and Forward through the panel's own history, then its tabs (AppTabs). A tab's menu comes from the tab itself, and Maximize sits in the page's own row. A side panel's open button sits at that panel's end of the row: the left panel's first, the right panel's last. In the main panel those are the openers, shown while their panel is closed; Open left panel gets focus back when the left panel's overlay closes, and its tooltip opens then only for keyboard focus. Back is off at the first step of the panel's history. Each row's tabs have their own element IDs and list name, so two panels' rows never clash.",
+          "A panel's tab row, the same for any panel: Back and Forward through the panel's own history, then its tabs (AppTabs). A tab's menu comes from the tab itself, and Maximize sits in the page's own row. On phones, Open left panel comes first in the main tab row and Open right panel comes last. On wider screens, each button sits above its activity bar. When the left overlay closes, focus returns to Open left panel. Its tooltip appears only for keyboard focus. Back is off at the first step of the panel's history. Each row's tabs have their own element IDs and list name, so two panels' rows never clash.",
       },
     },
   },
@@ -98,7 +98,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The main panel's row as the shell draws it, with both side panels closed. */
+/** The main tab row on a phone. */
 export const MainPanel: Story = {
   render: () => (
     <Panel
