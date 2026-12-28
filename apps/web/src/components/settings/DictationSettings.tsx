@@ -1,8 +1,9 @@
-import { aboutSize, megabytes, type SpeechInstallProgress } from "@nido/chats/client";
+import type { SpeechInstallProgress } from "@nido/chats/client";
 import type { SpeechModel } from "@nido/chats/contract";
 import {
   ignoreHeldEnter,
   LineCount,
+  MenuSheet,
   useDoubleClickGuard,
   useSpeechInstallView,
 } from "@nido/chats/screens";
@@ -14,16 +15,20 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Popover,
   Skeleton,
+  UiIcon,
 } from "@nido/ui";
-import { useRef, useState } from "react";
-import { isChatsNotRunning, speechModel, useSpeech } from "@/api/chats-queries";
+import { useLayoutEffect, useRef, useState } from "react";
+import { isChatsNotRunning, useSpeech } from "@/api/chats-queries";
 import { refusalText } from "@/api/install-store";
 import { useSpeechInstallActions, useSpeechInstallProgress } from "@/api/speech-installs";
 import { LoadError } from "@/components/nido/LoadError";
-import { SettingsRow } from "./SettingsRow";
+import { PHONE } from "@/components/nido/new-item/NewItemButton";
+import { useMediaQuery } from "@/components/nido/use-media-query";
+import { SpeechModelDetails, SpeechModelFacts } from "./SpeechModelFacts";
 
-/** Install or remove the speech model for the whole Home. */
+/** Lists the speech models you can get, use, or remove in this Home. */
 export function DictationSettings() {
   const speech = useSpeech();
   const progress = useSpeechInstallProgress();
@@ -39,107 +44,204 @@ export function DictationSettings() {
       />
     );
   }
-  const model = speechModel(speech.data);
-  if (!speech.data.supported || model === null) {
+  const { supported, models, inUse } = speech.data;
+  if (!supported) {
     return <p className="nido-settings-row-title py-3">Dictation isn't supported.</p>;
   }
+  const installed = models.filter(({ state }) => state === "installed").length;
   return (
     <>
-      <ModelRow model={model} progress={progress(model.id)} />
-      <p className="nido-settings-description pb-3">Speech model: {model.credit ?? model.name}</p>
+      <p className="nido-settings-description pt-3">Turns speech into text.</p>
+      <ul aria-label="Speech models">
+        {models.map((model) => (
+          <ModelRow
+            key={model.id}
+            model={model}
+            progress={progress(model.id)}
+            inUse={model.id === inUse}
+            only={installed === 1}
+          />
+        ))}
+      </ul>
     </>
   );
 }
 
-function ModelRow({ model, progress }: { model: SpeechModel; progress: SpeechInstallProgress }) {
+function ModelRow({
+  model,
+  progress,
+  inUse,
+  only,
+}: {
+  model: SpeechModel;
+  progress: SpeechInstallProgress;
+  inUse: boolean;
+  /** Removing the only installed model also removes dictation. */
+  only: boolean;
+}) {
   const installs = useSpeechInstallActions();
   const view = useSpeechInstallView(model, progress);
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const phone = useMediaQuery(PHONE);
+  const infoRef = useRef<HTMLButtonElement>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const label = view.action?.label ?? "Remove";
+  const installed = view.action === null;
+  const used = installed && inUse;
+  const label = installed ? "Use" : view.action?.kind === "install" ? "Get" : view.action?.label;
   const guard = useDoubleClickGuard(label);
-  const line = view.lines[0];
-  const remove = () => {
-    setAsking(false);
-    setRemoving(true);
+  const focusInfo = () => infoRef.current?.focus();
+  const pressedUse = useRef(false);
+  useLayoutEffect(() => {
+    // Use disappears once the model is in use. Move focus to the info button in the same row.
+    if (used && pressedUse.current && document.activeElement === document.body) focusInfo();
+    pressedUse.current = false;
+  }, [used]);
+
+  const change = (send: (id: string) => Promise<void>) => {
+    setBusy(true);
     setError(null);
-    installs
-      .remove(model.id)
+    send(model.id)
       .catch((thrown: unknown) => setError(refusalText(thrown)))
-      .finally(() => setRemoving(false));
+      .finally(() => setBusy(false));
   };
-  // Show the size when idle. Otherwise show progress or why the install stopped.
-  const description =
-    view.action === null
-      ? model.installedBytes === null
-        ? null
-        : megabytes(model.installedBytes)
-      : view.action.kind === "install" && progress.kind === "none"
-        ? aboutSize(model.downloadBytes)
-        : line && (
+  const act = () => {
+    if (busy) return;
+    if (installed) {
+      pressedUse.current = true;
+      return change(installs.use);
+    }
+    if (view.action?.kind === "cancel") return installs.cancel(model.id);
+    setError(null);
+    installs.install(model);
+  };
+  const about = `About ${model.shortName}`;
+  const details = (
+    <div ref={detailsRef} onKeyDown={ignoreHeldEnter}>
+      <SpeechModelDetails
+        model={model}
+        onRemove={
+          installed && !busy
+            ? () => {
+                setOpen(false);
+                setAsking(true);
+              }
+            : null
+        }
+      />
+    </div>
+  );
+  const running = view.action?.kind === "cancel";
+  const [line] = view.lines;
+  const problem = error ?? (line?.kind === "error" ? line.text : null);
+  return (
+    <li className="flex items-center gap-3 border-b py-3 last:border-b-0">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1">
+          <span className="nido-settings-row-title truncate">{model.shortName}</span>
+          <Button
+            ref={infoRef}
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground -my-1 -ml-1.5"
+            aria-label={about}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            <UiIcon icon="ui.settings.about" />
+          </Button>
+        </div>
+        {running ? (
+          <p className="nido-settings-description">{view.status}</p>
+        ) : (
+          <SpeechModelFacts model={model} />
+        )}
+        <p role="status" className="nido-settings-description empty:hidden">
+          {running && line ? (
             <>
               {line.text}
               <LineCount line={line} />
             </>
-          );
-  return (
-    <SettingsRow
-      title={view.status ?? "Installed"}
-      description={
-        <span
-          role="status"
-          className={line?.kind === "error" ? "text-destructive-text" : undefined}
-        >
-          {description}
-        </span>
-      }
-      footer={
-        error !== null ? (
+          ) : null}
+        </p>
+        {problem !== null ? (
           <p role="alert" className="text-ui-sm text-destructive-text">
-            {error}
+            {problem}
           </p>
-        ) : null
-      }
-    >
-      <Button
-        ref={buttonRef}
-        size="sm"
-        variant={view.action === null || view.action.kind === "cancel" ? "outline" : "default"}
-        className="aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:pointer-events-none aria-disabled:shadow-none"
-        // A disabled button can't regain focus when the dialog closes.
-        // Use aria-disabled and ignore clicks until removal finishes.
-        aria-disabled={removing || undefined}
-        onKeyDown={ignoreHeldEnter}
-        onClick={() =>
-          guard(() => {
-            if (removing) return;
-            if (view.action === null) return setAsking(true);
-            if (view.action.kind === "cancel") return installs.cancel(model.id);
-            setError(null);
-            installs.install(model);
-          })
-        }
-      >
-        {label}
-      </Button>
+        ) : null}
+      </div>
+      {used ? (
+        <span className="text-ui-sm text-muted-foreground flex items-center gap-1 px-2">
+          <UiIcon icon="ui.menu.checked" size={16} />
+          In use
+        </span>
+      ) : (
+        <Button
+          size="sm"
+          variant={installed || running ? "outline" : "default"}
+          className="aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:pointer-events-none aria-disabled:shadow-none"
+          // Keep the button focused while the change is saved.
+          aria-disabled={busy || undefined}
+          aria-label={`${label} ${model.shortName}`}
+          onKeyDown={ignoreHeldEnter}
+          onClick={() => guard(act)}
+        >
+          {label}
+        </Button>
+      )}
+      {phone ? (
+        <MenuSheet
+          open={open}
+          onOpenChange={setOpen}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (!asking) focusInfo();
+          }}
+          title={about}
+        >
+          {details}
+        </MenuSheet>
+      ) : open ? (
+        <Popover
+          anchor={infoRef}
+          onClose={() => {
+            if (detailsRef.current?.contains(document.activeElement)) focusInfo();
+            setOpen(false);
+          }}
+          aria-label={about}
+          className="max-h-(--available-height) w-[340px] overflow-y-auto"
+        >
+          {details}
+        </Popover>
+      ) : null}
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent
           onKeyDown={ignoreHeldEnter}
-          onCloseAutoFocus={() => buttonRef.current?.focus()}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            focusInfo();
+          }}
         >
           <DialogHeader>
-            <DialogTitle>Remove dictation?</DialogTitle>
+            <DialogTitle>Remove {only ? "dictation" : model.shortName}?</DialogTitle>
             <DialogDescription>This will delete the speech model.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="destructive" onClick={remove}>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setAsking(false);
+                change(installs.remove);
+              }}
+            >
               Remove
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </SettingsRow>
+    </li>
   );
 }

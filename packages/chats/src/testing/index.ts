@@ -24,6 +24,7 @@ export {
   fakeRuntimePackages,
   standInSpeechProgram,
   startFakeSpeech,
+  otherModel,
   testModel,
   testPlatform,
   type FakeSpeech,

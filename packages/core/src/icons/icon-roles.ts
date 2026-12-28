@@ -743,6 +743,20 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.chats.speech.accuracy": {
+    title: "Speech model accuracy",
+    keywords: ["accuracy", "errors", "speech"],
+    default: { library: "hugeicons", name: "Target02Icon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.chats.speech.languages": {
+    title: "Speech model languages",
+    keywords: ["languages", "speech"],
+    default: { library: "hugeicons", name: "LanguageCircleIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.chats.mode": {
     title: "Permission mode",
     keywords: ["permission", "mode", "agent", "shield"],

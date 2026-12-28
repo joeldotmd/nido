@@ -5,28 +5,87 @@ import { expect, fireEvent, screen, userEvent, waitFor, within } from "storybook
 import { followSpeechInstall, resetSpeechInstallProgress } from "@/api/speech-installs";
 import { DictationSettings } from "./DictationSettings";
 
-const model: SpeechModel = {
+const model = {
+  credit: null,
+  installedBytes: null,
+  wordErrorRate: null,
+  speed: null,
+  state: "not-installed",
+} satisfies Partial<SpeechModel>;
+const parakeet: SpeechModel = {
+  ...model,
   id: "parakeet",
   name: "Parakeet TDT 0.6B v3",
+  shortName: "Parakeet",
   maker: "NVIDIA",
   license: "CC BY 4.0",
   credit: "Parakeet TDT 0.6B v3 by NVIDIA, CC BY 4.0",
   downloadBytes: 716_514_953,
-  installedBytes: null,
-  languages: ["English"],
-  state: "not-installed",
+  memoryBytes: 830_000_000,
+  wordErrorRate: 6.34,
+  languages:
+    "Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Ukrainian".split(
+      ", ",
+    ),
 };
-const notInstalled: SpeechAnswer = { supported: true, inUse: null, models: [model] };
-const installed: SpeechAnswer = {
+const whisperLanguages = [
+  "English",
+  ...Array.from({ length: 98 }, (_, at) => `Language ${at + 2}`),
+];
+const small: SpeechModel = {
+  ...model,
+  id: "small",
+  name: "Whisper small",
+  shortName: "Whisper small",
+  maker: "OpenAI",
+  license: "Apache 2.0",
+  downloadBytes: 375_485_327,
+  memoryBytes: 850_000_000,
+  languages: whisperLanguages,
+};
+const turbo: SpeechModel = {
+  ...model,
+  id: "turbo",
+  name: "Whisper turbo",
+  shortName: "Whisper turbo",
+  maker: "OpenAI",
+  license: "MIT",
+  downloadBytes: 1_036_613_791,
+  memoryBytes: 1_500_000_000,
+  wordErrorRate: 7.83,
+  languages: whisperLanguages,
+};
+const installed = (of: SpeechModel, bytes: number, speed: SpeechModel["speed"]): SpeechModel => ({
+  ...of,
+  state: "installed",
+  downloadBytes: 0,
+  installedBytes: bytes,
+  speed,
+});
+const fastParakeet = installed(parakeet, 720_000_000, { kind: "live", sentenceMs: 600 });
+const slowerSmall = installed(small, 420_000_000, { kind: "pauses", sentenceMs: 2_500 });
+
+const two: SpeechAnswer = {
   supported: true,
-  inUse: model.id,
-  models: [{ ...model, state: "installed", downloadBytes: 0, installedBytes: 720_000_000 }],
+  inUse: parakeet.id,
+  models: [fastParakeet, slowerSmall, turbo],
 };
+const one: SpeechAnswer = { ...two, models: [fastParakeet, small, turbo] };
+const none: SpeechAnswer = { supported: true, inUse: null, models: [parakeet, small, turbo] };
 const speech = (answer: SpeechAnswer) =>
   http.get("/v1/chats/speech", () => HttpResponse.json(answer));
-const path = "/v1/chats/speech/models/parakeet";
-const removeDialog = async () =>
-  within(await screen.findByRole("dialog", { name: "Remove dictation?" }));
+const models = "/v1/chats/speech/models";
+
+const row = (canvasElement: HTMLElement, name: string) => {
+  const about = within(canvasElement).getByRole("button", { name: `About ${name}` });
+  return within(about.closest("li") ?? canvasElement);
+};
+const openDetails = async (canvasElement: HTMLElement, name: string) => {
+  await userEvent.click(
+    await within(canvasElement).findByRole("button", { name: `About ${name}` }),
+  );
+  return within(await screen.findByRole("dialog", { name: `About ${name}` }));
+};
 
 const meta = {
   title: "Settings/DictationSettings",
@@ -36,8 +95,7 @@ const meta = {
   parameters: {
     docs: {
       description: {
-        component:
-          "In Settings → Chats, install or remove dictation for the whole Home and see the speech model credit.",
+        component: "Settings shows the speech models for this Home.",
       },
     },
   },
@@ -46,106 +104,172 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The row shows the installed size and model credit. After removal, it shows the estimated download size. */
-export const Installed: Story = {
+/** With two models installed, Use switches dictation from Parakeet to Whisper small. */
+export const List: Story = {
   parameters: {
-    demoHandlers: [speech(installed), http.delete(path, () => HttpResponse.json(notInstalled))],
+    demoHandlers: [
+      speech(two),
+      http.post(`${models}/small/use`, () => HttpResponse.json({ ...two, inUse: small.id })),
+    ],
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText("720 MB")).toBeVisible();
-    await expect(canvas.getByText(/^Speech model: Parakeet TDT 0\.6B v3 by NVIDIA/)).toBeVisible();
-    const remove = canvas.getByRole("button", { name: "Remove" });
-    await userEvent.click(remove);
-    const asking = await removeDialog();
-    await expect(asking.getByText("This will delete the speech model.")).toBeVisible();
-    await userEvent.click(asking.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await expect(canvas.getByText("720 MB")).toBeVisible();
-    await waitFor(() => expect(remove).toHaveFocus());
-    await userEvent.click(remove);
-    await userEvent.click((await removeDialog()).getByRole("button", { name: "Remove" }));
-    await expect(await canvas.findByText("Not installed")).toBeVisible();
-    await expect(canvas.getByText("About 700 MB")).toBeVisible();
-    await waitFor(() => expect(canvas.getByRole("button", { name: "Install" })).toHaveFocus());
+    const use = await canvas.findByRole("button", { name: "Use Whisper small" });
+    await expect(document.body).toHaveFocus();
+    await expect(row(canvasElement, "Parakeet").getByText("In use")).toBeVisible();
+    await expect(
+      row(canvasElement, "Parakeet").getByRole("img", {
+        name: "Speed: shows words while you speak",
+      }),
+    ).toBeVisible();
+    // Whisper turbo hasn't run here yet, so it has no speed icon.
+    const facts = row(canvasElement, "Whisper turbo").getAllByRole("img");
+    await expect(facts.map((fact) => fact.getAttribute("aria-label"))).toEqual([
+      "Accuracy: 92.2%",
+      "99 languages",
+    ]);
+    await expect(facts[0]).toHaveTextContent("92.2%");
+    await userEvent.click(use);
+    await waitFor(() =>
+      expect(row(canvasElement, "Whisper small").getByText("In use")).toBeVisible(),
+    );
+    await expect(canvas.getByRole("button", { name: "Use Parakeet" })).toBeVisible();
+    // The info button takes focus when Use disappears.
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "About Whisper small" })).toHaveFocus(),
+    );
   },
 };
 
-/** Select Install to see elapsed time, download progress, and Cancel. */
-export const NotInstalled: Story = {
+/** No models are installed. Get starts the download. */
+export const NoneInstalled: Story = {
   parameters: {
     demoHandlers: [
-      speech(notInstalled),
-      http.post(`${path}/install`, () =>
-        HttpResponse.json({ ...notInstalled, models: [{ ...model, state: "installing" }] }),
+      speech(none),
+      http.post(`${models}/small/install`, () =>
+        HttpResponse.json({
+          ...none,
+          models: [parakeet, { ...small, state: "installing" }, turbo],
+        }),
       ),
     ],
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const install = await canvas.findByRole("button", { name: "Install" });
-    // A simulated keydown never clicks Install, so check that the handler prevents the repeat.
-    await expect(fireEvent.keyDown(install, { key: "Enter", repeat: true })).toBe(false);
-    await userEvent.click(install);
-    await expect(canvas.getByText(/^Installing · \d+s$/)).toBeVisible();
-    await expect(canvas.getByRole("status")).toHaveTextContent("Downloading 0 of 717 MB…");
-    await expect(canvas.getByRole("button", { name: "Cancel" })).toBeVisible();
+    const get = await canvas.findByRole("button", { name: "Get Whisper small" });
+    // A simulated keydown never clicks Get, so check that the button prevents the repeat.
+    await expect(fireEvent.keyDown(get, { key: "Enter", repeat: true })).toBe(false);
+    await userEvent.click(get);
+    const small = row(canvasElement, "Whisper small");
+    await expect(small.getByText(/^Installing · \d+s$/)).toBeVisible();
+    await expect(small.getByRole("status")).toHaveTextContent("Downloading 0 of 375 MB…");
+    await expect(canvas.getByRole("button", { name: "Cancel Whisper small" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Get Parakeet" })).toBeVisible();
   },
 };
 
-const event = { modelId: model.id, startedAt: "2026-12-28T08:00:00.000Z", elapsedMs: 48_000 };
+const event = { modelId: small.id, startedAt: "2026-12-28T08:00:00.000Z", elapsedMs: 48_000 };
 const after = (change: SpeechInstallEvent) => () => {
   resetSpeechInstallProgress();
   followSpeechInstall(change);
 };
 
 /** Screen readers announce “Downloading” once as the numbers change. */
-export const Installing: Story = {
+export const Downloading: Story = {
   beforeEach: after({
     ...event,
     type: "install-step",
-    step: { kind: "downloading", bytes: 212_000_000, totalBytes: 716_514_953 },
+    step: { kind: "downloading", bytes: 212_000_000, totalBytes: 375_485_327 },
   }),
-  parameters: { demoHandlers: [speech(notInstalled)] },
+  parameters: { demoHandlers: [speech(one)] },
   play: async ({ canvasElement }) => {
-    const status = await within(canvasElement).findByRole("status");
-    await expect(status).toHaveTextContent("Downloading 212 of 717 MB…");
-    await expect(within(status).getByText("212 of 717 MB…")).toHaveAttribute("aria-live", "off");
+    await within(canvasElement).findByRole("button", { name: "Cancel Whisper small" });
+    const status = row(canvasElement, "Whisper small").getByRole("status");
+    await expect(status).toHaveTextContent("Downloading 212 of 375 MB…");
+    await expect(within(status).getByText("212 of 375 MB…")).toHaveAttribute("aria-live", "off");
   },
 };
 
 /** If verification fails, the row explains why and offers Try again. */
-export const InstallFailed: Story = {
+export const Failed: Story = {
   beforeEach: after({
     ...event,
     type: "install-ended",
     end: { kind: "failed", reason: "integrity" },
   }),
-  parameters: { demoHandlers: [speech(notInstalled)] },
+  parameters: { demoHandlers: [speech(one)] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("button", { name: "Try again" })).toBeVisible();
-    await expect(canvas.getByRole("status")).toHaveTextContent("Download failed verification.");
+    await expect(
+      await canvas.findByRole("button", { name: "Try again Whisper small" }),
+    ).toBeVisible();
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Download failed verification.");
   },
 };
 
-/** After you cancel, the row shows “Installation canceled.” and offers Install again. */
-export const InstallCanceled: Story = {
-  beforeEach: after({ ...event, type: "install-ended", end: { kind: "canceled" } }),
-  parameters: { demoHandlers: [speech(notInstalled)] },
+/** Parakeet’s details show its name, speed, accuracy, error rate, languages, and license. */
+export const Details: Story = {
+  parameters: { demoHandlers: [speech(two)] },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("button", { name: "Install" })).toBeVisible();
-    await expect(canvas.getByRole("status")).toHaveTextContent("Installation canceled.");
+    const details = await openDetails(canvasElement, "Parakeet");
+    await waitFor(() => expect(details.getByText("Parakeet TDT 0.6B v3")).toBeVisible());
+    await expect(
+      details.getByText("0.6s per sentence. Shows words while you speak."),
+    ).toBeVisible();
+    const value = (name: string) => details.getByText(name).nextElementSibling;
+    await expect(value("Accuracy")).toHaveTextContent("93.7% correct words in English tests");
+    await expect(value("Error rate")).toHaveTextContent("6.3%");
+    await expect(details.getByText(/^Bulgarian, .*Ukrainian$/)).toBeVisible();
+    await expect(details.getByText("CC BY 4.0")).toBeVisible();
+    await expect(details.getAllByRole("term").map((term) => term.textContent)).toEqual([
+      "Speed",
+      "Accuracy",
+      "Error rate",
+      "Size",
+      "Memory",
+      "25 languages",
+      "Maker",
+      "License",
+    ]);
   },
 };
 
-/** If removal fails, the row explains why and leaves Remove available. */
-export const RemoveFails: Story = {
+/** Remove asks for confirmation. Both Cancel and Remove return focus to the info button. */
+export const RemoveAsks: Story = {
+  parameters: {
+    demoHandlers: [speech(two), http.delete(`${models}/small`, () => HttpResponse.json(one))],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const ask = async () => {
+      const details = await openDetails(canvasElement, "Whisper small");
+      await userEvent.click(details.getByRole("button", { name: "Remove" }));
+      return within(await screen.findByRole("dialog", { name: "Remove Whisper small?" }));
+    };
+    let asking = await ask();
+    await expect(asking.getByText("This will delete the speech model.")).toBeVisible();
+    // A simulated keydown never clicks Remove, so check that the dialog prevents the repeat.
+    const remove = asking.getByRole("button", { name: "Remove" });
+    await expect(fireEvent.keyDown(remove, { key: "Enter", repeat: true })).toBe(false);
+    await userEvent.click(asking.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const about = canvas.getByRole("button", { name: "About Whisper small" });
+    await waitFor(() => expect(about).toHaveFocus());
+    await expect(canvas.getByRole("button", { name: "Use Whisper small" })).toBeVisible();
+    asking = await ask();
+    await userEvent.click(asking.getByRole("button", { name: "Remove" }));
+    await expect(await canvas.findByRole("button", { name: "Get Whisper small" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(about).toHaveFocus());
+  },
+};
+
+/** The last model prompts “Remove dictation?” If Chats refuses, the model stays in use. */
+export const RemoveLast: Story = {
   parameters: {
     demoHandlers: [
-      speech(installed),
-      http.delete(path, () =>
+      speech(one),
+      http.delete(`${models}/parakeet`, () =>
         HttpResponse.json(
           { error: { code: "chats-not-running", message: "Chats isn't running." } },
           { status: 503 },
@@ -154,33 +278,31 @@ export const RemoveFails: Story = {
     ],
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Remove" }));
-    await userEvent.click((await removeDialog()).getByRole("button", { name: "Remove" }));
-    await expect(await canvas.findByRole("alert")).toHaveTextContent("Chats isn't running.");
-    await expect(canvas.getByRole("button", { name: "Remove" })).toBeEnabled();
+    const details = await openDetails(canvasElement, "Parakeet");
+    await userEvent.click(details.getByRole("button", { name: "Remove" }));
+    const asking = within(await screen.findByRole("dialog", { name: "Remove dictation?" }));
+    await userEvent.click(asking.getByRole("button", { name: "Remove" }));
+    await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
+      "Chats isn't running.",
+    );
+    await expect(row(canvasElement, "Parakeet").getByText("In use")).toBeVisible();
   },
 };
 
-/**
- * Remove asks before deleting the speech model. Cancel, X, and Escape
- * leave it installed and return focus to Remove.
- */
-export const RemoveAsks: Story = {
-  parameters: { demoHandlers: [speech(installed)] },
+/** On a phone, model details open in a sheet. */
+export const OnPhone: Story = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { demoHandlers: [speech(two)] },
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Remove" }));
-    const asking = await removeDialog();
-    const remove = asking.getByRole("button", { name: "Remove" });
-    await waitFor(() => expect(remove).toBeVisible());
-    // A simulated keydown never clicks Remove, so check that the dialog prevents the repeat.
-    await expect(fireEvent.keyDown(remove, { key: "Enter", repeat: true })).toBe(false);
+    const details = await openDetails(canvasElement, "Parakeet");
+    await waitFor(() => expect(details.getByText("Parakeet TDT 0.6B v3")).toBeVisible());
+    await expect(await screen.findByRole("dialog")).toHaveAttribute("data-slot", "sheet-content");
   },
 };
 
 /** On unsupported computers, Settings shows a message without an Install button. */
 export const NotSupported: Story = {
-  parameters: { demoHandlers: [speech({ supported: false, inUse: null, models: [model] })] },
+  parameters: { demoHandlers: [speech({ supported: false, inUse: null, models: [] })] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Dictation isn't supported.")).toBeVisible();

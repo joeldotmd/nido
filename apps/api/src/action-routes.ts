@@ -117,6 +117,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   "GET /v1/chats/speech": "speech list",
   "POST /v1/chats/speech/models/:modelId/install": "speech install",
   "DELETE /v1/chats/speech/models/:modelId/install": "speech install cancel",
+  "POST /v1/chats/speech/models/:modelId/use": "speech use",
   "DELETE /v1/chats/speech/models/:modelId": "speech remove",
   "POST /v1/chats/speech/dictations": "speech dictate",
   "POST /v1/chats/speech/dictations/:id/sound": "speech dictate",

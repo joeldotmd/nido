@@ -14,7 +14,7 @@ export function speechProgressFrom(
   event: SpeechInstallEvent,
   receivedAt: number,
 ): SpeechInstallProgress {
-  if (event.type === "removed") return { kind: "none" };
+  if (event.type === "removed" || event.type === "in-use") return { kind: "none" };
   if (event.type === "install-ended") return { kind: "ended", end: event.end };
   const { bytes, totalBytes } = event.step;
   return { kind: "running", bytes, totalBytes, startedAt: receivedAt - event.elapsedMs };
