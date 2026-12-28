@@ -2,7 +2,7 @@ import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { isInsideGit } from "../filesystem/nest-exclusions.js";
 import { identityChangedText } from "./catalog-finding-text.js";
 import { repairLostRecords } from "./catalog-repair.js";
-import { placeOfUnseen } from "./catalog-unreadable.js";
+import { placeOfUnseen, returnBorrowedIds } from "./catalog-unreadable.js";
 import { createId } from "../utils/id.js";
 import { scanNestForCatalog, type CatalogScanFileSystem } from "./catalog-scan.js";
 import {
@@ -103,15 +103,6 @@ function addIdentityChangeFinding(
   });
 }
 
-/** Items match by ID or by file system identity. */
-function isSameItem(before: CatalogEntry | undefined, current: CatalogEntry): boolean {
-  if (!before) return false;
-  return (
-    (before.id !== undefined && before.id === current.id) ||
-    (before.objectKey !== undefined && before.objectKey === current.objectKey)
-  );
-}
-
 function isStrongFilesystemObjectKey(value: string | undefined): boolean {
   if (!value) return false;
   const parts = value.split(":");
@@ -182,10 +173,27 @@ export async function refreshNestCatalog(
         .filter((record) => record.status === "active")
         .map((record) => [record.path, record]),
     );
+    const previousByObject = uniqueBy(previous.entries, (entry) => entry.objectKey);
+    const currentByPath = new Map(scan.entries.map((entry) => [entry.path, entry]));
+    const previousByPath = new Map(
+      previous.entries
+        .filter((entry) => entry.status !== "missing")
+        .map((entry) => [entry.path, entry]),
+    );
+    const placeOf = placeOfUnseen(scan.unreadable, currentByPath, previousByObject);
+    const newlyGiven = returnBorrowedIds(
+      [...activeByPath.values()],
+      placeOf,
+      scan.unreadable,
+      currentByPath,
+      previousByPath,
+    );
     for (const entry of previous.entries) {
       const record =
         entry.id || entry.status === "missing" ? undefined : activeByPath.get(entry.path);
-      if (record && recordEntryKind(record.kind) === entry.kind) entry.id = record.id;
+      // Don't give the old entry an ID its replacement received since the last index.
+      if (!record || newlyGiven.has(record.id)) continue;
+      if (recordEntryKind(record.kind) === entry.kind) entry.id = record.id;
     }
     const retainedMissing: CatalogEntry[] = [];
     /** Entries kept from the previous index because the scan couldn't read their folder. */
@@ -210,14 +218,6 @@ export async function refreshNestCatalog(
 
     const currentById = uniqueBy(scan.entries, (entry) => entry.id);
     const currentByObject = uniqueBy(scan.entries, (entry) => entry.objectKey);
-    const previousByObject = uniqueBy(previous.entries, (entry) => entry.objectKey);
-    const currentByPath = new Map(scan.entries.map((entry) => [entry.path, entry]));
-    const previousByPath = new Map(
-      previous.entries
-        .filter((entry) => entry.status !== "missing")
-        .map((entry) => [entry.path, entry]),
-    );
-    const placeOf = placeOfUnseen(scan.unreadable, currentByPath, previousByObject);
     const matchedCurrent = new Set<CatalogEntry>();
     const moveIntentBySource = new Map<string, { toPath: string }>();
     const restoreIntentById = new Map<string, { path: string }>();
@@ -225,6 +225,23 @@ export async function refreshNestCatalog(
       if (intent.type === "move") moveIntentBySource.set(intent.fromPath, intent);
       else restoreIntentById.set(intent.id, intent);
     }
+
+    /**
+     * If the last index listed `current` separately from `oldEntry`, it's a copy with the
+     * same ID. A copy can move too, so match the file system object when possible.
+     * Otherwise, check the ID at the current path.
+     */
+    const wasThereBefore = (current: CatalogEntry, oldEntry: CatalogEntry): boolean => {
+      const sameObject = current.objectKey ? previousByObject.get(current.objectKey) : undefined;
+      if (sameObject && sameObject.status !== "missing") return sameObject !== oldEntry;
+      const atPath = previousByPath.get(current.path);
+      return (
+        atPath !== undefined &&
+        atPath !== oldEntry &&
+        atPath.id !== undefined &&
+        atPath.id === current.id
+      );
+    };
 
     for (const oldEntry of previous.entries) {
       let current: CatalogEntry | undefined;
@@ -277,10 +294,18 @@ export async function refreshNestCatalog(
         // index. In that case it's a copy.
         (!current ||
           current === folderNow ||
+          // The same file system object proves the folder is still here even if a copy has its ID.
+          (folderNow?.objectKey !== undefined && folderNow.objectKey === oldEntry.objectKey) ||
           matchedCurrent.has(current) ||
-          isSameItem(previousByPath.get(current.path), current))
+          wasThereBefore(current, oldEntry))
       ) {
-        const unseen = { ...oldEntry, path: place };
+        // An item with no ID in the last index may have received one at its new path.
+        const given = activeByPath.get(place);
+        const givenId =
+          given && newlyGiven.has(given.id) && recordEntryKind(given.kind) === oldEntry.kind
+            ? given.id
+            : undefined;
+        const unseen = { ...oldEntry, id: oldEntry.id ?? givenId, path: place };
         retainedUnseen.push(unseen);
         // The scan may have found only a plain folder without an ID. Use the previous entry to
         // preserve its ID and kind.
@@ -409,8 +434,13 @@ export async function refreshNestCatalog(
     // if it moved. Repairing the record as lost could mark the item missing.
     const seenIds = new Set(scan.entries.map((entry) => entry.id));
     const unseenIds = new Set(retainedUnseen.map((entry) => entry.id));
+    const unseenIdByPath = new Map(retainedUnseen.map((entry) => [entry.path, entry.id]));
     const lost: ItemIdentityRecord[] = [];
     for (const record of identities) {
+      // Keep a record assigned here since the last index even if the scan can't see the item,
+      // unless the item already has a different ID.
+      const unseenId = unseenIdByPath.get(record.path);
+      if (newlyGiven.has(record.id) && (!unseenId || unseenId === record.id)) continue;
       const place =
         record.status === "active" && !seenIds.has(record.id) ? placeOf(record.path) : undefined;
       if (place === undefined) {

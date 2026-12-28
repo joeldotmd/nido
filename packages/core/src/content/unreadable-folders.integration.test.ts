@@ -223,6 +223,89 @@ describe("the catalog with a folder that can't be read", () => {
     expect(during.index.entries).toEqual(before.index.entries);
   });
 
+  test("a copy that was already there and then moved isn't taken for it either", async () => {
+    const text = createNidoPageDocument(createId(), "# Copied\n");
+    await write("locked/copied.md", text);
+    await write("m/copied.md", text);
+    await mkdir(join(nest, "n"));
+    await refreshNestCatalog(nest);
+    await rename(join(nest, "m/copied.md"), join(nest, "n/copied.md"));
+
+    const during = await refreshNestCatalog(nest, { fs: withUnreadable({ folder: locked }) });
+    expect(told(during)).toEqual(["moved m/copied.md > n/copied.md"]);
+    expect(entryAt(during, "locked/copied.md")?.status).toBe("present");
+    const after = await refreshNestCatalog(nest);
+    expect(told(after)).toEqual([]);
+    expect(kept(after)).toEqual(kept(during));
+  });
+
+  test("a moved folder keeps its IDs when another folder takes its place", async () => {
+    await write("project/notes.txt", "Notes\n");
+    const folder = await ensureItemId(nest, "project");
+    const file = await ensureItemId(nest, "project/notes.txt");
+    await refreshNestCatalog(nest);
+    await rename(join(nest, "project"), join(nest, "project-old"));
+    await write("project/notes.txt", "Other notes\n");
+    const fs = withUnreadable({ folder: join(nest, "project-old") });
+
+    const during = await refreshNestCatalog(nest, { fs });
+    expect(told(during).sort()).toEqual([
+      "created project",
+      "created project/notes.txt",
+      "moved project > project-old",
+      "moved project/notes.txt > project-old/notes.txt",
+    ]);
+    for (const options of [{ fs }, {}, {}]) {
+      const later = await refreshNestCatalog(nest, options);
+      expect(told(later)).toEqual([]);
+      expect(kept(later)).toEqual(kept(during));
+      expect(entryAt(later, "project-old")?.id).toBe(folder.id);
+      expect(entryAt(later, "project-old/notes.txt")?.id).toBe(file.id);
+      expect(entryAt(later, "project")?.id).toBeUndefined();
+      expect(entryAt(later, "project/notes.txt")?.id).toBeUndefined();
+      expect((await records()).map(({ path, status }) => [path, status]).sort()).toEqual([
+        ["project-old", "active"],
+        ["project-old/notes.txt", "active"],
+      ]);
+    }
+  });
+
+  test("a moved folder keeps IDs given at its new path, and so does what replaced it", async () => {
+    await write("project/notes.txt", "Notes\n");
+    await refreshNestCatalog(nest);
+    await rename(join(nest, "project"), join(nest, "project-old"));
+    await write("project/notes.txt", "Other notes\n");
+    const given = new Map<string, string>();
+    for (const path of ["project-old", "project-old/notes.txt", "project", "project/notes.txt"]) {
+      given.set(path, (await ensureItemId(nest, path)).id);
+    }
+    const fs = withUnreadable({ folder: join(nest, "project-old") });
+
+    for (const options of [{ fs }, { fs }, {}, {}]) {
+      const result = await refreshNestCatalog(nest, options);
+      expect(told(result).filter((line) => line.startsWith("deleted"))).toEqual([]);
+      for (const [path, id] of given) expect(entryAt(result, path)?.id).toBe(id);
+      expect((await records()).map(({ status }) => status)).toEqual(Array(4).fill("active"));
+    }
+  });
+
+  test("an item moved back out of a moved folder keeps its ID", async () => {
+    await write("project/notes.txt", "Notes\n");
+    const { id } = await ensureItemId(nest, "project/notes.txt");
+    await refreshNestCatalog(nest);
+    await rename(join(nest, "project"), join(nest, "project-old"));
+    await mkdir(join(nest, "project"));
+    await rename(join(nest, "project-old/notes.txt"), join(nest, "project/notes.txt"));
+
+    const fs = withUnreadable({ folder: join(nest, "project-old") });
+    for (const options of [{ fs }, {}]) {
+      const result = await refreshNestCatalog(nest, options);
+      expect(told(result).filter((line) => line.includes("notes.txt"))).toEqual([]);
+      expect(entryAt(result, "project/notes.txt")?.id).toBe(id);
+      expect(entryAt(result, "project-old/notes.txt")).toBeUndefined();
+    }
+  });
+
   test("follows a folder that moved while it can't be read, with everything inside", async () => {
     const pageId = await writePage("stuff/locked/page.md");
     await write("stuff/locked/list.txt", "List\n");
