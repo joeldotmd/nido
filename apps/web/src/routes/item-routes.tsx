@@ -204,6 +204,8 @@ export function NewChatRoute() {
       inFolder={search.in ?? null}
       chosenFolder={search.folder ?? null}
       chosenAgent={search.agent ?? null}
+      chosenModel={search.model ?? null}
+      chosenEffort={search.effort ?? null}
     />
   );
 }

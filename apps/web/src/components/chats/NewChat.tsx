@@ -1,5 +1,5 @@
-import type { AgentSummary, ThreadHead } from "@nido/chats/contract";
-import { agentInstalled, checkFolder, startChat } from "@nido/chats/client";
+import type { AgentSummary, RecentChoice, ThreadHead } from "@nido/chats/contract";
+import { agentInstalled, checkFolder, currentModel, startChat } from "@nido/chats/client";
 import { AgentMenu, AgentsCard, FolderChip, MessageBox, agentUnready } from "@nido/chats/screens";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -8,6 +8,7 @@ import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs
 import {
   chatThreadsKey,
   installableAgents,
+  useAgentOptions,
   useChatAgents,
   useChatThreads,
 } from "@/api/chats-queries";
@@ -41,21 +42,23 @@ export function firstAgent(
 }
 
 /**
- * A new chat, in a tab of its own: Nido's logo over "What are we working on?", and under it the
- * folder and agent chips and the box. The folder starts as the one the Explorer had open
- * (`inFolder`, a Nest path), else the newest chat's; with neither, the chip reads "Choose folder"
- * and Send stays off. The first message makes the chat, titled by its first line, and the tab
- * becomes the chat's. On a computer it all sits in the middle; on a phone the box is at the bottom.
- * A folder or agent chosen here goes in the tab's address, so it's still there after a tab switch.
+ * Start a chat in its own tab. Use the folder open in the Explorer (`inFolder`, a Nest path)
+ * or fall back to the newest chat's folder. Without a folder, Send stays disabled.
+ * The tab's address keeps the folder, agent, model, and effort across tab switches.
+ * The first message creates the chat in this tab and its first line becomes the title.
  */
 export function NewChat({
   inFolder,
   chosenFolder,
   chosenAgent,
+  chosenModel,
+  chosenEffort,
 }: {
   inFolder: string | null;
   chosenFolder: string | null;
   chosenAgent: string | null;
+  chosenModel: string | null;
+  chosenEffort: string | null;
 }) {
   const { nest, nestParam, showTab } = useWorkspace();
   const host = useChatsHost(nest.id);
@@ -78,12 +81,13 @@ export function NewChat({
     staleTime: Infinity,
   });
   const recent = recentFolders(threads);
-  const choose = (chosen: { folder?: string; agent?: string }) =>
+  const goTo = (folderPath: string | null, next: RecentChoice | null) =>
     void router.navigate({
       ...newChatLink(nestParam, inFolder, {
-        ...(chosenFolder === null ? {} : { folder: chosenFolder }),
-        ...(chosenAgent === null ? {} : { agent: chosenAgent }),
-        ...chosen,
+        ...(folderPath === null ? {} : { folder: folderPath }),
+        ...(next === null ? {} : { agent: next.agent }),
+        ...(next?.model ? { model: next.model } : {}),
+        ...(next?.effort ? { effort: next.effort } : {}),
       }),
       replace: true,
     });
@@ -92,6 +96,18 @@ export function NewChat({
   const folder =
     chosenFolder ?? (explorerPending ? null : (explorer.data?.folder ?? recent[0] ?? null));
   const agent = chosenAgent ?? firstAgent(agents, threads);
+  const optionsOf = useAgentOptions(agents.filter(agentInstalled).map(({ id }) => id));
+  const options = agent === null ? null : optionsOf(agent);
+  // If the saved model is no longer available, let the agent choose both defaults.
+  const gone =
+    chosenModel !== null &&
+    options !== null &&
+    currentModel(options, chosenModel)?.id !== chosenModel;
+  const choice =
+    agent === null
+      ? null
+      : { agent, model: gone ? null : chosenModel, effort: gone ? null : chosenEffort };
+  const choose = (next: RecentChoice) => goTo(chosenFolder, next);
   const agentName = agents.find(({ id }) => id === agent)?.name ?? null;
   const agentReady = agents.some((each) => each.id === agent && agentUnready(each) === null);
   // No agent installed yet: the card offers them, until one is chosen there and installed.
@@ -101,7 +117,7 @@ export function NewChat({
   // The agent installed from the card becomes the chat's, so Send turns on with the message kept.
   useEffect(() => {
     if (cardAgent === null || cardEnd?.kind !== "ended" || cardEnd.end.kind !== "installed") return;
-    if (chosenAgent !== cardAgent) choose({ agent: cardAgent });
+    if (chosenAgent !== cardAgent) choose({ agent: cardAgent, model: null, effort: null });
   });
 
   // Shown again as the address takes a choice, so the tab comes back with it.
@@ -113,7 +129,7 @@ export function NewChat({
       path: null,
       icon: "ui.projection.chats",
     });
-  }, [showTab, inFolder, chosenFolder, chosenAgent]);
+  }, [showTab, inFolder, chosenFolder, chosenAgent, chosenModel, chosenEffort]);
 
   useEffect(() => {
     // A keyboard is there to type on at once; a phone's would cover the welcome.
@@ -122,17 +138,29 @@ export function NewChat({
 
   const draft = useDraft(newChatDraft(nest.id));
   const send = async () => {
-    if (folder === null || agent === null) return;
-    const choice = { agent, model: null, effort: null, mode: null };
+    if (folder === null || choice === null) return;
+    const { agent, model, effort } = choice;
     const { thread } = await draft.send(
-      (message) => startChat(host, { folder, choice, message }),
-      JSON.stringify([folder, choice]),
+      (message) => startChat(host, { folder, choice: { ...choice, mode: null }, message }),
+      JSON.stringify([folder, agent, model, effort]),
     );
     // Don't carry edits made while the chat was starting into the next new chat.
     draft.clear();
     void queryClient.invalidateQueries({ queryKey: chatThreadsKey(nest.id) });
     // The chat takes this tab's place, so Back doesn't return to an empty new chat.
     void router.navigate({ ...chatLink(nestParam, thread.id), replace: true });
+  };
+
+  const menu = {
+    agents,
+    choice: agentReady ? choice : null,
+    optionsOf,
+    progress,
+    onChange: choose,
+    onInstall: installs.install,
+    onCancel: installs.cancel,
+    phone,
+    afterPick: () => boxRef.current?.focus(),
   };
 
   return (
@@ -161,27 +189,18 @@ export function NewChat({
             <FolderChip
               folder={folder}
               recent={recent}
-              onChange={(chosen) => choose({ folder: chosen })}
+              onChange={(chosen) => goTo(chosen, chosenAgent === null ? null : choice)}
               onCheck={async (path) => (await checkFolder(host, { path, in: "computer" })).folder}
               afterChoose={() => boxRef.current?.focus()}
             />
-            {agents.length > 0 ? (
-              <AgentMenu
-                agents={agents}
-                agent={agentReady ? agent : null}
-                progress={progress}
-                onChange={(chosen) => choose({ agent: chosen })}
-                onInstall={installs.install}
-                onCancel={installs.cancel}
-                phone={phone}
-              />
-            ) : null}
+            {agents.length > 0 ? <AgentMenu {...menu} /> : null}
           </div>
           <MessageBox
             ref={boxRef}
             placeholder={agentReady && agentName !== null ? `Message ${agentName}` : "Message"}
             working={false}
             canSend={folder !== null && agentReady}
+            picker={agentReady ? <AgentMenu {...menu} button="model" /> : null}
             text={draft.text}
             onTextChange={draft.setText}
             onSend={send}

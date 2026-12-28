@@ -103,7 +103,7 @@ Every entry in both sidebars (Projects, Explorer and Pages rows, the workspace s
 
 ## Floating Surfaces
 
-Use `--floating-edge` for the single line around a floating panel. Never add a second border or choose a separate border color.
+Use `--floating-edge` for the single line around a floating panel, except on Preview controls and their menus (`nido-floating-surface`). Never add a second border or choose a separate border color.
 
 Controls that float over content, such as Preview controls and their menus, use `nido-floating-surface` (`styles/globals.css`), never a background or blur of their own; Appearance → Surface style picks its look. Never lower its tokens' contrast; `surface-contrast.test.ts` checks it. An icon-only button in such a bar is a ghost `Button` with `size="icon-control"`. Check floating controls with each Surface style, which Storybook's toolbar switches.
 

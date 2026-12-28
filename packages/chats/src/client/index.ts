@@ -12,6 +12,15 @@ export { followChat, loadChat, loadOlderWindow } from "./chat-stream";
 export type { ByteOptions, ChatsHost } from "./host";
 export { uploadAttachment } from "./attachments";
 export {
+  changeChat,
+  currentModel,
+  loadChatOptions,
+  recentRows,
+  withModel,
+  type ModelChoice,
+  type RecentRow,
+} from "./options";
+export {
   cutWords,
   loadStep,
   plainLabel,

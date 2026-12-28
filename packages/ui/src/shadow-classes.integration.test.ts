@@ -71,3 +71,13 @@ describe("plain shadow classes", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+test("menu, submenu and dialog shadows draw their edge with --floating-edge", () => {
+  const shadows = [...tokens.matchAll(/--(menu|dialog|submenu|context-submenu)-shadow:([^;]+);/g)];
+  expect(new Set(shadows.map(([, name]) => name)).size).toBe(4);
+  // A submenu may reuse another of these shadows.
+  const edge = /^\s*(?:0 0 0 1px var\(--floating-edge\)|var\(--(?:menu|context-submenu)-shadow\)$)/;
+  expect(shadows.filter(([, , value = ""]) => !edge.test(value)).map(([match]) => match)).toEqual(
+    [],
+  );
+});

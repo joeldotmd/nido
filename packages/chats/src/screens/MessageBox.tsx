@@ -48,7 +48,7 @@ const doubleClickMs = 500;
  * the browser window loses focus.
  *
  * To leave a slot empty, omit the prop or pass `null` because a component that renders
- * nothing still leaves a gap.
+ * nothing can still take up space.
  *
  * On phones and whenever an on-screen keyboard is open, the box grows to about half the
  * screen or the space available above the keyboard, whichever is smaller. Otherwise, the
@@ -57,7 +57,7 @@ const doubleClickMs = 500;
  * With the on-screen keyboard open, Enter starts a new line. Tap Send to send the message.
  * On a hardware keyboard, Enter sends and Shift+Enter starts a new line.
  *
- * While the agent works, an empty box shows only Stop. Text or a file makes Send appear
+ * While the agent works, an empty box shows Stop and hides Send. Text or a file makes Send appear
  * to the right of Stop. Send and Enter on a hardware keyboard both queue the message.
  * Setting `canSend` to false blocks both ways to send.
  * If sending fails, the error stays below the box until a send succeeds.
@@ -77,6 +77,7 @@ export function MessageBox({
   above,
   picker,
   voice,
+  pickerError = null,
   onSend,
   onStop,
   ref,
@@ -92,8 +93,10 @@ export function MessageBox({
   leading?: ReactNode;
   /** Content above the text field, such as a file preview. */
   above?: ReactNode;
-  /** Appears only in the expanded row of controls. */
+  /** Appears only when the box expands, on the left of the bottom row after any `leading` control. */
   picker?: ReactNode;
+  /** Show why the model change failed unless a send error already explains the failure. */
+  pickerError?: unknown;
   /** Appears next to Send or Stop. */
   voice?: ReactNode;
   stopShortcut?: string;
@@ -190,6 +193,8 @@ export function MessageBox({
     // On-screen keyboards rarely offer an easy way to press Shift+Enter.
     if (onScreenKeyboard) return;
     event.preventDefault();
+    // Picking a model focuses this field, so holding Enter could send the draft.
+    if (event.repeat) return;
     send();
   };
 
@@ -260,9 +265,20 @@ export function MessageBox({
             tall ? "w-full" : "flex-1",
           )}
         />
-        {leading ? <div className={cn("flex", !tall && "-order-1")}>{leading}</div> : null}
-        <div className="ml-auto flex min-w-0 items-center gap-1.5">
-          {tall ? picker : null}
+        {leading || (tall && picker) ? (
+          <div
+            className={cn(
+              "flex items-center gap-1.5",
+              // Truncate long model names to keep Send on the same row. Let clicks in the gap
+              // reach the frame so it can focus the field.
+              tall ? "pointer-events-none min-w-0 flex-1 *:pointer-events-auto" : "-order-1",
+            )}
+          >
+            {leading}
+            {tall ? picker : null}
+          </div>
+        ) : null}
+        <div className="ml-auto flex items-center gap-1.5">
           {voice}
           {working ? (
             <Tooltip>
@@ -314,6 +330,10 @@ export function MessageBox({
       {failure !== null ? (
         <p id={failureId} role="alert" className="text-ui-sm text-destructive-text px-3">
           {failure}
+        </p>
+      ) : pickerError !== null ? (
+        <p role="alert" className="text-ui-sm text-destructive-text px-3">
+          {reasonOf(pickerError)}
         </p>
       ) : null}
     </div>

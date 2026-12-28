@@ -434,6 +434,10 @@ describe("writing in a chat", () => {
     fireEvent.change(box, { target: { value: "Hello" } });
     expect(fireEvent.keyDown(box, { key: "Enter", shiftKey: true })).toBe(true);
     expect(sent).toEqual([]);
+    // Holding Enter must leave the draft unsent and prevent the browser from adding a newline.
+    expect(fireEvent.keyDown(box, { key: "Enter", repeat: true })).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toEqual([]);
     expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(false);
     await waitFor(() => expect(sent).toEqual([{ key: expect.any(String), text: "Hello" }]));
     await waitFor(() => expect(box).toHaveValue(""));
@@ -443,6 +447,185 @@ describe("writing in a chat", () => {
     // Each message gets its own key.
     const [first, second] = sent.map((body) => keyOf(body));
     expect(second).not.toBe(first);
+  });
+
+  /** Focus the empty box to reveal the model button. */
+  const pickModel = async (box: HTMLElement, from: string, name: string) => {
+    act(() => box.focus());
+    fireEvent.click(await screen.findByRole("button", { name: `Model: ${from}` }));
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    // A chat keeps the same agent after the first message.
+    expect(menu.queryByRole("button", { name: "Fake agent" })).toBeNull();
+    fireEvent.click(menu.getByRole("button", { name }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+
+  it("shows the model button when a turn starts and ends between renders", async () => {
+    let listed = false;
+    const reads = vi.fn();
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/options", () => {
+        reads();
+        return HttpResponse.json(
+          listed ? chatsAnswers.options : { model: null, models: [], recent: [] },
+        );
+      }),
+    );
+    const { stream, box } = await openChat();
+    if (running?.type !== "thread") throw new Error("The demo chat has no running head.");
+    const { head } = running;
+    act(() => box.focus());
+    // Let the first request return an empty list so only a later request can show the button.
+    await waitFor(() => expect(reads).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole("button", { name: /^Model/ })).toBeNull();
+    listed = true;
+    act(() => {
+      stream.emit("chats", { ...running, seq: last + 1 });
+      stream.emit("chats", {
+        ...running,
+        seq: last + 2,
+        head: { ...head, state: "idle", turns: head.turns + 1 },
+      });
+    });
+    const button = await screen.findByRole("button", { name: "Model: Default (recommended)" });
+    expect(button.textContent).toBe("Default");
+  });
+
+  it("waits for the model change to save before sending the next message", async () => {
+    const { sent } = posts();
+    let save = () => {};
+    const saved = new Promise<void>((resolve) => (save = resolve));
+    const changes: unknown[] = [];
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async ({ request }) => {
+        changes.push(await request.json());
+        await saved;
+        return HttpResponse.json(recorded.head);
+      }),
+    );
+    const { box } = await openChat();
+    await pickModel(box, "Default (recommended)", "Haiku");
+    expect(screen.getByRole("button", { name: "Model: Haiku" })).toBeInTheDocument();
+    // With focus on the field, Enter sends the message instead of reopening the menu.
+    expect(box).toHaveFocus();
+    await waitFor(() => expect(changes).toEqual([{ next: { model: "haiku", effort: null } }]));
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toEqual([]);
+    save();
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("keeps the second model selected when the first save finishes", async () => {
+    const saves: (() => void)[] = [];
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async () => {
+        await new Promise<void>((resolve) => saves.push(resolve));
+        return HttpResponse.json(recorded.head);
+      }),
+    );
+    const { stream, box } = await openChat();
+    if (running?.type !== "thread") throw new Error("The demo chat has no running head.");
+    const { head } = running;
+    const saved = (seq: number, model: string) =>
+      act(() =>
+        stream.emit("chats", {
+          ...running,
+          seq: last + seq,
+          head: { ...head, state: "idle", next: { ...head.next, model, effort: null } },
+        }),
+      );
+    await pickModel(box, "Default (recommended)", "Haiku");
+    await pickModel(box, "Haiku", "Sonnet");
+    await waitFor(() => expect(saves).toHaveLength(1));
+    saved(1, "haiku");
+    saves[0]?.();
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "Model: Sonnet" })).toBeInTheDocument();
+    saves[1]?.();
+    saved(2, "sonnet");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole("button", { name: "Model: Sonnet" })).toBeInTheDocument();
+    // After both saves finish, the button should reflect changes made elsewhere.
+    saved(3, "haiku");
+    expect(await screen.findByRole("button", { name: "Model: Haiku" })).toBeInTheDocument();
+  });
+
+  it("keeps a waiting message unsent if the model change fails", async () => {
+    const { sent } = posts();
+    let refuse = () => {};
+    const refused = new Promise<void>((resolve) => (refuse = resolve));
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async () => {
+        await refused;
+        return HttpResponse.json(
+          { error: { code: "model-not-offered", message: "Model not available." } },
+          { status: 409 },
+        );
+      }),
+    );
+    const { box } = await openChat();
+    await pickModel(box, "Default (recommended)", "Haiku");
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    refuse();
+    expect((await screen.findByRole("alert")).textContent).toBe("Model not available.");
+    expect(sent).toEqual([]);
+    expect(
+      screen.getByRole("button", { name: "Model: Default (recommended)" }),
+    ).toBeInTheDocument();
+    // The failed save must not block a retry.
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("shows the error immediately and restores the previous model before sending", async () => {
+    const { sent } = posts();
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", () =>
+        HttpResponse.json(
+          { error: { code: "model-not-offered", message: "Model not available." } },
+          { status: 409 },
+        ),
+      ),
+    );
+    const { box } = await openChat();
+    await pickModel(box, "Default (recommended)", "Haiku");
+    expect((await screen.findByRole("alert")).textContent).toBe("Model not available.");
+    expect(
+      screen.getByRole("button", { name: "Model: Default (recommended)" }),
+    ).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("saves the default before sending if the agent no longer lists the chosen model", async () => {
+    const { sent } = posts();
+    const changes: unknown[] = [];
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async ({ request }) => {
+        expect(sent).toEqual([]);
+        changes.push(await request.json());
+        return HttpResponse.json(recorded.head);
+      }),
+    );
+    const { stream, box } = await openChat();
+    if (running?.type !== "thread") throw new Error("The demo chat has no running head.");
+    const { head } = running;
+    const next = { ...head.next, model: "retired", effort: "high" };
+    act(() =>
+      stream.emit("chats", { ...running, seq: last + 1, head: { ...head, state: "idle", next } }),
+    );
+    act(() => box.focus());
+    await screen.findByRole("button", { name: "Model: Default (recommended)" });
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(changes).toEqual([{ next: { model: null, effort: null } }]);
   });
 
   it("shows Stop while the agent works, which stops it, as Ctrl+. does", async () => {
@@ -495,7 +678,7 @@ describe("writing in a chat", () => {
     fail = false;
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(box).toHaveValue(""));
-    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
   });

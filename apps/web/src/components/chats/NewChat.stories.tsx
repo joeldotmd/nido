@@ -12,11 +12,17 @@ const meta = {
     docs: {
       description: {
         component:
-          'A new chat, in a tab of its own, which New chat in the Chats list (or Ctrl+N, ⌘N on a Mac, in the installed app window) opens: Nido\'s logo over "What are we working on?", then the folder and agent chips and the box. The folder starts as the one the Explorer had open, else the newest chat\'s; with neither, the chip reads "Choose folder" and Send stays off. The first message makes the chat, titled by its first line, and the tab becomes the chat\'s. On a computer it all sits in the middle; on a phone the box is at the bottom.',
+          "Choose New chat in the Chats list to open a new tab. In the installed app, press Ctrl+N or ⌘N on a Mac. The folder chip shows the folder open in the Explorer or the folder from the newest chat. If neither is available, choose a folder before sending. Open the agent chip to pick an agent and model or reuse a recent choice. When the agent lists models, you can also open the same menu from the expanded message box. The page address keeps your choices when you switch tabs. The first message starts the chat in this tab, and its first line becomes the title. On desktop, the controls sit in the center of the page. On phones, the message box sits at the bottom.",
       },
     },
   },
-  args: { inFolder: null, chosenFolder: null, chosenAgent: null },
+  args: {
+    inFolder: null,
+    chosenFolder: null,
+    chosenAgent: null,
+    chosenModel: null,
+    chosenEffort: null,
+  },
   render: ({ inFolder }) => (
     <NidoAppStory
       address={`/n/${demoNestParam}/chats/new${inFolder === null ? "" : `?in=${inFolder}`}`}

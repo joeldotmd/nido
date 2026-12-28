@@ -10,6 +10,13 @@ export type PopoverAnchor = PopoverPrimitive.Positioner.Props["anchor"];
 /** Where it doesn't fit, it flips to the other side and slides along its anchor, as a menu does. */
 const COLLISION_AVOIDANCE = { side: "flip", align: "shift", fallbackAxisSide: "none" } as const;
 
+/** Only a button anchor handles its own click. */
+function buttonOf(anchor: PopoverAnchor): HTMLButtonElement | null {
+  const at = typeof anchor === "function" ? anchor() : anchor;
+  const element = at && "current" in at ? at.current : at;
+  return element instanceof HTMLButtonElement ? element : null;
+}
+
 /**
  * A panel opened at `anchor`, not by a trigger, such as a box at a Page's text. The page around it
  * stays usable, and Escape or a press outside it calls `onClose`. `positionerClassName` can move
@@ -44,8 +51,17 @@ function Popover({
     <PopoverPrimitive.Root
       open
       modal={false}
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      onOpenChange={(open, { reason, event }) => {
+        if (open) return;
+        // Let the button close the panel. If we close it on press or focus change,
+        // the click that follows reopens it.
+        const to =
+          reason === "focus-out" && event instanceof FocusEvent
+            ? event.relatedTarget
+            : event.target;
+        const outside = reason === "outside-press" || reason === "focus-out";
+        if (outside && to instanceof Node && buttonOf(anchor)?.contains(to)) return;
+        onClose();
       }}
     >
       <PopoverPrimitive.Portal container={usePortalContainer()}>

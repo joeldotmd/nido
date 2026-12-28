@@ -12,20 +12,28 @@ export const chatLink = (nest: string, chatId: string) =>
 export const NEW_CHAT_ROUTE = "/n/$nest/chats/new";
 
 /**
- * The New chat page's address holds `in`, the Explorer's open folder, plus the folder and agent
- * chosen on the page, so a tab switch doesn't lose them.
+ * `in` records the folder open in the Explorer. The other fields preserve the folder,
+ * agent, model, and effort chosen for the new chat across tab switches.
  */
 export interface NewChatSearch {
   in?: string;
   folder?: string;
   agent?: string;
+  model?: string;
+  effort?: string;
 }
 
 /** Reads a New chat address's search, keeping only its text values. */
 export function newChatSearch(search: Record<string, unknown>): NewChatSearch {
   const text = (key: keyof NewChatSearch) =>
     typeof search[key] === "string" ? { [key]: search[key] } : {};
-  return { ...text("in"), ...text("folder"), ...text("agent") };
+  return {
+    ...text("in"),
+    ...text("folder"),
+    ...text("agent"),
+    ...text("model"),
+    ...text("effort"),
+  };
 }
 
 /** The New chat page, starting in the Nest folder `inFolder` when it's given. */

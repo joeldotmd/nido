@@ -16,6 +16,7 @@ import { agentInstalled } from "@nido/chats/client";
 import {
   ChatView,
   AgentInstallCard,
+  AgentMenu,
   MessageBox,
   OlderRows,
   PermissionCard,
@@ -36,6 +37,7 @@ import { useMediaQuery } from "../nido/use-media-query";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
+import { useChatChoice } from "./use-chat-choice";
 import { useDraft } from "./use-draft";
 import { useOlderMessages } from "./use-older-messages";
 
@@ -75,6 +77,13 @@ export function ChatPage({ chatId }: { chatId: string }) {
     [host, chatId],
   );
   const agents = useChatAgents();
+  const {
+    options,
+    choice,
+    choose,
+    saved,
+    error: choiceError,
+  } = useChatChoice(host, nest.id, chatId, head);
   const agent = head?.next.agent ?? null;
   const nameOf = (id: string) => agents.data?.agents.find((each) => each.id === id)?.name ?? id;
   const agentName = agent === null ? null : nameOf(agent);
@@ -191,7 +200,29 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 stopShortcut={stopShortcut}
                 text={draft.text}
                 onTextChange={draft.setText}
-                onSend={() => draft.send(({ key, text }) => sendMessage(host, chatId, key, text))}
+                picker={
+                  <AgentMenu
+                    button="model"
+                    // After the first message, only the model and effort can change.
+                    agentRow={false}
+                    agents={installableAgents(agents.data?.agents ?? [])}
+                    choice={choice}
+                    optionsOf={(id) => (id === agent ? options : null)}
+                    progress={progress}
+                    onChange={choose}
+                    onInstall={installs.install}
+                    onCancel={installs.cancel}
+                    phone={phone}
+                    afterPick={() => boxRef.current?.focus()}
+                  />
+                }
+                pickerError={choiceError}
+                onSend={() =>
+                  draft.send(async ({ key, text }) => {
+                    await saved();
+                    return sendMessage(host, chatId, key, text);
+                  })
+                }
                 onStop={stop}
               />
             </div>
