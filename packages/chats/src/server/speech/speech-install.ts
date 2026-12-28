@@ -62,6 +62,8 @@ export type InstalledSpeechModel = {
   runtimeFolder: string;
   /** Platform package containing the native libraries. */
   platformPackage: string;
+  /** Recent decode timings for this model on this computer. */
+  decodes: readonly Decode[];
 };
 
 type Running = { stop: AbortController; ended: Promise<void>; latest: SpeechInstallEvent };
@@ -149,7 +151,16 @@ export class SpeechInstalls {
       return null;
     }
     const detector = this.#detector.name;
-    return { id, entry, folder, detector, runtimeFolder, platformPackage: this.#platform };
+    const decodes = (await this.#state())?.decodes[id] ?? [];
+    return {
+      id,
+      entry,
+      folder,
+      detector,
+      runtimeFolder,
+      platformPackage: this.#platform,
+      decodes,
+    };
   }
 
   /**

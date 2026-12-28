@@ -65,15 +65,16 @@ const fieldClassName =
  * Text or a file makes Send appear to the right of Stop. Send and Enter on a hardware
  * keyboard both queue the message.
  *
- * During dictation, the draft and the words so far replace the field. The dictation controls
- * replace the usual buttons, including Stop for the agent. Its keyboard shortcut still works.
+ * During dictation, the draft and the words so far replace the field. Words that can still
+ * change appear dimmed. The dictation controls replace the usual buttons, including Stop
+ * for the agent. Its keyboard shortcut still works.
  * Stop dictating keeps the words in the draft. Discard dictation restores the original draft.
- * If transcription takes over 1s, three gray dots pulse after the last words.
- * You can tap Send even after Stop dictating or a microphone disconnect. A spinner
- * replaces the arrow until the last words arrive. Chats sends the whole message once
- * and clears the disconnect notice on success. Discard dictation
- * cancels the send while you wait. If transcription fails, the box keeps the text and
- * shows why nothing was sent.
+ * If transcription takes over 1s and no words are dimmed, three gray dots appear.
+ * You can tap Send at any time during dictation, even after you stop dictating or
+ * the microphone disconnects. A spinner replaces the arrow until the last words arrive.
+ * Chats sends the whole message once and clears the disconnect notice on success.
+ * Discard dictation cancels the send while you wait. If transcription fails, the box
+ * keeps the text and shows why nothing was sent.
  *
  * Setting `canSend` to false blocks both ways to send.
  * If sending fails, the error stays below the box until a send succeeds.

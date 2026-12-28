@@ -509,7 +509,7 @@ export function isDictationStarted(value: unknown): value is DictationStarted {
 }
 
 export function isDictatedText(value: unknown): value is DictatedText {
-  return isRecord(value) && isString(value.text);
+  return isRecord(value) && isString(value.text) && isString(value.tail);
 }
 
 const isSpeechModelState = isOneOf<SpeechModel["state"]>({

@@ -3,6 +3,10 @@ import { z } from "zod";
 // The speech process reads requests from stdin and writes replies to stdout, one JSON object per
 // line.
 
+/** Duration of one piece of audio and the time it took to transcribe it, both in milliseconds. */
+export const DecodeSchema = z.strictObject({ soundMs: z.number(), ms: z.number() });
+export type Decode = z.infer<typeof DecodeSchema>;
+
 /** Chats passes the startup configuration as a single JSON argument. */
 export const SpeechStartSchema = z.strictObject({
   runtimeFolder: z.string(),
@@ -18,6 +22,8 @@ export const SpeechStartSchema = z.strictObject({
     joiner: z.string(),
     tokens: z.string(),
   }),
+  /** Saved timings let the process decide whether to preview the first piece. */
+  decodes: z.array(DecodeSchema),
 });
 export type SpeechStart = z.infer<typeof SpeechStartSchema>;
 
@@ -31,16 +37,13 @@ export const SpeechRequestSchema = z.discriminatedUnion("type", [
 ]);
 export type SpeechRequest = z.infer<typeof SpeechRequestSchema>;
 
-/** Duration of one piece of audio and the time it took to transcribe it, both in milliseconds. */
-export const DecodeSchema = z.strictObject({ soundMs: z.number(), ms: z.number() });
-export type Decode = z.infer<typeof DecodeSchema>;
-
 export const SpeechMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("ready") }),
   z.strictObject({
     type: z.literal("text"),
     id: z.int(),
     text: z.string(),
+    tail: z.string(),
     decodes: z.array(DecodeSchema),
   }),
   z.strictObject({ type: z.literal("failed"), id: z.int() }),

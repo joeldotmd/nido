@@ -37,10 +37,10 @@ async function dictating() {
     ),
     http.post(`${dictation}/sound`, async ({ request }) => {
       sizes.push((await request.arrayBuffer()).byteLength);
-      return HttpResponse.json({ text: "from this week" });
+      return HttpResponse.json({ text: "from this week", tail: "" });
     }),
-    http.post(`${dictation}/finish`, () => HttpResponse.json({ text: "and last week" })),
-    http.delete(dictation, () => HttpResponse.json({ text: "" })),
+    http.post(`${dictation}/finish`, () => HttpResponse.json({ text: "and last week", tail: "" })),
+    http.delete(dictation, () => HttpResponse.json({ text: "", tail: "" })),
   );
   const client = new QueryClient();
   const hook = renderHook(
