@@ -129,8 +129,8 @@ type MoveBody = {
    * preview is blocked by `target-exists`. A rename,
    * `to` in `from`'s folder, is always blocked.
    *
-   * Copies in the same folder still honor `ifTaken` and the Duplicate names setting. Copying an
-   * item to its own path always gives the copy a new name, even with Replace.
+   * Copies in the same folder still honor `ifTaken` and the Duplicate names setting. If the source
+   * and destination resolve to the same path, the copy gets a new name even with Replace.
    */
   ifTaken?: ContentTransferIfTaken;
 };
@@ -332,13 +332,16 @@ function registerOperationRoutes(
         const duplicateNames = await readDuplicateNames(homePath);
         // Treat paths sent with the same parent as a rename. Keep the item in its current folder
         // and reject a name that’s already taken.
-        // If the request puts the copy beside the original, follow the original to its current
-        // folder.
-        const sameFolder = posix.dirname(sentFrom) === posix.dirname(sentTo);
+        // For a copy requested in the same folder, follow the original only when `fromSeen` and
+        // `toSeen` match or both are absent. Otherwise, follow the destination folder from `toSeen`
+        // and keep the requested name.
+        const sameFolder =
+          posix.dirname(sentFrom) === posix.dirname(sentTo) &&
+          (!copy || body.fromSeen === body.toSeen);
         const followed = () => {
           const from = counts.follow(nest.id, sentFrom, body.fromSeen);
           // If the item was renamed, number the copy from its current name.
-          if (copy && sentFrom === sentTo) return { from, to: from };
+          if (copy && sameFolder && sentFrom === sentTo) return { from, to: from };
           const folder = sameFolder
             ? posix.dirname(from)
             : counts.follow(nest.id, posix.dirname(sentTo), body.toSeen);

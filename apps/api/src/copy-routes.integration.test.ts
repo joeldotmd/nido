@@ -313,6 +313,27 @@ describe("copying items within a Nest", () => {
     });
   });
 
+  test("copies to the requested folder when toSeen is newer than the move", async () => {
+    const seen = await reading();
+    await done({ from: "lists/solo.md", to: "box/moved.md" }, "moves");
+    const from = { from: "lists/solo.md", fromSeen: seen, toSeen: await reading() };
+    for (const to of ["lists/solo.md", "lists/second.md"]) {
+      expect(await done({ ...from, to })).toMatchObject({
+        state: "complete",
+        from: "box/moved.md",
+        to,
+      });
+      expect(await read(to)).toBe("solo\n");
+    }
+    // The original already left `lists`. Follow `lists` from `toSeen` to its new location.
+    await done({ from: "lists", to: "box/lists" }, "moves");
+    expect(await preview({ ...from, to: "lists/third.md" })).toMatchObject({
+      state: "ready",
+      from: "box/moved.md",
+      to: "box/lists/third.md",
+    });
+  });
+
   test("prevents copying an item edited or moved to trash after the preview", async () => {
     const edited = await preview({ from: "lists/solo.md", to: "box/solo.md" });
     await write("lists/solo.md", "edited\n");
