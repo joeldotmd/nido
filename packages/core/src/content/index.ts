@@ -84,6 +84,13 @@ export {
   type WalkStop,
 } from "./file-walk.js";
 export {
+  findItems,
+  type ItemSearch,
+  type ItemSearchOptions,
+  type ItemSearchPlace,
+  type ItemSearchQuery,
+} from "./item-search.js";
+export {
   ITEM_TYPES,
   itemTypeNamed,
   matchesItemTypes,
