@@ -99,6 +99,7 @@ test("sends only the model and effort to the selected chat", async () => {
     get: unused,
     post: unused,
     postBytes: unused,
+    delete: unused,
     patch: (path, body) => {
       asked.push([path, body]);
       return Promise.reject(new Error("Model not available."));
