@@ -8,6 +8,7 @@ import { createId } from "../utils/id.js";
 import { identifyNonPageContent } from "./content-identity.js";
 import type { ItemListing } from "./content-contract.js";
 import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
+import { ENTRY_READS, entryReadLimits } from "./entry-reads.js";
 import { ensureItemId } from "./item-identity.js";
 import { saveItemIdentityRecord } from "./item-identity-records.js";
 import { readNestCatalog } from "./catalog-items.js";
@@ -340,6 +341,15 @@ describe("reading folder entries concurrently", () => {
   let folder = "";
   const nameOf = (n: number) => `note-${String(n).padStart(3, "0")}.txt`;
 
+  /** Creates a Nest with 20 files in `notes` and returns its root path. */
+  async function nestOf(name: string): Promise<string> {
+    const nestRoot = join(dir, name);
+    await mkdir(join(nestRoot, ".nido"), { recursive: true });
+    await mkdir(join(nestRoot, "notes"));
+    for (let n = 0; n < 20; n++) await writeFile(join(nestRoot, "notes", nameOf(n)), "Text\n");
+    return nestRoot;
+  }
+
   beforeAll(async () => {
     root = join(dir, "large-folder");
     folder = join(root, "notes");
@@ -379,7 +389,18 @@ describe("reading folder entries concurrently", () => {
     expect(asked.get(folder)).toBeLessThan(6);
   });
 
-  test("limits concurrent reads to 16 per listing and 32 across all listings in the process", async () => {
+  test("sets the per-Nest and total read limits from the available core count", () => {
+    expect([1, 2, 3, 4, 8, 64].map(entryReadLimits)).toEqual([
+      { nest: 1, all: 2 },
+      { nest: 1, all: 2 },
+      { nest: 1, all: 2 },
+      { nest: 2, all: 3 },
+      { nest: 4, all: 7 },
+      { nest: 8, all: 16 },
+    ]);
+  });
+
+  test("shares one read limit across listings in the same Nest and enforces the total across Nests", async () => {
     let open = 0;
     let most = 0;
     const fs = {
@@ -391,10 +412,36 @@ describe("reading folder entries concurrently", () => {
         return nodeFileSystem.describe(path).finally(() => open--);
       },
     };
-    await listItems(root, "notes", { fs });
-    expect(most).toBe(16);
-    await Promise.all(Array.from({ length: 4 }, () => listItems(root, "notes", { fs })));
-    expect(most).toBe(32);
+    const roots = await Promise.all(["b", "c", "d"].map((name) => nestOf(`limits-${name}`)));
+    // Include a listing from the trash to check that it shares the same limit.
+    const trashed = await nestOf(join("large-folder", ".nido", "trash", "entry", "item"));
+    await Promise.all([root, root, trashed].map((from) => listItems(from, "notes", { fs })));
+    expect(most).toBe(ENTRY_READS.nest);
+    await Promise.all([root, ...roots].map((nestRoot) => listItems(nestRoot, "notes", { fs })));
+    expect(most).toBe(ENTRY_READS.all);
+  });
+
+  test("lists a folder in another Nest while two listings in the first Nest wait for reads to finish", async () => {
+    const other = await nestOf("not-waiting");
+    let answer = () => {};
+    const drive = new Promise<void>((resolve) => (answer = resolve));
+    let waiting = 0;
+    const slow = {
+      ...nodeFileSystem,
+      describe: async (path: string) => {
+        if (path.endsWith(".txt")) {
+          waiting++;
+          await drive;
+        }
+        return nodeFileSystem.describe(path);
+      },
+    };
+    const stuck = [1, 2].map(() => listItems(root, "notes", { fs: slow }));
+    while (waiting < ENTRY_READS.nest) await Bun.sleep(1);
+    expect((await listItems(other, "notes")).items).toHaveLength(20);
+    expect(waiting).toBe(ENTRY_READS.nest);
+    answer();
+    for (const listing of await Promise.all(stuck)) expect(listing.items).toHaveLength(COUNT);
   });
 
   test("stops scheduling reads after a failure and reports the first error in name order", async () => {

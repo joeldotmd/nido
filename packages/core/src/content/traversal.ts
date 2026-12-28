@@ -259,17 +259,21 @@ export async function readFolder<T, F extends NonNullable<ListContentOptions["fs
     shown.push({ name, relativePath, hidden: { gitIgnored, revealedBy: reason } });
   }
 
-  const entries = await readInOrder(shown, async ({ name, relativePath, hidden }) => {
-    const entry = await inspectContent(rootPath, relativePath, {
-      fs,
-      resolveReference: options.resolveReference,
-      isRepositoryRoot,
-      pageFileAsFile: isPageFile(parentEntry, name),
-      unreadableAsFolder: true,
-    });
-    if (!(await entryMatchesItemTypes(rootPath, entry, options.types ?? [], fs))) return null;
-    return read({ entry, hidden }, fs);
-  });
+  const entries = await readInOrder(
+    resolved.rootPath,
+    shown,
+    async ({ name, relativePath, hidden }) => {
+      const entry = await inspectContent(rootPath, relativePath, {
+        fs,
+        resolveReference: options.resolveReference,
+        isRepositoryRoot,
+        pageFileAsFile: isPageFile(parentEntry, name),
+        unreadableAsFolder: true,
+      });
+      if (!(await entryMatchesItemTypes(rootPath, entry, options.types ?? [], fs))) return null;
+      return read({ entry, hidden }, fs);
+    },
+  );
   // Recheck the path from the Nest root to the listed folder on disk. Cached details would
   // hide a folder replaced by a symlink during the read.
   const first = shown[0];
