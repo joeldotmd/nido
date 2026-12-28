@@ -194,7 +194,6 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
                 >
                   {category.label}
                 </h3>
-                {category.Action && <category.Action />}
                 <CloseButton />
               </header>
               {page}
@@ -218,10 +217,9 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
             </nav>
             <section aria-labelledby={headingId} className="flex min-h-0 flex-col">
               <header className="flex items-center justify-between gap-4 px-6 pt-4 pb-2">
-                <h3 id={headingId} className="nido-settings-page-title flex-1">
+                <h3 id={headingId} className="nido-settings-page-title">
                   {category.label}
                 </h3>
-                {category.Action && <category.Action />}
                 <CloseButton />
               </header>
               {page}

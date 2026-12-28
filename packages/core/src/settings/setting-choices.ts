@@ -635,8 +635,8 @@ export const SETTING_TEXT = {
     description: "Icons for Nido's buttons, menus, and navigation.",
   },
   "devices.signOutAfter": {
-    title: "Automatic sign-out",
-    description: "How long a browser can stay signed in without being used.",
+    title: "Sign out inactive devices",
+    description: "Signs out devices you haven't used for the selected time.",
   },
   "appearance.toastPosition": {
     title: "Notification position",

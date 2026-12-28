@@ -121,7 +121,7 @@ function SettingsBlocks({
   });
 }
 
-/** Sidebar links focus this heading. A whole-page section has no separate heading. */
+/** `headingRef` gets the section's heading, which the sidebar focuses when it jumps here. */
 export function SettingsSection({
   section,
   headingRef,
@@ -131,20 +131,16 @@ export function SettingsSection({
 }) {
   const headingId = useId();
   const descriptionId = useId();
-  if (section.wholePage) {
-    return (
-      <div className="divide-border divide-y">
-        <SettingsBlocks blocks={section.blocks} />
-      </div>
-    );
-  }
   return (
     <section aria-labelledby={headingId} className="scroll-mt-2">
-      <h4 className="nido-settings-section-heading border-b pb-2">
-        <span ref={headingRef} id={headingId} tabIndex={-1} className="outline-none">
-          {section.label}
-        </span>
-      </h4>
+      <div className="flex items-center justify-between gap-4 border-b pb-2">
+        <h4 className="nido-settings-section-heading">
+          <span ref={headingRef} id={headingId} tabIndex={-1} className="outline-none">
+            {section.label}
+          </span>
+        </h4>
+        {section.Action && <section.Action />}
+      </div>
       {section.description && (
         <p id={descriptionId} className="nido-settings-description pt-3">
           {section.description}

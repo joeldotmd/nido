@@ -93,6 +93,17 @@ describe("settingsGroups", () => {
   });
 });
 
+describe("the Devices category", () => {
+  it("lists the signed-in devices, then Automatic sign-out in a section of its own", () => {
+    expect(
+      settingsCategory("devices").sections.map((section) => [section.label, section.blocks]),
+    ).toEqual([
+      ["Signed-in devices", [{ kind: "devices" }]],
+      ["Automatic sign-out", [{ kind: "setting", setting: "devices.signOutAfter" }]],
+    ]);
+  });
+});
+
 describe("the Appearance category", () => {
   it("puts the Style template cards in Style after Theme, then Surface style in Surfaces", () => {
     expect(

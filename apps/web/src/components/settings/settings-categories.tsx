@@ -33,6 +33,7 @@ export type SettingsCategoryId =
 export type SettingsSectionId =
   | "general.sidebarRows"
   | "devices.list"
+  | "devices.signOut"
   | "appearance.theme"
   | "appearance.style"
   | "appearance.surfaces"
@@ -122,8 +123,8 @@ export type SettingsSection = {
   /** Under the heading, and the description of each row that has none of its own. */
   description?: string;
   blocks: readonly SettingsBlock[];
-  /** Use the page title as the only heading and omit the section link in the sidebar. */
-  wholePage?: true;
+  /** Shown at the right of the heading. */
+  Action?: ComponentType;
 };
 
 export type SettingsCategory = {
@@ -133,9 +134,7 @@ export type SettingsCategory = {
   icon: IconRoleId;
   /** Shown above the sections, such as the About page's introduction. */
   Body?: ComponentType;
-  /** Shown beside the page title. */
-  Action?: ComponentType;
-  /** Page order also determines the order of sidebar links. */
+  /** In page order; the sidebar lists them in the same order. */
   sections: readonly SettingsSection[];
 };
 
@@ -178,13 +177,17 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "devices",
         label: "Devices",
         icon: "ui.settings.devices",
-        Action: AddDevice,
         sections: [
           {
             id: "devices.list",
-            label: "Devices",
-            wholePage: true,
-            blocks: [{ kind: "devices" }, { kind: "setting", setting: "devices.signOutAfter" }],
+            label: "Signed-in devices",
+            Action: AddDevice,
+            blocks: [{ kind: "devices" }],
+          },
+          {
+            id: "devices.signOut",
+            label: "Automatic sign-out",
+            blocks: [{ kind: "setting", setting: "devices.signOutAfter" }],
           },
         ],
       },

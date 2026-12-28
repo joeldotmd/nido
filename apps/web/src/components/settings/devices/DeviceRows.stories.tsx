@@ -10,7 +10,7 @@ const meta = {
   tags: ["autodocs"],
   args: { onSignedOut: fn() },
   render: (args) => (
-    <div className="divide-border divide-y p-6">
+    <div className="p-6">
       <DeviceRows {...args} />
     </div>
   ),

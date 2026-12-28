@@ -76,7 +76,7 @@ The Web app and CLI use `uqr` 0.1.3, which has no dependencies, to encode the si
 
 The check can't tell which program is listening on a port. Another program on this computer can take a dev port and relay the challenge to the real API. If you run programs you don't trust, use `nido web pair --port <n>` with the port printed by `nido web`.
 
-In **Settings › Devices**, review the list of signed-in browsers. Choose **Sign out** beside a browser and confirm to end its session immediately. **Automatic sign-out** applies to every browser in the Home. Choose **7 days**, **30 days** (the default), **90 days**, or **Never**. Shortening the limit signs out browsers already inactive that long. Increasing it won't restore expired sessions.
+In **Settings › Devices**, review the browsers listed under **Signed-in devices**. Choose **Sign out** beside a browser and confirm to end its session immediately. Under **Automatic sign-out**, set **Sign out inactive devices** to **7 days**, **30 days** (the default), **90 days**, or **Never**. The setting applies to every browser in the Home. Shortening the limit signs out browsers already inactive that long. Increasing it won't restore expired sessions.
 
 To sign in again, get a new code from a signed-in browser or run the pairing command again. While the sign-in page is open, keyboard shortcuts won't affect the app behind it. Signing in resumes work in all tabs at the same address in that browser. Open editors keep unsaved text.
 

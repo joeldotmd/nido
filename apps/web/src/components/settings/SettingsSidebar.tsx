@@ -24,7 +24,7 @@ function CategoryEntry({
   category: SettingsCategory;
   selected: boolean;
 }) {
-  const sections = category.sections.filter(({ wholePage }) => !wholePage);
+  const { sections } = category;
   return (
     <li>
       <SidebarEntry
