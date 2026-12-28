@@ -56,6 +56,34 @@ test("finalizes words without losing or repeating them during continuous speech"
   expect(last).toBe(tails.at(-1)!);
 });
 
+/**
+ * A drawn-out “um” leaves a gap between word starts. The piece cut at the 10s limit
+ * can then look incomplete even though the extra words in the preview belong to the next piece.
+ */
+test.each([1.2, 2])("writes each word once when “um” lasts %ps", async (umSeconds) => {
+  const startOf = (at: number) => at * wordSeconds + (at < 2 ? 0 : umSeconds);
+  const speech = Float32Array.from(
+    { length: startOf(said.length) * sampleRate },
+    (_, at) => (at + 1) / 10_000_000,
+  );
+  const live = new LiveWords(new Segments(() => true), async (samples) => {
+    const from = (Math.round((samples[0] ?? 0) * 10_000_000) - 1) / sampleRate;
+    const seconds = samples.length / sampleRate;
+    const words = said
+      .map((text, at) => ({ text, start: startOf(at) - from }))
+      .filter(({ start }) => start >= 0 && start < seconds);
+    const starts = [0, ...words.map(({ start }) => start), seconds];
+    const whole = starts.every((start, at) => start - (starts[at - 1] ?? 0) <= 1.5);
+    return { text: words.map(({ text }) => text).join(" "), words, whole };
+  });
+  const texts: string[] = [];
+  for (let at = 0; at < speech.length; at += pieceSamples) {
+    texts.push((await live.hear(speech.slice(at, at + pieceSamples), () => true)).text);
+  }
+  texts.push(await live.finish());
+  expect(texts.filter(Boolean).join(" ").split(" ")).toEqual(said);
+});
+
 test("preserves capitalization across cuts", async () => {
   const { texts, last } = await dictate((samples) =>
     heardWords(samples).map(({ text, start }, at) => ({

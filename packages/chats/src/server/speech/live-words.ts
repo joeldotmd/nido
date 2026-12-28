@@ -54,7 +54,10 @@ export class LiveWords {
   }
 
   async #close(piece: Float32Array): Promise<string> {
-    const known = this.#decoded;
+    // At the 10s limit, the cut can fall before the preview ends. Reusing a preview
+    // that extends past the cut would repeat words from the next piece.
+    const known =
+      this.#decoded !== null && this.#decoded.samples <= piece.length ? this.#decoded : null;
     let text = known?.text ?? "";
     if (known?.samples !== piece.length) {
       const heard = await this.decode(piece);
