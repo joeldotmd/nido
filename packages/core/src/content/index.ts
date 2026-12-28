@@ -90,6 +90,7 @@ export {
   type ItemSearchPlace,
   type ItemSearchQuery,
 } from "./item-search.js";
+export { LinePastEndError, readLines, type LinesRead, type ReadLinesOptions } from "./line-read.js";
 export {
   ITEM_TYPES,
   itemTypeNamed,
