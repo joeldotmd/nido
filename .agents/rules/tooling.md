@@ -104,13 +104,13 @@ GitHub Actions and local CI parity share one repository-owned entrypoint:
 bun run ci
 ```
 
-Keep the install and check sequence in `scripts/ci.ts`. It checks the platform and exact Bun version before running any commands. On every pull request, including drafts, GitHub runs `checks` and `web-unit` on Linux, Windows, and macOS. Only Linux runs `stories` and `journeys` (see `verification.md` for when they run).
+Keep the install and check sequence in `scripts/ci.ts`. It checks the platform and exact Bun version before running any commands. On every pull request, including drafts, GitHub runs `checks` and `web-unit` on Linux and Windows. The separate `macOS` workflow runs both parts only on ready pull requests. Only Linux runs `stories` and `journeys` (see `verification.md` for when they run).
 
 ### CI Runners
 
 Every job runs on a GitHub-hosted runner. When you add or change a job, follow these rules.
 
-- Keep the Bun and Playwright caches in `runner.temp` and restore them with `actions/cache`. When `main` skips the checks, the `Save caches` jobs populate its caches for new branches.
+- Keep the Bun and Playwright caches in `runner.temp` and restore them with `actions/cache`. The `Save caches` jobs populate caches for new branches on Linux and Windows when `main` skips the platform checks, and on macOS after every merge.
 - Pick free ports. Several journey workers start their own servers at the same time.
 - CI leaves `NIDO_TEST_WORKERS` unset. Make new test runners honor this manual limit, as `apps/web/src/test/test-workers.ts` and `e2e/playwright.config.ts` do.
 - `.github/actions/check` installs Bun and Node 24. Vitest needs Node: on Bun, MSW can't intercept requests. The journeys run their Web server on Node too: before Bun 1.4.3, Vite's server died under load with "write after end". Keep the journeys’ Web server on Node until it has been tested under load on Bun 1.4.5.

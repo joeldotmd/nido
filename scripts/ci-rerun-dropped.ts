@@ -1,7 +1,7 @@
-// After CI finishes, rerun-dropped.yml runs this script from main with Node and no package
-// install. GitHub can fail a run when a macOS job waits about 15 minutes for a runner and
-// gets cancelled without running a step. Retry only those jobs in the latest run for the
-// branch and event. Leave failures from jobs that ran for someone to investigate.
+// When CI or macOS fails, `rerun-dropped.yml` runs this script from `main` with Node
+// without installing packages. GitHub sometimes cancels macOS jobs after about 15m
+// without assigning a runner. Retry only those jobs in the latest run of that workflow
+// for the branch and event. Leave jobs that ran and failed for someone to investigate.
 
 /** A job of one attempt of a workflow run, with what tells whether a runner ever took it. */
 export type Job = {
@@ -13,7 +13,7 @@ export type Job = {
   steps: number;
 };
 
-/** The CI run that ended, as the `workflow_run` event names it. */
+/** The workflow run that triggered `rerun-dropped.yml`. */
 export type Run = {
   id: number;
   attempt: number;
@@ -27,7 +27,7 @@ export type Plan =
   | { kind: "failed"; jobs: Job[] }
   | { kind: "jobs"; jobs: Job[] };
 
-/** Stop after three attempts, including the original CI run. */
+/** Stop after three attempts, including the original run. */
 export const LAST_ATTEMPT = 3;
 
 const ended = new Set(["success", "skipped", "neutral"]);

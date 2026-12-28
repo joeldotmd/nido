@@ -29,9 +29,13 @@ After a frozen dependency install, `bun run ci` runs four parts in this order.
 
 Use `bun run ci <part>…` to run just the parts you name. To run one journey shard, use a command such as `bun run ci journeys --shard=2/3`.
 
-Every push to a pull request, including a draft, runs `checks` and `web-unit` on GitHub's Linux, Windows, and macOS runners. Linux runs both in one job. Windows and macOS run them in parallel jobs. Linux runs Storybook tests in one job and journeys in three parallel shards. Pull requests skip each suite unless the changes could affect it.
+Every push to a pull request, including a draft, runs `checks` and `web-unit` in one job on Linux and in parallel jobs on Windows. Linux runs Storybook tests in one job and journeys in three parallel shards. Pull requests skip each suite unless the changes could affect it.
 
-On a push to `main`, GitHub runs everything unless the files match the merged pull request's head commit and CI passed for that commit. In that case, it reuses results from the newest passing run. All five platform jobs must pass to skip the platform checks. GitHub reruns a browser suite if any of its jobs skipped or failed to complete the tests.
+The macOS workflow runs `checks` and `web-unit` in parallel when you open or reopen a ready pull request, mark a draft ready, or push to a ready pull request. Marking a draft ready starts only those two jobs. A new push or a return to draft cancels the previous macOS run. Both jobs show as skipped on drafts. Wait for both to pass before merging.
+
+On a push to `main`, GitHub runs the Linux and Windows checks, story tests, and journeys unless the files match the merged pull request's head commit and CI passed for that commit. In that case, it reuses results from the newest passing run. All three Linux and Windows jobs must pass to skip the platform checks. GitHub reruns a browser suite if any of its jobs skipped or failed to complete the tests.
+
+After every merge, `main` saves the macOS install cache. It never runs the macOS checks or reads their results. If two changes together break only macOS, the next ready pull request will show the failure.
 
 Run the CLI directly from the repository:
 

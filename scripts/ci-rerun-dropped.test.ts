@@ -315,13 +315,17 @@ describe("the workflow", () => {
   const read = (file: string): unknown =>
     Bun.YAML.parse(readFileSync(path.join(root, ".github/workflows", file), "utf8"));
   const workflow = JSON.stringify(read("rerun-dropped.yml"));
-  const ci = read("ci.yml");
+  const nameOf = (value: unknown) =>
+    typeof value === "object" && value !== null && "name" in value ? value.name : null;
 
   // This workflow can request reruns even for pull requests. Check that it runs only the
   // script from main and that its actions are pinned to specific commits.
-  test("follows CI by its name, with only the rights it needs and GitHub's own pinned actions", () => {
-    expect(typeof ci === "object" && ci !== null && "name" in ci ? ci.name : null).toBe("CI");
-    expect(workflow).toContain('"workflow_run":{"workflows":["CI"],"types":["completed"]}');
+  test("follows CI and macOS by name, limits permissions, and pins GitHub actions", () => {
+    const followed = [nameOf(read("ci.yml")), nameOf(read("macos.yml"))];
+    expect(followed).toEqual(["CI", "macOS"]);
+    expect(workflow).toContain(
+      `"workflow_run":{"workflows":${JSON.stringify(followed)},"types":["completed"]}`,
+    );
     expect(workflow).toContain('"permissions":{"actions":"write","contents":"read"}');
     const actions = [...workflow.matchAll(/"uses":"([^"]+)"/gu)].map((match) => match[1]);
     expect(actions.length).toBeGreaterThan(0);

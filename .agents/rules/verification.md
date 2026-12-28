@@ -30,21 +30,23 @@ journeys: bun run test:e2e:all-sizes [--shard=<current>/<total>]
 
 `bun run ci <part>…` runs only the parts you name, in the order above. Omit the names to run all four. Use `--shard` only with `journeys` alone, for example `bun run ci journeys --shard=1/3`.
 
-GitHub Actions must use this command. On every pull request, including drafts, it splits the work as follows.
+GitHub Actions must use this command. Every push to a pull request, including a draft, starts CI. The separate `macOS` workflow skips both jobs on drafts.
 
-| Jobs                                                    | What they run                                                                                              |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `Check (Linux)`                                         | `checks` and `web-unit`, then the root-only tests in a rootless container (see `tooling.md`, "CI Runners") |
-| `Check (Windows)` and `Check (macOS)`                   | `checks`                                                                                                   |
-| `Web unit tests (Windows)` and `Web unit tests (macOS)` | `web-unit`                                                                                                 |
-| `Story tests`                                           | `stories` on Linux                                                                                         |
-| `Journeys (1/3)` through `Journeys (3/3)`               | One shard of `journeys` per Linux job                                                                      |
+| Jobs                                      | What they run                                                                                              |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `Check (Linux)`                           | `checks` and `web-unit`, then the root-only tests in a rootless container (see `tooling.md`, "CI Runners") |
+| `Check (Windows)`                         | `checks`                                                                                                   |
+| `Web unit tests (Windows)`                | `web-unit`                                                                                                 |
+| `Check (macOS)`                           | `checks` on ready pull requests only                                                                       |
+| `Web unit tests (macOS)`                  | `web-unit` on ready pull requests only                                                                     |
+| `Story tests`                             | `stories` on Linux                                                                                         |
+| `Journeys (1/3)` through `Journeys (3/3)` | One shard of `journeys` per Linux job                                                                      |
 
 On pull requests, the `Check what the browser tests need` job runs `scripts/browser-test-changes.ts` for stories and journeys separately. Each check covers the entire diff. Changes confined to `apps/api/` can run journeys while skipping stories. Changes to Core files that Web imports can trigger both suites.
 
 Changes confined to `docs/`, `.agents/`, or files named `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` or `README.md` anywhere in the repository skip both suites. When no changed file can affect a suite, GitHub skips its jobs (Story tests or all three journey shards) without assigning runners. The filter job explains each decision in its summary.
 
-On pushes to `main`, the file filter never skips tests. If the pushed tree matches the merged pull request's head tree, `scripts/already-tested.ts` looks at the newest passing CI run for that head commit. It skips a group only if every job in it passed. The five platform jobs count as one group, the story tests as another, and the three journey shards as a third. Each browser job must also have passed its `Run the tests` step. Keep that step name and the job names in sync with the script (`already-tested.integration.test.ts` checks them).
+On pushes to `main`, the file filter never skips tests. If the pushed tree matches the merged pull request's head tree, `scripts/already-tested.ts` looks at the newest passing CI run for that head commit. It skips a group only if every job in it passed. The three Linux and Windows jobs count as one group, the story tests as another, and the three journey shards as a third. `main` never runs the macOS checks or reads their results. Each browser job must also have passed its `Run the tests` step. Keep that step name and the job names in sync with the script (`already-tested.integration.test.ts` checks them).
 
 The full repository check, which CI's `checks` part runs, is:
 
@@ -82,7 +84,9 @@ Verify in the branch's worktree (`git-safety.md`, "Worktrees"). Use focused chec
 
 For a docs-only change, `bun run typecheck` and `bun run format:check` are enough.
 
-Don't run the full `bun run check` or `bun run ci` locally. The full run is slow, and its load can make `@nido/web` tests time out even on a clean `main`. Every push to a pull request triggers the same CI checks, including on drafts. Wait for all jobs that run to pass.
+Don't run the full `bun run check` or `bun run ci` locally. The full run is slow, and its load can make `@nido/web` tests time out even on a clean `main`. Wait for all CI jobs that run to pass.
+
+When the owner marks a draft ready, only the two macOS checks start. They also run when someone opens, reopens, or pushes to a ready pull request. Wait for both to pass on the latest commit before merging.
 
 Report CI only once it has run.
 
@@ -90,7 +94,7 @@ A PR is also ready only when it merges cleanly into the latest `main`. Check it 
 
 If CI fails, fix it when the change caused it. If it's a known flaky test that has nothing to do with the change, rerun the failed job once (`gh run rerun <run-id> --failed`) and say so in the PR.
 
-If GitHub cancels a macOS job after about 15 minutes with no runner and no steps, let `.github/workflows/rerun-dropped.yml` retry it automatically. Don’t rerun it by hand before the third CI attempt.
+If GitHub cancels a macOS job after about 15m with no runner and no steps, let `.github/workflows/rerun-dropped.yml` retry it automatically. Don't rerun it manually before the third attempt.
 
 `.agents/rules/testing.md` owns how tests should be designed. This file owns which evidence is required before completion.
 

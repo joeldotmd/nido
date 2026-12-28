@@ -1,12 +1,12 @@
 name: Rerun dropped macOS jobs
 
-# GitHub sometimes cancels a macOS job after about 15 minutes without assigning a runner.
-# After CI fails on a pull request or main, retry only jobs that never started on macOS.
+# GitHub sometimes cancels a macOS job after about 15m without assigning a runner.
+# If CI or macOS fails, retry only macOS jobs that never started.
 # This workflow can request reruns, so it checks out only the script from main and never
 # runs code from the pull request.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, macOS]
     types: [completed]
 
 permissions: {}
@@ -14,7 +14,7 @@ permissions: {}
 jobs:
   rerun:
     name: Retry macOS jobs that never started
-    # A passing run, a run a newer push cancelled, and the third attempt start no runner.
+    # Skip canceled runs and stop after three attempts, including the original run.
     if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-latest
     timeout-minutes: 5

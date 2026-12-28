@@ -94,13 +94,7 @@ const job = (name: string, tests?: "success" | "skipped") => ({
   ],
 });
 
-const checkJobs = [
-  job("Check (Linux)"),
-  job("Check (Windows)"),
-  job("Web unit tests (Windows)"),
-  job("Check (macOS)"),
-  job("Web unit tests (macOS)"),
-];
+const checkJobs = [job("Check (Linux)"), job("Check (Windows)"), job("Web unit tests (Windows)")];
 const journeys = (tests: "success" | "skipped") =>
   ["Journeys (1/3)", "Journeys (2/3)", "Journeys (3/3)"].map((name) => job(name, tests));
 const everythingRan = [...checkJobs, job("Story tests", "success"), ...journeys("success")];
@@ -148,7 +142,7 @@ describe("the already-tested command-line part", () => {
     const result = await runScript(fakeGitHub({ trees: sameTree, runs: [passingRun] }));
     expect(result.exitCode).toBe(0);
     expect(result.output).toBe("checks=true\nstories=true\njourneys=true\n");
-    expect(result.summary).toContain("Skipped the Linux, Windows and macOS checks,");
+    expect(result.summary).toContain("Skipped the Linux and Windows checks,");
     expect(result.summary).not.toContain("Running what that run didn't test");
   });
 
@@ -171,8 +165,8 @@ describe("the already-tested command-line part", () => {
     expect(result.output).toBe("checks=true\nstories=false\njourneys=false\n");
   });
 
-  test("main reruns all platform jobs if the macOS check is missing", async () => {
-    const jobs = everythingRan.filter((candidate) => candidate.name !== "Check (macOS)");
+  test("main reruns the Linux and Windows checks if the Linux check is missing", async () => {
+    const jobs = everythingRan.filter((candidate) => candidate.name !== "Check (Linux)");
     const result = await runScript(fakeGitHub({ trees: sameTree, runs: [passingRun], jobs }));
     expect(result.output).toBe("checks=false\nstories=true\njourneys=true\n");
   });

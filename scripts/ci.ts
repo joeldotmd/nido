@@ -30,7 +30,8 @@ if (Bun.version !== expectedBunVersion) {
 }
 
 // With no names, run all parts in this order. Linux combines checks and web-unit.
-// Windows and macOS split them. Only Linux runs stories and journeys.
+// Windows runs them separately, as does macOS on ready pull requests.
+// Only Linux runs stories and journeys.
 const partOrder = ["checks", "web-unit", "stories", "journeys"] as const;
 type Part = (typeof partOrder)[number];
 
