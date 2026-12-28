@@ -15,6 +15,8 @@ export type UndoState = { failure: string | null };
 
 export type WaitingMessagesProps = {
   messages: readonly WaitingMessage[];
+  /** Keys of local messages missing from the server's waiting list, including refusals. */
+  unsent?: ReadonlySet<string>;
   /** Undo state by message key. A pending request disables Undo send for that message. */
   undos?: ReadonlyMap<string, UndoState>;
   /** Takes the message out of the queue and puts its text back in the box. */
@@ -24,11 +26,12 @@ export type WaitingMessagesProps = {
 };
 
 /** Shows waiting messages in queue order at the end of the timeline. */
-export function WaitingMessages({ messages, undos, ...actions }: WaitingMessagesProps) {
+export function WaitingMessages({ messages, unsent, undos, ...actions }: WaitingMessagesProps) {
   return messages.map((message) => (
     <WaitingBubble
       key={message.key}
       message={message}
+      unsent={unsent?.has(message.key) ?? false}
       undo={undos?.get(message.key)}
       {...actions}
     />
@@ -37,17 +40,19 @@ export function WaitingMessages({ messages, undos, ...actions }: WaitingMessages
 
 function WaitingBubble({
   message,
+  unsent,
   undo,
   onUndo,
   loadText,
-}: { message: WaitingMessage; undo: UndoState | undefined } & Omit<
+}: { message: WaitingMessage; unsent: boolean; undo: UndoState | undefined } & Omit<
   WaitingMessagesProps,
-  "messages" | "undos"
+  "messages" | "unsent" | "undos"
 >) {
   const row = useRef<HTMLDivElement>(null);
   const selects = useRef(false);
   // A new object reruns the selection effect even if some text is still selected.
   const [selected, setSelected] = useState<object | null>(null);
+  const failure = undo?.failure ?? null;
   const text = message.cut ? `${message.text}…` : message.text;
   const canCopy =
     "clipboard" in navigator && (!message.cut || typeof ClipboardItem !== "undefined");
@@ -81,13 +86,16 @@ function WaitingBubble({
           }`}
         >
           <MessageBubble text={text} />
-          <p className="text-ui-sm text-muted-foreground flex items-center gap-1.5 pr-1">
-            <UiIcon icon="ui.chats.waiting" size={14} />
-            Waiting
-          </p>
-          {undo !== undefined && undo.failure !== null ? (
+          {/* For a refused message, show the reason instead of the waiting status. */}
+          {unsent && failure !== null ? null : (
+            <p className="text-ui-sm text-muted-foreground flex items-center gap-1.5 pr-1">
+              <UiIcon icon="ui.chats.waiting" size={14} />
+              {unsent ? "Waiting to send: no connection" : "Waiting"}
+            </p>
+          )}
+          {failure !== null ? (
             <p role="alert" className="text-ui-sm text-destructive-text pr-1 text-end">
-              {undo.failure}
+              {failure}
             </p>
           ) : null}
         </div>

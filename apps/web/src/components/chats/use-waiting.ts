@@ -9,6 +9,7 @@ import { reasonOf, type UndoState } from "@nido/chats/screens";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError } from "@/api/api-client";
 import type { useDraft } from "./use-draft";
+import type { useOutbox } from "./use-outbox";
 
 /** Allow up to four retries for Undo send, with 15s of waiting in total. */
 const REPEAT_AFTER_MS = [1000, 2000, 4000, 8000];
@@ -48,13 +49,17 @@ export function resetUndos(): void {
   unsure.clear();
 }
 
-/** Lists messages still waiting and handles Copy message and Undo send. */
+/**
+ * Lists the server's waiting messages first, then local messages.
+ * Handles Copy message and Undo send.
+ */
 export function useWaiting(
   host: ChatsHost,
   chatId: string,
   timeline: ChatTimeline | null,
   draft: ReturnType<typeof useDraft>,
   boxRef: RefObject<HTMLTextAreaElement | null>,
+  outbox: ReturnType<typeof useOutbox>,
 ) {
   // The draft may change while Undo send waits for the server.
   const latest = useRef(draft);
@@ -87,12 +92,30 @@ export function useWaiting(
     }
   });
   const loadText = async ({ key }: WaitingMessage) => (await waitingText(host, chatId, key)).text;
+  // A lost response can leave the same message in both lists. Show it once.
+  const unsent = outbox.messages.filter(({ key }) => !waiting.some((each) => each.key === key));
+  const allUndos = new Map(undos);
+  for (const { key, failure } of unsent) {
+    if (failure !== null || key === outbox.sending) allUndos.set(key, { failure });
+  }
   return {
-    messages: waiting.filter(({ turnId }) => !started.has(turnId)),
-    undos,
+    messages: [
+      ...waiting.filter(({ turnId }) => !started.has(turnId)),
+      ...unsent.map(({ key, text }) => ({ key, turnId: "", text, cut: false })),
+    ],
+    unsent: new Set(unsent.map(({ key }) => key)),
+    undos: allUndos,
     loadText,
     onUndo: (message: WaitingMessage) => {
       const { key } = message;
+      const kept = unsent.some((each) => each.key === key);
+      // Remove any local copy so the outbox won't resend the message.
+      outbox.remove(key);
+      if (kept) {
+        restore(message.text);
+        boxRef.current?.focus();
+        return;
+      }
       const undo = `${chatId}/${key}`;
       if (onTheirWay.has(undo)) return;
       onTheirWay.add(undo);

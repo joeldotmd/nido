@@ -9,7 +9,6 @@ import {
   newMessageKey,
   repliedWords,
   retryTurn,
-  sendMessage,
   stopChat,
   type ChatsHost,
 } from "@nido/chats/client";
@@ -47,6 +46,7 @@ import { useDraft } from "./use-draft";
 import { useFollowReply } from "./use-follow-reply";
 import { useNextMode } from "./use-next-mode";
 import { useOlderMessages } from "./use-older-messages";
+import { useOutbox } from "./use-outbox";
 import { useWaiting } from "./use-waiting";
 
 /**
@@ -119,7 +119,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
     ) ?? false;
   const retryReply = useRetryReply(host, chatId);
   const draft = useDraft(chatId);
-  const waiting = useWaiting(host, chatId, timeline, draft, boxRef);
+  const outbox = useOutbox(nest.id, host, chatId);
+  const waiting = useWaiting(host, chatId, timeline, draft, boxRef, outbox);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
@@ -269,9 +270,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
                   pickerError={choiceError}
                   notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
                   onSend={() =>
-                    draft.send(async ({ key, text }) => {
+                    draft.send(async (message) => {
                       await saved();
-                      return sendMessage(host, chatId, key, text);
+                      return outbox.send(message);
                     })
                   }
                   onStop={stop}

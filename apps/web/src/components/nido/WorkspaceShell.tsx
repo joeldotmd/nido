@@ -5,6 +5,7 @@ import { useLocation, useMatch, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { contentKeys } from "@/api/content-queries";
 import { NewChatShortcut } from "@/components/chats/use-new-chat";
+import { OutboxSender } from "@/components/chats/use-outbox";
 import { useDataSource } from "@/api/data-source";
 import { PANEL_MIN_WIDTH, SidePanel, sidePanelWidth, type SidePanelPosition } from "@nido/ui";
 import { useAgentInstallEvents } from "@/api/agent-installs";
@@ -1021,6 +1022,7 @@ export function WorkspaceShell({
   return (
     <WorkspaceContext value={workspace}>
       <NewChatShortcut />
+      <OutboxSender />
       <MaybeMoves moves={moves}>
         <main className="bg-chrome text-foreground h-app flex min-h-[520px] overflow-hidden">
           {sidePanel("left")}
