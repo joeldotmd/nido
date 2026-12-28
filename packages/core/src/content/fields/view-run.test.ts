@@ -216,6 +216,31 @@ describe("a view's page titles", () => {
     ]);
   });
 
+  test("an accent saved as one character or two is the same letter in titles and text", () => {
+    // Some macOS apps save `é` in a file name as `e` and a separate accent.
+    const [one, two] = ["Caf\u00e9", "Cafe\u0301"];
+    const items = [
+      { ...titled(one, `note: ${one}`), path: "Tasks/one.md" },
+      { ...titled(two, `note: ${two}`), path: "Tasks/two.md" },
+      { ...titled("Cafe", "note: Cafe"), path: "Tasks/plain.md" },
+    ];
+    for (const field of ["title", "note"]) {
+      for (const value of [one, two]) {
+        const paths = (op: "is" | "is-not") =>
+          runView(filtered(all({ field, op, value })), tasks.fields, items, {
+            today: "2027-01-14",
+          })
+            .items.map((found) => found.path)
+            .sort();
+        expect(paths("is")).toEqual(["Tasks/one.md", "Tasks/two.md"]);
+        expect(paths("is-not")).toEqual(["Tasks/plain.md"]);
+      }
+    }
+    // The view still shows the title exactly as saved.
+    const run = runView(filtered(all()), tasks.fields, items, { today: "2027-01-14" });
+    expect(run.items.map((found) => found.title)).toContain(two);
+  });
+
   test("`title` sorts both ways, numbers read as numbers, and works under another sort", () => {
     const items = [
       titled("Task 10", "priority: High"),
