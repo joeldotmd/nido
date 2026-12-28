@@ -70,14 +70,14 @@ export function conflictError(
     case "source-not-found":
       return { message: `${name} was moved or deleted.` };
     case "source-unreadable":
-      return { message: `${name} couldn't be read.` };
+      return { message: `Unable to read ${name}.` };
     case "source-read-only":
       return { message: permission(parentPath(from)) };
     case "target-read-only":
       return { message: permission(parent) };
     case "target-parent-missing":
       if (parent === ".") return { message: "This Nest has changed on disk. Try again." };
-      return { message: `The folder ${code(parent)} doesn't exist.` };
+      return { message: `${code(parent)} not found.` };
     case "target-nest":
       if (parent === ".") return { message: "This Nest has changed on disk. Try again." };
       return { message: `${code(parent)} isn't in this Nest.` };

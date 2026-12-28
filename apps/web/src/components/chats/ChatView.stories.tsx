@@ -432,18 +432,13 @@ export const FailedAfterText: Story = {
 export const FailedToStart: Story = {
   name: "Fails to start",
   args: {
-    items: failedReply(
-      false,
-      "Unable to start Claude Agent: `claude` isn't installed on this computer",
-    ),
+    items: failedReply(false, "`claude` isn't installed."),
     agentName: () => "Claude Agent",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const row = canvas.getByText(/^Unable to start Claude Agent:/).closest("p");
-    await expect(row).toHaveTextContent(
-      "Unable to start Claude Agent: claude isn't installed on this computer",
-    );
+    const row = canvas.getByText(/isn't installed\.$/).closest("p");
+    await expect(row).toHaveTextContent("claude isn't installed.");
     await expect(within(row ?? canvasElement).getByText("claude")).toHaveClass("nido-inline-code");
   },
 };

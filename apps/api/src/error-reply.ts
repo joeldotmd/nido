@@ -27,7 +27,7 @@ export type ErrorReply = {
 
 const invalidRequest: ErrorReply = {
   status: 400,
-  body: { error: { code: "invalid-request", message: "Unable to read the request." } },
+  body: { error: { code: "invalid-request", message: "Invalid request." } },
 };
 
 const itemIdentityStatus = { "not-identifiable": 400, "item-changed": 409, "catalog-busy": 503 };

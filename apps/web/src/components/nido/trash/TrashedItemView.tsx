@@ -122,7 +122,7 @@ export function TrashedItemView({
     return (
       <PageWithoutRow>
         <LoadError
-          subject="item"
+          subject="Item"
           error={failed}
           message={
             failed instanceof ApiError && failed.code === "trash-damaged" ? (

@@ -7,7 +7,7 @@ export type ByteBody = { bytes: Readable; length: number };
 /** The client stayed connected but stopped sending data. */
 export class UploadStalledError extends Error {
   constructor() {
-    super("The upload stalled.");
+    super("Upload stalled.");
     this.name = "UploadStalledError";
   }
 }
@@ -49,7 +49,7 @@ export function byteBody(
     return null;
   }
   if (length > limit) {
-    const message = `The file is larger than ${Math.floor(limit / 1_048_576)} MB.`;
+    const message = `File is larger than ${Math.floor(limit / 1_048_576)} MB.`;
     void reply.code(413).send({ error: { code: "too-large", message } });
     return null;
   }

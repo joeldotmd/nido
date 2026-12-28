@@ -11,11 +11,7 @@ export function HomeRoute() {
   if (nests.isError) {
     return (
       <main className="bg-canvas min-h-app grid place-items-center px-6">
-        <LoadError
-          subject="list of Nests"
-          error={nests.error}
-          onRetry={() => void nests.refetch()}
-        />
+        <LoadError subject="Nests" error={nests.error} onRetry={() => void nests.refetch()} />
       </main>
     );
   }

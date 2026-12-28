@@ -89,7 +89,7 @@ const meta = {
     folder: "~/code/shop-web",
     onCheck: fn(async (path: string) => {
       if (!path.startsWith("~") && !path.startsWith("/")) {
-        throw new Error("There's no folder at that path.");
+        throw new Error("Folder not found.");
       }
       return path;
     }),
@@ -127,9 +127,7 @@ export const ChooseFolder: Story = {
     await new Promise((settled) => setTimeout(settled, 400));
     await expect(field).toHaveFocus();
     await userEvent.keyboard("code{Enter}");
-    await expect(await dialog.findByRole("alert")).toHaveTextContent(
-      "There's no folder at that path.",
-    );
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Folder not found.");
     await userEvent.clear(field);
     await userEvent.type(field, "~/code/notes{Enter}");
     await expect(args.onCheck).toHaveBeenLastCalledWith("~/code/notes");

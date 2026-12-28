@@ -203,7 +203,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
             phone={phone}
             loadStep={loadChatStep}
             stepLoadError={(stepError, retryStep) => (
-              <LoadError subject="step" error={stepError} onRetry={retryStep} />
+              <LoadError subject="Step" error={stepError} onRetry={retryStep} />
             )}
             turns={timeline?.turns}
             turnFooter={({ turn, text, last }) => (
@@ -292,7 +292,7 @@ const PHONE = "(max-width: 639px)";
 function ChatLoadError({ error, onRetry }: { error: unknown; onRetry(): void }) {
   return (
     <LoadError
-      subject="chat"
+      subject="Chat"
       error={error}
       // Chats not started: the API's own sentence says so.
       message={isChatsNotRunning(error) ? error.message : undefined}

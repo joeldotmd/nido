@@ -61,7 +61,7 @@ export const Failing: Story = {
   parameters: { demoState: "error" },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unable to load this list of projects.",
+      "Unknown error.",
     );
   },
 };

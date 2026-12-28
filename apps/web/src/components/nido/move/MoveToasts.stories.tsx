@@ -169,7 +169,7 @@ export const IntoItself: Story = {
 
 export const FolderMissing: Story = {
   args: { shown: conflict("target-parent-missing") },
-  play: says("The folder resources doesn't exist."),
+  play: says("resources not found."),
 };
 
 export const AnotherMoveRunning: Story = {

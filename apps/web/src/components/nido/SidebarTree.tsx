@@ -292,7 +292,7 @@ export function TreeStatusRow({ row }: { row: Exclude<SidebarRow, { type: "item"
       return (
         <div style={indent(row.depth)} className="h-full">
           <LoadError
-            subject="folder"
+            subject="Folder"
             error={row.error}
             onRetry={row.retry}
             className="h-full flex-nowrap"

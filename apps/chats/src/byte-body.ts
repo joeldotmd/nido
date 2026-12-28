@@ -25,7 +25,7 @@ export async function withByteBody<Result>(
   if (length > limit) {
     throw new ChatsRequestError(
       "too-large",
-      `The file is larger than ${Math.floor(limit / 1_048_576)} MB.`,
+      `File is larger than ${Math.floor(limit / 1_048_576)} MB.`,
     );
   }
   // Fastify gives an empty request no body.

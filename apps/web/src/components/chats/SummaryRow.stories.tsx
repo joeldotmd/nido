@@ -120,7 +120,7 @@ const meta = {
     agentName: () => "Claude Code",
     loadStep,
     stepLoadError: (error: unknown, retry: () => void) => (
-      <LoadError subject="step" error={error} onRetry={retry} />
+      <LoadError subject="Step" error={error} onRetry={retry} />
     ),
   },
 } satisfies Meta<typeof ChatView>;

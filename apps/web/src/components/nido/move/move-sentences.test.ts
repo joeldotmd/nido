@@ -28,7 +28,7 @@ describe("conflictError", () => {
       "A file or folder named `meeting-notes.txt` already exists in the destination folder.",
     );
     expect(sentence("source-not-found", true)).toBe("`notes.txt` was moved or deleted.");
-    expect(sentence("target-parent-missing", false)).toBe("The folder `resources` doesn't exist.");
+    expect(sentence("target-parent-missing", false)).toBe("`resources` not found.");
   });
   it("names the reserved name or the protected folder", () => {
     const named = (name: string, ownName: boolean, rename: boolean) =>
@@ -66,7 +66,7 @@ describe("a request or run that failed", () => {
     "conflict",
     409,
     { code: "move-running", message: "Unable to move: another move is running in this Nest." },
-    "The Nido API answered HTTP 409.",
+    "Request refused.",
   );
   const gone = new ApiError("not-found", 404, { code: "move-not-found", message: "Gone." }, "");
 
@@ -164,9 +164,9 @@ describe("a preview that's out of date", () => {
   it.each([
     ["source-changed", "`photos` has changed on disk. Try again."],
     ["source-missing", "`photos` was moved or deleted."],
-    ["source-unreadable", "`photos` couldn't be read."],
+    ["source-unreadable", "Unable to read `photos`."],
     ["source-read-only", "You don't have permission to change `docs`."],
-    ["target-parent-missing", "The folder `archive` doesn't exist."],
+    ["target-parent-missing", "`archive` not found."],
     ["target-read-only", "You don't have permission to change `archive`."],
     ["target-nest", "`archive` isn't in this Nest."],
     ["links-changed", "`trip.md` has changed on disk. Try again."],

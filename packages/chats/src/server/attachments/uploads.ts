@@ -44,7 +44,7 @@ export class Uploads {
     let waiting = length;
     for (const size of this.#sizes.values()) waiting += size;
     if (waiting > ChatsLimits.attachmentsWaitingBytes) {
-      throw new ChatsRequestError("uploads-full", "Too many files are waiting to be sent.");
+      throw new ChatsRequestError("uploads-full", "Unsent files exceed 1 GB.");
     }
     const id = randomUUID();
     this.#sizes.set(id, length);
@@ -65,7 +65,7 @@ export class Uploads {
         await file.close();
       }
       if (size !== length) {
-        throw new ChatsRequestError("invalid-request", "The file didn't arrive whole.");
+        throw new ChatsRequestError("invalid-request", "Upload incomplete.");
       }
       const attachment: Attachment = { id, name, kind: attachmentKind(start), size };
       await writeFile(
@@ -79,7 +79,7 @@ export class Uploads {
       this.#sizes.delete(id);
       await rm(staged, { recursive: true, force: true });
       if (Reflect.get(Object(error), "code") === "ENOSPC") {
-        throw new ChatsRequestError("disk-full", "There's no space left on the disk.");
+        throw new ChatsRequestError("disk-full", "Not enough disk space.");
       }
       throw error;
     }

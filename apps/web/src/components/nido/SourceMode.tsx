@@ -108,7 +108,7 @@ export function SourceMode({
     return (
       <div className={viewportClass}>
         {heading}
-        <LoadError subject="file" error={read.error} onRetry={() => void read.refetch()} />
+        <LoadError subject="File" error={read.error} onRetry={() => void read.refetch()} />
       </div>
     );
   }

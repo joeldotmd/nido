@@ -264,9 +264,8 @@ export function claudeCodeStartNotice(
   failure: ClaudeCodeStartFailure,
   agentName: string,
 ): ClaudeCodeNotice {
-  const label = `Unable to start ${agentName}`;
   if (failure.reason === "not-installed") {
-    return { text: `${label}: \`claude\` isn't installed on this computer`, command: null };
+    return { text: "`claude` isn't installed.", command: null };
   }
   if (failure.code === authRequiredCode) {
     return { text: signInRequired(agentName), command: null };

@@ -44,10 +44,7 @@ export type ProcessIdentity = {
   env: Readonly<Record<string, string>>;
 };
 
-/**
- * An agent's start that failed with its own sentence for the chat, such as "Unable to start Claude
- * Agent: `claude` isn't installed on this computer". The chat shows it as it is.
- */
+/** Write a complete sentence. Chats shows the message as written. */
 export class AgentStartError extends Error {}
 
 /** The agent's program quit, or closed its output, before it finished starting. */

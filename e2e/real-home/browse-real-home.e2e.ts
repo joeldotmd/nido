@@ -105,7 +105,7 @@ test("opens items that already have IDs in every mode, and changes nothing", asy
           const heading = page.getByRole("heading", { level: 1 });
           await expect(breadcrumbItem(page).or(heading).first()).toBeAttached();
           await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-          await expect(page.getByText(/^Unable to load/)).toHaveCount(0);
+          await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
           await expect(heading.filter({ hasText: /^Not found$/ })).toHaveCount(0);
           await page.screenshot({
             path: join(OUTPUT, testInfo.project.name, segment, `${titleId}-${mode}.png`),

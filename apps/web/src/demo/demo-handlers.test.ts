@@ -589,7 +589,7 @@ describe("demo new chats", () => {
     ]) {
       expect(await post("/chats/folders", body)).toEqual({
         status: 400,
-        body: { error: { code: "folder-not-found", message: "There's no folder at that path." } },
+        body: { error: { code: "folder-not-found", message: "Folder not found." } },
       });
     }
     expect((await post("/chats/folders", { path: ".", in: "elsewhere" })).status).toBe(400);

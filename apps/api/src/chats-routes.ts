@@ -70,10 +70,10 @@ const ServiceErrorSchema = z.strictObject({
 
 const notRunning = { error: { code: "chats-not-running", message: "Chats isn't running." } };
 const invalidRequest = {
-  error: { code: "invalid-request", message: "Unable to read the request." },
+  error: { code: "invalid-request", message: "Invalid request." },
 };
 const badAnswer = {
-  error: { code: "chats-bad-answer", message: "Chats answered in a way Nido can't read." },
+  error: { code: "chats-bad-answer", message: "Invalid response from Chats." },
 };
 
 /** Answers 400 `invalid-request` unless `value` matches `schema`. */

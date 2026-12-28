@@ -33,7 +33,7 @@ describe("withByteBody", () => {
     async (_, reads) => {
       use = async ({ bytes }) => {
         if (reads > 0) for await (const chunk of bytes) if (chunk.length > 0) break;
-        throw new Error("The disk is full.");
+        throw new Error("Not enough disk space.");
       };
       for (let tries = 0; tries < 3; tries += 1) {
         expect((await send()).status).toBe(500);

@@ -147,7 +147,7 @@ function FolderLayoutRows({ entries }: { entries: [string, Layout][] }) {
       <TableRow>
         <TableCell colSpan={3} className="whitespace-normal">
           <LoadError
-            subject="list of folders"
+            subject="Folders"
             error={nests.error ?? found.error}
             onRetry={() => (nests.isError ? void nests.refetch() : found.retry())}
           />

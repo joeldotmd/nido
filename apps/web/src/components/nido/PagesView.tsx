@@ -50,11 +50,7 @@ export function PagesView() {
             />
           </div>
         ) : pages.isError ? (
-          <LoadError
-            subject="list of pages"
-            error={pages.error}
-            onRetry={() => void pages.refetch()}
-          />
+          <LoadError subject="Pages" error={pages.error} onRetry={() => void pages.refetch()} />
         ) : pages.data.groups.length === 0 ? (
           <p className="text-ui-base text-muted-foreground py-10">No pages yet</p>
         ) : (

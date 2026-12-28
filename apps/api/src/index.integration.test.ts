@@ -177,7 +177,7 @@ describe("@nido/api", () => {
       expect(response.statusCode).toBe(400);
       const body: unknown = JSON.parse(response.body);
       expect(body).toEqual({
-        error: { code: "invalid-request", message: "Unable to read the request." },
+        error: { code: "invalid-request", message: "Invalid request." },
       });
     }
   });
@@ -369,7 +369,7 @@ describe("@nido/api", () => {
         payload,
       });
     const invalidRequest = {
-      error: { code: "invalid-request", message: "Unable to read the request." },
+      error: { code: "invalid-request", message: "Invalid request." },
     };
 
     const malformed = await patch("{", "application/json");

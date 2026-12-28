@@ -441,7 +441,7 @@ describe("the activity bar", () => {
       server.use(
         http.get(`/v1/nests/:nestId/chats/threads/${missing!.id}`, () =>
           HttpResponse.json(
-            { error: { code: "thread-not-found", message: "There's no chat with that ID." } },
+            { error: { code: "thread-not-found", message: "Chat not found." } },
             { status: 404 },
           ),
         ),
@@ -455,7 +455,7 @@ describe("the activity bar", () => {
           name: new RegExp(`^${missing!.title}`),
         })[0]!,
       );
-      expect(await screen.findByText(/Unable to load this chat/)).toBeInTheDocument();
+      expect(await screen.findByText("Chat not found.")).toBeInTheDocument();
       // The address shows an error, so the next chat opens in a tab of its own.
       fireEvent.click(await chatRow());
       await waitFor(() => expect(openTabs()).toEqual(["Personal", chat.title]));
@@ -542,7 +542,6 @@ describe("the activity bar", () => {
     await row("resources");
     fireEvent.click(context("Chats"));
     const alert = await alertSaying("Chats isn't running.");
-    expect(alert).not.toHaveTextContent("Unable to load");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
@@ -559,7 +558,7 @@ describe("the activity bar", () => {
     renderNido(nest);
     await row("resources");
     fireEvent.click(context("Chats"));
-    const alert = await alertSaying("Unable to load this list of chats.");
+    const alert = await alertSaying("Request refused.");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 

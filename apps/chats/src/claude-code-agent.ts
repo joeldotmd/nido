@@ -73,7 +73,7 @@ export function claudeCodeServiceAgent({
         }
         const adapter = await installedAdapterCommand(stateFolder, claudeCodeId);
         if (adapter === null) {
-          throw new AgentStartError(`Unable to start this reply: ${name} isn't installed in Chats`);
+          throw new AgentStartError(`${name} isn't installed.`);
         }
         const program = await readClaudeProgram(found);
         // Request thinking summaries and the task tools unless the user already set them.

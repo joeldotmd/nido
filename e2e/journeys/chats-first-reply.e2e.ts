@@ -28,7 +28,7 @@ test("starts a chat in a chosen folder, gets the agent's reply, and stops a slow
   const path = dialog.getByRole("textbox", { name: "Path" });
   await path.fill(nido.at("no-such-folder"));
   await dialog.getByRole("button", { name: "Choose" }).click();
-  await expect(dialog.getByRole("alert")).toHaveText("There's no folder at that path.");
+  await expect(dialog.getByRole("alert")).toHaveText("Folder not found.");
   await path.fill(nido.at("resources"));
   await dialog.getByRole("button", { name: "Choose" }).click();
   await expect(dialog).toBeHidden();

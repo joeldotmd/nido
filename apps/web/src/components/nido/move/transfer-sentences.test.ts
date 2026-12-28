@@ -19,7 +19,7 @@ import {
 } from "./transfer-sentences";
 
 const conflict = (code: string, message: string) =>
-  new ApiError("conflict", 409, { code, message }, "The Nido API answered HTTP 409.");
+  new ApiError("conflict", 409, { code, message }, "Request refused.");
 
 describe("the unfinished moves' sentences", () => {
   it("names a stopped move by its paths, with the button recovery needs", () => {

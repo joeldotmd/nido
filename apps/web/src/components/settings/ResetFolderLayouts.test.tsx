@@ -152,7 +152,7 @@ describe("Reset selections", () => {
     fireEvent.click(within(section).getByRole("button", { name: "Reset selections" }));
     const dialog = await screen.findByRole("dialog", { name: "Reset selections" });
     expect(await within(dialog).findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
-      "Unable to load this list of folders. Nido ran into a problem.",
+      "Unknown error.",
     );
     expect(within(dialog).queryByText("Missing")).toBeNull();
 

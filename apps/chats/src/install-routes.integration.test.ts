@@ -246,7 +246,7 @@ test("refuses, before any download, an agent whose program is missing", async ()
     body: {
       error: {
         code: "program-not-installed",
-        message: "Unable to install: `claude` isn't installed on this computer",
+        message: "`claude` isn't installed.",
       },
     },
   });

@@ -3,24 +3,17 @@ import { Button } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 
-const reasons: Record<ApiErrorKind, string> = {
-  unreachable: "Unable to connect to the server.",
-  "not-found": "It isn't there anymore.",
-  conflict: "It changed while loading.",
-  refused: "Nido refused the request.",
-  server: "Nido ran into a problem.",
+const reasons: Record<ApiErrorKind, (subject: string) => string> = {
+  unreachable: () => "Unable to connect to the server.",
+  "not-found": (subject) => `${subject} not found.`,
+  conflict: (subject) => `${subject} changed while loading.`,
+  refused: () => "Request refused.",
+  server: () => "Unknown error.",
 };
 
-/** What went wrong, from the error's kind; anything that isn't an `ApiError` counts as `server`. */
-function loadErrorText(subject: string, error: unknown): string {
-  const kind = error instanceof ApiError ? error.kind : "server";
-  return `Unable to load this ${subject}. ${reasons[kind]}`;
-}
-
 /**
- * A plain message in the place that failed to load, such as "Unable to load this folder.", with Try
- * again calling `onRetry`. `message` takes its place when the API's own sentence says more, such as
- * the trash folder being damaged.
+ * Capitalize `subject` as it appears in "Page not found." or "Page changed while loading."
+ * Pass `message` to replace the whole sentence when the API gives a more specific reason.
  */
 export function LoadError({
   subject,
@@ -35,6 +28,9 @@ export function LoadError({
   message?: ReactNode;
   className?: string;
 }) {
+  const reason = reasons[error instanceof ApiError ? error.kind : "server"];
+  // If the Nest is gone, requests for its lists also return 404. Name the Nest in that case.
+  const missing = error instanceof ApiError && error.code === "nest-not-found" ? "Nest" : subject;
   return (
     <div
       role="alert"
@@ -43,7 +39,7 @@ export function LoadError({
         className,
       )}
     >
-      <p>{message ?? loadErrorText(subject, error)}</p>
+      <p>{message ?? reason(missing)}</p>
       <Button variant="outline" size="sm" onClick={onRetry}>
         Try again
       </Button>
