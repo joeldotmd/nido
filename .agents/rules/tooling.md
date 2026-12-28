@@ -69,7 +69,7 @@ Do not force runtime-specific APIs into `packages/core` when portable TypeScript
 
 ## Environment
 
-Bun loads `.env` files automatically. Do not add `dotenv` without a concrete requirement. Never commit secrets.
+Bun reads `bunfig.toml` and `.env` files from its working folder by default, so when Nido starts Bun in a folder someone else may have populated, pass `--no-env-file` and point `--config` at the platform's null device. Do not add `dotenv` without a concrete requirement. Never commit secrets.
 
 ## Testing
 

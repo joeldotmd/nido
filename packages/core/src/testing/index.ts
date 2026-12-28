@@ -6,6 +6,7 @@ export { nodeFileSystem } from "../filesystem/filesystem.js";
 // What a process runs, for a test to say why it wasn't recognized.
 export { processCommandLine } from "../filesystem/process-command-line.js";
 export { writeGitRepository } from "./git-repository.js";
+export { hostileFolder, type HostileFolder, linkProgram } from "./hostile-folder.js";
 export { temporaryLocatorEnv, useTemporaryHome } from "./home-locator-env.js";
 export {
   buildSampleHome,

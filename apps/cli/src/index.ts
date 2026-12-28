@@ -1,4 +1,7 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null\c\nul
+// Bun reads bunfig.toml and .env files before this code runs, so we have to opt out here.
+// On Linux and macOS, env -S stops at \c, leaving /dev/null. On Windows, Bun's link shim
+// passes the whole path through, and the final \nul still opens the null device.
 import { isDaemonInstalled, moveDaemonToHome } from "@nido/daemon";
 import { createCli } from "./cli";
 import { contentAssess } from "./commands/content-adoption";
