@@ -1290,6 +1290,7 @@ describe("@nido/cli", () => {
       "fields",
       "set",
       "unset",
+      "items",
       "list",
       "projects",
       "pages",
@@ -1382,6 +1383,36 @@ describe("@nido/cli", () => {
       "daemon:restart",
       "daemon:status",
       "daemon:restart",
+    ]);
+  });
+
+  it("routes items, with a view and a Nest", async () => {
+    const calls: string[] = [];
+    const cli = createCli(
+      testDeps({
+        enterNest: async (name) => {
+          calls.push(`enter:${name}`);
+          return true;
+        },
+        items: (path, options) => {
+          calls.push(`items:${path}:${JSON.stringify(options)}`);
+        },
+      }),
+    );
+    for (const argv of [
+      ["items", "tasks"],
+      ["items", "tasks", "--view", "Board"],
+      ["items", "tasks", "--view", "This week", "-n", "work"],
+    ]) {
+      cli.unsetMatchedCommand();
+      cli.parse(["bun", "nido", ...argv], { run: false });
+      await cli.runMatchedCommand();
+    }
+    expect(calls).toEqual([
+      "items:tasks:{}",
+      'items:tasks:{"view":"Board"}',
+      "enter:work",
+      'items:tasks:{"view":"This week"}',
     ]);
   });
 

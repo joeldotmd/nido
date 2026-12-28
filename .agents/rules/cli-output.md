@@ -662,6 +662,31 @@ keep to each field's type and choices, as the Web app does.
   (`archived`, `created` …) are refused as "`archived` is the chat's own, kept by Chats, not a
   field.", as `fields` doesn't list them.
 
+## Items output
+
+```text
+nido items <path> [--view <name>]
+```
+
+It lists a Collection's items through Core's `runCollectionView`, as the view named by `--view`
+does, or the first: filtered, sorted and grouped. A page with pages inside that isn't a Collection
+yet lists as one table, "All", with every field its items have. Its items are the ones the
+hidden-file settings show, read for the `cli` client as `list` reads them.
+
+- It starts with "View: All (Table)", with ", grouped by status" for a board or a grouped view, then
+  "Other views: Board, Done" in secondary text when there are others, then a blank line.
+- Each item is its title, then its path at normal intensity, from the folder the command runs in;
+  under it, one indented line per field the view shows and the item has: "status: Done". Values
+  print on one line, as in `fields`.
+- A grouped view lists each group, every one even when empty, as its name and count ("Done (2)"),
+  with its items indented under it. The group of items with no value is "No status", after the
+  field's name. "No items." when an ungrouped view keeps none.
+- What reading found wrong prints in yellow on stderr: the Collection's own fields and views first,
+  such as a filter on a field it doesn't have, then each item's with its path. It still exits 0.
+- A view it doesn't have is refused with its views ("Use All, Board, or Done."). When the view is
+  there but can't be used, or the frontmatter can't be read, a yellow line says so. A path that
+  isn't a page with pages inside is refused with "it isn't a page with pages inside it.". All exit 1.
+
 ## Create, assess, and convert commands
 
 Use the same vocabulary everywhere.
@@ -727,6 +752,7 @@ Commands:
   history [path]               Show content history
   identify <path>              Give an item a stable ID
   fields <path>                Show a page's fields
+  items <path>                 List a Collection's items
   daemon, monitor              Start Nido's background monitor
   web                          Run the API and the Web app here, until Ctrl+C
   settings <action> [...args]  View and change Nido settings

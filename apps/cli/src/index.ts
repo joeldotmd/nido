@@ -12,6 +12,7 @@ import { contentList } from "./commands/content-list";
 import { projects } from "./commands/projects";
 import { pages } from "./commands/pages";
 import { contentFields, contentSet, contentUnset } from "./commands/fields";
+import { contentItems } from "./commands/items";
 import { find } from "./commands/find";
 import { contentRead, contentReadById } from "./commands/content-read";
 import { contentCreateChildPage, contentCreatePage, contentConvert } from "./commands/content-page";
@@ -169,6 +170,10 @@ const cli = createCli({
   unset: async (...args) => {
     await contentUnset(...args);
     await refreshCatalogAfterLocalMutationFallback();
+  },
+  items: async (...args) => {
+    await refreshCatalogForReadFallback();
+    await contentItems(...args);
   },
   daemon: daemonControl,
   web: (options) => runWeb(options, pkg.version),

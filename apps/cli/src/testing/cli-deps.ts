@@ -38,6 +38,7 @@ export function testDeps(overrides: Partial<CliDeps> = {}): CliDeps {
     fields: () => {},
     set: () => {},
     unset: () => {},
+    items: () => {},
     daemon: () => {},
     web: () => {},
     webService: () => {},
