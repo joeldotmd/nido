@@ -8,19 +8,19 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { ItemIcon } from "../ItemIcon";
 import { useCloseSidebarOverlay } from "../sidebar-overlay";
 import { useTrashedPlace } from "../trash/trashed-place";
 import { holdsItems } from "../upload/picked-files";
 import { NewItemNamingContext } from "./new-item-field";
+import { NewItemIcon, type NewItemIconKind } from "./NewItemIcon";
 import { NewItemDialog, type NewItemNaming } from "./NewItemDialog";
 import { useNewPage } from "./use-new-page";
 import { NEW_PROJECT_LABEL, useNewProject } from "./use-new-project";
 import { seenPath, type SeenPath } from "@/api/readings";
 
 /**
- * The New group: the rows that make an item, in their order, wherever they show. Each names the
- * kind it makes and the icon the Explorer gives that kind.
+ * Keep the New actions in the same order across menus. Each row specifies the kind of item to create
+ * and the icon to show.
  */
 export const NEW_ITEM_ROWS = {
   "new-page": { label: "New page", kind: "page", icon: "page" },
@@ -32,7 +32,7 @@ export const NEW_ITEM_ROWS = {
   {
     label: string;
     kind: "page" | "project" | NewItemNaming["kind"];
-    icon: "page" | "container" | "file" | "project";
+    icon: NewItemIconKind;
   }
 >;
 
@@ -72,7 +72,7 @@ export function NewItemRow({
   const { label, icon } = NEW_ITEM_ROWS[id];
   return (
     <Item onSelect={onSelect}>
-      <ItemIcon kind={icon} />
+      <NewItemIcon kind={icon} />
       {label}
     </Item>
   );
