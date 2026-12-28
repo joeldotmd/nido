@@ -11,6 +11,7 @@ export type RouteAction =
   | "content.move"
   | "content.trash"
   | "content.delete"
+  | "content.undo"
   | "settings.read"
   | "settings.change"
   | "chats.read"

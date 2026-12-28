@@ -4,6 +4,7 @@ import {
   ItemIdentityError,
   ProtectedContentPathError,
   TrashError,
+  UndoError,
   UploadIncompleteError,
 } from "@nido/core";
 import { errorReply } from "./error-reply.js";
@@ -41,6 +42,26 @@ describe("errorReply", () => {
     ] as const;
     for (const [code, status] of codes) {
       expect(errorReply(new TrashError(code, "Sentence."))).toEqual({
+        status,
+        body: { error: { code, message: "Sentence." } },
+      });
+    }
+  });
+
+  test("returns the expected HTTP status for each undo error and preserves the Core message", () => {
+    const codes = [
+      ["not-found", 404],
+      ["deleted", 409],
+      ["changed", 409],
+      ["not-in-trash", 409],
+      ["other-nest", 409],
+      ["unfinished", 409],
+      ["too-old", 409],
+      ["refused", 409],
+      ["incomplete", 500],
+    ] as const;
+    for (const [code, status] of codes) {
+      expect(errorReply(new UndoError(code, "Sentence."))).toEqual({
         status,
         body: { error: { code, message: "Sentence." } },
       });

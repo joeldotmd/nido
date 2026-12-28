@@ -8,15 +8,15 @@ import {
   listTrash,
   moveToTrash,
   readTrashedItem,
-  restoreFromTrash,
+  restoreTrashEntry,
   TRASH_SHOWS,
   TrashError,
   type ContentReadWithTrash,
   type DeleteItemResult,
   type DeletePreview,
+  type RecordedTrashRestore,
   type TrashEntry,
   type TrashListItem,
-  type TrashRestoreResult,
   type TrashShow,
 } from "@nido/core";
 import type { FastifyInstance } from "fastify";
@@ -246,7 +246,7 @@ export async function registerTrashRoutes(
         homePath,
         request.params.nestId,
         reply,
-        async (nest): Promise<{ status: "restored"; nestId: string } & TrashRestoreResult> => {
+        async (nest): Promise<{ status: "restored"; nestId: string } & RecordedTrashRestore> => {
           // Without a choice, the Duplicate names setting decides.
           const ifTaken = ifNameTaken(request.body.ifTaken, await readDuplicateNames(homePath));
           const { value: result, label } = await moves.run(
@@ -255,7 +255,7 @@ export async function registerTrashRoutes(
               counts.during(
                 nest.id,
                 () =>
-                  restoreFromTrash(nest.rootPath, request.params.entryId, {
+                  restoreTrashEntry(nest.rootPath, request.params.entryId, {
                     authority: "local-api",
                     ifTaken,
                   }),
