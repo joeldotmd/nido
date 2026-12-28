@@ -34,7 +34,7 @@ export type ItemSearchPlace =
   | { nest: string }
   | {
       folder: string;
-      /** Cancellation still returns matches from entries collected so far. */
+      /** Cancellation stops new reads and keeps matches already found. */
       signal?: AbortSignal;
       /** Limits the listing to 100,000 entries by default. `limit` caps the matches returned. */
       maxEntries?: number;
@@ -64,6 +64,13 @@ const TYPE_READS = 200;
 type Match = { entry: ClassifiedEntry; rank: number };
 
 type Summarize = (entries: ClassifiedEntry[]) => Promise<ItemSummary[]>;
+
+type MatchReading = {
+  byName: boolean;
+  limit: number;
+  summarize: Summarize;
+  signal?: AbortSignal;
+};
 
 /**
  * Search by partial name or path pattern. A Nest search uses its catalog.
@@ -105,7 +112,12 @@ export async function findItems(
     );
     const matches = shown.map((entry) => ({ entry, rank: 0 }));
     const summarize: Summarize = (entries) => summarizeCatalogEntries(nest, entries, options);
-    const found = await readMatches(nest, matches, { byName, limit, summarize }, options);
+    const { canceled: _, ...found } = await readMatches(
+      nest,
+      matches,
+      { byName, limit, summarize },
+      options,
+    );
     return { status: "found", ...found, unreadable: 0, stopped: null };
   }
 
@@ -121,9 +133,15 @@ export async function findItems(
     const rank = rankOf(entry.entry.path);
     return rank === null ? [] : [{ entry, rank }];
   });
-  const summarize: Summarize = (entries) => summarizeFolderItems(folder, entries, options);
-  const found = await readMatches(folder, matches, { byName, limit, summarize }, options);
-  return { status: "found", ...found, unreadable: walk.unreadable, stopped: walk.stopped };
+  const summarize: Summarize = (entries) => summarizeFolderItems(folder, entries, options, signal);
+  const { canceled, ...found } = await readMatches(
+    folder,
+    matches,
+    { byName, limit, summarize, signal },
+    options,
+  );
+  const stopped = canceled ? "signal" : walk.stopped;
+  return { status: "found", ...found, unreadable: walk.unreadable, stopped };
 }
 
 /** A page folder represents one item. Its `page.md` must stay out of the results. */
@@ -148,9 +166,9 @@ function folderItems(walk: FileWalk): ClassifiedEntry[] {
 async function readMatches(
   root: string,
   matches: Match[],
-  { byName, limit, summarize }: { byName: boolean; limit: number; summarize: Summarize },
+  { byName, limit, summarize, signal }: MatchReading,
   options: ItemSearchOptions,
-): Promise<NameSearchResult> {
+): Promise<NameSearchResult & { canceled: boolean }> {
   const types = options.types ?? [];
   const sortOrder = options.sortOrder ?? DEFAULT_SORT_ORDER;
   const kinds = new Set(types.map((type) => CATALOG_KINDS[type]));
@@ -162,7 +180,7 @@ async function readMatches(
           a.rank - b.rank ||
           compareNames(posix.basename(a.entry.entry.path), posix.basename(b.entry.entry.path)),
       )
-    : await inOrder(root, wanted, sortOrder, options);
+    : await inOrder(root, wanted, sortOrder, options, signal);
 
   const ranks = new Map(ordered.map(({ entry, rank }) => [entry.entry.path, rank]));
   // Pages and Projects share a catalog kind. Check for one more item of the
@@ -170,11 +188,13 @@ async function readMatches(
   const enough = types.length > 0 ? limit + 1 : limit;
   const found: ItemSummary[] = [];
   let next = 0;
-  while (found.length < enough && next < ordered.length) {
+  let canceled = false;
+  while (!canceled && found.length < enough && next < ordered.length) {
     const count = types.length > 0 ? TYPE_READS : enough - found.length;
     const read = await summarize(ordered.slice(next, next + count).map(({ entry }) => entry));
     found.push(...read.filter((item) => matchesItemTypes(item, types)));
     next += count;
+    canceled = signal?.aborted ?? false;
   }
   const items = found.slice(0, limit);
   return {
@@ -185,6 +205,7 @@ async function readMatches(
       ),
     ),
     truncated: found.length > limit || (types.length === 0 && next < ordered.length),
+    canceled,
   };
 }
 
@@ -194,6 +215,7 @@ async function inOrder(
   matches: Match[],
   order: SortOrder,
   options: ItemSearchOptions,
+  signal?: AbortSignal,
 ): Promise<Match[]> {
   const fs = options.fs ?? nodeFileSystem;
   const needsDetails = order.by !== "name" && order.by !== "kind";
@@ -207,7 +229,7 @@ async function inOrder(
   };
   const sortable = await readInOrder(root, matches, async (match) => {
     const { path, kind } = match.entry.entry;
-    const details = needsDetails ? await detailsOf(path) : null;
+    const details = needsDetails && !signal?.aborted ? await detailsOf(path) : null;
     // The catalog can't distinguish a page folder named `notes.md` from a file of that name.
     const isFile = kind !== "page" || entryKindForFile(path) === "page";
     return {
@@ -231,6 +253,7 @@ async function summarizeFolderItems(
   folder: string,
   entries: ClassifiedEntry[],
   options: ItemSearchOptions,
+  signal?: AbortSignal,
 ): Promise<ItemSummary[]> {
   const fs = options.fs ?? nodeFileSystem;
   const root = resolve(folder);
@@ -238,6 +261,7 @@ async function summarizeFolderItems(
   const collectionFolders: CollectionFolders = new Map();
   const items: ItemSummary[] = [];
   for (const { entry, hidden } of entries) {
+    if (signal?.aborted) break;
     try {
       const found = await inspectContent(root, entry.path, {
         fs,

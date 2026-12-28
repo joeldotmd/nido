@@ -25,7 +25,7 @@ export type WalkFilesOptions = {
    * Even an empty set skips repository checks.
    */
   ignoredPaths?: ReadonlySet<string>;
-  /** Cancellation takes effect before the next folder opens and keeps partial results. */
+  /** Checks for cancellation before reading each folder and keeps entries already listed. */
   signal?: AbortSignal;
   /** Returns up to 100,000 entries by default, including folders and symlinks. */
   maxEntries?: number;

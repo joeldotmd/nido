@@ -174,6 +174,31 @@ describe("finding items without a Nest catalog", () => {
     expect([paths(stopped), stopped.stopped]).toEqual([[], "signal"]);
   });
 
+  test("stops reading matches when a folder search is canceled", async () => {
+    const folder = join(dir, "canceled");
+    await mkdir(folder);
+    for (let index = 0; index < 20; index += 1) {
+      await writeFile(join(folder, `${index}.md`), "Text\n");
+    }
+    const sortOrder = { by: "modified", direction: "ascending", folders: "first" } as const;
+    for (const options of [{ types: ["project" as const] }, { sortOrder }]) {
+      const controller = new AbortController();
+      let described = 0;
+      const fs = {
+        ...nodeFileSystem,
+        describe: (path: string) => {
+          described += 1;
+          controller.abort();
+          return nodeFileSystem.describe(path);
+        },
+      };
+      const place = { folder, signal: controller.signal };
+      const found = await search(place, pattern("*.md"), { ...options, fs });
+      expect(found.stopped).toBe("signal");
+      expect(described).toBeLessThan(10);
+    }
+  });
+
   test("reports an unclosed bracket and rejects a zero result limit", async () => {
     expect(await findItems({ folder: shop }, pattern("src/[ab*"))).toEqual({
       status: "invalid-pattern",
