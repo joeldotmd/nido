@@ -102,6 +102,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
     refresh,
     moves,
     counts,
+    position: () => hub.position(),
   });
   await registerCatalogRoutes(app, { homePath: options.homePath, headCache, catalogs, counts });
   await registerNestEventRoutes(app, { homePath: options.homePath, hub });
@@ -124,7 +125,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   });
   await registerUploadRoutes(app, { homePath: options.homePath, moves, counts });
   await registerTrashRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
-  await registerCreateRoutes(app, { homePath: options.homePath, moves, counts });
+  await registerCreateRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
   await registerPageTitleRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
   await registerPageSaveRoutes(app, {
     homePath: options.homePath,

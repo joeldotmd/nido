@@ -308,7 +308,7 @@ describe("Title saves and moves in the same Nest", () => {
       moves,
       ...(options.save ? { save: options.save } : {}),
     });
-    await registerCreateRoutes(app, { homePath, moves });
+    await registerCreateRoutes(app, { homePath, idMaps, moves });
     await registerUploadRoutes(app, { homePath, moves });
   }
 

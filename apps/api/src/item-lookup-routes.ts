@@ -53,6 +53,8 @@ type ItemLookupRoutesOptions = {
   moves?: NestQueue;
   /** Supplies the move count for item lookups. */
   counts?: PathLog;
+  /** Returns the current change counter across all Nests (`NestChangeHub.position`). */
+  position?: () => number;
 };
 
 /** An ID lookup returns the item and its Nest’s reading. A missing item has no reading. */
@@ -121,10 +123,13 @@ export async function registerItemLookupRoutes(
     refresh = createLookupRefresh(),
     moves = new NestQueue(),
     counts = new PathLog(),
+    position = () => 0,
   } = options;
   // Lookups in progress by ID: a request for an ID already being looked up shares its answer.
   // Share the reading with the result so a later request can't pair an old path with a newer count.
-  const finding = new Map<string, Promise<Counted>>();
+  // The first lookup may have missed the change that triggered the retry. If the retry gets the
+  // same answer, the app may never ask again.
+  const finding = new Map<string, { at: number; answer: Promise<Counted> }>();
   // Each Nest's trashed IDs, read again only once its trash changes: every missing item open in a
   // window asks again after each change to a trash.
   const trashedIds = createTrashedIdIndex();
@@ -206,15 +211,16 @@ export async function registerItemLookupRoutes(
   }
 
   function findShared(id: string): Promise<Counted> {
+    const at = position();
     const pending = finding.get(id);
-    if (pending) return pending;
-    const started = findCounted([id]).then((answers) => answers.get(id)!);
+    if (pending?.at === at) return pending.answer;
+    const started = { at, answer: findCounted([id]).then((answers) => answers.get(id)!) };
     finding.set(id, started);
     const done = () => {
       if (finding.get(id) === started) finding.delete(id);
     };
-    started.then(done, done);
-    return started;
+    started.answer.then(done, done);
+    return started.answer;
   }
 
   app.get<{ Params: NestParams; Querystring: PathQuery & EntryQuery & SeenQuery }>(

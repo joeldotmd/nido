@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   createId,
   createNidoPageDocument,
+  createPageHeadCache,
   moveToTrash,
   refreshNestCatalog,
   type EnsuredItemId,
@@ -16,11 +17,17 @@ import {
 } from "@nido/core";
 import { compactId } from "@nido/core/addresses";
 import { acquireCatalogLock, buildSampleHome, type SampleNest } from "@nido/core/testing";
-import type { FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
+import { registerItemLookupRoutes } from "./item-lookup-routes.js";
+import { createKeptCatalogs } from "./kept-catalogs.js";
+import { createKeptIdMaps } from "./kept-id-maps.js";
+import { createNestChangeHub } from "./nest-change-hub.js";
+import { PathLog } from "./path-log.js";
 import { listenLocally, openEventStream } from "./testing/event-stream.js";
 
 let dir = "";
+let homePath = "";
 let nest: SampleNest;
 let app: FastifyInstance;
 
@@ -28,7 +35,8 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "nido-api-item-lookup-"));
   const home = await buildSampleHome(dir, { variant: "demo" });
   nest = home.nests[0]!;
-  app = await createApiApp({ homePath: home.homePath });
+  homePath = home.homePath;
+  app = await createApiApp({ homePath });
 });
 
 afterEach(async () => {
@@ -329,6 +337,23 @@ describe("GET /v1/items/:id", () => {
         });
       });
 
+      test("finds a new page by ID as soon as the API creates it in a watched Nest", async () => {
+        // Look up a missing ID to cache the file list before creating the page.
+        expect((await byId(createId())).statusCode).toBe(404);
+
+        const made = await app.inject({
+          method: "POST",
+          url: `/v1/nests/${nest.id}/items/create`,
+          payload: { kind: "page", folder: "inbox" },
+        });
+        const { path } = made.json<{ path: string }>();
+        const { id } = (await byPath(path)).json<ItemSummary>();
+        expect(id).not.toBeNull();
+        const found = await byId(id!);
+        expect(found.statusCode).toBe(200);
+        expect(found.json<ItemDetails>()).toMatchObject({ summary: { id, path } });
+      });
+
       test("search and the Pages list show a new ID right away, while the Nest is watched", async () => {
         const search = async (name: string) => {
           const query = new URLSearchParams({ name });
@@ -422,6 +447,54 @@ describe("GET /v1/items/:id", () => {
       expect(found.json<ItemDetails>()).toMatchObject({ summary: { id, path: "inbox/fresh.md" } });
     });
   });
+});
+
+test("starts a fresh lookup for the same ID after a change", async () => {
+  const file = join(nest.path, "inbox/notes.log");
+  const { id }: EnsuredItemId = (await identify({ path: "inbox/notes.log" })).json();
+  await rename(file, join(dir, "notes.log"));
+
+  const hub = createNestChangeHub();
+  const headCache = createPageHeadCache();
+  const counts = new PathLog();
+  const missed = Promise.withResolvers<void>();
+  const giveUp = Promise.withResolvers<void>();
+  let changes = 0;
+  const own = Fastify();
+  await registerItemLookupRoutes(own, {
+    homePath,
+    headCache,
+    idMaps: createKeptIdMaps(hub, createKeptCatalogs(hub, headCache, counts), counts),
+    counts,
+    // Pause the first lookup after it misses the file, then simulate a busy catalog.
+    refresh: async () => {
+      missed.resolve();
+      await giveUp.promise;
+      throw new Error("busy");
+    },
+    position: () => changes,
+  });
+  try {
+    const ask = () => own.inject({ method: "GET", url: `/v1/items/${id}` });
+    const before = ask();
+    await missed.promise;
+    await rename(join(dir, "notes.log"), file);
+    changes += 1;
+    const after = ask();
+    // Wait for an unrelated lookup to give the second request time to reach the route before the
+    // first lookup finishes.
+    await own.inject({ method: "GET", url: `/v1/items/${createId()}` });
+    giveUp.resolve();
+
+    expect((await before).statusCode).toBe(404);
+    expect((await after).statusCode).toBe(200);
+    expect((await after).json<ItemDetails>()).toMatchObject({
+      summary: { id, path: "inbox/notes.log" },
+    });
+  } finally {
+    giveUp.resolve();
+    await own.close();
+  }
 });
 
 test("refuses a host that isn't local", async () => {

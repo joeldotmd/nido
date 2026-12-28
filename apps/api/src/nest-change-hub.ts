@@ -28,7 +28,11 @@ export type NestChangeHub = {
   subscribe(nest: RegisteredNest, reply: FastifyReply, lastEventId?: string): Promise<void>;
   /** The Nest's state while someone watches it, else null. */
   state(nestId: string): NestWatchState | null;
-  /** The newest generation handed out across all Nests: no Nest's is ever above it. */
+  /**
+   * The newest generation handed out across all Nests: no Nest's is ever above it.
+   * The counter also advances when a watcher is ready. This keeps new requests from reusing lookups
+   * that started before the watcher was ready.
+   */
   position(): number;
   /** Ends every stream and closes every watcher, including those still starting. */
   close(): void;
@@ -99,6 +103,8 @@ export function createNestChangeHub(options: NestChangeHubOptions = {}): NestCha
       .then((feed) => {
         if (channel.closed) feed.close();
         else channel.feed = feed;
+        // A file can change during startup without triggering a watcher event.
+        sequence += 1;
       })
       // A watcher that failed to start is tried again by the next stream.
       .catch((error: unknown) => {

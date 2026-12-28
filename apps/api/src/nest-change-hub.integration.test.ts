@@ -105,6 +105,19 @@ describe("createNestChangeHub", () => {
     expect(state!.generation).toBeGreaterThan(filesGeneration!);
   });
 
+  test("advances the change counter when the watcher is ready", async () => {
+    await serve();
+    const { subscribe } = hub;
+    let starting = Number.POSITIVE_INFINITY;
+    hub.subscribe = (...args) => {
+      const subscribed = subscribe(...args);
+      starting = hub.position();
+      return subscribed;
+    };
+    await (await open()).readUntil("retry:");
+    expect(hub.position()).toBeGreaterThan(starting);
+  });
+
   test("shares one watcher per Nest and closes it with the last stream", async () => {
     await serve();
     expect(hub.state(nest.id)).toBeNull();
