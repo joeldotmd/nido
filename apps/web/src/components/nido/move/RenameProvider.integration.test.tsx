@@ -159,7 +159,12 @@ describe("Rename", () => {
     expect(screen.getByRole("progressbar", { name: "Rename" })).toBeDefined();
     expect(screen.queryByText(/safe to close/)).toBeNull();
     expect(started).toEqual([
-      { from: "resources/samples/notes.txt", to: "resources/samples/meeting-notes.txt" },
+      {
+        from: "resources/samples/notes.txt",
+        fromSeen: "demo.0",
+        to: "resources/samples/meeting-notes.txt",
+        toSeen: "demo.0",
+      },
     ]);
     expect(runs).toEqual([{ confirmed: true }]);
 
@@ -503,6 +508,8 @@ describe("Rename", () => {
     fireEvent.change(again, { target: { value: "examples" } });
     fireEvent.keyDown(again, { key: "Enter" });
     expect(await renamedToast()).toHaveTextContent("Renamed notes.txt to meeting-notes.txt");
-    expect(started).toEqual([{ from: "resources/samples", to: "resources/examples" }]);
+    expect(started).toEqual([
+      { from: "resources/samples", fromSeen: "demo.0", to: "resources/examples", toSeen: "demo.0" },
+    ]);
   });
 });

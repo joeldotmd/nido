@@ -20,6 +20,7 @@ import { useShowHidden } from "./use-show-hidden";
 import { viewportClass } from "./viewport";
 import { FIXED_TAB_KEYS, useWorkspace } from "./workspace-context";
 import { WorkspacePage } from "./WorkspacePage";
+import { NEST_TOP } from "@/api/readings";
 
 /**
  * The Nest's Project Pages. Projects the hidden-file rules hide wait in a collapsed group at the
@@ -101,7 +102,7 @@ function ProjectsAddButton() {
   return (
     <>
       <AddButton buttonRef={setButton}>
-        <DropdownMenuItem onSelect={() => start(".")}>
+        <DropdownMenuItem onSelect={() => start(NEST_TOP)}>
           <ItemIcon kind="project" />
           {NEW_PROJECT_LABEL}
         </DropdownMenuItem>

@@ -16,6 +16,7 @@ import { NewItemNamingContext } from "./new-item-field";
 import { NewItemDialog, type NewItemNaming } from "./NewItemDialog";
 import { useNewPage } from "./use-new-page";
 import { NEW_PROJECT_LABEL, useNewProject } from "./use-new-project";
+import { seenPath, type SeenPath } from "@/api/readings";
 
 /**
  * The New group: the rows that make an item, in their order, wherever they show. Each names the
@@ -82,9 +83,9 @@ export function NewItemRow({
  * goes back to when the dialog closes; `onOpened` runs once the item made has opened.
  */
 type NewItemStarts = {
-  newPage(folder: string, onOpened: () => void): void;
+  newPage(folder: SeenPath, onOpened: () => void, onFailed?: () => void): void;
   name(naming: NewItemNaming, returnFocus: () => HTMLElement | null, onOpened: () => void): void;
-  newProject(folder: string, returnFocus: () => HTMLElement | null, onOpened: () => void): void;
+  newProject(folder: SeenPath, returnFocus: () => HTMLElement | null, onOpened: () => void): void;
 };
 
 const NewItemStartsContext = createContext<NewItemStarts | null>(null);
@@ -112,7 +113,7 @@ export function NewItemProvider({ children }: { children: ReactNode }) {
   latestNewProject.current = project.start;
   const starts = useMemo<NewItemStarts>(
     () => ({
-      newPage: (folder, onOpened) => latestNewPage.current(folder, onOpened),
+      newPage: (folder, onOpened, onFailed) => latestNewPage.current(folder, onOpened, onFailed),
       name: (naming, returnFocus, onOpened) => {
         setAsked((last) => ({
           naming,
@@ -152,12 +153,18 @@ export function NewItemProvider({ children }: { children: ReactNode }) {
  * in the Explorer, and open the dialog anywhere else, which asks for the name and makes the item in
  * it; focus goes back to what `returnFocus` gives when the field or the dialog closes. New project
  * opens the New project dialog with Location at `folder`, wherever it's chosen. `onNaming` runs
- * first, so the menu they were chosen in can leave focus in the field or the dialog. None
- * where `folder` can't hold items or is trashed, or outside `NewItemProvider`.
+ * first, so the menu they were chosen in can leave focus in the field or the dialog; New page runs
+ * it too, for the new page's title. If that page can't be made, focus goes back as if no field had
+ * opened: `onNaming(false)` lets a menu still closing give it back, and once the menu has gone it
+ * goes to what `returnFocus` gives, unless something else has taken it. None where `folder` can't
+ * hold items or is trashed, or outside `NewItemProvider`.
  */
 export function useNewItemActions(
   folder: ItemSummary | null | undefined,
-  { returnFocus, onNaming }: { returnFocus(): HTMLElement | null; onNaming?(): void },
+  {
+    returnFocus,
+    onNaming,
+  }: { returnFocus(): HTMLElement | null; onNaming?(naming?: boolean): void },
 ): NewItemActions {
   const starts = useContext(NewItemStartsContext);
   const nameInExplorer = useContext(NewItemNamingContext);
@@ -167,16 +174,24 @@ export function useNewItemActions(
   if (!starts || !folder || trashed || !holdsItems(folder)) return {};
   const name = (kind: NewItemNaming["kind"]) => {
     onNaming?.();
-    if (nameInExplorer) nameInExplorer(kind, folder.path, returnFocus());
-    else starts.name({ kind, folder: folder.path }, returnFocus, closeOverlay);
+    if (nameInExplorer) nameInExplorer(kind, seenPath(folder), returnFocus());
+    else starts.name({ kind, folder: seenPath(folder) }, returnFocus, closeOverlay);
   };
   return {
-    "new-page": () => starts.newPage(folder.path, closeOverlay),
+    "new-page": () => {
+      onNaming?.();
+      const back = returnFocus();
+      starts.newPage(seenPath(folder), closeOverlay, () => {
+        onNaming?.(false);
+        const now = document.activeElement;
+        if (now === null || now === document.body) back?.focus();
+      });
+    },
     "new-folder": () => name(NEW_ITEM_ROWS["new-folder"].kind),
     "new-file": () => name(NEW_ITEM_ROWS["new-file"].kind),
     "new-project": () => {
       onNaming?.();
-      starts.newProject(folder.path, returnFocus, closeOverlay);
+      starts.newProject(seenPath(folder), returnFocus, closeOverlay);
     },
   };
 }

@@ -21,6 +21,10 @@ test("[[ and letters find a Page; Enter links to it with its path and ID, and th
   nido,
 }) => {
   const { file } = await openPage(page, nido, "search-brackets", "# Trip\n\nSee also\n");
+  const identified: unknown[] = [];
+  page.on("request", (sent) => {
+    if (sent.url().endsWith("/items/identify")) identified.push(sent.postDataJSON());
+  });
   await writeFile(nido.at("inbox", "search-brackets", "Quokka packing list.md"), "# List\n");
   await endOf(page, "See also");
   await page.keyboard.type(" [[quokka pa");
@@ -45,6 +49,10 @@ test("[[ and letters find a Page; Enter links to it with its path and ID, and th
   );
   const id = /^\s+id: (\S+)$/mu.exec(linked)?.[1];
   expect(await readFile(file, "utf8")).toContain(`"nido:${id}"`);
+  expect(identified).toContainEqual({
+    path: "inbox/search-brackets/Quokka packing list.md",
+    seen: expect.stringMatching(/\.\d+$/u),
+  });
 
   await link.click();
   await expect(page.getByRole("tab", { name: "Quokka packing list.md" })).toBeVisible();

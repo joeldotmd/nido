@@ -65,7 +65,10 @@ async function openSealedCheck(page: Page, nido: Nido): Promise<Frame> {
   await expect(holder).toBeVisible();
   const sealed = holder.contentFrame().locator("iframe").contentFrame();
   await expect(sealed.locator("#layout")).toHaveText("Layout and text");
-  const frame = page.frames().find((candidate) => candidate.url() === sealedUrl(nido));
+  // Match through `&seen=` because the file’s reading varies between API runs.
+  const frame = page
+    .frames()
+    .find((candidate) => candidate.url().startsWith(`${sealedUrl(nido)}&seen=`));
   if (!frame) throw new Error("The sealed frame isn't loaded.");
   return frame;
 }
@@ -118,6 +121,7 @@ test("keeps the frame on its file when a link, a location change or a form tries
   page.context().on("page", (opened) => newPages.push(opened.url()));
 
   const frame = await openSealedCheck(page, nido);
+  const home = frame.url();
   const appUrl = page.url();
   // Every address the sealed frame commits to, in order.
   const visited: string[] = [];
@@ -130,7 +134,7 @@ test("keeps the frame on its file when a link, a location change or a form tries
   for (const leave of ["#post", "#top-link", "#window-link", "#outside-link"]) {
     await frame.locator(leave).click();
   }
-  await expect.poll(() => visited.at(-1)).toBe(sealedUrl(nido));
+  await expect.poll(() => visited.at(-1)).toBe(home);
   expect(visited[0]).toMatch(/^chrome-error:/);
 
   for (const leave of ["#nido-link", "#move", "#outside-link"]) {
@@ -138,7 +142,7 @@ test("keeps the frame on its file when a link, a location change or a form tries
     await frame.locator(leave).click();
     // The holder's policy blocks the load, so the browser shows its own page there, and the
     // frame goes back to its file. The other site, or Nido, never loads in it.
-    await expect.poll(() => visited.at(-1), { message: leave }).toBe(sealedUrl(nido));
+    await expect.poll(() => visited.at(-1), { message: leave }).toBe(home);
     expect(visited.slice(0, -1), leave).toEqual(["chrome-error://chromewebdata/"]);
     await expect(frame.locator("#ran")).toHaveText("Script ran");
   }
@@ -151,6 +155,7 @@ test("keeps the frame on its file when a link, a location change or a form tries
 test("says why the file stayed, and opens it sealed in a new tab", async ({ page, nido }) => {
   await page.context().route(`${OUTSIDE}**`, (route) => route.abort());
   const frame = await openSealedCheck(page, nido);
+  const home = frame.url();
   const notice = page
     .getByRole("status")
     .filter({ hasText: "Unable to open links from HTML previews" });
@@ -168,7 +173,7 @@ test("says why the file stayed, and opens it sealed in a new tab", async ({ page
   await notice.getByRole("link", { name: "Open in browser" }).click();
   const tab = await opened;
   // The new tab holds the file's sealed page, still cut off from Nido, with no way back to it.
-  await expect(tab).toHaveURL(sealedUrl(nido));
+  await expect(tab).toHaveURL(home);
   await expect(tab.locator('[data-check="origin"]')).toHaveText("null");
   await expect(tab.locator('[data-check="fetch-nido"]')).toHaveText("blocked");
   expect(await tab.evaluate(() => window.opener)).toBeNull();

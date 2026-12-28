@@ -91,7 +91,7 @@ function SidebarStory({
               setPageOpenPaths((paths) => withPath(paths, path, open))
             }
             activePath={activePath}
-            newItemFolder={newItemFolder}
+            newItemFolder={{ path: newItemFolder, seen: null }}
             filters={filters}
             onFilterChange={setFilter}
           />

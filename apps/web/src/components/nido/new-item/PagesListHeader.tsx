@@ -2,6 +2,7 @@ import { ListHeader } from "@nido/ui";
 import type { ReactNode } from "react";
 import { NewItemButton, NewItemFloat, useNewItemFloats } from "./NewItemButton";
 import { useNewPage } from "./use-new-page";
+import type { SeenPath } from "@/api/readings";
 
 /**
  * "New page" makes a Page called "Untitled" in `folder` at once, without asking, and opens it. On
@@ -16,7 +17,7 @@ export function PagesListHeader({
   filter: string;
   onFilterChange(filter: string): void;
   /** The Nest path the Page goes in: `newItemFolder`'s answer for the shown item. */
-  folder: string;
+  folder: SeenPath;
   children: ReactNode;
 }) {
   const { newPage, busy } = useNewPage();

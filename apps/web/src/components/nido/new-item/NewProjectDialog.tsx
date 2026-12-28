@@ -17,6 +17,7 @@ import {
   cn,
 } from "@nido/ui";
 import { useCreateItem } from "@/api/create-queries";
+import { readingOf } from "@/api/readings";
 import { pathLink } from "@/routes/item-address";
 import { FolderPath } from "../FolderPath";
 import { InlineCodeText } from "../InlineCodeText";
@@ -24,6 +25,7 @@ import { FolderPicker } from "../move/FolderPicker";
 import { useOpenInWorkspace } from "../open-item";
 import { useWorkspace } from "../workspace-context";
 import { createError, NEW_NAME_HAS_SLASH } from "./new-item-sentences";
+import type { SeenPath } from "@/api/readings";
 
 /** The templates a new Project starts from, in the order they're offered, General first. */
 export const PROJECT_TEMPLATES = {
@@ -50,8 +52,8 @@ export function NewProjectDialog({
   onOpened,
   onClosed,
 }: {
-  /** The Nest path Location starts at: `.` for the Nest's top. */
-  folder: string;
+  /** The initial folder and reading for Location. Use `.` for the Nest root. */
+  folder: SeenPath;
   open: boolean;
   onOpenChange(open: boolean): void;
   returnFocus: HTMLElement | null;
@@ -83,16 +85,21 @@ export function NewProjectDialog({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!canCreate) return;
-    const asked = { kind: "project", folder: location, name, template } as const;
-    create.mutate(asked, {
-      onSuccess: ({ path }) => {
-        onOpenChange(false);
-        openInWorkspace({ path }, pathLink(nestParam, path));
-        onOpened?.();
+    const asked = { kind: "project", folder: location.path, name, template } as const;
+    // Keep the reading from the list where the user chose the folder.
+    create.mutate(
+      { ...asked, folder: location },
+      {
+        onSuccess: (created) => {
+          const { path } = created;
+          onOpenChange(false);
+          openInWorkspace({ path }, pathLink(nestParam, path, readingOf(created)));
+          onOpened?.();
+        },
+        onError: (failure) =>
+          setRefusal(createError(failure, { ...asked, nestName: nest.displayName })),
       },
-      onError: (failure) =>
-        setRefusal(createError(failure, { ...asked, nestName: nest.displayName })),
-    });
+    );
   };
 
   return (
@@ -162,7 +169,7 @@ export function NewProjectDialog({
             <Label id={locationId}>Location</Label>
             <div className="flex min-w-0 items-center justify-between gap-3">
               <span id={locationValueId} className="text-ui-base min-w-0 truncate">
-                <FolderPath path={location} nestName={nest.displayName} />
+                <FolderPath path={location.path} nestName={nest.displayName} />
               </span>
               <Button
                 type="button"
@@ -180,7 +187,7 @@ export function NewProjectDialog({
             {picking ? (
               <div id={pickerId}>
                 <FolderPicker
-                  selected={location}
+                  selected={location.path}
                   onSelect={(path) => {
                     setLocation(path);
                     setRefusal(null);

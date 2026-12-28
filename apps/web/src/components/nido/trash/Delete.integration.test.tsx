@@ -193,7 +193,11 @@ describe("Delete", () => {
       fireEvent.click(buttons[0]!);
       await findToast("Deleted resources");
       expect(sent).toEqual([
-        { method: "POST", path: "/items/delete", body: { path: "resources", confirmed: true } },
+        {
+          method: "POST",
+          path: "/items/delete",
+          body: { path: "resources", seen: "demo.0", confirmed: true },
+        },
       ]);
       // A plain message: no Undo.
       expect(add).toHaveBeenCalledWith(
@@ -264,6 +268,48 @@ describe("Delete", () => {
     await findToast("Unable to delete resources: you don't have the necessary permissions.");
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }));
   });
+
+  it(
+    "says why when the API can't follow the row, at the question and at Delete",
+    firstPageTest,
+    async () => {
+      // Simulate a delete preview for a row loaded before the API restarted.
+      const stale = "This view is out of date. Try again.";
+      const refused = () =>
+        HttpResponse.json({ error: { code: "reading-stale", message: stale } }, { status: 409 });
+      const { sent } = serveDeletes({ press: refused });
+      let previewRefused = true;
+      const readsAgain: string[] = [];
+      server.use(
+        http.get("/v1/nests/:nestId/items/delete-preview", () =>
+          previewRefused ? refused() : undefined,
+        ),
+        http.get("/v1/items/:id", ({ params }) => {
+          readsAgain.push(String(params.id));
+          return undefined;
+        }),
+      );
+      const add = vi.spyOn(toast, "add");
+      renderNido(nest);
+      fireEvent.click(
+        within(await openMenuOn("resources")).getByRole("menuitem", { name: "Delete" }),
+      );
+      await findToast(stale);
+      expect(add).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(readsAgain).toEqual([demoAnswers.byPath["resources"]?.id]));
+
+      // Let the preview succeed so we can check the same error after the user confirms deletion.
+      previewRefused = false;
+      fireEvent.click(
+        within(await openMenuOn("resources")).getByRole("menuitem", { name: "Delete" }),
+      );
+      fireEvent.click(within(await question()).getByRole("button", { name: "Delete" }));
+      await waitFor(() => expect(add).toHaveBeenCalledTimes(2));
+      expect(sent).toHaveLength(1);
+      expect(add.mock.calls[1]?.[0].title).toEqual(add.mock.calls[0]?.[0].title);
+      expect(screen.queryByRole("dialog", { name: "Delete" })).toBeNull();
+    },
+  );
 
   it("deletes a trashed item from its row's menu", firstPageTest, async () => {
     const { sent } = serveDeletes({ start: [health, fitness] });

@@ -9,6 +9,8 @@ import type { KnownItem } from "../known-item";
 import { BoxSkeleton, TextSkeleton } from "../TextSkeleton";
 import { useWorkspace } from "../workspace-context";
 import { useEntryFor } from "../trash/trashed-place";
+import { readingOf } from "@/api/readings";
+import { checkedDownload } from "../checked-download";
 
 const cardClass =
   "bg-subtle rounded-viewer border-divider flex flex-col items-center gap-4 border px-6 py-12 text-center";
@@ -86,8 +88,13 @@ export function FileCard({
         {actions}
         <Button variant="outline" asChild>
           <a
-            href={rawUrl(nest.id, downloadPath, { download: true, entry: entryFor(downloadPath) })}
+            href={rawUrl(nest.id, downloadPath, {
+              download: true,
+              entry: entryFor(downloadPath),
+              seen: readingOf(item),
+            })}
             download
+            onClick={checkedDownload}
           >
             Download
           </a>

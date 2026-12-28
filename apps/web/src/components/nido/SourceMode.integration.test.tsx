@@ -112,6 +112,15 @@ describe("Source", () => {
     expect(screen.queryByRole("button", { name: "Open anyway" })).not.toBeInTheDocument();
   });
 
+  it("includes the page’s reading in the download link for `page.md`", async () => {
+    answerText(() => ({ kind: "too-large", size: 60_000_000, limits }));
+    openSource("resources/manual-page");
+    const download = await screen.findByRole("link", { name: "Download" }, { timeout: 10_000 });
+    const url = new URL(download.getAttribute("href") ?? "", "http://localhost");
+    expect(url.searchParams.get("path")).toBe("resources/manual-page/page.md");
+    expect(url.searchParams.get("seen")).toBe("demo.0");
+  });
+
   it("reads a Page folder's page.md", async () => {
     const asked = answerText(() => ({ kind: "binary", size: 3 }));
     openSource("projects/general-project");

@@ -159,7 +159,9 @@ describe("a row's +", () => {
 
     fireEvent.click(pages.getByRole("button", { name: "New page in Manual Page" }));
     await waitFor(() =>
-      expect(bodies).toEqual([{ kind: "page", folder: "resources/manual-page" }]),
+      expect(bodies).toEqual([
+        { kind: "page", folder: "resources/manual-page", folderSeen: "demo.0" },
+      ]),
     );
     expect(arrow).toHaveAttribute("aria-expanded", "true");
     await waitFor(() =>
@@ -174,7 +176,9 @@ describe("a row's +", () => {
     const projects = await list("Projects", "General Project");
     fireEvent.click(projects.getByRole("button", { name: "New page in General Project" }));
     await waitFor(() =>
-      expect(bodies).toEqual([{ kind: "page", folder: "projects/general-project" }]),
+      expect(bodies).toEqual([
+        { kind: "page", folder: "projects/general-project", folderSeen: "demo.0" },
+      ]),
     );
   });
 
@@ -193,14 +197,16 @@ describe("a row's +", () => {
     await showContext("Pages");
     const pages = await list("Pages", "resources");
     fireEvent.click(pages.getByRole("button", { name: "New page in resources" }));
-    await waitFor(() => expect(bodies).toEqual([{ kind: "page", folder: "resources" }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ kind: "page", folder: "resources", folderSeen: "demo.0" }]),
+    );
     await showContext("Projects");
     const projects = await list("Projects", "General Project");
     fireEvent.click(projects.getByRole("button", { name: "New page in General Project" }));
     await waitFor(() =>
       expect(bodies).toEqual([
-        { kind: "page", folder: "resources" },
-        { kind: "page", folder: "projects/general-project" },
+        { kind: "page", folder: "resources", folderSeen: "demo.0" },
+        { kind: "page", folder: "projects/general-project", folderSeen: "demo.0" },
       ]),
     );
   });

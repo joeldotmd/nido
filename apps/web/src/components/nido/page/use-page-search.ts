@@ -1,6 +1,7 @@
 import type { ItemSummary } from "@nido/core/content-contract";
 import { useRef } from "react";
 import { useIdentifyItem, useNameSearch, usePages } from "@/api/content-queries";
+import { readingOf } from "@/api/readings";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useShowHidden } from "../use-show-hidden";
 import { useWorkspace } from "../workspace-context";
@@ -53,7 +54,9 @@ export function useLinkToPage(current: string, links: PageLinks) {
   const { nest } = useWorkspace();
   const identify = useIdentifyItem();
   return async (item: ItemSummary): Promise<{ href: string; page: PickedPage }> => {
-    const id = item.id ?? (await identify.mutateAsync({ nestId: nest.id, path: item.path })).id;
+    const id =
+      item.id ??
+      (await identify.mutateAsync({ nestId: nest.id, path: item.path, seen: readingOf(item) })).id;
     const target: ItemLinkTarget = {
       kind: "item",
       nestId: nest.id,

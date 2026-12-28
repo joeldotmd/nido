@@ -10,6 +10,7 @@ import {
 } from "@nido/ui";
 import { InlineCodeText } from "../InlineCodeText";
 import { FolderPicker } from "./FolderPicker";
+import type { SeenPath } from "@/api/readings";
 
 /**
  * Opens with the picked folder focused, and gives focus back to `returnFocus` when it closes,
@@ -30,7 +31,7 @@ export function MoveDialogContent({
   onNameChange(name: string): void;
   /** The picked folder, from the Nest's top. */
   folder: string;
-  onFolderChange(folder: string): void;
+  onFolderChange(folder: SeenPath): void;
   /** A sentence about the name itself, such as a name with a `/`. */
   fieldError: string | null;
   /** Whether Move can be pressed: the name or folder changed, and the name can be used. */

@@ -1,4 +1,4 @@
-import type { ItemSummary, NestSummary } from "@nido/core/content-contract";
+import type { ItemDetails, ItemSummary, NestSummary } from "@nido/core/content-contract";
 import { defaultPanelLayout, movePanelView } from "@nido/core/setting-choices";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useMatch, useRouter } from "@tanstack/react-router";
@@ -489,9 +489,7 @@ export function WorkspaceShell({
   const activeIndex = mainTabs.findIndex((tab) => tab.href === href);
   const activeTab = mainTabs[activeIndex];
   const activePath = activeTab?.path ?? null;
-  const newFolder = newItemFolder(activeTab);
   activePathRef.current = activePath;
-  explorerFolderRef.current = activePath === null ? null : newFolder;
   const selectedPaths = selection.while === activePath ? selection.paths : NO_PATHS;
   // The tint fades once it has been seen: about 2 seconds after the Explorer draws the first row
   // while its panel is visible, or sooner if the user clicks.
@@ -515,6 +513,10 @@ export function WorkspaceShell({
   shownKeyRef.current = activeKey ?? null;
   // With tabs open but none at this address yet, as a link opens, the item shown stays.
   const tabItem = useTabItem(nest.id, mainTabs.length === 0 ? null : activeTab);
+  // After the item goes to the trash, the tab can still use its cached path and reading.
+  const lastRead = queryClient.getQueryData<ItemDetails>(contentKeys.itemById(activeKey ?? ""));
+  const newFolder = newItemFolder(activeTab, tabItem ?? lastRead?.summary ?? null);
+  explorerFolderRef.current = activePath === null ? null : newFolder.path;
   // A pick lasts until another tab shows; coming back to its tab then shows that tab's own item.
   if (picked && activeKey !== undefined && picked.tab !== activeKey) unpick();
   const details = picked && picked.tab === (activeKey ?? null) ? picked.item : tabItem;

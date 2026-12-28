@@ -177,5 +177,10 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     /** The tab, by its Nest and its own ID, that this step's page showed in (`WorkspaceShell`). */
     tab?: { nest: string; id: string };
+    /**
+     * Store the reading for an item opened by path in history state so saved and pasted URLs omit
+     * it.
+     */
+    seen?: string;
   }
 }

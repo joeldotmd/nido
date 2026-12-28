@@ -16,14 +16,18 @@ function SidePanelExample({
   initialWidth,
   maximized = false,
   rowSlidesAway = false,
+  newPage = false,
 }: {
   position: SidePanelPosition;
   beside: boolean;
   initialWidth?: number;
   maximized?: boolean;
   rowSlidesAway?: boolean;
+  /** A "New page" button in the panel that closes it and shows a title field on the page. */
+  newPage?: boolean;
 }) {
   const [open, setOpen] = useState(true);
+  const [titled, setTitled] = useState(false);
   const [width, setWidth] = useState(initialWidth ?? SIDE_PANEL_WIDTH[position].initial);
   const panel = (
     <SidePanel
@@ -62,6 +66,18 @@ function SidePanelExample({
       }
     >
       <p className="text-muted-foreground text-ui-sm p-6">Markdown file in inbox</p>
+      {newPage ? (
+        <Button
+          variant="outline"
+          className="mx-6"
+          onClick={() => {
+            setOpen(false);
+            setTitled(true);
+          }}
+        >
+          New page
+        </Button>
+      ) : null}
     </SidePanel>
   );
   return (
@@ -71,9 +87,28 @@ function SidePanelExample({
         <Button variant="outline" onClick={() => setOpen(true)}>
           Open panel
         </Button>
+        {titled ? <TitleField /> : null}
       </main>
       {position === "right" ? panel : null}
     </div>
+  );
+}
+
+/** A new page's title, which takes focus once it shows, as the panel is still closing. */
+function TitleField() {
+  return (
+    <input
+      aria-label="Title"
+      defaultValue="Untitled"
+      className="mt-4 block"
+      ref={(element) => {
+        if (!element) return;
+        requestAnimationFrame(() => {
+          element.focus();
+          element.select();
+        });
+      }}
+    />
   );
 }
 
@@ -249,6 +284,27 @@ export const LeftOverThePageOnTablet: Story = {
   args: { position: "left", beside: false },
   globals: { viewport: { value: "tablet" } },
   play: overThePage("left", false),
+};
+
+/** A new page's title keeps focus when the side panel finishes closing. */
+export const TitleKeepsFocusAsItCloses: Story = {
+  // Run with animations so the title takes focus before the panel tries to restore it.
+  tags: ["motion"],
+  args: { beside: false, newPage: true },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    // The panel would normally return focus to “Open panel”.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Open panel" }));
+    const panel = await body.findByRole("dialog", { name: NAMES.right });
+    await userEvent.click(within(panel).getByRole("button", { name: "New page" }));
+    await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
+    const title = within(canvasElement).getByRole<HTMLInputElement>("textbox", { name: "Title" });
+    await waitFor(() => expect(title).toHaveFocus());
+    await expect([title.selectionStart, title.selectionEnd]).toEqual([0, "Untitled".length]);
+  },
 };
 
 /** Maximized, it fills the window: no resize edge, and no toggle, as Restore brings the rest back. */

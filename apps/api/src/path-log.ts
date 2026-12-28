@@ -166,7 +166,7 @@ export class PathLog {
     // Reject invalid readings, readings from another API run, future counts, and counts older than
     // the retained history.
     if (count === null || count > nest.count || count < nest.dropped) {
-      throw new PathLogError("reading-stale", "This view is out of date. Refresh and try again.");
+      throw new PathLogError("reading-stale", "This view is out of date. Try again.");
     }
     let now = clean(path);
     let moved = false;

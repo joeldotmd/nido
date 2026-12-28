@@ -5,6 +5,8 @@ import { toast } from "@nido/ui";
 import { apiSend } from "@/api/api-client";
 import { isTrashed } from "@/api/api-guards";
 import { contentKeys, nestPath } from "@/api/content-queries";
+import { readAgain } from "@/api/read-again";
+import { seenField, seenPath, withFreshPaths } from "@/api/readings";
 import { parentPath } from "@/lib/nest-path";
 import { InlineCodeText } from "../InlineCodeText";
 import { useWorkspace } from "../workspace-context";
@@ -33,11 +35,14 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
   const moveToTrash = useCallback(
     async (item: ItemSummary) => {
       try {
-        const { entry } = await apiSend(
-          "POST",
-          nestPath(nest.id, "/trash"),
-          { path: item.path },
-          isTrashed,
+        // Include the row’s reading so the API can follow moves of the item or any parent folder.
+        const { entry } = await withFreshPaths(nest.id, [seenPath(item)], readAgain, ([at]) =>
+          apiSend(
+            "POST",
+            nestPath(nest.id, "/trash"),
+            { path: at!.path, ...seenField(at!) },
+            isTrashed,
+          ),
         );
         showTrashed(entry, () => void restore(entry));
         // A tab open on it reads it again, and shows it under the red bar.

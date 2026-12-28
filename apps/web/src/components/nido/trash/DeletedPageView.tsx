@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "@nido/ui";
 import { contentKeys } from "@/api/content-queries";
+import { readingOf } from "@/api/readings";
 import { parentPath } from "@/lib/nest-path";
 import { InlineCodeText } from "../InlineCodeText";
 import { ItemPage } from "../ItemPage";
@@ -35,7 +36,7 @@ export function DeletedPageView({
 
   async function onRestore() {
     setPending(true);
-    const target = { nestId: nest.id, id: item.id, path: item.path };
+    const target = { nestId: nest.id, id: item.id, path: item.path, seen: readingOf(item) };
     const documentKey = contentKeys.pageDocument(nest.id, item.path);
     try {
       const outcome = await restoreKeptPage(

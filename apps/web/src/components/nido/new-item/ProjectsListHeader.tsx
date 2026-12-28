@@ -2,6 +2,7 @@ import { ListHeader } from "@nido/ui";
 import { useState, type ReactNode } from "react";
 import { NewItemButton, NewItemFloat, useNewItemFloats } from "./NewItemButton";
 import { NEW_PROJECT_LABEL, useNewProject } from "./use-new-project";
+import type { SeenPath } from "@/api/readings";
 
 /**
  * "New project" opens the New project dialog with Location at `folder`. On a phone the button
@@ -16,7 +17,7 @@ export function ProjectsListHeader({
   filter: string;
   onFilterChange(filter: string): void;
   /** Where the Project goes unless Location is changed: `newItemFolder`'s answer for the shown item. */
-  folder: string;
+  folder: SeenPath;
   children: ReactNode;
 }) {
   const [button, setButton] = useState<HTMLButtonElement | null>(null);

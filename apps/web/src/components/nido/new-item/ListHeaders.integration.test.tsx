@@ -100,7 +100,10 @@ describe("the Explorer's header", () => {
 
   it("makes a folder chosen from New in the shown folder, and opens it", async () => {
     const bodies = answerCreates(() =>
-      HttpResponse.json({ path: "resources/samples/photos" }, { status: 201 }),
+      HttpResponse.json(
+        { path: "resources/samples/photos" },
+        { status: 201, headers: { "nido-move-count": "made.1" } },
+      ),
     );
     const notes = demoAnswers.byPath["resources/samples/notes.txt"];
     const router = renderNido(`${nest}/f/notes-txt-${compactId(notes?.id ?? "")}`);
@@ -111,11 +114,14 @@ describe("the Explorer's header", () => {
     fireEvent.change(field, { target: { value: "photos" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() =>
-      expect(bodies).toEqual([{ kind: "folder", folder: "resources/samples", name: "photos" }]),
+      expect(bodies).toEqual([
+        { kind: "folder", folder: "resources/samples", folderSeen: "demo.0", name: "photos" },
+      ]),
     );
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ path: "resources/samples/photos" }),
     );
+    expect(router.state.location.state.seen).toBe("made.1");
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
   });
 
@@ -205,7 +211,9 @@ describe("the Explorer's header", () => {
     fireEvent.change(field, { target: { value: "photos" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() =>
-      expect(bodies).toEqual([{ kind: "folder", folder: "resources/manual-page", name: "photos" }]),
+      expect(bodies).toEqual([
+        { kind: "folder", folder: "resources/manual-page", folderSeen: "demo.0", name: "photos" },
+      ]),
     );
   });
 
@@ -230,7 +238,11 @@ describe("the Explorer's header", () => {
     const field = await screen.findByRole("textbox", { name: "Name" });
     fireEvent.change(field, { target: { value: "todo.txt" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    await waitFor(() => expect(bodies).toEqual([{ kind: "file", folder: ".", name: "todo.txt" }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { kind: "file", folder: ".", folderSeen: "demo.0", name: "todo.txt" },
+      ]),
+    );
   });
 
   it("makes a folder when a File's name ends in /", async () => {
@@ -254,7 +266,11 @@ describe("the Explorer's header", () => {
     const field = await screen.findByRole("textbox", { name: "Name" });
     fireEvent.change(field, { target: { value: "todo.txt" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    await waitFor(() => expect(bodies).toEqual([{ kind: "file", folder: ".", name: "todo.txt" }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { kind: "file", folder: ".", folderSeen: "demo.0", name: "todo.txt" },
+      ]),
+    );
   });
 
   it("makes nothing when Escape closes the field with a name typed", async () => {
@@ -357,7 +373,7 @@ describe("the Pages header", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "New page" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ kind: "page", folder: "inbox" });
+    expect(bodies[1]).toEqual({ kind: "page", folder: "inbox", folderSeen: "demo.0" });
   });
 
   it("makes the Page inside an open Page in folder form, Project or folder, else beside", async () => {
@@ -393,7 +409,7 @@ describe("the Pages header", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: "New page" }));
       await waitFor(() => expect(bodies).toHaveLength(index + 1));
-      expect(bodies[index]).toEqual({ kind: "page", folder });
+      expect(bodies[index]).toEqual({ kind: "page", folder, folderSeen: "demo.0" });
     }
   });
 

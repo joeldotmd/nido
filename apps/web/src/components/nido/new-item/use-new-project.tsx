@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { NewProjectDialog } from "./NewProjectDialog";
+import type { SeenPath } from "@/api/readings";
 
 /** The New project row's label, wherever it shows: a list's button, a "+" or a menu. */
 export const NEW_PROJECT_LABEL = "New project";
@@ -10,17 +11,17 @@ export const NEW_PROJECT_LABEL = "New project";
  * the Project made has opened.
  */
 export function useNewProject(returnFocus: HTMLElement | null): {
-  start(folder: string, options?: { returnFocus?: HTMLElement | null; onOpened?(): void }): void;
+  start(folder: SeenPath, options?: { returnFocus?: HTMLElement | null; onOpened?(): void }): void;
   dialog: ReactNode;
 } {
   const [asked, setAsked] = useState<{
-    folder: string;
+    folder: SeenPath;
     returnFocus: HTMLElement | null;
     onOpened?(): void;
   } | null>(null);
   const [open, setOpen] = useState(false);
   const start = (
-    folder: string,
+    folder: SeenPath,
     options: { returnFocus?: HTMLElement | null; onOpened?(): void } = {},
   ) => {
     setAsked({
@@ -34,7 +35,7 @@ export function useNewProject(returnFocus: HTMLElement | null): {
     asked === null ? null : (
       <NewProjectDialog
         // Each opening starts empty, at its own Location.
-        key={asked.folder}
+        key={asked.folder.path}
         folder={asked.folder}
         open={open}
         onOpenChange={setOpen}

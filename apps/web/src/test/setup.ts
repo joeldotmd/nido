@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { forgetTabPlaces } from "@/components/nido/tab-places";
+import { forgetMoves } from "./move-labels";
 import { server } from "./msw-server";
 
 // Tests that render the whole app wait for its pages, which are slow on a busy machine.
@@ -15,4 +16,6 @@ afterEach(() => server.resetHandlers());
 afterEach(() => globalThis.sessionStorage?.clear());
 // Nor does where a tab was left, kept in memory, such as its scroll or Open anyway.
 afterEach(forgetTabPlaces);
+// Nor do the title moves another test's answers told of.
+afterEach(forgetMoves);
 afterAll(() => server.close());

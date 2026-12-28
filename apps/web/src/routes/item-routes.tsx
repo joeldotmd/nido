@@ -6,8 +6,10 @@ import type { PageDocument } from "@nido/core/content-contract";
 import { useEffect, useRef, type ReactNode } from "react";
 import { ApiError } from "@/api/api-client";
 import { trashedIn } from "@/api/api-guards";
+import { readingOf } from "@/api/readings";
 import {
   contentKeys,
+  itemByPathQuery,
   useFolder,
   useIdentifyItem,
   useItemById,
@@ -22,6 +24,7 @@ import { PageWithoutRow } from "@/components/nido/panel-maximize";
 import { useMoveActions } from "@/components/nido/move/move-actions";
 import { InlineCodeText } from "@/components/nido/InlineCodeText";
 import { wasLoaded } from "@/components/nido/page/kept-page";
+import { followTitleWhenShown } from "@/components/nido/new-page-title";
 import { DeletedPageView } from "@/components/nido/trash/DeletedPageView";
 import { TrashedItemView } from "@/components/nido/trash/TrashedItemView";
 import { useShowHidden } from "@/components/nido/use-show-hidden";
@@ -97,7 +100,10 @@ function PathForm({ path }: { path: string }) {
   const { mode } = pathRoute.useSearch();
   const navigate = pathRoute.useNavigate();
   const changeMode = useChangeMode();
-  const item = useItemByPath(nest.id, path);
+  // Use the row’s reading so the API can follow a move. If the reading is stale, look up the path
+  // without it.
+  const seen = useRouterState({ select: (state) => state.location.state.seen ?? null });
+  const item = useItemByPath(nest.id, path, { seen });
   const queryClient = useQueryClient();
   const { mutate: identify, data: identified, isIdle, isError: unidentifiable } = useIdentifyItem();
   // A stale answer may be an item that has left this path, such as a trashed Page whose name a new
@@ -112,14 +118,21 @@ function PathForm({ path }: { path: string }) {
     if (!summary || summary.id !== null || !isIdle || asked.current) return;
     asked.current = true;
     identify(
-      { nestId: nest.id, path: summary.path },
+      { nestId: nest.id, path: summary.path, seen: readingOf(summary) },
       {
         // So the item's address finds it in memory, and shows the same page while it loads.
         onSuccess: ({ id }) =>
-          queryClient.setQueryData(contentKeys.itemByPath(nest.id, path), { ...summary, id }),
+          queryClient.setQueryData(itemByPathQuery(nest.id, path, { seen }).queryKey, {
+            ...summary,
+            id,
+          }),
       },
     );
-  }, [identify, isIdle, nest.id, summary, queryClient, path]);
+  }, [identify, isIdle, nest.id, summary, queryClient, path, seen]);
+
+  useEffect(() => {
+    if (summary && summary.path !== path) followTitleWhenShown(nest.id, path, summary.path);
+  }, [nest.id, path, summary]);
 
   useEffect(() => {
     if (!summary || id === null) return;

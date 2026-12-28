@@ -15,6 +15,7 @@ import type {
   PageDocumentUnchanged,
   PageRestoreAnswer,
   PageSaveAnswer,
+  PageTitleAnswer,
   PageGroup,
   ProjectList,
   TextRead,
@@ -140,11 +141,22 @@ export function isItemsById(value: unknown): value is ItemsById {
   return (
     isRecord(value) &&
     isRecord(value.items) &&
-    Object.values(value.items).every((item) => item === null || isItemDetails(item))
+    Object.values(value.items).every(
+      (item) => item === null || (isRecord(item) && isString(item.seen) && isItemDetails(item)),
+    )
   );
 }
 
-/** A new item's answer from `POST /items/create`: its Nest path. */
+export function isPageTitleAnswer(value: unknown): value is PageTitleAnswer {
+  return (
+    isRecord(value) &&
+    isString(value.path) &&
+    typeof value.moved === "boolean" &&
+    isString(value.changeId)
+  );
+}
+
+/** Check that `POST /items/create` returned the new item's Nest-relative path. */
 export function isCreatedItem(value: unknown): value is { path: string } {
   return isRecord(value) && isString(value.path);
 }

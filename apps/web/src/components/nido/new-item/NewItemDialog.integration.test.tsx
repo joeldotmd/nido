@@ -66,13 +66,19 @@ describe("Contents' + makes a folder or a file through the dialog", () => {
     ["New folder", "folder", "inbox/tickets"],
     ["New file", "file", "inbox/tickets"],
   ] as const)("%s makes it in the shown folder and opens it", async (row, kind, made) => {
-    const bodies = answerCreates(() => HttpResponse.json({ path: made }, { status: 201 }));
+    const bodies = answerCreates(() =>
+      HttpResponse.json({ path: made }, { status: 201, headers: { "nido-move-count": "made.1" } }),
+    );
     const router = renderNido(inboxAddress);
     const { dialog, field } = await chooseFromAdd(row);
     fireEvent.change(field, { target: { value: "tickets" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(bodies).toEqual([{ kind, folder: "inbox", name: "tickets" }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ kind, folder: "inbox", folderSeen: "demo.0", name: "tickets" }]),
+    );
     await waitFor(() => expect(router.state.location.search).toEqual({ path: made }));
+    // The link needs the new item’s reading in case its folder moves before the item opens.
+    expect(router.state.location.state.seen).toBe("made.1");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
@@ -85,7 +91,9 @@ describe("Contents' + makes a folder or a file through the dialog", () => {
     fireEvent.change(field, { target: { value: "todo.txt" } });
     fireEvent.submit(field.closest("form")!);
     await waitFor(() =>
-      expect(bodies).toEqual([{ kind: "file", folder: "inbox", name: "todo.txt" }]),
+      expect(bodies).toEqual([
+        { kind: "file", folder: "inbox", folderSeen: "demo.0", name: "todo.txt" },
+      ]),
     );
   });
 

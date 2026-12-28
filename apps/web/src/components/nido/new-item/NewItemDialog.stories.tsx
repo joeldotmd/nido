@@ -45,7 +45,7 @@ const meta = {
     withWorkspace,
   ],
   args: {
-    naming: { kind: "folder", folder: "inbox" },
+    naming: { kind: "folder", folder: { path: "inbox", seen: null } },
     open: true,
     onOpenChange,
     returnFocus: null,
@@ -77,7 +77,7 @@ export const FolderDark: Story = { ...Folder, globals: { theme: "dark" } };
 
 /** New file, the same dialog with its own title. */
 export const File: Story = {
-  args: { naming: { kind: "file", folder: "inbox" } },
+  args: { naming: { kind: "file", folder: { path: "inbox", seen: null } } },
   play: async () => {
     await dialogNamed("New file");
   },

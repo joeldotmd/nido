@@ -12,6 +12,7 @@ import { SidebarSearchResults } from "./SidebarSearchResults";
 import { SidebarTree } from "./SidebarTree";
 import { TrashSidebarEntry } from "./trash/TrashSidebarEntry";
 import type { ActivityContext } from "./workspace-types";
+import type { SeenPath } from "@/api/readings";
 
 type ListViewsProps = {
   /** ID of the tab panel controlled by the activity bar. */
@@ -29,7 +30,7 @@ type ListViewsProps = {
    * Where a list's "New" action puts its item, by `newItemFolder`: inside the shown item when it
    * can hold others, else in its folder.
    */
-  newItemFolder: string;
+  newItemFolder: SeenPath;
   /** Items the Explorer tints a moment, just uploaded. */
   selectedPaths: ReadonlySet<string>;
   /** Called once the Explorer has drawn the first of `selectedPaths`. */

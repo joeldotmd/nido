@@ -3,6 +3,8 @@ import type { MovePreview } from "@nido/core/move-review";
 import { apiGet, apiSend } from "./api-client";
 import { isMovePreview, isMoveStarted } from "./api-guards";
 import { nestPath } from "./content-queries";
+import { readAgain } from "./read-again";
+import { seenField, withFreshPaths, type SeenPath } from "./readings";
 
 /** How often a move still being planned or run is read again, in milliseconds. */
 export const MOVE_POLL_MS = 1000;
@@ -20,14 +22,32 @@ const movePath = (nestId: string, id: string, route = "") =>
 /** What a move does when `to`'s name is taken. Without one, its preview is blocked. */
 export type MoveIfTaken = "keep-both" | "replace";
 
+/** The selected folder with its reading and the name the user entered. */
+export type MoveTo = { folder: SeenPath; name: string };
+
 /**
  * `from` and `to` are paths from the Nest's top, and `ifTaken` is the owner's answer to a taken
  * name. Each request starts a preview of its own, planned in the background, so it's not retried.
  */
 export function useStartMove(nestId: string) {
   return useMutation({
-    mutationFn: ({ from, to, ifTaken }: { from: string; to: string; ifTaken?: MoveIfTaken }) =>
-      apiSend("POST", nestPath(nestId, "/moves"), { from, to, ifTaken }, isMoveStarted),
+    // Send the source and destination folder with their own readings. If the API rejects a path,
+    // refresh both paths for the next attempt and keep the name the user entered.
+    mutationFn: ({ from, to, ifTaken }: { from: SeenPath; to: MoveTo; ifTaken?: MoveIfTaken }) =>
+      withFreshPaths(nestId, [from, to.folder], readAgain, ([source, folder]) =>
+        apiSend(
+          "POST",
+          nestPath(nestId, "/moves"),
+          {
+            from: source!.path,
+            ...seenField(source!, "fromSeen"),
+            to: folder!.path === "." ? to.name : `${folder!.path}/${to.name}`,
+            ...seenField(folder!, "toSeen"),
+            ifTaken,
+          },
+          isMoveStarted,
+        ),
+      ),
   });
 }
 

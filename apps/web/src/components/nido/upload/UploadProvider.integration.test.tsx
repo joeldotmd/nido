@@ -84,7 +84,7 @@ describe("Upload", () => {
     expect(await screen.findByText("Uploaded 2 items to “samples”")).toBeDefined();
     expect(sent).toEqual([
       {
-        plan: { folder: "resources/samples", choices: {}, folders: [] },
+        plan: { folder: "resources/samples", folderSeen: "demo.0", choices: {}, folders: [] },
         parts: [
           ["path", "a.txt"],
           ["file", "a.txt"],
@@ -119,6 +119,7 @@ describe("Upload", () => {
       expect(sent[0]).toEqual({
         plan: {
           folder: "resources/samples",
+          folderSeen: "demo.0",
           choices: { "a.txt": "keep-both", "b.txt": "cancel" },
           folders: [],
         },
@@ -150,7 +151,12 @@ describe("Upload", () => {
       );
       await uploadFilesWith(duplicateNames("keep-both"), file("a.txt"));
       await waitFor(() => expect(sent).toHaveLength(1));
-      expect(sent[0]?.plan).toEqual({ folder: "resources/samples", choices: {}, folders: [] });
+      expect(sent[0]?.plan).toEqual({
+        folder: "resources/samples",
+        folderSeen: "demo.0",
+        choices: {},
+        folders: [],
+      });
       expect(checked).toBe(false);
       expect(screen.queryByText(/already exists/)).toBeNull();
       expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
@@ -177,7 +183,12 @@ describe("Upload", () => {
       );
       await uploadFilesWith(duplicateNames("replace"), file("a.txt"));
       await waitFor(() => expect(sent).toHaveLength(1));
-      expect(sent[0]?.plan).toEqual({ folder: "resources/samples", choices: {}, folders: [] });
+      expect(sent[0]?.plan).toEqual({
+        folder: "resources/samples",
+        folderSeen: "demo.0",
+        choices: {},
+        folders: [],
+      });
       expect(checked).toBe(false);
       expect(screen.queryByText(/already exists/)).toBeNull();
       expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
@@ -211,7 +222,12 @@ describe("Upload", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({
-      plan: { folder: "resources/samples", choices: { "a.txt": "cancel" }, folders: [] },
+      plan: {
+        folder: "resources/samples",
+        folderSeen: "demo.0",
+        choices: { "a.txt": "cancel" },
+        folders: [],
+      },
       parts: [
         ["path", "c.txt"],
         ["file", "c.txt"],
@@ -251,6 +267,7 @@ describe("Upload", () => {
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
     expect(sent[0]?.plan).toEqual({
       folder: "resources/samples",
+      folderSeen: "demo.0",
       choices: { "a.txt": "replace", "b.txt": "replace", "c.txt": "replace" },
       folders: [],
     });
@@ -290,6 +307,24 @@ describe("Upload", () => {
     ]);
     expect(await screen.findByText("Uploaded 2 items to “samples”")).toBeDefined();
   });
+
+  it(
+    "says why when the API can't follow the folder, and sends nothing",
+    firstPageTest,
+    async () => {
+      // Simulate a name conflict check for a folder loaded before the API restarted.
+      const stale = "This view is out of date. Try again.";
+      const sent = answerUploads([]);
+      server.use(
+        http.post("/v1/nests/:nestId/uploads/clashes", () =>
+          HttpResponse.json({ error: { code: "reading-stale", message: stale } }, { status: 409 }),
+        ),
+      );
+      await uploadFiles(file("a.txt"));
+      expect(await screen.findByText(/This view is out of date/)).toBeDefined();
+      expect(sent).toEqual([]);
+    },
+  );
 
   it("says why a Replace couldn't move the old item to trash", firstPageTest, async () => {
     answerUploads([{ name: "a.txt", existing: "file", keepBothName: "a (2).txt" }], () =>

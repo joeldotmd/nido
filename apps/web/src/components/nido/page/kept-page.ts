@@ -73,7 +73,7 @@ export type KeptRestore =
  * read, for a Page with no save queue. Throws when the API can't be reached or refuses the request.
  */
 export async function restoreKeptPage(
-  target: SaveTarget & { id: string },
+  target: SaveTarget & { id: string; seen?: string | null },
   document: PageDocument | undefined,
 ): Promise<KeptRestore> {
   const queue = pageSaveQueues.get(target);
@@ -98,6 +98,9 @@ export async function restoreKeptPage(
     throw new Error(`Nothing was loaded from ${target.path}.`);
   }
 
+  // Send the reading only with its original path. A later save may have moved the page, and the API
+  // needs the matching reading to find its parent folder.
+  if (target.seen && body.path === target.path) body = { ...body, seen: target.seen };
   const answer = await restorePage(target.nestId, body);
   // Back from the trash, but without the edits. They stay queued: the Page's own saves send them,
   // and say so if they fail again.

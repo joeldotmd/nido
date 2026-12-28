@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ItemSummary } from "@nido/core/content-contract";
 import { demoItem } from "../../../.storybook/demo-items";
 import { storyWorkspace } from "../../../.storybook/story-router";
+import { http, HttpResponse } from "msw";
+import { toast } from "@nido/ui";
 import { DataSourceProvider } from "@/api/data-source";
+import { readNow } from "@/test/move-labels";
+import { server } from "@/test/msw-server";
 import { ItemContextMenu } from "./ItemContextMenu";
 import { MoveActionsContext } from "./move/move-actions";
 import { SidebarEntry } from "./SidebarEntry";
@@ -270,6 +274,43 @@ describe("ItemContextMenu", () => {
       await openFor(demoItem("inbox/quick-note.md"));
       expect(downloadLink()).toMatch(/\/raw\?path=inbox%2Fquick-note\.md&download=1$/);
       expect(screen.queryByRole("menuitem", { name: "Upload files" })).toBeNull();
+    });
+
+    it("sends the row's reading with the download", async () => {
+      await openFor(readNow(demoItem("inbox/quick-note.md")));
+      expect(downloadLink()).toMatch(/\/raw\?path=inbox%2Fquick-note\.md&download=1&seen=demo\.0$/);
+    });
+
+    it("says why when the API refuses a download, and saves nothing", async () => {
+      // Simulate a file that went to the trash after the list loaded.
+      server.use(
+        http.get("/v1/nests/:nestId/raw", () =>
+          HttpResponse.json(
+            {
+              error: {
+                code: "item-gone",
+                message: "The original item is no longer here. Refresh the list.",
+              },
+            },
+            { status: 409 },
+          ),
+        ),
+      );
+      const add = vi.spyOn(toast, "add");
+      const saved = vi.spyOn(HTMLAnchorElement.prototype, "click");
+      try {
+        await openFor(readNow(demoItem("inbox/quick-note.md")));
+        fireEvent.click(screen.getByRole("menuitem", { name: "Download" }));
+        await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+        render(<>{add.mock.calls[0]?.[0].title}</>);
+        expect(
+          screen.getByText("The original item is no longer here. Refresh the list."),
+        ).toBeInTheDocument();
+        expect(saved).not.toHaveBeenCalled();
+      } finally {
+        add.mockRestore();
+        saved.mockRestore();
+      }
     });
 
     it("downloads anything that holds items as a zip", async () => {

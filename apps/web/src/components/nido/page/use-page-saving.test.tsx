@@ -16,6 +16,7 @@ import { PageTyping } from "./page-typing";
 import { notSavedCount } from "./not-saved-marks";
 import { pairsOf } from "./kept-pairs";
 import { keyOf } from "./tiptap-to-page-blocks";
+import { SAVE_AFTER_PAUSE_MS } from "../save-queue";
 import { pageSaveQueues, TYPING_PAUSE_MS, usePageSaving, type PageSaving } from "./use-page-saving";
 
 const links: PageLinks = {
@@ -549,5 +550,75 @@ describe("the Page a save goes to", () => {
     await vi.advanceTimersByTimeAsync(TYPING_PAUSE_MS);
     expect(hook.result.current).toBe(false);
     expect(pageSaveQueues.get(target)).toBeNull();
+  });
+});
+
+describe("saving a page title between text saves", () => {
+  it("waits for the current text save before saving the title and keeps the edit", async () => {
+    const { shown, queue, sent, save } = await openForTyping();
+    addParagraph(shown, "Typed before the title");
+    queue.saveNow();
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    const order: string[] = [];
+    const titled = queue.between(async () => {
+      order.push("title");
+      return "resources/trip-plan";
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    // Hold the text response to check that the title waits.
+    expect(order).toEqual([]);
+
+    // Release the response and check that the text edit survived.
+    await save();
+    expect(await titled).toBe("resources/trip-plan");
+    expect(order).toEqual(["title"]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      edits: [
+        {
+          blocks: [
+            {
+              kind: "new",
+              data: { type: "paragraph", inline: [{ value: "Typed before the title" }] },
+            },
+          ],
+        },
+      ],
+    });
+    expect(queue.unsaved).toBeNull();
+  });
+
+  it("sends edits made during the title save against their original revision", async () => {
+    const { shown, queue, sent, save } = await openForTyping();
+    let titleSaved = () => {};
+    const titled = queue.between(() => new Promise<void>((done) => (titleSaved = done)));
+    await vi.advanceTimersByTimeAsync(0);
+
+    addParagraph(shown, "Typed during the title");
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_PAUSE_MS * 2);
+    queue.saveNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([]);
+
+    titleSaved();
+    await titled;
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      revision: "r0",
+      edits: [
+        {
+          blocks: [
+            {
+              kind: "new",
+              data: { type: "paragraph", inline: [{ value: "Typed during the title" }] },
+            },
+          ],
+        },
+      ],
+    });
+    // Complete the text save before checking the queue status.
+    await save();
+    expect(queue.getState().status).toBe("saved");
   });
 });

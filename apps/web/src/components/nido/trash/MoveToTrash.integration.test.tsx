@@ -86,7 +86,7 @@ describe("Move to trash", () => {
       within(await openMenuOn("resources")).getByRole("menuitem", { name: "Move to trash" }),
     );
     const moved = await findToast("Moved resources to trash");
-    expect(sent).toEqual([{ to: "trash", body: { path: "resources" } }]);
+    expect(sent).toEqual([{ to: "trash", body: { path: "resources", seen: "demo.0" } }]);
     // No question first, and the message stays longer than the others.
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ timeout: UNDO_TOAST_MS }));
@@ -139,7 +139,7 @@ describe("Move to trash", () => {
     const key = fireEvent.keyDown(row, { code: "Delete", key: "Delete" });
     expect(key).toBe(false);
     await findToast("Moved resources to trash");
-    expect(sent).toEqual([{ to: "trash", body: { path: "resources" } }]);
+    expect(sent).toEqual([{ to: "trash", body: { path: "resources", seen: "demo.0" } }]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -150,7 +150,7 @@ describe("Move to trash", () => {
     const key = fireEvent.keyDown(menu, { code: "Delete", key: "Delete" });
     expect(key).toBe(false);
     await findToast("Moved resources to trash");
-    expect(sent).toEqual([{ to: "trash", body: { path: "resources" } }]);
+    expect(sent).toEqual([{ to: "trash", body: { path: "resources", seen: "demo.0" } }]);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -163,7 +163,7 @@ describe("Move to trash", () => {
     const link = await within(panel()).findByRole("link", { name: "resources" }, firstPage);
     fireEvent.keyDown(link, { code: "Delete", key: "Delete" });
     await findToast("Moved resources to trash");
-    expect(sent).toEqual([{ to: "trash", body: { path: "resources" } }]);
+    expect(sent).toEqual([{ to: "trash", body: { path: "resources", seen: "demo.0" } }]);
   });
 
   it(
