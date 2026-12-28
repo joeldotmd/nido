@@ -20,10 +20,9 @@ const text = (words: string): JSONContent[] =>
   words === "" ? [] : [{ type: "text", text: words }];
 const p = (words: string, attrs = {}) => node("paragraph", attrs, ...text(words));
 const li = (words: string, ...under: JSONContent[]) => node("listItem", {}, p(words), ...under);
-const task = (words: string, checked = false) => node("taskItem", { checked }, p(words));
+const task = (words: string, checked = false) => node("listItem", { checked }, p(words));
 const ul = (...items: JSONContent[]) => node("bulletList", { key: "list", blockId: ID }, ...items);
 const ol = (...items: JSONContent[]) => node("orderedList", {}, ...items);
-const tasks = (...items: JSONContent[]) => node("taskList", {}, ...items);
 
 const row = (name: string): SlashBlockRow => {
   const found = [...SLASH_ROWS.flat(), ...HEADING_ROWS].find((each) => each.name === name);
@@ -119,12 +118,36 @@ describe("turnInto", () => {
     expect(turned(nested, "b", "Text").markdown).toBe("- One\n  1. a\n\n  b\n\n  1. c\n- Two");
   });
 
-  it("changes the whole list between bullets and to-dos, which can't be side by side", () => {
-    expect(turned([ul(li("One"), li("Two"))], "Two", "To-do").markdown).toBe(
-      "- [ ] One\n- [ ] Two",
+  it("changes only that item between a bullet and a to-do, and the cursor stays", () => {
+    const made = turned([ul(li("One"), li("Two", ol(li("Under"))), li("Three"))], "Two", "To-do");
+    expect(made.markdown).toBe("- One\n- [ ] Two\n  1. Under\n- Three");
+    expect(made.cursor).toBe("Two@0");
+    expect(made.ids).toEqual([true]);
+    editor?.destroy();
+    const back = turned([ul(task("One", true), task("Two", true))], "Two", "Bulleted list");
+    expect(back.markdown).toBe("- [x] One\n- Two");
+  });
+
+  it("says what an item is, not what the rest of its list is", () => {
+    const mixed = turned([ul(li("One"), task("Two"))], "One", "Bulleted list");
+    expect(mixed.done).toBe(false);
+    const typeOf = (words: string) => {
+      const { state } = mixed.shown;
+      let name: string | undefined;
+      state.doc.descendants((each, position) => {
+        if (each.type.name === "listItem" && each.textContent === words) {
+          name = blockTypeOf(state, { from: position, to: position + each.nodeSize })?.name;
+        }
+      });
+      return name;
+    };
+    expect([typeOf("One"), typeOf("Two")]).toEqual(["Bulleted list", "To-do"]);
+  });
+
+  it("keeps a numbered item's tick when it becomes a to-do", () => {
+    expect(turned([ol(task("One", true), li("Two"))], "One", "To-do").markdown).toBe(
+      "- [x] One\n\n1. Two",
     );
-    const done = [tasks(task("One", true), task("Two"))];
-    expect(turned(done, "Two", "Bulleted list").markdown).toBe("- One\n- Two");
   });
 
   it("joins the lists of the new type above and below", () => {
@@ -251,6 +274,42 @@ describe("turnInto", () => {
   it("keeps a block's ID on the list when it joins one below without an ID", () => {
     const page = [p("One", { key: "b0", blockId: ID }), node("bulletList", {}, li("Two"))];
     expect(turned(page, "One", "Bulleted list").ids).toEqual([true]);
+  });
+
+  it("gives the ID of the item that comes first to the list below", () => {
+    const second = { ...li("Two"), attrs: { blockId: "id-two" } };
+    for (const [listId, name, ids] of [
+      [null, "Text", [null, "id-two"]],
+      [ID, "Text", [ID, "id-two"]],
+      [ID, "Numbered list", [ID, "id-two"]],
+    ] as const) {
+      const page = [node("bulletList", { blockId: listId }, li("One"), second, li("Three"))];
+      const { doc } = turned(page, "One", name).shown.state;
+      expect(doc.children.map(({ attrs }) => attrs.blockId)).toEqual(ids);
+      expect(doc.child(1).children.map(({ attrs }) => attrs.blockId)).toEqual([null, null]);
+      editor?.destroy();
+    }
+  });
+
+  it("keeps both IDs when text with one joins a list below with one", () => {
+    const page = [node("paragraph", { blockId: "id-up" }, ...text("Up")), ul(li("Low"))];
+    const joined = turned(page, "Up", "Bulleted list").shown.state.doc.child(0);
+    expect([joined, ...joined.children].map(({ attrs }) => attrs.blockId)).toEqual([
+      "id-up",
+      null,
+      ID,
+    ]);
+  });
+
+  it("keeps the ID of a list below when it joins the one above too", () => {
+    const { shown } = turned(
+      [node("bulletList", {}, li("One")), p("Two"), ul(li("Three"))],
+      "Two",
+      "Bulleted list",
+    );
+    const joined = shown.state.doc.child(0);
+    expect(joined.attrs.blockId).toBeNull();
+    expect(joined.children.map((item) => item.attrs.blockId)).toEqual([null, null, ID]);
   });
 
   it("joins a quote made a list with the lists it touches", () => {

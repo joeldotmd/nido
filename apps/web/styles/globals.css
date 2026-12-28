@@ -362,7 +362,9 @@
   }
 
   .nido-markdown :where(ul, ol) {
-    padding-inline-start: 1.5em;
+    /* The room for the bullets or numbers. */
+    --content-list-marker: 1.5em;
+    padding-inline-start: var(--content-list-marker);
   }
   .nido-markdown :where(ul) {
     list-style: disc;
@@ -377,13 +379,19 @@
   .nido-markdown :where(li[data-type="taskItem"] > div > :is(ul, ol)) {
     margin-block-start: var(--content-list-gap);
   }
-  .nido-markdown :where(ul[data-type="taskList"]) {
-    list-style: none;
-    padding-inline-start: 0;
-  }
+  /* A to-do keeps its bullet or number, and its box is between it and the text. */
   .nido-markdown :where(li[data-type="taskItem"]) {
-    display: flex;
-    gap: 0.5em;
+    position: relative;
+    padding-inline-start: calc(13px + 0.5em);
+  }
+  .nido-markdown :where(li[data-type="taskItem"] > label) {
+    position: absolute;
+    inset-inline-start: 0;
+  }
+  /* A list with only to-dos has no bullets. Without this rule, it has them too. */
+  .nido-markdown :where(ul:not(:has(> li:not([data-type="taskItem"])))) {
+    --content-list-marker: 0em;
+    list-style: none;
   }
   .nido-markdown :where(li[data-type="taskItem"] > label) {
     display: flex;
@@ -488,10 +496,7 @@
     pointer-events: none;
   }
   .nido-markdown li.nido-picked-block::after {
-    inset-inline-start: calc(-1.5em - 2px);
-  }
-  .nido-markdown li[data-type="taskItem"].nido-picked-block::after {
-    inset-inline-start: -3px;
+    inset-inline-start: calc(-2px - var(--content-list-marker));
   }
   .nido-markdown
     .nido-picked-block:is(
@@ -612,12 +617,8 @@
   }
   .nido-markdown li.nido-outside-change::after,
   .nido-markdown li > p:first-child.nido-outside-change::after {
-    /* A bullet's or a number's list is indented by 1.5em for it; a to-do's isn't. */
-    inset: -1px -10px -1px calc(-1.5em - 10px);
+    inset: -1px -10px -1px calc(-10px - var(--content-list-marker));
     border-radius: var(--radius-small);
-  }
-  .nido-markdown li[data-type="taskItem"].nido-outside-change::after {
-    inset-inline-start: -10px;
   }
   .nido-markdown .nido-callout.nido-outside-change::after,
   .nido-markdown table.nido-outside-change::after {
@@ -738,13 +739,8 @@
   }
   .nido-markdown li.nido-not-saved::before,
   .nido-markdown li.nido-kept::before {
-    /* A bullet's or a number's list is indented by 1.5em for it; a to-do's isn't. */
-    inset: -8px -14px -1px calc(-1.5em - 14px);
+    inset: -8px -14px -1px calc(-14px - var(--content-list-marker));
     border-radius: var(--radius-small);
-  }
-  .nido-markdown li[data-type="taskItem"].nido-not-saved::before,
-  .nido-markdown li[data-type="taskItem"].nido-kept::before {
-    inset-inline-start: -14px;
   }
   /*
    * A kept table row: its cells tinted in its side's color, with no band around it; its tag sits

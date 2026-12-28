@@ -297,7 +297,7 @@ describe("pageDocumentToTiptap", () => {
           {
             "attrs": {
               "blockId": null,
-              "box": null,
+              "checked": null,
               "key": "b0.0",
               "range": {
                 "end": 1,
@@ -329,7 +329,7 @@ describe("pageDocumentToTiptap", () => {
                   {
                     "attrs": {
                       "blockId": null,
-                      "box": null,
+                      "checked": null,
                       "key": "b0.0.1.0",
                       "range": {
                         "end": 1,
@@ -361,29 +361,25 @@ describe("pageDocumentToTiptap", () => {
     `);
   });
 
-  it("list: a task list when every item has a box, else the boxes stay as text", () => {
-    const tasks = only({ type: "list", ordered: false, start: null, marker: "-" }, [
-      item("b0.0", true),
-      item("b0.1", false),
-    ]);
-    expect(tasks?.type).toBe("taskList");
-    expect(tasks?.content?.map((node) => [node.type, node.attrs?.checked])).toEqual([
-      ["taskItem", true],
-      ["taskItem", false],
-    ]);
-
-    const mixed = only({ type: "list", ordered: false, start: null, marker: "-" }, [
-      item("b0.0", true),
-      item("b0.1", null),
-    ]);
-    expect(mixed?.type).toBe("bulletList");
-    expect(mixed?.content?.map((node) => node.content?.[0]?.content)).toEqual([
-      [
-        { type: "text", text: "[x] " },
-        { type: "text", text: "b0.0" },
-      ],
-      [{ type: "text", text: "b0.1" }],
-    ]);
+  it("list: each item has its own box or none, in a bulleted and a numbered list", () => {
+    for (const [ordered, marker, type] of [
+      [false, "-", "bulletList"],
+      [true, ".", "orderedList"],
+    ] as const) {
+      const shown = only({ type: "list", ordered, start: ordered ? 1 : null, marker }, [
+        item("b0.0", true),
+        item("b0.1", false),
+        item("b0.2", null),
+      ]);
+      expect(shown?.type).toBe(type);
+      const items = shown?.content ?? [];
+      expect(items.map((node) => [node.type, node.attrs?.checked])).toEqual([
+        ["listItem", true],
+        ["listItem", false],
+        ["listItem", null],
+      ]);
+      expect(items[0]?.content?.[0]?.content).toEqual([{ type: "text", text: "b0.0" }]);
+    }
   });
 
   it("quote: its blocks, or an empty paragraph", () => {
@@ -646,7 +642,7 @@ describe("a Page read back from its DOM", () => {
       ...pageOf(
         block("b0", { type: "paragraph", inline }),
         { ...block("b1", opaque), range: at("<details>\n</details>") },
-        // A list of mixed items, whose box shows as text and is marked on its item.
+        // A list of mixed items, one with a box.
         block("b2", { type: "list", ordered: false, start: null, marker: "-" }, [
           block("b2.0", { type: "list-item", checked: true, inline: [text("done")] }),
           block("b2.1", { type: "list-item", checked: null, inline: [text("plain")] }),
@@ -663,7 +659,7 @@ describe("a Page read back from its DOM", () => {
     expect(generateJSON(htmlOf(editor), pageExtensions())).toEqual(shown);
     expect(JSON.stringify(shown)).toContain('"rawTitle":"nido:i"');
     expect(JSON.stringify(shown)).toContain('"exact":"<details>\\n</details>"');
-    expect(JSON.stringify(shown)).toContain('"box":"[x] "');
+    expect(JSON.stringify(shown)).toContain('"checked":true');
   });
 
   it("keeps a callout's title, and its empty title line, as its title", () => {

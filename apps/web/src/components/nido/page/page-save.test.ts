@@ -33,7 +33,6 @@ import {
   type PageStart,
   type Renamed,
 } from "./page-save";
-import { boxedListsAsTasks } from "./list-joins";
 import { PartialSave } from "../save-queue";
 import { keyOf, startChildBlocks } from "./tiptap-to-page-blocks";
 import { tablePage } from "./table-test-helpers";
@@ -1070,7 +1069,7 @@ describe("savePage", () => {
     });
   });
 
-  it("a mixed list that loses its plain item, a to-do list again, sends only the deletion", async () => {
+  it("a mixed list that loses its plain item sends only the deletion", async () => {
     const mixed = block("b0", { type: "list", ordered: false, start: null, marker: "-" }, [
       block("b0.0", { type: "list-item", checked: null, inline: [text("plain")] }),
       block("b0.1", { type: "list-item", checked: true, inline: [text("done")] }),
@@ -1079,11 +1078,34 @@ describe("savePage", () => {
     const start = startFor(pageOf([mixed]));
     const plain = start.doc.child(0).child(0);
     const removed = new Transform(start.doc).delete(1, 1 + plain.nodeSize);
-    boxedListsAsTasks(removed, 0, removed.doc.content.size);
-    expect(removed.doc.child(0).type.name).toBe("taskList");
     const { io, sent } = scripted([saved("r1")]);
     await savePage(removed.doc, start, start, io);
     expect(sent[0]?.edits).toEqual([{ parent: "b0", from: 0, to: 1, blocks: [] }]);
+  });
+
+  it("one bullet made a to-do sends only that item", async () => {
+    const bullets = block("b0", { type: "list", ordered: false, start: null, marker: "*" }, [
+      block("b0.0", { type: "list-item", checked: null, inline: [text("one")] }),
+      block("b0.1", { type: "list-item", checked: null, inline: [text("two")] }),
+    ]);
+    const start = startFor(pageOf([bullets]));
+    const second = 1 + start.doc.child(0).child(0).nodeSize;
+    const boxed = new Transform(start.doc).setNodeAttribute(second, "checked", false);
+    const { io, sent } = scripted([saved("r1")]);
+    await savePage(boxed.doc, start, start, io);
+    expect(sent[0]?.edits).toEqual([
+      {
+        parent: "b0",
+        from: 1,
+        to: 2,
+        blocks: [
+          expect.objectContaining({
+            continues: "b0.1",
+            data: { type: "list-item", checked: false, inline: [{ type: "text", value: "two" }] },
+          }),
+        ],
+      },
+    ]);
   });
 
   it("changes made on an older start are counted forward to the newest", async () => {

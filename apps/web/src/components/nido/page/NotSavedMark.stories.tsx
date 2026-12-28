@@ -56,9 +56,9 @@ const eachKind: JSONContent = {
       })),
     },
     {
-      type: "taskList",
+      type: "bulletList",
       content: ["Water the plants.", "Leave a key with Ana."].map((text) => ({
-        type: "taskItem",
+        type: "listItem",
         attrs: { checked: false },
         content: [paragraph(text)],
       })),
@@ -87,7 +87,7 @@ function MarkedPage({
     const refused: Parameters<typeof markNotSaved>[1] = [];
     const left = new Set(typeof marked === "string" ? [marked] : marked);
     editor.state.doc.descendants((node) => {
-      const markable = ["listItem", "taskItem"].includes(node.type.name) || node.isTextblock;
+      const markable = node.type.name === "listItem" || node.isTextblock;
       if (markable && left.delete(node.textContent)) {
         const reason = safetyCheck.includes(node.textContent) ? "changes-other-text" : "malformed";
         refused.push({ nodes: [node], reason });
