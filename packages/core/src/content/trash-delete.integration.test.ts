@@ -1004,6 +1004,64 @@ describe("emptyTrash", () => {
     expect(await entryIds()).toEqual([]);
   });
 
+  // Simulate Windows denying access just before another call finishes deleting the entry.
+  test("skips an entry another call deletes and counts only the remaining item", async () => {
+    const taken = await trash("inbox/budget.xlsx");
+    await trash("inbox/receipts");
+    const folder = trashPath(taken.id);
+    let refusals = 0;
+    const fs = withFs({
+      writeTextExclusive: async (path, content) => {
+        if (path.startsWith(folder) && refusals++ === 0) {
+          setTimeout(() => void nodeFileSystem.remove(folder), 10);
+          throw fileError("EPERM");
+        }
+        await nodeFileSystem.writeTextExclusive(path, content);
+      },
+    });
+
+    expect(await emptyCounted({ ...yes, fs })).toEqual({ deleted: 1, stopped: null });
+    expect(refusals).toBeGreaterThan(0);
+    expect(await entryIds()).toEqual([]);
+  });
+
+  test.each(["EPERM", "EBUSY", "ENOTEMPTY"])(
+    "counts the deletion once after retrying folder removal (%s)",
+    async (code) => {
+      const entry = await trash("inbox/receipts");
+      let refusals = 0;
+      const fs = withFs({
+        remove: async (path) => {
+          if (path === trashPath(entry.id) && refusals++ === 0) throw fileError(code);
+          await nodeFileSystem.remove(path);
+        },
+      });
+
+      expect(await emptyCounted({ ...yes, fs })).toEqual({ deleted: 1, stopped: null });
+      expect(refusals).toBeGreaterThan(1);
+      expect((await audit(entry.id)).outcome).toBe("deleted");
+      expect(await entryIds()).toEqual([]);
+    },
+  );
+
+  test("lists the remaining items when another call deletes an entry", async () => {
+    const taken = await trash("inbox/budget.xlsx");
+    const kept = await trash("inbox/receipts");
+    const folder = trashPath(taken.id);
+    let refusals = 0;
+    const fs = withFs({
+      stat: async (path) => {
+        if (path === folder && refusals++ === 0) {
+          await nodeFileSystem.remove(folder);
+          throw fileError("EPERM");
+        }
+        return nodeFileSystem.stat(path);
+      },
+    });
+
+    expect((await listTrash(nest, { fs })).map((row) => row.id)).toEqual([kept.id]);
+  });
+
   test("an item trashed after the question counted stays in the trash", async () => {
     const counted = await trash("inbox/budget.xlsx");
     const { items, entryIds: confirmed } = await describeEmptyTrash(nest);
