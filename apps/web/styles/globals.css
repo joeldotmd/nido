@@ -472,6 +472,57 @@
   .nido-markdown tr.nido-picked-row > th {
     background-color: color-mix(in oklab, var(--primary) 10%, var(--color-subtle));
   }
+  /* Highlight the block while its menu is open. Include list markers in the tint. Use a ring for
+     dividers and blocks with their own background or border. */
+  .nido-markdown .nido-picked-block {
+    position: relative;
+    isolation: isolate;
+  }
+  .nido-markdown .nido-picked-block::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -2px -6px -2px -3px;
+    border-radius: 7px;
+    background: color-mix(in oklab, var(--primary) 10%, transparent);
+    pointer-events: none;
+  }
+  .nido-markdown li.nido-picked-block::after {
+    inset-inline-start: calc(-1.5em - 2px);
+  }
+  .nido-markdown li[data-type="taskItem"].nido-picked-block::after {
+    inset-inline-start: -3px;
+  }
+  .nido-markdown
+    .nido-picked-block:is(
+      table,
+      hr,
+      .nido-callout,
+      .nido-opaque,
+      .nido-code-block,
+      [data-nido-code]
+    ) {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  .nido-markdown
+    .nido-picked-block:is(
+      table,
+      hr,
+      .nido-callout,
+      .nido-opaque,
+      .nido-code-block,
+      [data-nido-code]
+    )::after {
+    content: none;
+  }
+  .nido-markdown table.nido-picked-block {
+    width: fit-content;
+  }
+  .nido-markdown hr.nido-picked-block {
+    border-radius: 4px;
+    outline-offset: 6px;
+  }
   /* Cells selected by a drag: tinted. The text cursor and highlight are hidden meanwhile. */
   .nido-markdown :where(td, th).selectedCell {
     background-color: color-mix(in oklab, var(--primary) 18%, transparent);
@@ -937,7 +988,9 @@
       .nido-kept,
       :has(.nido-kept),
       .nido-outside-change,
-      :has(.nido-outside-change)
+      :has(.nido-outside-change),
+      .nido-picked-block,
+      :has(.nido-picked-block)
     ) {
     content-visibility: visible;
   }

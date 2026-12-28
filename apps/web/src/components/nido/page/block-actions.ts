@@ -62,6 +62,17 @@ export function blocksAtCursor(state: EditorState): Blocks | null {
   return null;
 }
 
+/**
+ * Find the smallest movable block at `position`. For text in a list, use the list item. Return null
+ * inside an unresolved edit pair.
+ */
+export function blocksAt(state: EditorState, position: number): Blocks | null {
+  const $place = state.doc.resolve(position);
+  const unit = unitsAt($place, $place.nodeAfter).at(-1);
+  if (unit === undefined || inPair(state, unit)) return null;
+  return { from: unit.from, to: unit.to };
+}
+
 /** Find the first position a block can move to within its parent. */
 function firstPlace($place: ResolvedPos): number {
   const { parent } = $place;
@@ -80,14 +91,34 @@ function pairSpans(state: EditorState): Blocks[] {
   });
 }
 
+/**
+ * Check whether the range includes any part of an unresolved edit pair, even inside a nested block.
+ */
+export const inPair = (state: EditorState, { from, to }: Blocks) =>
+  pairSpans(state).some((pair) => pair.from < to && pair.to > from);
+
 /** Start a separate undo step for a whole-block change. */
 const change = (state: EditorState) => closeHistory(state.tr).setMeta(WHOLE_BLOCKS, true);
 
-/** Shift the selection by `distance` and scroll it into view. */
-const selectAt = (transaction: Transaction, { selection }: EditorState, distance: number) =>
-  transaction
-    .setSelection(selection.map(transaction.doc, new Mapping([StepMap.offset(distance)])))
-    .scrollIntoView();
+/**
+ * Move the selection with the blocks if it was inside them. Otherwise, put the cursor in the first
+ * block. Scroll the selection into view.
+ */
+function selectAt(
+  transaction: Transaction,
+  { selection }: EditorState,
+  { from, to }: Blocks,
+  distance: number,
+): Transaction {
+  const { doc } = transaction;
+  const place = from + distance;
+  let next: Selection;
+  if (selection.from >= from && selection.to <= to) {
+    next = selection.map(doc, new Mapping([StepMap.offset(distance)]));
+  } else if (doc.nodeAt(place)?.isAtom) next = NodeSelection.create(doc, place);
+  else next = Selection.near(doc.resolve(place + 1), 1);
+  return transaction.setSelection(next).scrollIntoView();
+}
 
 /**
  * Move `blocks` past the adjacent block or both versions of an unresolved edit. Return null at the
@@ -111,7 +142,7 @@ export function moveBlocks(
   const moved = doc.slice(from, to).content;
   const place = way === "up" ? target : target - (to - from);
   const transaction = change(state).delete(from, to).insert(place, moved);
-  return selectAt(transaction, state, place - from);
+  return selectAt(transaction, state, { from, to }, place - from);
 }
 
 /**
@@ -135,10 +166,10 @@ function copyOf(node: ProseMirrorNode): ProseMirrorNode {
 
 /** Adds a copy of `blocks` right below them, without their IDs, and puts the cursor in it. */
 export function duplicateBlocks(state: EditorState, { from, to }: Blocks): Transaction | null {
-  if (pairSpans(state).some((pair) => pair.from < to && pair.to > from)) return null;
+  if (inPair(state, { from, to })) return null;
   const copies = state.doc.slice(from, to).content.content.map(copyOf);
   const transaction = change(state).insert(to, Fragment.from(copies));
-  return selectAt(transaction, state, to - from);
+  return selectAt(transaction, state, { from, to }, to - from);
 }
 
 /**
@@ -149,9 +180,11 @@ const goesEmpty = (node: ProseMirrorNode) => isList(node) || node.type.name === 
 
 /**
  * Delete `blocks` and any list or quote left empty. Prefer the next cursor position, otherwise use
- * the previous one. Keep an empty line in a blank page or untitled callout.
+ * the previous one. Keep an empty line in a blank page or untitled callout. Return null if `blocks`
+ * overlap an unresolved edit.
  */
-export function deleteBlocks(state: EditorState, blocks: Blocks): Transaction {
+export function deleteBlocks(state: EditorState, blocks: Blocks): Transaction | null {
+  if (inPair(state, blocks)) return null;
   let { from, to } = blocks;
   let $from = state.doc.resolve(from);
   while (goesEmpty($from.parent) && $from.parent.content.size === to - from) {
@@ -170,15 +203,15 @@ export function deleteBlocks(state: EditorState, blocks: Blocks): Transaction {
 }
 
 /**
- * Apply the action to the current block or selection. Return false if it can't run. Start a new
- * undo step for subsequent typing.
+ * Apply the action to `blocks`, or to the current block or selection. Return false if it can't run.
+ * Start a new undo step for subsequent typing.
  */
 export function changeBlocks(
   editor: Editor,
   action: (state: EditorState, blocks: Blocks) => Transaction | null,
+  blocks = blocksAtCursor(editor.state),
 ): boolean {
   const { view } = editor;
-  const blocks = blocksAtCursor(view.state);
   const transaction = blocks && action(view.state, blocks);
   if (!transaction) return false;
   view.dispatch(transaction);
