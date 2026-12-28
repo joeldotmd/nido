@@ -78,6 +78,7 @@ Write one line. Commits have no body or footers. Leave out review IDs and proces
 - **Describe each feature by what it does**: Don't mention or compare with other products, except in cited sources and technical facts such as file formats, libraries, or platforms. Naming a method or standard, such as PARA or Markdown, is fine. The same rule covers commit subjects and code comments.
   - Avoid: "Show headings in a side panel, like most editors." Prefer: "Show headings in a side panel, so you can jump around a long page."
 - **Report what you verified**. Group related checks and give the results you saw, including failures. Mention any important gaps. Never claim a check ran or passed without evidence, even in CI.
+- **Show the improvement**. If the change saves time or resources, put a table after Solution showing before and after measurements, units, and the change per row. Describe the workload, machine, load, run count, how you summarized the results, and any uncertainty.
 - **Test steps work from the repository alone**: write the steps out; don't point to private checklists.
 - **Notes hold only what a reviewer or user needs**: real risks, and gaps they'll notice, such as a placeholder. Internal follow-ups stay out.
 - **Link only to related GitHub issues, PRs, commits or public docs.** Include any public docs you relied on. Use "No related links." only if none of these apply.

@@ -17,6 +17,8 @@ Before you open this PR:
 
 <!-- In one or two sentences, explain what people will see or be able to do now. If nothing visible changes, explain how you addressed the problem. -->
 
+<!-- For speed or resource savings, add the benchmark table here. See “Show the improvement” in `.agents/rules/commits-and-prs.md`. -->
+
 ## Changes
 
 <!-- What does the reviewer need to know that isn't clear from the diff? -->
