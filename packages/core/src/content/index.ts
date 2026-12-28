@@ -74,6 +74,7 @@ export {
   type PageFoldersOptions,
 } from "./page-folders.js";
 export { findItemsByName, type NameSearchOptions } from "./name-search.js";
+export { pathPattern, type PathPattern, type PatternProblem } from "./path-pattern.js";
 export {
   ITEM_TYPES,
   itemTypeNamed,
