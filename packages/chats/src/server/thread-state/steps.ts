@@ -21,6 +21,20 @@ const StepLineSchema = z.strictObject({
   step: StepRecordSchema,
 });
 
+const lineStart = `{"version":${stepsVersion},`;
+const turnField = '"turnId":"';
+
+/**
+ * Look for the exact field that `saveStep` writes. JSON escapes quotes in step text,
+ * so a title or request containing the same field can't match.
+ */
+function turnOfLine(line: string): string | null {
+  const at = line.startsWith(lineStart) ? line.indexOf(turnField) : -1;
+  if (at === -1) return null;
+  const start = at + turnField.length;
+  return line.slice(start, line.indexOf('"', start));
+}
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -39,9 +53,20 @@ export function cutText(text: string, maxBytes: number): { text: string; cutByte
   return { text: decoder.decode(bytes.subarray(0, end)), cutBytes: bytes.length };
 }
 
-/** The chat's steps, in the order they were first saved. */
-export async function readSteps(places: ChatsThreadPlaces): Promise<StepRecord[]> {
-  const lines = await readJsonLines(places.steps, StepLineSchema, stepsVersion);
+/**
+ * Returns steps in the order first saved. Pass `turnIds` to skip parsing other turns.
+ */
+export async function readSteps(
+  places: ChatsThreadPlaces,
+  turnIds?: ReadonlySet<string>,
+): Promise<StepRecord[]> {
+  const wanted = (line: string) => {
+    if (turnIds === undefined) return true;
+    // Parse unrecognized lines so the version check still catches newer formats.
+    const turnId = turnOfLine(line);
+    return turnId === null || turnIds.has(turnId);
+  };
+  const lines = await readJsonLines(places.steps, StepLineSchema, stepsVersion, wanted);
   return lines.map(({ step }) => step);
 }
 

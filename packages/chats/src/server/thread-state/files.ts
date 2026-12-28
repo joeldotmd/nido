@@ -90,18 +90,22 @@ export async function readJsonFile<S extends z.ZodType>(
   return parseVersioned(parseJson(text, path), schema, current, path);
 }
 
-/** Reads a JSON Lines file, one record per line, or an empty list when it doesn't exist. */
+/**
+ * Returns an empty list if the file is missing. Only lines that pass `wanted`
+ * are parsed and checked against the schema.
+ */
 export async function readJsonLines<S extends z.ZodType>(
   path: string,
   schema: S,
   current: number,
+  wanted: (line: string) => boolean = () => true,
 ): Promise<z.output<S>[]> {
   const text = await readTextIfFile(path);
   if (text === null) return [];
   return text
     .split("\n")
     .map((line, index) => ({ line, where: `${path} line ${index + 1}` }))
-    .filter(({ line }) => line !== "")
+    .filter(({ line }) => line !== "" && wanted(line))
     .map(({ line, where }) => parseVersioned(parseJson(line, where), schema, current, where));
 }
 
