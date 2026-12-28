@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { writeGitRepository } from "../testing/git-repository.js";
 import { canLockFolders, UNREADABLE_MODES, withUnreadable } from "../testing/unreadable-folder.js";
 import { createId } from "../utils/id.js";
+import { findBrokenLinks } from "./broken-links.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { readContentHistory } from "./catalog-state.js";
 import type { CatalogRefreshResult } from "./catalog-types.js";
@@ -12,7 +13,10 @@ import { buildIdMap } from "./id-map.js";
 import { ensureItemId } from "./item-identity.js";
 import { loadIdentityRecords } from "./item-identity-records.js";
 import { listItems } from "./listing.js";
+import { resolveLink, type LinkReference } from "./link-resolution.js";
+import { mdastParser } from "./markdown/mdast-parser.js";
 import { findItemsByName } from "./name-search.js";
+import { readPageDocument } from "./page-document.js";
 import { pageFolders } from "./page-folders.js";
 import { createNidoPageDocument } from "./page-metadata.js";
 import { listPagesByFolder } from "./pages.js";
@@ -382,5 +386,102 @@ describe("the catalog with a folder that can't be read", () => {
       expect(found).toEqual(["open/plan two.md"]);
     }
     expect((await refreshNestCatalog(nest)).events).toEqual([]);
+  });
+});
+
+describe("links into a folder that can't be read", () => {
+  const markdown = (href: string): LinkReference => ({ kind: "markdown", href, title: null });
+  const wiki = (target: string): LinkReference => ({ kind: "wiki", target });
+  /** Where each link in `open/plan two.md` goes: a path, or why it's broken. */
+  async function targets(links: LinkReference[], fs: ReturnType<typeof withUnreadable>) {
+    const idMap = await buildIdMap(nest, { fs });
+    const found: string[] = [];
+    for (const link of links) {
+      const target = await resolveLink(nest, "open/plan two.md", link, { nestId: "n", idMap, fs });
+      found.push(
+        target.kind === "item"
+          ? target.path
+          : target.kind === "broken"
+            ? target.reason
+            : target.kind,
+      );
+    }
+    return found;
+  }
+
+  test("go where they're written, and a missing target elsewhere stays broken", async () => {
+    await writePage("locked/page.md");
+    await refreshNestCatalog(nest);
+    const links = [
+      markdown("../locked/plan%20one.md"),
+      markdown("../locked"),
+      markdown("../locked/page.md"),
+      markdown("/locked/photos/"),
+      wiki("locked/plan one"),
+      wiki("plan one"),
+      wiki("locked"),
+      markdown("gone.md"),
+      wiki("open/gone"),
+    ];
+    const expected = [
+      "locked/plan one.md",
+      "locked",
+      "locked",
+      "locked/photos",
+      "locked/plan one.md",
+      "locked/plan one.md",
+      "locked",
+      "not-found",
+      "not-found",
+    ];
+    for (const mode of UNREADABLE_MODES) {
+      expect(await targets(links, withUnreadable({ folder: locked, mode }))).toEqual(expected);
+    }
+    await expect(targets(links, withUnreadable({ folder: locked }, "EIO"))).rejects.toThrow("EIO");
+  });
+
+  test("keep the target's ID, so the link opens the same item", async () => {
+    const id = await writePage("locked/kept.md");
+    await refreshNestCatalog(nest);
+    const fs = withUnreadable({ folder: locked });
+    const idMap = await buildIdMap(nest, { fs });
+    const options = { nestId: "n", idMap, fs };
+    expect(await resolveLink(nest, "open/plan two.md", wiki("locked/kept"), options)).toMatchObject(
+      { kind: "item", path: "locked/kept.md", id },
+    );
+  });
+
+  test("a wiki link prefers an item that's surely there", async () => {
+    // From the Nest's top it could be in the unreadable folder; from the Page's folder it's there.
+    await write("open/locked/both.md", "Both\n");
+    await refreshNestCatalog(nest);
+    const fs = withUnreadable({ folder: locked });
+    expect(await targets([wiki("locked/both")], fs)).toEqual(["open/locked/both.md"]);
+  });
+
+  test.skipIf(!canLockFolders)("the page opens, and the check doesn't list them", async () => {
+    await write(
+      "open/links.md",
+      "[a](../locked/plan%20one.md) [[locked/plan one]] [b](../locked) [c](gone.md)\n",
+    );
+    await refreshNestCatalog(nest);
+    for (const mode of UNREADABLE_MODES) {
+      await chmod(locked, mode);
+      try {
+        const idMap = await buildIdMap(nest);
+        const page = await readPageDocument(nest, "open/links.md", {
+          parser: mdastParser,
+          resolveLink: (path, link) => resolveLink(nest, path, link, { nestId: "n", idMap }),
+        });
+        expect(page.text).toContain("locked/plan one");
+        const { links, unchecked } = await findBrokenLinks(nest);
+        expect(links.map(({ link, reason }) => [link, reason])).toEqual([
+          ["[c](gone.md)", "not-found"],
+        ]);
+        expect(unchecked).toEqual([]);
+      } finally {
+        await chmod(locked, 0o755);
+      }
+    }
   });
 });
