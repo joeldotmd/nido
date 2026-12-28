@@ -8,7 +8,7 @@ import type {
   SpeechInstallEvent,
   SpeechInstallFailureReason,
 } from "../../contract";
-import { bunInstall, type BunInstallFailure } from "../process/bun-install";
+import { bunInstall, folderSize, type BunInstallFailure } from "../process/bun-install";
 import { inOrder, readJsonFile, writeTextFile } from "../thread-state/files";
 import { ChatsRequestError } from "../threads/request-error";
 import { speechModels, voiceDetector, type SpeechCatalog, type SpeechFile } from "./catalog";
@@ -88,7 +88,7 @@ export class SpeechInstalls {
 
   /** Reads install status from local state without contacting the registry. */
   async answer(): Promise<SpeechAnswer> {
-    const hasRuntime = await isFolder(this.#places.runtime(this.#runtime.version));
+    const hasRuntime = await isFolder(this.#runtimeFolder());
     const models = await Promise.all(
       Object.entries(this.#models).map(async ([id, entry]) => {
         // Check active installs first so a model that finishes during the folder check still
@@ -96,6 +96,9 @@ export class SpeechInstalls {
         const installing = this.#running.has(id);
         const installed = await isFolder(this.#places.model(id));
         const { name, maker, license, credit, languages } = entry;
+        const ready = !installing && installed && hasRuntime;
+        const folders = ready ? [this.#places.model(id), this.#runtimeFolder()] : [];
+        const sizes = await Promise.all(folders.map(folderSize));
         return {
           id,
           name,
@@ -107,9 +110,10 @@ export class SpeechInstalls {
             this.#modelBytes(id) -
             (await this.#downloadedBytes(id)) +
             (hasRuntime ? 0 : this.#runtime.bytes),
+          installedBytes: ready ? sizes.reduce((total, size) => total + size, 0) : null,
           state: installing
             ? ("installing" as const)
-            : installed && hasRuntime
+            : ready
               ? ("installed" as const)
               : ("not-installed" as const),
         };

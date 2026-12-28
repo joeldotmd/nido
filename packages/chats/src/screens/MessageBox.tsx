@@ -23,6 +23,7 @@ import {
 } from "react";
 import { joinWords, keyboardOverlay, overlayKeyboard } from "../client";
 import { DictateButton, DictatingBox, dictationProblemLines, type BoxDictation } from "./Dictation";
+import { DictationInstallCard } from "./DictationInstall";
 
 /** Why a send failed, in the server's or the app's own words. */
 const reasonOf = (error: unknown) =>
@@ -118,7 +119,7 @@ export function MessageBox({
   pickerError?: unknown;
   /** The warning stays below the box even when it collapses to one row. */
   notice?: string | null;
-  /** Pass null to hide Dictate when no speech model is installed. */
+  /** Pass null to hide Dictate when the Home cannot run speech models. */
   dictation?: BoxDictation | null;
   stopShortcut?: string;
   /** Send the current draft. Reject with an Error to show its message below the box. */
@@ -271,6 +272,7 @@ export function MessageBox({
       className="flex flex-col gap-1.5"
       style={keyboardHeight > 0 ? { paddingBottom: keyboardHeight } : undefined}
     >
+      {!dictating && dictation?.install ? <DictationInstallCard {...dictation.install} /> : null}
       <div
         ref={frame}
         // Let the frame take focus when the browser doesn't focus a clicked button.
@@ -373,6 +375,7 @@ export function MessageBox({
             <div className="ml-auto flex items-center gap-1.5">
               {dictation ? (
                 <DictateButton
+                  expanded={dictation.install !== null || undefined}
                   onClick={() => {
                     if (settled()) dictation.start();
                   }}

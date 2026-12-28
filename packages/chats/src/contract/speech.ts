@@ -22,6 +22,8 @@ export const SpeechModelSchema = z.strictObject({
   credit: LabelSchema.nullable(),
   /** Estimated download size, including the runtime only if needed. */
   downloadBytes: CountSchema,
+  /** Bytes on disk for the model and the shared runtime, or null unless installed. */
+  installedBytes: CountSchema.nullable(),
   languages: z.array(LabelSchema).max(ChatsLimits.windowItems),
   state: z.enum(["not-installed", "installing", "installed"]),
 });
@@ -52,6 +54,7 @@ export const SpeechInstallStepSchema = z.strictObject({
   bytes: CountSchema,
   totalBytes: CountSchema,
 });
+export type SpeechInstallStep = z.infer<typeof SpeechInstallStepSchema>;
 
 export const SpeechInstallFailureReasonSchema = z.enum([
   "unreachable",

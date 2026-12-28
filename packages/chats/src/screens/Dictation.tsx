@@ -1,6 +1,7 @@
 import { Button, UiIcon } from "@nido/ui";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { joinWords, type DictationProblem, type DictationState } from "../client";
+import type { DictationInstall } from "./DictationInstall";
 
 export type BoxDictation = {
   state: DictationState;
@@ -10,18 +11,21 @@ export type BoxDictation = {
   /** Wait for the last words. A null result means Send must leave the draft unsent. */
   finish(): Promise<string | null>;
   discard(): void;
+  /** The open install card, or null when it's closed. */
+  install: DictationInstall | null;
 };
 
 /** Match the background of the model and mode buttons. */
 const fill = "bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12";
 
-export function DictateButton({ onClick }: { onClick(): void }) {
+export function DictateButton({ expanded, onClick }: { expanded?: boolean; onClick(): void }) {
   return (
     <Button
       variant="ghost"
       size="icon"
       className={fill}
       aria-label="Dictate"
+      aria-expanded={expanded}
       data-dictate=""
       onClick={onClick}
     >

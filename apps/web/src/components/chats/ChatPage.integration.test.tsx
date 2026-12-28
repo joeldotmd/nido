@@ -1,5 +1,13 @@
 import { compactId } from "@nido/core/addresses";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+  within,
+} from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetInstallProgress } from "@/api/agent-installs";
@@ -81,6 +89,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   Reflect.deleteProperty(navigator, "clipboard");
+  Reflect.deleteProperty(navigator, "mediaDevices");
   resetInstallProgress();
   resetDrafts();
   resetOutboxes();
@@ -92,7 +101,7 @@ afterEach(() => {
 });
 
 describe("a chat in its tab", () => {
-  it("shows Dictate only with a speech model installed", async () => {
+  it("hides Dictate on unsupported computers and reports missing HTTPS with a model in use", async () => {
     renderNido(`${nest}/chats/${chatId}`);
     await screen.findByRole("textbox", { name: /^Message / }, firstPage);
     expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
@@ -108,6 +117,66 @@ describe("a chat in its tab", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Dictate" }, firstPage));
     expect(await screen.findByRole("alert")).toHaveTextContent("Dictation requires HTTPS.");
     expect(screen.getByRole("textbox", { name: /^Message / })).toBeInTheDocument();
+  });
+
+  it("checks HTTPS before offering to install dictation from the microphone button", async () => {
+    const model = {
+      id: "sample-model",
+      name: "Sample",
+      maker: "Sample",
+      license: "MIT",
+      credit: null,
+      downloadBytes: 716_000_000,
+      installedBytes: null,
+      languages: ["English"],
+      state: "not-installed",
+    };
+    const requests: string[] = [];
+    let answer: object = { supported: true, inUse: null, models: [model] };
+    server.use(
+      http.get("/v1/chats/speech", () => HttpResponse.json(answer)),
+      http.all("/v1/chats/speech/models/sample-model/install", async ({ request }) => {
+        requests.push(`${request.method} ${await request.text()}`);
+        return HttpResponse.json({
+          supported: true,
+          inUse: null,
+          models: [{ ...model, state: "installing" }],
+        });
+      }),
+    );
+    // On an insecure page, Dictate explains why the microphone is unavailable.
+    vi.stubGlobal("isSecureContext", false);
+    renderNido(`${nest}/chats/${chatId}`);
+    const mic = await screen.findByRole("button", { name: "Dictate" }, firstPage);
+    fireEvent.click(mic);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Dictation requires HTTPS.");
+    expect(screen.queryByRole("region", { name: "Dictation" })).toBeNull();
+
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("AudioWorkletNode", class {});
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {} });
+    await new Promise((done) => setTimeout(done, 600));
+    fireEvent.click(mic);
+    const card = await screen.findByRole("region", { name: "Dictation" });
+    fireEvent.click(within(card).getByRole("button", { name: "Install" }));
+    expect(card.textContent).toMatch(/Installing · 0s.*Downloading 0 of 716 MB…/);
+    fireEvent.click(within(card).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(requests).toEqual(['POST {"fromScreen":true}', "DELETE {}"]));
+
+    answer = { supported: true, inUse: model.id, models: [{ ...model, state: "installed" }] };
+    const ended = { modelId: model.id, startedAt: "2026-12-28T08:00:00.000Z", elapsedMs: 1 };
+    const stream = FakeEventSource.instances.findLast(
+      ({ url }) => url === "/v1/chats/agents/events",
+    );
+    act(() =>
+      stream?.emit("speech-install", {
+        ...ended,
+        type: "install-ended",
+        end: { kind: "installed" },
+      }),
+    );
+    expect(card).toHaveTextContent("Dictation is ready.");
+    await waitForElementToBeRemoved(card, { timeout: 5_000 });
   });
 
   it("catches up on a reload: what the window holds, then the stream after its number", async () => {

@@ -79,6 +79,12 @@ export {
   type TodoListPlacement,
 } from "./todo-list";
 export {
+  aboutSize,
+  speechInstallView,
+  speechProgressFrom,
+  type SpeechInstallProgress,
+} from "./speech-install-view";
+export {
   Dictation,
   joinWords,
   type DictationOptions,

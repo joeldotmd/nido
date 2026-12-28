@@ -90,6 +90,12 @@ test("installs the runtime and selects the first model", async () => {
     inUse: testModel,
     models: [{ state: "installed" }, { state: "not-installed" }],
   });
+  const [ready, other] = (await installs.answer()).models;
+  const modelFiles = [...fake.models[testModel]!.files, fake.detector];
+  expect(ready?.installedBytes).toBeGreaterThan(
+    modelFiles.reduce((sum, { bytes }) => sum + bytes, 0),
+  );
+  expect(other?.installedBytes).toBeNull();
   expect((await names(places().model(testModel))).sort()).toEqual([
     "detector.onnx",
     "encoder.onnx",
