@@ -33,6 +33,12 @@ describe("isProcessRunning", () => {
     expect(await isProcessRunning({ pid: 42, startedAt: "99" }, alive)).toBe(false);
   });
 
+  test("runs when an older version of Nido stored its start time in another form", async () => {
+    const deps = { ...alive, olderStartTime: async () => "local 100" };
+    expect(await isProcessRunning({ pid: 42, startedAt: "local 100" }, deps)).toBe(true);
+    expect(await isProcessRunning({ pid: 42, startedAt: "local 99" }, deps)).toBe(false);
+  });
+
   test("goes by the ID alone when the system can't give a start time", async () => {
     expect(await isProcessRunning({ pid: 42, startedAt: null }, alive)).toBe(true);
     expect(

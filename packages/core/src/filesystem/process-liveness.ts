@@ -1,5 +1,5 @@
 import { fileErrorCode } from "./file-errors.js";
-import { processStartTime } from "./process-start-time.js";
+import { olderStartTime, processStartTime } from "./process-start-time.js";
 
 /**
  * EPERM still indicates a live process, possibly under another account. Only ESRCH means gone.
@@ -43,10 +43,13 @@ export async function isProcessRunning(
   deps: {
     isAlive?: (pid: number) => boolean;
     startTime?: (pid: number) => Promise<string | null>;
+    olderStartTime?: (pid: number, stored: string) => Promise<string | null>;
   } = {},
 ): Promise<boolean> {
   if (!(deps.isAlive ?? isProcessAlive)(identity.pid)) return false;
   if (identity.startedAt === null) return true;
   const startedAt = await (deps.startTime ?? processStartTime)(identity.pid);
-  return startedAt === null || startedAt === identity.startedAt;
+  if (startedAt === null || startedAt === identity.startedAt) return true;
+  const older = await (deps.olderStartTime ?? olderStartTime)(identity.pid, identity.startedAt);
+  return older === identity.startedAt;
 }

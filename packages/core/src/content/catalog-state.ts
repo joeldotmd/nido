@@ -4,14 +4,11 @@ import { z } from "zod";
 import type { FileSystem } from "../filesystem/filesystem.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { writeTextAtomic } from "../filesystem/atomic-write.js";
-import { fileErrorCode, NO_HARD_LINKS } from "../filesystem/file-errors.js";
-import { nidoTempName } from "../filesystem/nest-exclusions.js";
-import { isProcessAlive } from "../filesystem/process-liveness.js";
+import { takeProcessLock } from "../filesystem/process-lock.js";
 import { NotRegularFileError, readRecordText } from "../filesystem/regular-file.js";
 import { createId } from "../utils/id.js";
 import {
   CATALOG_RELATIVE_DIR,
-  CatalogLockSchema,
   catalogIndexReadPath,
   ensureCatalogLocation,
 } from "./catalog-location.js";
@@ -90,10 +87,6 @@ export class CatalogBusyError extends Error {
   }
 }
 
-function isAlreadyExists(error: unknown): boolean {
-  return fileErrorCode(error) === "EEXIST";
-}
-
 export function catalogLockPath(nestRoot: string): string {
   return join(nestRoot, LOCK_RELATIVE_PATH);
 }
@@ -125,106 +118,10 @@ export async function acquireItemIdLock(
   );
 }
 
-/**
- * Without hard links, a writer may still be filling in the lock file. Treat an unreadable file as
- * held for this long after its last change.
- */
-const LOCK_WRITE_MS = 2000;
-
-/** What a lock file holds: its holder, nothing readable, or no file. */
-type LockRead =
-  | { kind: "gone" }
-  | { kind: "holder"; token: string; pid: number }
-  | { kind: "unreadable"; young: boolean };
-
-/**
- * `seen` keeps when this caller first found the lock unreadable, for a file system that gives no
- * change time. Anything but a regular file is never being written.
- */
-async function readLock(
+function createsExclusively(
   fs: CatalogStateFileSystem,
-  path: string,
-  seen: { at: number | null },
-): Promise<LockRead> {
-  const entry = await fs.stat(path);
-  if (!entry) return { kind: "gone" };
-  if (entry.kind !== "file") return { kind: "unreadable", young: false };
-  try {
-    const { token, pid } = CatalogLockSchema.parse(
-      JSON.parse((await readRecordText(fs, path)) ?? ""),
-    );
-    seen.at = null;
-    return { kind: "holder", token, pid };
-  } catch {
-    seen.at ??= Date.now();
-    const changed = (await fs.describe?.(path))?.mtimeMs ?? seen.at;
-    return { kind: "unreadable", young: Date.now() - changed <= LOCK_WRITE_MS };
-  }
-}
-
-/**
- * Write the holder's details to a temporary file and link it into place so readers see the whole
- * record at once. If hard links are unavailable, create the lock exclusively and write it in
- * place. Return false if the path is already taken.
- */
-async function placeLock(fs: CatalogStateFileSystem, path: string, text: string): Promise<boolean> {
-  const inPlace = async () => {
-    try {
-      await fs.writeTextExclusive!(path, text);
-      return true;
-    } catch (error) {
-      if (isAlreadyExists(error)) return false;
-      // A lock left half written would hold until it's old.
-      await fs.remove(path).catch(() => undefined);
-      throw error;
-    }
-  };
-  if (!fs.linkExclusive) return inPlace();
-  const temp = nidoTempName(path, createId());
-  try {
-    await fs.writeTextExclusive!(temp, text);
-    await fs.linkExclusive(temp, path);
-    return true;
-  } catch (error) {
-    if (isAlreadyExists(error)) return false;
-    if (!NO_HARD_LINKS.has(fileErrorCode(error))) throw error;
-    return inPlace();
-  } finally {
-    await fs.remove(temp).catch(() => undefined);
-  }
-}
-
-/**
- * Hold `<path>.takeover` while checking the stale lock again and removing it. Otherwise a second
- * caller could remove the first caller's new lock. Clear an abandoned takeover file for the next
- * attempt. Return true only if we removed the lock itself.
- */
-async function takeOver(
-  fs: CatalogStateFileSystem,
-  path: string,
-  stillStale: (now: LockRead) => boolean,
-  token: string,
-  payload: string,
-): Promise<boolean> {
-  const guard = `${path}.takeover`;
-  if (!(await placeLock(fs, guard, payload))) {
-    const held = await readLock(fs, guard, { at: null });
-    const stopped =
-      held.kind === "holder"
-        ? !isProcessAlive(held.pid)
-        : held.kind === "unreadable" && !held.young;
-    if (stopped) await fs.remove(guard).catch(() => undefined);
-    return false;
-  }
-  try {
-    if (!stillStale(await readLock(fs, path, { at: null }))) return false;
-    await fs.remove(path);
-    return true;
-  } finally {
-    const held = await readLock(fs, guard, { at: null });
-    if (held.kind === "holder" && held.token === token)
-      await fs.remove(guard).catch(() => undefined);
-  }
+): fs is CatalogStateFileSystem & Required<Pick<FileSystem, "writeTextExclusive">> {
+  return fs.writeTextExclusive !== undefined;
 }
 
 async function acquireLock(
@@ -233,54 +130,21 @@ async function acquireLock(
   fs: CatalogStateFileSystem,
   timeoutMs: number,
 ): Promise<() => Promise<void>> {
-  if (!fs.writeTextExclusive) {
+  if (!createsExclusively(fs)) {
     throw new Error("Catalog locking requires exclusive file creation support");
   }
-  const lockPath = join(nestRoot, lockRelativePath);
-  const token = createId();
-  const started = Date.now();
-  const payload = `${JSON.stringify({ token, pid: process.pid, startedAt: new Date().toISOString() })}\n`;
-  const seen: { at: number | null } = { at: null };
-  const wait = () => new Promise((resolve) => setTimeout(resolve, 25));
-
-  while (Date.now() - started <= timeoutMs) {
-    // An older Nest's catalog folder is moved first; while its own lock is held, wait.
-    if ((await ensureCatalogLocation(nestRoot, fs)) === "busy") {
-      await wait();
-      continue;
-    }
-    await ensureManagedDirectory(fs, nestRoot, posix.dirname(lockRelativePath));
-    if (await placeLock(fs, lockPath, payload)) {
-      return async () => {
-        try {
-          const text = await readRecordText(fs, lockPath);
-          if (text === null) return;
-          const current = CatalogLockSchema.parse(JSON.parse(text));
-          if (current.token === token) await fs.remove(lockPath);
-        } catch {
-          // Missing/replaced lock is not ours to remove.
-        }
-      };
-    }
-    const found = await readLock(fs, lockPath, seen);
-    if (found.kind === "gone") continue;
-    const held =
-      found.kind === "holder"
-        ? isProcessAlive(found.pid)
-        : found.kind === "unreadable" && found.young;
-    if (held) {
-      await wait();
-      continue;
-    }
-    // A holder that stopped, or a lock no one is writing that can't be read.
-    const stillStale = (now: LockRead) =>
-      found.kind === "holder"
-        ? now.kind === "holder" && now.token === found.token
-        : now.kind === "unreadable" && !now.young;
-    if (!(await takeOver(fs, lockPath, stillStale, token, payload))) await wait();
-  }
-
-  throw new CatalogBusyError(nestRoot);
+  const release = await takeProcessLock(join(nestRoot, lockRelativePath), {
+    fs,
+    timeoutMs,
+    beforeTry: async () => {
+      // An older Nest's catalog folder is moved first; while its own lock is held, wait.
+      if ((await ensureCatalogLocation(nestRoot, fs)) === "busy") return "busy";
+      await ensureManagedDirectory(fs, nestRoot, posix.dirname(lockRelativePath));
+      return "ready";
+    },
+  });
+  if (!release) throw new CatalogBusyError(nestRoot);
+  return release;
 }
 
 export async function loadCatalogIndex(

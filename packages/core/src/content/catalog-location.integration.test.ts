@@ -76,6 +76,16 @@ describe("the catalog folder move", () => {
     expect(await nidoFolders()).toEqual(["reconciliation"]);
   });
 
+  test("moves the old folder when a later process has its lock holder's ID", async () => {
+    await mkdir(oldDir());
+    const lock = { ...JSON.parse(lockJson(process.pid)), processStartedAt: "another start time" };
+    await writeFile(join(oldDir(), "lock.json"), JSON.stringify(lock));
+
+    const release = await acquireCatalogLock(nestRoot, nodeFileSystem, 3000);
+    expect(await nidoFolders()).toEqual(["catalog"]);
+    await release();
+  });
+
   test("uses the new folder when both exist and warns once", async () => {
     await mkdir(oldDir());
     await mkdir(newDir());

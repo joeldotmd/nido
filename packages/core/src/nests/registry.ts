@@ -194,7 +194,7 @@ export async function lockHomeNestList(
         unreadableSince = null;
         continue;
       }
-    } else if (!isProcessAlive(holder)) {
+    } else if (!isProcessAlive(holder.pid)) {
       await fs.remove(lockPath).catch(() => undefined);
       continue;
     }

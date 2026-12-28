@@ -1,19 +1,13 @@
 import { join, posix } from "node:path";
-import { z } from "zod";
 import type { FileSystem } from "../filesystem/filesystem.js";
-import { isProcessAlive } from "../filesystem/process-liveness.js";
+import { isProcessRunning, type ProcessIdentity } from "../filesystem/process-liveness.js";
+import { lockHolder, ProcessLockSchema } from "../filesystem/process-lock.js";
 import { readRecordText, type RecordFileSystem } from "../filesystem/regular-file.js";
 
 /** The Nest's catalog folder: the index of everything in the Nest, its pending state and lock. */
 export const CATALOG_RELATIVE_DIR = posix.join(".nido", "catalog");
 /** Where older Nido kept the catalog: moved to the new folder, and read only until then. */
 export const LEGACY_CATALOG_RELATIVE_DIR = posix.join(".nido", "reconciliation");
-
-export const CatalogLockSchema = z.object({
-  token: z.string().min(1),
-  pid: z.number().int().positive(),
-  startedAt: z.string().datetime({ offset: true }),
-});
 
 type CatalogLocationFileSystem = RecordFileSystem & Pick<FileSystem, "rename">;
 
@@ -26,10 +20,10 @@ let warnedAboutLegacyFolder = false;
 export async function readCatalogLockHolder(
   fs: RecordFileSystem,
   lockPath: string,
-): Promise<number | undefined> {
+): Promise<ProcessIdentity | undefined> {
   try {
     const text = await readRecordText(fs, lockPath);
-    return text === null ? undefined : CatalogLockSchema.parse(JSON.parse(text)).pid;
+    return text === null ? undefined : lockHolder(ProcessLockSchema.parse(JSON.parse(text)));
   } catch {
     return undefined;
   }
@@ -60,7 +54,7 @@ export async function ensureCatalogLocation(
     return "ready";
   }
   const holder = await readCatalogLockHolder(fs, join(legacyDir, "lock.json"));
-  if (holder !== undefined && isProcessAlive(holder)) return "busy";
+  if (holder !== undefined && (await isProcessRunning(holder))) return "busy";
   try {
     // Same parent folder, so the move is one atomic rename. A stale lock moves with it.
     await fs.rename(legacyDir, catalogDir);
