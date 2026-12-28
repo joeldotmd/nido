@@ -9,6 +9,8 @@ export type Frames = {
   frames: number[];
   /** Signed jump distances in pixels, excluding jumps of 2px or less. */
   jumps: number[];
+  /** Frames we couldn't check for jumps. The tracked element was missing or removed. */
+  unchecked: number;
   /** Time spent at the top waiting for older messages, in ms. */
   waited: number;
 };
@@ -24,7 +26,7 @@ const STEP = 120;
 export function scrollUp(page: Page, rows: number, every: number): Promise<Frames[]> {
   return page.evaluate(
     ({ rows, every, step }) =>
-      new Promise<Frames[]>((resolve) => {
+      new Promise<Frames[]>((resolve, reject) => {
         const newest = [...document.querySelectorAll("p[data-row-id]")].at(-1);
         const scroller = newest?.closest(".overflow-y-auto");
         if (!(scroller instanceof HTMLElement)) throw new Error("No chat is open.");
@@ -37,7 +39,9 @@ export function scrollUp(page: Page, rows: number, every: number): Promise<Frame
           return found?.closest("[data-row-id]") ? found : undefined;
         };
         const parts: Frames[] = [];
-        let part: Frames = { rows: 0, frames: [], jumps: [], waited: 0 };
+        let part: Frames = { rows: 0, frames: [], jumps: [], unchecked: 0, waited: 0 };
+        /** Time in ms since the scroller reached the top. */
+        let stuck = 0;
         let text: Element | undefined;
         let expected = 0;
         let last = performance.now();
@@ -51,15 +55,20 @@ export function scrollUp(page: Page, rows: number, every: number): Promise<Frame
           if (text?.isConnected) {
             const jump = topOf(text) - expected;
             if (Math.abs(jump) > 2) part.jumps.push(Math.round(jump));
+          } else if (parts.length > 0 || part.frames.length > 1) {
+            // Skip only the first frame of the entire scroll.
+            part.unchecked++;
           }
           const loaded = count();
           const first = scroller.scrollTop === 0;
           if (first) part.waited += took;
+          stuck = first ? stuck + took : 0;
+          if (stuck > 60_000) return reject(new Error("Older messages didn't arrive."));
           const done =
             loaded >= rows || (first && scroller.querySelector('[data-slot="skeleton"]') === null);
           if (loaded >= (parts.length + 1) * every || done) {
             parts.push({ ...part, rows: loaded });
-            part = { rows: 0, frames: [], jumps: [], waited: 0 };
+            part = { rows: 0, frames: [], jumps: [], unchecked: 0, waited: 0 };
           }
           if (done) return resolve(parts);
           text = middleText();
@@ -103,7 +112,7 @@ export function recordFrames(page: Page, starts: string, ends: string): Promise<
           started ||= text.startsWith(starts);
           if (started && text.includes(ends)) {
             const rows = document.querySelectorAll("[data-row-id]").length;
-            return resolve({ rows, frames, jumps: [], waited: 0 });
+            return resolve({ rows, frames, jumps: [], unchecked: 0, waited: 0 });
           }
           requestAnimationFrame(frame);
         };

@@ -4,12 +4,13 @@
 // At desktop and phone sizes, time each click until the newest message appears. `cold` starts just
 // after Chats restarts, `new` uses a fresh browser context with Chats running, and `back`
 // returns to the chat tab. Stream a reply with only the newest rows loaded. Scroll toward
-// the first message, reporting frame times, jumps, and waits by row count. Stream another
-// reply with all those rows loaded.
+// the first message, reporting frame times, jumps, and waits by row count. Count frames we
+// couldn't check for jumps. Stream another reply with all those rows loaded.
 //
-// For each streamed reply, report average main-thread CPU time per update. CPU time varies less
-// with system load than frame times do, but the same code has used twice as much CPU time on a
-// busier machine. To measure jumps, track the text in the middle of the chat, not the row's top.
+// Report total main-thread CPU time per streamed reply and the average per update. CPU time
+// varies less with system load than frame times do, but the same code has used twice as much
+// CPU time on a busier machine. To measure jumps, track the text in the middle of the chat,
+// not the row's top.
 //
 // By default, generate 3,000 turns (`--turns`), stop at 500 loaded rows (`--rows`),
 // time each opening 5 times (`--runs`), and use `--devices desktop,phone`. Each timing line shows
@@ -94,7 +95,7 @@ async function openNest(browser: Browser, device: Device, url: string): Promise<
   return page;
 }
 
-function frameLine({ rows, frames, jumps, waited }: Frames): string {
+function frameLine({ rows, frames, jumps, unchecked, waited }: Frames): string {
   const slow = frames.filter((frame) => frame > 50).length;
   return (
     `${rows.toLocaleString("en")} rows: frames ${ms(median(frames))} median, ` +
@@ -102,6 +103,7 @@ function frameLine({ rows, frames, jumps, waited }: Frames): string {
     `${slow} of ${frames.length} over 50 ms`
   ).concat(
     jumps.length > 0 ? `, ${jumps.length} jumps up to ${Math.max(...jumps.map(Math.abs))}px` : "",
+    unchecked > 0 ? `, ${unchecked} not checked for jumps` : "",
     waited > 0 ? `, waited ${ms(waited)} at the top` : "",
   );
 }
@@ -154,8 +156,9 @@ async function measureStream(page: Page, threadUrl: string): Promise<string> {
     send(threadUrl, "stream"),
   ]);
   const updates = (await readProbe(page)).commits - started.commits;
-  const each = ((await cpu()) - started.cpu) / updates;
-  return `${frameLine(frames)}, CPU ${each.toFixed(1)} ms for each of ${updates} updates`;
+  const total = (await cpu()) - started.cpu;
+  const each = updates > 0 ? `${(total / updates).toFixed(1)} ms for each of ` : "";
+  return `${frameLine(frames)}, CPU ${ms(total)}, ${each}${updates} updates`;
 }
 
 const dir = await mkdtemp(join(tmpdir(), "nido-measure-"));
