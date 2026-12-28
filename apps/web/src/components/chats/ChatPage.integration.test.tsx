@@ -349,7 +349,7 @@ describe("a chat in its tab", () => {
         await new Promise<void>((resolve) => answers.push(resolve));
         return HttpResponse.json(
           {
-            error: { code: "message-not-waiting", message: "That message isn't waiting anymore." },
+            error: { code: "message-not-waiting", message: "Message already sent." },
           },
           { status: 409 },
         );
@@ -372,9 +372,7 @@ describe("a chat in its tab", () => {
     expect(answers).toHaveLength(1);
 
     answers[0]!();
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "That message isn't waiting anymore.",
-    );
+    expect((await screen.findByRole("alert")).textContent).toBe("Message already sent.");
     expect(screen.getByRole("textbox", { name: /^Message / })).toHaveValue("");
     // Trying again clears the previous error until the request finishes.
     fireEvent.click(await openMenu());

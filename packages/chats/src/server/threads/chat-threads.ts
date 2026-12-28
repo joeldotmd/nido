@@ -104,7 +104,7 @@ function newChatId(nestId: string, { message, folder, choice }: NewThreadBody): 
 
 function stillWaiting(text: string | null): WaitingMessageAnswer {
   if (text === null) {
-    throw new ChatsRequestError("message-not-waiting", "That message isn't waiting anymore.");
+    throw new ChatsRequestError("message-not-waiting", "Message already sent.");
   }
   return { text };
 }

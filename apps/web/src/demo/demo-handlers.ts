@@ -215,7 +215,7 @@ function demoWaiting(read: (thread: string, key: string) => string | null): Http
     const text = typeof id === "string" && typeof key === "string" ? read(id, key) : null;
     if (text !== null) return HttpResponse.json({ text });
     return HttpResponse.json(
-      { error: { code: "message-not-waiting", message: "That message isn't waiting anymore." } },
+      { error: { code: "message-not-waiting", message: "Message already sent." } },
       { status: 409 },
     );
   };
