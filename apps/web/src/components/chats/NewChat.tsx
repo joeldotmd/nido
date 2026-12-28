@@ -160,7 +160,7 @@ export function NewChat({
     onInstall: installs.install,
     onCancel: installs.cancel,
     phone,
-    afterPick: () => boxRef.current?.focus(),
+    afterClose: () => boxRef.current?.focus(),
   };
 
   return (

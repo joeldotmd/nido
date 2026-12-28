@@ -92,7 +92,7 @@ function Chips({
     onInstall: () => {},
     onCancel: () => {},
     phone,
-    afterPick: () => boxRef.current?.focus(),
+    afterClose: () => boxRef.current?.focus(),
   };
   return (
     <div className="flex flex-col gap-1.5">
@@ -281,7 +281,49 @@ export const Models: Story = {
   },
 };
 
-/** The empty box stays expanded while the menu is open. On desktop, choosing a model focuses the message field. */
+/** The slider starts at the model's default effort. Changing the level leaves the menu open. */
+export const Effort: Story = {
+  play: async ({ canvasElement, args }) => {
+    const button = within(canvasElement).getByRole("button", { name: "Agent and model" });
+    await userEvent.click(button);
+    const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
+    const slider = await menu.findByRole("slider", { name: "Effort" });
+    await expect(slider).toHaveAttribute("aria-valuetext", "Medium");
+    slider.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(slider).toHaveAttribute("aria-valuetext", "High");
+    await expect(args.onChoose).toHaveBeenLastCalledWith({
+      agent: "fake",
+      model: "sonnet",
+      effort: "high",
+    });
+    await expect(slider).toHaveFocus();
+    // Mini has no effort levels, so only the Effort row disappears.
+    await userEvent.click(menu.getByRole("button", { name: "Mini" }));
+    await waitFor(() => expect(menu.queryByRole("group", { name: "Effort" })).toBeNull());
+    await expect(menu.getByRole("group", { name: "Model" })).toBeVisible();
+  },
+};
+
+/** The taller track on phones makes the slider easier to drag. */
+export const EffortOnPhone: Story = {
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Agent and model" }));
+    const sheet = await screen.findByRole("dialog", { name: "Agent and model" });
+    await expect(await within(sheet).findByRole("slider", { name: "Effort" })).toHaveAttribute(
+      "aria-valuetext",
+      "Medium",
+    );
+    const thumb = sheet.querySelector('[data-slot="slider-thumb"]');
+    await expect(thumb?.clientHeight).toBe(40);
+  },
+};
+
+/**
+ * Picking a model leaves the menu open and the empty box expanded.
+ * On desktop, Escape closes the menu and focuses the message field.
+ */
 export const ModelPill: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
@@ -298,9 +340,12 @@ export const ModelPill: Story = {
       model: "mini",
       effort: null,
     });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await expect(canvas.getByRole("button", { name: "Model: Mini" })).toBeVisible();
-    await expect(canvas.getByRole("textbox", { name: "Message Fake agent" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(canvas.getByRole("textbox", { name: "Message Fake agent" })).toHaveFocus(),
+    );
   },
 };
 
@@ -314,6 +359,7 @@ export const ModelPillOnPhone: Story = {
     const sheet = await screen.findByRole("dialog", { name: "Agent and model" });
     await expect(sheet).toHaveAttribute("data-slot", "sheet-content");
     await userEvent.click(within(sheet).getByRole("button", { name: "Haiku" }));
+    await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(canvas.getByRole("button", { name: "Model: Haiku" })).toHaveFocus());
   },
@@ -335,21 +381,28 @@ export const NoModelsYet: Story = {
   },
 };
 
-/** On desktop, Escape returns focus to the agent chip. Choosing a model focuses the message field. */
+/**
+ * On desktop, Escape, a click on empty space, or a recent choice returns focus to the
+ * message field. Clicking another control leaves focus there.
+ */
 export const AgentMenuFocus: Story = {
   play: async ({ canvasElement }) => {
     const chip = within(canvasElement).getByRole("button", { name: "Agent and model" });
-    for (const leave of ["escape", "pick"] as const) {
+    const field = within(canvasElement).getByRole("textbox", { name: "Message Fake agent" });
+    for (const leave of ["escape", "outside", "recent"] as const) {
       chip.focus();
       await userEvent.keyboard("{Enter}");
       const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
       await waitFor(() => expect(menu.getByRole("button", { name: "Fake agent" })).toHaveFocus());
       // The first Escape closes the logo's name, the second the menu.
       if (leave === "escape") await userEvent.keyboard("{Escape}{Escape}");
-      else await userEvent.click(menu.getByRole("button", { name: "Haiku" }));
+      else if (leave === "outside") await userEvent.click(canvasElement);
+      else {
+        const recent = within(menu.getByRole("group", { name: "Recent" }));
+        await userEvent.click(recent.getAllByRole("button")[0]!);
+      }
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      const field = within(canvasElement).getByRole("textbox", { name: "Message Fake agent" });
-      await expect(leave === "escape" ? chip : field).toHaveFocus();
+      await waitFor(() => expect(field).toHaveFocus());
     }
   },
 };
@@ -372,11 +425,12 @@ export const AgentsOnPhone: Story = {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(chip).toHaveFocus());
-    // The sheet stays open until the user picks a model.
+    // Picking a model leaves the sheet open. Escape returns focus to the chip.
     await userEvent.click(chip);
     const again = within(await screen.findByRole("dialog", { name: "Agent and model" }));
     await userEvent.click(again.getByRole("button", { name: "Fake agent" }));
     await userEvent.click(again.getByRole("button", { name: "Mini" }));
+    await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(chip).toHaveFocus());
   },

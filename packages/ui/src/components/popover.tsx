@@ -9,6 +9,7 @@ export type PopoverAnchor = PopoverPrimitive.Positioner.Props["anchor"];
 
 /** Where it doesn't fit, it flips to the other side and slides along its anchor, as a menu does. */
 const COLLISION_AVOIDANCE = { side: "flip", align: "shift", fallbackAxisSide: "none" } as const;
+const COVER_ANCHOR = { side: "shift", align: "shift", fallbackAxisSide: "none" } as const;
 
 /** Only a button anchor handles its own click. */
 function buttonOf(anchor: PopoverAnchor): HTMLButtonElement | null {
@@ -30,6 +31,7 @@ function Popover({
   sideOffset = 6,
   alignOffset = 0,
   collisionPadding = 10,
+  coversAnchor = false,
   initialFocus,
   className,
   positionerClassName,
@@ -43,6 +45,8 @@ function Popover({
   sideOffset?: number;
   alignOffset?: number;
   collisionPadding?: number;
+  /** Allow the panel to overlap its anchor when space is tight instead of flipping or shrinking. */
+  coversAnchor?: boolean;
   initialFocus?: React.RefObject<HTMLElement | null>;
   positionerClassName?: string;
   positionerStyle?: React.CSSProperties;
@@ -72,7 +76,7 @@ function Popover({
           sideOffset={sideOffset}
           alignOffset={alignOffset}
           collisionPadding={collisionPadding}
-          collisionAvoidance={COLLISION_AVOIDANCE}
+          collisionAvoidance={coversAnchor ? COVER_ANCHOR : COLLISION_AVOIDANCE}
           positionMethod="fixed"
           className={cn("z-50", positionerClassName)}
           style={positionerStyle}

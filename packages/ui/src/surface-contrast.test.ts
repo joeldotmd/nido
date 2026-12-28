@@ -282,6 +282,21 @@ describe("choice colors", () => {
   }
 });
 
+describe("the slider", () => {
+  for (const [theme, rules] of Object.entries(themes)) {
+    const track = token("--muted", rules);
+    const fill = token("--primary", rules);
+    const thumb = token("--primary-foreground", rules);
+    it.each([
+      ["thumb on the fill", thumb, fill],
+      ["dots on the fill", over({ ...thumb, a: 0.75 }, fill), fill],
+      ["dots on the track", token("--muted-foreground", rules), track],
+    ])(`keeps contrast for the %s at or above 3:1 in the ${theme} theme`, (_, one, other) => {
+      expect(contrast(one, other)).toBeGreaterThanOrEqual(3);
+    });
+  }
+});
+
 describe("code colors", () => {
   // Page code blocks sit on `--subtle`; the editor sits on `--canvas`.
   const backgrounds = ["--subtle", "--canvas"];

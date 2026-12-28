@@ -14,6 +14,7 @@ export * from "./components/label";
 export * from "./components/portal-container";
 export * from "./components/radio-group";
 export * from "./components/skeleton";
+export * from "./components/slider";
 export * from "./components/switch";
 export * from "./components/table";
 export * from "./components/textarea";
