@@ -69,9 +69,11 @@ const doubleClickMs = 500;
  * During dictation, the draft and the words so far replace the field. The dictation controls
  * replace the usual buttons, including Stop for the agent. Its keyboard shortcut still works.
  * Stop dictating keeps the words in the draft. Discard dictation restores the original draft.
- * If transcription takes over 1s, a placeholder appears and Send is disabled until the
- * words arrive. Stop dictating and Discard dictation stay available.
- * Send waits for the last words before sending the whole draft.
+ * If transcription takes over 1s, three gray dots pulse after the last words.
+ * You can tap Send at any time, even after Stop dictating. A spinner replaces the arrow
+ * until the last words arrive, then the whole message goes out once. Discard dictation
+ * cancels the send while you wait. If transcription fails, the box keeps the text and
+ * shows why nothing was sent.
  *
  * Setting `canSend` to false blocks both ways to send.
  * If sending fails, the error stays below the box until a send succeeds.
@@ -196,11 +198,15 @@ export function MessageBox({
   // would undo itself.
   const switchedAt = useRef(-Infinity);
   const wasDictating = useRef(false);
+  const lastWords = useRef<Promise<string | null> | null>(null);
+  const [sendWaits, setSendWaits] = useState(false);
   useEffect(() => {
     if (wasDictating.current === dictating) return;
     wasDictating.current = dictating;
     switchedAt.current = performance.now();
     if (dictating) return setDictated(true);
+    lastWords.current = null;
+    setSendWaits(false);
     // On touch screens, return focus to Dictate so the keyboard stays closed.
     if (document.activeElement !== document.body) return;
     const next = window.matchMedia("(pointer: fine)").matches ? "textarea" : "[data-dictate]";
@@ -217,6 +223,17 @@ export function MessageBox({
 
   const send = () => {
     if (!sendOff) deliver();
+  };
+  /** Stop dictating and Send share one wait for the last words, so Send also works after Stop. */
+  const finishDictation = (box: BoxDictation) => (lastWords.current ??= box.finish());
+  const sendDictated = (box: BoxDictation) => {
+    sendClickedAt.current = performance.now();
+    if (sendWaits) return;
+    setSendWaits(true);
+    void finishDictation(box).then((said) => {
+      if (said === null) return setSendWaits(false);
+      if (joinWords(text, said).trim() !== "" || hasFiles) deliver();
+    });
   };
   const deliver = () => {
     if (sending.current) return;
@@ -299,15 +316,10 @@ export function MessageBox({
             textClassName={fieldClassName}
             textStyle={phoneTextLimit(covered)}
             onStop={() => {
-              if (settled()) void dictation.finish();
+              if (settled()) void finishDictation(dictation);
             }}
-            onSend={() => {
-              sendClickedAt.current = performance.now();
-              void dictation.finish().then((said) => {
-                if (said === null) return;
-                if (joinWords(text, said).trim() !== "" || hasFiles) deliver();
-              });
-            }}
+            sending={sendWaits}
+            onSend={() => sendDictated(dictation)}
           />
         ) : (
           <>

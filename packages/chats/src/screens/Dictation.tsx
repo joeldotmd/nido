@@ -1,4 +1,4 @@
-import { Button, Skeleton, UiIcon } from "@nido/ui";
+import { Button, UiIcon } from "@nido/ui";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { joinWords, type DictationProblem, type DictationState } from "../client";
 
@@ -35,6 +35,7 @@ export function DictatingBox({
   placeholder,
   dictation,
   canSend,
+  sending,
   textClassName,
   textStyle,
   onStop,
@@ -44,8 +45,9 @@ export function DictatingBox({
   before: string;
   placeholder: string;
   dictation: BoxDictation;
-  /** Slow transcription disables Send even if you hide the dictated text. */
   canSend: boolean;
+  /** Show the spinner only after a tap on Send. Stop dictating alone leaves the arrow in place. */
+  sending: boolean;
   textClassName: string;
   textStyle: CSSProperties;
   onStop(): void;
@@ -81,7 +83,7 @@ export function DictatingBox({
         {late ? (
           <>
             {text === "" ? null : " "}
-            <Skeleton className="inline-block h-[1em] w-24 translate-y-[0.15em]" />
+            <ComingWords />
           </>
         ) : null}
       </div>
@@ -120,13 +122,36 @@ export function DictatingBox({
           size="icon"
           className="disabled:bg-primary disabled:text-primary-foreground disabled:opacity-50"
           aria-label="Send"
-          disabled={finishing || late || !canSend}
+          aria-busy={sending || undefined}
+          disabled={!canSend}
           onClick={onSend}
         >
-          <UiIcon icon="ui.chats.send" />
+          {sending ? (
+            <span
+              aria-hidden
+              className="border-primary-foreground/40 border-t-primary-foreground size-4 animate-spin rounded-full border-2"
+            />
+          ) : (
+            <UiIcon icon="ui.chats.send" />
+          )}
         </Button>
       </div>
     </>
+  );
+}
+
+/** Three gray dots mark where the next words will appear. They stay still with reduced motion. */
+function ComingWords() {
+  return (
+    <span
+      data-slot="coming-words"
+      aria-hidden="true"
+      className="*:bg-muted-foreground inline-flex h-lh items-center gap-1 align-top *:size-1.5 *:animate-pulse *:rounded-full"
+    >
+      <span />
+      <span className="[animation-delay:200ms]" />
+      <span className="[animation-delay:400ms]" />
+    </span>
   );
 }
 

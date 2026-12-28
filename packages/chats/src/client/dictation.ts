@@ -25,7 +25,7 @@ export type DictationState = {
   phase: "idle" | "asking" | "starting" | "listening" | "finishing";
   /** Words transcribed so far. Empty again when dictation ends. */
   text: string;
-  /** Show a placeholder after the text if a transcription request takes more than 1s. */
+  /** The current transcription request has taken more than 1s. */
   late: boolean;
   problem: DictationProblem | null;
 };
