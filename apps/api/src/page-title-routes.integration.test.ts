@@ -21,7 +21,8 @@ import type {
   PageTitleAnswer,
 } from "@nido/core/content-contract";
 import { buildSampleHome, nodeFileSystem, type SampleNest } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { registerCreateRoutes } from "./create-routes.js";
 import { errorReply } from "./error-reply.js";
@@ -281,7 +282,7 @@ describe("Title saves and moves in the same Nest", () => {
     save?: typeof savePageFile;
   }) {
     await app.close();
-    app = Fastify();
+    app = createBareRoutesApp();
     app.setErrorHandler((error, _request, reply) => {
       const { status, body } = errorReply(error);
       return reply.code(status).send(body);

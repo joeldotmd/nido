@@ -258,6 +258,7 @@ describe("deleteItem", () => {
         id: RECORD_ID,
         principal: "local-owner",
         authority: "local-interactive",
+        sender: null,
         path: "inbox/receipts",
         name: "receipts",
         kind: "container",

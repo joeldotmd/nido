@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadRegisteredNests } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { errorReply } from "./error-reply.js";
 import { registerTrashRoutes } from "./trash-routes.js";
@@ -34,7 +35,7 @@ async function routesCountingForgets(): Promise<{
   forgets: () => number;
 }> {
   let forgets = 0;
-  const routes = Fastify({ logger: false });
+  const routes = createBareRoutesApp();
   routes.setErrorHandler((error, _request, reply) => {
     const { status, body } = errorReply(error);
     return reply.code(status).send(body);

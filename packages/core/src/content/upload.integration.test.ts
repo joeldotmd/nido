@@ -9,6 +9,7 @@ import { restoreFromTrash } from "./trash-restore.js";
 import { findUploadClashes } from "./upload-clashes.js";
 import { UploadError, UploadIncompleteError } from "./upload-names.js";
 import { z } from "zod";
+import type { ChangeSender } from "./change-sender.js";
 import { UPLOAD_RECORDS_RELATIVE_DIR, type UploadRecord } from "./upload-record.js";
 import { parseUploadPlan, receiveUpload, type UploadFile, type UploadPlan } from "./upload.js";
 
@@ -26,6 +27,7 @@ const uploadRecordSchema = z.object({
   id: z.string(),
   principal: z.literal("local-owner"),
   authority: z.enum(["local-interactive", "local-scripted", "local-api", "local-cli"]),
+  sender: z.custom<ChangeSender | null>(),
   folder: z.string(),
   startedAt: z.string(),
   completedAt: z.string(),

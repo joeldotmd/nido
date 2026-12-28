@@ -477,7 +477,7 @@ export async function writeTrashAudit(
 /** How an entry ended, for its audit record. */
 export type TrashAuditEnd = Pick<
   TrashAuditRecord,
-  "outcome" | "endedAt" | "restoredTo" | "endedAuthority"
+  "outcome" | "endedAt" | "restoredTo" | "endedAuthority" | "endedSender"
 >;
 
 /** Rebuild missing audits from the entry record. Skip the write if neither record exists. */
@@ -499,6 +499,8 @@ export async function endTrashAudit(
     id,
     principal: "local-owner",
     authority: entry.authority,
+    // The trash entry keeps the original authority but has no copy of the sender.
+    sender: null,
     path: entry.path,
     kind: entry.kind,
     size: entry.size,
@@ -562,6 +564,7 @@ export async function removeTrashEntry(
     endedAt: end.endedAt,
     restoredTo: null,
     endedAuthority: end.endedAuthority,
+    endedSender: end.endedSender,
   }).catch(() => undefined);
   try {
     await fs.remove(claim);

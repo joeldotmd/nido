@@ -40,6 +40,7 @@ import {
 } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readDuplicateNames } from "./web-settings.js";
+import { askedBy } from "./change-sender.js";
 
 type MoveRoutesOptions = {
   homePath: string;
@@ -470,7 +471,7 @@ function registerOperationRoutes(
               return counts.during(
                 nest.id,
                 () =>
-                  execute(planned, { confirmed: true, planId: planned.id, authority: "local-api" }),
+                  execute(planned, { confirmed: true, planId: planned.id, ...askedBy(request) }),
                 {
                   after: () => idMaps.forget(nest.id),
                   changes: (result) => transferChanges(operation, source, target, result),

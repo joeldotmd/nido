@@ -9,6 +9,7 @@ import { hintFor, MOVE_COUNT_HEADER, PathLog, seenProperty } from "./path-log.js
 import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readPageNaming } from "./web-settings.js";
+import { askedBy } from "./change-sender.js";
 
 const pageTitleSchema = {
   type: "object",
@@ -85,7 +86,7 @@ export async function registerPageTitleRoutes(
               nest.id,
               () =>
                 rename(nest.rootPath, path, request.body.title, {
-                  authority: "local-api",
+                  ...askedBy(request),
                   naming,
                 }),
               {

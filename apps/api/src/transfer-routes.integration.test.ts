@@ -21,7 +21,8 @@ import {
   nodeFileSystem,
   type SampleNest,
 } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { createMovePreviews } from "./move-previews.js";
 import { ANOTHER_MOVE_RUNNING, registerMoveRoutes } from "./move-routes.js";
@@ -73,7 +74,7 @@ let movingNests = new Set<string>();
 async function appWithRunFs(fs: (id: string) => FileSystem): Promise<void> {
   runFs = fs;
   await app.close();
-  app = Fastify();
+  app = createBareRoutesApp();
   movingNests = new Set<string>();
   const idMaps = { forget() {} };
   await registerMoveRoutes(app, {
