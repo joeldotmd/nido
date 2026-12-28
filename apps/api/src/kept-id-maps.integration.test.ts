@@ -122,6 +122,23 @@ describe("createKeptIdMaps", () => {
     expect(await forgotten.freshIdMap(nest)).not.toBe(rebuilt);
   });
 
+  test("discards an ID map if the lookup started before the watcher was ready", async () => {
+    const { subscribe } = hub;
+    let starting: ReturnType<KeptIdMaps["lookup"]> | undefined;
+    hub.subscribe = (...args) => {
+      const subscribed = subscribe(...args);
+      starting = maps.lookup([nest]);
+      return subscribed;
+    };
+    const built = await maps.get(nest);
+    await watch();
+    // Wait until the watcher is ready before trying to cache the earlier lookup's map.
+    const lookup = await starting!;
+    lookup.idMaps.set(nest.id, built);
+    lookup.keep();
+    expect((await maps.lookup([nest])).idMaps.size).toBe(0);
+  });
+
   test("never keeps an unwatched Nest's map built from its files", async () => {
     const lookup = await maps.lookup([nest]);
     const fresh = await lookup.freshIdMap(nest);

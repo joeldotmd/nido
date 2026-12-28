@@ -17,9 +17,12 @@ export type NestChangeHubOptions = {
 
 /** What a watched Nest has seen, for caches that must not outlive a change. */
 export type NestWatchState = {
-  /** Changes whenever an event arrives or the watch restarts. */
+  /** Advances when the watch starts, when the watcher is ready, and on every event. */
   generation: number;
-  /** The generation of the newest change to the files themselves. Starts at the watch's first generation. */
+  /**
+   * Advances when the watch starts, when the watcher is ready, and on folder changes or resets.
+   * Index updates alone leave it unchanged.
+   */
   filesGeneration: number;
 };
 
@@ -104,7 +107,9 @@ export function createNestChangeHub(options: NestChangeHubOptions = {}): NestCha
         if (channel.closed) feed.close();
         else channel.feed = feed;
         // A file can change during startup without triggering a watcher event.
-        sequence += 1;
+        // Advance both generations so the Nest won't reuse data read during startup.
+        const at = ++sequence;
+        channel.state = { generation: at, filesGeneration: at };
       })
       // A watcher that failed to start is tried again by the next stream.
       .catch((error: unknown) => {
