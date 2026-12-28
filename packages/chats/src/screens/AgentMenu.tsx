@@ -1,7 +1,7 @@
 import { Button, cn, Popover, Sheet, SheetContent, SheetTitle, UiIcon } from "@nido/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { agentInstalled, type InstallProgress } from "../client/install-view";
-import { currentModel, recentRows } from "../client/options";
+import { currentModel, recentRows, shortModelName } from "../client/options";
 import type { AgentOptionsAnswer, AgentSummary, RecentChoice } from "../contract";
 import { AgentIcon, AgentLogo, InstallRow, type InstallableAgent } from "./AgentInstall";
 
@@ -233,7 +233,7 @@ export function AgentMenu({
           className="bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12 aria-expanded:bg-foreground/12 max-w-56 min-w-0 shrink rounded-full"
           aria-label={model ? `Model: ${model.name}` : "Model"}
         >
-          <span className="truncate">{model?.name ?? "Model"}</span>
+          <span className="truncate">{model ? shortModelName(model.name) : "Model"}</span>
         </Button>
       )}
       {phone ? (

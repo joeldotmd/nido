@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentOptionsAnswer, RecentChoice } from "../contract";
 import type { ChatsHost } from "./host";
-import { changeChat, currentModel, recentRows, withModel } from "./options";
+import { changeChat, currentModel, recentRows, shortModelName, withModel } from "./options";
 
 const low = { id: "low", name: "Low" };
 const high = { id: "high", name: "High" };
@@ -84,4 +84,13 @@ test("sends only the model and effort to the selected chat", async () => {
   // A recent choice includes an agent, but the chat already has one.
   await expect(changeChat(host, "CONV-1", choice("big", "high"))).rejects.toThrow("not available");
   expect(asked).toEqual([["/chats/threads/CONV-1", { next: { model: "big", effort: "high" } }]]);
+});
+
+test.each([
+  ["Default (recommended)", "Default"],
+  ["Sonnet", "Sonnet"],
+  ["GPT (mini) fast", "GPT (mini) fast"],
+  ["(preview)", "(preview)"],
+])("shows %s as %s on the model button", (name, short) => {
+  expect(shortModelName(name)).toBe(short);
 });

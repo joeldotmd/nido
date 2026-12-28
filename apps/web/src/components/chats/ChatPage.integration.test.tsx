@@ -488,9 +488,8 @@ describe("writing in a chat", () => {
         head: { ...head, state: "idle", turns: head.turns + 1 },
       });
     });
-    expect(
-      await screen.findByRole("button", { name: "Model: Default (recommended)" }),
-    ).toBeInTheDocument();
+    const button = await screen.findByRole("button", { name: "Model: Default (recommended)" });
+    expect(button.textContent).toBe("Default");
   });
 
   it("waits for the model change to save before sending the next message", async () => {

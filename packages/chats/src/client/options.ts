@@ -37,6 +37,11 @@ export function currentModel(options: AgentOptionsAnswer, chosen: string | null)
   return listed(chosen) ?? listed(options.model);
 }
 
+/** Omits trailing text in parentheses on the model button unless that would leave it blank. */
+export function shortModelName(name: string): string {
+  return name.replace(/\s*\([^()]*\)\s*$/, "") || name;
+}
+
 /** Keeps the effort level only if the new model explicitly lists it. */
 export function withModel(choice: ModelChoice, model: AgentModel): ModelChoice {
   const kept = model.efforts?.some(({ id }) => id === choice.effort) ?? false;
