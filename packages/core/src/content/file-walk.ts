@@ -1,4 +1,4 @@
-import { basename, join, posix } from "node:path";
+import { join, posix, sep } from "node:path";
 import { fileErrorCode, isMissingPathError, isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem, type FileSystem, type FileSystemName } from "../filesystem/filesystem.js";
 import { isInternalPath, isGitName, isNidoTempName } from "../filesystem/nest-exclusions.js";
@@ -100,7 +100,7 @@ export async function walkFiles(
   if (target.kind === "symlink") {
     throw new ContentInspectError("outside-root", `Unable to search symlink \`${inputPath}\`.`);
   }
-  const internal = isInternalPath(posix.join(basename(start.rootPath), start.relativePath));
+  const internal = isInternalPath(start.absolutePath.split(sep).join("/"));
   if (target.kind !== "directory" || internal) {
     throw new ContentInspectError(
       "not-traversable",

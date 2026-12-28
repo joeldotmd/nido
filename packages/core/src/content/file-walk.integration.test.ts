@@ -104,6 +104,9 @@ describe("listing files and folders", () => {
     expect(read).toEqual([""]);
     await expect(walk({}, ".nido")).rejects.toMatchObject({ code: "not-traversable" });
     await expect(walk({}, ".git/refs")).rejects.toMatchObject({ code: "not-traversable" });
+    await expect(
+      walkFiles(join(root, ".git", "refs"), ".", { hidden: SHOWING }),
+    ).rejects.toMatchObject({ code: "not-traversable" });
   });
 
   test("lists symlinks without following them", async () => {
