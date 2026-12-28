@@ -8,8 +8,10 @@ type StepItem = Extract<TimelineItem, { kind: "step" }>;
 /** The current activity label and the timestamp used by its timer. */
 export type ChatStatus = {
   words: string;
-  /** Server timestamp from which the timer counts elapsed seconds. */
-  since: string;
+  /** Server timestamp when the current activity began, or `null` to hide it. */
+  since: string | null;
+  /** Freezes the displayed time without changing the start time. */
+  held?: boolean;
 };
 
 /** The status shown for each kind of request that needs an answer. */
@@ -64,6 +66,24 @@ export function chatStatus(
   const since = lastEnd(own) ?? turn.startedAt;
   if (last.kind === "reply-text") return { words: "Writing", since };
   return { words: "Thinking", since };
+}
+
+/**
+ * The app already warns when the server is unreachable. Reserve "Reconnecting…" for a
+ * chat that loses live updates while the server still responds. When a chat opens mid-reply,
+ * the thread can report `working` before the stream delivers the turn that supplies the status.
+ */
+export function connectionStatus(
+  status: ChatStatus | null,
+  {
+    working,
+    serverDown,
+    streamDown,
+  }: { working: boolean; serverDown: boolean; streamDown: boolean },
+): ChatStatus | null {
+  if (serverDown) return status && { ...status, held: true };
+  if (streamDown && (working || status !== null)) return { words: "Reconnecting…", since: null };
+  return status;
 }
 
 /** When the turn's last step or thinking ended, or null if none has. */

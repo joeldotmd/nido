@@ -15,8 +15,10 @@ export function useChatsHost(nestId: string): ChatsHost {
       post: (path, body, guard) => apiSend("POST", nestPath(nestId, path), body, guard),
       postBytes: (path, bytes, guard, options) =>
         apiSendBytes(nestPath(nestId, path), bytes, guard, options),
-      follow: (path, events) =>
+      follow: (path, events, onConnection) =>
         followEventStream(() => nestPath(nestId, path()), {
+          onOpen: () => onConnection?.(true),
+          onError: () => onConnection?.(false),
           events: Object.fromEntries(
             Object.entries(events).map(([name, handle]) => [
               name,

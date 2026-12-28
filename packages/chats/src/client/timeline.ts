@@ -50,10 +50,11 @@ function upsert<T extends { id: string }>(list: readonly T[], entry: T): readonl
 /**
  * The chat after `event`. An event this already holds (its number isn't past `seq`) changes
  * nothing, so a stream that resumes a little early, or a window loaded while events arrived, never
- * shows anything twice. An event for another chat changes nothing either.
+ * shows anything twice. An event for another chat changes nothing either. A `resync` for this chat
+ * still applies even if its number is lower. The service resets event numbers on restart.
  */
 export function applyChatsEvent(timeline: ChatTimeline, event: ChatsEvent): ChatTimeline {
-  if (event.seq <= timeline.seq) return timeline;
+  if (event.seq <= timeline.seq && event.type !== "resync") return timeline;
   if (timeline.head !== null && event.thread !== timeline.head.id) return timeline;
   const next = { ...timeline, seq: event.seq };
   switch (event.type) {

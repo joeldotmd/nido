@@ -3,6 +3,7 @@ import type { PendingRequest, ThreadHead, TimelineItem, TurnRecord } from "../co
 import {
   canRetry,
   chatStatus,
+  connectionStatus,
   repliedWords,
   replyEnd,
   statusTime,
@@ -257,5 +258,50 @@ describe("statusTime", () => {
     expect(statusTime(since, Date.parse(since) + 90_000).text).toBe("1m 30s");
     // A browser clock a little behind the server's reads 0s, never a negative time.
     expect(statusTime(since, Date.parse(since) - 2000).text).toBe("0s");
+  });
+});
+
+describe("connectionStatus", () => {
+  const writing = { words: "Writing", since: at(3) };
+
+  test("keeps the current status while live updates are connected", () => {
+    expect(connectionStatus(writing, { working: true, serverDown: false, streamDown: false })).toBe(
+      writing,
+    );
+  });
+
+  test("shows Reconnecting… without a timer when only live updates fail", () => {
+    expect(
+      connectionStatus(writing, { working: true, serverDown: false, streamDown: true }),
+    ).toEqual({
+      words: "Reconnecting…",
+      since: null,
+    });
+  });
+
+  test("keeps the last status and freezes the timer when the server is unreachable", () => {
+    for (const streamDown of [false, true]) {
+      expect(connectionStatus(writing, { working: true, serverDown: true, streamDown })).toEqual({
+        ...writing,
+        held: true,
+      });
+    }
+  });
+
+  test("shows Reconnecting… before the first status arrives only if the server responds", () => {
+    // The thread already shows that the agent is working, but the stream supplies the turn.
+    expect(connectionStatus(null, { working: true, serverDown: false, streamDown: true })).toEqual({
+      words: "Reconnecting…",
+      since: null,
+    });
+    expect(
+      connectionStatus(null, { working: true, serverDown: true, streamDown: true }),
+    ).toBeNull();
+  });
+
+  test("leaves the status empty when an idle chat loses live updates", () => {
+    expect(
+      connectionStatus(null, { working: false, serverDown: false, streamDown: true }),
+    ).toBeNull();
   });
 });
