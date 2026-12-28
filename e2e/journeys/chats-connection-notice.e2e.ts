@@ -31,12 +31,34 @@ test("the connection notice stays above the message box and Close hides it until
   await box.fill("One line\nTwo\nThree\nFour\nFive");
   await sitsAbove();
 
+  // A trial click checks that the last menu item can receive clicks without selecting it.
+  await page.getByRole("button", { name: /^Folder: / }).click();
+  const item = page.getByRole("menuitem").last();
+  await item.click({ trial: true });
+  await page.keyboard.press("Escape");
+  await expect(item).toBeHidden();
+
+  // The notice moves to the bottom while the maximized left panel hides the chat.
+  const atBottom = async () => {
+    const gap = () => notice.evaluate((el) => innerHeight - el.getBoundingClientRect().bottom);
+    await expect.poll(gap).toBeCloseTo(16, 0);
+  };
+  const maximize = page
+    .getByRole("complementary", { name: "Left panel" })
+    .getByRole("button", { name: "Maximize" });
+  await maximize.click();
+  await expect(box).toBeHidden();
+  await expect(notice).toBeVisible();
+  await atBottom();
+  await maximize.click();
+  await expect(box).toBeVisible();
+  await expect(sitsAbove).toPass();
+
   // With Settings open, the notice moves to the bottom. Closing it leaves Settings open.
   await page.keyboard.press("Control+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
   await expect(settings).toBeVisible();
-  const bottom = await notice.evaluate((el) => innerHeight - el.getBoundingClientRect().bottom);
-  expect(bottom).toBeCloseTo(16, 0);
+  await atBottom();
   await notice.locator("button").click();
   await expect(notice).toHaveCount(0);
   await expect(settings).toBeVisible();
@@ -49,6 +71,9 @@ test("the connection notice stays above the message box and Close hides it until
   await answered;
   await nido.stopApi();
   await expect(notice).toBeVisible({ timeout: 30_000 });
+  // Reconnecting removes Close while it has focus. The message box should get focus.
+  await notice.locator("button").focus();
   await nido.startApi();
   await expect(notice).toHaveCount(0, { timeout: 30_000 });
+  await expect(box).toBeFocused();
 });

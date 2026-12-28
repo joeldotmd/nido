@@ -62,4 +62,41 @@ describe("ConnectionNotice", () => {
     expect(main).toBeEmptyDOMElement();
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
+
+  it.each(["Close", "a new connection"])(
+    "moves focus from Close to the message box when %s hides the notice",
+    (how) => {
+      act(() => apiConnection.report("unreachable"));
+      render(
+        <QueryClientProvider client={createNidoQueryClient()}>
+          <ConnectionNoticeSlot />
+          <div>
+            <textarea aria-label="Message" />
+          </div>
+          <ConnectionNotice />
+        </QueryClientProvider>,
+      );
+      const close = screen.getByRole("button", { name: "Close" });
+      act(() => close.focus());
+      if (how === "Close") fireEvent.click(close);
+      else act(() => apiConnection.report("live"));
+      expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+    },
+  );
+
+  it("returns focus to the previous control if there is no message box", () => {
+    act(() => apiConnection.report("unreachable"));
+    render(
+      <QueryClientProvider client={createNidoQueryClient()}>
+        <button type="button">Before</button>
+        <ConnectionNotice />
+      </QueryClientProvider>,
+    );
+    const before = screen.getByRole("button", { name: "Before" });
+    act(() => before.focus());
+    const close = screen.getByRole("button", { name: "Close" });
+    act(() => close.focus());
+    fireEvent.click(close);
+    expect(before).toHaveFocus();
+  });
 });

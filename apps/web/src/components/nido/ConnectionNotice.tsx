@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApiConnection } from "@/api/api-connection";
 import { Alert, AlertDescription, UiIcon, useModalOpen } from "@nido/ui";
@@ -10,10 +10,12 @@ import { useConnectionNoticeSlot } from "./connection-notice-slot";
 const PRESSES = ["pointerdown", "mousedown", "touchstart", "touchend", "click"] as const;
 
 /**
- * Show one notice per page while the server is unreachable. Use the first `ConnectionNoticeSlot`
- * above a message box. If there's no slot or a dialog or sheet is open, use the bottom of the window.
- * Closing the notice hides it until the connection returns and drops again. Keep the status region
- * mounted so screen readers announce changes. Reload all active queries when the API responds again.
+ * Show one notice above the first visible message box while the server is unreachable.
+ * Use the bottom of the window if no message box is visible or a dialog or sheet is open.
+ * Closing the notice hides it until the next outage. Reload active queries on reconnect.
+ *
+ * Keep the status region mounted between outages so screen readers can announce changes.
+ * Moving the notice remounts the region, which may trigger another announcement.
  */
 export function ConnectionNotice() {
   const connection = useApiConnection();
@@ -48,12 +50,29 @@ export function ConnectionNotice() {
   }, []);
 
   const shown = connection === "unreachable" && !closed;
+
+  // Only move focus if Close had it when the notice disappeared. Without a message box,
+  // return focus to the element that had it before Close.
+  const focusedBefore = useRef<EventTarget | null>(null);
+  const lostFocus = useRef(false);
+  const closeButton = useCallback((button: HTMLButtonElement) => {
+    // Check focus before React removes the button and the browser clears focus.
+    return () => void (lostFocus.current = document.activeElement === button);
+  }, []);
+  useLayoutEffect(() => {
+    if (!lostFocus.current) return;
+    lostFocus.current = false;
+    if (shown) return;
+    const next = slot?.nextElementSibling?.querySelector("textarea") ?? focusedBefore.current;
+    if (next instanceof HTMLElement && next.isConnected) next.focus({ preventScroll: true });
+  });
   const notice = (
     <Alert
       ref={ownPresses}
       role="status"
       variant="warning"
-      // It stays above dialogs (z-50), since the Settings window shows no notice of its own, and
+      // Keep the notice below message box menus. At the bottom of the window, keep it
+      // above dialogs (z-50) because Settings has no notice of its own, and
       // behind the toasts (z-70). On phones, toasts could hide the entire notice, so it
       // moves up until its top padding shows above them and its words stay behind them; only that
       // move is animated. From `sm` up nothing is animated, as the panel motion's duration would
@@ -62,10 +81,10 @@ export function ConnectionNotice() {
       className={
         shown
           ? cn(
-              "rounded-surface z-60 grid-cols-[1fr_auto] items-center",
+              "rounded-surface grid-cols-[1fr_auto] items-center",
               slot
                 ? "mb-2"
-                : "shadow-nido-floating nido-motion-panel fixed inset-x-4 bottom-4 mx-auto w-auto max-w-sm max-sm:bottom-[calc(1rem+var(--toast-clearance,0px))] max-sm:[transform:translateY(min(0px,calc(100%-var(--toast-stack-height,0px)-var(--notice-padding-y))))] max-sm:transition-transform sm:right-auto sm:left-1/2 sm:mx-0 sm:max-w-none sm:-translate-x-1/2 sm:transition-none",
+                : "shadow-nido-floating nido-motion-panel fixed inset-x-4 bottom-4 z-60 mx-auto w-auto max-w-sm max-sm:bottom-[calc(1rem+var(--toast-clearance,0px))] max-sm:[transform:translateY(min(0px,calc(100%-var(--toast-stack-height,0px)-var(--notice-padding-y))))] max-sm:transition-transform sm:right-auto sm:left-1/2 sm:mx-0 sm:max-w-none sm:-translate-x-1/2 sm:transition-none",
             )
           : "sr-only fixed"
       }
@@ -76,8 +95,10 @@ export function ConnectionNotice() {
             <p>Unable to connect to the server.</p>
           </AlertDescription>
           <button
+            ref={closeButton}
             type="button"
             aria-label="Close"
+            onFocus={({ relatedTarget }) => (focusedBefore.current = relatedTarget)}
             // The pseudo-element extends the touch target to 40px × 40px.
             className="nido-motion-fast rounded-icon-button-sm focus-visible:ring-ring relative -my-1 -mr-1 inline-flex size-7 items-center justify-center outline-none after:absolute after:-inset-1.5 hover:bg-current/10 focus-visible:ring-(length:--focus-ring-width)"
           >
