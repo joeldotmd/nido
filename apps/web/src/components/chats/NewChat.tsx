@@ -19,6 +19,7 @@ import { NidoLogo } from "../nido/NidoLogo";
 import { useMediaQuery } from "../nido/use-media-query";
 import { NEW_CHAT_TAB_KEY, useWorkspace } from "../nido/workspace-context";
 import { WorkspacePage } from "../nido/WorkspacePage";
+import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { useChatsHost } from "./screens-host";
 import { newChatDraft, useDraft } from "./use-draft";
 
@@ -195,17 +196,20 @@ export function NewChat({
             />
             {agents.length > 0 ? <AgentMenu {...menu} /> : null}
           </div>
-          <MessageBox
-            ref={boxRef}
-            placeholder={agentReady && agentName !== null ? `Message ${agentName}` : "Message"}
-            working={false}
-            canSend={folder !== null && agentReady}
-            picker={agentReady ? <AgentMenu {...menu} button="model" /> : null}
-            text={draft.text}
-            onTextChange={draft.setText}
-            onSend={send}
-            onStop={() => {}}
-          />
+          <div>
+            <ConnectionNoticeSlot />
+            <MessageBox
+              ref={boxRef}
+              placeholder={agentReady && agentName !== null ? `Message ${agentName}` : "Message"}
+              working={false}
+              canSend={folder !== null && agentReady}
+              picker={agentReady ? <AgentMenu {...menu} button="model" /> : null}
+              text={draft.text}
+              onTextChange={draft.setText}
+              onSend={send}
+              onStop={() => {}}
+            />
+          </div>
         </div>
       </div>
     </WorkspacePage>

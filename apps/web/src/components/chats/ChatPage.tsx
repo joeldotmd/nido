@@ -35,6 +35,7 @@ import { LoadError } from "../nido/LoadError";
 import { chatTabKey, useWorkspace } from "../nido/workspace-context";
 import { useMediaQuery } from "../nido/use-media-query";
 import { WorkspacePage } from "../nido/WorkspacePage";
+import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
@@ -192,6 +193,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                   onCancel={() => installs.cancel(missing.id)}
                 />
               ) : null}
+              <ConnectionNoticeSlot />
               <MessageBox
                 ref={boxRef}
                 canSend={missing === null}

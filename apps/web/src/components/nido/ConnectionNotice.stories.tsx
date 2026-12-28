@@ -1,23 +1,21 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { SettingsSnapshot } from "@nido/core/settings-contract";
 import { useEffect } from "react";
-import { expect, waitFor, within } from "storybook/test";
-import { Toaster, toast } from "@nido/ui";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Toaster,
+  toast,
+} from "@nido/ui";
 import { apiConnection } from "@/api/api-connection";
-import { SettingsContext } from "@/settings/settings-context";
-import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { failedSaveToast } from "./page/page-save-alerts";
 import { tryingAgainIn, unableToSave } from "./page/save-sentences";
-
-const fileSnapshot: SettingsSnapshot = {
-  status: "ok",
-  revision: "0".repeat(64),
-  client: null,
-  values: { ...DEFAULT_SETTING_VALUES, "appearance.theme": "nido-dark" },
-  sources: { ...DEFAULT_SETTING_SOURCES, "appearance.theme": "file" },
-  issues: [],
-};
 
 const meta = {
   title: "Nido/ConnectionNotice",
@@ -28,7 +26,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The one notice for the whole page while the server can't be reached, fed by every request and stream through `api-connection`. Says which settings the page uses meanwhile. When the server answers again it goes, and every query on screen loads again. Renders nothing visible while the server answers. It shows at the bottom centre: on a phone at the toasts' width, with its top edge showing above any toasts there and its words behind them, and on wider screens as wide as its words. It stays above dialogs, such as the Settings window, which shows no banner of its own meanwhile, and lets clicks through to them. Toasts are in front of it where they overlap it.",
+          "Every request and stream reports the connection state through `api-connection`. The page shows one notice while the server is unreachable. Close hides it until the connection returns and drops again. When the server responds, the notice disappears and all active queries reload.\n\nIn a chat or on New chat, the notice sits directly above the message box and matches its width. On other pages or over a dialog or sheet, it sits at the bottom center of the window. Pressing it leaves dialogs and menus open. Settings has no separate banner.\n\nAt the bottom of the window, the notice fits its content on wider screens and matches the toast width on phones. Toasts appear in front. On phones, they cover the text but leave the top edge visible.",
       },
     },
   },
@@ -54,9 +52,7 @@ export const Unreachable: Story = {
   decorators: inFrame,
   play: async ({ canvasElement }) => {
     const notice = within(canvasElement).getByRole("status");
-    await expect(notice).toHaveTextContent(
-      "Unable to connect to the server. Using default settings.",
-    );
+    await expect(notice).toHaveTextContent(/^Unable to connect to the server\.$/);
     // The shared Alert's warning style and panel corners, not a pill.
     await expect(notice).toHaveAttribute("data-slot", "alert");
     const panel = document.createElement("div");
@@ -67,29 +63,67 @@ export const Unreachable: Story = {
   },
 };
 
-export const UnreachableWithSettingsFile: Story = {
-  decorators: [
-    ...inFrame,
-    (Story) => (
-      <SettingsContext.Provider
-        value={{ connection: "offline", snapshot: fileSnapshot, ready: true }}
-      >
-        <Story />
-      </SettingsContext.Provider>
-    ),
-  ],
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "Unable to connect to the server. Using your settings from the last connection.",
-    );
-  },
-};
-
 export const Live: Story = {
   decorators: inFrame,
   beforeEach: () => apiConnection.report("live"),
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByRole("status")).toBeEmptyDOMElement();
+  },
+};
+
+/** Check that the dialog or menu stays open after pressing the text and then Close. */
+async function pressesLeaveOpen(open: () => HTMLElement) {
+  const notice = within(document.body)
+    .getByText(/^Unable to connect/)
+    .closest("[role=status]");
+  await expect(notice).toBeVisible();
+  await userEvent.click(within(notice as HTMLElement).getByText(/^Unable to connect/));
+  await expect(open()).toBeVisible();
+  await userEvent.click(within(notice as HTMLElement).getByLabelText("Close"));
+  await expect(notice).toBeEmptyDOMElement();
+  // Give the dialog or menu time to start closing.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await expect(open()).toBeVisible();
+  await expect(open()).not.toHaveAttribute("data-closed");
+}
+
+/** Pressing or closing the notice leaves the dialog open. */
+export const OverADialog: Story = {
+  render: () => (
+    <>
+      <Dialog defaultOpen>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Settings</DialogTitle>
+        </DialogContent>
+      </Dialog>
+      <ConnectionNotice />
+    </>
+  ),
+  play: async () => {
+    const body = within(document.body);
+    await body.findByRole("dialog", { name: "Settings" });
+    await pressesLeaveOpen(() => body.getByRole("dialog", { name: "Settings" }));
+  },
+};
+
+/** Pressing or closing the notice leaves the menu open. */
+export const OverAMenu: Story = {
+  render: () => (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger>More</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConnectionNotice />
+    </>
+  ),
+  play: async ({ canvas }) => {
+    const body = within(document.body);
+    await userEvent.click(canvas.getByRole("button", { name: "More" }));
+    await body.findByRole("menu");
+    await pressesLeaveOpen(() => body.getByRole("menu"));
   },
 };
 
@@ -133,26 +167,13 @@ async function toastInFront() {
     expect(overlap.right - overlap.left).toBeGreaterThan(8);
     expect(overlap.bottom - overlap.top).toBeGreaterThan(8);
   });
-  // The notice lets clicks through; made hit-testable, the overlap is still the toast's.
-  notice.style.setProperty("pointer-events", "auto");
   const there = document.elementFromPoint(
     (overlap.left + overlap.right) / 2,
     (overlap.top + overlap.bottom) / 2,
   );
-  notice.style.removeProperty("pointer-events");
   expect(front.contains(there)).toBe(true);
   return { front, notice };
 }
-
-const withSettingsFile: Story["decorators"] = [
-  (Story) => (
-    <SettingsContext.Provider
-      value={{ connection: "offline", snapshot: fileSnapshot, ready: true }}
-    >
-      <Story />
-    </SettingsContext.Provider>
-  ),
-];
 
 /**
  * On a wide screen, from `sm` up, the notice sits at the bottom center and a failed save's toast at
@@ -160,11 +181,10 @@ const withSettingsFile: Story["decorators"] = [
  */
 export const ToastInFrontOnWideScreens: Story = {
   render: () => <WithFailedSave />,
-  decorators: withSettingsFile,
   globals: { viewport: { value: "tablet" } },
   play: async () => {
     const { notice } = await toastInFront();
-    // Still at the bottom centre, as wide as its words.
+    // The notice stays centered at the bottom.
     const box = notice.getBoundingClientRect();
     expect((box.left + box.right) / 2).toBeCloseTo(window.innerWidth / 2, 0);
   },
@@ -176,7 +196,6 @@ export const ToastInFrontOnWideScreens: Story = {
  */
 export const ToastInFrontOnPhones: Story = {
   render: () => <WithFailedSave />,
-  decorators: withSettingsFile,
   globals: { viewport: { value: "phone" } },
   play: async () => {
     const { front, notice } = await toastInFront();
@@ -208,7 +227,6 @@ async function stripAbove(notice: HTMLElement, height: () => number) {
  */
 export const StripAboveTwoToastsOnPhones: Story = {
   render: () => <WithFailedSave saves={["Trip plan", "Packing list"]} />,
-  decorators: withSettingsFile,
   globals: { viewport: { value: "phone" } },
   play: async () => {
     const body = within(document.body);

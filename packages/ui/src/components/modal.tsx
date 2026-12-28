@@ -113,6 +113,19 @@ function tabbables(container: HTMLElement) {
 
 /** Open popups, the last one on top. */
 const openPopups: HTMLElement[] = [];
+const openListeners = new Set<() => void>();
+const openChanged = () => openListeners.forEach((listener) => listener());
+
+/** Whether a dialog or a sheet is open. */
+function useModalOpen(): boolean {
+  return React.useSyncExternalStore(
+    (listener) => {
+      openListeners.add(listener);
+      return () => openListeners.delete(listener);
+    },
+    () => openPopups.length > 0,
+  );
+}
 
 /** Sends a cancelable event to `handler` with `target` as its `currentTarget`. */
 function cancelableAt(target: HTMLElement, name: string, handler?: (event: Event) => void) {
@@ -184,6 +197,7 @@ function ModalPopup({ onOpenAutoFocus, onCloseAutoFocus, ref, ...props }: PopupP
     const popup = popupRef.current;
     if (!popup) return;
     openPopups.push(popup);
+    openChanged();
     // The portal holds the popup and the focus guards on either side of it.
     const portal = popup.parentElement ?? popup;
     let lastFocused: HTMLElement = popup;
@@ -215,6 +229,7 @@ function ModalPopup({ onOpenAutoFocus, onCloseAutoFocus, ref, ...props }: PopupP
       document.removeEventListener("keydown", onKeyDown, { capture: true });
       document.removeEventListener("focusin", onFocusIn);
       openPopups.splice(openPopups.indexOf(popup), 1);
+      openChanged();
     };
   }, [actionsRef]);
 
@@ -223,4 +238,4 @@ function ModalPopup({ onOpenAutoFocus, onCloseAutoFocus, ref, ...props }: PopupP
   );
 }
 
-export { ModalClose, ModalPopup, ModalRoot, ModalTrigger, tabbables };
+export { ModalClose, ModalPopup, ModalRoot, ModalTrigger, tabbables, useModalOpen };
