@@ -25,7 +25,9 @@ import {
   type TimelineItem,
   TimelineItemSchema,
   ChatSearchAnswerSchema,
+  ThreadHeadSchema,
   TimelineQuerySchema,
+  WaitingMessageAnswerSchema,
   TimelineWindowSchema,
   type TurnRecord,
   TurnRecordSchema,
@@ -49,7 +51,9 @@ import {
   isThreadListAnswer,
   isTimelineItem,
   isChatSearchAnswer,
+  isThreadHead,
   isTimelineWindow,
+  isWaitingMessageAnswer,
   isTurnRecord,
   isAttachment,
 } from "./guards";
@@ -250,6 +254,12 @@ const cases: Case[] = [
     schema: NewThreadAnswerSchema,
     value: { thread: head, message: sendAnswer },
     guard: isNewThreadAnswer,
+  },
+  {
+    name: "waiting message's text",
+    schema: WaitingMessageAnswerSchema,
+    value: { text: "Then run the tests" },
+    guard: isWaitingMessageAnswer,
   },
   { name: "turn record", schema: TurnRecordSchema, value: turn, guard: isTurnRecord },
   {
@@ -637,6 +647,23 @@ describe("the browser's guards", () => {
       const wrong = withField(value, key, Symbol("wrong"));
       expect([key, schema.safeParse(wrong).success]).toEqual([key, false]);
       expect([key, guard(wrong)]).toEqual([key, false]);
+    }
+  });
+
+  test("both check the messages that wait in a chat's head", () => {
+    const waiting = { key: "message-key-1", turnId, text: "Then run the tests", cut: false };
+    const check = (value: unknown) => [
+      ThreadHeadSchema.safeParse(value).success,
+      isThreadHead(value),
+    ];
+    expect(check({ ...head, waiting: [waiting] })).toEqual([true, true]);
+    expect(check({ ...head, waiting: null })).toEqual([false, false]);
+    for (const field of Object.keys(waiting)) {
+      expect([field, ...check({ ...head, waiting: [without(waiting, field)] })]).toEqual([
+        field,
+        false,
+        false,
+      ]);
     }
   });
 

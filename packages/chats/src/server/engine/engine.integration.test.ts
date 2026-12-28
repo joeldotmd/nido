@@ -939,6 +939,12 @@ test(
       // Sent while the chat opened, before anyone could follow it.
       expect(chat.events.since().filter((event) => event.type === "thread")).toEqual([
         expect.objectContaining({ head: expect.objectContaining({ state: "running" }) }),
+        expect.objectContaining({
+          head: expect.objectContaining({
+            state: "running",
+            waiting: [{ key: queued.key, turnId: queued.turnId, text: "Ping", cut: false }],
+          }),
+        }),
       ]);
       expect((await readNestTranscript()).turns.map(({ record }) => record.endedAt)).toEqual([
         null,
@@ -1112,6 +1118,134 @@ test("a session error after Stop leaves the reply stopped with no error row", as
   const rows = (await readNestTranscript()).turns[0]?.rows ?? [];
   expect(rows.filter(({ kind }) => kind === "notice")).toEqual([]);
   expect(logged).toContainEqual(expect.objectContaining({ event: "chats.engine.turn_failed" }));
+});
+
+describe("messages that wait", () => {
+  const headWaiting = (events: readonly ChatsEvent[]) => {
+    const last = events.findLast((event) => event.type === "thread");
+    return last?.head.waiting?.map(({ text }) => text) ?? [];
+  };
+  const replyTo = (chat: Chat, turnId: string) =>
+    nextEvent(chat, (event) => event.type === "text" && event.itemId.startsWith(turnId));
+
+  test("stay in order when two devices undo the same message", async () => {
+    const { chat, events } = await openChat("slow");
+    const started = nextEvent(chat, (event) => event.type === "text");
+    const running = await send(chat, "Take your time");
+    await within(started);
+    const first = await send(chat, "First");
+    const second = await send(chat, "Second");
+    const third = await send(chat, "Third");
+    expect(headWaiting(events)).toEqual(["First", "Second", "Third"]);
+
+    expect(await chat.waitingText(second.key)).toBe("Second");
+    // Both devices get the text, as does a later retry.
+    const taken = await Promise.all([chat.takeBack(second.key), chat.takeBack(second.key)]);
+    expect(taken).toEqual(["Second", "Second"]);
+    expect(await chat.takeBack(second.key)).toBe("Second");
+    expect(headWaiting(events)).toEqual(["First", "Third"]);
+    expect(await chat.waitingText(second.key)).toBeNull();
+    expect(await chat.takeBack(running.key)).toBeNull();
+    expect(chat.wasSent(second.key)).toBe(false);
+    expect(chat.wasSent(running.key)).toBe(true);
+    expect(events.findLast((event) => event.type === "thread")?.head.state).toBe("running");
+
+    const firstReplies = replyTo(chat, first.turnId);
+    chat.stop();
+    await within(firstReplies);
+    expect(headWaiting(events)).toEqual(["Third"]);
+    const thirdReplies = replyTo(chat, third.turnId);
+    chat.stop();
+    await within(thirdReplies);
+    expect(headWaiting(events)).toEqual([]);
+    chat.stop();
+    await within(third.ended);
+
+    const { turns } = await readNestTranscript();
+    expect(turns.map(({ rows }) => rows[0])).toEqual([
+      { kind: "message", text: "Take your time" },
+      { kind: "message", text: "First" },
+      { kind: "message", text: "Third" },
+    ]);
+    expect((await readThreadState(places()))?.queue).toEqual([]);
+  });
+
+  test("after undo, resending with the same key queues one message that can be undone", async () => {
+    const { chat, events } = await openChat("slow");
+    const started = nextEvent(chat, (event) => event.type === "text");
+    await send(chat, "Take your time");
+    await within(started);
+    const message = { key: "message-key-again", text: "Fix the test" };
+    const first = await chat.send(message);
+    expect(await chat.takeBack(message.key)).toBe("Fix the test");
+    const [second, repeated] = await Promise.all([chat.send(message), chat.send(message)]);
+    expect(second.turnId).not.toBe(first.turnId);
+    expect(repeated.turnId).toBe(second.turnId);
+    expect(headWaiting(events)).toEqual(["Fix the test"]);
+
+    expect(await chat.takeBack(message.key)).toBe("Fix the test");
+    expect(headWaiting(events)).toEqual([]);
+    const saved = await readThreadState(places());
+    expect(saved?.queue).toEqual([]);
+    expect(saved?.sent.map(({ key }) => key)).not.toContain(message.key);
+    chat.stop();
+  });
+
+  test("a message sent just as the previous reply ends never appears on the waiting list", async () => {
+    const { chat, events } = await openChat("reply");
+    const first = await send(chat, "Ping");
+    await within(
+      nextEvent(chat, (event) => event.type === "thread" && event.head.state === "idle"),
+    );
+    const second = await send(chat, "Ping again");
+    await within(second.ended);
+    await within(first.ended);
+    const heads = events.flatMap((event) => (event.type === "thread" ? [event.head] : []));
+    expect(heads.map(({ state }) => state)).toEqual(["running", "idle", "running", "idle"]);
+    expect(heads.every(({ waiting }) => waiting === undefined)).toBe(true);
+  });
+
+  test("a message taken back as its turn starts either runs or comes back, never both", async () => {
+    const { chat } = await openChat("slow");
+    const started = nextEvent(chat, (event) => event.type === "text");
+    const running = await send(chat, "Take your time");
+    await within(started);
+    const queued = await send(chat, "Ping");
+    const replies = replyTo(chat, queued.turnId);
+    chat.stop();
+    await within(running.ended);
+    const text = await chat.takeBack(queued.key);
+    if (text === null) {
+      await within(replies);
+      chat.stop();
+      await within(queued.ended);
+    }
+    await engine?.close();
+    const { turns } = await readNestTranscript();
+    const ran = turns.some(({ record }) => record.id === queued.turnId);
+    expect([text, ran]).toEqual(text === null ? [null, true] : ["Ping", false]);
+  });
+
+  test("keep their order when the chat opens again", async () => {
+    const queue = ["One", "Two", "Three"].map((text, n) => ({
+      key: `message-key-${n}`,
+      turnId: Bun.randomUUIDv7(),
+      text,
+    }));
+    await writeThreadState(places(), {
+      version: 1,
+      sessions: [],
+      folder,
+      next: { agent: "claude-code", model: "haiku", effort: null, mode: null },
+      sent: queue.map(({ key, turnId }) => ({ key, turnId, queued: true })),
+      queue,
+    });
+    const { chat } = await startEngine(fakeAgent(["reply"]), { head, turns: [] });
+    const last = await chat.send(queue[2]!);
+    await within(last.ended);
+    const { turns } = await readNestTranscript();
+    expect(turns.map(({ record }) => record.id)).toEqual(queue.map(({ turnId }) => turnId));
+  });
 });
 
 describe("Retry on the chat's last reply", () => {

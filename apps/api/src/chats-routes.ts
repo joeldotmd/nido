@@ -38,6 +38,7 @@ import {
 import { registerChatsAttachmentsRoute } from "./chats-attachments-route.js";
 import { acceptByteBodies } from "./chats-byte-body.js";
 import { registerChatsSearchRoute } from "./chats-search-route.js";
+import { registerChatsQueueRoutes } from "./chats-queue-routes.js";
 import { registerChatsRetryRoute } from "./chats-retry-route.js";
 import { registerChatsSpeechRoutes } from "./chats-speech-routes.js";
 import { withRegisteredNest } from "./registered-nest.js";
@@ -276,6 +277,7 @@ export async function registerChatsRoutes(
   );
 
   registerChatsRetryRoute(app, chats, pass);
+  registerChatsQueueRoutes(app, chats, pass);
 
   app.post(
     "/v1/nests/:nestId/chats/threads/:id/stop",

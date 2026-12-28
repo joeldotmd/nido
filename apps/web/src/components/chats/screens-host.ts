@@ -16,6 +16,7 @@ export function useChatsHost(nestId: string): ChatsHost {
       postBytes: (path, bytes, guard, options) =>
         apiSendBytes(nestPath(nestId, path), bytes, guard, options),
       patch: (path, body, guard) => apiSend("PATCH", nestPath(nestId, path), body, guard),
+      delete: (path, guard) => apiSend("DELETE", nestPath(nestId, path), {}, guard),
       follow: (path, events, onConnection) =>
         followEventStream(() => nestPath(nestId, path()), {
           onOpen: () => onConnection?.(true),

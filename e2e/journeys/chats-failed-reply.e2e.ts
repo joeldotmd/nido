@@ -1,28 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
 import { chatsTest as test, expect } from "../support/fixtures.js";
-import { openSidebar } from "../support/workspace.js";
-
-/** Starts a chat in the Nest's resources folder with `message`, and waits for its reply to end. */
-async function startChat(page: Page, folder: string, message: string) {
-  await openSidebar(page);
-  await page
-    .getByRole("tablist", { name: "Left panel views" })
-    .getByRole("tab", { name: "Chats" })
-    .click();
-  await page.getByRole("button", { name: "New chat", exact: true }).click();
-  await page.getByRole("button", { name: /^(Choose folder|Folder: )/ }).click();
-  await page.getByRole("menuitem", { name: "Choose folder…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Choose folder" });
-  await dialog.getByRole("textbox", { name: "Path" }).fill(folder);
-  await dialog.getByRole("button", { name: "Choose" }).click();
-  await expect(dialog).toBeHidden();
-  const box = page.getByRole("textbox", { name: "Message Fake agent" });
-  await box.fill(message);
-  await box.press("Enter");
-  await expect(page).toHaveURL(/\/chats\/CONV-[0-9a-f]{24}$/);
-}
+import { startChat } from "../support/chats.js";
 
 test("a reply that fails before any text says why, and still does after a reload", async ({
   page,

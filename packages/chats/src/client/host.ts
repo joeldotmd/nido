@@ -14,6 +14,8 @@ export type ChatsHost = {
   post<T>(path: string, body: object, guard: (value: unknown) => value is T): Promise<T>;
   /** Sends `body` as JSON to `path` with PATCH and checks the response with `guard`. */
   patch<T>(path: string, body: object, guard: (value: unknown) => value is T): Promise<T>;
+  /** Checks the DELETE response with `guard` and throws the app's error on failure. */
+  delete<T>(path: string, guard: (value: unknown) => value is T): Promise<T>;
   /**
    * Posts `bytes` to `path` as they are, its answer checked with `guard`; a failure throws the app's
    * own error. `onProgress` gets how much has been sent, from 0 to 1.

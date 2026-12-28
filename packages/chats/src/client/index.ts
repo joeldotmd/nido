@@ -7,6 +7,8 @@ export {
   sendMessage,
   startChat,
   stopChat,
+  takeBackMessage,
+  waitingText,
 } from "./chat-actions";
 export { followChat, loadChat, loadOlderWindow } from "./chat-stream";
 export type { ByteOptions, ChatsHost } from "./host";

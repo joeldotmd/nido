@@ -4,14 +4,28 @@ import {
   AgentIdSchema,
   ConversationIdSchema,
   CountSchema,
+  KeySchema,
   PathSchema,
   TimeSchema,
+  TurnIdSchema,
 } from "./basics";
 import { ChatsLimits } from "./limits";
 
 /** The mark a chat shows in the list. `waiting` means the agent waits for the user. */
 export const ThreadStateSchema = z.enum(["idle", "running", "waiting", "interrupted", "failed"]);
 export type ThreadState = z.infer<typeof ThreadStateSchema>;
+
+/**
+ * The chat list and every thread event carry the head, so it includes only the first
+ * 200 characters of each message. `cut` means there's more text in the queue.
+ */
+export const WaitingMessageSchema = z.strictObject({
+  key: KeySchema,
+  turnId: TurnIdSchema,
+  text: z.string().min(1).max(ChatsLimits.waitingTextChars),
+  cut: z.boolean(),
+});
+export type WaitingMessage = z.infer<typeof WaitingMessageSchema>;
 
 /** One chat's head: what the list and the chat's top bar show, without its timeline. */
 export const ThreadHeadSchema = z.strictObject({
@@ -35,5 +49,7 @@ export const ThreadHeadSchema = z.strictObject({
   /** The worktree's branch, when the chat works in one. */
   branch: z.string().min(1).max(ChatsLimits.labelChars).nullable(),
   turns: CountSchema,
+  /** Messages waiting for the agent, in queue order. Omitted when none are waiting. */
+  waiting: z.array(WaitingMessageSchema).max(ChatsLimits.windowItems).optional(),
 });
 export type ThreadHead = z.infer<typeof ThreadHeadSchema>;

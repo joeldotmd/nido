@@ -210,3 +210,18 @@ export type AgentInstallAnswer = z.infer<typeof AgentInstallAnswerSchema>;
 /** The turn ID identifies the message to resend. The key identifies the new attempt. */
 export const RetryTurnBodySchema = z.strictObject({ key: KeySchema });
 export type RetryTurnBody = z.infer<typeof RetryTurnBodySchema>;
+
+/**
+ * GET and DELETE on `/queue/:key` return the full text of a waiting message. DELETE also
+ * removes it. After removal, GET returns 409 (`message-not-waiting`).
+ *
+ * The service keeps the last 10 messages taken back in each open chat until the chat closes
+ * or the service restarts. Repeating DELETE for one of them returns the same text, even from
+ * another device. Otherwise, both methods return 409 for messages outside the queue.
+ * If the chat still has the key among its sent messages, the error is "Message already sent."
+ * For all other keys, it's "Message not found."
+ */
+export const WaitingMessageAnswerSchema = z.strictObject({
+  text: z.string().min(1).max(ChatsLimits.textChars),
+});
+export type WaitingMessageAnswer = z.infer<typeof WaitingMessageAnswerSchema>;

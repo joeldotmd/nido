@@ -694,6 +694,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.chats.waiting": {
+    title: "Message waiting",
+    keywords: ["waiting", "message", "queue", "clock", "time"],
+    default: { library: "hugeicons", name: "Clock01Icon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.chats.request": {
     title: "Permission request",
     keywords: ["permission", "request", "ask", "shield", "allow"],

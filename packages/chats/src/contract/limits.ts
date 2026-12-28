@@ -35,6 +35,7 @@ export const ChatsLimits = {
   searchMatches: 200,
   /** Context around a match, split equally between the two sides. */
   searchTextChars: 160,
+  waitingTextChars: 200,
   /** Chats followed by one live stream. */
   streamThreads: 50,
   /**

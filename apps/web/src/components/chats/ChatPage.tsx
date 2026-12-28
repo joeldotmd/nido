@@ -23,6 +23,7 @@ import {
   TodoList,
   TodoStrip,
   TurnFooter,
+  WaitingMessages,
 } from "@nido/chats/screens";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
@@ -41,6 +42,7 @@ import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
 import { useDraft } from "./use-draft";
 import { useOlderMessages } from "./use-older-messages";
+import { useWaiting } from "./use-waiting";
 
 /**
  * A live chat in a tab named after the chat. It opens at the newest message and loads older
@@ -55,6 +57,8 @@ import { useOlderMessages } from "./use-older-messages";
  * a strip there and keep the list in the reply.
  * If the last reply ended early, Retry resends the message. Both attempts appear below it.
  * While the agent is missing or being installed, Chats disables Send and hides Retry.
+ * Waiting messages appear below the current reply in send order. Undo send appends the full
+ * message to the draft when the service returns it, even if the app retries after a disconnect.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -104,6 +108,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
     ) ?? false;
   const retryReply = useRetryReply(host, chatId);
   const draft = useDraft(chatId);
+  const waiting = useWaiting(host, chatId, timeline, draft, boxRef);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
@@ -275,6 +280,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 <OlderRows loading={older.loading} />
               ) : null
             }
+            end={<WaitingMessages {...waiting} />}
             finishedReplies={finishedReplies}
             todoListPlacement={todoListPlacement}
             todoListLength={todoListLength}

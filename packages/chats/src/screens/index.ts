@@ -17,7 +17,7 @@ export {
   type InstallableAgent,
 } from "./AgentInstall";
 export { FolderChip, folderName } from "./FolderChip";
-export { PermissionCard } from "./PermissionCard";
+export { PermissionCard, reasonOf } from "./PermissionCard";
 export { StepRow } from "./StepRow";
 export { SummaryRow } from "./SummaryRow";
 export { ActivityMark, StatusLine, type ActivityIndicator } from "./StatusLine";
@@ -25,3 +25,4 @@ export { StepBlock, StepSheet, type LoadStep, type StepLoadError } from "./StepD
 export { ThinkingRow } from "./ThinkingRow";
 export { TodoList, TodoStrip } from "./TodoList";
 export { TurnFooter } from "./TurnFooter";
+export { WaitingMessages, type UndoState } from "./WaitingMessages";

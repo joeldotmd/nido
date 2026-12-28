@@ -50,7 +50,7 @@ const newKey = () => `message-key-${++keys}`;
 const seen: string[] = [];
 
 function api(app: FastifyInstance) {
-  return async (method: "GET" | "POST" | "PATCH", url: string, payload?: object) => {
+  return async (method: "GET" | "POST" | "PATCH" | "DELETE", url: string, payload?: object) => {
     const response = await app.inject({ method, url, payload });
     seen.push(response.body);
     return response;
@@ -336,7 +336,7 @@ describe("Chats routes, with the service and the fake agent", () => {
 
   test("streams a running turn, and a reconnect gets what it missed", async () => {
     const base = await baseUrl();
-    const { thread } = await newChat("slow");
+    const { thread, message } = await newChat("slow");
     const first = await follow(base, `threads=${thread.id}`);
     const block = await first.readUntil("Working on it");
     const read = events(block);
@@ -349,6 +349,32 @@ describe("Chats routes, with the service and the fake agent", () => {
     const resumed = await follow(base, `threads=${thread.id}`, { "last-event-id": read[0]!.id });
     const again = events(await resumed.readUntil("Working on it"));
     expect(again.map(({ data }) => data.seq)).toEqual(read.slice(1).map(({ data }) => data.seq));
+
+    const threadPath = `${nestPath()}/threads/${thread.id}`;
+    const key = newKey();
+    const long = "Then this. ".repeat(30);
+    const queued = await request("POST", `${threadPath}/messages`, { key, text: long });
+    expect(queued.json()).toMatchObject({ queued: true });
+    const { waiting } = (await request("GET", threadPath)).json().thread;
+    expect(waiting).toEqual([
+      { key, turnId: queued.json().turnId, text: long.slice(0, 200), cut: true },
+    ]);
+    const whole = await request("GET", `${threadPath}/queue/${key}`);
+    expect(whole.json<unknown>()).toEqual({ text: long });
+    const taken = await request("DELETE", `${threadPath}/queue/${key}`);
+    expect(taken.json<unknown>()).toEqual({ text: long });
+    const gone = await request("GET", `${threadPath}/queue/${key}`);
+    expect(gone.statusCode).toBe(409);
+    expect(gone.json()).toMatchObject({
+      error: { code: "message-not-waiting", message: "Message not found." },
+    });
+    const running = await request("DELETE", `${threadPath}/queue/${message.key}`);
+    expect(running.statusCode).toBe(409);
+    expect(running.json()).toMatchObject({
+      error: { code: "message-not-waiting", message: "Message already sent." },
+    });
+    const repeated = await request("DELETE", `${threadPath}/queue/${key}`);
+    expect(repeated.json<unknown>()).toEqual({ text: long });
 
     const stopped = await request("POST", `${nestPath()}/threads/${thread.id}/stop`);
     expect(stopped.json<unknown>()).toEqual({ turnId: started.turn.id });
