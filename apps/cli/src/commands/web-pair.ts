@@ -2,8 +2,10 @@ import {
   accessStateFolder,
   checkHomeOwner,
   createPairing,
+  createSecret,
   hasSignedInBrowser,
   lastSignInAddress,
+  proveProgramKey,
   requireHomePath,
   type NidoCopy,
 } from "@nido/core";
@@ -14,6 +16,9 @@ import { webPortChoices } from "./web-plan.js";
 export const NO_BROWSER_LINE = () =>
   `No browser is signed in. Run \`${command("nido web pair")}\` to add one.`;
 
+const OTHER_SIGN_INS =
+  "the Web app may be using a different copy of Nido, account, or Home. Check that they match. If you just updated, restart the Web app and run `nido web pair` again.";
+
 export type WebPairOptions = { port?: string };
 
 export type WebPairDeps = {
@@ -22,7 +27,10 @@ export type WebPairDeps = {
   isTerminal: boolean;
   callerId: number | null;
   trustedHosts(copy: NidoCopy): string[];
-  isNidoAt(port: number): Promise<boolean>;
+  /** Return null if the health check fails. Older versions can reply without a proof. */
+  askNido(port: number, challenge: string): Promise<{ proof: string | null } | null>;
+  /** Terminal width in characters, if known. */
+  columns: number | undefined;
   print(line: string): void;
   printError(line: string): void;
   setExitCode(code: number): void;
@@ -40,7 +48,8 @@ export async function noBrowserLine(
 
 export async function runWebPair(options: WebPairOptions, deps: WebPairDeps): Promise<void> {
   const refuse = (reason: string) => {
-    deps.printError(danger(`Unable to add a browser: ${reason}`));
+    const line = reason.startsWith("Unable to") ? reason : `Unable to add a browser: ${reason}`;
+    deps.printError(danger(line));
     deps.setExitCode(1);
   };
   try {
@@ -63,8 +72,9 @@ export async function runWebPair(options: WebPairOptions, deps: WebPairDeps): Pr
       deps.setExitCode(1);
       return;
     }
-    const port = await firstNidoPort(choices.ports, deps.isNidoAt);
-    if (port === null) {
+    const found = await findNido(choices.ports, folder, deps.askNido);
+    if (found === "other-sign-ins") return refuse(OTHER_SIGN_INS);
+    if (found === null) {
       return refuse(
         copy.installed
           ? "the Web app didn't respond. Run `nido web restart` if the service is installed, or start `nido web` in another terminal."
@@ -74,11 +84,11 @@ export async function runWebPair(options: WebPairOptions, deps: WebPairDeps): Pr
 
     const address =
       (options.port === undefined && (await outsideAddress(folder, copy, deps))) ||
-      `http://127.0.0.1:${port}`;
+      `http://127.0.0.1:${found}`;
     const pairing = await createPairing(folder);
     // The browser leaves the fragment out of the initial request and the tunnel's access log.
     const link = `${address}/signin#${pairing.link}`;
-    const qrCode = linkQrCode(link);
+    const qrCode = linkQrCode(link, deps.columns);
     if (qrCode) deps.print(qrCode);
     deps.print(qrCode ? "Scan the QR code or open the link below" : "Open the link below");
     deps.print(accent(link));
@@ -92,12 +102,21 @@ export async function runWebPair(options: WebPairOptions, deps: WebPairDeps): Pr
   }
 }
 
-async function firstNidoPort(
+/** A Web app can answer the health check but use a different sign-in folder. */
+async function findNido(
   ports: readonly number[],
-  isNidoAt: WebPairDeps["isNidoAt"],
-): Promise<number | null> {
-  for (const port of ports) if (await isNidoAt(port)) return port;
-  return null;
+  folder: string,
+  askNido: WebPairDeps["askNido"],
+): Promise<number | "other-sign-ins" | null> {
+  let answered = false;
+  for (const port of ports) {
+    const challenge = createSecret();
+    const answer = await askNido(port, challenge);
+    if (!answer) continue;
+    if (answer.proof === (await proveProgramKey(folder, challenge))) return port;
+    answered = true;
+  }
+  return answered ? "other-sign-ins" : null;
 }
 
 async function outsideAddress(

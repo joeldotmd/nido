@@ -529,7 +529,10 @@ export function createCli(deps: CliDeps) {
 
   cli
     .command("web [action]", "Run the API and the Web app here, until Ctrl+C")
-    .option("--port <n>", "Use this port. Fails if it's taken.")
+    .option(
+      "--port <n>",
+      "Run `nido web` on this port or fail if it's taken. For `nido web pair`, use the running Web app's port.",
+    )
     .example("nido web")
     .example("nido web --port 6441")
     .example("nido web install")

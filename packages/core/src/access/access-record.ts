@@ -23,9 +23,13 @@ export async function recordAccess(
   await prepareAccessFolder(folder);
   const size = await stat(record).then(
     (file) => file.size,
-    () => 0,
+    () => null,
   );
-  if (size > MAX_RECORD_BYTES) await rename(record, olderRecord);
+  if (size !== null && size > MAX_RECORD_BYTES) await rename(record, olderRecord);
+  if (size === null || size > MAX_RECORD_BYTES) {
+    // Create the record with private permissions unless another process created it first.
+    await nodeFileSystem.writeTextExclusive!(record, "", 0o600).catch(() => undefined);
+  }
   await nodeFileSystem.appendText!(
     record,
     `${JSON.stringify({ at: new Date(now).toISOString(), ...event })}\n`,

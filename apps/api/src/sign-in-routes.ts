@@ -1,10 +1,17 @@
 import { browserName, type Access } from "@nido/core";
 import type { FastifyInstance } from "fastify";
-import { requestHost, signInOrigin, visitorOf } from "./request-address.js";
+import { isThisComputer, requestHost, signInOrigin, visitorOf } from "./request-address.js";
 import { routeAction } from "./route-actions.js";
 import { sessionCookie } from "./session-cookie.js";
 
 const proof = { type: "string", minLength: 1, maxLength: 100 } as const;
+
+const healthSchema = {
+  querystring: {
+    type: "object",
+    properties: { challenge: { type: "string", pattern: "^[\\w-]{43}$" } },
+  },
+} as const;
 
 const signInSchema = {
   body: {
@@ -33,7 +40,15 @@ const REFUSED = {
 } as const;
 
 export async function registerSignInRoutes(app: FastifyInstance, access: Access): Promise<void> {
-  app.get("/v1/health", routeAction("open.health"), async () => ({ status: "ok" }));
+  app.get<{ Querystring: { challenge?: string } }>(
+    "/v1/health",
+    { ...routeAction("open.health"), schema: healthSchema },
+    async ({ query: { challenge }, headers }) => ({
+      status: "ok",
+      ...(challenge !== undefined &&
+        isThisComputer(headers) && { proof: await access.proveProgramKey(challenge) }),
+    }),
+  );
 
   app.post<{ Body: { link: string } | { code: string } }>(
     "/v1/sign-in",

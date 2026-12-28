@@ -20,6 +20,7 @@
     "@nido/core": "workspace:*",
     "@nido/daemon": "workspace:*",
     "cac": "^7.0.0",
-    "picocolors": "^1.1.1"
+    "picocolors": "^1.1.1",
+    "uqr": "0.1.3"
   }
 }

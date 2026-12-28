@@ -11,12 +11,12 @@ import {
 } from "./access-state.js";
 import { createCodeTries, TRIES_PAUSE_MS } from "./code-tries.js";
 import { usePairing, type PairingProof } from "./pairing.js";
-import { isProgramKey, readProgramKey } from "./program-key.js";
+import { isProgramKey, proveProgramKey, readProgramKey } from "./program-key.js";
 
 export const SESSION_UNUSED_LIMIT_MS = 30 * 24 * 60 * 60_000;
 const SAVE_USE_AFTER_MS = 60_000;
 const RENEW_COOKIE_AFTER_MS = 24 * 60 * 60_000;
-const RECORDED_TRIES_PER_HOUR = 60;
+const RECORDED_TRIES_PER_HOUR = 10;
 const HOUR_MS = 60 * 60_000;
 
 /** The visitor groups code attempts. The origin and Host can differ behind a proxy. */
@@ -42,6 +42,7 @@ export type Access = {
   use(session: BrowserSession): { renewCookie: boolean };
   signedInIds(): Promise<ReadonlySet<string>>;
   isProgramKey(given: string): Promise<boolean>;
+  proveProgramKey(challenge: string): Promise<string>;
   saveUses(): Promise<void>;
 };
 
@@ -205,6 +206,7 @@ export async function openAccess(
     },
 
     isProgramKey: (given) => isProgramKey(folder, given),
+    proveProgramKey: (challenge) => proveProgramKey(folder, challenge),
     async saveUses() {
       await saving;
       await saveUses();

@@ -81,7 +81,8 @@ export function webPair(options: WebPairOptions): Promise<void> {
     isTerminal: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     callerId: process.getuid?.() ?? null,
     trustedHosts: (copy) => readTrustedHosts(copy, process.env),
-    isNidoAt: (port) => answers(`http://127.0.0.1:${port}/v1/health`),
+    askNido,
+    columns: process.stdout.columns,
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
     setExitCode: (code) => {
@@ -134,6 +135,20 @@ export async function answers(url: string): Promise<boolean> {
     (response) => response.ok,
     () => false,
   );
+}
+
+async function askNido(port: number, challenge: string): Promise<{ proof: string | null } | null> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/health?challenge=${challenge}`, {
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return null;
+    const body: unknown = await response.json().catch(() => null);
+    const proof = typeof body === "object" && body !== null && "proof" in body ? body.proof : null;
+    return { proof: typeof proof === "string" ? proof : null };
+  } catch {
+    return null;
+  }
 }
 
 const sleep = (ms: number) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));

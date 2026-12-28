@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accessStateFolder, createPairing, openAccess } from "@nido/core";
+import { accessStateFolder, createPairing, openAccess, proveProgramKey } from "@nido/core";
 import { temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
 import { configureCliColor } from "../ui/style.js";
 import { noBrowserLine, runWebPair, type WebPairDeps, type WebPairOptions } from "./web-pair.js";
@@ -25,6 +25,11 @@ beforeEach(async () => {
 });
 afterEach(() => rm(base, { recursive: true, force: true }));
 
+/** Simulate a Web app that uses this sign-in folder. */
+const reads =
+  (folder: string): WebPairDeps["askNido"] =>
+  async (_port, challenge) => ({ proof: await proveProgramKey(folder, challenge) });
+
 async function pair(options: WebPairOptions = {}, overrides: Partial<WebPairDeps> = {}) {
   const result = { out: [] as string[], err: [] as string[], exitCode: 0 };
   await runWebPair(options, {
@@ -33,7 +38,9 @@ async function pair(options: WebPairOptions = {}, overrides: Partial<WebPairDeps
     isTerminal: true,
     callerId: process.getuid?.() ?? null,
     trustedHosts: () => [],
-    isNidoAt: async () => true,
+    askNido: reads(folder),
+    // Keep the link first unless the test needs the QR code.
+    columns: 20,
     print: (line) => result.out.push(line),
     printError: (line) => result.err.push(line),
     setExitCode: (code) => {
@@ -80,6 +87,13 @@ describe("nido web pair", () => {
     expect(await noBrowserLine(home, env)).toBe(null);
   });
 
+  test("draws the QR code above the link when the window is wide enough", async () => {
+    const { out } = await pair({}, { columns: 80 });
+    expect(out[0]).toContain("█");
+    expect(out[1]).toBe("Scan the QR code or open the link below");
+    expect(out[2]).toMatch(LINK);
+  });
+
   test("uses the address other devices reach, and the last one signed in there", async () => {
     const trustedHosts = () => [".tunnel.example", "nido.example.com"];
     expect(linkIn((await pair({}, { trustedHosts })).out).address).toBe("https://nido.example.com");
@@ -92,23 +106,29 @@ describe("nido web pair", () => {
     expect(linkIn((await pair()).out).address).toBe("http://127.0.0.1:6436");
   });
 
-  test("in a checkout, uses the port that answers, or --port", async () => {
+  test("skips a Web app with a different key and honors --port", async () => {
     const copy = async () => ({ folder: "/checkout", installed: false });
-    const isNidoAt = async (port: number) => port === 6442 || port === 7001;
-    const found = await pair({}, { copy, isNidoAt });
+    // The Web app on port 6441 serves another Home.
+    const askNido: WebPairDeps["askNido"] = async (port, challenge) => {
+      if (port === 6441) return { proof: "another key's" };
+      return port === 6442 || port === 7001 ? reads(folder)(port, challenge) : null;
+    };
+    const found = await pair({}, { copy, askNido });
     expect(linkIn(found.out).address).toBe("http://127.0.0.1:6442");
     const given = await pair(
       { port: "7001" },
-      { copy, isNidoAt, trustedHosts: () => ["nido.example.com"] },
+      { copy, askNido, trustedHosts: () => ["nido.example.com"] },
     );
     expect(linkIn(given.out).address).toBe("http://127.0.0.1:7001");
   });
 
-  test("makes nothing without a terminal, for another account, or when nothing answers", async () => {
+  test("creates no pairing if the terminal, owner, port, or key check fails", async () => {
     const refused = [
       await pair({}, { isTerminal: false }),
       ...(process.platform === "win32" ? [] : [await pair({}, { callerId: 424242 })]),
-      await pair({}, { isNidoAt: async () => false }),
+      await pair({}, { askNido: async () => null }),
+      await pair({}, { askNido: async () => ({ proof: null }) }),
+      await pair({}, { askNido: reads(join(base, "other")) }),
       await pair({ port: "abc" }),
     ];
     for (const { out, err, exitCode } of refused) {

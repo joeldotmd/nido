@@ -33,9 +33,12 @@ export function signInOrigin(headers: Headers): string | null {
   const site = headers["sec-fetch-site"];
   if (origin === undefined || origin.length > MAX_ADDRESS_LENGTH) return null;
   // A proxy can rewrite Host. When available, use the browser's same-origin check.
-  if (site !== undefined) return site === "same-origin" ? origin : null;
   try {
-    return new URL(origin).host === requestHost(headers) ? origin : null;
+    const page = new URL(origin);
+    // Later requests must match this Origin exactly.
+    if (page.origin !== origin) return null;
+    if (site !== undefined) return site === "same-origin" ? origin : null;
+    return page.host === requestHost(headers) ? origin : null;
   } catch {
     return null;
   }
@@ -45,5 +48,19 @@ export function visitorOf(headers: Headers): string {
   if (isThisComputer(headers)) return "this computer";
   // The tunnel appends the visitor's address. Earlier entries can come from the visitor.
   const last = [headers["x-forwarded-for"]].flat().join(",").split(",").at(-1)?.trim() ?? "";
-  return isIP(last) === 0 ? "unknown" : last;
+  const version = isIP(last);
+  if (version === 0) return "unknown";
+  return version === 6 ? ipv6Network(last) : last;
+}
+
+/** Changing addresses within a /64 must not reset the code attempt limit. */
+function ipv6Network(address: string): string {
+  const short = new URL(`http://[${address.split("%")[0]}]`).hostname.slice(1, -1);
+  // Count IPv4-mapped addresses separately. They all share the same /64.
+  if (short.startsWith("::ffff:")) return short;
+  const [start = "", end] = short.split("::");
+  const groups = start === "" ? [] : start.split(":");
+  const last = end ? end.split(":") : [];
+  while (end !== undefined && groups.length + last.length < 8) groups.push("0");
+  return `${[...groups, ...last].slice(0, 4).join(":")}::/64`;
 }

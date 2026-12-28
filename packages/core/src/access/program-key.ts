@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { writeTextFileAtomic } from "../filesystem/atomic-write.js";
 import { isMissingPathError } from "../filesystem/file-errors.js";
@@ -45,6 +46,12 @@ async function writeProgramKey(folder: string): Promise<string> {
   await prepareAccessFolder(folder);
   await writeTextFileAtomic(accessPlaces(folder).programKey, `${key}\n`, { tempMode: 0o600 });
   return key;
+}
+
+/** Prove that the API and CLI share a key without sending it over HTTP. */
+export async function proveProgramKey(folder: string, challenge: string): Promise<string> {
+  const key = await readProgramKey(folder);
+  return createHmac("sha256", key).update(`nido-sign-ins:${challenge}`).digest("base64url");
 }
 
 /** Rechecks file permissions on each request so a running API notices an exposed key. */

@@ -14,8 +14,6 @@ declare module "fastify" {
   }
 }
 
-const MAX_TOKENS = 4;
-
 const isApiPath = (url: string) => /^\/v1(?:[/?]|$)/.test(url);
 
 async function isNidoProgram(request: FastifyRequest, access: Access): Promise<boolean> {
@@ -34,7 +32,8 @@ async function findSender(
 ): Promise<Found> {
   if (await isNidoProgram(request, access)) return { kind: "nido-program" };
   const host = requestHost(request.headers);
-  for (const token of sessionTokens(request.headers.cookie, host).slice(0, MAX_TOKENS)) {
+  // A page on another port can set cookies with the same name ahead of the session cookie.
+  for (const token of sessionTokens(request.headers.cookie, host)) {
     const session = await access.sessionFor(token, host);
     if (!session) continue;
     if (!isFromOwnPage(request.method, request.headers, session.origin)) return "other-address";

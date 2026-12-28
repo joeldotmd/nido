@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +9,8 @@ import { createApiApp, type CreateApiAppOptions } from "../app.js";
 /** The API with a sign-in of its own, whose requests carry the key Nido's programs use. */
 export async function createSignedInApp(options: CreateApiAppOptions): Promise<FastifyInstance> {
   const accessFolder = await mkdtemp(join(tmpdir(), "nido-access-"));
+  // Clean up at exit even if the test never closes the app.
+  process.once("exit", () => rmSync(accessFolder, { recursive: true, force: true }));
   const app = await createApiApp({ ...options, accessFolder });
   const authorization = `Bearer ${await readProgramKey(accessFolder)}`;
   const inject = app.inject.bind(app) as (request: InjectOptions) => ReturnType<typeof app.inject>;

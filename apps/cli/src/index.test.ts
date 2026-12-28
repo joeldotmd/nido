@@ -207,7 +207,9 @@ describe("@nido/cli", () => {
     expect(help).toContain(
       "Usage:\n  nido web [--port <n>]\n  nido web <install|status|stop|restart|uninstall>",
     );
-    expect(help).toContain("--port <n>      Use this port. Fails if it's taken.");
+    expect(help).toContain(
+      "--port <n>      Run `nido web` on this port or fail if it's taken. For `nido web pair`, use the running Web app's port.",
+    );
     expect(help).toContain("Examples:\n  nido web\n  nido web --port 6441\n  nido web install");
   });
 

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPairing, readProgramKey } from "@nido/core";
+import { createPairing, proveProgramKey, readProgramKey } from "@nido/core";
 import { buildSampleHome, type SampleHome } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
@@ -118,6 +118,12 @@ describe("the route list", () => {
     }
   });
 
+  it("allows only public or read actions on GET and HEAD routes", () => {
+    const reads = routes.filter(({ method }) => method === "GET" || method === "HEAD");
+    const states = new Set(reads.map(({ action }) => action));
+    expect([...states].filter((action) => !/^open\.|\.read$/.test(action ?? ""))).toEqual([]);
+  });
+
   it("changes nothing in the Home on any GET", async () => {
     const nest = home.nests[0]!;
     const headers = {
@@ -230,6 +236,14 @@ describe("signing in", () => {
 });
 
 describe("a session's address", () => {
+  it("finds a valid session after many invalid cookies with the same name", async () => {
+    const cookie = await cookieAt(LOCAL_ORIGIN);
+    const name = cookie.split("=")[0]!;
+    const junk = Array.from({ length: 40 }, (_, i) => `${name}=junk${i}; __Host-${name}=junk${i}`);
+    const answer = await settings({ host: LOCAL, cookie: [...junk, cookie].join("; ") });
+    expect(answer.statusCode).toBe(200);
+  });
+
   let local: string;
   beforeEach(async () => {
     local = await cookieAt(LOCAL_ORIGIN);
@@ -293,6 +307,18 @@ describe("a session's address", () => {
 });
 
 describe("the key for Nido's own programs", () => {
+  it("answers challenges only for loopback hosts without exposing the key", async () => {
+    const challenge = "c".repeat(43);
+    const ask = (host: string, text = challenge) =>
+      app.inject({ url: `/v1/health?challenge=${text}`, headers: { host } });
+    expect((await ask(LOCAL)).json<object>()).toEqual({
+      status: "ok",
+      proof: await proveProgramKey(accessFolder, challenge),
+    });
+    expect((await ask(TUNNEL)).json<object>()).toEqual({ status: "ok" });
+    expect((await ask(LOCAL, "short")).statusCode).toBe(400);
+  });
+
   it("works only on this computer, and never for a page", async () => {
     const authorization = `Bearer ${await readProgramKey(accessFolder)}`;
     expect((await settings({ host: LOCAL, authorization })).statusCode).toBe(200);
