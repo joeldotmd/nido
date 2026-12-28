@@ -701,6 +701,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.chats.dictate": {
+    title: "Dictate message",
+    keywords: ["dictate", "microphone", "mic", "voice", "speech"],
+    default: { library: "hugeicons", name: "Mic01Icon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.chats.mode": {
     title: "Permission mode",
     keywords: ["permission", "mode", "agent", "shield"],

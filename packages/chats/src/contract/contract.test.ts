@@ -4,6 +4,7 @@ import {
   type AgentInstallEvent,
   AgentInstallAnswerSchema,
   AgentInstallEventSchema,
+  SpeechAnswerSchema,
   AgentListAnswerSchema,
   AgentOptionsAnswerSchema,
   ChangeThreadBodySchema,
@@ -39,6 +40,7 @@ import {
 import {
   isAgentInstallAnswer,
   isAgentOptionsAnswer,
+  isSpeechAnswer,
   isAgentInstallEvent,
   isAgentListAnswer,
   isChatsEvent,
@@ -374,6 +376,27 @@ const cases: Case[] = [
       recent: [{ agent: "claude-code", model: "opus", effort: null }],
     },
     guard: isAgentOptionsAnswer,
+  },
+  {
+    name: "speech answer",
+    schema: SpeechAnswerSchema,
+    value: {
+      supported: true,
+      inUse: "sample-model",
+      models: [
+        {
+          id: "sample-model",
+          name: "Sample",
+          maker: "Sample",
+          license: "MIT",
+          credit: null,
+          downloadBytes: 0,
+          languages: ["English"],
+          state: "installed",
+        },
+      ],
+    },
+    guard: isSpeechAnswer,
   },
   ...installEvents.map((event) => ({
     name: `${event.type} ${"step" in event ? event.step.kind : event.end.kind} event`,

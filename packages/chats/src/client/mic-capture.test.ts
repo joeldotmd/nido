@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import { microphoneProblem, openMicrophone } from "./mic-capture";
+import { loudness, microphoneProblem, openMicrophone } from "./mic-capture";
 
 void mock.module("./pcm-worklet?worker&url", () => ({ default: "worklet.js" }));
 
@@ -55,6 +55,15 @@ test("checks page security and browser support before requesting microphone acce
   expect(microphoneProblem()).toBe("not-supported");
 });
 
+test("scales microphone loudness from 0 to 1", () => {
+  const tone = (peak: number) =>
+    Float32Array.from({ length: 1_024 }, (_, at) => peak * Math.sin(at / 5));
+  expect(loudness(tone(0))).toBe(0);
+  expect(loudness(tone(0.001))).toBe(0);
+  expect(loudness(tone(0.05))).toBeWithin(0.4, 0.7);
+  expect(loudness(tone(1))).toBe(1);
+});
+
 /** A stand-in for a browser with a working microphone. */
 function recording({ flushes = true, loads = true } = {}) {
   const log: string[] = [];
@@ -77,6 +86,7 @@ function recording({ flushes = true, loads = true } = {}) {
         },
       };
       createMediaStreamSource = () => ({ connect: () => {} });
+      createAnalyser = () => ({ fftSize: 0, getFloatTimeDomainData: () => {} });
       resume = async () => {};
       close = async () => void log.push("closed");
     },

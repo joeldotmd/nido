@@ -36,6 +36,7 @@ import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { useShortcutHint } from "../nido/keyboard-shortcuts";
 import { useChatsHost } from "./screens-host";
+import { useDictation } from "./use-dictation";
 import { newChatDraft, useDraft } from "./use-draft";
 import { useNextMode } from "./use-next-mode";
 
@@ -211,6 +212,7 @@ export function NewChat({
   }, []);
 
   const draft = useDraft(newChatDraft(nest.id));
+  const dictation = useDictation(draft.appendWords);
   const send = async () => {
     if (folder === null || choice === null) return;
     const { agent, model, effort } = choice;
@@ -304,6 +306,7 @@ export function NewChat({
                   </>
                 ) : null
               }
+              dictation={dictation}
               notice={mode?.risky && agentShortName ? bypassingWords(agentShortName) : null}
               text={draft.text}
               onTextChange={draft.setText}

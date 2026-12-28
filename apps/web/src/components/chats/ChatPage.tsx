@@ -42,6 +42,7 @@ import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
+import { useDictation } from "./use-dictation";
 import { useDraft } from "./use-draft";
 import { useFollowReply } from "./use-follow-reply";
 import { useNextMode } from "./use-next-mode";
@@ -121,6 +122,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const draft = useDraft(chatId);
   const outbox = useOutbox(nest.id, host, chatId);
   const waiting = useWaiting(host, chatId, timeline, draft, boxRef, outbox);
+  const dictation = useDictation(draft.appendWords);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
@@ -268,6 +270,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                     </>
                   }
                   pickerError={choiceError}
+                  dictation={dictation}
                   notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
                   onSend={() =>
                     draft.send(async (message) => {

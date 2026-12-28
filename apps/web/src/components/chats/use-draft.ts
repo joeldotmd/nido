@@ -1,4 +1,4 @@
-import { newMessageKey } from "@nido/chats/client";
+import { joinWords, newMessageKey } from "@nido/chats/client";
 import { isRecord } from "@nido/ui";
 import { useMemo, useSyncExternalStore } from "react";
 import { readStored, removeStored, writeStored } from "@/lib/browser-storage";
@@ -88,6 +88,9 @@ export function useDraft(id: string) {
       setText: (next: string) => write(id, { ...read(id), text: next }),
       /** Include any spaces or line breaks in `more`. */
       append: (more: string) => write(id, { ...read(id), text: read(id).text + more }),
+      /** Read the latest draft because transcription can finish after the chat closes. */
+      appendWords: (words: string) =>
+        write(id, { ...read(id), text: joinWords(read(id).text, words) }),
       clear: () => write(id, empty),
       /**
        * Clear the draft on success only if the text still matches what we sent.

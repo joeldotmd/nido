@@ -23,19 +23,28 @@ export type DictationProblem =
 export type DictationState = {
   /** While asking, we wait for microphone access. While starting, we record as the model loads. */
   phase: "idle" | "asking" | "starting" | "listening" | "finishing";
-  /** If dictation fails, the text so far stays available. */
+  /** Words transcribed so far. Empty again when dictation ends. */
   text: string;
+  /** Show a placeholder after the text if a transcription request takes more than 1s. */
+  late: boolean;
   problem: DictationProblem | null;
 };
 
 export type DictationOptions = {
   transport: DictationTransport;
+  /** Check the page before loading the model so an unsupported page never starts a session. */
+  microphoneProblem(): MicrophoneProblem | null;
   openMicrophone(handlers: MicrophoneHandlers): Promise<Microphone>;
   onChange(state: DictationState): void;
+  /**
+   * Pass any transcribed words to the draft once, even on failure. Discard skips this callback.
+   */
+  onEnd(text: string): void;
 };
 
 /** At 16 kHz, 30s of 16-bit samples fits under the 1 MB request limit. */
 const mostSamples = 30 * ChatsLimits.speechSampleRate;
+const lateMs = 1_000;
 
 /** Each start gets a distinct object so late replies from earlier runs can be ignored. */
 type Run = {
@@ -47,7 +56,7 @@ type Run = {
   sending: Promise<void> | null;
 };
 
-const idle: DictationState = { phase: "idle", text: "", problem: null };
+const idle: DictationState = { phase: "idle", text: "", late: false, problem: null };
 
 export class Dictation {
   #state = idle;
@@ -59,8 +68,15 @@ export class Dictation {
     return this.#state;
   }
 
+  /** Microphone level from 0 (silence) to 1 (loudest). */
+  level(): number {
+    return this.#run?.mic?.level() ?? 0;
+  }
+
   async start(): Promise<void> {
     if (this.#run) return;
+    const problem = this.options.microphoneProblem();
+    if (problem) return this.#set({ ...idle, problem: { kind: "microphone", problem } });
     const run: Run = {
       mic: null,
       session: null,
@@ -70,42 +86,46 @@ export class Dictation {
       sending: null,
     };
     this.#run = run;
-    this.#set({ phase: "asking", text: "", problem: null });
+    this.#set({ ...idle, phase: "asking" });
     run.opening = this.#openSession(run);
     await Promise.all([this.#openMicrophone(run), run.opening]);
   }
 
-  /** Waits for the model if needed and returns the text through the last recorded sample. */
-  async stop(): Promise<string> {
+  /**
+   * Waits for the model and returns the text through the last recorded sample.
+   * Returns null on failure or discard, or if dictation is already ending or idle.
+   */
+  async stop(): Promise<string | null> {
     const run = this.#run;
-    if (!run || this.#state.phase === "finishing") return this.#state.text;
+    if (!run || this.#state.phase === "finishing") return null;
     // Before the microphone opens, there's no recording to finish.
     if (!run.mic) return this.#end(run, null);
     return this.#finish(run, null);
   }
 
-  async #finish(run: Run, problem: DictationProblem | null): Promise<string> {
+  async #finish(run: Run, problem: DictationProblem | null): Promise<string | null> {
     this.#set({ phase: "finishing" });
     await run.mic?.stop();
     await run.opening;
     while (this.#run === run && (run.sending || run.pieces.length > 0)) await this.#send(run);
-    if (this.#run !== run || run.session === null) return this.#state.text;
+    if (this.#run !== run || run.session === null) return null;
     try {
-      const { text } = await this.options.transport.finish(run.session);
-      if (this.#run !== run) return this.#state.text;
+      const { text } = await this.#answer(run, this.options.transport.finish(run.session));
+      if (this.#run !== run) return null;
       run.session = null;
       this.#add(text);
       return this.#end(run, problem);
     } catch (error) {
-      return this.#end(run, { kind: "server", error });
+      if (this.#run === run) this.#end(run, { kind: "server", error });
+      return null;
     }
   }
 
   /** Discards both the recording and the text so far. */
   cancel(): void {
     if (!this.#run) return;
+    this.#state = idle;
     this.#end(this.#run, null);
-    this.#set(idle);
   }
 
   async #openMicrophone(run: Run): Promise<void> {
@@ -169,7 +189,8 @@ export class Dictation {
   async #sendAll(run: Run, session: string): Promise<void> {
     try {
       while (this.#run === run && run.pieces.length > 0) {
-        const { text } = await this.options.transport.sound(session, new Blob(take(run.pieces)));
+        const sound = new Blob(take(run.pieces));
+        const { text } = await this.#answer(run, this.options.transport.sound(session, sound));
         if (this.#run === run) this.#add(text);
       }
     } catch (error) {
@@ -177,16 +198,30 @@ export class Dictation {
     }
   }
 
+  async #answer(run: Run, answer: Promise<{ text: string }>): Promise<{ text: string }> {
+    const timer = setTimeout(() => {
+      if (this.#run === run) this.#set({ late: true });
+    }, lateMs);
+    try {
+      return await answer;
+    } finally {
+      clearTimeout(timer);
+      if (this.#run === run && this.#state.late) this.#set({ late: false });
+    }
+  }
+
   #add(text: string): void {
-    if (text) this.#set({ text: [this.#state.text, text].filter(Boolean).join(" ") });
+    if (text) this.#set({ text: joinWords(this.#state.text, text) });
   }
 
   #end(run: Run, problem: DictationProblem | null): string {
     this.#run = null;
     void run.mic?.stop();
     if (run.session !== null) void this.#forget(run.session);
-    this.#set({ phase: "idle", problem });
-    return this.#state.text;
+    const { text } = this.#state;
+    if (text) this.options.onEnd(text);
+    this.#set({ ...idle, problem });
+    return text;
   }
 
   async #forget(id: string): Promise<void> {
@@ -197,6 +232,16 @@ export class Dictation {
     this.#state = { ...this.#state, ...change };
     this.options.onChange(this.#state);
   }
+}
+
+/**
+ * Use the same spacing in the preview and the draft. Add a space between nonempty parts unless
+ * the first already ends in whitespace.
+ */
+export function joinWords(before: string, words: string): string {
+  return before === "" || words === "" || /\s$/.test(before)
+    ? before + words
+    : `${before} ${words}`;
 }
 
 /** Combine queued pieces into one request, leaving any excess for the next one. */

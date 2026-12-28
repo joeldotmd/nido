@@ -79,6 +79,7 @@ export {
 } from "./todo-list";
 export {
   Dictation,
+  joinWords,
   type DictationOptions,
   type DictationProblem,
   type DictationState,
