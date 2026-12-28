@@ -121,7 +121,8 @@ export async function walkFiles(
     // An empty `.git` can still resolve to the enclosing repository.
     if (root === folder.repository.root) return folder;
     if (root === null) return { ...folder, repository: NO_REPOSITORY, ignored: false };
-    const ignored = await git.ignoredPathSnapshot(root);
+    // A damaged index can prevent Git from reporting ignored paths.
+    const ignored = await git.ignoredPathSnapshot(root).catch(() => new Set<string>());
     return {
       ...folder,
       repository: { root, ignored },

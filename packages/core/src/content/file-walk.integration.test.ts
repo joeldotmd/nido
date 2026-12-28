@@ -246,6 +246,14 @@ describe("repository ignore rules", () => {
     expect(paths(await walk({ git: missing }))).toEqual(["app.log"]);
   });
 
+  test("continues listing when a nested repository has a damaged Git index", async () => {
+    await writeGitRepository(join(root, "app"));
+    await write("app/.git/index", "damaged");
+    await write("app/main.ts");
+    await write("z.ts");
+    expect(paths(await walk())).toEqual(["app", "app/main.ts", "z.ts"]);
+  });
+
   test("uses supplied ignored paths without querying any repository", async () => {
     await writeGitRepository(root);
     await writeGitRepository(join(root, "app"));
