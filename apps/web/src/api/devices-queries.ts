@@ -33,7 +33,7 @@ const isNewDeviceCode = (value: unknown): value is NewDeviceCode =>
 
 const isDeviceCodeStatus = (value: unknown): value is DeviceCodeStatus =>
   isRecord(value) &&
-  (value.status === "waiting" ||
+  ((value.status === "waiting" && typeof value.codeWorks === "boolean") ||
     value.status === "ended" ||
     (value.status === "used" && typeof value.browser === "string"));
 

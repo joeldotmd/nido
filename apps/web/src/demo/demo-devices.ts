@@ -14,7 +14,7 @@ export const demoDevices = (now = Date.now()): Device[] => [
   {
     id: "demo-firefox",
     browser: "Firefox on Linux",
-    lastUsedAt: now - 30 * HOUR_MS,
+    lastUsedAt: now - 24 * HOUR_MS - 60_000,
     current: false,
   },
 ];
@@ -32,7 +32,7 @@ export const demoDevicesHandlers = [
   http.delete("/v1/devices/:id", () => HttpResponse.json({})),
   http.post("/v1/devices/codes", () => HttpResponse.json(demoCode)),
   http.get("/v1/devices/codes/:id", () =>
-    HttpResponse.json({ status: "waiting" } satisfies DeviceCodeStatus),
+    HttpResponse.json({ status: "waiting", codeWorks: true } satisfies DeviceCodeStatus),
   ),
   http.delete("/v1/devices/codes/:id", () => HttpResponse.json({})),
 ];

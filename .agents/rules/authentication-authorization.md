@@ -23,11 +23,13 @@ Keep GET and HEAD read-only. `sign-in.integration.test.ts` checks the registered
 
 - **Browser.** Match the session token hash and the request's `Host`, including the port. Try every cookie with the expected name until a session matches. A page on another port can set more cookies with that name. For changes, require the exact saved `Origin` (scheme, hostname, and port). For GET and HEAD, reject a different `Origin` or a `Sec-Fetch-Site` other than `same-origin` or `none` with 403 `other-address`. Plain HTTP reads can omit both headers.
 - **Sign-in.** Require the exact serialized `Origin` (scheme, hostname, and any nondefault port). Reject paths and trailing slashes. If present, `Sec-Fetch-Site` must be `same-origin`. Otherwise the origin's host and port must match `Host`. A proxy can rewrite `Host`, so keep both values.
-- **Local program.** Accept `Authorization: Bearer <key>` only with a loopback `Host` and no `Origin`. Programs running as the owner, including agents started by Chats, can read the key and pair browsers.
+- **Local program.** Accept `Authorization: Bearer <key>` only with a loopback `Host` and no `Origin`. Programs running as the owner, including agents started by Chats, can read the key and run `nido web pair` locally.
 
 Keep `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`, and `frame-ancestors 'self'` on the raw response so streams get them too. A route with its own CSP replaces the default policy. Keep the frame header in place.
 
 ### Protecting sign-ins
+
+Require a signed-in browser for `POST /v1/devices/codes`. Return 403 `other-sender` for the API key. Check the session and save the code under the same file lock as sign-out. If sign-out removed the session first, return 401 `not-signed-in`. The CLI creates codes directly.
 
 Before the CLI creates a pairing, send a random challenge to `GET /v1/health`. Require proof that the API shares the CLI's program key. Never send the key or follow redirects. A valid reply doesn't identify the program listening on that port. Another local program can relay the challenge to the API. Check only the port specified by `--port`. Without it, check only 6436 for an installed copy.
 

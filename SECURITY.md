@@ -25,6 +25,8 @@ Serve nothing else under the same hostname, even on another port. Browsers send 
 
 Open **Settings › Devices** to see which browsers are signed in, add a device, or sign out a browser you no longer trust. Keep the QR code and 8-character code in the **Add a device** dialog private.
 
+Only a signed-in browser can request a code through the API. Otherwise, someone with a leaked API key could stay signed in after you replace the key. Programs with the key can still list browsers, sign them out, and cancel codes.
+
 Signing out a browser cancels its unused links and codes and closes its live update streams immediately. The API closes a stream within 30s if its browser session ends for any other reason or if the API key used to open it is replaced.
 
 On Unix, if other accounts could write to the sign-in folder, Nido signs all browsers out and replaces the local program key, even if the API restarts first.

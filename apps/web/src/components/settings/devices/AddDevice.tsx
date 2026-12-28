@@ -48,7 +48,8 @@ function DeviceCode({
   expiresAt,
   onExpired,
 }: {
-  code: string;
+  /** Null when only the QR code still works. */
+  code: string | null;
   link: string | null;
   expiresAt: number;
   onExpired: () => void;
@@ -68,10 +69,14 @@ function DeviceCode({
           <QrCodePicture code={qrCode} />
         </>
       )}
-      <p className="text-ui-sm">{qrCode ? "Or enter this code" : "Enter this code"}</p>
-      <p className="font-mono text-[1.5rem] leading-none tracking-[0.14em]">{code}</p>
+      {code !== null && (
+        <>
+          <p className="text-ui-sm">{qrCode ? "Or enter this code" : "Enter this code"}</p>
+          <p className="font-mono text-[1.5rem] leading-none tracking-[0.14em]">{code}</p>
+        </>
+      )}
       <div className="text-ui-xs text-muted-foreground">
-        <p>One-time use code</p>
+        {code !== null && <p>One-time use code</p>}
         <p>{expiresInText(left)}</p>
       </div>
     </div>
@@ -101,9 +106,14 @@ function AddDeviceBody({ onAdded }: { onAdded: (browser: string) => void }) {
         if (!gone) setState({ attempt, error: reason });
       },
     );
-    return () => {
-      gone = true;
+    const end = () => {
       if (madeId !== null) endDeviceCode(madeId);
+    };
+    window.addEventListener("pagehide", end);
+    return () => {
+      window.removeEventListener("pagehide", end);
+      gone = true;
+      end();
     };
   }, [attempt]);
 
@@ -113,8 +123,17 @@ function AddDeviceBody({ onAdded }: { onAdded: (browser: string) => void }) {
     if (usedBy !== null) added(usedBy);
   }, [usedBy]);
 
-  if (made && status?.status !== "ended" && expiredId !== made.id) {
-    return <DeviceCode key={made.id} {...made} onExpired={() => setExpiredId(made.id)} />;
+  const codeWorks = status?.status !== "waiting" || status.codeWorks;
+  const ended = status?.status === "ended" || (made?.link === null && !codeWorks);
+  if (made && !ended && expiredId !== made.id) {
+    return (
+      <DeviceCode
+        key={made.id}
+        {...made}
+        code={codeWorks ? made.code : null}
+        onExpired={() => setExpiredId(made.id)}
+      />
+    );
   }
   if (!made && !error) return <div aria-hidden className="h-24" />;
   return (

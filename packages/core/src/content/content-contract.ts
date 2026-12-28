@@ -877,10 +877,16 @@ export type DeviceList = { devices: Device[] };
 export type NewDeviceCode = {
   id: string;
   code: string;
-  /** Local programs have no browser origin to use for the link. */
+  /** Null on loopback because the QR code would point to the phone itself. */
   link: string | null;
   expiresInMs: number;
 };
 
 export type DeviceCodeStatus =
-  { status: "waiting" | "ended" } | { status: "used"; browser: string };
+  | {
+      status: "waiting";
+      /** False after 20 wrong guesses. Any link already shown still works. */
+      codeWorks: boolean;
+    }
+  | { status: "ended" }
+  | { status: "used"; browser: string };

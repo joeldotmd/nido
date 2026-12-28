@@ -311,13 +311,27 @@ describe("signing a browser out", () => {
     const { access, token } = await signedIn();
     const [device] = await access.devices();
     expect(device).toEqual({ id: expect.any(String), browser: "Chrome on Mac", lastUsedAt: time });
-    const { link } = await access.pair(device!.id);
+    const { link } = (await access.pair(device!.id))!;
     expect(await access.signOut(device!.id)).toBe(true);
     expect(await access.sessionFor(token, HOST)).toBe(null);
     expect((await access.signIn({ proof: { link }, ...from() })).status).toBe("wrong-link");
     expect(await access.devices()).toEqual([]);
     expect(await access.signOut(device!.id)).toBe(false);
     expect((await recorded()).map(({ event }) => event)).toContain("signed-out");
+  });
+
+  it("leaves no usable link when a browser requests a code during sign-out", async () => {
+    const { access } = await signedIn();
+    const { id } = (await access.devices())[0]!;
+    const [, ...made] = await Promise.all([access.signOut(id), access.pair(id), access.pair(id)]);
+    for (const pairing of made) {
+      if (!pairing) continue;
+      const answer = await access.signIn({ proof: { link: pairing.link }, ...from() });
+      expect(answer.status).toBe("wrong-link");
+    }
+    const recordedBefore = (await recorded()).length;
+    expect(await access.pair(id)).toBe(null);
+    expect(await recorded()).toHaveLength(recordedBefore);
   });
 
   it("isn't undone by a use counted before it", async () => {
@@ -330,25 +344,29 @@ describe("signing a browser out", () => {
 });
 
 describe("a code made for another device", () => {
-  it("says who used it, and that it ended when canceled, out of time or guessed at", async () => {
-    const access = await openAccess(folder, { now });
-    const first = await access.pair();
-    expect(await access.pairingStatus(first.id)).toEqual({ status: "waiting" });
+  it("tracks code status and keeps the link valid after 20 wrong guesses", async () => {
+    const { access } = await signedIn();
+    const { id } = (await access.devices())[0]!;
+    const pair = async () => (await access.pair(id))!;
+    const first = await pair();
+    expect(await access.pairingStatus(first.id)).toEqual({ status: "waiting", codeWorks: true });
     await access.signIn({ proof: { code: first.code }, ...from() });
     expect(await access.pairingStatus(first.id)).toEqual({
       status: "used",
       browser: "Chrome on Mac",
     });
-    const second = await access.pair();
+    const second = await pair();
     await access.endPairing(second.id);
     expect(await access.pairingStatus(second.id)).toEqual({ status: "ended" });
-    const third = await access.pair();
+    const third = await pair();
     time += PAIRING_MS;
     expect(await access.pairingStatus(third.id)).toEqual({ status: "ended" });
-    const fourth = await access.pair();
+    const fourth = await pair();
     for (let i = 0; i < 20; i += 1) {
       await access.signIn({ proof: { code: "AAAA-AAAA" }, ...from(`visitor ${i}`) });
     }
-    expect(await access.pairingStatus(fourth.id)).toEqual({ status: "ended" });
+    expect(await access.pairingStatus(fourth.id)).toEqual({ status: "waiting", codeWorks: false });
+    await access.signIn({ proof: { link: fourth.link }, ...from() });
+    expect((await access.pairingStatus(fourth.id)).status).toBe("used");
   });
 });

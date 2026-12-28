@@ -15,35 +15,53 @@ export const MAX_WRONG_CODES = 20;
 /** The link secret and printable code are available only when the pairing is made. */
 export type NewPairing = { id: string; link: string; code: string; expiresAt: number };
 
-/** Creates two ways to sign in once. Only their hashes go into the shared file. */
-export async function createPairing(
+/** The CLI creates a one-time link and code without a browser session. Only hashes go into the shared file. */
+export async function createPairing(folder: string, now: number = Date.now()): Promise<NewPairing> {
+  const pairing = newPairing(now);
+  await updateAccessState(folder, (state) => addPairing(state, pairing, now));
+  await recordAccess(folder, { event: "code-made" }, now);
+  return pairing;
+}
+
+/**
+ * Check the session and save the code under the same file lock as sign-out.
+ * Return null if sign-out removed the session first.
+ */
+export async function createPairingFrom(
   folder: string,
-  now: number = Date.now(),
-  madeBy?: string,
-): Promise<NewPairing> {
-  const pairing = {
+  madeBy: string,
+  now: number,
+): Promise<NewPairing | null> {
+  const pairing = newPairing(now);
+  const added = await updateAccessState(folder, (state) => {
+    if (!state.sessions.some(({ id }) => id === madeBy)) return false;
+    addPairing(state, pairing, now, madeBy);
+    return true;
+  });
+  if (!added) return null;
+  await recordAccess(folder, { event: "code-made", session: madeBy }, now);
+  return pairing;
+}
+
+function newPairing(now: number): NewPairing {
+  return {
     id: createId(),
     link: createSecret(),
     code: createSignInCode(),
     expiresAt: now + PAIRING_MS,
   };
-  await updateAccessState(folder, (state) => {
-    dropEndedPairings(state, now);
-    state.pairings.push({
-      id: pairing.id,
-      linkHash: hashSecret(pairing.link),
-      codeHash: hashSecret(normalizeSignInCode(pairing.code)),
-      expiresAt: pairing.expiresAt,
-      wrongCodes: 0,
-      ...(madeBy !== undefined && { madeBy }),
-    });
+}
+
+function addPairing(state: AccessState, pairing: NewPairing, now: number, madeBy?: string): void {
+  dropEndedPairings(state, now);
+  state.pairings.push({
+    id: pairing.id,
+    linkHash: hashSecret(pairing.link),
+    codeHash: hashSecret(normalizeSignInCode(pairing.code)),
+    expiresAt: pairing.expiresAt,
+    wrongCodes: 0,
+    ...(madeBy !== undefined && { madeBy }),
   });
-  await recordAccess(
-    folder,
-    { event: "code-made", ...(madeBy !== undefined && { session: madeBy }) },
-    now,
-  );
-  return pairing;
 }
 
 /** Removes expired pairings from the caller's state before it is saved. */

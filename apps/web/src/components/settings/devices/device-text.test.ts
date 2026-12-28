@@ -11,10 +11,14 @@ describe("lastActiveText", () => {
     [-5 * MINUTE, "Active 1m ago"],
     [59 * MINUTE, "Active 59m ago"],
     [2 * HOUR, "Active 2h ago"],
+    [23 * HOUR, "Active 23h ago"],
     [DAY, "Active yesterday"],
+    [34 * HOUR, "Active yesterday"],
+    [47 * HOUR, "Active 2d ago"],
     [5 * DAY, "Active 5d ago"],
-  ])("%i ms after its last use", (ago, text) => {
-    expect(lastActiveText(100 * DAY - ago, 100 * DAY)).toBe(text);
+  ])("formats a time difference of %ims as “%s”", (ago, text) => {
+    const now = new Date(2026, 6, 15, 10).getTime();
+    expect(lastActiveText(now - ago, now)).toBe(text);
   });
 });
 

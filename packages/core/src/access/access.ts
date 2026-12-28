@@ -10,7 +10,7 @@ import {
   type BrowserSession,
 } from "./access-state.js";
 import { createCodeTries, TRIES_PAUSE_MS } from "./code-tries.js";
-import { createPairing, usePairing, type NewPairing, type PairingProof } from "./pairing.js";
+import { createPairingFrom, usePairing, type NewPairing, type PairingProof } from "./pairing.js";
 import { isProgramKey, proveProgramKey, readProgramKey } from "./program-key.js";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -46,7 +46,8 @@ export type Access = {
   devices(): Promise<SignedInDevice[]>;
   signOut(id: string): Promise<boolean>;
   setUnusedLimit(days: number | null): Promise<void>;
-  pair(madeBy?: string): Promise<NewPairing>;
+  /** Returns null if sign-out removed the requesting session first. */
+  pair(madeBy: string): Promise<NewPairing | null>;
   pairingStatus(id: string): Promise<PairingStatus>;
   endPairing(id: string): Promise<void>;
   saveUses(): Promise<void>;
@@ -54,7 +55,10 @@ export type Access = {
 
 export type SignedInDevice = { id: string; browser: string; lastUsedAt: number };
 
-export type PairingStatus = { status: "waiting" | "ended" } | { status: "used"; browser: string };
+export type PairingStatus =
+  | { status: "waiting"; codeWorks: boolean }
+  | { status: "ended" }
+  | { status: "used"; browser: string };
 
 const usedRecently = (lastUsedAt: number, now: number, limitMs: number | null) =>
   limitMs === null || now - lastUsedAt < limitMs;
@@ -280,16 +284,16 @@ export async function openAccess(
       await recordAccess(folder, { event: "sign-out-time-changed", days, ended }, now());
     },
 
-    pair: (madeBy) => createPairing(folder, now(), madeBy),
+    pair: (madeBy) => createPairingFrom(folder, madeBy, now()),
 
     async pairingStatus(id) {
       const { sessions, pairings } = await currentState();
       const session = sessions.find(({ pairing }) => pairing === id);
       if (session) return { status: "used", browser: session.browser };
-      const waiting = pairings.some(
-        (pairing) => pairing.id === id && pairing.codeHash !== null && pairing.expiresAt > now(),
-      );
-      return { status: waiting ? "waiting" : "ended" };
+      const waiting = pairings.find((pairing) => pairing.id === id && pairing.expiresAt > now());
+      return waiting
+        ? { status: "waiting", codeWorks: waiting.codeHash !== null }
+        : { status: "ended" };
     },
 
     async endPairing(id) {

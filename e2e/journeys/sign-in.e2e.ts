@@ -165,19 +165,25 @@ test("blocks shortcuts even without focus until another tab signs in", async ({
   await context.close();
 });
 
-test("adds a device with a code from Settings, then signs it out while it's open", async ({
+test("rejects the old code after reload, adds a device, then signs it out remotely", async ({
   browser,
   page,
   nido,
 }) => {
-  await page.goto(nido.nestPath);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
-  await settings.getByRole("button", { name: "Devices", exact: true }).click();
-  await expect(settings.getByText("Current device")).toBeVisible();
-  await settings.getByRole("button", { name: "Add a device" }).click();
   const adding = page.getByRole("dialog", { name: "Add a device" });
-  const code = await adding.getByText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/).textContent();
+  const newCode = async () => {
+    await page.goto(nido.nestPath);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await settings.getByRole("button", { name: "Devices", exact: true }).click();
+    await expect(settings.getByText("Current device")).toBeVisible();
+    await settings.getByRole("button", { name: "Add a device" }).click();
+    return adding.getByText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/).textContent();
+  };
+  // The second call reloads the page while the first dialog is still open.
+  const canceled = await newCode();
+  const code = await newCode();
+  await expect(adding.getByRole("img", { name: "QR code" })).toHaveCount(0);
   await expect(adding.getByText(/^Expires in 9m \d+s$/)).toBeVisible();
 
   const phone = await browser.newContext({
@@ -186,6 +192,9 @@ test("adds a device with a code from Settings, then signs it out while it's open
   });
   const phonePage = await phone.newPage();
   await phonePage.goto(`${nido.webUrl}${nido.nestPath}`);
+  await phonePage.getByLabel("8-character code").fill(canceled!);
+  await phonePage.keyboard.press("Enter");
+  await expect(phonePage.getByRole("alert")).toHaveText("That code didn't work. Please try again.");
   await phonePage.getByLabel("8-character code").fill(code!);
   await phonePage.keyboard.press("Enter");
   await expect(phonePage.getByRole("heading", { name: "Personal" }).first()).toBeVisible();

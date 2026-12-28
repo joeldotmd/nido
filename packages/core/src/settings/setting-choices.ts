@@ -14,13 +14,13 @@ export const COLOR_THEME_CHOICES = [...BUNDLED_THEME_IDS, "system"] as const;
 export const BUNDLED_FILE_ICON_THEME_IDS = ["modern-file-icons"] as const;
 export const BUNDLED_INTERFACE_ICON_THEME_IDS = ["nido-default"] as const;
 
-// Where toasts show. The default comes first.
 export const SIGN_OUT_AFTER_VALUES = ["7-days", "30-days", "90-days", "never"] as const;
 
 export function signOutAfterDays(value: (typeof SIGN_OUT_AFTER_VALUES)[number]): number | null {
   return value === "never" ? null : Number.parseInt(value, 10);
 }
 
+// The first toast position is the default.
 export const TOAST_POSITIONS = [
   "bottom-right",
   "bottom-center",

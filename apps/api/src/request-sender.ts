@@ -59,6 +59,8 @@ export type EndSignedOut = (asker?: FastifyReply) => Promise<void>;
 
 const CHECK_OPEN_ANSWERS_MS = 30_000;
 
+export const NOT_SIGNED_IN = { error: { code: "not-signed-in", message: "Not signed in." } };
+
 export function requireSender(
   app: FastifyInstance,
   access: Access,
@@ -107,12 +109,7 @@ export function requireSender(
         },
       });
     }
-    return reply.code(401).send({
-      error: {
-        code: "not-signed-in",
-        message: "Not signed in.",
-      },
-    });
+    return reply.code(401).send(NOT_SIGNED_IN);
   });
   return endSignedOut;
 }

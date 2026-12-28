@@ -2,11 +2,14 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
+const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+
 export function lastActiveText(lastUsedAt: number, now: number): string {
   const ago = Math.max(now - lastUsedAt, 0);
   if (ago < HOUR_MS) return `Active ${Math.max(Math.floor(ago / MINUTE_MS), 1)}m ago`;
   if (ago < DAY_MS) return `Active ${Math.floor(ago / HOUR_MS)}h ago`;
-  const days = Math.floor(ago / DAY_MS);
+  // Round because local midnights can be 23h or 25h apart when clocks change.
+  const days = Math.round((startOfDay(now) - startOfDay(lastUsedAt)) / DAY_MS);
   return days === 1 ? "Active yesterday" : `Active ${days}d ago`;
 }
 

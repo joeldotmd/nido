@@ -14,6 +14,7 @@ import { requireRouteActions, routeAction, type ListedRoute } from "./route-acti
 const LOCAL = "127.0.0.1:6436";
 const LOCAL_ORIGIN = `http://${LOCAL}`;
 const TUNNEL = "nido.example.com";
+const TUNNEL_ORIGIN = `https://${TUNNEL}`;
 const PLAIN = "nido.tail.example:6436";
 
 let base: string;
@@ -478,18 +479,43 @@ describe("Devices", () => {
     await second.reader.cancel();
   });
 
-  it("makes a code and a link for one new browser, and says which browser used it", async () => {
-    const cookie = await cookieAt(LOCAL_ORIGIN);
-    const made = await ask(cookie, "POST", "/v1/devices/codes");
+  it("returns a sign-in link and code and identifies the browser that used the code", async () => {
+    const cookie = await cookieAt(TUNNEL_ORIGIN);
+    const headers = { host: new URL(TUNNEL_ORIGIN).host, cookie, origin: TUNNEL_ORIGIN };
+    const made = await app.inject({ method: "POST", url: "/v1/devices/codes", headers });
     expect(made.headers["cache-control"]).toBe("no-store");
     const { id, code, link, expiresInMs } = made.json() as NewDeviceCode;
-    expect(link).toStartWith(`${LOCAL_ORIGIN}/signin#`);
+    expect(link).toStartWith(`${TUNNEL_ORIGIN}/signin#`);
     expect(expiresInMs).toBeGreaterThan(9 * 60_000);
-    const status = async () => (await ask(cookie, "GET", `/v1/devices/codes/${id}`)).json();
-    expect(await status()).toEqual({ status: "waiting" });
+    const status = async () =>
+      (await app.inject({ url: `/v1/devices/codes/${id}`, headers })).json();
+    expect(await status()).toEqual({ status: "waiting", codeWorks: true });
     expect((await signIn({ code })).statusCode).toBe(200);
     expect(await status()).toMatchObject({ status: "used", browser: expect.any(String) });
     expect((await signIn({ link: link!.split("#")[1]! })).statusCode).toBe(401);
+  });
+
+  it("returns a working code without a link on loopback", async () => {
+    const cookie = await cookieAt(LOCAL_ORIGIN);
+    const { code, link } = (await ask(cookie, "POST", "/v1/devices/codes")).json() as NewDeviceCode;
+    expect(link).toBe(null);
+    expect((await signIn({ code })).statusCode).toBe(200);
+  });
+
+  it("rejects code requests made with the API key without changing access data", async () => {
+    const authorization = `Bearer ${await readProgramKey(accessFolder)}`;
+    const read = () => readFile(join(accessFolder, "access.json"), "utf8");
+    const before = await read();
+    const answer = await app.inject({
+      method: "POST",
+      url: "/v1/devices/codes",
+      headers: { host: LOCAL, authorization },
+    });
+    expect(answer.statusCode).toBe(403);
+    expect(answer.json<unknown>()).toEqual({
+      error: { code: "other-sender", message: "Request refused." },
+    });
+    expect(await read()).toBe(before);
   });
 
   it("ends a code that was canceled", async () => {

@@ -58,7 +58,9 @@ An installed copy can also keep its Web app running in the background, on 6436, 
 
 ## Sign a browser in
 
-After updating, sign in once in each browser. If you're already signed in on another device, open **Settings › Devices › Add a device**. On the new device, scan the QR code in the dialog or enter the 8-character code on the sign-in page. Keep the dialog open until the new browser signs in. Closing it cancels the unused link and code if the request reaches the API.
+After updating, sign in once in each browser. If you're already signed in on another device, open **Settings › Devices › Add a device**. On the new device, scan the QR code in the dialog or enter the 8-character code on the sign-in page. Keep the dialog open until the new browser signs in. If you close the dialog, close the tab, or reload the page, Nido cancels the unused link and code if the request reaches the API.
+
+At `127.0.0.1`, `localhost`, or `[::1]`, the dialog shows only the 8-character code. A QR code would point to the phone itself. Enter the code at any address for the same Nido. After 20 wrong guesses across all visitors, the 8-character code stops working. If the dialog shows a QR code, you can still scan it until it expires.
 
 To pair from the terminal, start the Web app. Open another terminal as the account that owns the Home and run `nido web pair`. In a checkout, run `bun apps/cli/src/index.ts web pair` from the same checkout. The CLI and the Web app service use the same sign-in folder even if only your shell sets `XDG_STATE_HOME`.
 
