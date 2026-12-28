@@ -313,7 +313,7 @@ export function MessageBox({
       </div>
       {failure !== null ? (
         <p id={failureId} role="alert" className="text-ui-sm text-destructive-text px-3">
-          Unable to send: {failure}
+          {failure}
         </p>
       ) : null}
     </div>

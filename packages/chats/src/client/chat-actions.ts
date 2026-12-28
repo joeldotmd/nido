@@ -41,6 +41,20 @@ export function sendMessage(
   return host.post(`${chatPath(threadId)}/messages`, { key, text }, isSendMessageAnswer);
 }
 
+/** Use a fresh key for the retry and reuse it if the request needs to be sent again. */
+export function retryTurn(
+  host: ChatsHost,
+  threadId: string,
+  turnId: string,
+  key: string,
+): Promise<SendMessageAnswer> {
+  return host.post(
+    `${chatPath(threadId)}/turns/${encodeURIComponent(turnId)}/retry`,
+    { key },
+    isSendMessageAnswer,
+  );
+}
+
 /** Answers a request the chat's turn waits on: allow once, or deny. */
 export function answerRequest(
   host: ChatsHost,

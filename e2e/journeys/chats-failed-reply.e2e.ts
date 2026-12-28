@@ -1,3 +1,5 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { chatsTest as test, expect } from "../support/fixtures.js";
 import { openSidebar } from "../support/workspace.js";
@@ -49,18 +51,60 @@ test("a reply that fails after some text keeps the text, and says why after it",
   ).toBeVisible();
 });
 
-test("a reply whose agent dies keeps its text, and says the connection broke", async ({
+test("a reply whose agent dies keeps its text, and says why, and Retry answers the message", async ({
   page,
   nido,
 }) => {
   await page.goto(nido.nestPath);
   await startChat(page, nido.at("resources"), "crash");
-  // The visible line comes before the screen reader announcement.
-  const line = page
-    .getByText("Connection interrupted. Check your connection and try again.", { exact: true })
-    .first();
+  const line = page.getByText("Connection interrupted. Check your connection and try again.", {
+    exact: true,
+  });
   await expect(page.getByText("Starting", { exact: true })).toBeVisible();
-  await expect(line).toBeVisible();
+  // The visible line comes before the screen reader announcement.
+  await expect(line.first()).toBeVisible();
+
+  // Both attempts share one message. Once the second reply finishes, neither offers Retry.
+  const retry = page.getByRole("button", { name: "Retry" });
+  await retry.press("Enter");
+  const twoAttempts = async () => {
+    await expect(page.getByText("pong", { exact: true })).toBeVisible();
+    await expect(page.getByText("Starting", { exact: true })).toBeVisible();
+    await expect(line).toHaveCount(1);
+    await expect(retry).toHaveCount(0);
+    await expect(page.getByRole("paragraph").filter({ hasText: /^crash$/ })).toHaveCount(1);
+  };
+  await twoAttempts();
+  // When Retry disappears, focus stays with the first attempt, on its Copy button.
+  await expect(page.getByRole("button", { name: "Copy", exact: true }).first()).toBeFocused();
   await page.reload();
-  await expect(line).toBeVisible();
+  await twoAttempts();
+});
+
+test("after a failed start and a reload, Retry gets a reply without duplicating the message", async ({
+  page,
+  nido,
+}) => {
+  const folder = nido.at("resources", "failed-start");
+  const missing = join(folder, "fake-agent-missing");
+  await mkdir(folder, { recursive: true });
+  await writeFile(missing, "");
+  await page.goto(nido.nestPath);
+  await startChat(page, folder, "Ping");
+  const reason = page.getByText("Unable to start Fake agent: fake isn't installed", {
+    exact: true,
+  });
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(reason).toHaveCount(1);
+  // Both failures stay visible, but only the latest one offers Retry.
+  await retry.click();
+  await expect(reason).toHaveCount(2);
+  await expect(retry).toHaveCount(1);
+
+  await rm(missing);
+  await page.reload();
+  await retry.click();
+  await expect(page.getByText("pong", { exact: true })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByRole("paragraph").filter({ hasText: /^Ping$/ })).toHaveCount(1);
 });

@@ -30,6 +30,7 @@ const QueuedMessageSchema = z.strictObject({
   key: KeySchema,
   turnId: TurnIdSchema,
   text: z.string().min(1).max(ChatsLimits.textChars),
+  retryOf: TurnIdSchema.optional(),
 });
 export type StoredMessage = z.infer<typeof QueuedMessageSchema>;
 

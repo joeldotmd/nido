@@ -66,5 +66,7 @@ export const TurnRecordSchema = z.strictObject({
   agentFiles: z.array(PathSchema).max(ChatsLimits.filesPerTurn),
   /** Set on an edit of another turn. Turns that share it read "1 / 2". */
   editOf: TurnIdSchema.nullable(),
+  /** The previous attempt at the same message. Omitted unless this turn is a retry. */
+  retryOf: TurnIdSchema.optional(),
 });
 export type TurnRecord = z.infer<typeof TurnRecordSchema>;

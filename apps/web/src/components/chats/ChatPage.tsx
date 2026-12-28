@@ -1,11 +1,15 @@
 import {
   answerRequest,
+  canRetry,
   chatStatus,
   liveTodoList,
   loadStep,
+  newMessageKey,
   repliedWords,
+  retryTurn,
   sendMessage,
   stopChat,
+  type ChatsHost,
 } from "@nido/chats/client";
 import { agentInstalled } from "@nido/chats/client";
 import {
@@ -42,6 +46,8 @@ import { useDraft } from "./use-draft";
  * The Finished replies setting determines whether notes stay visible when steps fold.
  * While the agent works, the page can show the list above the message box or show
  * a strip there and keep the list in the reply.
+ * If the last reply ended early, Retry resends the message. Both attempts appear below it.
+ * While the agent is missing or being installed, Chats disables Send and hides Retry.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -69,7 +75,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
     return turnAgent === null ? "The agent" : nameOf(turnAgent);
   };
   // Loading only the newest rows can cut off the start of the oldest visible reply.
-  // Without row 0 (the user's message), pass null to avoid copying a partial reply.
+  // Hide Copy until row 0 is loaded. On a retry, that row belongs to the reply itself.
   const startsLoaded = (turnId: string) =>
     timeline?.items.some(({ id }) => id === `${turnId}:0`) ?? false;
   /** When a denied request ends the reply, its row names the agent that stopped it. */
@@ -77,13 +83,14 @@ export function ChatPage({ chatId }: { chatId: string }) {
     timeline?.items.some(
       (item) => item.turnId === turnId && item.kind === "record" && item.endedTurn,
     ) ?? false;
+  const retryReply = useRetryReply(host, chatId);
   const draft = useDraft(chatId);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
   const installs = useAgentInstallActions();
   // The chat's agent, when its adapter is missing or being installed: its install row shows above
-  // the box, and Send waits for it.
+  // the box. Keep Send disabled and Retry hidden until installation finishes.
   const missing =
     installableAgents(agents.data?.agents ?? []).find(
       (each) =>
@@ -199,13 +206,16 @@ export function ChatPage({ chatId }: { chatId: string }) {
               <LoadError subject="step" error={stepError} onRetry={retryStep} />
             )}
             turns={timeline?.turns}
-            turnFooter={({ turn, text }) => (
+            turnFooter={({ turn, text, last }) => (
               <TurnFooter
                 text={startsLoaded(turn.id) ? text : null}
                 status={turn.status}
                 stopReason={turn.stopReason}
                 agentName={turnAgentName(turn.id)}
                 explained={turn.status === "stopped" && denyStopped(turn.id)}
+                onRetry={
+                  missing === null && last && canRetry(turn) ? () => retryReply(turn.id) : undefined
+                }
               />
             )}
             finishedReplies={finishedReplies}
@@ -216,6 +226,19 @@ export function ChatPage({ chatId }: { chatId: string }) {
       )}
     </WorkspacePage>
   );
+}
+
+/**
+ * Reuse the same key for each retry of a turn in case the server started the reply
+ * but its response was lost. Let the footer show any error from the request.
+ */
+function useRetryReply(host: ChatsHost, chatId: string) {
+  const keys = useRef(new Map<string, string>());
+  return async (turnId: string) => {
+    const key = keys.current.get(turnId) ?? newMessageKey();
+    keys.current.set(turnId, key);
+    await retryTurn(host, chatId, turnId, key);
+  };
 }
 
 /** What takes keys of its own: a field, a button, a link, a menu, a list, the tabs, a dialog. */

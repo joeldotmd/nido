@@ -9,8 +9,10 @@
 // computer, with an adapter that is the fake agent, and offers Claude Code alone, so no agent is
 // installed at first; its download takes a second, so each step shows. It writes "ready" on
 // stdout once it answers on its socket, and stops cleanly on SIGTERM or SIGINT.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { chatsStatePlaces } from "@nido/core";
-import { inOwnFolder, startAgentProcess } from "@nido/chats/server";
+import { AgentStartError, inOwnFolder, startAgentProcess } from "@nido/chats/server";
 import {
   bundledFakeAgent,
   fakeAdapterPackage,
@@ -77,12 +79,15 @@ const installable: ChatsServiceAgent = {
   programEnv: async () => ({}),
 };
 
-/** The fake agent, which runs chats. */
+/** A `fake-agent-missing` file simulates a missing installation only in that chat's folder. */
 const fake: ChatsServiceAgent = {
   id: "fake",
   agent: {
     name: "Fake agent",
-    start: async () => {
+    start: async (cwd) => {
+      if (existsSync(join(cwd, "fake-agent-missing"))) {
+        throw new AgentStartError("Unable to start Fake agent: `fake` isn't installed");
+      }
       const command = fakeAgentCommand("reply", { promptPicksScript: true });
       const program = await inOwnFolder(chatsStatePlaces(stateFolder).agentStart, command);
       return startAgentProcess({ ...program, log: () => {} });

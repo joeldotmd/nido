@@ -3,7 +3,7 @@ import { useId, useRef, useState } from "react";
 import type { PendingRequest, RequestAnswer } from "../contract";
 
 /** Why an answer failed, in the server's or the app's own words. */
-const reasonOf = (error: unknown) =>
+export const reasonOf = (error: unknown) =>
   error instanceof Error && error.message !== "" ? error.message : "Something went wrong.";
 
 const pill = "rounded-full max-sm:h-11 max-sm:flex-1";
@@ -11,9 +11,10 @@ const pill = "rounded-full max-sm:h-11 max-sm:flex-1";
 /**
  * The agent's request, in a card above the message box: a shield and "Permission request", the
  * agent's title and its text, then "Allow once" and "Deny" side by side on the left, as other
- * agent chats place them; on a phone the two share the width. While an answer is on its way both
- * buttons are off; one that fails shows "Unable to send" and the reason, and the buttons work
- * again. The full dock, with keys and more answers, replaces it later.
+ * agent chats place them; on a phone the two share the width.
+ * Both buttons stay disabled while the answer is being sent. If sending fails, the card shows
+ * the reason and both buttons work again. The full dock, with keys and more
+ * answers, replaces it later.
  */
 export function PermissionCard({
   request,
@@ -82,7 +83,7 @@ export function PermissionCard({
       </div>
       {failure !== null ? (
         <p id={failureId} role="alert" className="text-ui-sm text-destructive-text">
-          Unable to send: {failure}
+          {failure}
         </p>
       ) : null}
     </section>

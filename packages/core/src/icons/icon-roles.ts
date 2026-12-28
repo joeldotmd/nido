@@ -687,6 +687,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.chats.retry": {
+    title: "Retry reply",
+    keywords: ["retry", "again", "refresh", "reply", "arrow"],
+    default: { library: "hugeicons", name: "RefreshIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.chats.request": {
     title: "Permission request",
     keywords: ["permission", "request", "ask", "shield", "allow"],

@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { PendingRequest, ThreadHead, TimelineItem, TurnRecord } from "../contract";
-import { chatStatus, repliedWords, replyEnd, statusTime, stepStatusWords } from "./status-words";
+import {
+  canRetry,
+  chatStatus,
+  repliedWords,
+  replyEnd,
+  statusTime,
+  stepStatusWords,
+} from "./status-words";
 
 type StepItem = Extract<TimelineItem, { kind: "step" }>;
 
@@ -217,6 +224,25 @@ describe("replyEnd", () => {
     for (const status of ["running", "waiting", "failed"] as const) {
       expect(words(status)).toBeNull();
     }
+  });
+});
+
+describe("canRetry", () => {
+  const ended = (status: TurnRecord["status"], stopReason: string | null = null) =>
+    canRetry({ status, stopReason, endedAt: at(9) });
+
+  test("allows every reply that ended early", () => {
+    for (const status of ["stopped", "interrupted", "refused", "failed"] as const) {
+      expect(ended(status)).toBe(true);
+    }
+    expect(ended("finished", "max_tokens")).toBe(true);
+    expect(ended("finished", "max_turn_requests")).toBe(true);
+  });
+
+  test("refuses a whole reply and one that hasn't ended", () => {
+    expect(ended("finished", "end_turn")).toBe(false);
+    expect(canRetry({ status: "running", stopReason: null, endedAt: null })).toBe(false);
+    expect(canRetry({ status: "interrupted", stopReason: null, endedAt: null })).toBe(false);
   });
 });
 

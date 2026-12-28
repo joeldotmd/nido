@@ -1,11 +1,18 @@
 import { replyEnd } from "../client/status-words";
 import type { TurnStatus } from "../contract";
-import { CopyReply } from "./MessageActions";
+import { useLayoutEffect, useRef, useState } from "react";
+import { CopyReply, RetryReply } from "./MessageActions";
+import { reasonOf } from "./PermissionCard";
 import { ReplyState } from "./ReplyState";
 
 /**
- * Place below the reply. If the reply ended early, the reason appears above Copy and
- * stays visible even when Copy is unavailable. Running and waiting turns have no footer.
+ * Running and waiting turns have no footer. If a reply ends early, the footer explains
+ * why even when neither action is available. Retry comes before Copy when both appear.
+ * Restarting the agent can take a few seconds, so Retry grays out as soon as you press it.
+ * It stays disabled until the new reply appears or the request fails.
+ * If the request fails, the reason stays below Retry until the next press.
+ * When the new reply appears, focus moves from Retry to Copy under the first attempt,
+ * or to the footer if Copy is unavailable.
  */
 export function TurnFooter({
   text,
@@ -14,6 +21,7 @@ export function TurnFooter({
   stopReason,
   agentName,
   explained = false,
+  onRetry,
 }: {
   /** The full Markdown, including notes but excluding steps. Pass null if the start is missing. */
   text: string | null;
@@ -27,22 +35,59 @@ export function TurnFooter({
   agentName: string;
   /** Omit the status line if a row already explains why the reply ended. */
   explained?: boolean;
+  /**
+   * Pass this only for the last reply in the chat, and only if it ended early.
+   * Reject with an Error to show its message below Retry.
+   */
+  onRetry?: () => Promise<void>;
 }) {
+  const [failure, setFailure] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  // The request can succeed before the new reply appears, so wait until the footer hides Retry.
+  if (sending && !onRetry) setSending(false);
+  const footer = useRef<HTMLDivElement>(null);
+  const focusLost = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusLost.current) return;
+    focusLost.current = false;
+    (footer.current?.querySelector("button") ?? footer.current)?.focus({ preventScroll: true });
+  });
   if (status === "running" || status === "waiting") return null;
+  const retry = () => {
+    if (!onRetry || sending) return;
+    setSending(true);
+    setFailure(null);
+    onRetry().catch((error: unknown) => {
+      setSending(false);
+      setFailure(reasonOf(error));
+    });
+  };
   const end = explained ? null : replyEnd({ status, stopReason }, agentName);
   // Browsers can withhold the clipboard on insecure origins. ReplyText hides Copy
   // for code and tables there too.
   const copy = "clipboard" in navigator ? (text ?? loadText) : undefined;
   const canCopy = typeof copy === "string" ? copy.trim() !== "" : copy !== undefined;
-  if (end === null && !canCopy) return null;
+  if (end === null && !canCopy && !onRetry) return null;
   return (
     // -mt-4 brings the footer closer to the reply than the column gap allows.
-    <div className="-mt-4 flex min-w-0 flex-col gap-1">
+    <div ref={footer} tabIndex={-1} className="-mt-4 flex min-w-0 flex-col gap-1 outline-none">
       {end !== null ? <ReplyState end={end} /> : null}
-      {copy !== undefined && canCopy ? (
-        <div className="-ml-1.5 flex items-center gap-1.5">
-          <CopyReply text={copy} />
+      {onRetry || canCopy ? (
+        <div className={`flex items-center gap-1.5 ${onRetry ? "" : "-ml-1.5"}`}>
+          {onRetry ? (
+            <RetryReply
+              onRetry={retry}
+              sending={sending}
+              onFocusLost={() => (focusLost.current = true)}
+            />
+          ) : null}
+          {copy !== undefined && canCopy ? <CopyReply text={copy} /> : null}
         </div>
+      ) : null}
+      {onRetry && failure !== null ? (
+        <p role="alert" className="text-ui-sm text-destructive-text">
+          {failure}
+        </p>
       ) : null}
     </div>
   );

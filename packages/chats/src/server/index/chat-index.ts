@@ -44,6 +44,7 @@ type TurnRow = {
   cost_currency: string | null;
   files: string;
   edit_of: string | null;
+  retry_of: string | null;
 };
 
 type RowRow = { id: string; turn_id: string; kind: TimelineItemKind };
@@ -140,6 +141,7 @@ export class ChatIndex {
             : { amount: row.cost_amount, currency: row.cost_currency },
         files: FileChangesSchema.parse(JSON.parse(row.files)),
         editOf: row.edit_of,
+        ...(row.retry_of === null ? {} : { retryOf: row.retry_of }),
       }));
   }
 
@@ -180,7 +182,7 @@ export class ChatIndex {
     const insertTurn = this.db.query(
       `INSERT INTO turns VALUES ($chatId, $id, $position, $parent, $agent, $adapterVersion, $model,
         $effort, $mode, $status, $startedAt, $endedAt, $stopReason, $contextUsed, $contextSize,
-        $costAmount, $costCurrency, $files, $editOf)`,
+        $costAmount, $costCurrency, $files, $editOf, $retryOf)`,
     );
     const insertRow = this.db.query(
       "INSERT INTO rows VALUES ($chatId, $id, $turnId, $position, $kind)",
@@ -207,6 +209,7 @@ export class ChatIndex {
         costCurrency: record.cost?.currency ?? null,
         files: JSON.stringify(record.files),
         editOf: record.editOf,
+        retryOf: record.retryOf ?? null,
       });
       rows.forEach((kind, place) => {
         insertRow.run({

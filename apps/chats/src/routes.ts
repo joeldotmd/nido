@@ -27,6 +27,7 @@ import type { ChatsServiceAgent } from "./agents.js";
 import { registerAttachmentsRoute } from "./attachments-route.js";
 import { checked } from "./checked.js";
 import { registerSearchRoute } from "./search-route.js";
+import { registerRetryRoute } from "./retry-route.js";
 
 type ChatsRoutesOptions = {
   threads: ChatThreads;
@@ -105,6 +106,8 @@ export function registerChatsRoutes(
     const { nestId, id } = checked(ThreadParamsSchema, request.params);
     return threads.send(nestId, id, checked(SendMessageBodySchema, request.body));
   });
+
+  registerRetryRoute(app, threads);
 
   app.post(`${nestPath}/threads/:id/stop`, async (request) => {
     const { nestId, id } = checked(ThreadParamsSchema, request.params);

@@ -105,6 +105,23 @@ describe("the transcript's format", () => {
     );
   });
 
+  test("keeps a retry with no message of its own, and refuses any other turn without one", () => {
+    const retried: TranscriptTurn = {
+      record: turn(4, { retryOf: turnId(3) }),
+      agentName: "Claude Code",
+      rows: [{ kind: "reply-text", text: "Hello" }],
+    };
+    const text = transcriptText({ head, turns: [failed, retried] });
+    expect(text).toContain(`retry-of=${turnId(3)} -->\n\n## Claude Code`);
+    expect(readTranscript(text).turns).toEqual([failed, retried]);
+    expect(() => readTranscript(text.replace(` retry-of=${turnId(3)}`, ""))).toThrow(
+      "A turn has no message.",
+    );
+    expect(() => transcriptText({ head, turns: [{ ...retried, record: turn(4, {}) }] })).toThrow(
+      "doesn't start with a message",
+    );
+  });
+
   test("keeps why a reply failed as a notice under its marker, before the end marker", () => {
     const text = transcriptText({ head, turns: [failed] });
     expect(text).toContain(

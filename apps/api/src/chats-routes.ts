@@ -38,6 +38,7 @@ import {
 import { registerChatsAttachmentsRoute } from "./chats-attachments-route.js";
 import { acceptByteBodies } from "./chats-byte-body.js";
 import { registerChatsSearchRoute } from "./chats-search-route.js";
+import { registerChatsRetryRoute } from "./chats-retry-route.js";
 import { withRegisteredNest } from "./registered-nest.js";
 
 export type PassToChats = (
@@ -247,6 +248,8 @@ export async function registerChatsRoutes(
       );
     },
   );
+
+  registerChatsRetryRoute(app, chats, pass);
 
   app.post("/v1/nests/:nestId/chats/threads/:id/stop", async (request, reply) => {
     const params = checked(ThreadParamsSchema, request.params, reply);

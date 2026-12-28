@@ -109,9 +109,8 @@ export const Failed: Story = {
   },
   play: async ({ canvasElement }) => {
     await userEvent.click(button(canvasElement, "Allow once"));
-    await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unable to send: Unable to connect to the server.",
-    );
+    const alert = await within(canvasElement).findByRole("alert");
+    await expect(alert.textContent).toBe("Unable to connect to the server.");
     await waitFor(() => expect(button(canvasElement, "Allow once")).toBeEnabled());
   },
 };

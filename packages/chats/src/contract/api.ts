@@ -89,7 +89,7 @@ export const TimelineQuerySchema = z.strictObject({
 });
 export type TimelineQuery = z.output<typeof TimelineQuerySchema>;
 
-/** A window of the timeline, newest first, with the turns its items belong to. */
+/** Items come newest first. The window also includes retries with no rows after a visible turn. */
 export const TimelineWindowSchema = z.strictObject({
   /** The oldest reply may have its to-do list appended as one extra item. */
   items: z.array(TimelineItemSchema).max(ChatsLimits.windowItems + 1),
@@ -204,3 +204,7 @@ export type AgentInstallBody = z.infer<typeof AgentInstallBodySchema>;
  */
 export const AgentInstallAnswerSchema = z.strictObject({ adapter: AgentAdapterSchema });
 export type AgentInstallAnswer = z.infer<typeof AgentInstallAnswerSchema>;
+
+/** The turn ID identifies the message to resend. The key identifies the new attempt. */
+export const RetryTurnBodySchema = z.strictObject({ key: KeySchema });
+export type RetryTurnBody = z.infer<typeof RetryTurnBodySchema>;

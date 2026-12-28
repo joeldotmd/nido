@@ -5,6 +5,7 @@ export type ChatsRequestErrorCode =
   | "request-not-found"
   | "step-not-found"
   | "answer-not-offered"
+  | "retry-not-offered"
   | "agent-not-found"
   | "model-not-offered"
   | "program-not-installed"

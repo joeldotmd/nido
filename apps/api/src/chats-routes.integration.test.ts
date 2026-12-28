@@ -273,6 +273,18 @@ describe("Chats routes, with the service and the fake agent", () => {
     const stopped = await request("POST", `${nestPath()}/threads/${thread.id}/stop`);
     expect(stopped.json<unknown>()).toEqual({ turnId: started.turn.id });
     await resumed.readUntil('"status":"stopped"');
+
+    const retryPath = (turnId: string) =>
+      `${nestPath()}/threads/${thread.id}/turns/${turnId}/retry`;
+    const retried = await request("POST", retryPath(started.turn.id), { key: "retry-key-1" });
+    expect(retried.statusCode).toBe(200);
+    await resumed.readUntil(`"retryOf":"${started.turn.id}"`);
+    const refused = await request("POST", retryPath(retried.json<{ turnId: string }>().turnId), {
+      key: "retry-key-2",
+    });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: { code: "retry-not-offered" } });
+    await request("POST", `${nestPath()}/threads/${thread.id}/stop`);
     await resumed.cancel();
   });
 

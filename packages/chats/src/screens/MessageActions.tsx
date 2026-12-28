@@ -1,5 +1,5 @@
 import { Button, Tooltip, TooltipContent, TooltipTrigger, UiIcon } from "@nido/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const COPIED_MS = 2000;
 
@@ -72,5 +72,45 @@ export function CopyReply({ text }: { text: string | (() => Promise<string>) }) 
         {copied ? "Copied" : ""}
       </span>
     </>
+  );
+}
+
+/**
+ * Resends the original message when the last reply ends early. Using `aria-disabled` keeps
+ * keyboard focus on Retry while the request is pending. If Retry still has focus when it
+ * disappears, `onFocusLost` lets the footer move focus.
+ */
+export function RetryReply({
+  onRetry,
+  sending,
+  onFocusLost,
+}: {
+  onRetry: () => void;
+  sending: boolean;
+  onFocusLost: () => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const focusLost = useRef(onFocusLost);
+  useLayoutEffect(() => {
+    focusLost.current = onFocusLost;
+  });
+  useLayoutEffect(() => {
+    const element = button.current;
+    return () => {
+      if (element !== null && document.activeElement === element) focusLost.current();
+    };
+  }, []);
+  return (
+    <Button
+      ref={button}
+      variant="outline"
+      size="sm"
+      className="aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:pointer-events-none aria-disabled:shadow-none"
+      aria-disabled={sending || undefined}
+      onClick={onRetry}
+    >
+      <UiIcon icon="ui.chats.retry" />
+      Retry
+    </Button>
   );
 }

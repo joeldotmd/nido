@@ -137,6 +137,56 @@ describe("a chat in its tab", () => {
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
+  it("offers Retry under the last reply alone, and keeps its key when a retry fails", async () => {
+    const [turn] = recorded.timeline.turns;
+    const second = "00000000-0000-7000-8000-0000000000f2";
+    const stopped = { ...turn!, status: "stopped", stopReason: "cancelled" };
+    const keys: unknown[] = [];
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+        HttpResponse.json({
+          ...recorded.timeline,
+          // The retry stopped before its first row arrived. Its footer still needs to appear.
+          turns: [stopped, { ...stopped, id: second, retryOf: turn!.id }],
+        }),
+      ),
+      http.post("/v1/nests/:nestId/chats/threads/:id/turns/:turnId/retry", async (sent) => {
+        expect(sent.params.turnId).toBe(second);
+        keys.push(await sent.request.json());
+        return HttpResponse.json({ error: { code: "internal-error" } }, { status: 500 });
+      }),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const retry = await screen.findByRole("button", { name: "Retry" }, firstPage);
+    expect(screen.getAllByText("Stopped")).toHaveLength(2);
+    fireEvent.click(retry);
+    expect((await screen.findByRole("alert")).textContent).toBe("Something went wrong.");
+    expect(keys).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[1]).toEqual(keys[0]);
+  });
+
+  it("stops a demo reply and retries it as a new reply to the same message", async () => {
+    renderNido(`${nest}/chats/${chatId}`);
+    const box = await screen.findByRole("textbox", { name: /^Message / }, firstPage);
+    const stream = await chatStream();
+    expect(stream).toBeDefined();
+    const threads = `/v1/nests/${demoAnswers.nest.id}/chats/threads/${chatId}`;
+    const post = async (path: string, body: object) =>
+      (await fetch(`${threads}${path}`, { method: "POST", body: JSON.stringify(body) })).json();
+    expect(box).toBeInTheDocument();
+    const sent = await post("/messages", { key: "demo-key-1", text: "Ping" });
+    expect(await post(`/turns/${sent.turnId}/retry`, { key: "demo-key-2" })).toMatchObject({
+      error: { code: "retry-not-offered" },
+    });
+    await post("/stop", {});
+    const retried = await post(`/turns/${sent.turnId}/retry`, { key: "demo-key-2" });
+    expect(retried).toMatchObject({ key: "demo-key-2", queued: false });
+    const again = await post(`/turns/${sent.turnId}/retry`, { key: "demo-key-3" });
+    expect(again).toEqual(retried);
+  });
+
   it("says when the window can't load again after a resync, and picks up from Try again", async () => {
     let reads = 0;
     server.use(
@@ -343,9 +393,7 @@ describe("writing in a chat", () => {
     const { box } = await openChat();
     fireEvent.change(box, { target: { value: "Hello" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to send: Chats isn't running.",
-    );
+    expect((await screen.findByRole("alert")).textContent).toBe("Chats isn't running.");
     expect(box).toHaveValue("Hello");
     expect(box).toHaveAttribute("aria-invalid", "true");
     fail = false;
@@ -533,7 +581,7 @@ describe("a request in a chat", () => {
     expect(screen.getAllByText("Stopped")).toHaveLength(1);
   });
 
-  it("shows the agent's install row above the box while its adapter is missing", async () => {
+  it("disables Send and hides Retry until the agent is installed", async () => {
     const notInstalled = {
       state: "not-installed",
       version: null,
@@ -551,7 +599,14 @@ describe("a request in a chat", () => {
     };
     server.use(
       http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
-        HttpResponse.json(recorded.timeline),
+        HttpResponse.json({
+          ...recorded.timeline,
+          turns: recorded.timeline.turns.map((turn) => ({
+            ...turn,
+            status: "failed",
+            stopReason: "The agent isn't installed.",
+          })),
+        }),
       ),
       http.get("/v1/chats/agents", () => HttpResponse.json({ agents: [{ ...fake, adapter }] })),
       http.post("/v1/chats/agents/:agentId/install", () =>
@@ -569,10 +624,12 @@ describe("a request in a chat", () => {
       target: { value: "Hello" },
     });
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 
-    // Installed: the row goes, and Send turns on with the message still there.
+    // Starting the install should keep Retry hidden. The draft should survive the install.
     fireEvent.click(row.getByRole("button", { name: "Install" }));
     expect(await row.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     const stream = await waitFor(() => {
       const found = FakeEventSource.instances.find(({ url }) => url === "/v1/chats/agents/events");
       if (found === undefined) throw new Error("No install stream yet");
@@ -592,6 +649,7 @@ describe("a request in a chat", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Fake agent" })).toBeNull());
     expect(screen.getByRole("textbox", { name: "Message Fake agent" })).toHaveValue("Hello");
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
   });
 });
 
