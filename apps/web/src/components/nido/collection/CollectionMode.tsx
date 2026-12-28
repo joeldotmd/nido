@@ -136,7 +136,12 @@ export function CollectionMode({
                     )}
                   >
                     {answer ? (
-                      <CollectionTable path={item.path} run={answer} scrollRef={scrollRef} />
+                      <CollectionTable
+                        id={item.id}
+                        path={item.path}
+                        run={answer}
+                        scrollRef={scrollRef}
+                      />
                     ) : (
                       <LoadError
                         subject="View"

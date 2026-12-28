@@ -20,7 +20,9 @@ function buttonOf(anchor: PopoverAnchor): HTMLButtonElement | null {
 
 /**
  * A panel opened at `anchor`, not by a trigger, such as a box at a Page's text. The page around it
- * stays usable, and Escape or a press outside it calls `onClose`. `positionerClassName` can move
+ * stays usable, and Escape or a press outside it calls `onClose`. Whoever closes it puts the focus
+ * back, but only when `away` is false: after a press or a focus move elsewhere, what's typed next
+ * belongs there. `positionerClassName` can move
  * it elsewhere, such as above an on-screen keyboard, without taking the focus out of it.
  */
 function Popover({
@@ -39,7 +41,8 @@ function Popover({
   ...props
 }: Omit<PopoverPrimitive.Popup.Props, "initialFocus" | "finalFocus"> & {
   anchor: PopoverAnchor;
-  onClose(): void;
+  /** `away` when a press outside or the focus moving elsewhere closed it. */
+  onClose(away: boolean): void;
   side?: PopoverPrimitive.Positioner.Props["side"];
   align?: PopoverPrimitive.Positioner.Props["align"];
   sideOffset?: number;
@@ -65,7 +68,7 @@ function Popover({
             : event.target;
         const outside = reason === "outside-press" || reason === "focus-out";
         if (outside && to instanceof Node && buttonOf(anchor)?.contains(to)) return;
-        onClose();
+        onClose(outside);
       }}
     >
       <PopoverPrimitive.Portal container={usePortalContainer()}>

@@ -32,7 +32,7 @@ const meta = {
     },
   },
   decorators: [withWorkspace],
-  args: { path: "tasks", run: runOf(TASKS), scrollRef: { current: null } },
+  args: { id: null, path: "tasks", run: runOf(TASKS), scrollRef: { current: null } },
   render: (args) => (
     <StoryScroll>
       {(scrollRef) => (

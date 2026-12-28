@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { InlineCodeText } from "../InlineCodeText";
 
 const INPUT =
-  "ring-ring bg-canvas absolute inset-0 w-full min-w-0 scroll-ml-43 px-2.5 ring-2 outline-none ring-inset sm:scroll-ml-55";
+  "ring-ring bg-canvas absolute inset-0 w-full min-w-0 scroll-ml-43 px-2.5 ring-(length:--focus-ring-width) outline-none ring-inset sm:scroll-ml-55";
 
 /**
  * Enter or leaving the cell submits the edit. Escape cancels it. Errors appear below the cell. If
