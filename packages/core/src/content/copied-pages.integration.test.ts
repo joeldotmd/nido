@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { isNidoTempName, nidoTempName } from "../filesystem/nest-exclusions.js";
 import { writeGitRepository } from "../testing/git-repository.js";
 import { createId } from "../utils/id.js";
 import { refreshNestCatalog } from "./catalog.js";
@@ -332,5 +333,101 @@ describe("copying Pages", () => {
     expect(await recoverContentTransfer(nest, plan.id)).toMatchObject({ status: "complete" });
     expect(await idOf(nest, "notes (2)/page.md")).toBe(copy);
     expect(await read(nest, "notes (2)/page.md")).toContain("title: Notes (2)\n");
+  });
+
+  /**
+   * Fail the rename to `to` and all later changes so cleanup can’t remove the temporary file or
+   * lock.
+   */
+  function goneBefore(to: string): typeof nodeFileSystem {
+    let gone = false;
+    return new Proxy(nodeFileSystem, {
+      get(target, name) {
+        const method: unknown = Reflect.get(target, name);
+        if (typeof method !== "function") return method;
+        if (!/^(write|append|mkdir|remove|rename|copy|chmod)/u.test(String(name))) return method;
+        return async (...args: unknown[]): Promise<unknown> => {
+          if (name === "rename" && args[1] === to) gone = true;
+          if (gone) throw new Error("simulated stop");
+          return Reflect.apply(method, target, args);
+        };
+      },
+    });
+  }
+
+  /** Simulate a stop just before replacing `to` and return the interrupted transfer’s ID. */
+  async function stopBefore(
+    nest: string,
+    operation: ContentTransferOperation,
+    from: string,
+    target: string,
+    to: string,
+  ): Promise<string> {
+    const plan = await planContentTransfer(operation, nest, from, nest, target);
+    const approval = { confirmed: true as const, planId: plan.id, authority: "local-api" as const };
+    const fs = goneBefore(join(nest, to));
+    expect(await executeContentTransfer(plan, approval, { fs })).toMatchObject({
+      status: "interrupted",
+      recovery: "required",
+    });
+    return plan.id;
+  }
+
+  const leftovers = async (nest: string, folder: string) =>
+    (await readdir(join(nest, folder), { recursive: true })).filter((path) => isNidoTempName(path));
+
+  test("recovers a copy interrupted while assigning new page IDs", async () => {
+    const nest = await tempNest();
+    const files = ["a.md", "b.md", "c.md", "sub/page.md"];
+    const ids: string[] = [];
+    for (const file of files) ids.push(await writePage(nest, `notes/${file}`));
+    // This temporary file was in the source snapshot, so recovery must keep its copy.
+    const copied = nidoTempName("b.md", createId());
+    await writeFile(join(nest, "notes", copied), "old");
+    const id = await stopBefore(nest, "copy", "notes", "copy", "copy/b.md");
+    // Count the copied temporary file, the interrupted write’s temporary file, and its lock.
+    expect((await leftovers(nest, "copy")).length).toBe(3);
+
+    expect(await recoverContentTransfer(nest, id)).toMatchObject({ status: "complete" });
+    expect(await leftovers(nest, "copy")).toEqual([copied]);
+    const copies = await Promise.all(files.map((file) => idOf(nest, `copy/${file}`)));
+    expect(new Set([...ids, ...copies]).size).toBe(files.length * 2);
+    expect(await Promise.all(files.map((file) => idOf(nest, `notes/${file}`)))).toEqual(ids);
+  });
+
+  test("recovers copies and moves interrupted while updating a link in the destination", async () => {
+    for (const operation of ["copy", "move"] as const) {
+      const nest = await tempNest();
+      await writePage(nest, "inbox/notes.md");
+      await writeFile(join(nest, "inbox/links.md"), "[Chart](../chart.png)\n");
+      await writeFile(join(nest, "chart.png"), "png");
+      await mkdir(join(nest, "archive"));
+      const id = await stopBefore(
+        nest,
+        operation,
+        "inbox",
+        "archive/inbox",
+        "archive/inbox/links.md",
+      );
+      expect((await leftovers(nest, "archive")).length).toBe(2);
+
+      expect(await recoverContentTransfer(nest, id)).toMatchObject({ status: "complete" });
+      expect(await leftovers(nest, "archive")).toEqual([]);
+      expect(await read(nest, "archive/inbox/links.md")).toBe("[Chart](../../chart.png)\n");
+    }
+  });
+
+  test("recovers a copy interrupted while updating a link in the source", async () => {
+    const nest = await tempNest();
+    await writePage(nest, "trip/page.md");
+    await writeFile(join(nest, "trip/links.md"), "[[itinerary]]\n");
+    await writePage(nest, "trip/days/itinerary.md");
+    await refreshNestCatalog(nest);
+    const id = await stopBefore(nest, "copy", "trip", "copy", "trip/links.md");
+    expect((await leftovers(nest, "trip")).length).toBe(2);
+
+    expect(await recoverContentTransfer(nest, id)).toMatchObject({ status: "complete" });
+    expect(await leftovers(nest, "trip")).toEqual([]);
+    expect(await read(nest, "trip/links.md")).toBe("[[trip/days/itinerary]]\n");
   });
 });

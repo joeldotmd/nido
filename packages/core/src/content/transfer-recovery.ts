@@ -1,5 +1,7 @@
-import { relative, resolve, sep } from "node:path";
+import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
+import { fileLockPath, fileLockTakeoverPath, takeFileLock } from "../filesystem/file-lock.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { isNidoTempName, nidoTempName } from "../filesystem/nest-exclusions.js";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { isValidUuidv7 } from "../utils/id.js";
 import { copiedPagePaths, writeCopiedPages } from "./copied-pages.js";
@@ -21,7 +23,7 @@ import {
   lockRecovery,
   releaseTransfer,
 } from "./transfer-runner.js";
-import { verifySnapshotAt } from "./transfer-snapshot.js";
+import { absoluteFromSnapshot, verifySnapshotAt } from "./transfer-snapshot.js";
 import {
   auditSource,
   checkpointTransfer,
@@ -36,6 +38,7 @@ import type { UnfinishedTransfer, UnreadableTransfer } from "./move-review.js";
 import type {
   ContentTransferExecutionResult,
   ContentTransferOptions,
+  ContentTransferSnapshot,
   TransferTransaction,
 } from "./transfer-types.js";
 
@@ -169,6 +172,63 @@ async function recoverClaimed(
   }
 }
 
+/**
+ * Before verifying the snapshot, remove matching temporary files and locks beside the files in
+ * `edited`. These paths are relative to the snapshot root. Keep every entry in the snapshot,
+ * including temporary files that came with the folder.
+ */
+async function removeInterruptedWrites(
+  fs: ExecutableTransferFileSystem,
+  rootAbsolute: string,
+  snapshot: ContentTransferSnapshot,
+  edited: ReadonlySet<string>,
+): Promise<void> {
+  const expected = new Set(snapshot.entries.map((entry) => entry.path));
+  const found = new Map<string, string[]>();
+  for (const path of edited) {
+    const file = absoluteFromSnapshot(rootAbsolute, path);
+    const folder = dirname(file);
+    if (!found.has(folder)) {
+      const names = await fs.readdir(folder).catch(() => []);
+      found.set(
+        folder,
+        names.filter(
+          (name) => isNidoTempName(name) && !expected.has(posix.join(posix.dirname(path), name)),
+        ),
+      );
+    }
+    const lock = basename(fileLockPath(file));
+    const takeover = basename(fileLockTakeoverPath(file));
+    const left = found.get(folder)!.filter((name) => {
+      const id = name.slice(-".tmp".length - 36, -".tmp".length);
+      // For very long names, the temporary file name contains only the suffix. The lock name still
+      // identifies the file.
+      return (
+        name === lock ||
+        name === takeover ||
+        (isValidUuidv7(id) && name === nidoTempName(basename(file), id))
+      );
+    });
+    if (left.length === 0) continue;
+    // Take over a stale lock or wait for the current writer. Skip cleanup if the lock is still
+    // busy.
+    const letGo = await takeFileLock(
+      fs,
+      file,
+      (ms) => new Promise<void>((done) => setTimeout(done, ms)),
+    );
+    if (!letGo) continue;
+    try {
+      for (const name of left) {
+        // The snapshot check will stop recovery if an unexpected file remains.
+        if (name !== lock) await fs.removeFile(join(folder, name)).catch(() => undefined);
+      }
+    } finally {
+      await letGo();
+    }
+  }
+}
+
 async function recoverTransfer(
   fs: ExecutableTransferFileSystem,
   tx: TransferTransaction,
@@ -216,6 +276,7 @@ async function recoverTransfer(
       tx.stage === "updating-links" || tx.stage === "finalizing"
         ? new Set([...linkEditedSnapshotPaths(tx), ...copiedPagePaths(tx)])
         : new Set<string>();
+    await removeInterruptedWrites(fs, targetAbsolute, tx.snapshot, edited);
     if (!(await verifySnapshotAt(fs, targetAbsolute, tx.snapshot, edited))) {
       throw new Error("Unable to verify the transfer destination during recovery");
     }
@@ -225,6 +286,7 @@ async function recoverTransfer(
         tx.stage === "updating-links" || tx.stage === "finalizing"
           ? linkEditedSourcePaths(tx)
           : new Set<string>();
+      await removeInterruptedWrites(fs, sourceAbsolute, tx.snapshot, editedSource);
       if (!(await verifySnapshotAt(fs, sourceAbsolute, tx.snapshot, editedSource))) {
         throw new Error("Recovery found changed copy source");
       }
