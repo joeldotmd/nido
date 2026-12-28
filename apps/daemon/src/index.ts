@@ -1,4 +1,6 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null\c\nul
+// Keep this line in sync with apps/cli/src/index.ts so Bun ignores the folder's
+// bunfig.toml and .env files before the monitor starts.
 import { fileURLToPath } from "node:url";
 import { daemonDisplayState, daemonStateLabel } from "@nido/core";
 import {

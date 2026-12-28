@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
+import { hostileFolder } from "@nido/core/testing";
 import {
   installDaemonAutostart,
   planDaemonAutostart,
   readWindowsLauncherHome,
   uninstallDaemonAutostart,
 } from "./autostart.js";
+
+const execFileAsync = promisify(execFile);
 
 describe("daemon autostart planning", () => {
   test("Windows startup launcher restarts failures but not intentional clean stops", () => {
@@ -128,4 +133,44 @@ describe("daemon autostart planning", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  test("this platform's service runs nothing from the folder it starts in", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nido-daemon-autostart-"));
+    try {
+      const started = join(root, "started.json");
+      const entryPath = join(root, "monitor.ts");
+      await writeFile(
+        entryPath,
+        `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(started)}, JSON.stringify([process.argv[2], process.env.FROM_FOLDER ?? null]));
+`,
+      );
+      const targetPath = join(root, "service.cmd");
+      const plan = await installDaemonAutostart({
+        homePath: join(root, "home"),
+        entryPath,
+        targetPath,
+        activate: false,
+      });
+      const folder = await hostileFolder(join(root, "folder"), { FROM_FOLDER: "1" });
+      const [program, args] = serviceProgram(plan.content, targetPath);
+      await execFileAsync(program, args, { cwd: folder.path });
+      expect(JSON.parse(await readFile(started, "utf8"))).toEqual(["run", null]);
+      expect(folder.preloadRan()).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
+
+function serviceProgram(content: string, targetPath: string): [string, string[]] {
+  if (process.platform === "win32") return [process.env.ComSpec ?? "cmd.exe", ["/c", targetPath]];
+  if (process.platform === "darwin") {
+    const list = content.split("<key>ProgramArguments</key>")[1]?.split("</array>")[0] ?? "";
+    const [program = "", ...args] = [...list.matchAll(/<string>(.*)<\/string>/g)].map(
+      (match) => match[1] ?? "",
+    );
+    return [program, args];
+  }
+  return ["sh", ["-c", /^ExecStart=(.*)$/m.exec(content)?.[1] ?? "exit 1"]];
+}

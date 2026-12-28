@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { promisify } from "node:util";
 import { daemonServicePath } from "@nido/core";
+import { ignoreFolderFlags } from "./bun-flags.js";
 import { planUserService, runServiceCommands, type ServicePlan } from "./user-service.js";
 
 const execFileAsync = promisify(execFile);
@@ -27,6 +28,7 @@ export type AutostartOptions = {
 export function planDaemonAutostart(options: AutostartOptions): AutostartPlan {
   const platform = options.platform ?? process.platform;
   const bunPath = options.bunPath ?? process.execPath;
+  const bunFlags = ignoreFolderFlags(platform);
   // Core decides where the service file goes, so it finds the one installed here.
   const targetPath = options.targetPath ?? daemonServicePath(platform);
   // Goes after `--home`, so `readWindowsLauncherHome` still reads the Home.
@@ -39,9 +41,10 @@ export function planDaemonAutostart(options: AutostartOptions): AutostartPlan {
       content: [
         "@echo off",
         ":restart",
-        `"${bunPath}" "${options.entryPath}" run --home "${options.homePath}"${stateDir}`,
+        `"${bunPath}" ${bunFlags.join(" ")} "${options.entryPath}" run --home "${options.homePath}"${stateDir}`,
         "if %ERRORLEVEL% EQU 0 exit /b 0",
-        "timeout /t 2 /nobreak >nul",
+        // Without the full path, cmd looks for timeout in the current folder first.
+        '"%SystemRoot%\\System32\\timeout.exe" /t 2 /nobreak >nul',
         "goto restart",
         "",
       ].join("\r\n"),
@@ -60,6 +63,7 @@ export function planDaemonAutostart(options: AutostartOptions): AutostartPlan {
         description: "Nido background monitor",
         command: [
           bunPath,
+          ...bunFlags,
           options.entryPath,
           "run",
           "--home",

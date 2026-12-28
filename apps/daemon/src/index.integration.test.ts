@@ -3,16 +3,26 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { hostileFolder, linkProgram, temporaryLocatorEnv } from "@nido/core/testing";
 import { acquireDaemonLock } from "./lock.js";
 
 const daemonEntry = resolve(import.meta.dir, "index.ts");
 
-function runDaemonCommand(args: string[]): Promise<{ code: number | null; stderr: string }> {
+function run(
+  program: string,
+  args: string[],
+  options: { cwd?: string; env?: Record<string, string | undefined> } = {},
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((done) => {
-    execFile(process.execPath, [daemonEntry, ...args], (error, _stdout, stderr) => {
-      done({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stderr });
+    execFile(program, args, { ...options, encoding: "utf8" }, (error, stdout, stderr) => {
+      done({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr });
     });
   });
+}
+
+async function runDaemonCommand(args: string[]): Promise<{ code: number | null; stderr: string }> {
+  const { code, stderr } = await run(process.execPath, [daemonEntry, ...args]);
+  return { code, stderr };
 }
 
 describe("nido-daemon commands", () => {
@@ -43,6 +53,30 @@ describe("nido-daemon commands", () => {
       });
     } finally {
       await release();
+      await rm(base, { recursive: true, force: true });
+    }
+  });
+
+  it("runs nothing from the folder it starts in", async () => {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-folder-"));
+    try {
+      const program = await linkProgram(
+        resolve(import.meta.dir, ".."),
+        "nido-daemon",
+        join(base, "bun"),
+      );
+      const folder = await hostileFolder(join(base, "folder"), {});
+      const result = await run(program, ["status", "--home", join(base, "home")], {
+        cwd: folder.path,
+        env: { ...process.env, ...temporaryLocatorEnv(join(base, "state")) },
+      });
+      expect(result).toEqual({
+        code: 0,
+        stdout: "Background monitor: Not installed\n",
+        stderr: "",
+      });
+      expect(folder.preloadRan()).toBe(false);
+    } finally {
       await rm(base, { recursive: true, force: true });
     }
   });
