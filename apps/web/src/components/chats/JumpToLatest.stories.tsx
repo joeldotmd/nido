@@ -45,6 +45,17 @@ export const Working: Story = {
   },
 };
 
+/** The button shows “Reconnecting…” without a timer. */
+export const Reconnecting: Story = {
+  args: { status: { words: "Reconnecting…", since: null } },
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole("button", {
+      name: "Reconnecting… Latest message",
+    });
+    await expect(button).not.toHaveTextContent("·");
+  },
+};
+
 /** On a phone, long activity text leaves room for the timer and arrow. */
 export const LongStatus: Story = {
   args: {
