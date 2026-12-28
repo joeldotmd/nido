@@ -40,6 +40,9 @@ export type FrontmatterEdit =
   | { kind: "set-field"; name: string; value: FrontmatterValue }
   | { kind: "remove-field"; name: string }
   | { kind: "rename-field"; name: string; to: string }
+  /** Edit one list entry by its zero-based index. */
+  | { kind: "set-field-item"; name: string; at: number; value: string }
+  | { kind: "remove-field-item"; name: string; at: number }
   /** Any value YAML can hold, such as a field's definition. */
   | { kind: "set-nido"; path: NidoPath; value: unknown }
   /** The same value at each path, in the order they're written: a key of several items of a list. */
@@ -369,6 +372,10 @@ function pathOf(edit: OneEdit): { path: NidoPath; change: KeyChange } {
       return { path: [edit.name], change: { kind: "remove" } };
     case "rename-field":
       return { path: [edit.name], change: { kind: "rename", to: edit.to } };
+    case "set-field-item":
+      return { path: [edit.name, edit.at], change: { kind: "set", value: edit.value } };
+    case "remove-field-item":
+      return { path: [edit.name, edit.at], change: { kind: "remove" } };
     case "set-nido":
       return { path: ["nido", ...edit.path], change: { kind: "set", value: edit.value } };
     case "remove-nido":
@@ -507,6 +514,12 @@ function editText(
   if (edit.kind === "rename-field") {
     const field = top.find((key) => key.key === edit.name);
     return done(field ? renamed(text, lines, field, edit.to, eol) : text);
+  }
+
+  if (edit.kind === "set-field-item" || edit.kind === "remove-field-item") {
+    const all = { from: 0, to: lines.length - 1, depth: 0, owner: null };
+    const { path, change } = pathOf(edit);
+    return editInside({ ...read, text }, all, path, change, []);
   }
 
   if (!nido) return needsNido(edit) ? refused("no-nido-block") : done(text);
@@ -833,6 +846,10 @@ function editList(
     if (change.kind !== "set") return refused;
     const replaced = itemLines(change.value);
     if (replaced === null) return refused;
+    // Preserve the trailing comment when replacing a single-line item.
+    if (item.from === item.to) {
+      replaced[0] += trailingComment(lines[item.from]!.text, indent, true);
+    }
     return done(splice(text, lines, item.from, item.to, replaced, eol));
   }
 
@@ -886,7 +903,7 @@ export function editFrontmatter(text: string, edit: FrontmatterEdit): Frontmatte
       : [edit];
   for (const each of edits) {
     const { path, change } = pathOf(each);
-    const nidoEdit = path.length > 1;
+    const nidoEdit = "path" in each && path.length > 1;
     const owned = nidoEdit ? NIDO_OWNED.has(String(path[1])) : path[0] === "nido";
     if (owned || (change.kind === "rename" && !nidoEdit && change.to === "nido")) {
       return { ok: false, reason: "nido-owned" };
@@ -904,7 +921,7 @@ export function editFrontmatter(text: string, edit: FrontmatterEdit): Frontmatte
   for (const each of edits) {
     const { path, change } = pathOf(each);
     const { nido } = before.data;
-    if (path.length > 1 && nido !== undefined) {
+    if ("path" in each && path.length > 1 && nido !== undefined) {
       if (nido !== null && !isPlainObject(nido)) return { ok: false, reason: "nido-on-one-line" };
       if (nido?.schema !== "nido.page.v1") return { ok: false, reason: "unknown-schema" };
     }

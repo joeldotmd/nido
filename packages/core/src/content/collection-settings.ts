@@ -2,7 +2,9 @@
 // Edit only the affected lines so other settings and comments stay intact.
 //
 // Renaming or removing a field also updates views and item values. When a field
-// is removed, items that define it themselves keep their values.
+// is removed, items that define it themselves keep their values. Renaming or
+// deleting a choice updates views and item values. Ask for confirmation before
+// deleting a choice that items still use.
 //
 // Ask before writing any files if an affected item is read-only. Save the
 // Collection first, then report any items we couldn't update. Retrying a
@@ -24,10 +26,17 @@ import {
   type CollectionView,
   type FilterCondition,
   type FilterGroup,
+  type FilterOp,
   type ViewSort,
 } from "./fields/collection-views.js";
 import { unreadRest } from "./fields/read-limit.js";
-import { choiceName, isField, type FieldIssue } from "./fields/field-definitions.js";
+import {
+  choiceName,
+  choiceTypes,
+  isField,
+  type FieldIssue,
+  type FieldType,
+} from "./fields/field-definitions.js";
 import { Spelling, type Frontmatter } from "./fields/spelling.js";
 import {
   editFrontmatter,
@@ -42,9 +51,14 @@ import {
   type StartedFrom,
 } from "./page-field-save.js";
 import {
+  choiceAt,
+  choiceValueEdits,
   definitionEdits,
   goodName,
   isFieldChange,
+  namesEdits,
+  typeOf,
+  writtenChoiceNames,
   type PageFieldChange,
   type PageFieldChangeRefusal,
   type UnreadableChoice,
@@ -94,6 +108,8 @@ export type CollectionChangeRequest = StartedFrom & {
   change: CollectionChange;
   /** Save read-only files too. They stay read-only. */
   writeAnyway?: boolean;
+  /** Set `removeFromItems` to confirm removal from the listed items. */
+  removeFromItems?: boolean;
 };
 
 /**
@@ -113,7 +129,11 @@ export type CollectionChangeRefusal =
  */
 export type SkippedItem = {
   path: string;
-  reason: FrontmatterEditRefusal | PageWriteFailure["status"] | "failed";
+  /**
+   * `has-choice` means the item started using the choice after Core checked which items would
+   * change.
+   */
+  reason: FrontmatterEditRefusal | PageWriteFailure["status"] | "has-choice" | "failed";
 };
 
 export type CollectionChangeOutcome =
@@ -152,6 +172,11 @@ export type CollectionChangeOutcome =
    * those items without changing their permissions.
    */
   | { status: "items-read-only"; paths: string[] }
+  /**
+   * These items still use the choice. No files changed. Retry with
+   * `removeFromItems: true` to remove the choice from them too.
+   */
+  | { status: "items-have-choice"; paths: string[] }
   | PageWriteFailure;
 
 export type CollectionChangeOptions = {
@@ -347,16 +372,23 @@ function freeName(views: readonly WrittenView[], name: string): string {
   return free;
 }
 
-/** Return paths to filter conditions that use this field, in file order. */
-function conditionsOn(filter: unknown, field: string, path: NidoPath = ["filter"]): NidoPath[] {
+/** A filter condition and its path within the view. */
+type WrittenCondition = { path: NidoPath; part: Record<string, unknown> };
+
+/** Return the filter conditions that use this field and their paths, in file order. */
+function conditionsOn(
+  filter: unknown,
+  field: string,
+  path: NidoPath = ["filter"],
+): WrittenCondition[] {
   if (!isPlainObject(filter)) return [];
-  const found: NidoPath[] = [];
+  const found: WrittenCondition[] = [];
   for (const match of ["all", "any"]) {
     const parts = filter[match];
     if (!Array.isArray(parts)) continue;
     parts.forEach((part: unknown, at) => {
       const partPath = [...path, match, at];
-      if (isPlainObject(part) && isNamed(part.field, field)) found.push(partPath);
+      if (isPlainObject(part) && isNamed(part.field, field)) found.push({ path: partPath, part });
       else found.push(...conditionsOn(part, field, partPath));
     });
   }
@@ -426,23 +458,70 @@ function viewEdits(
   }
   const changed = settings.filter(([key, value]) => !isDeepStrictEqual(view[key], value));
   const edits = settingEdits(at, changed);
-  const conditions = conditionsOn(filter, from);
-  if (conditions.length === 0) return edits;
+  const conditions = conditionsOn(filter, from).map((each) => each.path);
+  if (to === null) return [...edits, ...conditionRemovals(filter, at, conditions)];
+  const renamed = conditions.map((path): FrontmatterEdit => ({
+    kind: "set-nido",
+    path: [...VIEWS, at, ...path, "field"],
+    value: to,
+  }));
+  return [...edits, ...renamed];
+}
+
+/** Remove the selected conditions and any filter groups left empty. */
+function conditionRemovals(
+  filter: unknown,
+  at: number,
+  conditions: readonly NidoPath[],
+): FrontmatterEdit[] {
+  if (conditions.length === 0) return [];
   const inView = (path: NidoPath) => [...VIEWS, at, ...path];
-  if (to !== null) {
-    const renamed = conditions.map((path): FrontmatterEdit => ({
-      kind: "set-nido",
-      path: inView([...path, "field"]),
-      value: to,
-    }));
-    return [...edits, ...renamed];
-  }
   const parts = withoutConditions(filter, new Set(conditions.map(pathKey)));
   // Work backwards so removing a condition leaves earlier indexes unchanged.
-  const removed = (parts ?? [["filter"]])
+  return (parts ?? [["filter"]])
     .reverse()
     .map((path): FrontmatterEdit => ({ kind: "remove-nido", path: inView(path) }));
-  return [...edits, ...removed];
+}
+
+/**
+ * Update filters that refer to this choice. If the view groups by this field,
+ * update its hidden columns too. A null destination deletes the choice.
+ */
+function choiceViewEdits(
+  view: Record<string, unknown>,
+  at: number,
+  spelling: Spelling,
+  { field, choice, to }: ChoiceChange,
+  isGrouped: boolean,
+): FrontmatterEdit[] {
+  const conditions = conditionsOn(view.filter, field).flatMap(({ path, part }) =>
+    CHOICE_OPS.filter((op) => choiceAt(part, op, spelling) === choice).map((op) => ({ path, op })),
+  );
+  const paths = [...new Set(conditions.map((each) => each.path))];
+  const edits =
+    to === null
+      ? conditionRemovals(view.filter, at, paths)
+      : conditions.map(({ path, op }): FrontmatterEdit => ({
+          kind: "set-nido",
+          path: [...VIEWS, at, ...path, op],
+          value: to,
+        }));
+  const hidden = view[HIDDEN_GROUPS];
+  if (!isGrouped || !Array.isArray(hidden)) return edits;
+  const names = hidden.map((_, place) => choiceAt(hidden, place, spelling));
+  // Keep a visible column visible even if its new name was previously hidden.
+  const [gone, next] = to !== null && !names.includes(choice) ? [to, null] : [choice, to];
+  const changes = namesEdits(names, gone, next);
+  if (changes.length === names.length && changes.every((each) => each.to === null)) {
+    return [...edits, ...settingEdits(at, [[HIDDEN_GROUPS, undefined]])];
+  }
+  const inList = changes.map((each): FrontmatterEdit => {
+    const path = [...VIEWS, at, HIDDEN_GROUPS, each.at];
+    return each.to === null
+      ? { kind: "remove-nido", path }
+      : { kind: "set-nido", path, value: each.to };
+  });
+  return [...edits, ...inList];
 }
 
 /** The edits that set or take out each of a view's settings. */
@@ -452,6 +531,14 @@ const settingEdits = (at: number, settings: [string, unknown][]): FrontmatterEdi
       ? { kind: "remove-nido", path: [...VIEWS, at, key] }
       : { kind: "set-nido", path: [...VIEWS, at, key], value },
   );
+
+/** Set `to` to the new choice name, or null to delete the choice. */
+type ChoiceChange = { field: string; type: FieldType; choice: string; to: string | null };
+
+/** Only these operators refer to individual choices. Leave status group names unchanged. */
+const CHOICE_OPS: readonly FilterOp[] = ["is", "is-not", "has"];
+
+type ItemChange = { rename: string; to: string } | { remove: string } | ChoiceChange;
 
 /** Plan the Collection edit and any item updates that follow it. */
 type Planned =
@@ -466,7 +553,7 @@ type Planned =
       /** Should we check whether this edit changed the grouping field before keeping hidden columns? */
       canRegroup?: boolean;
       view: string | null;
-      items: { rename: string; to: string } | { remove: string } | null;
+      items: ItemChange | null;
     }
   | { refused: CollectionChangeRefusal }
   | { unreadable: UnreadableChoice };
@@ -573,7 +660,7 @@ function planField(page: Written, change: PageFieldChange): Planned {
   const planned = (
     names: string[],
     views: FrontmatterEdit[] = [],
-    items: Extract<Planned, { edits: unknown }>["items"] = null,
+    items: ItemChange | null = null,
   ): Planned => {
     const made = definitionEdits(definition, at, change, page.spelling);
     if (!("edits" in made)) return made;
@@ -633,9 +720,49 @@ function planField(page: Written, change: PageFieldChange): Planned {
     }
     case "remove":
       return planned([name], inViews(null), { remove: name });
+    case "rename-choice":
+    case "remove-choice":
+      return planChoice(page, change, definition, at, subject([name]));
     default:
       return planned([name]);
   }
+}
+
+/**
+ * Plan the edits to the definition, views and items. If a previous attempt saved
+ * the definition, retry only items that still use the old choice.
+ */
+function planChoice(
+  page: Written,
+  change: Extract<PageFieldChange, { kind: "rename-choice" | "remove-choice" }>,
+  definition: unknown,
+  at: (field: string, ...rest: (string | number)[]) => NidoPath,
+  subject: (page: Written) => unknown,
+): Planned {
+  const { name, choice } = change;
+  const { spelling } = page;
+  const nothing = { subject, issuesOf: null, givesSettings: false, view: null };
+  const type = typeOf(definition);
+  if (!type || !choiceTypes.has(type)) return { refused: "choices" };
+  const to = change.kind === "rename-choice" ? change.to.trim() : null;
+  const items: ChoiceChange = { field: name, type, choice, to };
+  const made = definitionEdits(definition, at, change, spelling);
+  if (!("edits" in made)) {
+    const isDone =
+      "refused" in made &&
+      made.refused === "no-such-choice" &&
+      (to === null || writtenChoiceNames(definition, spelling).includes(to));
+    return isDone ? { ...nothing, edits: [], items } : made;
+  }
+  if (to === choice) return { ...nothing, edits: [], items: null };
+  const fields = readCollection(page.frontmatter)?.fields ?? [];
+  const views = writtenViews(page).flatMap(({ view }, place) => {
+    if (!isPlainObject(view)) return [];
+    const isGrouped = groupedBy(choiceName(view.group), fields)?.name === name;
+    return choiceViewEdits(view, place, spelling, items, isGrouped);
+  });
+  const issuesOf = { kind: "field", name } satisfies { kind: "field"; name: string };
+  return { ...nothing, edits: [...made.edits, ...views], issuesOf, items };
 }
 
 /** Include the same pages that appear in the folder listing. */
@@ -670,13 +797,18 @@ async function itemState(nestRoot: string, path: string, options: CollectionChan
 }
 
 /**
- * Update only items with a value for this field. Skip built-in chat fields. On removal, keep values
- * for fields the item defines itself.
+ * Skip built-in chat fields and items with no value for this field.
+ * When removing a Collection field, keep the value if the item also
+ * defines the field.
  */
-function rewrites(text: string, items: { rename: string; to: string } | { remove: string }) {
-  const name = "rename" in items ? items.rename : items.remove;
+function itemEdits(text: string, items: ItemChange): FrontmatterEdit[] {
+  const name = "rename" in items ? items.rename : "remove" in items ? items.remove : items.field;
   const has = itemHas(text, name);
-  return has.value && !("remove" in items && has.defines) && !has.chats;
+  if (!has.value || has.chats) return [];
+  if ("rename" in items) return [{ kind: "rename-field", name, to: items.to }];
+  if ("remove" in items) return has.defines ? [] : [{ kind: "remove-field", name }];
+  const { data, spelling } = writtenIn(text);
+  return choiceValueEdits(data, spelling, name, items.type, items.choice, items.to);
 }
 
 /** Check for a stored value, a local definition and a built-in chat field with this name. */
@@ -766,12 +898,14 @@ function changeText(
   return { write: text, saved: { text, issues } };
 }
 
-/** Rename or remove item values and report any items we couldn't update. */
+const deletesChoice = (items: ItemChange) => "choice" in items && items.to === null;
+
+/** Apply the field or choice change to each affected item and report any skipped items. */
 async function rewriteItems(
   nestRoot: string,
   paths: readonly string[],
-  items: { rename: string; to: string } | { remove: string },
-  writeAnyway: boolean,
+  items: ItemChange,
+  { writeAnyway = false, removeFromItems = false }: CollectionChangeRequest,
   options: CollectionChangeOptions,
 ): Promise<SkippedItem[]> {
   const skipped: SkippedItem[] = [];
@@ -784,17 +918,19 @@ async function rewriteItems(
           writeAnyway,
           options,
           (file): PageRewrite<null, SkippedItem["reason"] | null> => {
-            const name = "rename" in items ? items.rename : items.remove;
             // Report unreadable items because we can't tell whether they contain the field.
             if (!isPlainObject(frontmatterOf(file.text)?.data)) return { answer: "unreadable" };
-            // On removal, keep the value if the item defines the field itself.
-            if (!rewrites(file.text, items)) return { answer: null };
-            const edit: FrontmatterEdit =
-              "rename" in items
-                ? { kind: "rename-field", name, to: items.to }
-                : { kind: "remove-field", name };
-            const made = editFrontmatter(file.text, edit);
-            return made.ok ? { write: made.text, saved: null } : { answer: made.reason };
+            const edits = itemEdits(file.text, items);
+            if (edits.length === 0) return { answer: null };
+            // The caller never confirmed removal from items, so leave this item's value alone.
+            if (deletesChoice(items) && !removeFromItems) return { answer: "has-choice" };
+            let { text } = file;
+            for (const edit of edits) {
+              const made = editFrontmatter(text, edit);
+              if (!made.ok) return { answer: made.reason };
+              text = made.text;
+            }
+            return { write: text, saved: null };
           },
         );
       const result = await (options.runItemWrite?.(path, rewrite) ?? rewrite());
@@ -860,16 +996,21 @@ export async function changeCollection(
       const { items } = planned;
       if (items !== null) {
         written.paths = await itemPaths(nestRoot, posix.dirname(pagePath), options);
+        const having: string[] = [];
         const readOnly: string[] = [];
         for (const item of written.paths) {
           const state = await itemState(nestRoot, item, options);
-          if (state === null || !rewrites(state.text, items)) continue;
+          if (state === null || itemEdits(state.text, items).length === 0) continue;
+          having.push(item);
           // Reject a rename that would overwrite an existing value or use a reserved chat field.
           const to = "rename" in items ? itemHas(state.text, items.to) : null;
           if (to !== null && (to.value || to.chats)) {
             return answer({ status: "refused", reason: "name-taken" });
           }
           if (state.readOnly) readOnly.push(item);
+        }
+        if (deletesChoice(items) && having.length > 0 && !request.removeFromItems) {
+          return answer({ status: "items-have-choice", paths: having });
         }
         // Check every affected item before writing the first file.
         if (readOnly.length > 0 && !writeAnyway) {
@@ -894,7 +1035,7 @@ export async function changeCollection(
   if (!("saved" in result)) return result;
   const { planned, paths } = written;
   const skipped = planned?.items
-    ? await rewriteItems(nestRoot, paths, planned.items, writeAnyway, options)
+    ? await rewriteItems(nestRoot, paths, planned.items, request, options)
     : [];
   return {
     status: "saved",

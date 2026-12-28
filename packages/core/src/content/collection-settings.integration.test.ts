@@ -8,6 +8,7 @@ import {
   changeCollection,
   type CollectionViewInput,
   type CollectionChange,
+  type CollectionChangeOptions,
   type CollectionChangeOutcome,
   type CollectionChangeRefusal,
   type CollectionChangeRequest,
@@ -1421,5 +1422,319 @@ describe("refusing a change", () => {
       });
     }
     expect(await read("Tasks/page.md")).toBe(TASKS);
+  });
+});
+
+describe("renaming or deleting a Collection field's choice", () => {
+  const VIEWS_ON_CHOICES = TASKS.replace(
+    lines(VIEW_LINES.board),
+    lines([
+      "      - name: Board",
+      "        layout: board",
+      "        filter: {any: [{field: status, is: Done}, {field: status, is-not: In progress}, {field: tags, has: web}, {field: status, in-group: done}]}",
+      "        hidden-groups: [Done, Waiting, null] # not now",
+      "      - name: By priority",
+      "        layout: board",
+      "        group: priority",
+      "        filter: {all: [{field: status, is: Done}]}",
+      "        hidden-groups: [Done, High]",
+    ]),
+  );
+  const renamed = (choice: string, to: string, name = "status"): CollectionChange => ({
+    kind: "field",
+    change: { kind: "rename-choice", name, choice, to },
+  });
+  const removed = (choice: string, name = "status"): CollectionChange => ({
+    kind: "field",
+    change: { kind: "remove-choice", name, choice },
+  });
+  async function writeAll() {
+    await writeTasks();
+    await write("Tasks/page.md", VIEWS_ON_CHOICES);
+  }
+
+  test("a rename is made in its definition, the views and each item that has it", async () => {
+    await writeAll();
+    const outcome = await change(renamed("Done", "Finished"));
+    const text = VIEWS_ON_CHOICES.replaceAll("{name: Done,", "{name: Finished,")
+      .replaceAll("is: Done", "is: Finished")
+      .replace("[Done, Waiting, null]", "[Finished, Waiting, null]");
+    expect(await read("Tasks/page.md")).toBe(text);
+    expect(outcome).toMatchObject({ status: "saved", skipped: [], text });
+    // The Collection's field wins over the item's own, so its value is the Collection's.
+    expect(await read("Tasks/gate/page.md")).toBe(GATE.replace("Done", "Finished"));
+    expect(await read("Tasks/fix-login.md")).toBe(FIX_LOGIN);
+    await change(renamed("web", "site", "tags"));
+    expect(await read("Tasks/fix-login.md")).toBe(FIX_LOGIN.replace("web", "site"));
+    expect(await read("Tasks/page.md")).toContain("{field: tags, has: site}");
+  });
+
+  test("a rename to a value an item's list has already leaves it there once", async () => {
+    await writeAll();
+    await write("Tasks/fix-login.md", FIX_LOGIN.replace("[login, web]", "[login, site, web]"));
+    await change(renamed("web", "site", "tags"));
+    expect(await read("Tasks/fix-login.md")).toBe(
+      FIX_LOGIN.replace("[login, web]", "[login, site]"),
+    );
+  });
+
+  test("a renamed column that shows doesn't take on a hidden one's name and hide", async () => {
+    await writeAll();
+    await change(renamed("In progress", "Waiting"));
+    expect(await read("Tasks/page.md")).toContain("hidden-groups: [Done, null] # not now");
+    await writeAll();
+    await change(renamed("Done", "Waiting"));
+    expect(await read("Tasks/page.md")).toContain("hidden-groups: [Waiting, null] # not now");
+  });
+
+  test("changes the hidden columns of a board with no `group` and no status field", async () => {
+    await writeTasks();
+    const status = TASKS.slice(TASKS.indexOf("      status:\n"), TASKS.indexOf("      priority:"));
+    const text = (hidden: string) =>
+      TASKS.replace(status, "").replace("        group: status\n", hidden);
+    await write("Tasks/page.md", text("        hidden-groups: [Low, null]\n"));
+    await change(renamed("Low", "Later", "priority"));
+    expect(await read("Tasks/page.md")).toContain("hidden-groups: [Later, null]\n");
+    await change(removed("Later", "priority"), "Tasks", { removeFromItems: true });
+    expect(await read("Tasks/page.md")).toContain("hidden-groups: [null]\n");
+  });
+
+  test("a delete asks first when items have it, then takes it out everywhere", async () => {
+    await writeAll();
+    expect(await change(removed("Done"))).toEqual({
+      status: "items-have-choice",
+      paths: ["Tasks/gate/page.md"],
+    });
+    expect(await read("Tasks/page.md")).toBe(VIEWS_ON_CHOICES);
+    expect(await read("Tasks/gate/page.md")).toBe(GATE);
+
+    expect(await change(removed("Done"), "Tasks", { removeFromItems: true })).toMatchObject({
+      status: "saved",
+      skipped: [],
+    });
+    expect(await read("Tasks/page.md")).toBe(
+      VIEWS_ON_CHOICES.replace("          - {name: Done, group: done, color: green}\n", "")
+        .replace("{field: status, is: Done}, ", "")
+        .replace("        filter: {all: [{field: status, is: Done}]}\n", "")
+        .replace("[Done, Waiting, null]", "[Waiting, null]"),
+    );
+    expect(await read("Tasks/gate/page.md")).toBe(GATE.replace("status: Done\n", ""));
+    await change(removed("web", "tags"), "Tasks", { removeFromItems: true });
+    expect(await read("Tasks/fix-login.md")).toBe(FIX_LOGIN.replace("[login, web]", "[login]"));
+  });
+
+  test("a delete takes out every copy in an item's list, and a list left empty", async () => {
+    await writeTasks();
+    const tags = (list: string) => FIX_LOGIN.replace("tags: [login, web]\n", list);
+    await write("Tasks/fix-login.md", tags("tags: [web, login, web, 1.10]\n"));
+    await write("Tasks/only.md", tags("tags: [web]\n"));
+    await change(removed("web", "tags"), "Tasks", { removeFromItems: true });
+    expect(await read("Tasks/fix-login.md")).toBe(tags("tags: [login, 1.10]\n"));
+    expect(await read("Tasks/only.md")).toBe(tags(""));
+  });
+
+  test("a condition on a status group stays, though a choice has the group's name", async () => {
+    await writeTasks();
+    const text = TASKS.replace("{name: Done, group: done", "{name: done, group: done");
+    await write("Tasks/page.md", text);
+    await change(renamed("done", "Finished"));
+    expect(await read("Tasks/page.md")).toBe(text.replace("{name: done,", "{name: Finished,"));
+  });
+
+  test("a delete takes one condition out once, however it's written", async () => {
+    await writeTasks();
+    const text = (parts: string) =>
+      TASKS.replace("            - {field: status, not-in-group: done}\n", parts);
+    const kept = "            - {field: due, is: today}\n";
+    const odd = "            - {field: status, is: Done, is-not: Done}\n";
+    await write("Tasks/page.md", text(kept + odd));
+    await change(removed("Done"), "Tasks", { removeFromItems: true });
+    expect(await read("Tasks/page.md")).toBe(
+      text(kept).replace("          - {name: Done, group: done, color: green}\n", ""),
+    );
+  });
+
+  test("a delete takes out each group of a filter left with no conditions", async () => {
+    await writeAll();
+    const text = (filter: string) =>
+      VIEWS_ON_CHOICES.replace("filter: {all: [{field: status, is: Done}]}", `filter: ${filter}`);
+    const due = "{field: due, is: today}";
+    const done = "{field: status, is: Done}";
+    await write("Tasks/page.md", text(`{any: [${due}, {all: [${done}, {any: [${done}]}]}]}`));
+    await change(removed("Done"), "Tasks", { removeFromItems: true });
+    expect(await read("Tasks/page.md")).toContain(`filter: {any: [${due}]}\n`);
+    await write("Tasks/page.md", text(`{any: [{all: [${done}]}]}`));
+    await change(removed("Done"), "Tasks", { removeFromItems: true });
+    expect(collectionOf(await read("Tasks/page.md"))?.views[2]?.filter).toBeNull();
+  });
+
+  test("a delete of one no item has is made at once, and the last hidden column's list goes", async () => {
+    await writeAll();
+    expect(await change(removed("High", "priority"))).toMatchObject({
+      status: "items-have-choice",
+      paths: ["Tasks/fix-login.md"],
+    });
+    await write("Tasks/page.md", VIEWS_ON_CHOICES.replace("[Done, High]", "[High]"));
+    await write("Tasks/fix-login.md", NO_STATUS);
+    expect((await change(removed("High", "priority"))).status).toBe("saved");
+    expect(collectionOf(await read("Tasks/page.md"))?.views[2]).not.toHaveProperty("hiddenGroups");
+  });
+
+  test("a delete made without asking leaves an item that gets the choice meanwhile, and lists it", async () => {
+    await writeAll();
+    await write("Tasks/gate/page.md", NO_STATUS);
+    const late = FIX_LOGIN.replace("status: In progress", "status: Done");
+    // Set the task to Done after Core checks for uses of Done but before it writes the task.
+    const meanwhile: CollectionChangeOptions = {
+      runItemWrite: async (path, run) => {
+        if (path === "Tasks/fix-login.md") await write(path, late);
+        return run();
+      },
+    };
+    const request = { revision: revisionOf(VIEWS_ON_CHOICES), change: removed("Done") };
+    expect(await changeCollection(nest, "Tasks", request, meanwhile)).toMatchObject({
+      status: "saved",
+      skipped: [{ path: "Tasks/fix-login.md", reason: "has-choice" }],
+    });
+    expect(await read("Tasks/fix-login.md")).toBe(late);
+
+    // Retrying the delete now requires confirmation before Core can clear Done from the task.
+    expect(await change(removed("Done"))).toEqual({
+      status: "items-have-choice",
+      paths: ["Tasks/fix-login.md"],
+    });
+    expect(await change(removed("Done"), "Tasks", { removeFromItems: true })).toMatchObject({
+      status: "saved",
+      skipped: [],
+    });
+    expect(await read("Tasks/fix-login.md")).not.toContain("Done");
+  });
+
+  test("a rename still reaches an item that gets the choice meanwhile", async () => {
+    await writeAll();
+    const late = FIX_LOGIN.replace("status: In progress", "status: Done");
+    const request = { revision: revisionOf(VIEWS_ON_CHOICES), change: renamed("Done", "Finished") };
+    const outcome = await changeCollection(nest, "Tasks", request, {
+      runItemWrite: async (path, run) => {
+        if (path === "Tasks/fix-login.md") await write(path, late);
+        return run();
+      },
+    });
+    expect(outcome).toMatchObject({ status: "saved", skipped: [] });
+    expect(await read("Tasks/fix-login.md")).toBe(late.replace("Done", "Finished"));
+  });
+
+  test("a rename is followed by an `is-not` condition, and one to the same name writes nothing", async () => {
+    await writeAll();
+    await change(renamed("In progress", "Doing"));
+    expect(await read("Tasks/page.md")).toContain("{field: status, is-not: Doing}");
+    await writeAll();
+    expect(await change(renamed("Done", "Done"))).toEqual(saved(VIEWS_ON_CHOICES));
+    expect(await read("Tasks/page.md")).toBe(VIEWS_ON_CHOICES);
+    expect(await read("Tasks/gate/page.md")).toBe(GATE);
+  });
+
+  test("a choice listed twice is removed both times, and the field's own issues are answered", async () => {
+    await writeTasks();
+    const done = "          - {name: Done, group: done, color: green}\n";
+    const twice = TASKS.replace(done, done + done);
+    await write("Tasks/page.md", twice);
+    const doing = await change(renamed("In progress", "Doing"));
+    expect(doing).toMatchObject({ status: "saved", issues: [{ kind: "field", name: "status" }] });
+    await change(removed("Done"), "Tasks", { removeFromItems: true });
+    expect(await read("Tasks/page.md")).toBe(
+      TASKS.replace(done, "").replace("{name: In progress,", "{name: Doing,"),
+    );
+  });
+
+  test("asks about read-only items once it may remove, and finishes when made again", async () => {
+    await writeAll();
+    await chmod(join(nest, "Tasks/gate/page.md"), 0o444);
+    expect(await change(renamed("Done", "Finished"))).toEqual({
+      status: "items-read-only",
+      paths: ["Tasks/gate/page.md"],
+    });
+    expect((await change(removed("Done"))).status).toBe("items-have-choice");
+    expect(await change(removed("Done"), "Tasks", { removeFromItems: true })).toEqual({
+      status: "items-read-only",
+      paths: ["Tasks/gate/page.md"],
+    });
+    expect(await read("Tasks/page.md")).toBe(VIEWS_ON_CHOICES);
+
+    const cases: [CollectionChange, string][] = [
+      [renamed("Done", "Finished"), "status: Finished\n"],
+      [removed("Done"), ""],
+    ];
+    for (const [made, left] of cases) {
+      await chmod(join(nest, "Tasks/gate/page.md"), 0o644);
+      await writeAll();
+      const extra = { removeFromItems: true };
+      // The item can't be rewritten the first time.
+      const failing: CollectionChangeOptions = {
+        runItemWrite: (path, write) =>
+          path === "Tasks/gate/page.md" ? Promise.reject(new Error("busy")) : write(),
+      };
+      const revision = revisionOf(VIEWS_ON_CHOICES);
+      const request = { revision, change: made, ...extra };
+      expect(await changeCollection(nest, "Tasks", request, failing)).toMatchObject({
+        status: "saved",
+        skipped: [{ path: "Tasks/gate/page.md", reason: "failed" }],
+      });
+      const once = await read("Tasks/page.md");
+      expect(await change(made, "Tasks", extra)).toMatchObject({ status: "saved", skipped: [] });
+      expect(await read("Tasks/page.md")).toBe(once);
+      expect(await read("Tasks/gate/page.md")).toBe(GATE.replace("status: Done\n", left));
+    }
+  });
+
+  test("leaves a chat's own line alone, and a value the field doesn't read as the choice", async () => {
+    await writeTasks();
+    const chat = "---\nschema: nido.chat-transcript.v1\nprovider: High\npriority: High\n---\n";
+    const text = TASKS.replace("      priority:", "      provider:");
+    await write(
+      "Tasks/page.md",
+      text
+        .replaceAll("[status, priority", "[status, provider")
+        .replaceAll("[priority,", "[provider,"),
+    );
+    await write("Tasks/chat.md", chat);
+    await write("Tasks/list.md", "---\nprovider: [High]\n---\n");
+    await write("Tasks/has.md", "---\nprovider: High\n---\n");
+    await change(renamed("High", "Top", "provider"));
+    expect(await read("Tasks/chat.md")).toBe(chat);
+    expect(await read("Tasks/list.md")).toBe("---\nprovider: [High]\n---\n");
+    expect(await read("Tasks/has.md")).toBe("---\nprovider: Top\n---\n");
+  });
+
+  test("is refused, with nothing written, when it can't be", async () => {
+    await writeAll();
+    const cases: [CollectionChange, CollectionChangeRefusal][] = [
+      [renamed("Done", "In progress"), "name-taken"],
+      [renamed("Done", " "), "bad-name"],
+      [renamed("Gone", "New"), "no-such-choice"],
+      [renamed("a", "b", "due"), "choices"],
+      [removed("a", "due"), "choices"],
+      [removed("a", "none"), "no-such-field"],
+    ];
+    for (const [made, reason] of cases) {
+      expect(await change(made)).toEqual({ status: "refused", reason });
+    }
+    for (const made of [
+      { kind: "rename-choice", name: "status", choice: "Done" },
+      { kind: "rename-choice", name: "status", choice: 1, to: "x" },
+      { kind: "remove-choice", name: "status" },
+    ]) {
+      const request = JSON.parse(
+        JSON.stringify({
+          revision: revisionOf(VIEWS_ON_CHOICES),
+          change: { kind: "field", change: made },
+        }),
+      ) satisfies unknown;
+      expect(await changeCollection(nest, "Tasks", request)).toEqual({
+        status: "refused",
+        reason: "bad-change",
+      });
+    }
+    expect(await read("Tasks/page.md")).toBe(VIEWS_ON_CHOICES);
   });
 });
