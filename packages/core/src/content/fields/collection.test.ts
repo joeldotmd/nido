@@ -540,6 +540,73 @@ describe("a Collection's views", () => {
     ]);
   });
 
+  test("a filter and a sort take `title`, the page's title, apart from a field named Title", () => {
+    const read = collectionOf(
+      [
+        "    fields:",
+        "      Title: {type: number}",
+        "    views:",
+        "      - name: Titles",
+        "        layout: table",
+        "        filter:",
+        "          any:",
+        "            - {field: title, is: 2027}",
+        "            - {field: title, is-not: Draft}",
+        "            - {field: Title, is: 3}",
+        "        sort: [{field: title, order: descending}, {field: Title}, {field: title}]",
+      ].join("\n"),
+    );
+    expect(read?.views[0]).toMatchObject({
+      filter: {
+        match: "any",
+        parts: [
+          { field: "title", op: "is", value: "2027" },
+          { field: "title", op: "is-not", value: "Draft" },
+          { field: "Title", op: "is", value: 3 },
+        ],
+      },
+      sort: [
+        { field: "title", order: "descending" },
+        { field: "Title", order: "ascending" },
+      ],
+    });
+    expect(messages(read)).toEqual(["The view Titles sorts by `title` twice; the first is kept."]);
+  });
+
+  test("`title` takes only what a text field does, and nothing else in a view names it", () => {
+    const read = collectionOf(
+      [
+        "    views:",
+        "      - name: Odd",
+        "        layout: board",
+        "        group: title",
+        "        filter:",
+        "          all:",
+        "            - {field: title, has: login}",
+        "            - {field: title, in-group: done}",
+        "            - {field: title, is: [a]}",
+        "        date: title",
+        "        dates: [title]",
+      ].join("\n"),
+    );
+    expect(read?.views[0]).toEqual({
+      name: "Odd",
+      layout: "board",
+      group: null,
+      filter: { match: "all", parts: [] },
+      sort: [],
+      show: [],
+    });
+    expect(messages(read)).toEqual([
+      "The view Odd groups by `title`, which the Collection doesn't have.",
+      "The view Odd looks for `title` with `has`, which only a multi choice field takes.",
+      "The view Odd looks for `title` with `in-group`, which only a status field takes.",
+      expect.stringMatching(/^The view Odd looks for `title` to be .*, which isn't text\.$/),
+      "The view Odd places items by `title`, which the Collection doesn't have.",
+      "The view Odd places items by `title`, which the Collection doesn't have.",
+    ]);
+  });
+
   test("a checkbox for Done is on with `true`, off without it, and anything else is an issue", () => {
     const written = ["true", "false", "", "yes", '"true"', "1", "[true]"];
     const read = collectionOf(

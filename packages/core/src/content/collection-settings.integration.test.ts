@@ -15,7 +15,7 @@ import {
   type ViewSettings,
 } from "./collection-settings.js";
 import { readCollection } from "./fields/collection.js";
-import type { ViewLayout } from "./fields/collection-views.js";
+import type { CollectionView, ViewLayout } from "./fields/collection-views.js";
 import type { FieldIssue } from "./fields/field-definitions.js";
 import type { PageFieldChange } from "./page-own-fields.js";
 
@@ -421,6 +421,69 @@ describe("changing one view", () => {
       expect(outcome).toEqual(saved(text));
     });
   }
+
+  test("filters and sorts by the page's title, which a field named Title doesn't touch", async () => {
+    await write(
+      "Tasks/page.md",
+      TASKS.replace("      due: {", "      Title: {type: text}\n      due: {"),
+    );
+    const settings: Pick<CollectionView, "filter" | "sort"> = {
+      filter: {
+        match: "all",
+        parts: [
+          { field: "title", op: "is-not", value: "Draft" },
+          { field: "Title", op: "is", value: "Dr" },
+        ],
+      },
+      sort: [
+        { field: "title", order: "descending" },
+        { field: "Title", order: "ascending" },
+      ],
+    };
+    expect(await change({ kind: "view", name: "Board", settings })).toMatchObject({
+      status: "saved",
+      issues: [],
+    });
+    const board = async () => {
+      const view = collectionOf(await read("Tasks/page.md"))?.views.find(
+        (each) => each.name === "Board",
+      );
+      return { filter: view?.filter, sort: view?.sort };
+    };
+    expect(await board()).toEqual(settings);
+
+    // Renaming or removing `Title` must leave the filter and sort on `title` unchanged.
+    await change({ kind: "field", change: { kind: "rename", name: "Title", to: "Prefix" } });
+    expect(await board()).toEqual({
+      filter: {
+        match: "all",
+        parts: [
+          { field: "title", op: "is-not", value: "Draft" },
+          { field: "Prefix", op: "is", value: "Dr" },
+        ],
+      },
+      sort: [
+        { field: "title", order: "descending" },
+        { field: "Prefix", order: "ascending" },
+      ],
+    });
+    await change({ kind: "field", change: { kind: "remove", name: "Prefix" } });
+    expect(await board()).toEqual({
+      filter: { match: "all", parts: [{ field: "title", op: "is-not", value: "Draft" }] },
+      sort: [{ field: "title", order: "descending" }],
+    });
+
+    // Neither adding nor renaming a field can give it the reserved name `title`.
+    for (const refused of [
+      { kind: "add", name: "title", type: "text" },
+      { kind: "rename", name: "due", to: "title" },
+    ] as const) {
+      expect(await change({ kind: "field", change: refused })).toEqual({
+        status: "refused",
+        reason: "not-a-field",
+      });
+    }
+  });
 
   test("takes the checkbox out when it's off, and keeps it through another layout", async () => {
     const on = TASKS.replace("layout: list", "layout: list\n        checkbox: true # for Done");

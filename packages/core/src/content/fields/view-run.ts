@@ -3,6 +3,7 @@
 //
 // - `is-not` keeps every item `is` leaves out, empty ones included. A value that doesn't fit its
 //   field's type matches no `is`, `has` or `in-group`.
+// - `title` in a filter or a sort is the title the item shows, compared as text.
 // - An empty filter group keeps every item, so a filter whose conditions couldn't be read hides
 //   nothing.
 // - Dates relative to today: `today`, `this-week` (the week starts on Monday, `WEEK_STARTS_ON`),
@@ -23,6 +24,7 @@ import {
   calendarField,
   groupedBy,
   timelineFields,
+  TITLE,
   type CollectionView,
   type FilterCondition,
   type FilterGroup,
@@ -148,8 +150,12 @@ export function weekOf(date: string, weekStartsOn = WEEK_STARTS_ON) {
   return { first: dateOf(first), last: dateOf(first + 6 * DAY_MS) };
 }
 
-/** The field named `name` on `item`, or an empty value when the item has none. */
+/**
+ * Return the displayed page title for `title`. For other names, return the field value or an empty
+ * value if the field is missing.
+ */
 function valueOf(item: ViewItem, name: string): FieldValue {
+  if (name === TITLE) return { kind: "text", text: item.title };
   return item.fields.find((field) => field.name === name)?.value ?? { kind: "empty" };
 }
 
@@ -376,8 +382,8 @@ function textOf(value: FieldValue): string {
  * Collection or the item itself defines the field.
  */
 function sortValue(item: ViewItem, field: FieldDefinition | undefined, name: string): FieldValue {
+  const value = valueOf(item, name);
   const own = item.fields.find((known) => known.name === name);
-  const value = own?.value ?? { kind: "empty" };
   const type = field?.type ?? own?.definition?.type;
   return value.kind === "empty" && type === "checkbox"
     ? { kind: "checkbox", checked: false }

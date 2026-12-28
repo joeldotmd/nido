@@ -14,6 +14,8 @@
 //     date: due
 //     dates: [start, due]
 //
+// In filters and sorts, use `field: title` for the page title.
+//
 // A view, condition, sort or shown field that can't be read is left out with an issue; the file
 // stays as it is.
 
@@ -48,6 +50,7 @@ export type RelativeDate = "today" | "this-week" | "overdue";
 export const RELATIVE_DATES: readonly RelativeDate[] = ["today", "this-week", "overdue"];
 
 export interface FilterCondition {
+  /** A field's name, or `title` for the page's title. */
   field: string;
   op: FilterOp;
   /** A choice or a status group by name, a date, a relative date, a number or `true`/`false`. */
@@ -61,6 +64,7 @@ export interface FilterGroup {
 }
 
 export interface ViewSort {
+  /** A field's name, or `title` for the page's title. */
   field: string;
   order: "ascending" | "descending";
 }
@@ -181,6 +185,13 @@ const isOneOf = <Value extends string>(values: readonly Value[], value: unknown)
  */
 const MAX_FILTER_PARTS = 1000;
 
+/**
+ * Filters and sorts treat the page title as text. Lowercase `title` is reserved. A Collection can
+ * still define a separate field named `Title`.
+ */
+export const TITLE = "title";
+const TITLE_FIELD: FieldDefinition = { name: TITLE, type: "text", choices: [], show: null };
+
 /** The Collection's fields and their choices, each found by name. */
 class FieldsByName {
   private readonly fields = new Map<string, FieldDefinition>();
@@ -243,6 +254,11 @@ class ViewReader {
     return field ?? null;
   }
 
+  /** Resolve a filter or sort field, including the built-in page title. */
+  private titleOrField(holder: Record<string, unknown>, doing: string): FieldDefinition | null {
+    return holder.field === TITLE ? TITLE_FIELD : this.field(holder, "field", doing);
+  }
+
   /** Whether `name` is already in `taken`, with an issue when it is. */
   private twice(name: string, taken: ReadonlySet<string>, doing: string): boolean {
     if (!taken.has(name)) return false;
@@ -298,7 +314,7 @@ class ViewReader {
 
   private condition(written: Record<string, unknown>): FilterCondition | null {
     const ops = FILTER_OPS.filter((op) => Object.hasOwn(written, op));
-    const field = this.field(written, "field", "filters on");
+    const field = this.titleOrField(written, "filters on");
     if (!field) return null;
     const [op] = ops;
     const keys = this.limit.keysOf(written);
@@ -411,7 +427,7 @@ class ViewReader {
         this.problem("has a sort that isn't `{field: …, order: …}`.");
         continue;
       }
-      const field = this.field(sort, "field", "sorts by");
+      const field = this.titleOrField(sort, "sorts by");
       if (!field) continue;
       if (this.twice(field.name, sorted, "sorts by")) continue;
       const order = sort.order ?? "ascending";

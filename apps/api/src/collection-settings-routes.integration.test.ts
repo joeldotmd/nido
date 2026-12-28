@@ -146,6 +146,17 @@ async function routesSharing(pageQueue: PageQueue, moves?: NestQueue) {
 }
 
 describe("POST /v1/nests/:nestId/items/collection/change", () => {
+  test("saves a filter and a sort by the page's title", async () => {
+    const settings = {
+      filter: { match: "all", parts: [{ field: "title", op: "is-not", value: "Draft" }] },
+      sort: [{ field: "title", order: "descending" }],
+    };
+    const saved = await changeTasks({ kind: "view", name: "All", settings });
+    expect(saved.status).toBe(200);
+    expect(saved.outcome).toMatchObject({ status: "saved", issues: [] });
+    expect(await read("Tasks/page.md")).toContain("{field: title, order: descending}");
+  });
+
   test("adds, renames, orders, sets and removes views, each in one write", async () => {
     const added = await changeTasks({ kind: "add-view", view: { name: "Board", layout: "list" } });
     expect(added.status).toBe(200);
