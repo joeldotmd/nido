@@ -175,21 +175,23 @@ export async function readUndoResult(nestRoot: string, id: string): Promise<Undo
 }
 
 /**
- * Reads the change record without modifying the Nest and lists the paths an undo would empty by
- * moving items or sending them to trash. Returns `null` if the record is missing, as it may be for
- * a running change. Returns `[]` if no paths would be emptied or the change can't be undone.
+ * Lists each affected path once without changing the Nest. Moves include both paths. Trash and
+ * restore actions include the item path. Returns `[]` for a title change alone or a change that
+ * can’t be undone. Returns `null` if the record is missing, which can happen while a change is
+ * running.
  */
-export async function readPathsUndoEmpties(nestRoot: string, id: string): Promise<string[] | null> {
+export async function readPathsUndoChanges(nestRoot: string, id: string): Promise<string[] | null> {
   const change = await findChange(nestRoot, id);
   if (!change) return null;
   const actions = await planChange(change, { nestRoot }).catch((error: unknown) => {
     if (error instanceof UndoError) return [];
     throw error;
   });
-  return actions.flatMap((action) => {
-    if (action.action === "move") return [action.from];
-    return action.action === "trash" ? [action.path] : [];
+  const paths = actions.flatMap((action) => {
+    if (action.action === "move") return [action.from, action.to];
+    return action.action === "retitle" ? [] : [action.path];
   });
+  return [...new Set(paths)];
 }
 
 /**

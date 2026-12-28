@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,6 +17,7 @@ import {
   type UndoChangeOptions,
 } from "@nido/core";
 import type { MovePreview } from "@nido/core/move-review";
+import { nodeFileSystem } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
 import { errorReply } from "./error-reply.js";
 import { registerItemRoutes } from "./item-routes.js";
@@ -141,6 +142,24 @@ async function arrivingUpload(folder: string, name: string) {
   const journals = join(nest, ".nido", "transactions", "uploads");
   while ((await readdir(journals).catch(() => [])).length === 0) await Bun.sleep(20);
   return { answer, finish };
+}
+
+/** Sends the entire file in one request without pausing the upload. */
+function arrivingFile(folder: string, name: string) {
+  const part = (head: string, body: string) =>
+    `--cut\r\nContent-Disposition: form-data; ${head}\r\n\r\n${body}\r\n`;
+  return Promise.resolve(
+    app.inject({
+      method: "POST",
+      url: `/v1/nests/${nestId}/uploads`,
+      headers: { "content-type": "multipart/form-data; boundary=cut" },
+      payload:
+        part('name="plan"', JSON.stringify({ folder })) +
+        part('name="path"', name) +
+        part(`name="file"; filename="${name}"`, "new") +
+        "--cut--\r\n",
+    }),
+  );
 }
 
 describe("undo by change ID", () => {
@@ -433,6 +452,70 @@ describe("undo during other changes", () => {
     expect(await undoEnded(undoId)).toMatchObject({ error: { code: "changed" } });
     expect(await text("archive/box/photo.txt")).toBe("half and half");
     expect(exists("inbox/box")).toBe(false);
+  });
+
+  test.each([
+    {
+      name: "the undo of a move",
+      folder: "inbox/box",
+      change: () => move("inbox/box", "archive/box"),
+    },
+    {
+      name: "the redo of a move",
+      folder: "archive/box",
+      change: async () => (await undone(await move("inbox/box", "archive/box"))).id,
+    },
+    {
+      name: "the restore from trash",
+      folder: "inbox/box",
+      change: async () =>
+        (await post("/trash", { path: "inbox/box" })).json<{ entry: TrashEntry }>().entry.id,
+    },
+  ])("delays uploads into the returning folder until $name finishes", async (undoing) => {
+    await write("inbox/box/a.txt", "a");
+    const changeId = await undoing.change();
+    const brought = join(nest, undoing.folder);
+    let open = () => {};
+    const opened = new Promise<void>((done) => (open = done));
+    let pause = () => {};
+    const paused = new Promise<void>((done) => (pause = done));
+    // Pause as soon as the folder is back. For a restore, wait until the rename finishes. For a
+    // move, pause after copying and before removing the first original.
+    const { rename, removeFile } = nodeFileSystem;
+    const renames = spyOn(nodeFileSystem, "rename").mockImplementation(async (from, to) => {
+      await rename(from, to);
+      if (to !== brought) return;
+      pause();
+      await opened;
+    });
+    const removals = spyOn(nodeFileSystem, "removeFile").mockImplementation(async (path) => {
+      if (String(path).endsWith(join("box", "a.txt"))) {
+        pause();
+        await opened;
+      }
+      await removeFile!(path);
+    });
+    try {
+      const undoId = await startUndo(changeId);
+      await paused;
+      const upload = arrivingFile(undoing.folder, "new.txt");
+      // Allow up to 2s for a premature upload to create a second file on a busy machine.
+      let during = await readdir(brought);
+      for (let checks = 0; during.length === 1 && checks < 40; checks += 1) {
+        await Bun.sleep(50);
+        during = await readdir(brought);
+      }
+      open();
+
+      expect(await undoEnded(undoId)).toMatchObject({ state: "complete" });
+      expect(during).toEqual(["a.txt"]);
+      expect((await upload).statusCode).toBe(200);
+      expect((await readdir(brought)).sort()).toEqual(["a.txt", "new.txt"]);
+    } finally {
+      open();
+      renames.mockRestore();
+      removals.mockRestore();
+    }
   });
 });
 

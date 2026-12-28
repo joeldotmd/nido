@@ -102,7 +102,7 @@ export { ifNameTaken, transferIfNameTaken, type DuplicateNames } from "./duplica
 export { findUploadClashes } from "./upload-clashes.js";
 export {
   listUnfinishedUndos,
-  readPathsUndoEmpties,
+  readPathsUndoChanges,
   readUndoResult,
   recoverUndo,
   undoChange,

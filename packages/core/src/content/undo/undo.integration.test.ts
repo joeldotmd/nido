@@ -19,7 +19,7 @@ import { parseUploadPlan, receiveRecordedUpload, type UploadFile } from "../uplo
 import { UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import {
   listUnfinishedUndos,
-  readPathsUndoEmpties,
+  readPathsUndoChanges,
   recoverUndo,
   UNDO_TRANSACTIONS_RELATIVE_DIR,
   undoChange,
@@ -607,16 +607,19 @@ describe("undoChange", () => {
     expect(await text("inbox/plan.md")).toBe("another plan\n");
   });
 
-  test("uses the supplied undo ID and lists the paths each undo would empty", async () => {
+  test("uses the supplied undo ID and lists both paths for undo and redo after a move with Replace", async () => {
     const moved = await transfer("move", "inbox/notes.md", "archive/notes.md", "replace");
-    expect(await readPathsUndoEmpties(nest, moved.id)).toEqual(["archive/notes.md"]);
+    expect(await readPathsUndoChanges(nest, moved.id)).toEqual([
+      "archive/notes.md",
+      "inbox/notes.md",
+    ]);
     const id = createId();
-    expect(await readPathsUndoEmpties(nest, id)).toBeNull();
+    expect(await readPathsUndoChanges(nest, id)).toBeNull();
 
     expect((await undoChange(nest, moved.id, { ...byCli, id })).id).toBe(id);
 
     // Redo sends the restored item to trash before moving the other item back to the destination.
-    expect(await readPathsUndoEmpties(nest, id)).toEqual(["archive/notes.md", "inbox/notes.md"]);
+    expect(await readPathsUndoChanges(nest, id)).toEqual(["archive/notes.md", "inbox/notes.md"]);
   });
 
   test("records the move ID before execution so recovery can start a pending move", async () => {
@@ -746,7 +749,7 @@ describe("undoChange", () => {
 
     const deleted = await refusal(undoChange(nest, DELETE_ID, byCli));
     expect(deleted.code).toBe("deleted");
-    expect(await readPathsUndoEmpties(nest, DELETE_ID)).toEqual([]);
+    expect(await readPathsUndoChanges(nest, DELETE_ID)).toEqual([]);
     expect(deleted.message).toBe(
       "Unable to undo: `inbox/plan.md` was deleted for good, so there's nothing to bring back.",
     );

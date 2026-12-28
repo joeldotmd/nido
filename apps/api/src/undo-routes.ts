@@ -1,6 +1,6 @@
 import {
   createId,
-  readPathsUndoEmpties,
+  readPathsUndoChanges,
   readUndoResult,
   undoChange,
   UndoError,
@@ -93,7 +93,9 @@ export async function registerUndoRoutes(
         const { changeId } = request.body;
         // A running change may have no record yet. Pass `undefined` to wait for all uploads when
         // the paths are unknown. An empty list would skip that wait.
-        const emptied = await readPathsUndoEmpties(nest.rootPath, changeId).catch(() => null);
+        // A folder can reappear before the undo finishes. Make uploads into that folder wait too,
+        // since a new file could interrupt the undo.
+        const affected = await readPathsUndoChanges(nest.rootPath, changeId).catch(() => null);
         const id = createId();
         const kept = undos.start(nest.id, id);
         void moves
@@ -121,7 +123,7 @@ export async function registerUndoRoutes(
               // Capture the move count before the next queued change can advance it.
               return { result, label: counts.label(nest.id) };
             },
-            emptied ?? undefined,
+            affected ?? undefined,
           )
           .then(
             ({ result, label }) => undos.end(kept, { state: "complete", ...result }, label),
