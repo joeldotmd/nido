@@ -42,6 +42,9 @@ function answerItem(
   shared: ReadonlySet<FieldDefinition>,
 ): CollectionAnswerItem {
   const budget = new JsonBudget();
+  // The card is always returned. Count it so the fields and the card together stay within the
+  // limit.
+  if (item.card) budget.fits(item.card);
   const fields = item.fields.map(({ name, definition, value }): CollectionAnswerField => {
     const own = definition !== null && !shared.has(definition) && budget.fits(definition);
     const answered = budget.fieldValue(value);

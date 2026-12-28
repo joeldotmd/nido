@@ -99,6 +99,18 @@ describe("collectionAnswer", () => {
     expect(answer.fields.at(-1)?.definition).toEqual(typed.definition ?? undefined);
   });
 
+  test("keeps a gallery's card when the fields go past the limit, and counts it", () => {
+    const card = { picture: "Trip/lake.jpg", text: null };
+    const huge = item([writtenField("a", "x".repeat(2_000_000))]);
+    expect(answeredItem({ ...huge, card })).toMatchObject({ card, cut: true });
+    expect(answeredItem(item([]))).not.toHaveProperty("card");
+    // The field fits on its own. Adding the text preview puts the item over the limit.
+    const nearly = item([writtenField("a", "x".repeat(1_048_570))]);
+    expect(answeredItem(nearly).cut).toBe(false);
+    const words = { picture: null, text: "w".repeat(300) };
+    expect(answeredItem({ ...nearly, card: words })).toMatchObject({ card: words, cut: true });
+  });
+
   test("stops lists that repeat lists", () => {
     // Ten times as many values at each level: 10^12 in all.
     let level: unknown[] = Array(10).fill("x");

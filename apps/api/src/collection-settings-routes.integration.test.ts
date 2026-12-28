@@ -223,6 +223,15 @@ describe("POST /v1/nests/:nestId/items/collection/change", () => {
     expect(await read("Tasks/page.md")).toBe(TASKS);
   });
 
+  test("turns a gallery's pictures off, and takes the setting out when they're on", async () => {
+    const set = (settings: object) => changeTasks({ kind: "view", name: "All", settings });
+    expect((await set({ layout: "gallery", picture: false })).status).toBe(200);
+    expect(await read("Tasks/page.md")).toContain("layout: gallery\n        picture: false\n");
+    expect((await set({ layout: "table", picture: true })).status).toBe(200);
+    expect(await read("Tasks/page.md")).toBe(TASKS);
+    expect((await set({ picture: "cover" })).status).toBe(400);
+  });
+
   test("sets a calendar's date and a timeline's dates, and takes them out", async () => {
     const set = (settings: object) => changeTasks({ kind: "view", name: "All", settings });
     await changeTasks({ kind: "field", change: { kind: "add", name: "start", type: "date" } });
