@@ -177,6 +177,8 @@ export const NoModesYet: Story = {
 };
 
 const pickBypass = async (canvasElement: HTMLElement, from: string) => {
+  // If the menu reopens too soon, clicking "Bypass permissions" can do nothing.
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   await userEvent.click(await button(canvasElement, from));
   await userEvent.click(await screen.findByRole("menuitemradio", { name: /^Bypass permissions/ }));
 };
