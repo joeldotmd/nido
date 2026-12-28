@@ -14,6 +14,7 @@ import {
   type ViewSettings,
 } from "./collection-settings.js";
 import { readCollection } from "./fields/collection.js";
+import type { ViewLayout } from "./fields/collection-views.js";
 import type { FieldIssue } from "./fields/field-definitions.js";
 import type { PageFieldChange } from "./page-own-fields.js";
 
@@ -433,6 +434,92 @@ describe("changing one view", () => {
     expect(await set(TASKS, { checkbox: false })).toBe(TASKS);
     // Turning the checkbox off also removes an invalid setting.
     expect(await set(on.replace("true #", "maybe #"), { checkbox: false })).toBe(TASKS);
+  });
+
+  describe("that places items by date", () => {
+    const DATED = replaced(
+      TASKS,
+      "      due: {type: date}",
+      "      start: {type: date}\n      due: {type: date}",
+    );
+    const SET =
+      "        date: due # the calendar's\n        dates: [start, due] # the timeline's\n";
+    const withDates = (text: string, set = SET) =>
+      text.replace("        layout: board\n", `        layout: board\n${set}`);
+    const LAYOUTS: ViewLayout[] = ["calendar", "timeline", "table"];
+    const made = async (from: string, asked: CollectionChange) => {
+      await write("Tasks/page.md", from);
+      const outcome = await change(asked);
+      return { outcome, text: await read("Tasks/page.md") };
+    };
+    const set = (from: string, settings: ViewSettings) =>
+      made(from, { kind: "view", name: "Board", settings });
+
+    test("keeps `date` and `dates` through each layout", async () => {
+      for (const layout of LAYOUTS) {
+        const { text } = await set(withDates(DATED), { layout });
+        expect(text).toBe(withDates(DATED).replace("layout: board", `layout: ${layout}`));
+      }
+    });
+
+    test("sets them, and takes them out", async () => {
+      const { text } = await set(DATED, {
+        layout: "calendar",
+        date: "start",
+        dates: ["start", "due"],
+      });
+      expect(collectionOf(text)?.views[1]).toMatchObject({
+        layout: "calendar",
+        date: "start",
+        dates: ["start", "due"],
+      });
+      expect((await set(withDates(DATED), { date: null, dates: [] })).text).toBe(DATED);
+    });
+
+    test("is added with them", async () => {
+      const { text } = await made(DATED, {
+        kind: "add-view",
+        view: { name: "Plan", layout: "timeline", dates: ["start", "due"] },
+      });
+      expect(text).toContain("dates: [start, due]");
+      expect(collectionOf(text)?.views.at(-1)?.dates).toEqual(["start", "due"]);
+    });
+
+    test("refuses a field that can't place items, and writes nothing", async () => {
+      for (const settings of [
+        { date: "status" },
+        { dates: ["due"] },
+        { dates: ["start", "gone"] },
+      ]) {
+        const { outcome, text } = await set(DATED, settings);
+        expect(outcome).toMatchObject({ status: "refused", reason: "bad-view" });
+        expect(text).toBe(DATED);
+      }
+    });
+
+    test("follows a field that is renamed", async () => {
+      const { text } = await made(withDates(DATED), {
+        kind: "field",
+        change: { kind: "rename", name: "due", to: "deadline" },
+      });
+      const view = collectionOf(text)?.views[1];
+      expect([view?.date, view?.dates]).toEqual(["deadline", ["start", "deadline"]]);
+      expect(text).toContain("# the calendar's");
+    });
+
+    test("loses `dates` with either field, and `date` only with its own", async () => {
+      const without = async (name: string) => {
+        const { text } = await made(withDates(DATED), {
+          kind: "field",
+          change: { kind: "remove", name },
+        });
+        const view = collectionOf(text)?.views[1];
+        expect(collectionOf(text)?.issues).toEqual([]);
+        return [view?.date, view?.dates];
+      };
+      expect(await without("start")).toEqual(["due", undefined]);
+      expect(await without("due")).toEqual([undefined, undefined]);
+    });
   });
 
   describe("that hides groups", () => {

@@ -11,6 +11,8 @@
 //     hidden-groups: [Done, null]
 //     show: [status, priority, due]
 //     checkbox: true
+//     date: due
+//     dates: [start, due]
 //
 // A view, condition, sort or shown field that can't be read is left out with an issue; the file
 // stays as it is.
@@ -29,8 +31,14 @@ import {
 import type { ReadLimit } from "./read-limit.js";
 import type { Spelling } from "./spelling.js";
 
-export type ViewLayout = "list" | "table" | "board";
-export const VIEW_LAYOUTS: readonly ViewLayout[] = ["list", "table", "board"];
+export type ViewLayout = "list" | "table" | "board" | "calendar" | "timeline";
+export const VIEW_LAYOUTS: readonly ViewLayout[] = [
+  "list",
+  "table",
+  "board",
+  "calendar",
+  "timeline",
+];
 
 export type FilterOp = "is" | "is-not" | "has" | "in-group" | "not-in-group";
 export const FILTER_OPS: readonly FilterOp[] = ["is", "is-not", "has", "in-group", "not-in-group"];
@@ -77,6 +85,13 @@ export interface CollectionView {
    * the setting for a switch back to list layout.
    */
   checkbox?: boolean;
+  /** The calendar's date field. Switching layouts preserves this setting. */
+  date?: string;
+  /**
+   * A timeline uses one date range field or separate start and end fields. Switching layouts
+   * preserves this setting.
+   */
+  dates?: string[];
 }
 
 /**
@@ -92,6 +107,50 @@ export function groupedBy(group: string | null, fields: readonly FieldDefinition
     fields.find((field) => field.type === "single-choice") ??
     null
   );
+}
+
+const isSingleDate = ({ type }: FieldDefinition) => type === "date" || type === "date-time";
+const holdsDates = (field: FieldDefinition) => isSingleDate(field) || field.type === "date-range";
+
+/**
+ * Use the calendar's chosen field, then Due, then the first field that holds dates. Return null if
+ * none qualify.
+ */
+export function calendarField(view: CollectionView, fields: readonly FieldDefinition[]) {
+  const dated = fields.filter(holdsDates);
+  return (
+    dated.find((field) => field.name === view.date) ??
+    dated.find((field) => field.name.toLowerCase() === "due") ??
+    dated[0] ??
+    null
+  );
+}
+
+/**
+ * Use the timeline's chosen fields. Otherwise, try Start and Due if both hold single dates, then
+ * the first date range field. Return null if neither option works.
+ */
+export function timelineFields(
+  view: CollectionView,
+  fields: readonly FieldDefinition[],
+): FieldDefinition[] | null {
+  if (view.dates !== undefined) {
+    const named = view.dates.flatMap((name) => fields.find((field) => field.name === name) ?? []);
+    if (named.length === view.dates.length && fitsTimeline(named)) return named;
+  }
+  const single = (name: string) =>
+    fields.find((field) => isSingleDate(field) && field.name.toLowerCase() === name);
+  const [start, due] = [single("start"), single("due")];
+  if (start && due) return [start, due];
+  const range = fields.find((field) => field.type === "date-range");
+  return range ? [range] : null;
+}
+
+/** Whether `fields` are one date range, or two single dates. */
+function fitsTimeline(fields: readonly FieldDefinition[]): boolean {
+  return fields.length === 1
+    ? fields[0]?.type === "date-range"
+    : fields.length === 2 && fields.every(isSingleDate);
 }
 
 /** What in a name keeps it from naming a view, as "has … in its name" says it. */
@@ -409,6 +468,47 @@ class ViewReader {
     return false;
   }
 
+  date(view: Record<string, unknown>): string | null {
+    if (view.date === undefined || view.date === null) return null;
+    const field = this.field(view, "date", "places items by");
+    if (!field) return null;
+    if (!holdsDates(field)) {
+      this.problem(
+        `places items by \`${field.name}\`, which isn't a date, date and time or date range field.`,
+      );
+      return null;
+    }
+    return field.name;
+  }
+
+  /**
+   * If either timeline field is invalid, ignore the whole pair so the view can use its defaults.
+   */
+  dates(written: unknown): string[] {
+    if (written === undefined || written === null) return [];
+    if (!Array.isArray(written)) {
+      this.problem("has `dates` that aren't a list of fields.");
+      return [];
+    }
+    if (written.length === 0) return [];
+    const fields: FieldDefinition[] = [];
+    const named = new Set<string>();
+    // A third field is enough to tell us the list is too long.
+    for (const at of written.slice(0, 3).keys()) {
+      const field = this.field(written, at, "places items by");
+      if (!field) return [];
+      named.add(field.name);
+      fields.push(field);
+    }
+    if (!fitsTimeline(fields) || named.size < fields.length) {
+      this.problem(
+        "has `dates` that aren't one date range field, or two date or date and time fields.",
+      );
+      return [];
+    }
+    return [...named];
+  }
+
   show(written: unknown): string[] {
     if (written === undefined || written === null) return [];
     if (!Array.isArray(written)) {
@@ -489,6 +589,10 @@ export function readCollectionViews(
     const hiddenGroups = reader.hiddenGroups(view);
     if (hiddenGroups.length > 0) read.hiddenGroups = hiddenGroups;
     if (reader.checkbox(view)) read.checkbox = true;
+    const date = reader.date(view);
+    if (date !== null) read.date = date;
+    const dates = reader.dates(view.dates);
+    if (dates.length > 0) read.dates = dates;
     if (limit.reached) break;
     views.push(read);
   }

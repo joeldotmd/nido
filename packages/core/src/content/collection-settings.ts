@@ -64,20 +64,20 @@ import { withCollectionBlocks } from "./collection-blocks.js";
 
 /** Write only the settings supplied for the new view. */
 export type CollectionViewInput = Pick<CollectionView, "name" | "layout"> &
-  Partial<Pick<CollectionView, "filter" | "sort" | "group" | "hiddenGroups" | "show" | "checkbox">>;
+  Omit<ViewSettings, "layout">;
 
 /**
  * Omitted settings normally stay unchanged. To clear a setting, pass null
- * for filter or group, an empty list for sort, hiddenGroups or show, or
- * false for checkbox. Switching grouping fields clears hiddenGroups
+ * for filter, group or date, an empty list for sort, hiddenGroups, show or
+ * dates, or false for checkbox. Switching grouping fields clears hiddenGroups
  * unless the same edit supplies a new list.
  */
 export type ViewSettings = Partial<
   Pick<
     CollectionView,
-    "layout" | "filter" | "sort" | "group" | "hiddenGroups" | "show" | "checkbox"
+    "layout" | "filter" | "sort" | "group" | "hiddenGroups" | "show" | "checkbox" | "dates"
   >
->;
+> & { date?: string | null };
 
 export type CollectionChange =
   /** If the name is taken, try adding “ (2)”, then “ (3)” and so on. */
@@ -204,7 +204,7 @@ const isSort = (sort: unknown) =>
 /** Check the structure of the supplied view settings. */
 function areSettings(settings: unknown): boolean {
   if (!isPlainObject(settings)) return false;
-  const { layout, filter, sort, group, hiddenGroups, show, checkbox } = settings;
+  const { layout, filter, sort, group, hiddenGroups, show, checkbox, date, dates } = settings;
   return (
     (layout === undefined || isOneOf(VIEW_LAYOUTS, layout)) &&
     (filter === undefined || filter === null || isFilter(filter)) &&
@@ -214,7 +214,9 @@ function areSettings(settings: unknown): boolean {
       (Array.isArray(hiddenGroups) &&
         hiddenGroups.every((value: unknown) => value === null || isText(value)))) &&
     (show === undefined || isTexts(show)) &&
-    (checkbox === undefined || typeof checkbox === "boolean")
+    (checkbox === undefined || typeof checkbox === "boolean") &&
+    (date === undefined || date === null || isText(date)) &&
+    (dates === undefined || isTexts(dates))
   );
 }
 
@@ -260,7 +262,7 @@ function writtenFilter(group: FilterGroup): Record<string, unknown> {
  */
 function writtenSettings(settings: ViewSettings): [string, unknown][] {
   const written: [string, unknown][] = [];
-  const { layout, group, hiddenGroups, filter, sort, show, checkbox } = settings;
+  const { layout, group, hiddenGroups, filter, sort, show, checkbox, date, dates } = settings;
   if (layout !== undefined) written.push(["layout", layout]);
   if (group !== undefined) written.push(["group", group ?? undefined]);
   if (hiddenGroups !== undefined) {
@@ -276,6 +278,8 @@ function writtenSettings(settings: ViewSettings): [string, unknown][] {
   }
   if (show !== undefined) written.push(["show", show.length > 0 ? [...show] : undefined]);
   if (checkbox !== undefined) written.push(["checkbox", checkbox || undefined]);
+  if (date !== undefined) written.push(["date", date ?? undefined]);
+  if (dates !== undefined) written.push(["dates", dates.length > 0 ? [...dates] : undefined]);
   return written;
 }
 
@@ -390,8 +394,8 @@ function withoutConditions(
 }
 
 /**
- * Update the field in the view's shown fields, sorting, grouping and filter conditions. A null
- * destination removes the field. Remove the filter if no conditions remain.
+ * Update references to a renamed field throughout the view. If the field is removed, drop any
+ * filter left with no conditions and clear the entire timeline pair if it used that field.
  */
 function viewEdits(
   view: Record<string, unknown>,
@@ -400,7 +404,7 @@ function viewEdits(
   to: string | null,
 ): FrontmatterEdit[] {
   const settings: [string, unknown][] = [];
-  const { show, sort, group, filter } = view;
+  const { show, sort, group, filter, date, dates } = view;
   if (Array.isArray(show)) {
     const next = show.flatMap((name: unknown) =>
       !isNamed(name, from) ? [name] : to === null ? [] : [to],
@@ -415,6 +419,11 @@ function viewEdits(
     settings.push(["sort", next.length > 0 ? next : undefined]);
   }
   if (isNamed(group, from)) settings.push(["group", to ?? undefined]);
+  if (isNamed(date, from)) settings.push(["date", to ?? undefined]);
+  if (Array.isArray(dates) && dates.some((name: unknown) => isNamed(name, from))) {
+    const next = dates.map((name: unknown) => (isNamed(name, from) ? to : name));
+    settings.push(["dates", to === null ? undefined : next]);
+  }
   const changed = settings.filter(([key, value]) => !isDeepStrictEqual(view[key], value));
   const edits = settingEdits(at, changed);
   const conditions = conditionsOn(filter, from);

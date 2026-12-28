@@ -355,6 +355,15 @@ function endsFirst(start: string, end: string): boolean {
 }
 
 /**
+ * Check whether the end comes before the start. Compare times only when both dates include a time.
+ */
+export function isBefore(end: string, start: string): boolean {
+  return isCalendarDate(start) || isCalendarDate(end)
+    ? calendarDay(end) < calendarDay(start)
+    : endsFirst(start, end);
+}
+
+/**
  * Read a start alone or a range such as `2027-01-15/2027-01-20`.
  * Both ends must include times or both must omit them.
  * Return `ends-first` for a reversed range and null for invalid input.

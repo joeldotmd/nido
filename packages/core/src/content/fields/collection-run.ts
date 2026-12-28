@@ -58,6 +58,8 @@ export interface RunCollectionViewOptions {
   today?: string;
   /** The day `this-week` starts on, 0 for Sunday to 6; Monday without one. */
   weekStartsOn?: number;
+  /** First and last days to include on a calendar or timeline. Omit `days` to include all dates. */
+  days?: { first: string; last: string };
   /** Which items to leave out, as a listing hides them. Defaults to `DEFAULT_HIDDEN_RULES`. */
   hidden?: HiddenRules;
   /** Each ID's owner. With it, a copy that isn't its ID's owner comes without the ID. */
@@ -132,9 +134,13 @@ export async function runCollectionView(
   options: RunCollectionViewOptions = {},
 ): Promise<CollectionViewRun> {
   const fs = options.fs ?? nodeFileSystem;
-  const today = options.today ?? localToday();
+  const runOptions = {
+    today: options.today ?? localToday(),
+    weekStartsOn: options.weekStartsOn,
+    days: options.days,
+  };
   try {
-    checkRunOptions({ today, weekStartsOn: options.weekStartsOn });
+    checkRunOptions(runOptions);
   } catch (error) {
     if (error instanceof RangeError) throw new CollectionRunError("invalid-option", error.message);
     throw error;
@@ -207,6 +213,6 @@ export async function runCollectionView(
       `The Collection has no view named "${options.view}".`,
     );
   }
-  const run = runView(view, fields, items, { today, weekStartsOn: options.weekStartsOn });
+  const run = runView(view, fields, items, runOptions);
   return { collection, views, view, run, issues };
 }
