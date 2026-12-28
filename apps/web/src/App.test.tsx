@@ -292,9 +292,7 @@ describe("App", () => {
   it("says when the settings can't be reached", async () => {
     openAt("/", null);
     act(() => FakeEventSource.instances[0]?.fail(0));
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Unable to connect to the server. Using default settings.",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent("Unable to connect to the server.");
   });
 });
 

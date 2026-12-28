@@ -11,6 +11,7 @@ export * from "./components/card";
 export * from "./components/collapsible";
 export * from "./components/input";
 export * from "./components/label";
+export { useModalOpen } from "./components/modal";
 export * from "./components/portal-container";
 export * from "./components/radio-group";
 export * from "./components/skeleton";
