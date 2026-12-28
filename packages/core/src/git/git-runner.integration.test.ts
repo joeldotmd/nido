@@ -190,7 +190,7 @@ describe("the isolated Git runner", () => {
     );
   });
 
-  // Windows has no SIGTERM: the process just ends, so Git can't remove its lock file.
+  // On Windows, SIGTERM ends Git immediately, before it can remove its lock file.
   test.skipIf(process.platform === "win32")(
     "ends a cancelled command and its helpers, and leaves no lock file",
     async () => {
@@ -224,7 +224,7 @@ describe("the isolated Git runner", () => {
 
       expect(await running).toBe(reason);
       expect(existsSync(`${indexFile}.lock`)).toBe(false);
-      // An ended process keeps its ID until the system has cleaned it up.
+      // The system may still report the helper's PID briefly after it exits.
       await waitFor("the helper to end", () => !isRunning(helperId));
     },
   );

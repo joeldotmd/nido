@@ -1,6 +1,6 @@
 export type GitProgramErrorCode = "git-missing" | "git-too-old" | "git-placeholder";
 
-/** No usable Git on this device. `message` is shown to users and says what to install. */
+/** No usable Git was found. Show users `message` so they know what to install. */
 export class GitProgramError extends Error {
   constructor(
     readonly code: GitProgramErrorCode,
@@ -18,7 +18,7 @@ export class GitCommandError extends Error {
     readonly exitCode: number | "timeout" | "spawn",
     /** Git's own text, for diagnostics. Never shown to users. */
     readonly stderr: string,
-    /** The time limit the command had, in total or without output. */
+    /** The limit on total runtime or time without output. */
     readonly timeoutMs: number,
   ) {
     super(`git ${command} failed (${exitCode})`);

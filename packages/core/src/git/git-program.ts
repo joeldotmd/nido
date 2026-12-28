@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import { GitProgramError } from "./git-errors.js";
 
-/** Set by `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`, which the isolated runner depends on. */
+/** The runner needs Git 2.32 or newer to honor `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`. */
 export const MINIMUM_GIT_VERSION = "2.32.0";
 
 export type GitProgram = {
@@ -12,7 +12,7 @@ export type GitProgram = {
   version: string;
 };
 
-/** What the lookup needs from the system, so a test can stand in for it. */
+/** Tests can simulate the file system and command output used to find Git. */
 export type GitProgramProbe = {
   platform: NodeJS.Platform;
   env: Record<string, string | undefined>;
@@ -26,7 +26,10 @@ export type GitProgramProbe = {
 const APPLE_GIT = "/usr/bin/git";
 const MINIMUM_SHOWN = MINIMUM_GIT_VERSION.split(".").slice(0, 2).join(".");
 
-/** `git version 2.39.5 (Apple Git-154)` gives `2.39.5`; anything else gives null. */
+/**
+ * Extracts the version from Git's output, e.g. `2.39.5` from `git version 2.39.5 (Apple Git-154)`.
+ * Defaults a missing patch number to 0 and returns null for unrecognized output.
+ */
 export function parseGitVersion(output: string): string | null {
   const match = /^git version (\d+)\.(\d+)(?:\.(\d+))?/.exec(output.trim());
   if (!match) return null;
@@ -45,7 +48,7 @@ export function isSuitableGitVersion(version: string): boolean {
 
 function pathVariable(probe: GitProgramProbe): string {
   if (probe.platform !== "win32") return probe.env.PATH ?? "";
-  // Windows names it `Path`, and names there ignore case.
+  // Windows usually spells it `Path` and treats variable names as case-insensitive.
   const name = Object.keys(probe.env).find((key) => key.toUpperCase() === "PATH");
   return (name ? probe.env[name] : undefined) ?? "";
 }
@@ -64,8 +67,8 @@ async function hasDeveloperTools(probe: GitProgramProbe): Promise<boolean> {
 }
 
 /**
- * Finds the Git that version history uses: the first suitable `git` on the `PATH`.
- * Throws a `GitProgramError` that says what to do when there is none.
+ * Finds the first suitable `git` on `PATH` for version history.
+ * If none qualifies, `GitProgramError` explains what to install or update.
  */
 export async function findGitProgram(
   probe: GitProgramProbe = nodeGitProgramProbe(),
@@ -78,7 +81,7 @@ export async function findGitProgram(
   let placeholder = false;
 
   for (const folder of pathVariable(probe).split(paths.delimiter)) {
-    // Skips empty and relative entries, so a `git` in the current folder is never picked up.
+    // Skip empty and relative entries so they can't select a `git` in the current folder.
     if (!paths.isAbsolute(folder)) continue;
     const candidate = paths.join(folder, name);
     if (seen.has(candidate)) continue;

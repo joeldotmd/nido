@@ -7,7 +7,7 @@ import {
 } from "./git-program.js";
 import { GitProgramError } from "./git-errors.js";
 
-/** A system with the given programs: full path → what `--version` (or `xcode-select -p`) prints. */
+/** Maps each program's full path to the result of `--version` or `xcode-select -p`. */
 function probe(
   platform: NodeJS.Platform,
   path: string,

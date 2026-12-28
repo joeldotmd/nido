@@ -6,7 +6,7 @@ const program = { path: "/usr/bin/git", version: "2.43.0" };
 
 type Started = { file: string; args: string[]; cwd: string; env: Record<string, string> };
 
-/** A child process that does what `behave` says once the runner has closed its input. */
+/** The fake child calls `behave` when the runner closes stdin. */
 function fakeSpawn(
   behave: (child: {
     out(text: string): void;
@@ -131,7 +131,7 @@ describe("createGitRunner", () => {
   });
 
   test("stops a command that runs out of time", async () => {
-    // Never closes on its own: only the runner's stop signal ends it.
+    // The fake process exits only when the runner signals it.
     const fake = fakeSpawn(() => undefined);
     const git = createGitRunner({
       program,
@@ -148,7 +148,8 @@ describe("createGitRunner", () => {
   });
 
   test("returns after a timeout even when a helper process keeps Git's output open", async () => {
-    // A helper Git started holds the output pipes, so "close" never comes, even after the kill.
+    // Simulate a helper that keeps Git's output pipes open after Git is killed.
+    // The runner never gets a "close" event.
     const fake = fakeSpawn(() => undefined);
     const stuck: SpawnGit = (file, args, options) => {
       const child = fake.spawn(file, args, options);

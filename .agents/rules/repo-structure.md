@@ -124,7 +124,7 @@ Owns Nido business logic and domain behavior:
 - domain models and schema validation
 - application services and workflows
 - storage, persistence, and filesystem abstractions
-- the safe settings every Git command Nido runs shares, and the runner for version history's Git commands, in `src/git/`
+- shared safety settings for all Git commands and the Git runner for version history in `src/git/`
 - stable shared contracts exposed to adapters
 
 **Rule:** Core stays pure. It never imports from `apps/**`.

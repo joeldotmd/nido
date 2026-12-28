@@ -15,9 +15,9 @@ export const SAFE_GIT_CONFIG_ARGS: readonly string[] = [
 export type GitProtocol = "file";
 
 /**
- * Variables for every Git command Nido runs: no optional locks, and no fetch unless the caller
- * allows a protocol. Older Git ignores `GIT_NO_LAZY_FETCH`, but every version reads
- * `GIT_ALLOW_PROTOCOL`, which also outranks the `protocol.*` settings in a repository's config.
+ * All Git commands skip optional locks and block fetches unless the caller allows a protocol.
+ * Older Git ignores `GIT_NO_LAZY_FETCH`. Every version honors `GIT_ALLOW_PROTOCOL`, which takes
+ * precedence over the repository's `protocol.*` settings.
  */
 export function safeGitVariables(allowProtocol?: GitProtocol): Record<string, string> {
   return {
@@ -27,7 +27,7 @@ export function safeGitVariables(allowProtocol?: GitProtocol): Record<string, st
   };
 }
 
-// An allow-list: every `GIT_*` variable, and anything else Nido's own process carries, stays out.
+// Inherit only these variables from Nido's environment. This excludes every `GIT_*` variable.
 const POSIX_KEEP = ["PATH", "TMPDIR"];
 const WINDOWS_KEEP = [
   "PATH",
@@ -41,16 +41,16 @@ const WINDOWS_KEEP = [
 ];
 
 /**
- * Where Git's home folder, hooks, global config and outside attribute and ignore files point: the
- * system's null device (`/dev/null`, or `\\.\nul` on Windows). Nothing can be put there, so no
- * account that can write the Home can plant a hook or a config line that Git then runs as
- * whoever runs Nido. Git documents `/dev/null` for `GIT_CONFIG_GLOBAL`.
+ * Point Git's home folder, hooks, global config and external attribute and ignore files at
+ * the system's null device (`/dev/null` or `\\.\nul` on Windows). Git documents this use of
+ * `/dev/null` for `GIT_CONFIG_GLOBAL`. Even an account with write access to the Home can't
+ * plant hooks or config there that would run commands as whoever runs Nido.
  */
 export const GIT_NULL_PATH = devNull;
 
 /**
- * The environment a history command runs in. `extra` adds the caller's variables, such as the
- * index file and the author; the isolation values come last, so nothing can override them.
+ * History commands accept extra variables for the index file, author and other settings.
+ * Apply the isolation settings last so `extra` can't override them.
  */
 export function isolatedGitEnv(
   base: Record<string, string | undefined>,
@@ -67,7 +67,7 @@ export function isolatedGitEnv(
   return {
     ...env,
     ...extra,
-    // One language, so Git's messages can be recognized.
+    // Use a fixed locale so we can recognize Git's messages.
     LC_ALL: "C",
     HOME: GIT_NULL_PATH,
     XDG_CONFIG_HOME: GIT_NULL_PATH,
@@ -81,8 +81,8 @@ export function isolatedGitEnv(
 }
 
 /**
- * The `-c` options every history command gets. They outrank the history's own `config` file.
- * `trusted` lists the repositories the command touches, for Git's ownership check.
+ * For every history command, `-c` overrides the repository's own `config` file.
+ * List the repositories the command uses in `trusted` for Git's ownership check.
  */
 export function isolatedGitConfigArgs(trusted: string[]): string[] {
   const settings = [
@@ -97,7 +97,7 @@ export function isolatedGitConfigArgs(trusted: string[]): string[] {
     "core.longpaths=true",
     "core.symlinks=true",
     "core.fileMode=true",
-    // A save never stores a name that stands for `.git` on some file system, on any system.
+    // On every platform, reject names that HFS+ or NTFS would treat as `.git` when saving.
     "core.protectHFS=true",
     "core.protectNTFS=true",
     "commit.gpgSign=false",

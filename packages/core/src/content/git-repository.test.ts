@@ -21,9 +21,9 @@ describe("isolatedGitCommand", () => {
     process.env = original;
   });
 
-  // Lists, moves and Chats' checkpoints all run Git with exactly this. An added setting can change
-  // what they read or save: `safe.directory` would skip Git's ownership check, and another `HOME`
-  // or `core.excludesFile` would drop the user's own ignore settings.
+  // Lists, moves and Chats checkpoints depend on these exact settings. Adding `safe.directory`
+  // could bypass Git's ownership check. Changing `HOME` or `core.excludesFile` could drop the
+  // user's ignore rules and change which files these commands read or save.
   test("gives Git exactly these arguments and variables", () => {
     expect(isolatedGitCommand("/nest", ["status", "-z"])).toEqual({
       args: [

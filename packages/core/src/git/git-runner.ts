@@ -6,7 +6,7 @@ import type { GitProgram } from "./git-program.js";
 import { GitCommandError } from "./git-errors.js";
 
 export type GitRunOptions = {
-  /** The history. Passed as `--git-dir`, so Git never searches for a repository. */
+  /** Pass the history path as `--git-dir` so Git skips repository discovery. */
   gitDir?: string;
   /** The folder whose files a command reads. Passed as `--work-tree`. */
   workTree?: string;
@@ -17,8 +17,8 @@ export type GitRunOptions = {
   /** How long the whole command may take. `DEFAULT_GIT_TIMEOUT_MS` when left out. */
   timeoutMs?: number;
   /**
-   * For long commands, used instead of `timeoutMs`: how long Git may go without printing anything.
-   * Many commands print only when asked, with `--progress` for example.
+   * For long commands, this replaces `timeoutMs` and resets on output to stdout or stderr.
+   * A command can time out while it's still working. Many need `--progress` to print anything.
    */
   silenceTimeoutMs?: number;
   /** Cancels the command. The call rejects with the signal's reason once Git has ended. */
@@ -38,7 +38,7 @@ export type GitRunner = {
   run(args: string[], options?: GitRunOptions): Promise<GitRunResult>;
 };
 
-/** The part of a child process the runner uses, so a test can stand in for one. */
+/** Tests can simulate a Git process by implementing just these members. */
 export type GitChild = {
   /** Set when the process started. On Linux and macOS it's also the ID of its process group. */
   pid?: number | undefined;
@@ -81,16 +81,16 @@ function stop(child: GitChild, signal: "SIGTERM" | "SIGKILL", platform: NodeJS.P
       process.kill(-child.pid, signal);
       return;
     } catch {
-      // The group has already ended; signal the process itself as well, which is harmless.
+      // The group may have exited. It's harmless to try signaling Git directly.
     }
   }
   child.kill(signal);
 }
 
 /**
- * Runs Git for version history, isolated from the user's Git setup: no user, global or system
- * config, no hooks, no signing, no line-ending changes, and none of the `GIT_*` variables Nido's
- * own process carries. Every history command goes through here.
+ * Run all version history commands here to isolate them from the user's Git setup.
+ * The runner ignores user, global and system config and inherited `GIT_*` variables.
+ * It disables hooks, signing and automatic line-ending conversion.
  */
 export function createGitRunner(options: {
   program: GitProgram;
@@ -126,15 +126,15 @@ export function createGitRunner(options: {
 
       return new Promise<GitRunResult>((resolve, reject) => {
         signal?.throwIfAborted();
-        // Git reads the paths it's given relative to the folder it runs in when that folder is
-        // inside the working folder, so a command with a working folder runs at its top. The
-        // history is always named, so Git never searches that folder for a repository. Without
-        // one, it runs next to the history (which may not exist yet, for `init`).
+        // Inside a work tree, Git resolves paths relative to the current directory. Run at the
+        // root so paths match, and name the history with `--git-dir` so Git won't search there.
+        // Without a work tree, use the history's parent. `init` may still need to create the
+        // history directory.
         const cwd = run.workTree ?? (run.gitDir ? dirname(run.gitDir) : tmpdir());
         const child = start(options.program.path, argv, { cwd, env });
         const out: Buffer[] = [];
         let stderr = "";
-        /** Why the runner stopped Git, once it has. */
+        /** The first cancellation or timeout determines why the call rejects. */
         let stopReason: (() => unknown) | undefined;
         let settled = false;
         let limitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -154,9 +154,9 @@ export function createGitRunner(options: {
           clearTimeout(limitTimer);
           killTimer = setTimeout(() => {
             stop(child, "SIGKILL", platform);
-            // "close" waits for every process holding Git's output pipes. A helper that outlives
-            // the kill (on a stuck drive, say) would hold the save's lock forever, so the call
-            // returns now and lets go of the pipes.
+            // Git's "close" event waits for all helpers to close their pipes. A helper stuck on
+            // a drive can outlive SIGKILL and hold the save lock indefinitely. Reject now and
+            // release the pipes so the caller can release the lock.
             settle(() => reject(reason()));
             child.stdin.destroy?.();
             child.stdout.destroy?.();
@@ -187,7 +187,7 @@ export function createGitRunner(options: {
           if (stderr.length < STDERR_LIMIT) stderr += chunk.toString("utf8");
           heard();
         });
-        // Git may exit before it has read all its input; the exit code says what happened.
+        // Git may exit before reading all its input. Use its exit code to determine the result.
         child.stdin.on("error", () => undefined);
         child.on("error", (error) => {
           settle(() => reject(new GitCommandError(command, "spawn", String(error), limitMs)));

@@ -22,13 +22,15 @@ function withoutGitVariables(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
- * Every Git process Core starts in the user's repositories uses this, and so do Chats' checkpoints,
- * which add their own `GIT_DIR`. Other accounts may be able to write the repository, and a planted
- * `config` or `hooks/` could run a program as whoever reads the Nest. So hooks, fsmonitor and every
- * fetch are off, and Git variables from Nido's own environment are left out. That makes it safer,
- * not safe. Git's ownership check stays on: a repository another account owns is refused unless the
- * user trusts it. The user's own Git config stays too, for their ignore settings. No optional locks
- * either, since Core only reads.
+ * Core uses these settings for every Git command in the user's repositories. Chats uses them
+ * for checkpoints and sets its own `GIT_DIR`.
+ *
+ * Another account with write access could plant a program in `hooks/` or use `config` to run
+ * one as whoever reads the Nest. Disabling hooks, fsmonitor and all fetches and dropping
+ * inherited `GIT_*` variables reduces that risk. An untrusted repository can still be unsafe.
+ *
+ * Git still rejects repositories owned by another account unless the user trusts them.
+ * Keep the user's Git config for their ignore rules. Core only reads, so it skips optional locks.
  */
 export function isolatedGitCommand(
   directory: string,
