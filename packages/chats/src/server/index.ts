@@ -54,6 +54,7 @@ export {
 export { agentMessageMaxBytes, type JsonRpcMessage } from "./process/messages";
 export { appendEvents, clearEvents, readEvents } from "./thread-state/events";
 export {
+  queuedUploads,
   readThreadState,
   ThreadStateFileSchema,
   writeThreadState,

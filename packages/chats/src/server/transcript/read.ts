@@ -1,3 +1,4 @@
+import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 import {
   IndexedTranscriptSchema,
@@ -7,6 +8,7 @@ import {
   type IndexedTranscript,
   type IndexedTurn,
 } from "../index/records";
+import { readFiles } from "./files";
 import {
   transcriptSchema,
   type PlanRowEntry,
@@ -16,6 +18,7 @@ import {
 } from "./format";
 import { parseHeadLines } from "./head";
 import { parseMarkerLine, unescapeText, type Marker, type MarkerValue } from "./markers";
+import { transcriptPath } from "./place";
 import { recordPrefixes, trimBlankLines } from "./write";
 
 export class TranscriptReadError extends Error {
@@ -107,6 +110,7 @@ function* read(text: string): Generator<undefined, Transcript> {
   if (close === -1) throw new TranscriptReadError("The transcript's frontmatter isn't closed.");
   const head = readHead(parseHeadLines(source.slice(4, close).split("\n")));
 
+  const folder = path.posix.dirname(transcriptPath(head.id, head.createdAt));
   const turns: TranscriptTurn[] = [];
   let open: OpenTurn | undefined;
   let found = nextMarker(source, close + 4);
@@ -126,7 +130,7 @@ function* read(text: string): Generator<undefined, Transcript> {
       open = startTurn(marker, region);
       yield;
     } else {
-      addMarker(open, marker, heading.slice(3).trim(), region);
+      addMarker(open, marker, heading.slice(3).trim(), region, folder);
     }
     found = next;
   }
@@ -186,10 +190,9 @@ type OpenTurn = {
 
 function startTurn({ values }: Marker, region: string): OpenTurn {
   const text = textOf(region);
-  // Only a retry can go straight from the turn marker to the reply heading.
-  const retry = values["retry-of"] !== undefined;
-  if (!text && !retry) throw new TranscriptReadError("A turn has no message.");
-  if (text && retry) throw new TranscriptReadError("A retry has a message of its own.");
+  if (text && values["retry-of"] !== undefined) {
+    throw new TranscriptReadError("A retry has a message of its own.");
+  }
   return { start: values, agentName: "", rows: text ? [{ kind: "message", text }] : [] };
 }
 
@@ -198,11 +201,26 @@ function addMarker(
   { name, values }: Marker,
   heading: string,
   region: string,
+  folder: string,
 ): void {
   const out = (why: string) => new TranscriptReadError(`The marker \`nido:${name}\` ${why}.`);
   if (!turn) throw out("comes before the first turn");
   if (turn.end) throw out("comes after its turn's end");
+  if (name === "files") {
+    const message = turn.rows[0];
+    if (turn.reply) throw out("comes after the reply's start");
+    if (turn.start["retry-of"] !== undefined) throw out("is in a retry");
+    if (message?.kind === "message" && message.files) throw out("comes twice in one turn");
+    const lines = region.split("\n").filter((line) => line.trim() !== "");
+    const files = readFiles(values.list, lines, folder);
+    turn.rows = [{ kind: "message", text: message?.kind === "message" ? message.text : "", files }];
+    return;
+  }
   if (name === "reply") {
+    // Only a retry can go straight from the turn marker to the reply heading.
+    if (turn.rows.length === 0 && turn.start["retry-of"] === undefined) {
+      throw new TranscriptReadError("A turn has no message.");
+    }
     if (turn.reply) throw out("comes twice in one turn");
     if (values.turn !== turn.start.id) throw out("names another turn");
     turn.reply = values;

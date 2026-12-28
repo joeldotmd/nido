@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CountSchema } from "./basics";
+import { CountSchema, PathSchema } from "./basics";
 import { ChatsLimits } from "./limits";
 
 export const AttachmentKindSchema = z.enum(["png", "jpeg", "gif", "webp", "pdf", "file"]);
@@ -19,6 +19,20 @@ export const AttachmentSchema = z.strictObject({
   size: CountSchema.max(ChatsLimits.attachmentBytes),
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
+
+/** Upload IDs in the order the message shows the files. */
+export const MessageUploadsSchema = z
+  .array(AttachmentSchema.shape.id)
+  .min(1)
+  .max(ChatsLimits.messageFiles)
+  .refine((ids) => new Set(ids).size === ids.length, "A file appears more than once.");
+
+/** A file in a sent message. */
+export const MessageFileSchema = AttachmentSchema.omit({ id: true }).extend({
+  /** Path relative to the Nest root, or null if the file couldn't be saved. */
+  path: PathSchema.nullable(),
+});
+export type MessageFile = z.infer<typeof MessageFileSchema>;
 
 /** The name is for display. Discard folder names from both Windows and Unix paths. */
 export const AttachmentUploadQuerySchema = z.strictObject({

@@ -1,3 +1,5 @@
+import path from "node:path";
+import type { MessageFile } from "../../contract";
 import type { ChatsHost } from "../host";
 import type { IndexedTurn } from "../index/records";
 import type { PlanRowEntry, Transcript, TranscriptRow, TranscriptTurn } from "./format";
@@ -11,6 +13,8 @@ export type TurnStart = {
   /** The reply's heading, such as "Claude Code". */
   agentName: string;
   message: string | null;
+  /** A message with files can have empty text. */
+  files?: MessageFile[];
 };
 
 export type TurnEnd = Pick<
@@ -64,12 +68,13 @@ export class TranscriptFile {
   }
 
   /** The first turn creates the file. Pass `null` for the message only on a retry. */
-  async begin({ record, agentName, message }: TurnStart): Promise<void> {
+  async begin({ record, agentName, message, files = [] }: TurnStart): Promise<void> {
     const turns = this.#transcript.turns;
     if (!isOpen({ record, agentName, rows: [] })) throw new Error("A new turn must be running.");
     if (isOpen(turns.at(-1))) throw new Error("The last turn hasn't ended.");
     if (!oneLine(agentName)) throw new Error("A turn needs its agent's name.");
-    if (record.retryOf === undefined ? !trimBlankLines(message ?? "") : message !== null) {
+    const empty = !trimBlankLines(message ?? "") && files.length === 0;
+    if (record.retryOf === undefined ? empty : message !== null || files.length > 0) {
       throw new Error("A turn needs a message, and a retry has none.");
     }
     if (turns.some((turn) => turn.record.id === record.id)) {
@@ -78,7 +83,10 @@ export class TranscriptFile {
     turns.push({
       record: { ...record },
       agentName,
-      rows: message === null ? [] : [{ kind: "message", text: message }],
+      rows:
+        message === null
+          ? []
+          : [{ kind: "message", text: message, ...(files.length > 0 && { files }) }],
     });
     return this.#write();
   }
@@ -134,15 +142,16 @@ export class TranscriptFile {
   /** Rebuild the last turn on every write. Cache its Markdown once the next turn starts. */
   #text(): string {
     const { head, turns } = this.#transcript;
+    const folder = path.posix.dirname(this.path);
     const last = turns.at(-1);
     if (!last) return joinedText(head, []);
-    const added = turns.slice(this.#ended.turns, -1).map(turnText);
+    const added = turns.slice(this.#ended.turns, -1).map((turn) => turnText(turn, folder));
     if (added.length > 0) {
       const before = this.#ended.turns > 0 ? [this.#ended.text] : [];
       this.#ended = { turns: turns.length - 1, text: [...before, ...added].join(turnGap) };
     }
     const ended = this.#ended.turns > 0 ? [this.#ended.text] : [];
-    return joinedText(head, [...ended, turnText(last)]);
+    return joinedText(head, [...ended, turnText(last, folder)]);
   }
 
   /** Resolves once the file holds everything added so far. */

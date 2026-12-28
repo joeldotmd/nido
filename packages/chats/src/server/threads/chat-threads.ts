@@ -6,6 +6,7 @@ import {
   ChatsLimits,
   type AgentMode,
   type AgentOptionsAnswer,
+  type Attachment,
   type ChangeThreadBody,
   type ChatSearchAnswer,
   type ChatSearchQuery,
@@ -40,6 +41,7 @@ import type { ChatsEngine } from "../engine/engine";
 import { ModeRefusedError, type EngineAgent, type EngineLog } from "../engine/options";
 import { waitingMessages } from "../engine/queue";
 import { isOpenTurn, stateOf } from "../engine/recover";
+import type { Uploads } from "../attachments/uploads";
 import type { ChatsHost } from "../host";
 import type { ChatIndex } from "../index/chat-index";
 import { openChatIndex } from "../index/open";
@@ -65,6 +67,7 @@ export type ChatThreadsOptions = {
   engine: ChatsEngine;
   host: Pick<ChatsHost, "nestFolder" | "stateFolder">;
   log: EngineLog;
+  uploads: Pick<Uploads, "find">;
   /** Returns undefined for an unknown agent. */
   agent(agentId: string): Pick<EngineAgent, "startMode" | "riskyModes" | "modeWords"> | undefined;
 };
@@ -106,17 +109,27 @@ function newChatId(nestId: string, { message, folder, choice }: NewThreadBody): 
 }
 
 /** A missing queue entry alone doesn't tell us whether the message was sent. */
-function stillWaiting(chat: Chat, key: string, text: string | null): WaitingMessageAnswer {
-  if (text === null) {
+function stillWaiting(
+  chat: Chat,
+  key: string,
+  message: WaitingMessageAnswer | null,
+): WaitingMessageAnswer {
+  if (message === null) {
     const reason = chat.wasSent(key) ? "Message already sent." : "Message not found.";
     throw new ChatsRequestError("message-not-waiting", reason);
   }
-  return { text };
+  return message;
 }
 
-/** A chat's title: its first message's first line, cut to fit. */
-function titleOf(text: string): string {
-  const line = text.split(/\r?\n/).find((each) => each.trim()) ?? "";
+function checkMessage({ text, files }: SendMessageBody): void {
+  if (!text.trim() && !files) {
+    throw new ChatsRequestError("invalid-request", "Message is empty.");
+  }
+}
+
+/** Use the first line of the opening message or, if it has no text, the first file name. */
+function titleOf(text: string, [file]: readonly Attachment[]): string {
+  const line = text.split(/\r?\n/).find((each) => each.trim()) ?? file?.name ?? "";
   return oneLine(line).slice(0, ChatsLimits.titleChars);
 }
 
@@ -214,14 +227,13 @@ export class ChatThreads {
   async #make(nestId: string, id: string, body: NewThreadBody, index: ChatIndex): Promise<void> {
     const { modes } = await this.agentOptions(body.choice.agent);
     const risky = checkMode(body.choice.mode, modes, body.allowRiskyModes === true);
-    if (!body.message.text.trim()) {
-      throw new ChatsRequestError("invalid-request", "Message is empty.");
-    }
+    checkMessage(body.message);
+    const files = await this.options.uploads.find(body.message.files ?? []);
     const folder = await folderAt(body.folder);
     const transcript: Transcript = {
       head: {
         id,
-        title: titleOf(body.message.text),
+        title: titleOf(body.message.text, files),
         // Item addresses for folders in a Nest arrive with the host's `itemAddress`.
         folder: await transcriptFolder({ itemAddress: async () => null }, folder),
         createdAt: new Date().toISOString(),
@@ -333,7 +345,7 @@ export class ChatThreads {
 
   /** Sends or queues a message. A key sent again gets its first answer. */
   async send(nestId: string, id: string, body: SendMessageBody): Promise<SendMessageAnswer> {
-    if (!body.text.trim()) throw new ChatsRequestError("invalid-request", "Message is empty.");
+    checkMessage(body);
     const chat = await this.#open(nestId, id);
     const { ended: _, ...answer } = await chat.send(body);
     return answer;
@@ -422,7 +434,7 @@ export class ChatThreads {
 
   async waitingMessage(nestId: string, id: string, key: string): Promise<WaitingMessageAnswer> {
     const chat = await this.#open(nestId, id);
-    return stillWaiting(chat, key, await chat.waitingText(key));
+    return stillWaiting(chat, key, await chat.readWaiting(key));
   }
 
   async takeBack(nestId: string, id: string, key: string): Promise<WaitingMessageAnswer> {

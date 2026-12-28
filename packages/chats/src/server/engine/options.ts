@@ -1,6 +1,7 @@
 import type { RequestAnswer } from "../../contract";
 import type { StartedAgent } from "../acp/connect";
 import type { ClientInfo } from "../acp/v1";
+import type { Uploads } from "../attachments/uploads";
 import type { ChatsHost } from "../host";
 
 /**
@@ -10,6 +11,7 @@ import type { ChatsHost } from "../host";
 export type EngineLogEvent =
   | { event: "chats.engine.events_not_saved"; thread: string; count: number }
   | { event: "chats.engine.transcript_not_written"; thread: string; turn: string }
+  | { event: "chats.engine.files_not_saved"; thread: string; turn: string; count: number }
   | { event: "chats.engine.step_not_saved"; thread: string; turn: string }
   | { event: "chats.steps.line_skipped"; thread: string; line: number }
   | { event: "chats.engine.turn_not_started"; thread: string; turn: string }
@@ -110,7 +112,9 @@ export type EngineAgent = {
 };
 
 export type EngineOptions = {
-  host: Pick<ChatsHost, "writeTranscript" | "nestFolder" | "stateFolder">;
+  host: Pick<ChatsHost, "writeTranscript" | "addFile" | "nestFolder" | "stateFolder">;
+  /** The files uploaded for messages. */
+  uploads: Pick<Uploads, "find" | "read" | "remove">;
   /** The agent with this ID, or undefined when Chats has none. */
   agent(agentId: string): EngineAgent | undefined;
   /** How Chats names itself to an agent in `initialize`. */

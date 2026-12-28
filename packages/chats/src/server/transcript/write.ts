@@ -1,6 +1,9 @@
+import path from "node:path";
+import { filesBlock } from "./files";
 import type { PlanRowEntry, TranscriptRow, Transcript, TranscriptTurn } from "./format";
 import { headLines } from "./head";
 import { escapeText, markerLine, oneLine } from "./markers";
+import { transcriptPath } from "./place";
 
 /** What a record line starts with, by the user's answer. */
 export const recordPrefixes = { "allow-once": "Allowed once: ", deny: "Denied: " } as const;
@@ -14,7 +17,11 @@ export const turnGap = "\n\n";
  * blank lines; a row with no text left is left out.
  */
 export function transcriptText({ head, turns }: Transcript): string {
-  return joinedText(head, turns.map(turnText));
+  const folder = path.posix.dirname(transcriptPath(head.id, head.createdAt));
+  return joinedText(
+    head,
+    turns.map((turn) => turnText(turn, folder)),
+  );
 }
 
 /** Combine the header and title with the turns in transcript order. */
@@ -23,14 +30,16 @@ export function joinedText(head: Transcript["head"], turnTexts: readonly string[
   return `${[...blocks, ...turnTexts].join(turnGap)}\n`;
 }
 
-/** Markdown for one turn, without a trailing separator. */
-export const turnText = (turn: TranscriptTurn): string => turnBlocks(turn).join(turnGap);
+/** Markdown for one turn, without a trailing separator. File links start from `folder`. */
+export const turnText = (turn: TranscriptTurn, folder: string): string =>
+  turnBlocks(turn, folder).join(turnGap);
 
 /** A retry carries `retry-of` on the turn marker and leaves the message text out. */
-function turnBlocks({ record, agentName, rows }: TranscriptTurn): string[] {
+function turnBlocks({ record, agentName, rows }: TranscriptTurn, folder: string): string[] {
   const message = rows[0]?.kind === "message" ? rows[0] : null;
   const messageText = message ? trimBlankLines(message.text) : "";
-  if (record.retryOf === undefined && !messageText) {
+  const files = message?.files ?? [];
+  if (record.retryOf === undefined && !messageText && files.length === 0) {
     throw new Error(`Turn ${record.id} doesn't start with a message.`);
   }
   if (record.retryOf !== undefined && message) {
@@ -47,6 +56,7 @@ function turnBlocks({ record, agentName, rows }: TranscriptTurn): string[] {
       "retry-of": record.retryOf ?? null,
     })}`,
     ...(messageText ? [escapeText(messageText)] : []),
+    ...(files.length > 0 ? [filesBlock(files, folder)] : []),
     `## ${oneLine(agentName)}\n${markerLine("reply", {
       turn: record.id,
       agent: record.agent,

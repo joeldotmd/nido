@@ -13,6 +13,7 @@ export type ChatsRequestErrorCode =
   | "mode-not-allowed"
   | "program-not-installed"
   | "folder-not-found"
+  | "attachment-not-found"
   | "too-large"
   | "uploads-full"
   | "disk-full"

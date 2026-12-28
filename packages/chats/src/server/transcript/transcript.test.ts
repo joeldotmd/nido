@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { turn, turnId } from "../index/test-transcripts";
+import type { MessageFile } from "../../contract";
 import type { Transcript, TranscriptTurn } from "./format";
 import { expandHome, transcriptFolder, transcriptPath } from "./place";
 import {
@@ -88,6 +89,50 @@ describe("the transcript's format", () => {
     const text = withNidoBlock(transcriptText(transcript));
     expect(readTranscript(text)).toEqual(transcript);
     expect(IndexedTranscriptSchema.parse(indexedTranscript(readTranscript(text)))).toBeTruthy();
+  });
+
+  const folder = "sources/conversations/nido-chats/2026/CONV-6f1c0a9be4d27c3a5b8e9f10";
+  const withFiles = (text: string, files: MessageFile[]): Transcript => ({
+    head,
+    turns: [{ ...finished, rows: [{ kind: "message", text, files }, ...finished.rows.slice(1)] }],
+  });
+
+  test.each(["What is in these?", ""])("reads back a message's files, with the text %p", (text) => {
+    const names = ["photo (2).png", "a [b](c) \\ `d` *e*_f_ <g> & #h?.txt", "100% 写真.webp"];
+    const message = withFiles(text, [
+      ...names.map((name) => ({
+        name,
+        kind: "file" as const,
+        size: 3,
+        path: `${folder}/attachments/${name}`,
+      })),
+      { name: "[gone](x).txt", kind: "file", size: 4, path: null },
+      { name: "moved.pdf", kind: "pdf", size: 5, path: "projects/moved.pdf" },
+    ]);
+    const written = transcriptText(message);
+    expect(written).toContain("- [photo (2).png](attachments/photo%20%282%29.png)");
+    expect(readTranscript(withNidoBlock(written))).toEqual(message);
+  });
+
+  test("a file's link leads to its path, also once the link is rewritten, never out of the Nest", () => {
+    const file = {
+      name: "a.png",
+      kind: "png" as const,
+      size: 3,
+      path: `${folder}/attachments/a.png`,
+    };
+    const written = transcriptText(withFiles("", [file]));
+    const pathFor = (link: string) => {
+      const row = readTranscript(written.replace("(attachments/a.png)", `(${link})`)).turns[0]
+        ?.rows[0];
+      return row?.kind === "message" ? row.files?.[0]?.path : undefined;
+    };
+    expect(pathFor("<../../../../../my files/a.png>")).toBe("my files/a.png");
+    expect(pathFor("../../../../../../a.png")).toBeNull();
+    expect(pathFor("https://example.com/a.png")).toBeNull();
+    expect(() => readTranscript(written.replace("- [a.png](attachments/a.png)\n", ""))).toThrow(
+      TranscriptReadError,
+    );
   });
 
   test("writes the markers as HTML comments, with the steps as a list", () => {

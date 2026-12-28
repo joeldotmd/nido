@@ -1,10 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm, truncate } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, truncate } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { AttachmentSchema, ChatsLimits } from "@nido/chats/contract";
+import {
+  AttachmentSchema,
+  ChatsLimits,
+  NewThreadAnswerSchema,
+  TimelineWindowSchema,
+  type MessageFile,
+} from "@nido/chats/contract";
+import { removeFolder } from "@nido/chats/testing";
 import { chatsStatePlaces } from "@nido/core";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
@@ -37,8 +44,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await app.close();
   await service.stop();
-  await rm(dir, { recursive: true, force: true, maxRetries: 5 });
-  await rm(stateFolder, { recursive: true, force: true, maxRetries: 5 });
+  await removeFolder(dir);
+  await removeFolder(stateFolder);
 });
 
 const uploads = () => chatsStatePlaces(stateFolder).uploads;
@@ -80,6 +87,50 @@ function raw(
 }
 
 describe("attaching a file", () => {
+  test("starts a chat with only a file, named after it, which the Nest then serves", async () => {
+    const png = Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(8)]);
+    const file = AttachmentSchema.parse((await upload("loop.png", png)).body);
+    const folder = join(dir, "work");
+    await mkdir(folder);
+    const nestUrl = `${baseUrl}${route.replace("/chats/attachments", "")}`;
+    const post = async (path: string, payload: unknown) => {
+      const response = await fetch(`${nestUrl}/chats/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body: unknown = await response.json();
+      return { status: response.status, body };
+    };
+    const chat = (files: string[]) => ({
+      folder,
+      choice: { agent: "fake", model: null, effort: null, mode: null },
+      message: { key: `message-${files.length}-${files[0]}`, text: "", files },
+    });
+    expect(await post("threads", chat([crypto.randomUUID()]))).toMatchObject({
+      status: 404,
+      body: { error: { code: "attachment-not-found", message: "File not found." } },
+    });
+    expect((await post("threads", chat([]))).status).toBe(400);
+
+    const created = await post("threads", chat([file.id]));
+    expect(created).toMatchObject({ status: 200, body: { thread: { title: "loop.png" } } });
+    const { id } = NewThreadAnswerSchema.parse(created.body).thread;
+    let files: MessageFile[] | undefined;
+    for (const until = Date.now() + 4_000; !files && Date.now() < until; await Bun.sleep(20)) {
+      const timeline = await fetch(`${nestUrl}/chats/threads/${id}/timeline`);
+      const { items } = TimelineWindowSchema.parse(await timeline.json());
+      files = items.flatMap((item) => (item.kind === "message" ? (item.files ?? []) : []));
+      if (files.length === 0) files = undefined;
+    }
+    const path = files?.[0]?.path ?? "";
+    expect(files).toEqual([{ name: "loop.png", kind: "png", size: png.length, path }]);
+    expect(path).toEndWith(`/${id}/attachments/loop.png`);
+    const raw = await fetch(`${nestUrl}/raw?${new URLSearchParams({ path })}`);
+    expect(raw.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.compare(Buffer.from(await raw.arrayBuffer()), png)).toBe(0);
+  });
+
   test("keeps every byte of the largest file", async () => {
     const bytes = Buffer.alloc(ChatsLimits.attachmentBytes);
     for (let index = 0; index < bytes.length; index += 1) bytes[index] = (index * 31) % 251;
