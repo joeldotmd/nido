@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileErrorCode, plainFileErrorReason } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { currentProcessIdentity } from "../filesystem/process-liveness.js";
-import { takeProcessLock } from "../filesystem/process-lock.js";
+import { removeOrKeepTrying, takeProcessLock } from "../filesystem/process-lock.js";
 import { createId } from "../utils/id.js";
 import { ensureCatalogLocation } from "./catalog-location.js";
 import { ensureUntrackedDirectory } from "./catalog-state.js";
@@ -114,8 +114,8 @@ class NestDesk {
     return {
       release: () => {
         released ??= (async () => {
-          // If removal fails, deleting the live ID lets this process reclaim the ticket later.
-          if (ticket) await removeTicket(this.#folder, ticket).catch(() => undefined);
+          if (ticket) await removeOrKeepTrying(() => removeTicket(this.#folder, ticket));
+          // This process can reclaim the ticket even if a background retry is still pending.
           live.delete(id);
           desks.get(this.#nestRoot)?.wake();
         })();
@@ -134,7 +134,8 @@ class NestDesk {
 
   /** Try to remove the ticket before rejecting the request. */
   async #takeOut(asked: Asked, error: unknown): Promise<void> {
-    if (asked.ticket) await removeTicket(this.#folder, asked.ticket).catch(() => undefined);
+    const { ticket } = asked;
+    if (ticket) await removeOrKeepTrying(() => removeTicket(this.#folder, ticket));
     live.delete(asked.id);
     asked.fail(error);
     desks.get(this.#nestRoot)?.wake();

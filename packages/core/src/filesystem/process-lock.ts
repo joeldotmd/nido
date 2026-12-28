@@ -49,6 +49,9 @@ const LOCK_WRITE_MS = 2000;
 
 const LOCK_POLL_MS = 25;
 
+const FIRST_REMOVE_RETRY_MS = 50;
+const REMOVE_RETRY_MS = 1000;
+
 // Each start time lookup runs `ps` on macOS. Skip short waits and limit repeated lookups.
 const FIRST_START_CHECK_MS = 100;
 const START_CHECK_MS = 1000;
@@ -177,23 +180,47 @@ async function placeLock(
 }
 
 /**
- * Recheck the token on each retry in case another caller has taken the lock.
- * If removal fails, the lock can block other callers while this process runs.
+ * Other processes can mistake a leftover lock or ticket for work still in progress.
+ * Wait for the first attempt, then retry failures in the background without keeping the process alive.
  */
+export async function removeOrKeepTrying(remove: () => Promise<void>): Promise<void> {
+  try {
+    await remove();
+  } catch {
+    void (async () => {
+      for (let wait = FIRST_REMOVE_RETRY_MS; ; wait = Math.min(wait * 2, REMOVE_RETRY_MS)) {
+        await sleep(wait, undefined, { ref: false });
+        try {
+          return await remove();
+        } catch {
+          // A persistent error must not stop retries or delay the caller.
+        }
+      }
+    })();
+  }
+}
+
+/** Check the token before each removal so a late retry leaves a new holder's lock alone. */
 async function removeOwnLock(
   fs: ProcessLockFileSystem,
   path: string,
   token: string,
   platform: NodeJS.Platform,
 ): Promise<void> {
-  try {
-    await retryWhileInUse(async () => {
+  await removeOrKeepTrying(() =>
+    retryWhileInUse(async () => {
       const text = await readRecordText(fs, path);
-      if (text === null) return;
-      if (ProcessLockSchema.parse(JSON.parse(text)).token === token) await fs.remove(path);
-    }, platform);
+      if (text !== null && lockToken(text) === token) await fs.remove(path);
+    }, platform),
+  );
+}
+
+/** Leave an invalid lock in place because we can't verify who owns it. */
+function lockToken(text: string): string | null {
+  try {
+    return ProcessLockSchema.parse(JSON.parse(text)).token;
   } catch {
-    // Missing/replaced lock is not ours to remove.
+    return null;
   }
 }
 

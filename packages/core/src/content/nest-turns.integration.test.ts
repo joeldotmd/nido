@@ -371,6 +371,29 @@ describe("the ticket folder", () => {
     15_000,
   );
 
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "that is read-only while a change ends doesn't keep another process waiting afterwards",
+    async () => {
+      const held = await takeNestTurn(nest, move("a"), what);
+      const child = inChild(
+        `await withNestTurn(args[0], { kind: "alone" }, { what: "change" }, async () => {});`,
+        nest,
+      );
+      while ((await tickets()).filter((name) => name.includes("waiting")).length === 0) {
+        await Bun.sleep(10);
+      }
+      await chmod(nestChangesPath(nest), 0o555);
+      try {
+        await held.release();
+      } finally {
+        await chmod(nestChangesPath(nest), 0o755);
+      }
+      expect(await settles(child.exited, 6000)).toBe(true);
+      expect(await child.exited).toBe(0);
+    },
+    15_000,
+  );
+
   test("that can't be written fails the change with its own error before it starts", async () => {
     let ran = false;
     const change = () => withNestTurn(nest, move("a"), what, async () => void (ran = true));
