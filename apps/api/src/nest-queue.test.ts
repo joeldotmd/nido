@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { NestTurnError, type withNestTurn } from "@nido/core";
+import { NestTurnError, type NestTurnSource, type withNestTurn } from "@nido/core";
 import { NestQueue } from "./nest-queue.js";
 
 /** Log when the task starts and let the test finish or fail it. */
@@ -19,6 +19,8 @@ function task(log: string[], name: string) {
     fail: () => fail(new Error(name)),
   };
 }
+
+const turnOf = (turn: NestTurnSource) => (typeof turn === "function" ? turn() : turn);
 
 /** Give the queue a chance to start every eligible task. */
 const settle = () => new Promise((done) => setTimeout(done, 0));
@@ -152,13 +154,13 @@ describe("NestQueue when a turn can't be written down", () => {
   const full = () =>
     new NestTurnError("nest", Object.assign(new Error("no space left"), { code: "ENOSPC" }));
 
-  /** Simulate ENOSPC for the first `failing` turn requests. */
+  /** Simulate a full disk for the first `failing` requests, or every request by default. */
   function onFullDisk(failing = Infinity): typeof withNestTurn {
     let asked = 0;
-    return async (_root, _turn, _options, run) => {
+    return async (_root, turn, _options, run) => {
       asked += 1;
       if (asked <= failing) throw full();
-      return run();
+      return run(turnOf(turn));
     };
   }
 
@@ -199,11 +201,11 @@ describe("NestQueue when a turn can't be written down", () => {
     let asked = 0;
     const queue = new NestQueue(
       async () => "nest",
-      async (_root, _turn, _options, run) => {
+      async (_root, turn, _options, run) => {
         asked += 1;
         if (asked === 1) await otherProgram;
         if (asked === 2) throw full();
-        return run();
+        return run(turnOf(turn));
       },
     );
     const log: string[] = [];
@@ -224,6 +226,42 @@ describe("NestQueue when a turn can't be written down", () => {
     expect(log).toEqual(["delete", "save", "move"]);
   });
 
+  test("an upload whose folder a move without a turn renames asks for its turn again", async () => {
+    const granted: unknown[] = [];
+    let asked = 0;
+    const queue = new NestQueue(
+      async () => "nest",
+      async (_root, turn, _options, run) => {
+        asked += 1;
+        if (asked === 1) throw full();
+        granted.push(turnOf(turn));
+        return run(turnOf(turn));
+      },
+    );
+    const log: string[] = [];
+    const [rename, upload] = ["move shelf", "upload"].map((name) => task(log, name));
+    let folder = "shelf/box";
+    void queue.run("nest", rename!.run, ["shelf"]);
+    void queue.stage(
+      "nest",
+      () => folder,
+      (at) => {
+        log.push(at);
+        return upload!.run();
+      },
+    );
+    await settle();
+    expect(log).toEqual(["move shelf"]);
+    folder = "rack/box";
+    rename!.end();
+    await settle();
+    expect(log).toEqual(["move shelf", "rack/box", "upload"]);
+    expect(granted).toEqual([
+      { kind: "receive", folder: "shelf/box" },
+      { kind: "receive", folder: "rack/box" },
+    ]);
+  });
+
   test("an error of the change itself never runs it twice", async () => {
     const queue = new NestQueue(async () => "nest", onFullDisk(0));
     let runs = 0;
@@ -234,5 +272,36 @@ describe("NestQueue when a turn can't be written down", () => {
     const error = await change.catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(NestTurnError);
     expect(runs).toBe(1);
+  });
+});
+
+describe("NestQueue's places for reads", () => {
+  test("holding one takes no ticket, but keeps this queue's moves waiting", async () => {
+    let tickets = 0;
+    const queue = new NestQueue(
+      async () => "nest",
+      async (_root, turn, _options, run) => {
+        tickets += 1;
+        return run(turnOf(turn));
+      },
+    );
+    const release = await queue.hold("nest");
+    expect(tickets).toBe(0);
+    const log: string[] = [];
+    void queue.run("nest", async () => log.push("move"), ["a"]);
+    await settle();
+    expect([tickets, log]).toEqual([1, []]);
+    release();
+    await settle();
+    expect(log).toEqual(["move"]);
+  });
+
+  test("a task knows it's inside its Nest's queue when Core gave it the turn", async () => {
+    const queue = new NestQueue(
+      async () => "nest",
+      async (_root, turn, _options, run) => run(turnOf(turn)),
+    );
+    const inside = await queue.share("one", async () => [queue.inside("one"), queue.inside("two")]);
+    expect([inside, queue.inside("one")]).toEqual([[true, false], false]);
   });
 });

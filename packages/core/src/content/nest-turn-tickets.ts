@@ -17,9 +17,12 @@ export function nestChangesPath(nestRoot: string): string {
   return join(nestRoot, CHANGES_RELATIVE_DIR);
 }
 
-/** The filename records queue order and state so a rename can mark a ticket as running. */
+/**
+ * Renaming a ticket marks it as running. When paths change, Core writes a new version
+ * with the same queue number so the change keeps its place.
+ */
 const TICKET_NAME =
-  /^(\d{12})-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(waiting|running)\.json$/u;
+  /^(\d{12})-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.(\d+))?\.(waiting|running)\.json$/u;
 
 const MAX_TICKET_BYTES = 1024 * 1024;
 
@@ -45,6 +48,8 @@ const TicketSchema = z.object({
 export type Ticket = QueuedNestTurn & {
   id: string;
   number: number;
+  /** The original ticket has version zero and no version suffix. */
+  version: number;
   what: ChangeWord | null;
   /** Null when the ticket can't be read. */
   holder: ProcessIdentity | null;
@@ -52,53 +57,60 @@ export type Ticket = QueuedNestTurn & {
   isHeld: () => Promise<boolean>;
 };
 
-/** Cache immutable ticket contents by ID. A null entry belongs to another computer. */
-export type KnownTickets = Map<string, Omit<Ticket, "number" | "running"> | null>;
+type TicketContent = Omit<Ticket, "number" | "version" | "running">;
 
-function ticketPath(folder: string, ticket: Pick<Ticket, "id" | "number" | "running">): string {
+/** Cache immutable ticket contents by ID and version. A null entry belongs to another computer. */
+export type KnownTickets = Map<string, TicketContent | null>;
+
+function ticketPath(
+  folder: string,
+  ticket: Pick<Ticket, "id" | "number" | "version" | "running">,
+): string {
   const number = String(ticket.number).padStart(12, "0");
-  return join(folder, `${number}-${ticket.id}.${ticket.running ? "running" : "waiting"}.json`);
+  const version = ticket.version === 0 ? "" : `.${ticket.version}`;
+  const state = ticket.running ? "running" : "waiting";
+  return join(folder, `${number}-${ticket.id}${version}.${state}.json`);
 }
 
 /** Skip other computers' tickets because we can't check their processes here. */
 export async function readTickets(folder: string, known: KnownTickets): Promise<Ticket[]> {
-  const tickets: Ticket[] = [];
+  const tickets = new Map<string, Ticket>();
   const present = new Set<string>();
+  // Both versions can remain on disk if removing the old one fails.
+  const add = (ticket: Ticket) => {
+    const other = tickets.get(ticket.id);
+    if (!other || other.version < ticket.version) tickets.set(ticket.id, ticket);
+  };
   for (const name of (await nodeFileSystem.readdir(folder)).sort()) {
-    const [, number, id, state] = TICKET_NAME.exec(name) ?? [];
+    const [, number, id, changes, state] = TICKET_NAME.exec(name) ?? [];
     if (number === undefined || id === undefined) continue;
-    present.add(id);
-    let content = known.get(id);
+    const version = Number(changes ?? 0);
+    const place = { number: Number(number), version, running: state === "running" };
+    const key = `${id}.${version}`;
+    present.add(key);
+    let content = known.get(key);
     if (content === undefined) {
       const read = await readTicket(join(folder, name), id);
       if (read === "gone") continue;
       if (read === "unreadable" || read === "being-written") {
         const isHeld = async () => read === "being-written";
         const turn = { kind: "alone" } as const;
-        tickets.push({
-          id,
-          number: Number(number),
-          running: state === "running",
-          what: null,
-          holder: null,
-          turn,
-          isHeld,
-        });
+        add({ id, ...place, what: null, holder: null, turn, isHeld });
         continue;
       }
       content = read;
-      known.set(id, content);
+      known.set(key, content);
     }
-    if (content) tickets.push({ ...content, number: Number(number), running: state === "running" });
+    if (content) add({ ...content, ...place });
   }
-  for (const id of known.keys()) if (!present.has(id)) known.delete(id);
-  return tickets;
+  for (const key of known.keys()) if (!present.has(key)) known.delete(key);
+  return [...tickets.values()];
 }
 
 async function readTicket(
   path: string,
   id: string,
-): Promise<Omit<Ticket, "number" | "running"> | null | "gone" | "unreadable" | "being-written"> {
+): Promise<TicketContent | null | "gone" | "unreadable" | "being-written"> {
   const details = await nodeFileSystem.describe(path);
   // Ignore folders and links even if their names match the ticket pattern.
   if (details?.kind !== "file") return "gone";

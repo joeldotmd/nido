@@ -62,6 +62,7 @@ export type {
   HeldNestTurn,
   NestTurn,
   NestTurnOptions,
+  NestTurnSource,
 } from "./nest-turn-types.js";
 export { NestTurnError, takeNestTurn, withNestTurn, withNestTurns } from "./nest-turns.js";
 export { listProjects } from "./projects.js";

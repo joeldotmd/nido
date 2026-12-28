@@ -17,8 +17,8 @@ import {
  * between moves. Use `stage` to receive temporary files while unrelated moves continue.
  *
  * Supply `rootOf` to join Core's queue for this Nest on this computer.
- * If the lookup or ticket write fails, the task still waits for conflicting local tasks.
- * Both queues use the same ordering rule. Failed tasks release their place.
+ * If the lookup fails or Core rejects the request with `NestTurnError`, the local queue
+ * still orders the task against running changes and earlier tasks without tickets.
  */
 export class NestQueue {
   readonly #tasks = new Map<string, Task[]>();
@@ -46,7 +46,8 @@ export class NestQueue {
    * Hold a shared slot until the caller invokes `release`. Other shared tasks can run, but moves
    * and other exclusive changes must wait.
    *
-   * A read uses this to keep this API's own moves away, so it never takes a ticket in the Nest.
+   * After repeated interruptions, a read can hold this place without writing a ticket or
+   * waiting for another program.
    */
   hold(nestId: string): Promise<() => void> {
     return new Promise((held) => {
@@ -99,7 +100,7 @@ export class NestQueue {
     );
   }
 
-  /** With `what` null, only this queue orders the task. */
+  /** Pass null for `what` to keep the task in the local queue only. */
   async #add<T>(
     nestId: string,
     turnNow: () => NestTurn,
@@ -118,12 +119,19 @@ export class NestQueue {
     const tasks = this.#tasks.get(nestId) ?? [];
     tasks.push(entry);
     this.#tasks.set(nestId, tasks);
-    let asked = false;
-    const inOrder = async () => {
-      asked = true;
+    let ran = false;
+    const inOrder = async (granted?: NestTurn): Promise<{ value: T } | "moved"> => {
       const turn = await this.#turnInMemory(nestId, entry);
+      // A local change without a ticket may have moved the item since Core granted the turn.
+      // Release the old turn and request one for the new paths before running the task.
+      if (granted && JSON.stringify(granted) !== JSON.stringify(turn)) {
+        entry.started = null;
+        this.#next(nestId);
+        return "moved";
+      }
+      ran = true;
       try {
-        return await this.#inside.run(inside, () => task(turn));
+        return { value: await this.#inside.run(inside, () => task(turn)) };
       } finally {
         // Clear the local entry before Core lets the next task start.
         this.#end(nestId, entry);
@@ -132,17 +140,22 @@ export class NestQueue {
     if (rootOf && what !== null) {
       const root = await this.#lookUp(nestId, rootOf);
       try {
-        if (root !== null) return await this.#withTurn(root, entry.turnNow(), { what }, inOrder);
+        while (root !== null) {
+          const done = await this.#withTurn(root, entry.turnNow, { what }, inOrder);
+          if (done !== "moved") return done.value;
+        }
       } catch (error) {
         // The task itself can throw NestTurnError. Retrying it could repeat a write.
-        if (asked || !(error instanceof NestTurnError)) {
-          if (!asked) this.#end(nestId, entry);
+        if (ran || !(error instanceof NestTurnError)) {
+          if (!ran) this.#end(nestId, entry);
           throw error;
         }
       }
       entry.inMemory = true;
     }
-    return inOrder();
+    const done = await inOrder();
+    if (done === "moved") throw new Error("Only a turn from Core can be asked for again.");
+    return done.value;
   }
 
   /** Return null on lookup failure so the route can report its usual error. */
@@ -156,7 +169,7 @@ export class NestQueue {
     return lookup;
   }
 
-  /** Answers with the turn as it was when the task could start. */
+  /** Use the paths in effect when the local queue lets the task start. */
   #turnInMemory(nestId: string, entry: Task): Promise<NestTurn> {
     return new Promise((resolve) => {
       entry.start = (turn) => {
@@ -202,9 +215,9 @@ export class NestQueue {
 type RootOf = (nestId: string) => Promise<string | null>;
 
 type Task = {
-  /** The turn with the paths as they are now. */
+  /** Resolve paths again while the task waits. */
   turnNow: () => NestTurn;
-  /** The turn the task started with, or null while it waits. */
+  /** The turn the local queue granted, or null while the task waits. */
   started: NestTurn | null;
   /** True when only the local queue orders this task. */
   inMemory: boolean;

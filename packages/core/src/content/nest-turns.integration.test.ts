@@ -178,6 +178,61 @@ describe("turns between processes", () => {
   }, 60_000);
 });
 
+describe("paths that change while a change waits", () => {
+  test("a move follows its path, and waits for another process's upload at the new one", async () => {
+    let at = "shelf/box";
+    const upload = await holdInChild({ kind: "receive", folder: "rack/box" });
+    const rename = await takeNestTurn(nest, move("shelf"), what);
+    const title = takeNestTurn(nest, () => move(at), what);
+    expect(await settles(title, 200)).toBe(false);
+    at = "rack/box";
+    await rename.release();
+    expect(await settles(title, 400)).toBe(false);
+    upload.kill();
+    const held = await title;
+    expect(held.turn).toEqual(move("rack/box"));
+    await held.release();
+    expect(await tickets()).toEqual([]);
+  }, 15_000);
+
+  test("another process's upload waits for a move that now waits at its folder", async () => {
+    let at = "shelf/box";
+    const save = await holdInChild({ kind: "together" });
+    const title = takeNestTurn(nest, () => move(at), what);
+    expect(await settles(title, 200)).toBe(false);
+    at = "rack/box";
+    await Bun.sleep(600);
+    const child = inChild(
+      `await withNestTurn(args[0], { kind: "receive", folder: "rack/box" }, { what: "upload" }, async () => {});`,
+      nest,
+    );
+    expect(await settles(child.exited, 1500)).toBe(false);
+    save.kill();
+    await (await title).release();
+    expect(await child.exited).toBe(0);
+    expect(await tickets()).toEqual([]);
+  }, 15_000);
+
+  test("an upload keeps the folder it started with, for other processes too", async () => {
+    let folder = "shelf/box";
+    const rename = await takeNestTurn(nest, move("shelf"), what);
+    const upload = takeNestTurn(nest, () => ({ kind: "receive", folder }), { what: "upload" });
+    expect(await settles(upload, 200)).toBe(false);
+    folder = "rack/box";
+    await rename.release();
+    const held = await upload;
+    expect(held.turn).toEqual({ kind: "receive", folder: "rack/box" });
+    folder = "elsewhere";
+    const child = inChild(
+      `await withNestTurn(args[0], { kind: "alone", paths: ["rack"] }, { what: "change" }, async () => {});`,
+      nest,
+    );
+    expect(await settles(child.exited, 1500)).toBe(false);
+    await held.release();
+    expect(await child.exited).toBe(0);
+  }, 15_000);
+});
+
 describe("tickets left behind", () => {
   test("one with a reused process ID is removed", async () => {
     const path = await leaveTicket(await ticketJson({}));

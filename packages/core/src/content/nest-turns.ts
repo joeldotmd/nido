@@ -19,7 +19,7 @@ import {
   type KnownTickets,
   type Ticket,
 } from "./nest-turn-tickets.js";
-import type { HeldNestTurn, NestTurn, NestTurnOptions } from "./nest-turn-types.js";
+import type { HeldNestTurn, NestTurn, NestTurnOptions, NestTurnSource } from "./nest-turn-types.js";
 
 /**
  * The action never started. `cause` is the original error and `code` is its file error code, if any.
@@ -46,7 +46,7 @@ const live = new Set<string>();
 
 type Asked = {
   id: string;
-  turn: NestTurn;
+  turnNow: () => NestTurn;
   options: NestTurnOptions;
   ticket: Ticket | null;
   ended: boolean;
@@ -74,7 +74,7 @@ class NestDesk {
     this.#onEmpty = onEmpty;
   }
 
-  ask(turn: NestTurn, options: NestTurnOptions): Promise<HeldNestTurn> {
+  ask(turnNow: () => NestTurn, options: NestTurnOptions): Promise<HeldNestTurn> {
     const { signal } = options;
     return new Promise((resolvePromise, reject) => {
       if (signal?.aborted) {
@@ -84,13 +84,13 @@ class NestDesk {
       const onAbort = () => this.#end(asked);
       const asked: Asked = {
         id: createId(),
-        turn,
+        turnNow,
         options,
         ticket: null,
         ended: false,
         start: () => {
           signal?.removeEventListener("abort", onAbort);
-          resolvePromise(this.#held(asked));
+          resolvePromise(this.#held(asked, asked.ticket?.turn ?? turnNow()));
         },
         fail: (error) => {
           signal?.removeEventListener("abort", onAbort);
@@ -109,9 +109,10 @@ class NestDesk {
     this.#wakeUp?.();
   }
 
-  #held({ id, ticket }: Asked): HeldNestTurn {
+  #held({ id, ticket }: Asked, turn: NestTurn): HeldNestTurn {
     let released: Promise<void> | undefined;
     return {
+      turn,
       release: () => {
         released ??= (async () => {
           if (ticket) await removeOrKeepTrying(() => removeTicket(this.#folder, ticket));
@@ -177,7 +178,7 @@ class NestDesk {
   async #blocked(): Promise<Set<string>> {
     const mine = new Set(this.#asked.map(({ id }) => id));
     const held: Ticket[] = [];
-    for (const ticket of await readTickets(this.#folder, this.#known)) {
+    for (const ticket of await this.#tickets(this.#asked)) {
       if (mine.has(ticket.id) || !(await isLeftover(ticket))) held.push(ticket);
     }
     const blocked = new Set<string>();
@@ -197,11 +198,21 @@ class NestDesk {
     this.#wakeUp = undefined;
   }
 
-  /** Check without the lock whether we need to start a change or reclaim a ticket. */
-  async #mayMove(): Promise<boolean> {
+  /** Check local requests against their current paths even before we update their tickets. */
+  async #tickets(asked: readonly Asked[]): Promise<Ticket[]> {
     const tickets = await readTickets(this.#folder, this.#known);
+    const now = new Map(asked.map(({ id, turnNow }) => [id, turnNow()]));
+    return tickets.map((ticket) => ({ ...ticket, turn: now.get(ticket.id) ?? ticket.turn }));
+  }
+
+  /** Check whether we need the lock to start a change or update or reclaim a ticket. */
+  async #mayMove(): Promise<boolean> {
+    const tickets = await this.#tickets(this.#asked);
     const mine = new Set(this.#asked.map(({ id }) => id));
     if (tickets.filter(({ id }) => mine.has(id)).length < mine.size) return true;
+    if (this.#asked.some(({ ticket, turnNow }) => !ticket || !sameTurn(ticket.turn, turnNow()))) {
+      return true;
+    }
     for (const [ticket, ahead] of nestTurnWaits(tickets)) {
       if (!mine.has(ticket.id)) continue;
       if (!ahead || (await isLeftover(ahead))) return true;
@@ -249,19 +260,30 @@ class NestDesk {
 
   /** Hold the lock until every change in `starting` has a running ticket. */
   async #settle(here: Asked[], starting: Set<Asked>): Promise<void> {
-    let tickets = await readTickets(this.#folder, this.#known);
+    let tickets = await this.#tickets(here);
     let number = tickets.at(-1)?.number ?? 0;
     const holder = await currentProcessIdentity();
     const mine = new Map<string, Asked>();
     const unwritten = new Set<string>();
+    /** Keep the old filenames until the new versions are on disk. */
+    const outdated = new Map<string, Ticket>();
     for (const asked of here) {
       mine.set(asked.id, asked);
       // Restore waiting tickets deleted outside this process.
-      if (tickets.some(({ id }) => id === asked.id)) continue;
+      const written = tickets.find(({ id }) => id === asked.id);
+      if (written) {
+        if (asked.ticket && !sameTurn(asked.ticket.turn, written.turn)) {
+          outdated.set(asked.id, { ...written });
+          written.version += 1;
+        }
+        continue;
+      }
       number += 1;
-      const { id, turn } = asked;
+      const { id } = asked;
+      const turn = asked.turnNow();
       const what = asked.options.what;
-      tickets.push({ id, number, running: false, turn, what, holder, isHeld: async () => true });
+      const isHeld = async () => true;
+      tickets.push({ id, number, version: 0, running: false, turn, what, holder, isHeld });
       unwritten.add(id);
       live.add(id);
     }
@@ -295,6 +317,12 @@ class NestDesk {
           asked.options.onWait?.({ what: ahead.what, pid: ahead.holder?.pid ?? null });
           continue;
         }
+      } else if (outdated.has(ticket.id)) {
+        const old = outdated.get(ticket.id)!;
+        await writeTicket(this.#folder, ahead ? ticket : running);
+        asked.ticket = ahead ? ticket : running;
+        await removeOrKeepTrying(() => removeTicket(this.#folder, old));
+        if (ahead) continue;
       } else if (ahead) {
         continue;
       } else {
@@ -304,6 +332,10 @@ class NestDesk {
       starting.add(asked);
     }
   }
+}
+
+function sameTurn(one: NestTurn, other: NestTurn): boolean {
+  return JSON.stringify(one) === JSON.stringify(other);
 }
 
 /** Only reclaim a stale ticket if it blocks one of our requests. */
@@ -355,33 +387,34 @@ function refuseSecondTurn(nestRoot: string, turn: NestTurn): void {
  * within this process, but unrelated changes can start sooner.
  *
  * If the caller cancels the wait, the promise rejects with the signal's reason.
- * A ticket write failure rejects with `NestTurnError` before the action starts.
+ * If a lock or ticket write fails, Core keeps waiting while it can see a live change
+ * blocking an existing ticket. Otherwise it rejects with `NestTurnError` before work starts.
  */
 export async function takeNestTurn(
   nestRoot: string,
-  turn: NestTurn,
+  turn: NestTurnSource,
   options: NestTurnOptions,
 ): Promise<HeldNestTurn> {
   const root = resolve(nestRoot);
-  const clean = cleanNestTurn(turn);
-  refuseSecondTurn(root, clean);
+  const turnNow = () => cleanNestTurn(typeof turn === "function" ? turn() : turn);
+  refuseSecondTurn(root, turnNow());
   let desk = desks.get(root);
   if (!desk) {
     desk = new NestDesk(root, () => desks.delete(root));
     desks.set(root, desk);
   }
-  return desk.ask(clean, options);
+  return desk.ask(turnNow, options);
 }
 
 /** Wrap the whole action. Only upload placement can request a nested turn. */
 export async function withNestTurn<Result>(
   nestRoot: string,
-  turn: NestTurn,
+  turn: NestTurnSource,
   options: NestTurnOptions,
-  task: () => Promise<Result>,
+  task: (turn: NestTurn) => Promise<Result>,
 ): Promise<Result> {
   const held = await takeNestTurn(nestRoot, turn, options);
-  return runHolding([{ nestRoot, turn }], [held], task);
+  return runHolding([{ nestRoot, turn: held.turn }], [held], () => task(held.turn));
 }
 
 /**

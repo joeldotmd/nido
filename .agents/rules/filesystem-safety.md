@@ -52,7 +52,11 @@ Repository references and physical repository location are separate concerns.
 
 The API uses Core's turns for saves, uploads, moves, and other whole-Nest changes. The CLI and the background monitor don't take turns yet.
 
-If the Nest lookup fails, use the API's in-memory queue. Otherwise, fall back only if Core rejects the request with `NestTurnError` before the callback starts. Once the callback starts, propagate any error without retrying the change.
+If paths can change while you wait, pass `takeNestTurn` or `withNestTurn` a function that returns the current turn and never throws. Use the paths Core grants for the whole change. If a local move without a ticket changed them before the task starts, release the turn and ask again.
+
+If moves keep interrupting a read, use `hold` to reserve a place in the API's in-memory queue for the final attempt. Reads never write tickets or wait for other programs.
+
+If the Nest lookup fails, use the API's in-memory queue. Otherwise, fall back only if Core rejects the request with `NestTurnError` before the task starts. Once the task starts, propagate any error without retrying the change.
 
 A failed ticket or lock write doesn't always end the wait. If Core can still see a live change blocking an existing ticket, let Core keep waiting. In the API's queue, skip changes still waiting in Core to avoid a deadlock.
 

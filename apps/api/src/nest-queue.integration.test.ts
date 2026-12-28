@@ -75,6 +75,69 @@ describe("changes from other programs", () => {
       await child.exited;
     }
   }, 30_000);
+
+  /** Close the child process's stdin to release its turn. */
+  async function holdInChild(turn: object) {
+    const script = `
+      const { takeNestTurn } = await import(${JSON.stringify(import.meta.resolve("@nido/core"))});
+      const held = await takeNestTurn(process.argv[1], JSON.parse(process.argv[2]), { what: "save" });
+      console.log("held");
+      for await (const _ of process.stdin) {}
+      await held.release();
+    `;
+    const child = Bun.spawn([process.execPath, "-e", script, nest, JSON.stringify(turn)], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    const { value } = await child.stdout.getReader().read();
+    expect(new TextDecoder().decode(value)).toContain("held");
+    return child;
+  }
+
+  test("an item followed to its new path waits for an upload there in another process", async () => {
+    await mkdir(join(nest, "shelf", "box"), { recursive: true });
+    await writeFile(join(nest, "shelf", "box", "x.txt"), "x");
+    const listed = await app.inject({
+      method: "GET",
+      url: `/v1/nests/${nestId}/items/delete-preview`,
+      query: { path: "shelf/box" },
+    });
+    const seen = String(listed.headers["nido-move-count"]);
+    const { id } = (await post("/moves", { from: "shelf", to: "rack" })).json<{ id: string }>();
+    const state = async () =>
+      (
+        await app.inject({ method: "GET", url: `/v1/nests/${nestId}/moves/${id}` })
+      ).json<MovePreview>().state;
+    while ((await state()) === "planning") await Bun.sleep(10);
+
+    const save = await holdInChild({ kind: "together" });
+    const upload = await holdInChild({ kind: "receive", folder: "rack/box" });
+    try {
+      await post(`/moves/${id}/run`, { confirmed: true });
+      let answered = false;
+      const trashed = post("/trash", { path: "shelf/box", seen }).then((answer) => {
+        answered = true;
+        return answer;
+      });
+      await Bun.sleep(300);
+      await save.stdin.end();
+      while ((await state()) === "running") await Bun.sleep(10);
+      expect(await state()).toBe("complete");
+      await Bun.sleep(500);
+      expect(answered).toBe(false);
+      expect(existsSync(join(nest, "rack", "box", "x.txt"))).toBe(true);
+
+      await upload.stdin.end();
+      expect((await trashed).statusCode).toBe(200);
+      expect(existsSync(join(nest, "rack", "box"))).toBe(false);
+    } finally {
+      for (const child of [save, upload]) {
+        child.kill();
+        await child.exited;
+      }
+    }
+  }, 30_000);
 });
 
 describe("changes in a Nest whose .nido can't be written", () => {

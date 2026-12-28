@@ -22,6 +22,12 @@ export type ChangeAhead = {
   pid: number | null;
 };
 
+/**
+ * If the paths can change, pass a function that returns the current turn and never throws.
+ * Core calls it each time it checks the queue until it grants the turn.
+ */
+export type NestTurnSource = NestTurn | (() => NestTurn);
+
 export type NestTurnOptions = {
   what: ChangeWord;
   /** Cancels only the wait. Without a signal, the wait has no time limit. */
@@ -30,4 +36,8 @@ export type NestTurnOptions = {
   onWait?: (ahead: ChangeAhead) => void;
 };
 
-export type HeldNestTurn = { release(): Promise<void> };
+export type HeldNestTurn = {
+  /** Use these paths for the whole change, even if the source later returns different paths. */
+  turn: NestTurn;
+  release(): Promise<void>;
+};
