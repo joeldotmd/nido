@@ -208,13 +208,13 @@ export const ReadyOnPhone: Story = {
   globals: { viewport: { value: "phone" } },
 };
 
-/** Failed: the reason in the error color, and Try again. */
+/** Try again restarts the install when the download server is unreachable. */
 export const Failed: Story = {
   args: { progress: { kind: "ended", end: { kind: "failed", reason: "unreachable" }, version } },
   play: async ({ canvasElement, args }) => {
     const inCard = card(canvasElement);
     await expect(inCard.getByRole("status")).toHaveTextContent(
-      "Unable to install: the download server isn't responding",
+      "Unable to connect to the download server.",
     );
     await userEvent.click(inCard.getByRole("button", { name: "Try again" }));
     await expect(args.onInstall).toHaveBeenCalledWith("claude-code");
@@ -227,12 +227,12 @@ export const FailedOnPhone: Story = {
   globals: { viewport: { value: "phone" } },
 };
 
-/** Refused before it started: the server's sentence, its command in the code font. */
+/** The row shows the missing program as inline code because the server puts its name in backticks. */
 export const ProgramMissing: Story = {
   args: {
     progress: {
       kind: "refused",
-      message: "Unable to install: `claude` isn't installed on this computer",
+      message: "`claude` isn't installed.",
     },
   },
   play: async ({ canvasElement }) => {

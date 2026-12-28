@@ -71,14 +71,14 @@ export async function listenChatsServer(
     if (typeof status === "number" && status >= 400 && status < 500) {
       return reply
         .code(status)
-        .send({ error: { code: "invalid-request", message: "Unable to read the request." } });
+        .send({ error: { code: "invalid-request", message: "Invalid request." } });
     }
     return reply.code(500).send({ error: { code: "internal-error" } });
   });
   acceptByteBodies(app);
   register(app);
   app.setNotFoundHandler(async (_request, reply) =>
-    reply.code(404).send({ error: "not-found", message: "There's no such route." }),
+    reply.code(404).send({ error: "not-found", message: "Route not found." }),
   );
   await app.ready();
   const http = httpServer;

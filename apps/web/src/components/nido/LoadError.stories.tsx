@@ -12,12 +12,12 @@ const meta = {
     docs: {
       description: {
         component:
-          "A plain message in the place that failed to load, worded from the `ApiError` kind, with Try again calling the query's `refetch`. Anything that isn't an `ApiError` reads as a problem on Nido's side.",
+          'Shows the reason where the content would appear, next to Try again. The `ApiError` kind determines the sentence. Other errors show "Unknown error." Try again calls `onRetry`.',
       },
     },
   },
   args: {
-    subject: "folder",
+    subject: "Folder",
     error: new ApiError("unreachable", null, null, "Unable to connect to the server."),
     onRetry: fn(),
   },
@@ -29,9 +29,7 @@ type Story = StoryObj<typeof meta>;
 export const Unreachable: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("alert")).toHaveTextContent(
-      "Unable to load this folder. Unable to connect to the server.",
-    );
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Unable to connect to the server.");
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
     await expect(args.onRetry).toHaveBeenCalledOnce();
   },
@@ -39,21 +37,28 @@ export const Unreachable: Story = {
 
 export const NotFound: Story = {
   args: {
-    subject: "file",
-    error: new ApiError("not-found", 404, null, "The Nido API answered HTTP 404."),
+    subject: "File",
+    error: new ApiError("not-found", 404, null, "Not found."),
   },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("alert")).toHaveTextContent(
-      "Unable to load this file. It isn't there anymore.",
-    );
+    await expect(within(canvasElement).getByRole("alert")).toHaveTextContent("File not found.");
+  },
+};
+
+/** The Chats list shows that the Nest is missing. */
+export const NestNotFound: Story = {
+  args: {
+    subject: "Chats",
+    error: new ApiError("not-found", 404, { code: "nest-not-found" }, "Nest not found."),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole("alert")).toHaveTextContent("Nest not found.");
   },
 };
 
 export const UnexpectedError: Story = {
-  args: { subject: "page", error: new Error("boom") },
+  args: { subject: "Page", error: new Error("boom") },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("alert")).toHaveTextContent(
-      "Unable to load this page. Nido ran into a problem.",
-    );
+    await expect(within(canvasElement).getByRole("alert")).toHaveTextContent("Unknown error.");
   },
 };

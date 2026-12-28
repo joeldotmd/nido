@@ -183,7 +183,7 @@ export function PageMode({
             blocks={pagePlaceholderBlocks(known?.seed ?? "", item?.size ?? known?.size ?? null)}
           />
         ) : failed ? (
-          <LoadError subject="page" error={read.error} onRetry={() => void read.refetch()} />
+          <LoadError subject="Page" error={read.error} onRetry={() => void read.refetch()} />
         ) : (
           <>
             <MetadataNotice document={read.data} />

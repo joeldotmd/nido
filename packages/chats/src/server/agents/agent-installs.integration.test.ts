@@ -291,7 +291,7 @@ test("an agent whose program is missing is refused before any download", async (
     expect(error.code).toBe("program-not-installed");
     message = error.message;
   }
-  expect(message).toBe("Unable to install: `claude` isn't installed on this computer");
+  expect(message).toBe("`claude` isn't installed.");
   expect(servers.requests).toEqual([]);
   expect((await installs.adapter("claude-code"))?.state).toBe("not-installed");
 });

@@ -131,9 +131,7 @@ describe("Claude Code's start", () => {
     const agent = claudeCodeServiceAgent({ stateFolder: noState, findProgram: () => null });
     const started = agent.agent.start(tmpdir());
     await expect(started).rejects.toBeInstanceOf(AgentStartError);
-    await expect(started).rejects.toThrow(
-      "Unable to start Claude Agent: `claude` isn't installed on this computer",
-    );
+    await expect(started).rejects.toThrow("`claude` isn't installed.");
   });
 
   test.skipIf(process.platform === "win32")(
@@ -143,9 +141,7 @@ describe("Claude Code's start", () => {
       const agent = claudeCodeServiceAgent({ stateFolder: noState, findProgram: () => program });
       const started = agent.agent.start(tmpdir());
       await expect(started).rejects.toBeInstanceOf(AgentStartError);
-      await expect(started).rejects.toThrow(
-        "Unable to start this reply: Claude Agent isn't installed in Chats",
-      );
+      await expect(started).rejects.toThrow("Claude Agent isn't installed.");
     },
   );
 

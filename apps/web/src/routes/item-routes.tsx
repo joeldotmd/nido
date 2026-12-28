@@ -66,7 +66,7 @@ export function NestTopRoute() {
   if (top.isError) {
     return (
       <UnopenedPage>
-        <LoadError subject="folder" error={top.error} onRetry={() => void top.refetch()} />
+        <LoadError subject="Folder" error={top.error} onRetry={() => void top.refetch()} />
       </UnopenedPage>
     );
   }
@@ -158,7 +158,7 @@ function PathForm({ path }: { path: string }) {
         {item.error instanceof ApiError && item.error.kind === "not-found" ? (
           <NotFoundView />
         ) : (
-          <LoadError subject="item" error={item.error} onRetry={() => void item.refetch()} />
+          <LoadError subject="Item" error={item.error} onRetry={() => void item.refetch()} />
         )}
       </UnopenedPage>
     );
@@ -384,7 +384,7 @@ function ItemById({ id }: { id: string }) {
     }
     return (
       <UnopenedPage>
-        <LoadError subject="item" error={error} onRetry={() => void details.refetch()} />
+        <LoadError subject="Item" error={error} onRetry={() => void details.refetch()} />
       </UnopenedPage>
     );
   }

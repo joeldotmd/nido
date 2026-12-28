@@ -92,7 +92,7 @@ export function useAgentInstallEvents(): void {
   }, [liveChanges, visible, queryClient]);
 }
 
-/** The server's own sentence for a refused request, or null when it gave none. */
+/** Use the request error's message if it has one. */
 function reasonOf(error: unknown): string | null {
   return error instanceof Error && error.message !== "" ? error.message : null;
 }
@@ -130,7 +130,7 @@ export function useAgentInstallActions() {
         },
         (error: unknown) => {
           const message = reasonOf(error);
-          const text = message ?? "Unable to install: unknown error";
+          const text = message ?? "Unknown error.";
           setProgress(agentId, { kind: "refused", message: text });
         },
       );

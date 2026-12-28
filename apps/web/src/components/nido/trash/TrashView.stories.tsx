@@ -398,7 +398,7 @@ export const Failing: Story = {
   parameters: { demoState: "error", demoHandlers: [] },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert", {}, loaded)).toHaveTextContent(
-      "Unable to load this list of items in the trash.",
+      "Unknown error.",
     );
   },
 };

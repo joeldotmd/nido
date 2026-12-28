@@ -6,9 +6,6 @@ import type {
   InstallStep,
 } from "../contract";
 
-// What an agent's install row shows: its status under the name, its button, and the lines below.
-// The words are the install wording's, sections 3 to 5.
-
 /** An install as one window knows it: from the Home's install events, or a refused request. */
 export type InstallProgress =
   | { kind: "none" }
@@ -24,7 +21,7 @@ export type InstallProgress =
       /** The version it was installing, from its steps, or null when no step said. */
       version: string | null;
     }
-  /** Refused before it started, with the server's own sentence. */
+  /** The install request failed. Use the server's message when it sent one. */
   | { kind: "refused"; message: string };
 
 /** The progress an install event leaves after `previous`, read at `receivedAt`. */
@@ -52,40 +49,36 @@ export type InstallView = {
   lines: InstallLine[];
 };
 
-/** The download's size as the wording writes it, such as `42 MB`. */
+/** Round to the nearest megabyte and show at least 1 MB. */
 export function megabytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
 }
 
-/**
- * Why an install failed, as its row says it. `version` is the one it was installing, when known.
- */
+/** Use the version from the install steps, or the listed version if no step named one. */
 export function failureText(
   reason: InstallFailureReason,
   agentName: string,
   version: string | null,
 ): string {
-  const unknown = "Unable to install: unknown error";
+  const unknown = "Unknown error.";
   switch (reason) {
     case "unreachable":
     case "timeout":
-      return "Unable to install: the download server isn't responding";
+      return "Unable to connect to the download server.";
     case "disk-full":
-      return "Unable to install: not enough disk space";
+      return "Not enough disk space.";
     case "start-check":
     case "adapter-invalid":
-      return `Unable to install: ${agentName} didn't start`;
+      return `${agentName} failed to start.`;
     case "registry-refused":
     case "entry-refused":
-      return "Unable to install: the agent list couldn't be read";
+      return "Unable to read the agent list.";
     case "not-listed":
-      return `Unable to install: ${agentName} isn't listed right now`;
+      return `${agentName} not found.`;
     case "version-missing":
-      return version === null
-        ? unknown
-        : `Unable to install: version ${version} isn't available to download`;
+      return version === null ? unknown : `Version ${version} not found.`;
     case "integrity":
-      return "Unable to install: the download didn't match the expected file";
+      return "Download failed verification.";
     case "failed":
       return unknown;
   }

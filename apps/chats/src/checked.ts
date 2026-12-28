@@ -7,7 +7,6 @@ export function checked<Schema extends z.ZodType>(
   value: unknown,
 ): z.output<Schema> {
   const parsed = schema.safeParse(value);
-  if (!parsed.success)
-    throw new ChatsRequestError("invalid-request", "Unable to read the request.");
+  if (!parsed.success) throw new ChatsRequestError("invalid-request", "Invalid request.");
   return parsed.data;
 }

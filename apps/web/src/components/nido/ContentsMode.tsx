@@ -87,7 +87,7 @@ export function ContentsMode({
       <ContentsHeader title={title} titleLength={titleLength} top={top} />
 
       {listing.isError && !drawPlaceholders ? (
-        <LoadError subject="folder" error={listing.error} onRetry={() => void listing.refetch()} />
+        <LoadError subject="Folder" error={listing.error} onRetry={() => void listing.refetch()} />
       ) : items?.length === 0 ? (
         <p className="text-ui-base text-muted-foreground py-10">Nothing inside</p>
       ) : layout === "list" ? (

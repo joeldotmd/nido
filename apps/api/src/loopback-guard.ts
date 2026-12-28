@@ -73,8 +73,7 @@ export function createLoopbackGuard(
     await reply.code(403).send({
       error: {
         code: "forbidden-host",
-        message:
-          "Nido only accepts requests from the computer it runs on, or from addresses its owner has allowed.",
+        message: "Address not allowed.",
       },
     });
   };

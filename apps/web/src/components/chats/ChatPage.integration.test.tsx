@@ -160,7 +160,7 @@ describe("a chat in its tab", () => {
     const retry = await screen.findByRole("button", { name: "Retry" }, firstPage);
     expect(screen.getAllByText("Stopped")).toHaveLength(2);
     fireEvent.click(retry);
-    expect((await screen.findByRole("alert")).textContent).toBe("Something went wrong.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Unknown error.");
     expect(keys).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(keys).toHaveLength(2));

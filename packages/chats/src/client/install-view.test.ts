@@ -96,17 +96,17 @@ test("the end: ready, failed with its reason, or canceled", () => {
     lines: [{ kind: "done", text: "Claude Agent is ready." }],
   });
   for (const [reason, text] of [
-    ["unreachable", "Unable to install: the download server isn't responding"],
-    ["timeout", "Unable to install: the download server isn't responding"],
-    ["disk-full", "Unable to install: not enough disk space"],
-    ["start-check", "Unable to install: Claude Agent didn't start"],
-    ["adapter-invalid", "Unable to install: Claude Agent didn't start"],
-    ["registry-refused", "Unable to install: the agent list couldn't be read"],
-    ["entry-refused", "Unable to install: the agent list couldn't be read"],
-    ["not-listed", "Unable to install: Claude Agent isn't listed right now"],
-    ["version-missing", "Unable to install: version 0.119.2 isn't available to download"],
-    ["integrity", "Unable to install: the download didn't match the expected file"],
-    ["failed", "Unable to install: unknown error"],
+    ["unreachable", "Unable to connect to the download server."],
+    ["timeout", "Unable to connect to the download server."],
+    ["disk-full", "Not enough disk space."],
+    ["start-check", "Claude Agent failed to start."],
+    ["adapter-invalid", "Claude Agent failed to start."],
+    ["registry-refused", "Unable to read the agent list."],
+    ["entry-refused", "Unable to read the agent list."],
+    ["not-listed", "Claude Agent not found."],
+    ["version-missing", "Version 0.119.2 not found."],
+    ["integrity", "Download failed verification."],
+    ["failed", "Unknown error."],
   ] as const) {
     expect(ended({ kind: "failed", reason })).toEqual({
       status: "Not installed",
@@ -134,21 +134,21 @@ test("a missing version is the one the steps said, else the listed one", () => {
   );
   expect(ended).toEqual({ kind: "ended", end: failed, version: "0.120.0" });
   expect(installView(agent, ended, 0).lines).toEqual([
-    { kind: "error", text: "Unable to install: version 0.120.0 isn't available to download" },
+    { kind: "error", text: "Version 0.120.0 not found." },
   ]);
   const listed = { ...agent, adapter: { ...adapter, listedVersion: "0.121.0" } };
   const noStep = { kind: "ended", end: failed, version: null } as const;
   expect(installView(listed, noStep, 0).lines).toEqual([
-    { kind: "error", text: "Unable to install: version 0.121.0 isn't available to download" },
+    { kind: "error", text: "Version 0.121.0 not found." },
   ]);
   const unlisted = { ...agent, adapter: { ...adapter, listedVersion: null } };
   expect(installView(unlisted, noStep, 0).lines).toEqual([
-    { kind: "error", text: "Unable to install: unknown error" },
+    { kind: "error", text: "Unknown error." },
   ]);
 });
 
 test("a refused install shows the server's sentence, with Try again", () => {
-  const message = "Unable to install: `claude` isn't installed on this computer";
+  const message = "`claude` isn't installed.";
   expect(installView(agent, { kind: "refused", message }, 0)).toEqual({
     status: "Not installed",
     action: { kind: "retry", label: "Try again" },

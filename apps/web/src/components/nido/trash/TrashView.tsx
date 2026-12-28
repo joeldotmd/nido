@@ -114,7 +114,7 @@ export function TrashView() {
               </div>
             ) : trash.isError ? (
               <LoadError
-                subject="list of items in the trash"
+                subject="Trash"
                 error={trash.error}
                 message={damaged ? <InlineCodeText message={damaged.message} /> : undefined}
                 onRetry={() => void trash.refetch()}

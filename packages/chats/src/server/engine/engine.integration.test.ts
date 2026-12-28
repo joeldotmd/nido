@@ -612,7 +612,7 @@ async function expectNotStarted(agent: EngineAgent, text: string): Promise<void>
 describe("a reply that can't start says why in the chat once, keeps the message, and logs only the code", () => {
   test("with the agent's own sentence, as it gave it", async () => {
     await writeNewThreadState();
-    const reason = "Unable to start Claude Agent: `claude` isn't installed on this computer";
+    const reason = "`claude` isn't installed.";
     const agent: EngineAgent = {
       ...fakeAgent(["reply"]),
       start: async () => {
@@ -634,15 +634,11 @@ describe("a reply that can't start says why in the chat once, keeps the message,
         "startup-failure",
         startupFailureMessage,
       ],
-      [
-        'with "no reason given" for a bare "Internal error"',
-        "plain-error",
-        "Unable to start Claude Code: no reason given",
-      ],
+      ['without a reason for a bare "Internal error"', "plain-error", "Unknown error."],
       [
         "saying the program quit, when it exits instead of answering",
         "quit",
-        "Unable to start Claude Code: the program quit during startup",
+        "Claude Code quit during startup.",
       ],
     ] as const)("%s", async (_, refusal, text) => {
       protocol = { ...speaks, refuseNewSession: refusal };
@@ -663,7 +659,7 @@ describe("a reply that can't start says why in the chat once, keeps the message,
           log: () => {},
         }),
     };
-    await expectNotStarted(agent, "Unable to start Claude Code: the program quit during startup");
+    await expectNotStarted(agent, "Claude Code quit during startup.");
   });
 
   test("saying the program couldn't be opened, without its path, when it can't be spawned", async () => {
@@ -673,7 +669,7 @@ describe("a reply that can't start says why in the chat once, keeps the message,
       ...fakeAgent(["reply"]),
       start: (cwd) => startAgentProcess({ command: missing, args: [], cwd, log: () => {} }),
     };
-    await expectNotStarted(agent, "Unable to start Claude Code: the program couldn't be opened");
+    await expectNotStarted(agent, "Unable to open Claude Code.");
   });
 });
 
@@ -1211,7 +1207,7 @@ describe("Retry on the chat's last reply", () => {
       ...works,
       start: async (cwd) => {
         starts += 1;
-        if (starts === 1) throw new AgentStartError("Unable to start Claude Code: no program");
+        if (starts === 1) throw new AgentStartError("No program.");
         return works.start(cwd);
       },
     };
@@ -1239,7 +1235,7 @@ describe("Retry on the chat's last reply", () => {
         start: async (cwd: string) => {
           if (!agent.broken) return works.start(cwd);
           if (cause === "installed") {
-            throw new AgentStartError("Unable to start Claude Code: `claude` isn't installed");
+            throw new AgentStartError("`claude` isn't installed.");
           }
           const program =
             cause === "opened"

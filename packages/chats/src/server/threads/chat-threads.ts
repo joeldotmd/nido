@@ -78,7 +78,7 @@ async function folderAt(folder: string): Promise<string> {
       (found) => found.isDirectory(),
       () => false,
     ));
-  if (!isFolder) throw new ChatsRequestError("folder-not-found", "There's no folder at that path.");
+  if (!isFolder) throw new ChatsRequestError("folder-not-found", "Folder not found.");
   return path.resolve(full);
 }
 
@@ -157,10 +157,10 @@ export class ChatThreads {
   /** Saves the chat state and indexes the empty transcript before the first send. */
   async #make(nestId: string, id: string, body: NewThreadBody, index: ChatIndex): Promise<void> {
     if (!this.options.hasAgent(body.choice.agent)) {
-      throw new ChatsRequestError("agent-not-found", `Chats has no agent "${body.choice.agent}".`);
+      throw new ChatsRequestError("agent-not-found", "Agent not found.");
     }
     if (!body.message.text.trim()) {
-      throw new ChatsRequestError("invalid-request", "A message needs some text.");
+      throw new ChatsRequestError("invalid-request", "Message is empty.");
     }
     const folder = await folderAt(body.folder);
     const transcript: Transcript = {
@@ -191,12 +191,12 @@ export class ChatThreads {
     let typed = body.path.trim();
     if (body.in === "nest") {
       const root = await this.options.host.nestFolder(nestId).catch(() => {
-        throw new ChatsRequestError("nest-not-found", "There's no Nest with that ID.");
+        throw new ChatsRequestError("nest-not-found", "Nest not found.");
       });
       const inside = path.resolve(root, typed);
       const relative = path.relative(root, inside);
       if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-        throw new ChatsRequestError("folder-not-found", "There's no folder at that path.");
+        throw new ChatsRequestError("folder-not-found", "Folder not found.");
       }
       typed = inside;
     }
@@ -228,14 +228,13 @@ export class ChatThreads {
     this.#entry(await this.#index(nestId), id);
     const steps = await readSteps(this.#places.thread(nestId, id), new Set([turnIdOf(stepId)]));
     const step = steps.find((saved) => saved.id === stepId);
-    if (!step) throw new ChatsRequestError("step-not-found", "There's no step with that ID.");
+    if (!step) throw new ChatsRequestError("step-not-found", "Step not found.");
     return { step };
   }
 
   /** Sends or queues a message. A key sent again gets its first answer. */
   async send(nestId: string, id: string, body: SendMessageBody): Promise<SendMessageAnswer> {
-    if (!body.text.trim())
-      throw new ChatsRequestError("invalid-request", "A message needs some text.");
+    if (!body.text.trim()) throw new ChatsRequestError("invalid-request", "Message is empty.");
     const chat = await this.#open(nestId, id);
     const { ended: _, ...answer } = await chat.send(body);
     return answer;
@@ -249,7 +248,7 @@ export class ChatThreads {
   /** Lists saved options for a new chat and recent choices across agents in this Home. */
   async agentOptions(agentId: string): Promise<AgentOptionsAnswer> {
     if (!this.options.hasAgent(agentId)) {
-      throw new ChatsRequestError("agent-not-found", `Chats has no agent "${agentId}".`);
+      throw new ChatsRequestError("agent-not-found", "Agent not found.");
     }
     const { stateFolder } = this.options.host;
     const [options, recent] = await Promise.all([
@@ -277,7 +276,7 @@ export class ChatThreads {
     const options = await this.agentOptions(chat.next.agent);
     const listed = (model: string | null) => options.models.find((each) => each.id === model);
     if (next.model !== null && next.model !== chat.next.model && !listed(next.model)) {
-      throw new ChatsRequestError("model-not-offered", "The agent doesn't offer that model.");
+      throw new ChatsRequestError("model-not-offered", "Model not available.");
     }
     const levels = listed(next.model ?? options.model)?.efforts ?? [];
     const effort = levels.some((level) => level.id === next.effort) ? next.effort : null;
@@ -295,7 +294,7 @@ export class ChatThreads {
     const chat = await this.#open(nestId, id);
     const sent = await chat.retry(turnId, key);
     if (!sent) {
-      throw new ChatsRequestError("retry-not-offered", "You can no longer retry that reply.");
+      throw new ChatsRequestError("retry-not-offered", "Reply can't be retried.");
     }
     const { ended: _, ...answer } = sent;
     return answer;
@@ -318,12 +317,12 @@ export class ChatThreads {
   ): Promise<RequestAnswered> {
     const chat = await this.#open(nestId, id);
     if (!openRequests(chat.live().events).some((request) => request.id === requestId)) {
-      throw new ChatsRequestError("request-not-found", "That request isn't open.");
+      throw new ChatsRequestError("request-not-found", "Request already closed.");
     }
     try {
       chat.answer(requestId, answer);
     } catch {
-      throw new ChatsRequestError("answer-not-offered", "The agent didn't offer that answer.");
+      throw new ChatsRequestError("answer-not-offered", "Answer not available.");
     }
     return { requestId, answer };
   }
@@ -381,7 +380,7 @@ export class ChatThreads {
 
   async #openIndex(nestId: string): Promise<ChatIndex> {
     const root = await this.options.host.nestFolder(nestId).catch(() => {
-      throw new ChatsRequestError("nest-not-found", "There's no Nest with that ID.");
+      throw new ChatsRequestError("nest-not-found", "Nest not found.");
     });
     const { index } = await openChatIndex(this.#places, nestId, () => readTranscripts(root));
     return index;
@@ -389,7 +388,7 @@ export class ChatThreads {
 
   #entry(index: ChatIndex, id: string): ChatListEntry {
     const entry = index.listChats({ archived: true }).find((chat) => chat.id === id);
-    if (!entry) throw new ChatsRequestError("thread-not-found", "There's no chat with that ID.");
+    if (!entry) throw new ChatsRequestError("thread-not-found", "Chat not found.");
     return entry;
   }
 

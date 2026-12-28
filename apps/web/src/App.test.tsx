@@ -205,7 +205,7 @@ describe("App", () => {
     openAt("/");
     // A lost connection is tried twice more first, 1s and then 2s later.
     expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent(
-      "Unable to load this list of Nests. Unable to connect to the server.",
+      "Unable to connect to the server.",
     );
 
     server.resetHandlers();

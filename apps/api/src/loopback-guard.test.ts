@@ -28,8 +28,7 @@ describe("loopback guard", () => {
       expect(body).toEqual({
         error: {
           code: "forbidden-host",
-          message:
-            "Nido only accepts requests from the computer it runs on, or from addresses its owner has allowed.",
+          message: "Address not allowed.",
         },
       });
     }

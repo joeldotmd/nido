@@ -34,6 +34,12 @@ function errorKind(status: number): ApiErrorKind {
   return status >= 500 ? "server" : "refused";
 }
 
+/** Fallback when the API omits the error message. Callers can still read `ApiError.status`. */
+function errorMessage(kind: ApiErrorKind, code?: string): string {
+  if (kind === "not-found") return code === "nest-not-found" ? "Nest not found." : "Not found.";
+  return kind === "server" ? "Unknown error." : "Request refused.";
+}
+
 /**
  * Statuses whose body is an answer, not an error, when the guard accepts it, such as a save's 409.
  */
@@ -73,10 +79,11 @@ function checkedAnswer<T>(
   }
   apiConnection.report("live");
   if ((status < 200 || status > 299) && !(answers.includes(status) && guard(body))) {
-    throw new ApiError(errorKind(status), status, details, `The Nido API answered HTTP ${status}.`);
+    const kind = errorKind(status);
+    throw new ApiError(kind, status, details, errorMessage(kind, details?.code));
   }
   if (!guard(body)) {
-    throw new ApiError("server", status, null, "The Nido API sent an unexpected answer.");
+    throw new ApiError("server", status, null, "Invalid response from the server.");
   }
   return body;
 }

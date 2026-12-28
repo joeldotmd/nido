@@ -198,7 +198,7 @@ describe("installing an agent", () => {
       installEvent({ type: "install-ended", end: { kind: "failed", reason: "unreachable" } }),
     );
     expect(await card.findByRole("status")).toHaveTextContent(
-      "Unable to install: the download server isn't responding",
+      "Unable to connect to the download server.",
     );
     // The status under the name, not the logo's description.
     expect(
@@ -348,7 +348,7 @@ describe("a new chat", () => {
         target: { value: "code" },
       });
       fireEvent.click(dialog.getByRole("button", { name: "Choose" }));
-      expect(await dialog.findByRole("alert")).toHaveTextContent("There's no folder at that path.");
+      expect(await dialog.findByRole("alert")).toHaveTextContent("Folder not found.");
 
       fireEvent.change(dialog.getByRole("textbox", { name: "Path" }), {
         target: { value: "~/code/shop-web" },

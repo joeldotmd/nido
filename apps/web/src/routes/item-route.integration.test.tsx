@@ -108,7 +108,7 @@ describe("restoring the main panel", () => {
         ),
       );
       await openMaximized(`${nest}/f/broken-txt-${compactId(failing)}`);
-      expect(await screen.findByText(/^Unable to load this item\./)).toBeInTheDocument();
+      expect(await screen.findByText("Unknown error.")).toBeInTheDocument();
       await restoreWithTheButton();
     },
     firstPageTest.timeout,

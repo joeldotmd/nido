@@ -129,7 +129,9 @@ Start an error message with "Unable to …", such as "Unable to read settings.js
 
 A message that only states a fact, such as "The background monitor isn't supported on aix.", doesn't start with "Unable to …" when every caller that shows it to users puts its own "Unable to …" in front.
 
-**Exception: messages in the app.** A message the Web app shows, next to a field or in a toast, is a short, natural sentence without "Unable to …": "A folder with this name already exists.", "`.git` is a reserved name.", "The disk is full.". When it shows a reason Core gave, it drops Core's "Unable to …:" start and shows the reason alone as a sentence. Errors in the CLI and in logs keep "Unable to …".
+**Exception: messages in the app.** Name the thing first, then say what's wrong. Aim for two to five words. Messages beside a field may be longer when they tell you what to change, as in "A folder with this name already exists." or "`.git` is a reserved name." Write "Page not found.", "Not enough disk space.", or "Unknown error." Avoid "isn't there anymore", "It's unclear why", "There's no … with that ID", and "ran into a problem".
+
+Use "Unable to …" only when the failed action itself explains why, as in "Unable to connect to the server." When Core gives a reason after "Unable to …:", show just the reason as a sentence. The CLI and logs keep "Unable to …".
 
 ---
 
@@ -161,7 +163,7 @@ Every title, label, description, section and category name in Nido's interface f
 | Sends right away and redirects the agent.                      | Send without waiting for the agent to finish.            |
 | The files follow your other edit, not this one.                | Your files don't match this version of the conversation. |
 | Back to the chat                                               | Back to chat                                             |
-| Nido couldn't check `docs/photos`.                             | `photos` couldn't be read.                               |
+| Nido couldn't check `docs/photos`.                             | Unable to read `photos`.                                 |
 
 Sources: Nielsen Norman Group, "Toggle-Switch Guidelines" (https://www.nngroup.com/articles/toggle-switch-guidelines/); Microsoft Fluent 2, "Switch: usage" (https://fluent2.microsoft.design/components/web/react/switch/usage); and Tog's principle, cited by NN/g, that labels put their key words first.
 

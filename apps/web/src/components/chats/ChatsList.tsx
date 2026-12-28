@@ -80,7 +80,7 @@ function ChatRows({ filter }: { filter: string }) {
     const notRunning = isChatsNotRunning(threads.error) ? threads.error : null;
     return (
       <LoadError
-        subject="list of chats"
+        subject="Chats"
         error={threads.error}
         message={notRunning?.message}
         onRetry={() => void threads.refetch()}

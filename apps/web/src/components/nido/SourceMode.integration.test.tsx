@@ -135,7 +135,7 @@ describe("Source", () => {
     );
     openSource("resources/samples/script.ts");
     expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
-      "Unable to load this file. It isn't there anymore.",
+      "File not found.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(reads).toBe(2));
@@ -153,7 +153,7 @@ describe("Source", () => {
     );
     void queryClient.invalidateQueries();
     expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
-      "Unable to load this file. Nido ran into a problem.",
+      "Unknown error.",
     );
     expect(screen.queryByText("export {};")).not.toBeInTheDocument();
 

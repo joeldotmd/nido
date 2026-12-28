@@ -106,14 +106,11 @@ export class AgentInstalls {
     if (joined) return joined.begun.promise;
     const agent = supportedAgent(agentId);
     if (agent === null) {
-      throw new ChatsRequestError("agent-not-found", `Chats has no agent "${agentId}".`);
+      throw new ChatsRequestError("agent-not-found", "Agent not found.");
     }
     const programEnv = await this.options.programEnv(agentId);
     if (programEnv === null) {
-      throw new ChatsRequestError(
-        "program-not-installed",
-        `Unable to install: \`${agent.program}\` isn't installed on this computer`,
-      );
+      throw new ChatsRequestError("program-not-installed", `\`${agent.program}\` isn't installed.`);
     }
     // Checked again: another request may have started it while the program was looked for.
     const joinedLate = this.#running.get(agentId);
@@ -190,7 +187,7 @@ export class AgentInstalls {
    */
   async cancel(agentId: string): Promise<void> {
     if (supportedAgent(agentId) === null) {
-      throw new ChatsRequestError("agent-not-found", `Chats has no agent "${agentId}".`);
+      throw new ChatsRequestError("agent-not-found", "Agent not found.");
     }
     const running = this.#running.get(agentId);
     if (!running) return;

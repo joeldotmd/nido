@@ -411,7 +411,7 @@ describe("Chats routes, with the service and the fake agent", () => {
       const refused = await check(body);
       expect(refused.statusCode).toBe(400);
       expect(refused.json<unknown>()).toEqual({
-        error: { code: "folder-not-found", message: "There's no folder at that path." },
+        error: { code: "folder-not-found", message: "Folder not found." },
       });
     }
     expect((await check({ path: setup.work, in: "elsewhere" })).statusCode).toBe(400);

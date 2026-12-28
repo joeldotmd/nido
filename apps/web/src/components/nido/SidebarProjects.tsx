@@ -38,7 +38,7 @@ export function SidebarProjects({
   if (projects.isError) {
     return (
       <LoadError
-        subject="list of projects"
+        subject="Projects"
         error={projects.error}
         onRetry={() => void projects.refetch()}
         className="px-3.5"

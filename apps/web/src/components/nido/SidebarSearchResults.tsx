@@ -38,7 +38,7 @@ export function SidebarSearchResults({
   if (results.isError) {
     return (
       <LoadError
-        subject="search"
+        subject="Search results"
         error={results.error}
         onRetry={() => void results.refetch()}
         className="px-3.5"

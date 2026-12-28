@@ -118,18 +118,15 @@ function failureReason(agent: EngineAgent, end: { code: number; message: string 
 }
 
 /**
- * Show the agent's reason alone. Use "Unable to start <agent>: …" when it gives no
- * reason or the program quits or can't open. The original launch error can expose
- * the program's path, so keep it out of the chat.
+ * Show the agent's reason when possible. A raw launch error can reveal the program's path.
  */
 function startFailure(agent: EngineAgent, error: unknown): string {
   if (error instanceof AgentStartError) return error.message;
-  const label = `Unable to start ${agent.name}`;
   if (needsSignIn(error)) return signInRequired(agent.name);
-  if (error instanceof AgentProgramError) return `${label}: the program couldn't be opened`;
-  if (error instanceof AgentQuitError) return `${label}: the program quit during startup`;
+  if (error instanceof AgentProgramError) return `Unable to open ${agent.name}.`;
+  if (error instanceof AgentQuitError) return `${agent.name} quit during startup.`;
   const reason = error instanceof Error ? agentErrorText(error).trim() : "";
-  return reason || `${label}: no reason given`;
+  return reason || "Unknown error.";
 }
 
 /**
@@ -598,7 +595,7 @@ export class Chat {
     let notStarted: string | null = null;
     let starting = false;
     try {
-      if (!agent) throw new Error(`Chats has no agent "${agentId}".`);
+      if (!agent) throw new Error("Agent not found.");
       checkpoints = await openFolderCheckpoints(this.options.host.stateFolder, {
         path: this.#state.folder,
         itemId: this.parts.folderItemId,

@@ -165,7 +165,7 @@ describe("Claude Code that doesn't start", () => {
 
   test("says when claude isn't installed, and gives any other reason as it came", () => {
     expect(claudeCodeStartNotice({ reason: "not-installed" }, "Claude Agent")).toEqual({
-      text: "Unable to start Claude Agent: `claude` isn't installed on this computer",
+      text: "`claude` isn't installed.",
       command: null,
     });
     expect(

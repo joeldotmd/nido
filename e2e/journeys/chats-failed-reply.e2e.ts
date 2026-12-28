@@ -91,7 +91,7 @@ test("after a failed start and a reload, Retry gets a reply without duplicating 
   await writeFile(missing, "");
   await page.goto(nido.nestPath);
   await startChat(page, folder, "Ping");
-  const reason = page.getByText("Unable to start Fake agent: fake isn't installed", {
+  const reason = page.getByText("fake isn't installed.", {
     exact: true,
   });
   const retry = page.getByRole("button", { name: "Retry" });

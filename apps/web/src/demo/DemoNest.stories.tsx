@@ -19,7 +19,7 @@ function DemoNestTop() {
   }
   if (folder.isError) {
     return (
-      <LoadError subject="folder" error={folder.error} onRetry={() => void folder.refetch()} />
+      <LoadError subject="Folder" error={folder.error} onRetry={() => void folder.refetch()} />
     );
   }
   return (
@@ -75,7 +75,7 @@ export const Failing: Story = {
   parameters: { demoState: "error" },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unable to load this folder. Nido ran into a problem.",
+      "Unknown error.",
     );
   },
 };
@@ -84,7 +84,7 @@ export const Offline: Story = {
   parameters: { demoState: "offline" },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unable to load this folder. Unable to connect to the server.",
+      "Unable to connect to the server.",
     );
   },
 };

@@ -75,8 +75,8 @@ export function stopChat(host: ChatsHost, threadId: string): Promise<StopAnswer>
 }
 
 /**
- * Checks a folder a new chat could work in: a path as typed, or a Nest path. It answers with the
- * folder as `startChat` takes it, or rejects with "There's no folder at that path."
+ * Returns a folder path for `startChat`, using `~` for the home directory.
+ * For Nest paths, "Folder not found." also covers paths that lead outside the Nest.
  */
 export function checkFolder(host: ChatsHost, body: FolderCheckBody): Promise<FolderCheckAnswer> {
   return host.post("/chats/folders", body, isFolderCheckAnswer);

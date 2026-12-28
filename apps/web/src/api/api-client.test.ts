@@ -53,7 +53,18 @@ describe("apiGet", () => {
     const missing = await failure(apiGet("/v1/items/x", isNestList));
     expect(missing).toMatchObject({ kind: "not-found", status: 404, code: "item-not-found" });
     expect(missing.details).toEqual({ code: "item-not-found", ...lastSeen });
-    expect(missing.message).toBe("The Nido API answered HTTP 404.");
+    expect(missing.message).toBe("Not found.");
+
+    for (const [status, code, message] of [
+      [404, "nest-not-found", "Nest not found."],
+      [409, "item-changed", "Request refused."],
+      [400, "invalid-request", "Request refused."],
+      [500, "internal-error", "Unknown error."],
+    ] as const) {
+      vi.restoreAllMocks();
+      respond(status, { error: { code } });
+      expect((await failure(apiGet("/v1/nests", isNestList))).message).toBe(message);
+    }
 
     vi.restoreAllMocks();
     respond(409, { error: { code: "item-changed", message: "It changed." } });
@@ -179,7 +190,7 @@ describe("apiSendBytes", () => {
 
   it("fails as the other requests do", async () => {
     const refused = failure(apiSendBytes("/v1/x", bytes, isNestList));
-    const error = { code: "too-large", message: "The file is larger than 20 MB." };
+    const error = { code: "too-large", message: "File is larger than 20 MB." };
     FakeRequest.last.end("load", 413, JSON.stringify({ error }));
     expect(await refused).toMatchObject({ kind: "refused", status: 413, ...error });
 

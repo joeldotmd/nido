@@ -47,9 +47,13 @@ const rawFileUrls = Object.fromEntries(
 /** The real API's codes: `nest-not-found`, `item-not-found` for an ID, else `not-found`. */
 const notFound = (code = "not-found") =>
   HttpResponse.json<ApiErrorBody>(
-    { error: { code, message: "The demo has no such item." } },
+    { error: { code, message: notFoundMessages[code] ?? "Item not found." } },
     { status: 404 },
   );
+const notFoundMessages: Record<string, string> = {
+  "nest-not-found": "Nest not found.",
+  "thread-not-found": "Chat not found.",
+};
 
 const peek = <T>(answers: PerPeek<T>, url: URL) =>
   url.searchParams.get("showHidden") === "true" ? answers.withHidden : answers.shown;
@@ -114,7 +118,7 @@ const replayChats: HttpResponseResolver = ({ request, params }) => {
   const seen = (lastEventId && lastSeen(lastEventId)) || lastSeen(url.searchParams.get("after"));
   if (threads.length === 0 || !seen) {
     return HttpResponse.json(
-      { error: { code: "invalid-request", message: "Unable to read the request." } },
+      { error: { code: "invalid-request", message: "Invalid request." } },
       { status: 400 },
     );
   }
@@ -168,7 +172,7 @@ const bodyOf = (request: Request): Promise<unknown> => request.json().catch(() =
 
 const folderNotFound = () =>
   HttpResponse.json<ApiErrorBody>(
-    { error: { code: "folder-not-found", message: "There's no folder at that path." } },
+    { error: { code: "folder-not-found", message: "Folder not found." } },
     { status: 400 },
   );
 
@@ -177,7 +181,7 @@ const isNewThreadBody = (body: unknown): body is NewThreadBody =>
 
 const invalidRequest = () =>
   HttpResponse.json<ApiErrorBody>(
-    { error: { code: "invalid-request", message: "Unable to read the request." } },
+    { error: { code: "invalid-request", message: "Invalid request." } },
     { status: 400 },
   );
 
@@ -390,7 +394,7 @@ export const demoHandlers = [
       if (answer === null) return notFound("thread-not-found");
       if (answer !== false) return HttpResponse.json(answer);
       return HttpResponse.json(
-        { error: { code: "retry-not-offered", message: "You can no longer retry that reply." } },
+        { error: { code: "retry-not-offered", message: "Reply can't be retried." } },
         { status: 409 },
       );
     },
@@ -420,7 +424,7 @@ export const demoHandlers = [
     demoChatAgents.agents.some(({ id }) => id === params.agentId)
       ? HttpResponse.json(demoChatOptions)
       : HttpResponse.json(
-          { error: { code: "agent-not-found", message: "The demo has no such agent." } },
+          { error: { code: "agent-not-found", message: "Agent not found." } },
           { status: 400 },
         ),
   ),

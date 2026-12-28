@@ -86,7 +86,7 @@ const fake: ChatsServiceAgent = {
     name: "Fake agent",
     start: async (cwd) => {
       if (existsSync(join(cwd, "fake-agent-missing"))) {
-        throw new AgentStartError("Unable to start Fake agent: `fake` isn't installed");
+        throw new AgentStartError("`fake` isn't installed.");
       }
       const command = fakeAgentCommand("reply", { promptPicksScript: true });
       const program = await inOwnFolder(chatsStatePlaces(stateFolder).agentStart, command);

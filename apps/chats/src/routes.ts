@@ -143,7 +143,7 @@ export function registerChatsRoutes(
   const installable = async (agentId: string) => {
     const adapter = await installs.adapter(agentId);
     if (adapter === null) {
-      throw new ChatsRequestError("agent-not-found", `Chats doesn't install "${agentId}".`);
+      throw new ChatsRequestError("agent-not-found", "Agent not found.");
     }
     return adapter;
   };
@@ -152,7 +152,7 @@ export function registerChatsRoutes(
   const knownAgent = (params: unknown): string => {
     const { agentId } = checked(AgentParamsSchema, params);
     if (!agents.some(({ id }) => id === agentId)) {
-      throw new ChatsRequestError("agent-not-found", `Chats has no agent "${agentId}".`);
+      throw new ChatsRequestError("agent-not-found", "Agent not found.");
     }
     return agentId;
   };
