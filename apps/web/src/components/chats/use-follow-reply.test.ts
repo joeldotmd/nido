@@ -1,7 +1,8 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import type { KeyboardEvent } from "react";
+import { createElement, type KeyboardEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FOLLOW_MS } from "../nido/use-tab-scroll";
+import { FOLLOW_MS, useTabScroll } from "../nido/use-tab-scroll";
+import { WorkspaceContext, type WorkspaceContextValue } from "../nido/workspace-context";
 import { useFollowReply } from "./use-follow-reply";
 
 let resized: (() => void)[] = [];
@@ -123,6 +124,29 @@ describe("useFollowReply", () => {
     act(() => hook.result.current.jump());
     grow(50);
     expect(scroller.scrollTop).toBe(950);
+  });
+
+  it("stays on the Find match when replies arrive just after the chat opens", () => {
+    const { scroller, hook, grow } = showChat();
+    const scrollRef = { current: scroller };
+    const workspace = { nest: { id: "nest" }, tabFor: () => null };
+    renderHook(() => useTabScroll(scrollRef, "chat", false, true), {
+      wrapper: ({ children }) =>
+        createElement(
+          WorkspaceContext.Provider,
+          { value: workspace as unknown as WorkspaceContextValue },
+          children,
+        ),
+    });
+    act(() => hook.result.current.stay());
+    grow(300);
+    act(() => {
+      vi.advanceTimersByTime(FOLLOW_MS / 2);
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    grow(300);
+    expect(scroller.scrollTop).toBe(600);
+    expect(hook.result.current.away).toBe(true);
   });
 
   it("jumps to the end and follows again", () => {

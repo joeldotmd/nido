@@ -59,6 +59,9 @@ export function useFollowReply(
     };
 
     stayHere.current = () => {
+      // useTabScroll keeps the chat at the end for 1s after it opens. A keydown ends
+      // that hold so new replies don’t pull the chat away from the Find match.
+      scroller.dispatchEvent(new Event("keydown"));
       settle();
       stop();
       // Ignore the pending scroll event so it doesn’t restart following.
