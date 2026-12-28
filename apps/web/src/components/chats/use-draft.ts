@@ -10,6 +10,7 @@ import type { BoxFile, FileProblem } from "@nido/chats/screens";
 import { isRecord } from "@nido/ui";
 import { useMemo, useSyncExternalStore } from "react";
 import { ApiError } from "@/api/api-client";
+import { pdfFirstPage } from "./pdf-first-page";
 import { readStored, removeStored, writeStored } from "@/lib/browser-storage";
 
 /** A file in the box. `upload` stays null until the upload succeeds. */
@@ -39,6 +40,8 @@ const drafts = new Map<string, Draft>();
 const listeners = new Set<() => void>();
 /** Controllers for canceling uploads, indexed by file key. */
 const uploading = new Map<string, AbortController>();
+/** Controllers for canceling PDF previews, indexed by file key. */
+const drawing = new Map<string, AbortController>();
 /** Preview URLs for pictures attached in this window, by upload ID. */
 const pictures = new Map<string, string>();
 /**
@@ -156,6 +159,11 @@ function stopUpload(key: string): void {
   uploading.delete(key);
 }
 
+function stopDrawing(key: string): void {
+  drawing.get(key)?.abort();
+  drawing.delete(key);
+}
+
 function forgetPicture(uploadId: string): void {
   const picture = pictures.get(uploadId);
   if (picture !== undefined) URL.revokeObjectURL(picture);
@@ -165,6 +173,7 @@ function forgetPicture(uploadId: string): void {
 /** Simulate a reload in tests by clearing only what's in memory. */
 export function resetDrafts(): void {
   for (const key of [...uploading.keys()]) stopUpload(key);
+  for (const key of [...drawing.keys()]) stopDrawing(key);
   for (const uploadId of [...pictures.keys()]) forgetPicture(uploadId);
   sentFiles.clear();
   drafts.clear();
@@ -236,7 +245,10 @@ async function upload(id: string, key: string, host: ChatsHost, file: File, sign
     if (picture !== undefined) pictures.set(uploaded.id, picture);
     write(
       id,
-      withFile(read(id), key, () => uploadedFile(uploaded, key)),
+      withFile(read(id), key, ({ drawing: still }) => ({
+        ...uploadedFile(uploaded, key),
+        drawing: still,
+      })),
     );
   } catch (error) {
     if (signal.aborted) return;
@@ -250,9 +262,28 @@ async function upload(id: string, key: string, host: ChatsHost, file: File, sign
   }
 }
 
+/** Draws the first page in the PDF square independently of the upload. */
+async function drawPdf(id: string, key: string, file: File): Promise<void> {
+  const stop = new AbortController();
+  drawing.set(key, stop);
+  const picture = (await pdfFirstPage(file, stop.signal)) ?? undefined;
+  drawing.delete(key);
+  const now = read(id).files.find((each) => each.key === key);
+  if (stop.signal.aborted || !now) {
+    if (picture !== undefined) URL.revokeObjectURL(picture);
+    return;
+  }
+  if (now.upload && picture !== undefined) pictures.set(now.upload.id, picture);
+  show(
+    id,
+    withFile(read(id), key, (each) => ({ ...each, picture, drawing: false })),
+  );
+}
+
 /** Cancel any pending upload and release the file's preview URL. */
 function drop({ key, upload: uploaded, picture }: DraftFile): void {
   stopUpload(key);
+  stopDrawing(key);
   if (uploaded) forgetPicture(uploaded.id);
   else if (picture !== undefined) URL.revokeObjectURL(picture);
 }
@@ -283,6 +314,7 @@ export function useDraft(id: string) {
         for (const { failure } of before.files) if (failure === null) free--;
         const added: DraftFile[] = [];
         const starts: (() => Promise<void>)[] = [];
+        const pdfs: { key: string; file: File }[] = [];
         let tooMany = false;
         for (const file of picked) {
           const key = newMessageKey();
@@ -299,12 +331,15 @@ export function useDraft(id: string) {
           free--;
           const image = kind !== "file" && kind !== "pdf";
           const picture = image ? { picture: URL.createObjectURL(file) } : {};
-          added.push({ ...base, kind, ...picture, progress: 0, failure: null });
+          const pdf = kind === "pdf";
+          added.push({ ...base, kind, ...picture, drawing: pdf, progress: 0, failure: null });
+          if (pdf) pdfs.push({ key, file });
           const stop = new AbortController();
           uploading.set(key, stop);
           starts.push(() => upload(id, key, host, file, stop.signal));
         }
         show(id, { ...before, files: [...before.files, ...added], tooMany });
+        for (const { key, file } of pdfs) void drawPdf(id, key, file);
         for (const start of starts) {
           lastUploads.set(id, (lastUploads.get(id) ?? Promise.resolve()).then(start));
         }

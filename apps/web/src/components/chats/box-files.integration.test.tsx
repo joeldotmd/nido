@@ -19,10 +19,13 @@ import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
 import { firstPage, renderNido } from "@/test/render-nido";
 import { resetKeptChats } from "./kept-chats";
+import { pdfFirstPage } from "./pdf-first-page";
 import { useBoxFiles } from "./use-box-files";
 import { resetDrafts, useDraft } from "./use-draft";
 import { resetOutboxes } from "./use-outbox";
 import { resetUndos } from "./use-waiting";
+
+vi.mock("./pdf-first-page", () => ({ pdfFirstPage: vi.fn(async () => null) }));
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
 const chatId = "CONV-000000000000000000000001";
@@ -61,7 +64,7 @@ function routes({ held = false } = {}) {
         return HttpResponse.json({ error: { code: "internal-error" } }, { status: 500 });
       }
       if (name.startsWith("lost")) return HttpResponse.error();
-      const kind = name.endsWith(".png") ? "png" : "file";
+      const kind = name.endsWith(".png") ? "png" : name.endsWith(".pdf") ? "pdf" : "file";
       const answer: Attachment = { id: uploadId(place), name, kind, size: 3 };
       return HttpResponse.json(answer);
     }),
@@ -345,6 +348,26 @@ describe("files in the message box", () => {
     release();
     await waitFor(() => expect(send()).toBeEnabled());
     expect(squares()).toEqual(["second.txt"]);
+  });
+
+  it("shows the first page when ready or the file icon if the PDF preview fails", async () => {
+    routes();
+    const drawn = Promise.withResolvers<string | null>();
+    vi.mocked(pdfFirstPage).mockReturnValueOnce(drawn.promise);
+    await openChat();
+    pick(named("report.pdf", "application/pdf"), named("locked.pdf", "application/pdf"));
+    const square = (name: RegExp) => screen.getByRole("group", { name });
+    const placeholder = (name: RegExp) => square(name).querySelector('[data-slot="skeleton"]');
+    // Send doesn't wait for the picture.
+    await waitFor(() => expect(send()).toBeEnabled());
+    expect(placeholder(/^report/)).not.toBeNull();
+    await waitFor(() => expect(placeholder(/^locked/)).toBeNull());
+    expect(square(/^locked/).querySelector("img")).toBeNull();
+    drawn.resolve("blob:page");
+    await waitFor(() =>
+      expect(square(/^report/).querySelector("img")).toHaveAttribute("src", "blob:page"),
+    );
+    expect(square(/^report/)).toHaveTextContent("PDF");
   });
 
   it("attaches pasted images but lets copied cells paste as text", async () => {

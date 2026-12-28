@@ -23,6 +23,7 @@ function postingHost(answer: unknown) {
     delete: () => Promise.reject(new Error("Not used here")),
     follow: () => ({ close() {} }),
     fileUrl: (path) => path,
+    pdfPicture: async () => null,
     openFile: () => {},
     post: async (path, body, guard) => {
       posted.push({ path, body });

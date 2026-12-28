@@ -101,6 +101,7 @@ describe("loading a step", () => {
       delete: () => Promise.reject(new Error("Not used here")),
       follow: () => ({ close() {} }),
       fileUrl: (path) => path,
+      pdfPicture: async () => null,
       openFile: () => {},
     };
     const signal = new AbortController().signal;

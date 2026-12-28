@@ -41,6 +41,11 @@ export type ChatsHost = {
   ): { close(): void };
   /** Returns the raw file URL for an `<img>` given a Nest path. */
   fileUrl(path: string): string;
+  /**
+   * Returns the first-page preview URL for a PDF at a Nest path, or null if no preview is available.
+   * Abort `signal` to cancel the request.
+   */
+  pdfPicture(path: string, signal: AbortSignal): Promise<string | null>;
   /** Opens the file at the Nest path, using `click` to decide whether to open a new tab. */
   openFile(path: string, click: OpenClick): void;
 };
