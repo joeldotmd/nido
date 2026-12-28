@@ -21,7 +21,7 @@ describe("ConnectionNotice", () => {
       </QueryClientProvider>,
     );
     await waitFor(() => expect(loads).toBe(1));
-    expect(screen.getByRole("status")).toHaveTextContent("Unable to connect to the server.");
+    expect(screen.getByRole("status")).toHaveTextContent("The server couldn’t be reached.");
 
     act(() => apiConnection.report("live"));
     await waitFor(() => expect(loads).toBe(2));
@@ -41,7 +41,7 @@ describe("ConnectionNotice", () => {
     act(() => apiConnection.report("live"));
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     act(() => apiConnection.report("unreachable"));
-    expect(screen.getByRole("status").textContent).toBe("Unable to connect to the server.");
+    expect(screen.getByRole("status").textContent).toBe("The server couldn’t be reached.");
   });
 
   it("appears above the message box and stays hidden after Close when the box disappears", () => {

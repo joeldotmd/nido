@@ -200,12 +200,12 @@ export const SaveFails: Story = {
     await userEvent.click(await body.findByRole("option", { name: "Mixed with files" }));
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "Unable to connect to the server. Nothing was saved.",
+        "The server couldn’t be reached. Your change may not have been saved.",
       ),
     );
     await expect(canvas.getByRole("combobox", { name: "Folders" })).toHaveTextContent("First");
     await expect(canvas.getByRole("combobox", { name: "Folders" })).toHaveAccessibleDescription(
-      expect.stringContaining("Unable to connect to the server."),
+      expect.stringContaining("The server couldn’t be reached."),
     );
   },
 };
@@ -220,7 +220,7 @@ export const Offline: Story = {
     }
     await expect(canvas.getByRole("combobox", { name: "Sort by" })).toHaveTextContent("Name");
     await expect(canvas.getByRole("combobox", { name: "Sort by" })).toHaveAccessibleDescription(
-      expect.stringContaining("Unable to connect to the server."),
+      expect.stringContaining("The server couldn’t be reached."),
     );
   },
 };
@@ -232,7 +232,7 @@ export const OfflineBeforeTheFirstSnapshot: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // The page's connection notice says it; here, only screen readers read the reason.
-    await expect(canvas.getByRole("alert")).toHaveTextContent("Unable to connect to the server.");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("The server couldn’t be reached.");
     await expect(canvas.getByRole("alert")).toHaveClass("sr-only");
     await expect(canvas.queryByRole("combobox")).not.toBeInTheDocument();
   },

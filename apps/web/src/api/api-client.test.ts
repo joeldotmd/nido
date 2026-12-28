@@ -37,7 +37,7 @@ describe("apiGet", () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
     const failed = await failure(apiGet("/v1/nests", isNestList));
     expect(failed).toMatchObject({ kind: "unreachable", status: null, code: null });
-    expect(failed.message).toBe("Unable to connect to the server.");
+    expect(failed.message).toBe("The server couldn’t be reached.");
     expect(apiConnection.getState()).toBe("unreachable");
 
     vi.restoreAllMocks();

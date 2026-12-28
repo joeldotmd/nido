@@ -92,7 +92,7 @@ test(
     await expect(mine).toBeVisible();
     await expect(pairToasts(page)).toHaveCount(1);
     await expect(pairToasts(page)).toContainText(
-      "Another device, an agent or someone else edited this row at the same time.",
+      "This row was edited elsewhere while you were changing it.",
     );
     // Each tag sits on its row's top border, at the end of the table in view.
     const table = await page.locator(".nido-page-content table").boundingBox();
@@ -156,7 +156,7 @@ test("the same header cell changed here and on disk: both tables show, with no r
   const { opened, file } = await openPage(page, nido, "table-outside-header", PAGE);
   await bothChange(page, file, opened, [{ words: "Cost", mine: "Price", theirs: "Amount" }]);
   await expect(pairToasts(page)).toHaveCount(1, { timeout: 15_000 });
-  await expect(pairToasts(page)).toContainText("edited this block at the same time");
+  await expect(pairToasts(page)).toContainText("This block was edited elsewhere");
   await expect(page.locator(".nido-page-content table.nido-kept-theirs")).toContainText("Amount");
   await expect(page.locator(".nido-page-content table.nido-kept-mine")).toContainText("Price");
   // At once: a glow would fade by itself.

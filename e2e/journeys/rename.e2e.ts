@@ -19,7 +19,7 @@ test("renames a Page from its menu, and a link to it still opens it", async ({ p
   await field.fill("rename-linker.md");
   await field.press("Enter");
   await expect(field).toHaveAccessibleDescription(
-    "A file or folder named rename-linker.md already exists at this location. Choose a different name.",
+    "An item named rename-linker.md already exists in resources. Choose a different name.",
   );
   await field.fill("renamed-target.md");
   await field.press("Enter");

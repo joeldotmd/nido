@@ -105,6 +105,7 @@ describe("Move to trash", () => {
           error: {
             code: "other-drive",
             message: "Unable to move `resources` to trash: it's on another drive.",
+            refusal: { action: "trash", path: "resources" },
           },
         },
         { status: 409 },
@@ -114,7 +115,9 @@ describe("Move to trash", () => {
     fireEvent.click(
       within(await openMenuOn("resources")).getByRole("menuitem", { name: "Move to trash" }),
     );
-    const said = await findToast("Unable to move resources to trash: it's on another drive.");
+    const said = await findToast(
+      "You can't move resources to trash because it's on another drive.",
+    );
     expect(within(said).queryByRole("button", { name: "Undo" })).toBeNull();
     // It stays, as a failed restore's sentence does: only a toast that stays has Close.
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }));

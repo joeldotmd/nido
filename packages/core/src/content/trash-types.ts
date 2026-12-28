@@ -2,7 +2,7 @@ import { RecordedSenderSchema } from "./change-sender.js";
 import { z } from "zod";
 import { isValidUuidv7 } from "../utils/id.js";
 import { ItemIdentityKindSchema } from "./catalog-types.js";
-import type { DeletePreview, ItemKind, ItemRole } from "./content-contract.js";
+import type { DeletePreview, ItemKind, ItemRole, TrashRefusal } from "./content-contract.js";
 import { TransferAuthoritySchema } from "./transfer-types.js";
 
 const IdSchema = z.string().refine(isValidUuidv7, "Expected UUIDv7");
@@ -174,6 +174,8 @@ export class TrashError extends Error {
     message: string,
     /** For `name-taken`: the Nest-relative place whose name is taken. */
     readonly place: string | null = null,
+    /** Details clients can use to explain the failure without parsing the message. */
+    readonly refusal?: TrashRefusal,
   ) {
     super(message);
     this.name = "TrashError";

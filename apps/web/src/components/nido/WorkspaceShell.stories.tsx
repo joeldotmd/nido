@@ -1835,7 +1835,7 @@ const holdTrashClock = () => {
   };
 };
 
-/** Yesterday at 10:00: "Yesterday, 10:00 AM" is the widest text Date trashed shows. */
+/** Yesterday at 10:00: "Yesterday, 10:00 AM" is the widest text “Moved to trash” shows. */
 const yesterdayAtTen = () => new Date(2026, 11, 13, 10, 0);
 
 /** A trashed file with a long Original location, trashed at the widest date text. */

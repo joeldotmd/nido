@@ -116,7 +116,7 @@ function IconPickerBody({ role, onDone }: { role: IconRoleId; onDone: () => void
       setError(
         saveError instanceof SettingsSaveError
           ? saveError.message
-          : "Unable to save the icon. Nothing was saved.",
+          : "Your icon may not have been saved.",
       );
       setSaving(false);
     }

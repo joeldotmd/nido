@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { useEffect } from "react";
 import { toast } from "@nido/ui";
@@ -58,7 +59,7 @@ export function failedSaveToast({
 }: {
   id: string;
   title: string;
-  line: string;
+  line: ReactNode;
   onSaveAnyway?: () => void;
   onClose?: () => void;
 }) {

@@ -103,6 +103,11 @@ function clientErrorStatus(error: unknown): number | null {
     : null;
 }
 
+/** Adds error details to the response body without changing the HTTP status. */
+function withDetail(reply: ErrorReply, detail: Partial<ApiErrorBody["error"]> = {}): ErrorReply {
+  return { ...reply, body: { error: { ...reply.body.error, ...detail } } };
+}
+
 /** The status and body every route answers for an error it throws. */
 export function errorReply(error: unknown): ErrorReply {
   const reply = (status: number, code: string, message: string): ErrorReply => ({
@@ -110,20 +115,31 @@ export function errorReply(error: unknown): ErrorReply {
     body: { error: { code, message } },
   });
   if (error instanceof ContentInspectError) {
-    return reply(error.code === "not-found" ? 404 : 400, error.code, error.message);
+    return withDetail(
+      reply(error.code === "not-found" ? 404 : 400, error.code, error.message),
+      error.refusal && { refusal: error.refusal },
+    );
   }
   if (error instanceof ContentReadError) return reply(400, error.code, error.message);
   // Return 409 so the client can request fresh paths before trying again.
   if (error instanceof PathLogError) return reply(409, error.code, error.message);
   if (error instanceof MovePathsChangedError) return reply(409, error.code, error.message);
   // Nido never writes in `.nido` or `.git`.
-  if (error instanceof ProtectedContentPathError) return reply(403, "protected", error.message);
+  if (error instanceof ProtectedContentPathError) {
+    const { folder, path } = error;
+    return withDetail(reply(403, "protected", error.message), { protectedPath: { folder, path } });
+  }
   if (error instanceof FileBytesError) return reply(416, error.code, error.message);
   if (error instanceof ItemIdentityError) {
     return reply(itemIdentityStatus[error.code], error.code, error.message);
   }
   if (error instanceof UploadError) {
-    if (error.code !== "upload-clash") return reply(400, error.code, error.message);
+    if (error.code !== "upload-clash") {
+      return withDetail(
+        reply(400, error.code, error.message),
+        error.refusal && { uploadRefusal: error.refusal },
+      );
+    }
     const clash = reply(409, error.code, error.message);
     return { ...clash, body: { error: { ...clash.body.error, clashes: error.clashes } } };
   }
@@ -133,7 +149,10 @@ export function errorReply(error: unknown): ErrorReply {
     return { ...created, body: { error: { ...created.body.error, existing: error.existing } } };
   }
   if (error instanceof PageRenameError) {
-    return reply(renameStatus[error.code], error.code, error.message);
+    return withDetail(
+      reply(renameStatus[error.code], error.code, error.message),
+      error.folderName === undefined ? undefined : { folderName: error.folderName },
+    );
   }
   if (error instanceof UploadIncompleteError) {
     const { items, failed } = error;
@@ -142,7 +161,12 @@ export function errorReply(error: unknown): ErrorReply {
       body: { error: { code: error.code, message: error.message, upload: { items, failed } } },
     };
   }
-  if (error instanceof TrashError) return reply(trashStatus[error.code], error.code, error.message);
+  if (error instanceof TrashError) {
+    return withDetail(reply(trashStatus[error.code], error.code, error.message), {
+      ...(error.refusal && { refusal: error.refusal }),
+      ...(error.replaced !== null && { replaced: true }),
+    });
+  }
   if (error instanceof UndoError) return reply(undoStatus[error.code], error.code, error.message);
   if (error instanceof CollectionRunError) {
     return reply(collectionRunStatus[error.code], error.code, error.message);

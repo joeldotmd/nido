@@ -77,6 +77,7 @@ describe("POST trash", () => {
       error: {
         code: "not-found",
         message: "Unable to move `inbox/gone.pdf` to trash: it was moved or deleted.",
+        refusal: { action: "trash", path: "inbox/gone.pdf" },
       },
     });
   });
@@ -93,15 +94,16 @@ describe("POST trash", () => {
     await writeFile(join(dir, "outside/file.txt"), "outside");
     await symlink(join(dir, "outside"), join(nest.path, "linked"), "dir");
 
-    for (const [path, reason] of [
-      ["../outside/file.txt", "it's outside this Nest"],
-      ["linked/file.txt", "a folder in the path is a symbolic link"],
+    for (const [path, words, reason] of [
+      ["../outside/file.txt", "it's outside this Nest", "outside-nest"],
+      ["linked/file.txt", "a folder in the path is a symbolic link", "symlink"],
     ]) {
       const response = await trash({ path });
       expect(response.statusCode).toBe(400);
-      expect(response.json<{ error: { code: string; message: string } }>().error).toEqual({
+      expect(response.json<{ error: unknown }>().error).toEqual({
         code: "outside-root",
-        message: `Unable to move \`${path}\` to trash: ${reason}.`,
+        message: `Unable to move \`${path}\` to trash: ${words}.`,
+        refusal: { action: "trash", path, reason },
       });
     }
     expect(await readdir(join(dir, "outside"))).toEqual(["file.txt"]);
@@ -289,6 +291,7 @@ describe("POST trash restore", () => {
       error: {
         code: "not-in-trash",
         message: "Unable to restore the item: not found in trash",
+        refusal: { action: "restore", path: null },
       },
     });
   });
@@ -402,8 +405,12 @@ const emptyTrashRoute = (payload?: object, nestId = nest.id) =>
   app.inject({ method: "DELETE", url: `/v1/nests/${nestId}/trash`, payload });
 const trashedId = async (path = "inbox/boarding-pass.pdf") =>
   (await trash({ path })).json<{ entry: { id: string } }>().entry.id;
-const notConfirmed = (action: string) => ({
-  error: { code: "not-confirmed", message: `Unable to ${action}: confirmation is required.` },
+const notConfirmed = (words: string, action = "delete") => ({
+  error: {
+    code: "not-confirmed",
+    message: `Unable to ${words}: confirmation is required.`,
+    refusal: { action, path: null },
+  },
 });
 const UNKNOWN_ENTRY = "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f70";
 
@@ -575,7 +582,11 @@ describe("DELETE trash entry", () => {
     const response = await deleteEntry(UNKNOWN_ENTRY, { confirmed: true });
     expect(response.statusCode).toBe(404);
     expect(response.json<unknown>()).toEqual({
-      error: { code: "not-in-trash", message: "Unable to delete the item: not found in trash" },
+      error: {
+        code: "not-in-trash",
+        message: "Unable to delete the item: not found in trash",
+        refusal: { action: "delete", path: null },
+      },
     });
   });
 
@@ -636,7 +647,7 @@ describe("DELETE trash", () => {
     for (const payload of [undefined, { confirmed: false }]) {
       const response = await emptyTrashRoute(payload);
       expect(response.statusCode).toBe(400);
-      expect(response.json<unknown>()).toEqual(notConfirmed("empty trash"));
+      expect(response.json<unknown>()).toEqual(notConfirmed("empty trash", "empty"));
     }
     expect((await list()).json<{ entries: unknown[] }>().entries).toHaveLength(1);
   });
