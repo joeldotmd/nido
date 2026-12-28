@@ -605,3 +605,31 @@ describe("the code block key on a line with links, pictures and styles", () => {
     expect(page.shown.state.doc.textContent).toBe("a **bold** item");
   });
 });
+
+describe("the keys that move and duplicate a block", () => {
+  it("Alt+Shift+Up and Alt+Shift+Down move the block with the cursor", () => {
+    const page = editing();
+    page.select("Words");
+    expect(page.press({ code: "ArrowDown", altKey: true, shiftKey: true })).toBe(true);
+    expect(page.blocks()).toEqual(["h2", "paragraph", "blockquote", "nidoCode"]);
+    expect(page.press({ code: "ArrowUp", altKey: true, shiftKey: true })).toBe(true);
+    expect(page.blocks()).toEqual(["paragraph", "h2", "blockquote", "nidoCode"]);
+  });
+
+  it("take the key where nothing can move, so the browser doesn't change the selection", () => {
+    const page = editing();
+    page.select("Words");
+    expect(page.press({ code: "ArrowUp", altKey: true, shiftKey: true })).toBe(true);
+    expect(page.blocks()).toEqual(["paragraph", "h2", "blockquote", "nidoCode"]);
+  });
+
+  it("Ctrl+D duplicates the block, also in code, and leaves the key alone on a read-only page", () => {
+    const page = editing();
+    page.select("code");
+    expect(page.press({ code: "KeyD", key: "d", ctrlKey: true })).toBe(true);
+    expect(page.blocks()).toEqual(["paragraph", "h2", "blockquote", "nidoCode", "nidoCode"]);
+    page.shown.setEditable(false);
+    expect(page.press({ code: "KeyD", key: "d", ctrlKey: true })).toBe(false);
+    expect(page.blocks()).toHaveLength(5);
+  });
+});
