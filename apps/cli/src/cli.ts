@@ -184,6 +184,10 @@ export type CliDeps = {
   enterNest(name: string): Promise<boolean>;
   history(path: string | undefined, limit: number, iconMode: CliIconMode): void | Promise<void>;
   identify(path: string): void | Promise<void>;
+  fields(path: string): void | Promise<void>;
+  /** More than one value only for a multi choice field. */
+  set(path: string, name: string, values: string[]): void | Promise<void>;
+  unset(path: string, name: string): void | Promise<void>;
   /** Without an action, runs the monitor in the terminal. */
   daemon(action: DaemonCliAction | undefined): void | Promise<void>;
   web(options: WebCliOptions): void | Promise<void>;
@@ -473,6 +477,26 @@ export function createCli(deps: CliDeps) {
     .command("identify <path>", "Give an item a stable ID")
     .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
     .action((path: string) => deps.identify(path));
+
+  cli
+    .command("fields <path>", "Show a page's fields")
+    .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .action((path: string) => deps.fields(path));
+
+  cli
+    .command("set <path> <field> <...values>", "Set a page's field")
+    .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .example("nido set tasks/plan.md status Done")
+    .example("nido set tasks/plan.md tags login web")
+    .example("nido set tasks/plan.md points -- -3")
+    .action((path: string, name: string, values: unknown[]) =>
+      deps.set(path, name, values.map(String)),
+    );
+
+  cli
+    .command("unset <path> <field>", "Clear a page's field")
+    .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+    .action((path: string, name: string) => deps.unset(path, name));
 
   cli
     .command("daemon [action]", "Start Nido's background monitor")

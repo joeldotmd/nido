@@ -73,7 +73,8 @@ export async function refreshCatalogAfterLocalMutationFallback(): Promise<void> 
   await refreshNestCatalog(nestRoot, { source: "nido-operation" });
 }
 
-function relativeNestPath(nestRoot: string, inputPath: string, cwd = process.cwd()): string {
+/** `inputPath`, typed from `cwd`, as a path from the Nest's top folder. */
+export function relativeNestPath(nestRoot: string, inputPath: string, cwd = process.cwd()): string {
   const value = relative(nestRoot, resolve(cwd, inputPath)).split(sep).join("/");
   if (value === "") return ".";
   if (value === ".." || value.startsWith("../")) {

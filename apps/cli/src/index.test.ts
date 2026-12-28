@@ -1287,6 +1287,9 @@ describe("@nido/cli", () => {
       "catalog",
       "history",
       "identify",
+      "fields",
+      "set",
+      "unset",
       "list",
       "projects",
       "pages",
@@ -1379,6 +1382,49 @@ describe("@nido/cli", () => {
       "daemon:restart",
       "daemon:status",
       "daemon:restart",
+    ]);
+  });
+
+  it("routes fields, set and unset, with each value a multi choice field takes", async () => {
+    const calls: string[] = [];
+    const cli = createCli(
+      testDeps({
+        enterNest: async (name) => {
+          calls.push(`enter:${name}`);
+          return true;
+        },
+        fields: (path) => {
+          calls.push(`fields:${path}`);
+        },
+        set: (path, name, values) => {
+          calls.push(`set:${path}:${name}:${JSON.stringify(values)}`);
+        },
+        unset: (path, name) => {
+          calls.push(`unset:${path}:${name}`);
+        },
+      }),
+    );
+    for (const argv of [
+      ["fields", "tasks/fix-login.md"],
+      ["fields", "a.md", "-n", "work"],
+      ["set", "a.md", "status", "Done"],
+      ["set", "a.md", "tags", "login", "web"],
+      ["set", "a.md", "points", "--", "-3"],
+      ["unset", "a.md", "due", "--nest", "work"],
+    ]) {
+      cli.unsetMatchedCommand();
+      cli.parse(["bun", "nido", ...argv], { run: false });
+      await cli.runMatchedCommand();
+    }
+    expect(calls).toEqual([
+      "fields:tasks/fix-login.md",
+      "enter:work",
+      "fields:a.md",
+      'set:a.md:status:["Done"]',
+      'set:a.md:tags:["login","web"]',
+      'set:a.md:points:["-3"]',
+      "enter:work",
+      "unset:a.md:due",
     ]);
   });
 

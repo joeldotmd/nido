@@ -19,6 +19,7 @@ export {
 export type { AdoptFolderPlan } from "./nests/adopt-folder.js";
 export { nestPlaceOwner, type NestPlaceOwner } from "./nests/nest-place-owner.js";
 export * from "./utils/id.js";
+export { replaceControlCharacters } from "./utils/control-characters.js";
 export * from "./setup/presets/index.js";
 export * from "./setup/types.js";
 export * from "./setup/schemas.js";
