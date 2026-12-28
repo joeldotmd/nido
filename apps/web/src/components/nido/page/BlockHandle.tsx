@@ -36,9 +36,10 @@ import {
   pickedBlocks,
   showsHandles,
 } from "./block-handle";
+import { AddBlock } from "./AddBlock";
 import { turnIntoQuote } from "./callout-kinds";
 import type { WrittenAs } from "./page-edits";
-import { inCallout } from "./slash-menu";
+import { addBlockBeside, inCallout } from "./slash-menu";
 import {
   blockTypeGroups,
   HEADING_ROWS,
@@ -179,17 +180,24 @@ function TurnInto({ types, onPick }: { types: Types; onPick: (row: SlashBlockRow
 }
 
 /** The target blocks, handle position, and document used to calculate both. */
-type Shown = { blocks: Blocks; left: number; top: number; doc: EditorState["doc"] };
+type Shown = {
+  blocks: Blocks;
+  left: number;
+  top: number;
+  adds: boolean;
+  doc: EditorState["doc"];
+};
 
 const same = (one: Shown | null, other: Shown | null) =>
   one?.blocks.from === other?.blocks.from &&
   one?.blocks.to === other?.blocks.to &&
   one?.left === other?.left &&
   one?.top === other?.top &&
+  one?.adds === other?.adds &&
   one?.doc === other?.doc;
 
 /**
- * Hover over an editable block to show its handle. Opening the menu highlights the block and tracks
+ * Hover over an editable block to show its "+" and handle. Opening the menu highlights the block and tracks
  * it through external edits. Close the menu if the block disappears or can no longer be identified.
  * Hide handles on touch screens, on read-only pages, and beside unresolved edits.
  */
@@ -233,12 +241,22 @@ export function BlockHandle({
       setShown((now) => (same(now, next) ? now : next));
     };
     let frame = 0;
+    let edited = false;
     const updateSoon = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         update();
+        if (!edited) return;
+        edited = false;
+        updateSoon();
       });
+    };
+    // For one frame, blocks an edit replaced can have a placeholder's height (`content-visibility`),
+    // so the handle is placed again in the next.
+    const updateAfterEdit = () => {
+      edited = true;
+      updateSoon();
     };
     const onMove = ({ target, pointerType, clientX: x, clientY: y }: PointerEvent) => {
       if (busy.current || !(target instanceof Element) || target.closest(KEEPS_HOVER)) return;
@@ -253,13 +271,13 @@ export function BlockHandle({
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("scroll", updateSoon, { capture: true, passive: true });
     window.addEventListener("resize", updateSoon);
-    editor.on("transaction", updateSoon);
+    editor.on("transaction", updateAfterEdit);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("scroll", updateSoon, { capture: true });
       window.removeEventListener("resize", updateSoon);
-      editor.off("transaction", updateSoon);
+      editor.off("transaction", updateAfterEdit);
     };
   }, [editor]);
 
@@ -287,11 +305,17 @@ export function BlockHandle({
   return createPortal(
     <div
       data-nido-block-handle=""
-      className="fixed z-40"
+      className="fixed z-40 flex"
       style={{ left: shown.left, top: shown.top }}
-      onPointerEnter={() => setOnHandle(true)}
-      onPointerLeave={() => setOnHandle(false)}
     >
+      {shown.adds && (
+        <AddBlock
+          onAdd={(above) => {
+            // As for the menu, wait until the "+" is placed against the updated document.
+            if (shown.doc === editor.state.doc) addBlockBeside(editor, shown.blocks, above);
+          }}
+        />
+      )}
       <DropdownMenu
         open={open}
         onOpenChange={change}
@@ -313,6 +337,8 @@ export function BlockHandle({
             style={{ width: HANDLE_WIDTH, height: HANDLE_HEIGHT }}
             // Preserve the editor selection when the handle is pressed.
             onMouseDown={(event) => event.preventDefault()}
+            onPointerEnter={() => setOnHandle(true)}
+            onPointerLeave={() => setOnHandle(false)}
             onContextMenu={(event) => {
               event.preventDefault();
               change(true);
