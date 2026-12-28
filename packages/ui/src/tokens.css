@@ -545,7 +545,7 @@
   --surface-floating-border: rgb(0 0 0 / 0.45);
   --surface-floating-solid: var(--popover);
   --surface-floating-blur: 12px;
-  /* The faint ring around menus, dialogs and cards, in place of a border. */
+  /* The faint ring around cards in place of a border. */
   --surface-ring: color-mix(in oklab, var(--foreground) 5%, transparent);
   --type-page-title: calc(2.5rem * var(--type-scale-content));
   --type-content-h1: calc(2rem * var(--type-scale-content));
