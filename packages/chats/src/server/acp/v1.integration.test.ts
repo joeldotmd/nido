@@ -178,6 +178,8 @@ describe("the version 1 driver's settings", () => {
           description: "Automatically accept all file edits",
         },
         { id: "plan", name: "Plan", description: "Create a plan before making changes" },
+        { id: "auto", name: "Auto", description: "Decide which steps need a question" },
+        { id: "bypassPermissions", name: "Bypass permissions", description: "Never ask" },
       ],
     });
     expect(session.config.map((option) => [option.id, option.type, option.value])).toEqual([

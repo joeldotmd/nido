@@ -3,6 +3,7 @@
 import { canRetry } from "@nido/chats/client";
 import type {
   AgentChoice,
+  ChangeThreadBody,
   ChatsEvent,
   NewThreadAnswer,
   SendMessageAnswer,
@@ -125,6 +126,7 @@ export function startDemoChat(
     archived: false,
     state: "idle",
     next,
+    riskyModesAllowed: false,
     agents: [next.agent],
     branch: null,
     turns: 0,
@@ -328,13 +330,16 @@ export function sendDemoMessage(
 }
 
 /** Publishes the settings for the next turn. Returns null if the chat doesn't exist. */
-export function changeDemoChat(
-  thread: string,
-  next: Pick<AgentChoice, "model" | "effort">,
-): ThreadHead | null {
+export function changeDemoChat(thread: string, next: ChangeThreadBody["next"]): ThreadHead | null {
   const chat = liveChat(thread);
   if (!chat) return null;
-  const head = { ...chat.head, next: { ...chat.head.next, ...next } };
+  const allowed = "mode" in next && next.allowRiskyModes === true;
+  const choice = "mode" in next ? { mode: next.mode } : next;
+  const head = {
+    ...chat.head,
+    next: { ...chat.head.next, ...choice },
+    riskyModesAllowed: chat.head.riskyModesAllowed || allowed,
+  };
   publish(chat, { type: "thread", thread, seq: 0, head });
   return head;
 }

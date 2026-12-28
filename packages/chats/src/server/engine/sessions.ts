@@ -1,5 +1,11 @@
 import type { AgentChoice } from "../../contract";
-import type { AgentDriver, AgentSession, ConfigOption, InitialConfig } from "../acp/driver";
+import type {
+  AgentDriver,
+  AgentSession,
+  ConfigOption,
+  InitialConfig,
+  SessionModes,
+} from "../acp/driver";
 import type { AgentSessionState } from "../thread-state/state";
 
 // How a chat picks up its agent's session after the agent stopped: `session/resume`, else
@@ -9,6 +15,23 @@ import type { AgentSessionState } from "../thread-state/state";
 
 /** ACP's names for the categories of the three settings a chat chooses. */
 export const choiceCategories = { model: "model", effort: "thought_level", mode: "mode" } as const;
+
+/** Prefer the mode option when the agent also reports a separate list of modes. */
+export function modesOf({
+  config,
+  modes,
+}: Pick<AgentSession, "config" | "modes">): SessionModes | null {
+  const option = config.find(({ category }) => category === choiceCategories.mode);
+  if (option?.type !== "select") return modes;
+  return {
+    current: option.value,
+    available: option.choices.map(({ value, name, description }) => ({
+      id: value,
+      name,
+      description,
+    })),
+  };
+}
 
 /** The model, effort and mode a chat chooses, or a session has, each null when unknown. */
 export type SessionChoice = Pick<AgentChoice, "model" | "effort" | "mode">;

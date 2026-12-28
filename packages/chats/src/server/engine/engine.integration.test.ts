@@ -1468,6 +1468,84 @@ describe("a chat that chose no mode", () => {
   );
 });
 
+describe.each([{ v1Only: true }, { v1Only: false }])("a chat's mode (%p)", ({ v1Only }) => {
+  const heads = (events: ChatsEvent[]) =>
+    events.flatMap((event) => (event.type === "thread" ? [event.head] : []));
+  beforeEach(() => {
+    protocol = { v1Only };
+  });
+
+  test("is kept before a session, and used by the first turn", async () => {
+    const { chat, events } = await openChat("reply");
+    expect(chat.modes).toBeNull();
+    await chat.chooseMode("plan");
+    expect(heads(events).at(-1)?.next.mode).toBe("plan");
+    const record = await within((await send(chat, "Ping")).ended);
+    expect(record).toMatchObject({ status: "finished", mode: "plan" });
+  });
+
+  test("changes at once in a running turn, and stays for the next", async () => {
+    const { chat, events } = await openChat("slow");
+    const replying = nextEvent(chat, (event) => event.type === "text");
+    const { ended } = await send(chat, "Ping");
+    await within(replying);
+    await chat.chooseMode("acceptEdits");
+    expect(chat.modes?.current).toBe("acceptEdits");
+    expect(heads(events).at(-1)).toMatchObject({ state: "running", next: { mode: "acceptEdits" } });
+    chat.stop();
+    await within(ended);
+    const again = nextEvent(chat, (event) => event.type === "text");
+    const next = await send(chat, "Ping");
+    await within(again);
+    chat.stop();
+    expect((await within(next.ended)).mode).toBe("acceptEdits");
+  });
+
+  test("follows a change the agent makes by itself", async () => {
+    const { chat, events } = await openChat("own-mode");
+    await chat.chooseMode("plan");
+    const changed = nextEvent(
+      chat,
+      (event) => event.type === "thread" && event.head.next.mode === "acceptEdits",
+    );
+    await within((await send(chat, "Ping")).ended);
+    await within(changed);
+    expect(chat.modes?.current).toBe("acceptEdits");
+    expect(heads(events).at(-1)?.next.mode).toBe("acceptEdits");
+  });
+
+  test("setting the start mode isn't taken for the user's choice", async () => {
+    await writeNewThreadState();
+    const { chat } = await startEngine(fakeAgent(["reply"], { startMode: "plan" }), {
+      head,
+      turns: [],
+    });
+    await within((await send(chat, "Ping")).ended);
+    expect(chat.modes?.current).toBe("plan");
+    expect(chat.next.mode).toBeNull();
+  });
+
+  test("keeps the mode before when the agent refuses one", async () => {
+    const { chat } = await openChat("reply");
+    await within((await send(chat, "Ping")).ended);
+    await expect(chat.chooseMode("no-such-mode")).rejects.toThrow();
+    expect(chat.next.mode).toBeNull();
+    expect(chat.modes?.current).toBe("default");
+  });
+
+  test("goes back to the start mode when the agent dropped the chosen one", async () => {
+    await writeNewThreadState();
+    await choose({ effort: null, mode: "gone" });
+    const { chat, events } = await startEngine(fakeAgent(["reply"], { startMode: "plan" }), {
+      head,
+      turns: [],
+    });
+    const record = await within((await send(chat, "Ping")).ended);
+    expect(record).toMatchObject({ status: "finished", mode: "plan" });
+    expect(heads(events).at(-1)?.next.mode).toBeNull();
+  });
+});
+
 type SavedPickUp = SavedSession["pickups"][number]["method"];
 type Protocol = { v1Only?: boolean; resume?: boolean; load?: boolean };
 

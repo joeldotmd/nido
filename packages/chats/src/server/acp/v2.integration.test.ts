@@ -216,6 +216,8 @@ describe("the version 2 driver's settings", () => {
           description: "Automatically accept all file edits",
         },
         { value: "plan", name: "Plan", description: "Create a plan before making changes" },
+        { value: "auto", name: "Auto", description: "Decide which steps need a question" },
+        { value: "bypassPermissions", name: "Bypass permissions", description: "Never ask" },
       ],
     });
   });

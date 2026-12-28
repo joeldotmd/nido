@@ -73,7 +73,7 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     clientInfo,
     log,
   });
-  const threads = new ChatThreads({ engine, host, hasAgent: (id) => agent(id) !== undefined });
+  const threads = new ChatThreads({ engine, host, agent });
   const installs = new AgentInstalls({
     ...options.installs,
     stateFolder: options.stateFolder,

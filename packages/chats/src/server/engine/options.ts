@@ -82,6 +82,8 @@ export type EngineAgent = {
    * default, such as one that asks for nothing.
    */
   startMode?: string;
+  /** IDs of modes that require approval once per chat for this agent. */
+  riskyModes?: readonly string[];
   /**
    * Return `{ reason }` to reconnect on the next message and show the reason in the chat.
    * With `{ reason: null }`, the reply counts as interrupted unless the user stopped it.

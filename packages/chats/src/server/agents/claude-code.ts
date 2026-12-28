@@ -113,6 +113,9 @@ export const claudeCodeModes = [
   { id: "bypassPermissions", name: "Bypass permissions", risky: true },
 ] as const;
 
+/** In these modes, Claude Code can run commands and edit files without asking. */
+export const claudeCodeRiskyModes = claudeCodeModes.flatMap(({ id, risky }) => (risky ? [id] : []));
+
 /**
  * Chats starts Claude Code in `default` ("Manual"), so every edit asks and Chats' own rules answer
  * it. In `acceptEdits` no request arrives, not even for `.env`.

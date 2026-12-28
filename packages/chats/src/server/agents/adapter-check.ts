@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { connectAgent } from "../acp/connect";
-import type { ConfigOption } from "../acp/driver";
+import type { OfferedSettings } from "./agent-options";
 import type { ClientInfo } from "../acp/v1";
 import { startAgentProcess, type AgentProcess } from "../process/agent-process";
 import { inOwnFolder } from "../process/own-folder";
@@ -24,7 +24,7 @@ export type StartCheckOptions = {
 
 /** A successful check returns the options the agent reported when the session opened. */
 export type StartCheck =
-  { ok: true; config: ConfigOption[] } | { ok: false; detail: string | null };
+  { ok: true; offered: OfferedSettings } | { ok: false; detail: string | null };
 
 /**
  * Checks that an adapter starts and works with Chats, with no model call: it starts, answers
@@ -64,7 +64,7 @@ export async function checkAdapterStarts(
         options.clientInfo,
       );
       try {
-        return (await driver.newSession(cwd)).config;
+        return await driver.newSession(cwd);
       } finally {
         driver.close();
       }
@@ -77,7 +77,7 @@ export async function checkAdapterStarts(
       options.signal?.addEventListener("abort", () => reject(new Error("The check was stopped.")));
       if (options.signal?.aborted) reject(new Error("The check was stopped."));
     });
-    return { ok: true, config: await Promise.race([check(), tooLong]) };
+    return { ok: true, offered: await Promise.race([check(), tooLong]) };
   } catch (error) {
     const stderr = started.at(-1)?.stderrTail().at(-1)?.trim();
     return { ok: false, detail: stderr || (error instanceof Error ? error.message : null) };

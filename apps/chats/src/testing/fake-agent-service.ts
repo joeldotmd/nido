@@ -93,6 +93,7 @@ const fake: ChatsServiceAgent = {
       return startAgentProcess({ ...program, log: () => {} });
     },
     answers: { "allow-once": "allow-once", deny: "reject" },
+    riskyModes: ["bypassPermissions"],
   },
   summary: async () => ({
     id: "fake",

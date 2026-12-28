@@ -254,6 +254,80 @@ describe("Chats routes, with the service and the fake agent", () => {
     expect(unknown.json()).toMatchObject({ error: { code: "agent-not-found" } });
   }, 15_000);
 
+  test("lists the agent's modes and changes a chat's mode at once", async () => {
+    const { thread } = await newChat("Say pong");
+    const path = `${nestPath()}/threads/${thread.id}`;
+    await waitFor(
+      async () => (await request("GET", path)).json().thread,
+      (each) => each.state === "idle" && each.turns === 1,
+      "The turn didn't end.",
+    );
+    const options = async (url: string) =>
+      (await request("GET", `${url}/options`)).json<AgentOptionsAnswer>();
+    const agent = await options("/v1/chats/agents/fake");
+    expect(agent.mode).toBe("default");
+    expect(agent.modes.map(({ id, risky }) => [id, risky])).toEqual([
+      ["default", false],
+      ["acceptEdits", false],
+      ["plan", false],
+      ["auto", false],
+      ["bypassPermissions", true],
+    ]);
+
+    const change = (mode: string) => request("PATCH", path, { next: { mode } });
+    expect((await change("plan")).json().thread.next).toEqual({ ...choice, mode: "plan" });
+    expect((await options(path)).mode).toBe("plan");
+    // Changing the model must preserve the mode if the new model still offers it.
+    const model = await request("PATCH", path, { next: { model: "mini", effort: null } });
+    expect(model.json().thread.next).toEqual({ ...choice, model: "mini", mode: "plan" });
+
+    const refused = await change("no-such-mode");
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: { code: "mode-not-offered" } });
+
+    // Approval applies to the whole chat, even after switching modes.
+    const bypass = await change("bypassPermissions");
+    expect(bypass.statusCode).toBe(409);
+    expect(bypass.json()).toMatchObject({
+      error: { code: "mode-not-allowed", message: "Mode not allowed." },
+    });
+    expect((await options(path)).mode).toBe("plan");
+    const allowed = await request("PATCH", path, {
+      next: { mode: "bypassPermissions", allowRiskyModes: true },
+    });
+    expect(allowed.json().thread).toMatchObject({
+      next: { mode: "bypassPermissions" },
+      riskyModesAllowed: true,
+    });
+    await change("plan");
+    expect((await change("bypassPermissions")).json().thread.next.mode).toBe("bypassPermissions");
+
+    const both = { next: { model: null, effort: null, mode: "plan" } };
+    expect((await request("PATCH", path, both)).statusCode).toBe(400);
+    const started = await request("POST", `${nestPath()}/threads`, {
+      folder: thread.folder,
+      choice: { ...choice, mode: "no-such-mode" },
+      message: { key: newKey(), text: "Hi" },
+    });
+    expect(started.json()).toMatchObject({ error: { code: "mode-not-offered" } });
+
+    // Only a risky starting mode should save approval from the first message.
+    const start = async (mode: string, allowRiskyModes?: true) =>
+      (
+        await request("POST", `${nestPath()}/threads`, {
+          folder: thread.folder,
+          choice: { ...choice, mode },
+          ...(allowRiskyModes && { allowRiskyModes }),
+          message: { key: newKey(), text: "Say pong" },
+        })
+      ).json();
+    expect(await start("bypassPermissions")).toMatchObject({ error: { code: "mode-not-allowed" } });
+    expect(await start("bypassPermissions", true)).toMatchObject({
+      thread: { next: { mode: "bypassPermissions" }, riskyModesAllowed: true },
+    });
+    expect(await start("plan", true)).toMatchObject({ thread: { riskyModesAllowed: false } });
+  }, 15_000);
+
   test("streams a running turn, and a reconnect gets what it missed", async () => {
     const base = await baseUrl();
     const { thread } = await newChat("slow");

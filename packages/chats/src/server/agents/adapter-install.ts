@@ -166,8 +166,8 @@ async function runInstall(options: InstallAdapterOptions): Promise<InstallResult
     await saveAgentOptions(
       options.stateFolder,
       options.agentId,
-      check.config,
-      { model: true, effort: true },
+      check.offered,
+      { model: true, effort: true, mode: true },
       { onlyFirst: true },
     ).catch(() => undefined);
     return { ok: true, adapter: installed(options.agentId, adapter, target, command) };

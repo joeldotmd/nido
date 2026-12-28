@@ -50,6 +50,8 @@ export const NewThreadBodySchema = z.strictObject({
   /** The working folder: a full path, or one from the home folder, `~/…`, as `POST folders` gives. */
   folder: PathSchema,
   choice: AgentChoiceSchema,
+  /** Send true only if the user approves starting this chat in a risky mode. */
+  allowRiskyModes: z.literal(true).optional(),
   message: SendMessageBodySchema,
 });
 export type NewThreadBody = z.infer<typeof NewThreadBodySchema>;
