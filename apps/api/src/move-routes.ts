@@ -10,6 +10,7 @@ import {
   type ContentTransferConflict,
   type ContentTransferExecutionResult,
   type ContentTransferIfTaken,
+  type ContentTransferOperation,
   type RegisteredNest,
 } from "@nido/core";
 import {
@@ -57,6 +58,10 @@ type MoveRoutesOptions = {
 /** Refuses a move or a finish while another runs in the same Nest. */
 export const ANOTHER_MOVE_RUNNING = "Unable to move: another move is running in this Nest.";
 
+/** The API refuses a copy while a move, copy, or recovery is running in the same Nest. */
+export const ANOTHER_RUNNING_FOR_COPY =
+  "A move, copy, or recovery is already running in this Nest.";
+
 /** Limit retries so repeated path changes can’t delay the move indefinitely. */
 const PLAN_TRIES = 3;
 
@@ -69,8 +74,12 @@ function inNest(nest: RegisteredNest, root: string, path: string): string {
  * Record any item sent to the trash by Replace, even if the move fails. After a rollback, mark the
  * target as gone because a list may have shown a partial copy there. If recovery is still needed,
  * mark both paths as uncertain.
+ *
+ * A copy leaves the original in place. If it stops, only the destination is uncertain. On success,
+ * log only the item that Replace sent to trash.
  */
-function moveChanges(
+function transferChanges(
+  operation: ContentTransferOperation,
   source: string,
   target: string,
   result: ContentTransferExecutionResult,
@@ -78,11 +87,31 @@ function moveChanges(
   const replaced: PathChange[] = result.replaced
     ? [{ kind: "gone", paths: [result.replaced.path] }]
     : [];
-  if (result.status === "complete")
-    return [...replaced, { kind: "moved", from: source, to: target }];
+  if (result.status === "complete") {
+    return operation === "copy"
+      ? replaced
+      : [...replaced, { kind: "moved", from: source, to: target }];
+  }
   if (result.status === "blocked") return replaced;
   if (result.recovery === "rolled-back") return [...replaced, { kind: "gone", paths: [target] }];
-  return [...replaced, { kind: "unsure", paths: [source, target] }];
+  return [...replaced, { kind: "unsure", paths: touchedBy(operation, source, target) }];
+}
+
+/**
+ * Mark both paths as uncertain for a move and only the destination for a copy. This list excludes
+ * link edits in other files.
+ */
+function touchedBy(operation: ContentTransferOperation, source: string, target: string): string[] {
+  return operation === "copy" ? [target] : [source, target];
+}
+
+/** Keep the move error code but name the operation the caller needs to restart. */
+function pathsChanged(operation: ContentTransferOperation): MovePathsChangedError {
+  const error = new MovePathsChangedError();
+  if (operation === "copy") {
+    error.message = "The item or its destination may have changed. Start the copy again.";
+  }
+  return error;
 }
 
 type MoveBody = {
@@ -99,6 +128,9 @@ type MoveBody = {
    * the item gets a new name, under Replace the item there goes to the trash, and otherwise the
    * preview is blocked by `target-exists`. A rename,
    * `to` in `from`'s folder, is always blocked.
+   *
+   * Copies in the same folder still honor `ifTaken` and the Duplicate names setting. Copying an
+   * item to its own path always gives the copy a new name, even with Replace.
    */
   ifTaken?: ContentTransferIfTaken;
 };
@@ -245,24 +277,48 @@ async function previewAnswer(nest: RegisteredNest, preview: KeptMovePreview): Pr
  * keeps the plan under that ID, which is also the plan's own ID, so the run names it without
  * sending it back. The run answers at once too and moves in the background, one move per Nest at a
  * time; Core checks every file again before anything moves. Only the run changes files.
+ *
+ * The four routes under `/v1/nests/:nestId/copies` copy items within a Nest. Each Nest can run only
+ * one move or copy at a time.
  */
 export async function registerMoveRoutes(
   app: FastifyInstance,
   options: MoveRoutesOptions,
 ): Promise<void> {
+  // Create the defaults here so moves and copies share one queue and one path log.
+  const shared = {
+    ...options,
+    moves: options.moves ?? new NestQueue(),
+    counts: options.counts ?? new PathLog(),
+  };
+  registerOperationRoutes(app, shared, "move");
+  registerOperationRoutes(app, shared, "copy");
+}
+
+function registerOperationRoutes(
+  app: FastifyInstance,
+  options: MoveRoutesOptions & Required<Pick<MoveRoutesOptions, "moves" | "counts">>,
+  operation: ContentTransferOperation,
+): void {
+  const copy = operation === "copy";
+  const base = `/v1/nests/:nestId/${copy ? "copies" : "moves"}`;
   const {
     homePath,
     previews,
     movingNests,
-    moves = new NestQueue(),
-    counts = new PathLog(),
+    moves,
+    counts,
     idMaps,
     plan = planContentTransfer,
     execute = executeContentTransfer,
   } = options;
+  const keptPreview = (nestId: string, id: string) => {
+    const preview = previews.get(nestId, id);
+    return preview?.operation === operation ? preview : undefined;
+  };
 
   app.post<{ Params: NestParams; Body: MoveBody }>(
-    "/v1/nests/:nestId/moves",
+    base,
     { schema: { params: nestParamsSchema, body: moveBodySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
@@ -276,10 +332,14 @@ export async function registerMoveRoutes(
         const duplicateNames = await readDuplicateNames(homePath);
         // Treat paths sent with the same parent as a rename. Keep the item in its current folder
         // and reject a name that’s already taken.
-        const rename = posix.dirname(sentFrom) === posix.dirname(sentTo);
+        // If the request puts the copy beside the original, follow the original to its current
+        // folder.
+        const sameFolder = posix.dirname(sentFrom) === posix.dirname(sentTo);
         const followed = () => {
           const from = counts.follow(nest.id, sentFrom, body.fromSeen);
-          const folder = rename
+          // If the item was renamed, number the copy from its current name.
+          if (copy && sentFrom === sentTo) return { from, to: from };
+          const folder = sameFolder
             ? posix.dirname(from)
             : counts.follow(nest.id, posix.dirname(sentTo), body.toSeen);
           return { from, to: posix.join(folder, posix.basename(sentTo)) };
@@ -287,7 +347,7 @@ export async function registerMoveRoutes(
         // A reading the log can't follow is refused here, before anything starts.
         const first = followed();
         const id = createId();
-        const preview = previews.add({ id, nestId: nest.id, ...first });
+        const preview = previews.add({ id, operation, nestId: nest.id, ...first });
         void (async () => {
           for (let tries = 1; ; tries += 1) {
             const reading = counts.label(nest.id);
@@ -295,19 +355,20 @@ export async function registerMoveRoutes(
             preview.from = from;
             preview.to = to;
             // Both paths now point to the same place, so there’s nothing to move.
-            if (posix.normalize(from) === posix.normalize(to)) {
+            // A copy still needs a plan so Core can choose the next available name.
+            if (!copy && posix.normalize(from) === posix.normalize(to)) {
               preview.done = { label: reading };
               return;
             }
-            const ifTaken = transferIfNameTaken("move", from, to, body.ifTaken, duplicateNames);
+            const ifTaken = transferIfNameTaken(operation, from, to, body.ifTaken, duplicateNames);
             // A Replace choice for the original folder could overwrite a different item at the new
             // location. If the name is taken there, ask the user to check again.
             const followedTarget = posix.normalize(to) !== posix.normalize(sentTo);
             const noReplace = followedTarget && ifTaken === "replace";
             // The plan's own ID is the preview's. A move asks for no other, but any would get its
-            // own.
+            // own. Core requests a fresh ID for each copied item that already has one.
             const ids = [id];
-            const planned = await plan("move", nest.rootPath, from, nest.rootPath, to, {
+            const planned = await plan(operation, nest.rootPath, from, nest.rootPath, to, {
               idFactory: () => ids.shift() ?? createId(),
               leaveLinks: body.leaveLinks === true,
               leaveLinksIn,
@@ -336,11 +397,11 @@ export async function registerMoveRoutes(
   );
 
   app.get<{ Params: MoveParams }>(
-    "/v1/nests/:nestId/moves/:id",
+    `${base}/:id`,
     { schema: { params: moveParamsSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const preview = previews.get(nest.id, request.params.id);
+        const preview = keptPreview(nest.id, request.params.id);
         if (!preview) return sendError(reply, 404, "move-not-found");
         // Use the reading from when the move finished, even if other paths have changed since then.
         const label = preview.done?.label ?? preview.run?.label;
@@ -350,13 +411,13 @@ export async function registerMoveRoutes(
   );
 
   app.get<{ Params: MoveParams; Querystring: EditsQuery }>(
-    "/v1/nests/:nestId/moves/:id/edits",
+    `${base}/:id/edits`,
     {
       schema: { params: moveParamsSchema, querystring: editsQuerySchema },
     },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const preview = previews.get(nest.id, request.params.id);
+        const preview = keptPreview(nest.id, request.params.id);
         if (!preview) return sendError(reply, 404, "move-not-found");
         if (preview.plan?.status !== "ready") return sendError(reply, 409, "move-not-ready");
         const file = moveReview(preview.plan).files.find(
@@ -368,17 +429,18 @@ export async function registerMoveRoutes(
       }),
   );
   app.post<{ Params: MoveParams; Body: { confirmed: true } }>(
-    "/v1/nests/:nestId/moves/:id/run",
+    `${base}/:id/run`,
     { schema: { params: moveParamsSchema, body: runBodySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const preview = previews.get(nest.id, request.params.id);
+        const preview = keptPreview(nest.id, request.params.id);
         if (!preview) return sendError(reply, 404, "move-not-found");
         if (preview.run) return sendError(reply, 409, "move-already-run");
         const planned = preview.plan;
         if (planned?.status !== "ready") return sendError(reply, 409, "move-not-ready");
         if (movingNests.has(nest.id)) {
-          return sendError(reply, 409, "move-running", ANOTHER_MOVE_RUNNING);
+          const message = copy ? ANOTHER_RUNNING_FOR_COPY : ANOTHER_MOVE_RUNNING;
+          return sendError(reply, 409, "move-running", message);
         }
         // Taken before anything awaits, so two runs sent at once can't both start.
         movingNests.add(nest.id);
@@ -401,21 +463,21 @@ export async function registerMoveRoutes(
           .run(
             nest.id,
             async () => {
-              if (!unchanged(source) || !unchanged(target)) throw new MovePathsChangedError();
+              if (!unchanged(source) || !unchanged(target)) throw pathsChanged(operation);
               return counts.during(
                 nest.id,
                 () =>
                   execute(planned, { confirmed: true, planId: planned.id, authority: "local-api" }),
                 {
                   after: () => idMaps.forget(nest.id),
-                  changes: (result) => moveChanges(source, target, result),
-                  failed: unsureUnlessNothing(source, target),
+                  changes: (result) => transferChanges(operation, source, target, result),
+                  failed: unsureUnlessNothing(...touchedBy(operation, source, target)),
                 },
               );
             },
-            // Wait for uploads into the source and destination and block new ones during the move.
-            // The destination appears in listings before the move finishes, so an upload there
-            // could interrupt it.
+            // Wait for uploads into either path, then hold new uploads until the move or copy
+            // finishes. The destination can appear in listings before then. An upload there could
+            // interrupt the transfer.
             [source, target],
           )
           .then(
