@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { Dictation, type DictationState } from "./dictation";
 import { MicrophoneError, type MicrophoneHandlers } from "./mic-capture";
 
@@ -10,12 +10,16 @@ function setUp() {
   const permission = Promise.withResolvers<void>();
   const sent: { bytes: number; answer: PromiseWithResolvers<{ text: string }> }[] = [];
   const calls: string[] = [];
+  const starts: string[] = [];
   const states: DictationState[] = [];
   let handlers!: MicrophoneHandlers;
   let last: Int16Array<ArrayBuffer> | null = null;
   const dictation = new Dictation({
     transport: {
-      start: () => session.promise,
+      start: () => {
+        starts.push("start");
+        return session.promise;
+      },
       sound: (_id, { size }) => {
         const answer = Promise.withResolvers<{ text: string }>();
         sent.push({ bytes: size, answer });
@@ -46,6 +50,7 @@ function setUp() {
     permission,
     sent,
     calls,
+    starts,
     phases: () => states.map(({ phase }) => phase).filter((each, at, all) => each !== all[at - 1]),
     speak: (samples = 4_000) => handlers.onSound(new Int16Array(samples)),
     lose: () => handlers.onLost(),
@@ -167,4 +172,23 @@ test("closes the session when microphone access is denied", async () => {
   await settle();
   expect(dictation.state.problem).toEqual({ kind: "microphone", problem: "denied" });
   expect(calls).toEqual(["cancel s"]);
+});
+
+afterEach(() => {
+  setSystemTime();
+});
+
+test("opens a new session after a long microphone prompt", async () => {
+  const { dictation, session, permission, calls, starts, sent, speak } = setUp();
+  void dictation.start();
+  session.resolve({ id: "s" });
+  await settle();
+  setSystemTime(Date.now() + 61_000);
+  permission.resolve();
+  await settle();
+  expect(calls).toEqual(["cancel s"]);
+  expect(starts).toHaveLength(2);
+  expect(dictation.state.phase).toBe("listening");
+  speak();
+  expect(sent).toHaveLength(1);
 });

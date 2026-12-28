@@ -1,10 +1,8 @@
+import { ChatsLimits } from "../../contract/limits";
 import { ChatsRequestError, type ChatsRequestErrorCode } from "../threads/request-error";
 import type { Decode } from "./process-messages";
 import { SpeechError, type SpeechErrorKind, type SpeechProcess } from "./speech-process";
 import type { SpeechText } from "./speech-process";
-
-/** A closed tab can stop sending sound without canceling the dictation. */
-const silenceMs = 60_000;
 
 const errorCodes: Record<SpeechErrorKind, ChatsRequestErrorCode> = {
   "not-installed": "speech-model-not-installed",
@@ -81,7 +79,10 @@ export class Dictations {
   #wait(id: string): void {
     if (!this.#open.has(id)) return;
     clearTimeout(this.#open.get(id));
-    const timer = setTimeout(() => void this.cancel(id), this.options.silenceMs ?? silenceMs);
+    const timer = setTimeout(
+      () => void this.cancel(id),
+      this.options.silenceMs ?? ChatsLimits.speechSilenceMs,
+    );
     timer.unref();
     this.#open.set(id, timer);
   }

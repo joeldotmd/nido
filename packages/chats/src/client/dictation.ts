@@ -41,6 +41,7 @@ const mostSamples = 30 * ChatsLimits.speechSampleRate;
 type Run = {
   mic: Microphone | null;
   session: string | null;
+  openedAt: number;
   opening: Promise<void>;
   pieces: Int16Array<ArrayBuffer>[];
   sending: Promise<void> | null;
@@ -63,6 +64,7 @@ export class Dictation {
     const run: Run = {
       mic: null,
       session: null,
+      openedAt: 0,
       opening: Promise.resolve(),
       pieces: [],
       sending: null,
@@ -112,6 +114,13 @@ export class Dictation {
       });
       if (this.#run !== run) return void mic.stop();
       run.mic = mic;
+      // The session can expire while the browser asks for microphone access.
+      // Reopen it after half the timeout so there's time to send the first sound.
+      if (run.session !== null && Date.now() - run.openedAt > ChatsLimits.speechSilenceMs / 2) {
+        void this.#forget(run.session);
+        run.session = null;
+        run.opening = this.#openSession(run);
+      }
       this.#set({ phase: run.session === null ? "starting" : "listening" });
     } catch (error) {
       if (this.#run !== run) return;
@@ -125,6 +134,7 @@ export class Dictation {
       const { id } = await this.options.transport.start();
       if (this.#run !== run) return this.#forget(id);
       run.session = id;
+      run.openedAt = Date.now();
       if (this.#state.phase === "starting") this.#set({ phase: "listening" });
       void this.#send(run);
     } catch (error) {

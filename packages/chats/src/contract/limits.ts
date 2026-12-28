@@ -21,6 +21,8 @@ export const ChatsLimits = {
   speechSampleRate: 16_000,
   /** Maximum per request, about 32s of mono 16-bit audio. */
   speechSoundBytes: 1_048_576,
+  /** The service drops a dictation session after this long without sound. */
+  speechSilenceMs: 60_000,
   /** Total size of unsent files, including uploads in progress. */
   attachmentsWaitingBytes: 1_024 * 1_048_576,
   /** A message can hold a whole pasted transcript, and a reply's text can be as long. */

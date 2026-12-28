@@ -286,3 +286,15 @@ test("downloads a saved file again if it fails verification", async () => {
   await writeFile(path.join(download, "tokens.txt"), "wrong");
   expect(endOf(await install(speechInstalls()))).toEqual({ kind: "installed" });
 });
+
+test("replaces unreadable state.json only when an install finishes", async () => {
+  const installs = speechInstalls();
+  await install(installs);
+  await install(installs, otherModel);
+  await writeFile(places().state, "{");
+  await installs.keepDecodes(testModel, [{ soundMs: 1_000, ms: 100 }]);
+  await installs.remove(otherModel);
+  expect(await readFile(places().state, "utf8")).toBe("{");
+  await install(installs, otherModel);
+  expect((await installs.inUse())?.id).toBe(otherModel);
+});

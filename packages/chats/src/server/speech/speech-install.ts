@@ -310,7 +310,7 @@ export class SpeechInstalls {
       }
       await moveInto(model, this.#places.model(id));
       const inUse = (await this.inUse())?.id ?? id;
-      await this.#changeState((state) => ({ ...state, inUse }));
+      await this.#changeState((state) => ({ ...state, inUse }), { replaceUnreadable: true });
       return { kind: "installed" };
     } finally {
       await removeAll(temporary);
@@ -389,9 +389,24 @@ export class SpeechInstalls {
     return readJsonFile(this.#places.state, StateSchema, stateVersion).catch(() => null);
   }
 
-  async #changeState(change: (state: Omit<State, "version">) => Omit<State, "version">) {
+  /**
+   * Treating an unreadable state.json as empty could clear the model in use
+   * after a single failed read. Only a completed install can replace it.
+   */
+  async #changeState(
+    change: (state: Omit<State, "version">) => Omit<State, "version">,
+    { replaceUnreadable = false } = {},
+  ) {
     await inOrder(this.#places.state, async () => {
-      const state = change((await this.#state()) ?? { inUse: null, decodes: {} });
+      const empty = { inUse: null, decodes: {} };
+      let saved: Omit<State, "version">;
+      try {
+        saved = (await readJsonFile(this.#places.state, StateSchema, stateVersion)) ?? empty;
+      } catch {
+        if (!replaceUnreadable) return;
+        saved = empty;
+      }
+      const state = change(saved);
       const text = `${JSON.stringify({ version: stateVersion, ...state }, null, 2)}\n`;
       await writeTextFile(this.#places.state, text);
     });

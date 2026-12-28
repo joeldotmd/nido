@@ -159,7 +159,15 @@ test("returns new text at a pause and when dictation ends", async () => {
   expect((await sound(new Uint8Array(ChatsLimits.speechSoundBytes + 2))).status).toBe(413);
 
   // Only timings belong in state.json. Sound and text stay out of it.
-  const state = JSON.parse(await readFile(join(stateFolder, "speech", "state.json"), "utf8"));
+  // The finish route returns the text before saving the last timing so a slow write
+  // can't delay the response. Wait for the second timing before checking the file.
+  const readState = async () =>
+    JSON.parse(await readFile(join(stateFolder, "speech", "state.json"), "utf8"));
+  let state = await readState();
+  for (let tries = 0; tries < 100 && state.decodes[testModel]?.length !== 2; tries += 1) {
+    await Bun.sleep(20);
+    state = await readState();
+  }
   expect(state).toMatchObject({ inUse: testModel });
   expect(state.decodes[testModel]).toHaveLength(2);
   expect(state.decodes[testModel][0]).toEqual({
