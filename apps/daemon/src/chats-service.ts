@@ -13,6 +13,7 @@ import {
   type ProcessIdentity,
   type RecordedProcess,
 } from "@nido/core";
+import { ignoreFolderFlags } from "./bun-flags.js";
 import { isRecordedProcessRunning } from "./handover-records.js";
 import { CHATS_TURNS_WAIT_MS, endProcess } from "./stop.js";
 
@@ -24,7 +25,7 @@ export const CHATS_SERVICE_ENV = "NIDO_CHATS_SERVICE";
 
 /** How the monitor starts the Chats service for one Home, and how it waits after a crash. */
 export type ChatsServiceLaunch = {
-  /** The program and its arguments. */
+  /** The Bun executable followed by the service entry point and its arguments. */
   command: string[];
   env: Readonly<Record<string, string | undefined>>;
   /** The Home's Chats state folder, which holds the service's health file. */
@@ -165,7 +166,9 @@ export function superviseChatsService(
     }
     let started: ChildProcess;
     try {
-      started = spawn(program, args, {
+      // A relative --home depends on the monitor's working folder. Keep that folder,
+      // but tell Bun to ignore local configuration and .env files.
+      started = spawn(program, [...ignoreFolderFlags(), ...args], {
         env: launch.env,
         // Not the monitor's stderr: once the monitor that started it exits, writing there would
         // end a service another monitor keeps.

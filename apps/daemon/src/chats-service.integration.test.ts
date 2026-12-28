@@ -11,6 +11,7 @@ import {
   isProcessAlive,
   readChatsServiceHealth,
 } from "@nido/core";
+import { hostileFolder } from "@nido/core/testing";
 import {
   chatsServiceCommand,
   superviseChatsService,
@@ -146,6 +147,20 @@ describe("superviseChatsService", () => {
     await supervisor.stop();
     expect(isProcessAlive(pid)).toBe(false);
     expect(await starts(stateFolder)).toHaveLength(1);
+  });
+
+  test("runs nothing from the monitor's folder", async () => {
+    const stateFolder = await tempFolder();
+    const folder = await hostileFolder(await tempFolder(), {});
+    const previous = process.cwd();
+    process.chdir(folder.path);
+    try {
+      supervise(fakeLaunch(stateFolder));
+      await runningService(stateFolder);
+    } finally {
+      process.chdir(previous);
+    }
+    expect(folder.scriptRan()).toBe(false);
   });
 
   test("starts it again after a crash", async () => {

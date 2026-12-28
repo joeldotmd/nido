@@ -1,4 +1,6 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file --tsconfig-override=/dev/null --config=/dev/null\c --config=nul --tsconfig-override=nul --conditions=" --config=/dev/null --tsconfig-override=/dev/null --conditions="
+// Keep the first line in sync with apps/cli/src/index.ts so Bun ignores local
+// configuration and .env files before the monitor starts.
 import { fileURLToPath } from "node:url";
 import { daemonDisplayState, daemonStateLabel } from "@nido/core";
 import {
