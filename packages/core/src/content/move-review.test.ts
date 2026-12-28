@@ -84,19 +84,13 @@ describe("moveReview", () => {
           path: "x.md",
           line: 4,
           link: "[[x]]",
-          reason: "will break: no path reaches its item from the new place",
-        },
-        {
-          path: "index.md",
-          line: 12,
-          link: "[[old-12]]",
-          reason: "becomes a full path: written as before, it would reach another item or none",
+          reason: "No path to the item",
         },
         {
           path: "repo/c.md",
           line: null,
           link: null,
-          reason: "2 links left as written: it's in a Git repository inside the Nest",
+          reason: "In a Git repository (2 links)",
         },
       ],
     });
@@ -146,7 +140,7 @@ describe("moveReview", () => {
       }),
     );
     expect(review.unfixed).toEqual([
-      { path: "latin.md", line: null, link: null, reason: "it isn't UTF-8 text" },
+      { path: "latin.md", line: null, link: null, reason: "Unsupported text encoding" },
     ]);
   });
 });
@@ -162,25 +156,36 @@ describe("moveLinkResultReview", () => {
       ],
       skipped: [{ ...outcome, outcome: "skipped", reason: "changed", links: 1 }],
     };
-    expect(moveLinkResultReview(result)).toEqual({
+    expect(moveLinkResultReview(result, "move")).toEqual({
       links: "1,234 updated in 2 files",
       unfixed: [
         {
           path: "b/a.md",
           line: null,
           link: null,
-          reason: "1 link left as written: file changed while its links were being updated",
+          reason: "Changed during the move (1 link)",
         },
       ],
     });
+  });
+
+  test("says whether the file changed during the move or the copy", () => {
+    const result: TransferLinkResult = {
+      edited: [],
+      skipped: [{ ...outcome, outcome: "skipped", reason: "changed", links: 1 }],
+    };
+    const reasons = (operation: "move" | "copy") =>
+      moveLinkResultReview(result, operation)?.unfixed.map((entry) => entry.reason);
+    expect(reasons("move")).toEqual(["Changed during the move (1 link)"]);
+    expect(reasons("copy")).toEqual(["Changed during the copy (1 link)"]);
   });
 
   test("says none were updated when every file was left, and is null when none was touched", () => {
     const skipped: TransferLinkResult["skipped"] = [
       { ...outcome, outcome: "skipped", reason: "unreadable", links: null },
     ];
-    expect(moveLinkResultReview({ edited: [], skipped })?.links).toBe("None updated");
-    expect(moveLinkResultReview({ edited: [], skipped: [] })).toBeNull();
+    expect(moveLinkResultReview({ edited: [], skipped }, "move")?.links).toBe("None updated");
+    expect(moveLinkResultReview({ edited: [], skipped: [] }, "move")).toBeNull();
   });
 });
 

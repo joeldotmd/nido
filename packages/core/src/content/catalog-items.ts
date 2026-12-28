@@ -51,6 +51,8 @@ export type NestCatalog = {
   entries: CatalogEntry[];
   /** The Nest-relative folders that hold a `.git`. */
   repositories: string[];
+  /** Nest-relative paths of folders whose contents couldn't be read. Only a disk scan reports them. */
+  unreadable?: string[];
 };
 
 /** Whether `path` is inside `.nido` or `.git`. */
@@ -79,7 +81,9 @@ export async function readNestCatalog(
   { fresh = false, headCache }: { fresh?: boolean; headCache?: PageHeadCache } = {},
 ): Promise<NestCatalog> {
   const index = fresh ? null : await readableIndex(nestRoot, fs);
-  const all = index ? index.entries : (await readNestInParallel(nestRoot, fs, headCache)).entries;
+  const { entries: all, unreadable } = index
+    ? { entries: index.entries, unreadable: [] }
+    : await readNestInParallel(nestRoot, fs, headCache);
   const present = all.filter((entry) => entry.status === "present");
   return {
     entries: present.filter((entry) => entry.path !== "." && !isInternal(entry.path)),
@@ -87,6 +91,7 @@ export async function readNestCatalog(
       .filter((entry) => posix.basename(entry.path) === ".git")
       .map((entry) => posix.dirname(entry.path))
       .filter((path) => path !== "."),
+    unreadable: unreadable.filter((path) => !isInternal(path)),
   };
 }
 

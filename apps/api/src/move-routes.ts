@@ -223,7 +223,7 @@ async function previewAnswer(nest: RegisteredNest, preview: KeptMovePreview): Pr
         ...replaced,
       };
     }
-    const links = result.links ? moveLinkResultReview(result.links) : null;
+    const links = result.links ? moveLinkResultReview(result.links, result.operation) : null;
     return { id, from, to, state: "complete", links, ...replaced };
   }
   if (preview.error !== undefined) {

@@ -102,10 +102,11 @@ function movePlanWithLinks(): ContentTransferPlan {
 const LINK_FIELDS = ["Links:        3 to update in 2 files: 1 moving, 1 staying"];
 
 const UNFIXED = [
-  "Won't be fixed: 3",
-  "  other.md:4  [[x]]  will break: no path reaches its item from the new place",
-  "  index.md:12  [[plan]]  becomes a full path: written as before, it would reach another item or none",
-  "  repo/notes.md  2 links left as written: it's in a Git repository inside the Nest",
+  "Links that will break: 1",
+  "  other.md:4  [[x]]  No path to the item",
+  "",
+  "Files not updated: 1",
+  "  repo/notes.md  In a Git repository (2 links)",
 ];
 
 function complete(
@@ -147,7 +148,7 @@ async function runMove(plan: ContentTransferPlan, options: { dryRun?: boolean })
 }
 
 describe("a move's link preview", () => {
-  test("--dry-run lists every edit by file, then what won't be fixed", async () => {
+  test("--dry-run lists every edit by file, then the links that will break and the files not updated", async () => {
     expect(await runMove(movePlanWithLinks(), { dryRun: true })).toEqual([
       ...LINK_FIELDS,
       "",
@@ -262,8 +263,15 @@ describe("a move's link preview", () => {
       ],
       breaking: [
         { nestRootPath: "/nest", path: "a.md", line: 1, link: "[[x]]", reason: "another-nest" },
-        { nestRootPath: "/nest", path: "b.md", line: 2, link: "[[y]]", reason: "no-path" },
-        { nestRootPath: "/nest", path: "c.md", line: 3, link: "[[z]]", reason: "left" },
+        { nestRootPath: "/nest", path: "notes/b.md", line: 12, link: "[[y]]", reason: "no-path" },
+        { nestRootPath: "/nest", path: "c.md", line: 3, link: "[[long z]]", reason: "left" },
+        {
+          nestRootPath: "/nest",
+          path: "日本.md",
+          line: 4,
+          link: "[[日本]]",
+          reason: "matches-copy",
+        },
       ],
       skipped: [
         skipped("repo/a.md", "git-repository", 1),
@@ -271,27 +279,31 @@ describe("a move's link preview", () => {
         skipped("locked.md", "unwritable", 2),
         skipped("latin.md", "not-utf8", null),
         skipped("gone.md", "unreadable", null),
+        { ...skipped("sealed", "unreadable", null), folder: true },
         skipped("odd.md", "check-failed", 1),
-        skipped("busy.md", "changed", 4),
+        skipped("busy.md", "changed", 1200),
       ],
     };
     const output = await runMove(plan, { dryRun: true });
     expect(output[0]).toBe("Links:        1,200 to update in 1 file: 1 moving");
     expect(output[2]).toBe("notes.txt  (the file that moves)");
-    expect(output.slice(output.indexOf("Won't be fixed: 12"))).toEqual([
-      "Won't be fixed: 12",
-      "  a.md:1  [[x]]  will break: it would have to reach into another Nest",
-      "  b.md:2  [[y]]  will break: no path reaches its item from the new place",
-      "  c.md:3  [[z]]  will break: you chose to leave its file as written",
-      "  notes.txt:1  [[old-1]]  becomes a full path: written as before, it would reach another item or none",
-      "  notes.txt:2  [[old-2]]  still broken: it reaches nothing now, and won't at the new path either",
-      "  repo/a.md  1 link left as written: it's in a Git repository inside the Nest",
-      "  .stversions/a.md  3 links left as written: it's in Syncthing's files",
-      "  locked.md  2 links left as written: Nido can't write to it",
-      "  latin.md  it isn't UTF-8 text",
-      "  gone.md  Nido can't read it",
-      "  odd.md  1 link left as written: read again with the edits, it didn't give the planned links",
-      "  busy.md  4 links left as written: file changed while its links were being updated",
+    // An edit with a note is only listed above, with the other edits.
+    expect(output.slice(output.indexOf("Links that will break: 4"))).toEqual([
+      "Links that will break: 4",
+      "  a.md:1         [[x]]       Links can't cross Nests",
+      "  notes/b.md:12  [[y]]       No path to the item",
+      "  c.md:3         [[long z]]  You chose not to update links",
+      "  日本.md:4      [[日本]]    Also matches the copy",
+      "",
+      "Files not updated: 8",
+      "  repo/a.md         In a Git repository (1 link)",
+      "  .stversions/a.md  Used by Syncthing (3 links)",
+      "  locked.md         Unable to save changes (2 links)",
+      "  latin.md          Unsupported text encoding",
+      "  gone.md           Unable to read file",
+      "  sealed            Unable to read folder",
+      "  odd.md            Unable to update links safely (1 link)",
+      "  busy.md           Changed during the move (1,200 links)",
       "",
       "Dry run: no filesystem changes were made.",
     ]);
@@ -353,8 +365,8 @@ describe("a move's link updates", () => {
     expect(await runMove(plan, { dryRun: true })).toEqual([
       "Links:        None to update",
       "",
-      "Won't be fixed: 1",
-      "  sealed.md:2  [[projects/nido/plan]]  will break: you chose to leave its file as written",
+      "Links that will break: 1",
+      "  sealed.md:2  [[projects/nido/plan]]  You chose not to update links",
       "",
       "Dry run: no filesystem changes were made.",
     ]);
@@ -450,13 +462,13 @@ describe("a move's link updates", () => {
       reason: "unreadable" as const,
       links: null,
     };
-    const resultLines = async (links: TransferLinkResult) => {
+    const resultLines = async (links: TransferLinkResult, operation: "copy" | "move" = "move") => {
       const output: string[] = [];
       await printExecutionResult(
         {
           status: "complete",
           id: "transfer-1",
-          operation: "move",
+          operation,
           sourcePath: "a",
           targetPath: "b",
           auditPath: "/nest/.nido/audit/transfers/transfer-1.json",
@@ -480,9 +492,16 @@ describe("a move's link updates", () => {
     expect(await resultLines({ edited: [], skipped: [skipped] })).toEqual([
       "Links:        None updated",
       "",
-      "Won't be fixed: 1",
-      "  busy.md  Nido can't read it",
+      "Files not updated: 1",
+      "  busy.md  Unable to read file",
     ]);
+    const changed = { ...skipped, reason: "changed" as const, links: 1 };
+    expect((await resultLines({ edited: [], skipped: [changed] }, "copy")).at(-1)).toBe(
+      "  busy.md  Changed during the copy (1 link)",
+    );
+    expect((await resultLines({ edited: [], skipped: [changed] }, "move")).at(-1)).toBe(
+      "  busy.md  Changed during the move (1 link)",
+    );
     expect(await resultLines({ edited: [], skipped: [] })).toEqual([]);
   });
 });

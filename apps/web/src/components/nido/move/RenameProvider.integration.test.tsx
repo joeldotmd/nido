@@ -186,7 +186,7 @@ describe("Rename", () => {
             path: "resources/reading-list.md",
             line: null,
             link: null,
-            reason: "1 link left as written: file changed while its links were being updated",
+            reason: "Changed during the move (1 link)",
           },
         ],
       },
