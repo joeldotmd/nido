@@ -32,6 +32,17 @@ const WORDS_LIMIT = 300;
  */
 const FIRST_PIECE = 1024;
 
+/**
+ * Skip obvious HTTP, HTTPS, and data URLs when looking for local pictures. If the description
+ * contains brackets, code, HTML, or escapes, let the Markdown parser find the actual destination.
+ */
+const MAYBE_LOCAL_PICTURE = /!\[(?![^[\]\\`<\n]*\]\((?:https?|data):)/giu;
+
+function mayHaveLocalPicture(source: string, from: number): boolean {
+  MAYBE_LOCAL_PICTURE.lastIndex = from;
+  return MAYBE_LOCAL_PICTURE.test(source);
+}
+
 const NO_CARD: PageCard = { picture: null, text: null };
 
 /** The path of the picture `src` names in the page at `pagePath`, or null for anything else. */
@@ -47,8 +58,9 @@ async function pictureAt(
     { kind: "markdown", href: src, title: null },
     // Only the target's path is used, so the Nest needs no ID here.
     { nestId: nestRoot, idMap, fs },
-  );
-  if (link.kind !== "item") return null;
+    // Skip unreadable paths so one broken link can't stop the gallery from loading.
+  ).catch(() => null);
+  if (link?.kind !== "item") return null;
   const { preview } = mediaInfoFor(posix.basename(link.path));
   if (preview !== "image" && preview !== "svg") return null;
   const entry = await fs.stat(join(nestRoot, link.path)).catch(() => null);
@@ -75,7 +87,6 @@ export async function cardOfPage(
   options: PageCardOptions,
 ): Promise<PageCard> {
   const bodyStart = frontmatterBounds(source)?.bodyStart ?? 0;
-  const mayHavePicture = source.includes("![", bodyStart);
   const tried = new Set<string>();
   for (let length = FIRST_PIECE; ; length *= 4) {
     const piece = upTo(source, bodyStart, length);
@@ -87,9 +98,13 @@ export async function cardOfPage(
       if (picture !== null) return { picture, text: null };
     }
     const isWhole = piece.length === source.length;
-    if (mayHavePicture && !isWhole) continue;
+    if (!isWhole && mayHaveLocalPicture(source, piece.length)) continue;
     const text = firstWords(blocks, piece, title, WORDS_LIMIT);
-    if (isWhole || [...text].length >= WORDS_LIMIT) return { picture: null, text: text || null };
+    // Trimming a trailing space can leave a full preview one character short. There's no need to
+    // parse more text.
+    if (isWhole || [...text].length >= WORDS_LIMIT - 1) {
+      return { picture: null, text: text || null };
+    }
   }
 }
 

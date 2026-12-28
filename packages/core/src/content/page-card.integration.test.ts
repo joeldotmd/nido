@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { runCollectionView } from "./fields/collection-run.js";
-import { cardOfPage } from "./page-card.js";
+import { mdastParser } from "./markdown/mdast-parser.js";
+import { cardOfPage, readPageCard } from "./page-card.js";
 
 let nest = "";
 
@@ -83,6 +84,24 @@ describe("a card's picture", () => {
     );
   });
 
+  test("passes over one whose path can't be read", async () => {
+    const shut = async () => {
+      throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    };
+    const fs = {
+      ...nodeFileSystem,
+      stat: (path: string) => (path.includes("shut") ? shut() : nodeFileSystem.stat(path)),
+    };
+    const long = `${"a".repeat(300)}.png`;
+    const longInBytes = `${encodeURIComponent("あ".repeat(90))}.png`;
+    for (const src of ["shut/a.png", long, longInBytes, "%00.png"]) {
+      const body = `![](${src})\n\n![](lake/lake.jpg)`;
+      expect(
+        await cardOfPage(nest, "Trips/note.md", body, "Note", { idMap: new Map(), fs }),
+      ).toEqual({ picture: "Trips/lake/lake.jpg", text: null });
+    }
+  });
+
   test("isn't one written in code or HTML, which the page shows as its source", async () => {
     const image = "![](lake/lake.jpg)";
     expect(await picture(`\`\`\`\n${image}\n\`\`\``)).toBeNull();
@@ -108,6 +127,48 @@ test("a card is the same wherever the text it needs is in a long page", async ()
   for (let before = 1000; before < 1040; before += 1) {
     expect(await picture(`${"a".repeat(before)}\n\`one\n${image}\ntwo\` end\n`)).toBeNull();
   }
+});
+
+describe("a long page", () => {
+  const web = "![A](https://example.com/a.png)";
+  const words = "Some words. ".repeat(20);
+  /** Return the card and the length of the longest section passed to the parser. */
+  const parsed = async (body: string) => {
+    const parse = spyOn(mdastParser, "parse");
+    try {
+      const made = await card(body);
+      return { made, length: Math.max(...parse.mock.calls.map(([source]) => source.length)) };
+    } finally {
+      parse.mockRestore();
+    }
+  };
+
+  test("is parsed only at the start when its pictures are all from the web", async () => {
+    const once = `${web}\n\n${`${words}\n\n`.repeat(200)}`;
+    const often = `${words}\n\n${web}\n\n`.repeat(200);
+    for (const body of [once, often]) {
+      const { made, length } = await parsed(body);
+      expect(made.picture).toBeNull();
+      expect(made.text).toStartWith("Some words.");
+      expect(length).toBeLessThan(2000);
+    }
+  });
+
+  test("still shows a picture of its own that comes after ones from the web", async () => {
+    const start = `${web}\n\n${words}\n\n`.repeat(20);
+    for (const image of [
+      "![](lake/lake.jpg)",
+      // The description contains a web address, but the picture is local.
+      "![a [b](https://example.com) c](lake/lake.jpg)",
+      "![a\\](https://example.com)](lake/lake.jpg)",
+      "![a `](https://example.com)` b](lake/lake.jpg)",
+    ]) {
+      expect((await card(`${start}${image}\n`)).picture).toBe("Trips/lake/lake.jpg");
+    }
+    // The picture appears near the start of a fenced block that ends much later.
+    const fence = `:::{note} Title\n![](lake/lake.jpg)\n\n${`${words}\n\n`.repeat(50)}:::\n`;
+    expect((await card(fence)).picture).toBe("Trips/lake/lake.jpg");
+  });
 });
 
 describe("a card's words", () => {
@@ -188,6 +249,36 @@ describe("a gallery's items", () => {
       "broken.md": { picture: null, text: "Not read." },
       "bare.md": { picture: null, text: "No frontmatter." },
     });
+  });
+
+  test("have an empty card when the page is gone or its frontmatter never closes", async () => {
+    const read = (path: string) =>
+      readPageCard(
+        nest,
+        { path, title: "Note", representation: "standalone-markdown" },
+        { fs: nodeFileSystem },
+      );
+    const at = join(nest, "unclosed.md");
+    await writeFile(at, "---\nseason: Summer\n\nWords.\n");
+    try {
+      const empty = { picture: null, text: null };
+      expect(await read("gone.md")).toEqual(empty);
+      expect(await read("unclosed.md")).toEqual(empty);
+    } finally {
+      await rm(at);
+    }
+  });
+
+  test("all come back when one page's picture can't be read", async () => {
+    const at = join(nest, "Trips/bad.md");
+    await writeFile(at, `![](${"a".repeat(300)}.png)\n\nWords.\n`);
+    try {
+      const all = await cards("Gallery");
+      expect(all["bad.md"]).toEqual({ picture: null, text: "Words." });
+      expect(all.lake).toEqual({ picture: "Trips/lake/lake.jpg", text: null });
+    } finally {
+      await rm(at);
+    }
   });
 
   test("have none in another layout, or with the view's pictures off", async () => {

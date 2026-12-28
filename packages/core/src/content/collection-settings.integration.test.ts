@@ -1544,6 +1544,7 @@ describe("refusing a change", () => {
       { kind: "view", name: "Board", settings: { show: "due" } },
       { kind: "view", name: "Board", settings: { checkbox: "true" } },
       { kind: "view", name: "Board", settings: { checkbox: null } },
+      { kind: "view", name: "Board", settings: { picture: "true" } },
       { kind: "view", name: "Board", settings: { hiddenGroups: "Done" } },
       { kind: "view", name: "Board", settings: { hiddenGroups: null } },
       { kind: "view", name: "Board", settings: { hiddenGroups: ["Done", 1] } },
