@@ -195,6 +195,77 @@ describe("a view's filter", () => {
   });
 });
 
+describe("a view's page titles", () => {
+  // Override the default title from `item` so each test can set the displayed title.
+  const titled = (title: string, frontmatter = "", collection?: Collection): ViewItem => ({
+    ...item("Page", frontmatter, collection),
+    path: `Tasks/${title}.md`,
+    title,
+  });
+
+  test("`title` filters by the title an item shows, as text does", () => {
+    // Match the title supplied by the item, not the one in its frontmatter, which is “Page” here.
+    const items = [titled("Fix login"), titled("fix login"), titled("notes.md")];
+    const is = (value: string) => kept(all({ field: "title", op: "is", value }), items);
+    expect(is("Fix login")).toEqual(["Fix login"]);
+    expect(is("notes.md")).toEqual(["notes.md"]);
+    expect(is("Page")).toEqual([]);
+    expect(kept(all({ field: "title", op: "is-not", value: "Fix login" }), items)).toEqual([
+      "fix login",
+      "notes.md",
+    ]);
+  });
+
+  test("`title` sorts both ways, numbers read as numbers, and works under another sort", () => {
+    const items = [
+      titled("Task 10", "priority: High"),
+      titled("alpha", "priority: Low"),
+      titled("Task 2", "priority: High"),
+      titled("Beta", "priority: Low"),
+    ];
+    const sorted = (...sort: CollectionView["sort"]) =>
+      runView({ ...filtered(all()), sort }, tasks.fields, items, { today: "2027-01-14" }).items.map(
+        (found) => found.title,
+      );
+    expect(sorted({ field: "title", order: "ascending" })).toEqual([
+      "alpha",
+      "Beta",
+      "Task 2",
+      "Task 10",
+    ]);
+    expect(sorted({ field: "title", order: "descending" })).toEqual([
+      "Task 10",
+      "Task 2",
+      "Beta",
+      "alpha",
+    ]);
+    expect(
+      sorted({ field: "priority", order: "ascending" }, { field: "title", order: "descending" }),
+    ).toEqual(["Beta", "alpha", "Task 10", "Task 2"]);
+  });
+
+  test("a field named Title keeps its own values", () => {
+    const collection = readCollection(
+      parseFrontmatter(
+        "---\nnido:\n  schema: nido.page.v1\n  collection:\n    fields:\n      Title: {type: text}\n---\n",
+      ),
+    )!;
+    const items = [titled("A", "Title: Mr", collection), titled("B", "Title: Dr", collection)];
+    const run = (field: string) =>
+      runView(
+        {
+          ...filtered(all({ field, op: "is-not", value: "A" })),
+          sort: [{ field, order: "ascending" }],
+        },
+        collection.fields,
+        items,
+        { today: "2027-01-14" },
+      ).items.map((found) => found.title);
+    expect(run("title")).toEqual(["B"]);
+    expect(run("Title")).toEqual(["B", "A"]);
+  });
+});
+
 describe("a view's sort", () => {
   const sorted = (sort: CollectionView["sort"], items: ViewItem[]) =>
     runView({ ...filtered(all()), sort }, tasks.fields, items, { today: "2027-01-14" }).items.map(
