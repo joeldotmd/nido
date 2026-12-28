@@ -39,6 +39,18 @@ export function RenameField({
     // Selecting a long name can scroll to the caret. Keep the beginning visible.
     if (field.current) field.current.scrollLeft = 0;
   }, []);
+  // Losing focus submits the name, even if the user just pressed the padding.
+  // Buttons and links still need to take focus.
+  useEffect(() => {
+    const row = field.current?.closest(".nido-rename-row");
+    const keepFocus = (event: Event) => {
+      const pressed = event.target instanceof Element ? event.target : null;
+      if (pressed === field.current || pressed?.closest("a, button")) return;
+      event.preventDefault();
+    };
+    row?.addEventListener("mousedown", keepFocus);
+    return () => row?.removeEventListener("mousedown", keepFocus);
+  }, []);
 
   return (
     <div data-rename-field className={cn("relative min-w-0 flex-1", className)}>

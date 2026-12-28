@@ -270,18 +270,27 @@ export const WholeRowIsTheTarget: Story = {
 
 const notes = demoItem("resources/samples/notes.txt");
 
+const rename = fn();
+const openRenamed = fn();
+
 /** The next row shows where the name normally sits and where a rename error appears. */
 function RenamingEntries({ error = null }: { error?: string | null }) {
   const field = (
     <RenameField
-      renaming={{ item: notes, error, busy: false, onRename: fn(), onCancel: fn(), onEdit: fn() }}
+      renaming={{ item: notes, error, busy: false, onRename: rename, onCancel: fn(), onEdit: fn() }}
     />
   );
   const icon = <ItemIcon kind="file" name={notes.name} />;
   return (
     <div className="space-y-6 pb-24">
       <div>
-        <SidebarEntry depth={1} label={notes.name} icon={icon} field={field} />
+        <SidebarEntry
+          depth={1}
+          label={notes.name}
+          icon={icon}
+          field={field}
+          onClick={openRenamed}
+        />
         <SidebarEntry
           depth={1}
           label="roadmap.md"
@@ -322,6 +331,18 @@ export const Renaming: Story = {
     for (const [index, field] of canvas.getAllByRole("textbox", { name: "Name" }).entries()) {
       await expect(place(field)).toEqual(place(names[index]!));
     }
+    // Click the row itself to simulate a click on the padding.
+    const [first] = canvas.getAllByRole("textbox", { name: "Name" });
+    await userEvent.click(first!);
+    rename.mockClear();
+    openRenamed.mockClear();
+    await userEvent.click(first!.closest(".nido-rename-row")!);
+    await expect(first).toHaveFocus();
+    await expect(rename).not.toHaveBeenCalled();
+    await expect(openRenamed).not.toHaveBeenCalled();
+    // Clicking the next row should still submit the name.
+    await userEvent.click(names[0]!);
+    await expect(rename).toHaveBeenCalledTimes(1);
   },
 };
 
