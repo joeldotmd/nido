@@ -335,7 +335,15 @@ export type TrashEntryRead = {
  * Only a real folder named by an ID is read as an entry; anything else holds nothing. Reading
  * first puts back the item of a delete that stopped, the only write a trash read makes.
  */
-export async function readTrashEntry(
+export function readTrashEntry(
+  fs: TrashFileSystem,
+  trashFolder: string,
+  id: string,
+): Promise<TrashEntryRead> {
+  return retryWhileInUse(() => readEntryOnce(fs, trashFolder, id));
+}
+
+async function readEntryOnce(
   fs: TrashFileSystem,
   trashFolder: string,
   id: string,
@@ -364,7 +372,8 @@ async function entryFolders(
   for (const id of await fs.readdir(trashFolder)) {
     if (!isValidUuidv7(id)) continue;
     const folder = join(trashFolder, id);
-    if ((await fs.stat(folder))?.kind === "directory") entries.push({ id, folder });
+    const found = await retryWhileInUse(() => fs.stat(folder));
+    if (found?.kind === "directory") entries.push({ id, folder });
   }
   return entries;
 }
@@ -536,14 +545,14 @@ export async function removeTrashEntry(
   if (!item) return "gone";
   const paths = entryPaths(trashFolder, id);
   const named = join(paths.item, item.name);
-  const claimId = await takeClaimLock(fs, paths.folder);
+  const claimId = await retryWhileInUse(() => takeClaimLock(fs, paths.folder));
   if (claimId === null) return "gone";
   const release = () => fs.removeFile(join(paths.folder, CLAIM_LOCK)).catch(() => undefined);
   const claim = join(paths.folder, `deleting-${claimId}`);
   const claimed = join(claim, item.name);
   try {
-    await fs.mkdirExclusive(claim);
-    await fs.rename(named, claimed);
+    await retryWhileInUse(() => fs.mkdirExclusive(claim));
+    await retryWhileInUse(() => fs.rename(named, claimed));
   } catch (error) {
     await fs.removeDirectory(claim).catch(() => undefined);
     await release();
@@ -574,9 +583,33 @@ export async function removeTrashEntry(
   return "removed";
 }
 
-/** How many times, and how far apart, an entry's folder that's still there is removed again. */
-const FOLDER_REMOVALS = 5;
-const FOLDER_REMOVAL_WAIT_MS = 20;
+// The four waits add up to 200ms per step if the error persists.
+const IN_USE_TRIES = 5;
+const IN_USE_WAIT_MS = 20;
+const IN_USE_CODES: ReadonlySet<string | undefined> = new Set([
+  "EPERM",
+  "EACCES",
+  "EBUSY",
+  "ENOTEMPTY",
+]);
+
+const waitForOthers = (attempt: number) =>
+  new Promise<void>((done) => setTimeout(done, IN_USE_WAIT_MS * attempt));
+
+/**
+ * Windows can deny access during deletion until the last handle closes. Retrying lets
+ * the caller see whether the entry is still there once Windows releases it.
+ */
+async function retryWhileInUse<T>(step: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await step();
+    } catch (error) {
+      if (attempt === IN_USE_TRIES || !IN_USE_CODES.has(fileErrorCode(error))) throw error;
+      await waitForOthers(attempt);
+    }
+  }
+}
 
 /**
  * On Windows a lock file another call still has open stays in the folder after removal returns,
@@ -585,8 +618,11 @@ const FOLDER_REMOVAL_WAIT_MS = 20;
  */
 async function removeEntryFolder(fs: TrashFileSystem, folder: string): Promise<void> {
   for (let attempt = 1; ; attempt++) {
-    await fs.remove(folder);
-    if (!(await fs.stat(folder)) || attempt === FOLDER_REMOVALS) return;
-    await new Promise((done) => setTimeout(done, FOLDER_REMOVAL_WAIT_MS * attempt));
+    const stays = await retryWhileInUse(async () => {
+      await fs.remove(folder);
+      return fs.stat(folder);
+    });
+    if (!stays || attempt === IN_USE_TRIES) return;
+    await waitForOthers(attempt);
   }
 }
