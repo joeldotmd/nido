@@ -537,6 +537,22 @@ export const DictationNotInstalled: Story = {
   },
 };
 
+/** Holding Enter on Dictate opens the card. Press Enter again to start the download. */
+export const DictationOpenedByEnter: Story = {
+  args: { dictation: installing({ kind: "none" }) },
+  play: async ({ canvasElement, args }) => {
+    within(canvasElement).getByRole("button", { name: "Dictate" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const install = installCard(canvasElement).getByRole("button", { name: "Install" });
+    await waitFor(() => expect(install).toHaveFocus());
+    // A simulated keydown never clicks Install, so check that the handler prevents the repeat.
+    await expect(fireEvent.keyDown(install, { key: "Enter", repeat: true })).toBe(false);
+    await expect(args.dictation?.install?.onInstall).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    await expect(args.dictation?.install?.onInstall).toHaveBeenCalledOnce();
+  },
+};
+
 /** Keep typing while the model downloads. The card shows progress and lets you cancel. */
 export const DictationInstalling: Story = {
   args: {

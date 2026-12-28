@@ -1,6 +1,11 @@
 import { aboutSize, megabytes, type SpeechInstallProgress } from "@nido/chats/client";
 import type { SpeechModel } from "@nido/chats/contract";
-import { LineCount, useDoubleClickGuard, useSpeechInstallView } from "@nido/chats/screens";
+import {
+  ignoreHeldEnter,
+  LineCount,
+  useDoubleClickGuard,
+  useSpeechInstallView,
+} from "@nido/chats/screens";
 import {
   Button,
   Dialog,
@@ -106,6 +111,7 @@ function ModelRow({ model, progress }: { model: SpeechModel; progress: SpeechIns
         // A disabled button can't regain focus when the dialog closes.
         // Use aria-disabled and ignore clicks until removal finishes.
         aria-disabled={removing || undefined}
+        onKeyDown={ignoreHeldEnter}
         onClick={() =>
           guard(() => {
             if (removing) return;
@@ -119,7 +125,10 @@ function ModelRow({ model, progress }: { model: SpeechModel; progress: SpeechIns
         {label}
       </Button>
       <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent onCloseAutoFocus={() => buttonRef.current?.focus()}>
+        <DialogContent
+          onKeyDown={ignoreHeldEnter}
+          onCloseAutoFocus={() => buttonRef.current?.focus()}
+        >
           <DialogHeader>
             <DialogTitle>Remove dictation?</DialogTitle>
             <DialogDescription>This will delete the speech model.</DialogDescription>

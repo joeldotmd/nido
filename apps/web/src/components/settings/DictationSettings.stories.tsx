@@ -1,7 +1,7 @@
 import type { SpeechAnswer, SpeechInstallEvent, SpeechModel } from "@nido/chats/contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
-import { expect, screen, userEvent, waitFor, within } from "storybook/test";
+import { expect, fireEvent, screen, userEvent, waitFor, within } from "storybook/test";
 import { followSpeechInstall, resetSpeechInstallProgress } from "@/api/speech-installs";
 import { DictationSettings } from "./DictationSettings";
 
@@ -83,7 +83,10 @@ export const NotInstalled: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Install" }));
+    const install = await canvas.findByRole("button", { name: "Install" });
+    // A simulated keydown never clicks Install, so check that the handler prevents the repeat.
+    await expect(fireEvent.keyDown(install, { key: "Enter", repeat: true })).toBe(false);
+    await userEvent.click(install);
     await expect(canvas.getByText(/^Installing · \d+s$/)).toBeVisible();
     await expect(canvas.getByRole("status")).toHaveTextContent("Downloading 0 of 717 MB…");
     await expect(canvas.getByRole("button", { name: "Cancel" })).toBeVisible();
@@ -168,7 +171,10 @@ export const RemoveAsks: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole("button", { name: "Remove" }));
     const asking = await removeDialog();
-    await waitFor(() => expect(asking.getByRole("button", { name: "Remove" })).toBeVisible());
+    const remove = asking.getByRole("button", { name: "Remove" });
+    await waitFor(() => expect(remove).toBeVisible());
+    // A simulated keydown never clicks Remove, so check that the dialog prevents the repeat.
+    await expect(fireEvent.keyDown(remove, { key: "Enter", repeat: true })).toBe(false);
   },
 };
 

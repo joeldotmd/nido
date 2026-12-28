@@ -9,6 +9,7 @@ export { JumpToLatest } from "./JumpToLatest";
 export { MessageBox } from "./MessageBox";
 export type { BoxDictation } from "./Dictation";
 export {
+  ignoreHeldEnter,
   useDoubleClickGuard,
   useSpeechInstallView,
   type DictationInstall,

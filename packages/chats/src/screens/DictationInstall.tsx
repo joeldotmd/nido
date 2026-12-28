@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { speechInstallView, type InstallView, type SpeechInstallProgress } from "../client";
 import type { SpeechModel } from "../contract";
 import { InstallRowLayout, useNow } from "./AgentInstall";
@@ -22,16 +22,9 @@ export function useSpeechInstallView(
 export const doubleClickMs = 500;
 
 /** A double-click on Install could otherwise cancel the download. */
-export function useDoubleClickGuard(
-  action: string | undefined,
-  fromStart = false,
-): (run: () => void) => void {
+export function useDoubleClickGuard(action: string | undefined): (run: () => void) => void {
   const changedAt = useRef(-Infinity);
   const last = useRef(action);
-  useLayoutEffect(() => {
-    // Holding Enter to open the card can repeat the keypress on Install.
-    if (fromStart) changedAt.current = performance.now();
-  }, [fromStart]);
   useLayoutEffect(() => {
     if (last.current !== action) changedAt.current = performance.now();
     last.current = action;
@@ -39,6 +32,11 @@ export function useDoubleClickGuard(
   return (run) => {
     if (performance.now() - changedAt.current > doubleClickMs) run();
   };
+}
+
+/** Each Enter repeat clicks the focused button, even if focus moved since the first press. */
+export function ignoreHeldEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
 }
 
 /** The dictation install card above the message box. */
@@ -57,7 +55,7 @@ export function DictationInstallCard({
 }) {
   const ref = useRef<HTMLElement>(null);
   const view = useSpeechInstallView(model, progress);
-  const guard = useDoubleClickGuard(view.action?.label, focusButton);
+  const guard = useDoubleClickGuard(view.action?.label);
   const ready = view.action === null;
   useEffect(() => {
     if (focusButton) ref.current?.querySelector("button")?.focus();
@@ -72,6 +70,7 @@ export function DictationInstallCard({
       ref={ref}
       id={id}
       aria-label="Dictation"
+      onKeyDown={ignoreHeldEnter}
       className="bg-card text-card-foreground shadow-nido-card rounded-message-box mb-0.5 border p-3"
     >
       <InstallRowLayout
