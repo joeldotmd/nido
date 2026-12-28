@@ -19,7 +19,7 @@ import {
   MOVE_REVIEW_LABELS,
   moveLinkResultReview,
   moveReview,
-  unfixedHeading,
+  unfixedGroups,
   type MoveReviewUnfixed,
 } from "@nido/core/move-review";
 import { basename, dirname, resolve } from "node:path";
@@ -132,12 +132,6 @@ function printConflicts(plan: ContentTransferPlan, deps: Pick<TransferResultDeps
   }
 }
 
-/** A line of "Won't be fixed": the path, the line and link when it's about one link, and why. */
-function unfixedLine({ path, line, link, reason }: MoveReviewUnfixed): string {
-  const where = line === null ? path : `${path}:${line}`;
-  return `  ${where}${link === null ? "" : `  ${link}`}  ${secondary(reason)}`;
-}
-
 /** A move's link edits for `--dry-run`: every edit, by file, then what the edits won't fix. */
 function printLinks(plan: ContentTransferPlan, deps: TransferCommandDeps) {
   const review = moveReview(plan);
@@ -162,11 +156,25 @@ function printLinks(plan: ContentTransferPlan, deps: TransferCommandDeps) {
   printUnfixed(review.unfixed, deps);
 }
 
+/** Align columns within each group using the width of each cell in the terminal. */
 function printUnfixed(unfixed: MoveReviewUnfixed[], deps: Pick<TransferResultDeps, "print">): void {
-  if (unfixed.length === 0) return;
-  deps.print("");
-  deps.print(warning(unfixedHeading(unfixed.length)));
-  unfixed.forEach((entry) => deps.print(unfixedLine(entry)));
+  for (const { heading, entries } of unfixedGroups(unfixed)) {
+    const rows = entries.map(({ path, line, link, reason }) => ({
+      cells: [line === null ? path : `${path}:${line}`, ...(link === null ? [] : [link])],
+      reason,
+    }));
+    const widthOf = (column: number) =>
+      Math.max(...rows.map((row) => Bun.stringWidth(row.cells[column] ?? "")));
+    const widths = [widthOf(0), widthOf(1)];
+    deps.print("");
+    deps.print(warning(heading));
+    for (const { cells, reason } of rows) {
+      const padded = cells.map(
+        (cell, column) => cell + " ".repeat(widths[column]! - Bun.stringWidth(cell)),
+      );
+      deps.print(`  ${padded.join("  ")}  ${secondary(reason)}`);
+    }
+  }
 }
 
 /** What a finished move did to links: how many it updated, and the files it had to leave. */

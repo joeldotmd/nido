@@ -163,11 +163,8 @@ describe("a copy's links", () => {
       ["archive/trip-plan/page.md", "the copy"],
       ["trip-plan/page.md", null],
     ]);
-    expect(moveReview(plan).unfixed.map((item) => item.path)).toEqual([
-      "other.md",
-      "archive/trip-plan/page.md",
-      "trip-plan/page.md",
-    ]);
+    // Every link gets an edit, so nothing is left to list.
+    expect(moveReview(plan).unfixed).toEqual([]);
     if (result.status !== "complete") throw new Error(result.status);
     expect(result.links?.edited.map((file) => file.editPath).sort()).toEqual([
       "archive/trip-plan/page.md",
@@ -212,8 +209,7 @@ describe("a copy's links", () => {
         options,
       );
       return moveReview(plan)
-        .unfixed.filter((item) => item.reason.startsWith("will break") || item.link === null)
-        .map((item) => item.path)
+        .unfixed.map((item) => item.path)
         .sort();
     };
 

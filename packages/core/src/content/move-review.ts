@@ -60,6 +60,8 @@ export type MoveReviewPlan = {
       copyPath?: string;
       links: number | null;
       reason: SkippedLinkFileReason;
+      /** True when the path names a folder we couldn't read. */
+      folder?: boolean;
     }[];
   } | null;
 };
@@ -108,25 +110,24 @@ export const MOVE_REVIEW_LABELS = {
 } as const;
 
 export const BREAKING_LINK_REASONS: Record<BreakingLinkReason, string> = {
-  "another-nest": "will break: it would have to reach into another Nest",
-  "no-path": "will break: no path reaches its item from the new place",
-  left: "will break: you chose to leave its file as written",
-  "matches-copy": "will break: once the copy is there, it matches the copy too",
+  "another-nest": "Links can't cross Nests",
+  "no-path": "No path to the item",
+  left: "You chose not to update links",
+  "matches-copy": "Also matches the copy",
 };
 
-export const LINK_EDIT_NOTES: Record<LinkEditNote, string> = {
-  "made-full-path": "becomes a full path: written as before, it would reach another item or none",
-  "still-broken": "still broken: it reaches nothing now, and won't at the new path either",
-};
-
+/**
+ * `nido links --broken` also uses these reasons for files it couldn't check.
+ * `skippedFile` gives unreadable folders their own message.
+ */
 export const SKIPPED_LINK_FILE_REASONS: Record<SkippedLinkFileReason, string> = {
-  "git-repository": "it's in a Git repository inside the Nest",
-  syncthing: "it's in Syncthing's files",
-  unwritable: "Nido can't write to it",
-  "not-utf8": "it isn't UTF-8 text",
-  unreadable: "Nido can't read it",
-  "check-failed": "read again with the edits, it didn't give the planned links",
-  changed: "file changed while its links were being updated",
+  "git-repository": "In a Git repository",
+  syncthing: "Used by Syncthing",
+  unwritable: "Unable to save changes",
+  "not-utf8": "Unsupported text encoding",
+  unreadable: "Unable to read file",
+  "check-failed": "Unable to update links safely",
+  changed: "Changed during the move",
 };
 
 /** A count with thousands separators: "1,200". */
@@ -136,8 +137,17 @@ const count = (value: number) => value.toLocaleString("en");
 export const plural = (value: number, one: string, many = `${one}s`) =>
   `${count(value)} ${value === 1 ? one : many}`;
 
-/** "Won't be fixed: 3". */
-export const unfixedHeading = (unfixed: number) => `Won't be fixed: ${count(unfixed)}`;
+/** Show links that will break first, then files not updated. Omit empty groups. */
+export function unfixedGroups(
+  unfixed: MoveReviewUnfixed[],
+): { heading: string; entries: MoveReviewUnfixed[] }[] {
+  const breaking = unfixed.filter((entry) => entry.link !== null);
+  const files = unfixed.filter((entry) => entry.link === null);
+  return [
+    { heading: `Links that will break: ${count(breaking.length)}`, entries: breaking },
+    { heading: `Files not updated: ${count(files.length)}`, entries: files },
+  ].filter((group) => group.entries.length > 0);
+}
 
 function linksLine(files: NonNullable<MoveReviewPlan["links"]>["files"], copy: boolean): string {
   const edits = files.reduce((sum, file) => sum + file.edits.length, 0);
@@ -155,14 +165,16 @@ function linksLine(files: NonNullable<MoveReviewPlan["links"]>["files"], copy: b
   return `${count(edits)} to update in ${plural(files.length, "file")}: ${where}`;
 }
 
-function skippedFile(path: string, file: { links: number | null; reason: SkippedLinkFileReason }) {
-  const left = file.links === null ? "" : `${plural(file.links, "link")} left as written: `;
-  return {
-    path,
-    line: null,
-    link: null,
-    reason: `${left}${SKIPPED_LINK_FILE_REASONS[file.reason]}`,
-  };
+function skippedFile(
+  path: string,
+  file: { links: number | null; reason: SkippedLinkFileReason; folder?: boolean },
+) {
+  const reason =
+    file.folder && file.reason === "unreadable"
+      ? "Unable to read folder"
+      : SKIPPED_LINK_FILE_REASONS[file.reason];
+  const links = file.links === null ? "" : ` (${plural(file.links, "link")})`;
+  return { path, line: null, link: null, reason: reason + links };
 }
 
 /**
@@ -193,20 +205,6 @@ export function moveReview(plan: MoveReviewPlan): MoveReview {
         link: link.link,
         reason: BREAKING_LINK_REASONS[link.reason],
       })),
-      ...links.files.flatMap((file) =>
-        file.edits.flatMap((edit) =>
-          edit.note === null
-            ? []
-            : [
-                {
-                  path: shown(file),
-                  line: edit.line,
-                  link: edit.before,
-                  reason: LINK_EDIT_NOTES[edit.note],
-                },
-              ],
-        ),
-      ),
       ...links.skipped.map((file) => skippedFile(file.copyPath ?? file.path, file)),
     ],
   };

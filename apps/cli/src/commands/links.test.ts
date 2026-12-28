@@ -70,8 +70,8 @@ describe("nido links --broken", () => {
       "No broken links.",
       "",
       "Not checked: 2 files",
-      "  latin.md  it isn't UTF-8 text",
-      "  locked.md  Nido can't read it",
+      "  latin.md  Unsupported text encoding",
+      "  locked.md  Unable to read file",
       "",
       "No broken links.",
     ]);
@@ -89,7 +89,7 @@ describe("nido links --broken", () => {
       "  3  [[gone]]  no item at this link",
       "",
       "Not checked: 1 file",
-      "  latin.md  it isn't UTF-8 text",
+      "  latin.md  Unsupported text encoding",
       "",
       "Broken links: 1 broken link in 1 file",
     ]);

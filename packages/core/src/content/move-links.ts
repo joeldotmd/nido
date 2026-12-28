@@ -76,6 +76,8 @@ export type SkippedLinkFile = {
   nestRootPath: string;
   path: string;
   reason: SkippedLinkFileReason;
+  /** True when the path names a folder we couldn't read. */
+  folder?: boolean;
   /** The edits it would need, or null when it couldn't be read for links. */
   links: number | null;
   /** For a copy: the copied file's place in the copy, where the review shows it. */
@@ -913,6 +915,18 @@ export async function planMoveLinks(
           .map((file) => file.path)
       : catalogMarkdownFiles(catalog.entries);
     await eachLimited(files, (path) => planFile(nest, path, repositories));
+    // After the move, plan only the requested files. Before it, list each unreadable folder once
+    // because files we can't see inside it may link to items being moved.
+    if (done) continue;
+    for (const path of catalog.unreadable ?? []) {
+      plan.skipped.push({
+        nestRootPath: nest,
+        path,
+        reason: "unreadable",
+        folder: true,
+        links: null,
+      });
+    }
   }
 
   const order = (

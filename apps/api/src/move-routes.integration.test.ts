@@ -208,9 +208,9 @@ describe("POST /v1/nests/:nestId/moves", () => {
     expect(all).toMatchObject({ state: "ready", review: { links: "None to update", files: [] } });
     if (all.state !== "ready") throw new Error("not ready");
     expect(all.review.unfixed.map((link) => [link.path, link.reason])).toEqual([
-      ["inbox/kept.md", "will break: you chose to leave its file as written"],
-      ["inbox/trip-links.md", "will break: you chose to leave its file as written"],
-      ["inbox/trip-links.md", "will break: you chose to leave its file as written"],
+      ["inbox/kept.md", "You chose not to update links"],
+      ["inbox/trip-links.md", "You chose not to update links"],
+      ["inbox/trip-links.md", "You chose not to update links"],
     ]);
 
     const one = await preview({

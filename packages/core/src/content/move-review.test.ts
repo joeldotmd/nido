@@ -84,19 +84,13 @@ describe("moveReview", () => {
           path: "x.md",
           line: 4,
           link: "[[x]]",
-          reason: "will break: no path reaches its item from the new place",
-        },
-        {
-          path: "index.md",
-          line: 12,
-          link: "[[old-12]]",
-          reason: "becomes a full path: written as before, it would reach another item or none",
+          reason: "No path to the item",
         },
         {
           path: "repo/c.md",
           line: null,
           link: null,
-          reason: "2 links left as written: it's in a Git repository inside the Nest",
+          reason: "In a Git repository (2 links)",
         },
       ],
     });
@@ -146,7 +140,7 @@ describe("moveReview", () => {
       }),
     );
     expect(review.unfixed).toEqual([
-      { path: "latin.md", line: null, link: null, reason: "it isn't UTF-8 text" },
+      { path: "latin.md", line: null, link: null, reason: "Unsupported text encoding" },
     ]);
   });
 });
@@ -169,7 +163,7 @@ describe("moveLinkResultReview", () => {
           path: "b/a.md",
           line: null,
           link: null,
-          reason: "1 link left as written: file changed while its links were being updated",
+          reason: "Changed during the move (1 link)",
         },
       ],
     });

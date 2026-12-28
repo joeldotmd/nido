@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { writeGitRepository } from "../testing/git-repository.js";
+import { canLockFolders, UNREADABLE_MODES } from "../testing/unreadable-folder.js";
 import { createId } from "../utils/id.js";
 import { frontmatterBounds } from "./frontmatter-bounds.js";
 import { buildIdMap } from "./id-map.js";
@@ -11,6 +12,7 @@ import { isWithin } from "./link-rewrite.js";
 import { resolveLink } from "./link-resolution.js";
 import { mdastParser } from "./markdown/mdast-parser.js";
 import { eachLimited, planMoveLinks, type LinkEditNote, type MoveLinkPlan } from "./move-links.js";
+import { moveReview } from "./move-review.js";
 import { linkReferences } from "./page-blocks.js";
 import { createNidoPageDocument } from "./page-metadata.js";
 import { executeContentTransfer, planContentTransfer } from "./transfer.js";
@@ -498,6 +500,45 @@ describe("files a move's links leave alone", () => {
       { nestRootPath: root, path: "bad.md", reason: "unreadable", links: null },
     ]);
   });
+});
+
+describe.skipIf(!canLockFolders)("a move beside a folder that can't be read", () => {
+  for (const mode of UNREADABLE_MODES) {
+    test(`lists the folder once, and still moves (mode ${mode.toString(8).padStart(3, "0")})`, async () => {
+      const root = await nestWith({
+        "plan.md": "# Plan\n",
+        "index.md": "[plan](plan.md)\n",
+        "locked/one.md": "[plan](../plan.md)\n",
+        "locked/deep/two.md": "[plan](../../plan.md)\n",
+      });
+      const locked = join(root, "locked");
+      await chmod(locked, mode);
+      try {
+        const plan = await planContentTransfer("move", root, "plan.md", root, "later.md");
+        expect(plan.conflicts).toEqual([]);
+        expect(plan.links?.skipped).toEqual([
+          { nestRootPath: root, path: "locked", reason: "unreadable", folder: true, links: null },
+        ]);
+        expect(moveReview(plan).unfixed).toEqual([
+          { path: "locked", line: null, link: null, reason: "Unable to read folder" },
+        ]);
+        expect(plan.links?.files.map((file) => file.path)).toEqual(["index.md"]);
+        const result = await executeContentTransfer(plan, {
+          confirmed: true,
+          planId: plan.id,
+          authority: "local-api",
+        });
+        expect(result).toMatchObject({
+          status: "complete",
+          links: { edited: [{ editPath: "index.md" }] },
+        });
+      } finally {
+        await chmod(locked, 0o755);
+      }
+      expect(await readFile(join(root, "index.md"), "utf8")).toBe("[plan](later.md)\n");
+      expect(await readFile(join(locked, "one.md"), "utf8")).toBe("[plan](../plan.md)\n");
+    });
+  }
 });
 
 describe("eachLimited", () => {
