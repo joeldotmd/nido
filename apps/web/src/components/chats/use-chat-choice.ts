@@ -39,13 +39,13 @@ export function useChatChoice(
   const [error, setError] = useState<unknown>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const model = usePicked<ModelChoice>(next, queue, setError);
-  const mode = usePicked<string>(next, queue, setError);
+  const picked = usePicked<string>(next, queue, setError);
   const choose = ({ model: id, effort }: ModelChoice) => {
     const choice = { model: id, effort };
     model.pick(choice, () => changeChat(host, chatId, choice));
   };
   const chooseMode = ({ id }: AgentMode, allow: boolean) =>
-    mode.pick(id, () => changeChatMode(host, chatId, id, allow));
+    picked.pick(id, () => changeChatMode(host, chatId, id, allow));
   const current = model.picked ?? next;
   // If the agent drops the chosen model, show its defaults now and save them before sending.
   const gone =
@@ -62,14 +62,20 @@ export function useChatChoice(
     };
   const saved = async () => {
     if (gone) choose({ model: null, effort: null });
-    await Promise.all([model.saved(), mode.saved()]);
+    await Promise.all([model.saved(), picked.saved()]);
     setError(null);
   };
+  const mode = data ? currentMode(data, picked.picked ?? next?.mode ?? null) : null;
+  // The button changes immediately. Keep the warning until the server saves the safer mode.
+  const risky =
+    mode?.risky ||
+    (picked.saving && data !== undefined && currentMode(data, next?.mode ?? null)?.risky);
   return {
     options: data ?? null,
     choice,
     choose,
-    mode: data ? currentMode(data, mode.picked ?? next?.mode ?? null) : null,
+    mode,
+    risky: risky === true,
     chooseMode,
     saved,
     error,
@@ -117,5 +123,11 @@ function usePicked<Choice>(
     );
   };
   const shows = picked !== null && (picked.over === "saving" || picked.over === next);
-  return { picked: shows ? picked.choice : null, pick, saved: () => saving.current };
+  return {
+    picked: shows ? picked.choice : null,
+    /** True while the latest choice is queued or waiting for the server. */
+    saving: picked?.over === "saving",
+    pick,
+    saved: () => saving.current,
+  };
 }

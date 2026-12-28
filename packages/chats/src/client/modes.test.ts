@@ -1,9 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentOptionsAnswer } from "../contract";
-import { claudeCodeModes } from "../server/agents/claude-code";
+import type { AgentMode, AgentOptionsAnswer } from "../contract";
 import { currentMode, nextMode } from "./modes";
 
-const modes = claudeCodeModes.map((mode) => ({ ...mode, description: null }));
+const mode = (id: string, name: string, risky = false): AgentMode => ({
+  id,
+  name,
+  description: null,
+  risky,
+});
+const modes = [
+  mode("default", "Standard"),
+  mode("acceptEdits", "Accept edits"),
+  mode("plan", "Plan"),
+  mode("auto", "Auto"),
+  mode("bypassPermissions", "Bypass permissions", true),
+];
 const options: AgentOptionsAnswer = { model: null, models: [], mode: "default", modes, recent: [] };
 const named = (id: string) => currentMode(options, id);
 

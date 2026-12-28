@@ -39,11 +39,8 @@ import { useChatsHost } from "./screens-host";
 import { newChatDraft, useDraft } from "./use-draft";
 import { useNextMode } from "./use-next-mode";
 
-/**
- * Keep approval for each Nest's new chat in memory so it survives tab switches.
- * A reload clears it, and a link can never grant it.
- */
-const allowedNewChats = new Set<string>();
+/** Keep each Nest's approved address in memory across tab switches. Reloading clears it. */
+const allowedNewChats = new Map<string, string>();
 
 /** Simulate a reload in tests. */
 export const resetAllowedNewChats = () => allowedNewChats.clear();
@@ -99,8 +96,24 @@ export function NewChat({
   const phone = useMediaQuery(PHONE);
   // The agent chosen in the card for adding agents: while one is, the card stays, to show its install.
   const [cardAgent, setCardAgent] = useState<string | null>(null);
-  // Track the Nest ID so approval can't carry over to another Nest.
-  const [allowedIn, setAllowedIn] = useState(allowedNewChats.has(nest.id) ? nest.id : null);
+  // A link can change either folder even when the agent and mode stay the same.
+  const addressOf = (folder: string | null, next: RecentChoice | null, mode: string | null) =>
+    JSON.stringify([
+      nest.id,
+      inFolder,
+      folder,
+      next?.agent ?? null,
+      next?.model || null,
+      next?.effort || null,
+      mode,
+    ]);
+  const address = addressOf(
+    chosenFolder,
+    chosenAgent === null ? null : { agent: chosenAgent, model: chosenModel, effort: chosenEffort },
+    chosenMode,
+  );
+  const [allowedAt, setAllowedAt] = useState(allowedNewChats.get(nest.id) ?? null);
+  const allowed = allowedAt === address;
   const boxRef = useRef<HTMLTextAreaElement>(null);
   // The Explorer's folder, as the server names it; a folder that's gone leaves the next choice.
   const explorer = useQuery({
@@ -111,7 +124,18 @@ export function NewChat({
     staleTime: Infinity,
   });
   const recent = recentFolders(threads);
-  const goTo = (folderPath: string | null, next: RecentChoice | null, mode: string | null) =>
+  const goTo = (
+    folderPath: string | null,
+    next: RecentChoice | null,
+    mode: string | null,
+    allow = allowed,
+  ) => {
+    // Carry approval to the address chosen here before the router opens it.
+    if (allow && mode !== null) {
+      const to = addressOf(folderPath, next, mode);
+      allowedNewChats.set(nest.id, to);
+      setAllowedAt(to);
+    }
     void router.navigate({
       ...newChatLink(nestParam, inFolder, {
         ...(folderPath === null ? {} : { folder: folderPath }),
@@ -122,6 +146,7 @@ export function NewChat({
       }),
       replace: true,
     });
+  };
   // Until the Explorer's folder is known, there's no folder yet, so a quick Send can't go elsewhere.
   const explorerPending = inFolder !== null && explorer.isPending;
   const folder =
@@ -142,24 +167,19 @@ export function NewChat({
   const choose = (next: RecentChoice) =>
     goTo(chosenFolder, next, next.agent === agent ? chosenMode : null);
   const picked = options?.modes.find(({ id }) => id === chosenMode) ?? null;
-  // Ignore a risky mode in the address until the user approves it here.
-  const allowed = allowedIn === nest.id;
+  // A risky mode in the address needs matching approval in memory.
   const ownMode = picked !== null && (!picked.risky || allowed) ? picked : null;
   const mode = options && currentMode(options, ownMode?.id ?? null);
   const chooseMode = (next: AgentMode, allow: boolean) => {
     if (choice === null) return;
-    if (allow) {
-      allowedNewChats.add(nest.id);
-      setAllowedIn(nest.id);
-    }
-    goTo(chosenFolder, choice, next.id);
+    goTo(chosenFolder, choice, next.id, allow || allowed);
   };
-  // Clear any previous approval when a new chat opens without a mode.
+  // Forget approval on a different address or a new chat without a mode.
   useEffect(() => {
-    if (chosenMode !== null) return;
+    if (chosenMode !== null && allowedNewChats.get(nest.id) === address) return;
     allowedNewChats.delete(nest.id);
-    setAllowedIn(null);
-  }, [chosenMode, nest.id]);
+    setAllowedAt(null);
+  }, [chosenMode, nest.id, address]);
   const chosen = agents.find(({ id }) => id === agent);
   const agentName = chosen?.name ?? null;
   const agentShortName = chosen?.shortName ?? agentName;
@@ -174,7 +194,7 @@ export function NewChat({
     if (chosenAgent !== cardAgent) choose({ agent: cardAgent, model: null, effort: null });
   });
 
-  // Shown again as the address takes a choice, so the tab comes back with it.
+  // Keep the tab's address up to date so switching back restores the same choices.
   useEffect(() => {
     showTab({
       key: NEW_CHAT_TAB_KEY,
@@ -213,7 +233,9 @@ export function NewChat({
   };
 
   const modeShortcut = useShortcutHint("chats.nextMode");
-  useNextMode(boxRef, options?.modes ?? [], mode, (next) => chooseMode(next, false));
+  const announcedMode = useNextMode(boxRef, options?.modes ?? [], mode, (next) =>
+    chooseMode(next, false),
+  );
 
   const menu = {
     agents,
@@ -289,6 +311,9 @@ export function NewChat({
               onStop={() => {}}
             />
           </div>
+          <p role="status" className="sr-only">
+            {announcedMode}
+          </p>
         </div>
       </div>
     </WorkspacePage>

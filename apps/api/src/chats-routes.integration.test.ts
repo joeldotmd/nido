@@ -273,6 +273,13 @@ describe("Chats routes, with the service and the fake agent", () => {
       ["auto", false],
       ["bypassPermissions", true],
     ]);
+    expect(agent.modes.map(({ name, description }) => [name, description])).toEqual([
+      ["Standard", "Asks before running commands"],
+      ["Accept edits", "Edits files without asking"],
+      ["Plan", "Makes a plan for you to approve"],
+      ["Auto", "Asks only when needed"],
+      ["Bypass permissions", "Runs almost everything without asking"],
+    ]);
 
     const change = (mode: string) => request("PATCH", path, { next: { mode } });
     expect((await change("plan")).json().thread.next).toEqual({ ...choice, mode: "plan" });

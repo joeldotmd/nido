@@ -376,7 +376,8 @@ describe("a new chat", () => {
       }),
     );
     // A link can specify a mode but can't grant approval.
-    renderNido(`${nest}/chats/new?agent=fake&mode=bypassPermissions`);
+    const linked = `${nest}/chats/new?agent=fake&mode=bypassPermissions`;
+    const router = renderNido(linked);
     const field = await box();
     act(() => field.focus());
     const mode = (name: string) =>
@@ -415,6 +416,21 @@ describe("a new chat", () => {
     const planned = await sendAgain();
     expect(planned).toMatchObject({ choice: { mode: "plan" } });
     expect(planned).not.toHaveProperty("allowRiskyModes");
+
+    // Switching back in the same new chat needs no second approval.
+    await pick("Plan", /^Bypass permissions/);
+    await mode("Bypass permissions");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // A link to another folder must not inherit approval.
+    const elsewhere = `${linked}&folder=${encodeURIComponent("~/elsewhere")}`;
+    await act(() => router.navigate({ href: elsewhere }));
+    await mode("Standard");
+    expect(screen.queryByText("Fake agent is bypassing permissions")).toBeNull();
+    // Returning to the original address must not restore approval.
+    await act(() => router.navigate({ href: linked }));
+    await mode("Standard");
+    expect(await sendAgain()).not.toHaveProperty("allowRiskyModes");
   });
 
   it(

@@ -736,7 +736,7 @@ describe("writing in a chat", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("cycles through modes with Shift+Tab in the field and skips Bypass permissions", async () => {
+  it("announces each mode on Shift+Tab and skips Bypass permissions", async () => {
     const sent = changes();
     const { box } = await openChat();
     act(() => box.focus());
@@ -744,11 +744,44 @@ describe("writing in a chat", () => {
     for (const name of ["Accept edits", "Plan", "Auto", "Standard"]) {
       expect(fireEvent.keyDown(box, { key: "Tab", code: "Tab", shiftKey: true })).toBe(false);
       expect(await screen.findByRole("button", { name: `Mode, ${name}` })).toBeInTheDocument();
+      expect(screen.getByText(`Mode, ${name}`)).toHaveAttribute("role", "status");
     }
     await waitFor(() => expect(sent).toHaveLength(4));
     // Elsewhere, Shift+Tab moves the focus back.
     const button = screen.getByRole("button", { name: "Mode, Standard" });
     expect(fireEvent.keyDown(button, { key: "Tab", code: "Tab", shiftKey: true })).toBe(true);
+  });
+
+  it("keeps the Bypass permissions warning until the new mode is saved", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { stream, box } = await openChat();
+    if (running?.type !== "thread") throw new Error("The demo chat has no running head.");
+    const { head } = running;
+    act(() =>
+      stream.emit("chats", {
+        ...running,
+        seq: last + 1,
+        head: {
+          ...head,
+          state: "idle",
+          next: { ...head.next, mode: "bypassPermissions" },
+          riskyModesAllowed: true,
+        },
+      }),
+    );
+    expect(await screen.findByText(bypassing)).toBeInTheDocument();
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async () => {
+        await answer.promise;
+        return undefined;
+      }),
+    );
+    act(() => box.focus());
+    await pickMode("Bypass permissions", "Plan");
+    expect(await screen.findByRole("button", { name: "Mode, Plan" })).toBeInTheDocument();
+    expect(screen.getByText(bypassing)).toBeInTheDocument();
+    answer.resolve();
+    await waitFor(() => expect(screen.queryByText(bypassing)).toBeNull());
   });
 
   it("restores the previous mode and shows why the change failed", async () => {

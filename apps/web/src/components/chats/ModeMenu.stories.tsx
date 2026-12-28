@@ -132,7 +132,7 @@ export const Menu: Story = {
     await userEvent.click(field(canvasElement));
     await userEvent.click(await button(canvasElement, "Standard"));
     const menu = within(await screen.findByRole("menu"));
-    await expect(menu.getByText("Shift+Tab")).toBeVisible();
+    await waitFor(() => expect(menu.getByText("Shift+Tab")).toBeVisible());
     const rows = menu.getAllByRole("menuitemradio");
     await expect(rows.map((row) => row.textContent)).toEqual(
       modes.map(({ name, description }) => `${name}${description}`),
@@ -187,11 +187,10 @@ export const Confirmation: Story = {
     await userEvent.click(field(canvasElement));
     await pickBypass(canvasElement, "Standard");
     const dialog = within(await screen.findByRole("dialog", { name: "Bypass permissions" }));
-    await expect(
-      dialog.getByText(
-        "The agent can run commands and change any file on your computer without asking.",
-      ),
-    ).toBeVisible();
+    const warning = dialog.getByText(
+      "The agent can run commands and change any file on your computer without asking.",
+    );
+    await waitFor(() => expect(warning).toBeVisible());
     const cancel = dialog.getByRole("button", { name: "Cancel" });
     await waitFor(() => expect(cancel).toHaveFocus());
     const allow = dialog.getByRole("button", { name: "Allow access" });
@@ -223,7 +222,8 @@ export const Asking: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(field(canvasElement));
     await pickBypass(canvasElement, "Standard");
-    await expect(await screen.findByRole("button", { name: "Allow access" })).toBeVisible();
+    const allow = await screen.findByRole("button", { name: "Allow access" });
+    await waitFor(() => expect(allow).toBeVisible());
   },
 };
 

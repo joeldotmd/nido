@@ -87,6 +87,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
     choose,
     mode,
     chooseMode,
+    risky,
     saved,
     error: choiceError,
   } = useChatChoice(host, nest.id, chatId, head);
@@ -149,7 +150,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
     },
   });
   const modeShortcut = useShortcutHint("chats.nextMode");
-  useNextMode(boxRef, options?.modes ?? [], mode, (picked) => chooseMode(picked, false));
+  const announcedMode = useNextMode(boxRef, options?.modes ?? [], mode, (picked) =>
+    chooseMode(picked, false),
+  );
   useTypingGoesToBox(boxRef, [scrollRef, footerRef]);
   const boxShows = timeline !== null && agentName !== null;
   useBottomStaysPut(scrollRef, boxShows || !returning);
@@ -239,7 +242,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                   </>
                 }
                 pickerError={choiceError}
-                notice={mode?.risky && agentShortName ? bypassingWords(agentShortName) : null}
+                notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
                 onSend={() =>
                   draft.send(async ({ key, text }) => {
                     await saved();
@@ -248,6 +251,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 }
                 onStop={stop}
               />
+              <p role="status" className="sr-only">
+                {announcedMode}
+              </p>
             </div>
           </div>
         ) : null
