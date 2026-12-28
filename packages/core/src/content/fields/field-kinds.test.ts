@@ -54,6 +54,10 @@ const table = (filter: FilterGroup | null, sort: ViewSort[] = []): CollectionVie
   show: [],
 });
 
+/** A view with one condition. */
+const where = (field: string, op: "is" | "is-not", value: string) =>
+  table({ match: "all", parts: [{ field, op, value }] });
+
 /** Run the view with today fixed at 2027-01-14 and return matching titles in view order. */
 const run = (view: CollectionView, items: ViewItem[]) =>
   runView(view, events.fields, items, { today: "2027-01-14" }).items.map((found) => found.title);
@@ -246,15 +250,13 @@ describe("an email address and a phone number", () => {
 });
 
 describe("a view on them", () => {
-  test("takes a date and time by its day, and a date range by its start", () => {
+  test("takes a date and time by its day, and a date range by each of its days", () => {
     const items = [
       item("Morning", "starts: 2027-01-14T08:00\ntrip: 2027-01-14/2027-01-20"),
       item("Yesterday", "starts: 2027-01-13T23:59\ntrip: 2027-01-10/2027-01-16"),
       item("Monday", "starts: 2027-01-11 09:00\ntrip: 2027-01-11"),
       item("Next week", "starts: 2027-01-18T09:00\ntrip: 2027-01-18T09:00/2027-01-18T10:00"),
     ];
-    const where = (field: string, op: "is" | "is-not", value: string) =>
-      table({ match: "all", parts: [{ field, op, value }] });
     expect(run(where("starts", "is", "today"), items)).toEqual(["Morning"]);
     expect(run(where("starts", "is", "this-week"), items)).toEqual([
       "Monday",
@@ -262,12 +264,41 @@ describe("a view on them", () => {
       "Yesterday",
     ]);
     expect(run(where("starts", "is", "2027-01-13"), items)).toEqual(["Yesterday"]);
-    expect(run(where("trip", "is", "overdue"), items)).toEqual(["Monday", "Yesterday"]);
-    // Yesterday's trip is still under way, but only its start counts.
-    expect(run(where("trip", "is", "today"), items)).toEqual(["Morning"]);
-    expect(run(where("trip", "is", "2027-01-18"), items)).toEqual(["Next week"]);
-    // Yesterday's trip started the Sunday before this week.
-    expect(run(where("trip", "is-not", "this-week"), items)).toEqual(["Next week", "Yesterday"]);
+    // Yesterday's trip is still under way.
+    expect(run(where("trip", "is", "overdue"), items)).toEqual(["Monday"]);
+    expect(run(where("trip", "is", "today"), items)).toEqual(["Morning", "Yesterday"]);
+    expect(run(where("trip", "is", "2027-01-18"), items)).toEqual(["Morning", "Next week"]);
+    expect(run(where("trip", "is-not", "this-week"), items)).toEqual(["Next week"]);
+  });
+
+  // Today is Thursday, 2027-01-14, in the week from 2027-01-11 to 2027-01-17.
+  test.each([
+    ["ended yesterday", "2027-01-12/2027-01-13", ["this-week", "overdue"]],
+    ["ends today", "2027-01-12/2027-01-14", ["today", "this-week"]],
+    ["ended earlier today", "2027-01-13T09:00/2027-01-14T00:00", ["today", "this-week"]],
+    ["starts today", "2027-01-14/2027-01-15", ["today", "this-week"]],
+    ["starts tomorrow", "2027-01-15/2027-01-16", ["this-week"]],
+    ["covers the whole week", "2027-01-01/2027-01-31", ["today", "this-week"]],
+    ["ended the day before this week", "2027-01-04/2027-01-10", ["overdue"]],
+    ["ended on the week's first day", "2027-01-04/2027-01-11", ["this-week", "overdue"]],
+    ["starts on the week's last day", "2027-01-17/2027-01-20", ["this-week"]],
+    ["starts the day after this week", "2027-01-18/2027-01-20", []],
+    ["has only a start, yesterday", "2027-01-13", ["this-week", "overdue"]],
+    ["has only a start, today", "2027-01-14T08:00", ["today", "this-week"]],
+    // Its written end day is the day before its written start day, as the time zones differ.
+    ["crosses time zones", "2027-01-14T01:00+09:00/2027-01-13T20:00Z", ["today", "this-week"]],
+    ["ends before it starts, so it can't be read", "2027-01-15/2027-01-13", []],
+  ])("a date range that %s", (_, trip, expected) => {
+    const items = [item("Trip", `trip: ${trip}`)];
+    const relative = ["today", "this-week", "overdue"];
+    const matching = (op: "is" | "is-not") =>
+      relative.filter((value) => run(where("trip", op, value), items).length === 1);
+    expect(matching("is")).toEqual(expected);
+    expect(matching("is-not")).toEqual(relative.filter((value) => !expected.includes(value)));
+    // Filtering by today's date should return the same items as filtering by `today`.
+    expect(run(where("trip", "is", "2027-01-14"), items)).toEqual(
+      run(where("trip", "is", "today"), items),
+    );
   });
 
   test("an email address and a phone number match as written", () => {

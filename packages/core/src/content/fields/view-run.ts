@@ -7,6 +7,8 @@
 //   nothing.
 // - Dates relative to today: `today`, `this-week` (the week starts on Monday, `WEEK_STARTS_ON`),
 //   and `overdue`, before today whatever the status.
+// - A range matches every day it covers and every week it overlaps. It's overdue
+//   after its last day. A range with only a start counts as a single date.
 // - Empty values sort last, ascending or descending, but an empty checkbox sorts as unchecked.
 //   Choices sort in their field's order, and statuses by group (To do, In progress, Done), then in
 //   their field's order. Unlisted ones come after the listed. Ties go to the title, then the path.
@@ -105,14 +107,30 @@ function valueOf(item: ViewItem, name: string): FieldValue {
   return item.fields.find((field) => field.name === name)?.value ?? { kind: "empty" };
 }
 
-function matchesDate(date: string, wanted: string, options: RunViewOptions): boolean {
-  if (wanted === "today") return date === options.today;
-  if (wanted === "overdue") return date < options.today;
+/** Whether the days from `first` to `last` match. They're the same day for a single date. */
+function matchesDays(
+  first: string,
+  last: string,
+  wanted: FilterCondition["value"],
+  options: RunViewOptions,
+): boolean {
+  if (typeof wanted !== "string") return false;
+  if (wanted === "overdue") return last < options.today;
   if (wanted === "this-week") {
     const week = weekOf(options.today, options.weekStartsOn);
-    return date >= week.first && date <= week.last;
+    return first <= week.last && last >= week.first;
   }
-  return date === wanted;
+  const day = wanted === "today" ? options.today : wanted;
+  return first <= day && last >= day;
+}
+
+/** Get the calendar days to use for filtering, without converting time zones. */
+function daysOf({ start, end }: { start: string; end: string | null }) {
+  const first = calendarDay(start);
+  const last = calendarDay(end ?? start);
+  // Different time zones can put the end date before the start date.
+  // In that case, count the start day alone so the range still matches it.
+  return { first, last: last < first ? first : last };
 }
 
 /** Whether `value` is what an `is` condition looks for. */
@@ -131,13 +149,15 @@ function isValue(value: FieldValue, wanted: FilterCondition["value"], options: R
     case "checkbox":
       return value.checked === wanted;
     case "date":
-      return typeof wanted === "string" && matchesDate(value.date, wanted, options);
-    case "date-time":
-      return (
-        typeof wanted === "string" && matchesDate(calendarDay(value.dateTime), wanted, options)
-      );
-    case "date-range":
-      return typeof wanted === "string" && matchesDate(calendarDay(value.start), wanted, options);
+      return matchesDays(value.date, value.date, wanted, options);
+    case "date-time": {
+      const day = calendarDay(value.dateTime);
+      return matchesDays(day, day, wanted, options);
+    }
+    case "date-range": {
+      const { first, last } = daysOf(value);
+      return matchesDays(first, last, wanted, options);
+    }
     case "choice":
       return value.choice === wanted;
     case "empty":
