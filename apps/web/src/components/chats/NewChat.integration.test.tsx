@@ -329,6 +329,30 @@ describe("a new chat", () => {
     },
   );
 
+  it("stays on the tab you switched to while the chat was starting", firstPageTest, async () => {
+    const answer = Promise.withResolvers<void>();
+    let started = 0;
+    server.use(
+      http.post("/v1/nests/:nestId/chats/threads", async () => {
+        started += 1;
+        // Returning nothing lets the demo handler answer the request.
+        await answer.promise;
+      }),
+    );
+    const router = renderNido(`${nest}/chats/new`);
+    fireEvent.change(await box(), { target: { value: "Hello" } });
+    fireEvent.click(send());
+    await waitFor(() => expect(started).toBe(1));
+    await act(() => router.navigate({ to: nest }));
+    answer.resolve();
+    // The cleared draft tells us the chat has started.
+    await waitFor(() =>
+      expect(localStorage.getItem(`nido.chatDraft.${demoAnswers.nest.id}:new`)).toBeNull(),
+    );
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    expect(router.state.location.pathname).toBe(nest);
+  });
+
   it("sends the first message with the model picked in the box", firstPageTest, async () => {
     const started: unknown[] = [];
     server.use(
