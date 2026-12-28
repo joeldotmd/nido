@@ -29,9 +29,11 @@ Keep `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`,
 
 ### Protecting sign-ins
 
-Before creating a pairing, send a random challenge to `GET /v1/health`. Require proof that the API shares the CLI's program key. Never send the key in this exchange.
+Before creating a pairing, send a random challenge to `GET /v1/health`. Require proof that the API shares the CLI's program key. Never send the key or follow redirects. A valid reply doesn't identify the program listening on that port. Another local program can relay the challenge to the API. Check only the port specified by `--port`. Without it, check only 6436 for an installed copy.
 
-Keep the random token in an `HttpOnly`, `SameSite=Strict` cookie. HTTPS also requires `Secure` and the `__Host-` prefix. Hash the host and port into the name to avoid collisions across ports. Core expires sessions after 30 days of inactivity even though the cookie requests 400 days. Close live update streams within 30s of the session ending.
+Keep the random token in an `HttpOnly`, `SameSite=Strict` cookie. HTTPS also requires `Secure` and the `__Host-` prefix. Hash the host and port into the name to avoid collisions across ports. Core expires sessions after 30 days of inactivity even though the cookie requests 400 days.
+
+Close each live update stream within 30s after its browser session ends or the API key that opened it is replaced.
 
 Count code attempts by the last IP in `X-Forwarded-For` (the tunnel's entry), or `unknown` if invalid or missing. Count IPv6 visitors by /64 and IPv4 visitors by address, including IPv4-mapped IPv6 addresses. Loopback hosts share one count. Five wrong codes pause that visitor for 1m. Count each wrong guess against every pending code. Disable each code at 20 misses across visitors. Leave its link usable. Give used, expired, and invalid links the same refusal.
 

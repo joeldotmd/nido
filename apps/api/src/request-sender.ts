@@ -16,21 +16,25 @@ declare module "fastify" {
 
 const isApiPath = (url: string) => /^\/v1(?:[/?]|$)/.test(url);
 
-async function isNidoProgram(request: FastifyRequest, access: Access): Promise<boolean> {
+async function nidoProgramKey(request: FastifyRequest, access: Access): Promise<string | null> {
   const { authorization, origin } = request.headers;
   const key = /^Bearer ([\w-]{1,100})$/.exec(authorization ?? "")?.[1];
-  if (key === undefined || origin !== undefined || !isThisComputer(request.headers)) return false;
-  return access.isProgramKey(key);
+  if (key === undefined || origin !== undefined || !isThisComputer(request.headers)) return null;
+  return (await access.isProgramKey(key)) ? key : null;
 }
 
-type Found = RequestSender | "not-signed-in" | "other-address";
+/** Keep the original session ID or key so we can recheck it while the response is open. */
+type Pass = { session: string } | { key: string };
+
+type Found = { sender: RequestSender; pass: Pass } | "not-signed-in" | "other-address";
 
 async function findSender(
   request: FastifyRequest,
   reply: FastifyReply,
   access: Access,
 ): Promise<Found> {
-  if (await isNidoProgram(request, access)) return { kind: "nido-program" };
+  const key = await nidoProgramKey(request, access);
+  if (key !== null) return { sender: { kind: "nido-program" }, pass: { key } };
   const host = requestHost(request.headers);
   // A page on another port can set cookies with the same name ahead of the session cookie.
   for (const token of sessionTokens(request.headers.cookie, host)) {
@@ -40,12 +44,15 @@ async function findSender(
     if (access.use(session).renewCookie) {
       reply.raw.setHeader("set-cookie", sessionCookie(token, session));
     }
-    return { kind: "browser", session: session.id, browser: session.browser };
+    return {
+      sender: { kind: "browser", session: session.id, browser: session.browser },
+      pass: { session: session.id },
+    };
   }
   return "not-signed-in";
 }
 
-/** Closes open responses for ended sessions, except the response to `asker`. */
+/** Closes responses when their session ends or their key changes. Leaves `asker` open. */
 export type EndSignedOut = (asker?: FastifyReply) => Promise<void>;
 
 const CHECK_OPEN_ANSWERS_MS = 30_000;
@@ -55,15 +62,21 @@ export function requireSender(
   access: Access,
   checkEveryMs = CHECK_OPEN_ANSWERS_MS,
 ): EndSignedOut {
-  const open = new Map<ServerResponse, string>();
+  const open = new Map<ServerResponse, Pass>();
   const endSignedOut: EndSignedOut = async (asker) => {
     if (open.size === 0) return;
+    // A browser that signs in while we wait may be missing from the IDs.
+    // Reading open afterward could cut off its first request.
+    const opened = [...open];
     const signedIn = await access.signedInIds();
-    for (const [response, session] of open) {
-      if (response !== asker?.raw && !signedIn.has(session)) response.destroy();
+    for (const [response, pass] of opened) {
+      if (response === asker?.raw) continue;
+      const valid =
+        "key" in pass ? await access.isProgramKey(pass.key) : signedIn.has(pass.session);
+      if (!valid) response.destroy();
     }
   };
-  // A live update stream can outlast its session without triggering another request.
+  // Live updates can continue without another request to check the session or key.
   const timer = setInterval(() => void endSignedOut().catch(() => undefined), checkEveryMs);
   timer.unref();
   app.addHook("onClose", async () => clearInterval(timer));
@@ -76,9 +89,10 @@ export function requireSender(
     if (isWebApp ? !isApiPath(request.url) : isOpenAction(action)) return;
     const found = await findSender(request, reply, access);
     if (typeof found === "object") {
-      request.sender = found;
-      if (found.kind === "browser") {
-        open.set(reply.raw, found.session);
+      request.sender = found.sender;
+      // If the client disconnected during the check, we may have missed the only `close` event.
+      if (!reply.raw.closed && !reply.raw.destroyed) {
+        open.set(reply.raw, found.pass);
         reply.raw.once("close", () => open.delete(reply.raw));
       }
       return;

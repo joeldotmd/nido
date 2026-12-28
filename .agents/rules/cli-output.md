@@ -245,7 +245,8 @@ No browser is signed in. Run `nido web pair` to add one.
 `nido web pair [--port <n>]` requires a terminal. Start refusals with “Unable to add a browser:” and give the reason. Keep the link and code on their own lines. Use the accent color for the link, heading style for the code, and secondary text for the expiry.
 
 ```text
-Open the link below
+<QR code>
+Scan the QR code or open the link below
 <link>
 
 Enter this code if prompted
@@ -253,6 +254,8 @@ Enter this code if prompted
 
 One-time use. Expires in 10 minutes.
 ```
+
+If the terminal is too narrow for the QR code, omit it and start with “Open the link below”.
 
 `nido web <install|status|stop|restart|uninstall>` manages the Web app's background service, as `nido daemon` does the monitor's. The service and its texts live in `apps/cli/src/commands/web-service.ts`. Linux and macOS only: elsewhere each action says "Unable to <action> the Web app service: it isn't supported on Windows yet." (or the platform's name). Errors start with "Unable to <action> the Web app service:", unless they already start with "Unable to"; for `status` that's "Unable to check the Web app service:".
 

@@ -1,13 +1,14 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPairing, proveProgramKey, readProgramKey } from "@nido/core";
+import { createPairing, proveProgramKey, readProgramKey, type Access } from "@nido/core";
 import { buildSampleHome, type SampleHome } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
-import { requireRouteActions, type ListedRoute } from "./route-actions.js";
+import { requireSender } from "./request-sender.js";
+import { requireRouteActions, routeAction, type ListedRoute } from "./route-actions.js";
 
 const LOCAL = "127.0.0.1:6436";
 const LOCAL_ORIGIN = `http://${LOCAL}`;
@@ -328,10 +329,11 @@ describe("the key for Nido's own programs", () => {
   });
 });
 
-it("stops live updates only for the session that ended", async () => {
+it("stops live updates when their session ends or their API key changes", async () => {
   const address = await app.listen({ host: "127.0.0.1", port: 0 });
-  const open = async (path: string, cookie: string) => {
-    const answer = await fetch(`${address}${path}`, { headers: { cookie } });
+  const open = async (path: string, cookie: string) => openWith(path, { cookie });
+  const openWith = async (path: string, headers: Record<string, string>) => {
+    const answer = await fetch(`${address}${path}`, { headers });
     expect(answer.status).toBe(200);
     const reader = answer.body!.getReader();
     await reader.read();
@@ -350,5 +352,47 @@ it("stops live updates only for the session that ended", async () => {
   const other = await open(events, await cookieAt(address));
   expect(await Promise.all(streams.map(({ ended }) => ended))).toEqual(["ended", "ended"]);
   expect(await Promise.race([other.ended, Bun.sleep(400).then(() => "open")])).toBe("open");
+
+  const authorization = `Bearer ${await readProgramKey(accessFolder)}`;
+  const program = await openWith(events, { authorization });
+  expect(await Promise.race([program.ended, Bun.sleep(400).then(() => "open")])).toBe("open");
+  await rm(join(accessFolder, "api-key"));
+  expect(await program.ended).toBe("ended");
   await other.reader.cancel();
+});
+
+it("skips tracking requests canceled during the sign-in check", async () => {
+  const left = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<void>();
+  const signedInIds = mock(async () => new Set<string>());
+  const api = Fastify();
+  const access = {
+    isProgramKey: async () => {
+      asked.resolve();
+      await left.promise;
+      return true;
+    },
+    signedInIds,
+  } as unknown as Access;
+  const endSignedOut = requireSender(api, access);
+  const handled = Promise.withResolvers<void>();
+  api.get("/v1/x", routeAction("home.read"), async () => {
+    handled.resolve();
+    return {};
+  });
+  const address = await api.listen({ host: "127.0.0.1", port: 0 });
+  const leaving = new AbortController();
+  const answer = fetch(`${address}/v1/x`, {
+    headers: { authorization: "Bearer key" },
+    signal: leaving.signal,
+  }).catch(() => undefined);
+  await asked.promise;
+  leaving.abort();
+  await answer;
+  await Bun.sleep(50);
+  left.resolve();
+  await handled.promise;
+  await endSignedOut();
+  expect(signedInIds).not.toHaveBeenCalled();
+  await api.close();
 });

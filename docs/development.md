@@ -60,17 +60,21 @@ An installed copy can also keep its Web app running in the background, on 6436, 
 
 After updating, sign in once in each browser. With the Web app running, open another terminal as the account that owns the Home and run `nido web pair`. In a checkout, run `bun apps/cli/src/index.ts web pair` from the same checkout. The CLI and the Web app service use the same sign-in folder even if only your shell sets `XDG_STATE_HOME`.
 
-Before creating a code, the CLI sends a random challenge to `GET /v1/health`. It stops unless the running API proves it has the same key without sending the key. If you just updated, restart the Web app. Check that both commands use the same copy of Nido, account, and Home.
+Before creating a code, the CLI sends a random challenge to `GET /v1/health`. The CLI checks the reply against its own key without sending the key or following redirects. If you just updated, restart the Web app. Check that both commands use the same copy of Nido, account, and Home.
 
 Scan the QR code or open the printed link to go to the start page. To open the page you requested, enter the 8-character code in that tab. Signing in uses up both the link and the code. They expire after 10m. The browser leaves the secret after `#` out of the page request, so it won't appear in the tunnel's URL log.
 
 The CLI uses `uqr` 0.1.3, which has no dependencies, to encode the link. It draws the QR code in black on white when color is on and assumes a dark background otherwise. It skips the QR code if the terminal is too narrow.
 
-- With `--port <n>`, the link uses `http://127.0.0.1:<n>`. Use the port serving the **page**. For `bun run start` that's 3001 by default.
-- Without `--port`, an installed copy checks port 6436 and prefers the most recently used browser address still trusted by `NIDO_TRUSTED_HOSTS`. A checkout skips saved addresses and checks the dev ports in order until an API proves it has the same key. Without a saved address, the link uses HTTPS with the first explicit hostname in the list. With no explicit hostname, it uses `127.0.0.1` on the matching port.
+- With `--port <n>`, the CLI checks only that port and the link uses `http://127.0.0.1:<n>`. Use the port serving the **page**. For `bun run start` that's 3001 by default.
+- Without `--port`, an installed copy checks only port 6436 and prefers the most recently used browser address still trusted by `NIDO_TRUSTED_HOSTS`. A checkout skips saved addresses and checks the dev ports in order until it gets a valid reply. Without a saved address, the link uses HTTPS with the first explicit hostname in the list. With no explicit hostname, it uses `127.0.0.1` on the matching port.
 - For separate `bun run dev:api` and `bun run dev:web` servers, give both the same `NIDO_API_PORT` (default 3001). If Vite prints port 5173, run `bun apps/cli/src/index.ts web pair --port 5173`. Enter the code in the tab at the address you normally use.
 
+The check can't tell which program is listening on a port. Another program on this computer can take a dev port and relay the challenge to the real API. If you run programs you don't trust, use `nido web pair --port <n>` with the port printed by `nido web`.
+
 If you lose access or go 30 days without using a session, run the command again. While the sign-in page is open, keyboard shortcuts won't affect the app behind it. Sign in once to resume work in all tabs at the same address in that browser. Open editors keep unsaved text.
+
+The API stops live updates within 30s after the browser session ends or the API key used to open the stream is replaced.
 
 ## Reach Nido through your own domain or tunnel
 

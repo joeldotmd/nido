@@ -140,6 +140,8 @@ export async function answers(url: string): Promise<boolean> {
 async function askNido(port: number, challenge: string): Promise<{ proof: string | null } | null> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/v1/health?challenge=${challenge}`, {
+      // A redirect could send the challenge to a different port.
+      redirect: "error",
       signal: AbortSignal.timeout(2000),
     });
     if (!response.ok) return null;

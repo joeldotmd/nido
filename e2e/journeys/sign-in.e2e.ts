@@ -129,7 +129,7 @@ test("gives a page on another port of this computer nothing", async ({ page, nid
   }
 });
 
-test("blocks shortcuts until another tab signs in and restores the open tabs", async ({
+test("blocks shortcuts even without focus until another tab signs in", async ({
   browser,
   nido,
 }) => {
@@ -152,6 +152,9 @@ test("blocks shortcuts until another tab signs in and restores the open tabs", a
   await folder.click({ timeout: 2_000 }).catch(() => undefined);
   await expect(second.getByRole("heading", { name: heading })).toBeVisible();
   await second.getByLabel("8-character code").press("Alt+w");
+  // Alt+W must leave the tab open even after the code field loses focus.
+  await second.getByLabel("8-character code").blur();
+  await second.keyboard.press("Alt+w");
 
   const { code } = await nido.pair();
   await first.getByLabel("8-character code").fill(code);
