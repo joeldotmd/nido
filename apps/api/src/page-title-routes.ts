@@ -1,4 +1,6 @@
-import { renamePage } from "@nido/core";
+import { existsSync } from "node:fs";
+import { join, posix } from "node:path";
+import { nameFromTitle, renamePage } from "@nido/core";
 import type { PageTitleAnswer, PageTitleBody } from "@nido/core/content-contract";
 import type { FastifyInstance } from "fastify";
 import type { KeptIdMaps } from "./kept-id-maps.js";
@@ -43,10 +45,26 @@ export async function registerPageTitleRoutes(
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
         const naming = await readPageNaming(options.homePath);
+        const name = nameFromTitle(request.body.title.trim(), naming);
+        const followed = hintFor(counts, nest.id, request.body.path, request.body.seen);
+        // Always include the current page folder. Include the folder named after the new title only
+        // if it doesn’t exist yet. An upload there could interrupt the rename. If the name is
+        // taken, reject it without waiting for uploads into that folder.
+        const affected = (): readonly string[] => {
+          const [path] = followed();
+          if (path === undefined) return [];
+          if (name === null) return [path];
+          const target = posix.join(posix.dirname(path), name);
+          return existsSync(join(nest.rootPath, target)) ? [path] : [path, target];
+        };
+        // Keep the paths from the start of the save. Once the rename creates the new folder,
+        // checking again would let uploads in.
+        let running: readonly string[] | null = null;
         // Queue the title save even when a move is already running in this Nest.
         const { value: result, label } = await moves.run(
           nest.id,
           () => {
+            running = affected();
             const path = counts.follow(nest.id, request.body.path, request.body.seen);
             return counts.during(
               nest.id,
@@ -67,7 +85,7 @@ export async function registerPageTitleRoutes(
               },
             );
           },
-          hintFor(counts, nest.id, request.body.path, request.body.seen),
+          () => running ?? affected(),
         );
         const answer: PageTitleAnswer = {
           path: result.path,
