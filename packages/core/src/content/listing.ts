@@ -17,7 +17,7 @@ import {
   type PageHeadCache,
 } from "./page-head-cache.js";
 import type { PageFolders } from "./page-folders.js";
-import { listContentWithHidden, opensInternal, type ListContentOptions } from "./traversal.js";
+import { opensInternal, readFolder, type ListContentOptions } from "./traversal.js";
 import { ContentInspectError, type DiscoveryEntry } from "./types.js";
 
 export type ListItemsFileSystem = Pick<
@@ -161,17 +161,17 @@ export async function listItems(
   const idMap = internal ? undefined : options.idMap;
   // Inside `.nido` and `.git`, items keep the path form.
   const collectionFolders: CollectionFolders = new Map();
-  const listedAt = async (entry: ListedEntry) => {
-    const item = await listedItem(root, entry, ids, fs, headCache, idMap, collectionFolders);
+  const listedAt = async (entry: ListedEntry, from: ListItemsFileSystem) => {
+    const item = await listedItem(root, entry, ids, from, headCache, idMap, collectionFolders);
     if (!item || !internal) return item;
     return { ...item, summary: { ...item.summary, id: null } };
   };
-  const parent = await listedAt({ entry: parentEntry });
+  const parent = await listedAt({ entry: parentEntry }, fs);
   if (!parent) {
     throw new ContentInspectError("not-found", `Content path does not exist: "${path}"`);
   }
   const { pagesOnly } = options;
-  const { entries, hiddenCount } = await listContentWithHidden(
+  const { entries: listed, hiddenCount } = await readFolder(
     root,
     path,
     {
@@ -182,13 +182,9 @@ export async function listItems(
       includeRepositoryInternal: options.includeRepositoryInternal,
       git: options.git,
     },
+    listedAt,
     pagesOnly && ((entryPath) => pagesOnly.has(entryPath)),
   );
-  const listed: ListedItem[] = [];
-  for (const entry of entries) {
-    const item = await listedAt(entry);
-    if (item) listed.push(item);
-  }
 
   const revision = createHash("sha256");
   for (const item of [parent, ...listed]) {
