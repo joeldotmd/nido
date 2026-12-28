@@ -17,7 +17,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Settings › Devices lists each signed-in browser: the one in use first, then the others by last use. Sign out asks first. Signing out the browser in use opens the sign-in page.",
+          "Settings › Devices lists your current browser first, followed by the other browsers in order of most recent use. Sign out asks for confirmation. If you sign out of your current browser, the sign-in page opens.",
       },
       story: { inline: false, height: "22rem" },
     },
@@ -81,7 +81,7 @@ export const NoList: Story = {
   },
   play: async ({ canvasElement }) => {
     const rows = within(canvasElement);
-    await waitFor(() => expect(rows.getByText("Nido ran into a problem.")).toBeVisible());
+    await waitFor(() => expect(rows.getByText("Unknown error.")).toBeVisible());
     await expect(rows.getByRole("button", { name: "Try again" })).toBeVisible();
   },
 };

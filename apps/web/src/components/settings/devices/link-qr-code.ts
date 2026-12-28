@@ -1,7 +1,9 @@
+import { encode } from "uqr";
+
 /** Each row uses true for dark squares. */
 export type QrCode = readonly (readonly boolean[])[];
 
-/** Return null to show only the text code until a QR encoder is available. */
-export function linkQrCode(_link: string): QrCode | null {
-  return null;
+/** The border and white padding leave the blank margin cameras need to read the code. */
+export function linkQrCode(link: string): QrCode {
+  return encode(link, { ecc: "L", border: 2 }).data;
 }

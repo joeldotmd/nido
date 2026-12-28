@@ -19,11 +19,13 @@ The API listens on `127.0.0.1`. It checks the hostname on every request, includi
 
 Treat a sign-in link, QR code, or 8-character code like a key to the whole Home. A signed-in browser can also start an installed coding agent through Chats and approve requests to run programs as your account. Programs running as the account that owns the Home, including agents started by Chats, can read the key and run `nido web pair` in a terminal.
 
-Another program on this computer can take a dev port and relay the pairing challenge to the real API. If you run programs you don't trust, use `nido web pair --port <n>` with the port printed by `nido web`. Without `--port`, an installed copy checks only port 6436.
+The pairing check never follows redirects. A valid reply doesn't tell you which program is listening on the port. Another program on this computer can take a dev port and relay the pairing challenge to the real API. If you run programs you don't trust, use `nido web pair --port <n>` with the port printed by `nido web`. Without `--port`, an installed copy checks only port 6436.
 
 Serve nothing else under the same hostname, even on another port. Browsers send cookies across ports. Another server that receives the cookie can reuse it by supplying its own request headers.
 
-Open **Settings › Devices** to see which browsers are signed in, add a device, or sign out a browser you no longer trust. Signing out a browser cancels its unused links and codes and closes its live update streams immediately. The API closes a stream within 30s if its browser session ends for any other reason or if the API key used to open it is replaced.
+Open **Settings › Devices** to see which browsers are signed in, add a device, or sign out a browser you no longer trust. Keep the QR code and 8-character code in the **Add a device** dialog private.
+
+Signing out a browser cancels its unused links and codes and closes its live update streams immediately. The API closes a stream within 30s if its browser session ends for any other reason or if the API key used to open it is replaced.
 
 On Unix, if other accounts could write to the sign-in folder, Nido signs all browsers out and replaces the local program key, even if the API restarts first.
 

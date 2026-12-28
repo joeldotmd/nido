@@ -58,15 +58,15 @@ An installed copy can also keep its Web app running in the background, on 6436, 
 
 ## Sign a browser in
 
-After updating, sign in once in each browser. If you're already signed in on another device, open **Settings › Devices › Add a device**. Keep the dialog open until the new browser signs in. Closing it cancels the unused link and code if the request reaches the API.
+After updating, sign in once in each browser. If you're already signed in on another device, open **Settings › Devices › Add a device**. On the new device, scan the QR code in the dialog or enter the 8-character code on the sign-in page. Keep the dialog open until the new browser signs in. Closing it cancels the unused link and code if the request reaches the API.
 
 To pair from the terminal, start the Web app. Open another terminal as the account that owns the Home and run `nido web pair`. In a checkout, run `bun apps/cli/src/index.ts web pair` from the same checkout. The CLI and the Web app service use the same sign-in folder even if only your shell sets `XDG_STATE_HOME`.
 
-To go to the start page, scan the QR code shown in Settings or the terminal, or open the printed link. To open the page you requested, enter the 8-character code in that tab. Signing in uses up both the link and the code. They expire after 10m. The browser leaves the secret after `#` out of the page request, so it won't appear in the tunnel's URL log.
+Scan the QR code in the dialog or terminal, or open the printed link, to go to the start page. To open the page you requested, enter the 8-character code in that tab. Signing in uses up both the link and the code. They expire after 10m. The browser leaves the secret after `#` out of the page request, so it won't appear in the tunnel's URL log.
 
 Before creating a code, the CLI sends a random challenge to `GET /v1/health`. The CLI never sends its key or follows redirects. It stops unless the reply proves the API shares its key. If you just updated, restart the Web app. Check that both commands use the same copy of Nido, account, and Home.
 
-The CLI uses `uqr` 0.1.3, which has no dependencies, to encode the link. It draws the QR code in black on white when color is on and assumes a dark background otherwise. It skips the QR code if the terminal is too narrow.
+The Web app and CLI use `uqr` 0.1.3, which has no dependencies, to encode the sign-in link. The CLI draws the QR code in black on white when color is on and assumes a dark background otherwise. It skips the QR code if the terminal is too narrow.
 
 - With `--port <n>`, the CLI checks only that port and the link uses `http://127.0.0.1:<n>`. Use the port serving the **page**. For `bun run start` that's 3001 by default.
 - Without `--port`, an installed copy checks only port 6436 and prefers the most recently used browser address still trusted by `NIDO_TRUSTED_HOSTS`. A checkout skips saved addresses and checks the dev ports in order until it gets a valid reply. Without a saved address, the link uses HTTPS with the first explicit hostname in the list. With no explicit hostname, it uses `127.0.0.1` on the matching port.

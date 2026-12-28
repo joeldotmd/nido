@@ -22,7 +22,7 @@ export const demoDevices = (now = Date.now()): Device[] => [
 const demoCode: NewDeviceCode = {
   id: "demo-code",
   code: "K7QF-2MXW",
-  link: null,
+  link: "https://nido.example.com/signin#g7Kp2mWx9QbT4vNc8RzLd3Hs6YtJ5uEa1BfMnPiDkVo",
   expiresInMs: 10 * 60_000,
 };
 

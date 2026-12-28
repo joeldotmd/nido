@@ -42,7 +42,7 @@ const isAnything = (_value: unknown): _value is unknown => true;
 export const deviceErrorReason = (error: unknown): string =>
   error instanceof ApiError && error.kind === "unreachable"
     ? "Unable to connect to the server."
-    : "Nido ran into a problem.";
+    : "Unknown error.";
 
 export function useDevices() {
   return useQuery({

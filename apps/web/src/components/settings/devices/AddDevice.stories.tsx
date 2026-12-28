@@ -12,7 +12,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Add a device, beside the title of Settings › Devices. Opening it makes a code that signs in one new browser, and counts down the time it has left. Closing it ends the code. Once another browser uses the code, the dialog closes and a toast names the new device. When the code ends first, Get a new code makes another.",
+          "In Settings › Devices, choose Add a device. Scan the QR code in the dialog or enter the 8-character code in another browser. The countdown shows how long you have left. If time runs out, choose Get a new code. When the browser signs in, the dialog closes and a notification names the new device. Closing the dialog early asks the server to cancel both codes.",
       },
       story: { inline: false, height: "26rem" },
     },
@@ -31,6 +31,8 @@ export const ACode: Story = {
   play: async ({ canvasElement }) => {
     const dialog = await openDialog(canvasElement);
     await waitFor(() => expect(dialog.getByText("K7QF-2MXW")).toBeVisible());
+    await expect(dialog.getByText("Scan with your camera")).toBeVisible();
+    await expect(dialog.getByRole("img", { name: "QR code" })).toBeVisible();
     await expect(dialog.getByText("One-time use code")).toBeVisible();
     await expect(dialog.getByText(/^Expires in (10m 0s|9m \d+s)$/)).toBeVisible();
   },
