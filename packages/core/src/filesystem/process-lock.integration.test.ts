@@ -146,7 +146,7 @@ describe("a file system that refuses", () => {
       ...nodeFileSystem,
       remove: (path) => (path === lockPath() ? remove(path) : nodeFileSystem.remove(path)),
     };
-    const release = await takeProcessLock(lockPath(), { fs, timeoutMs: 1000 });
+    const release = await takeProcessLock(lockPath(), { fs, timeoutMs: 1000, platform: "linux" });
     await release?.();
     expect(await readdir(folder)).toEqual(["lock.json"]);
     const next = await take(5000);
