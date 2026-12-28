@@ -40,11 +40,15 @@ function read(id: string): Draft {
 
 function write(id: string, draft: Draft): void {
   drafts.set(id, draft);
+  store(id, draft);
+  notify();
+}
+
+function store(id: string, draft: Draft): void {
   // Keep the exact text and last send attempt in memory. A blank message can't be sent,
   // so there's no draft to restore after a reload.
   if (draft.text.trim() === "") removeStored(STORAGE_PREFIX + id);
   else writeStored(STORAGE_PREFIX + id, draft);
-  notify();
 }
 
 function notify(): void {
@@ -91,6 +95,9 @@ export function useDraft(id: string) {
       /** Read the latest draft because transcription can finish after the chat closes. */
       appendWords: (words: string) =>
         write(id, { ...read(id), text: joinWords(read(id).text, words) }),
+      /** Save the words only in local storage so appendWords adds them just once in memory. */
+      saveWith: (words: string) =>
+        store(id, { ...read(id), text: joinWords(read(id).text, words) }),
       clear: () => write(id, empty),
       /**
        * Clear the draft on success only if the text still matches what we sent.

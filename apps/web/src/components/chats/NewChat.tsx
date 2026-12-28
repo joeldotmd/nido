@@ -212,7 +212,7 @@ export function NewChat({
   }, []);
 
   const draft = useDraft(newChatDraft(nest.id));
-  const dictation = useDictation(draft.appendWords);
+  const dictation = useDictation(draft);
   const open = useRef(false);
   useEffect(() => {
     open.current = true;

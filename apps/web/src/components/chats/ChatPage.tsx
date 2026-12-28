@@ -122,7 +122,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const draft = useDraft(chatId);
   const outbox = useOutbox(nest.id, host, chatId);
   const waiting = useWaiting(host, chatId, timeline, draft, boxRef, outbox);
-  const dictation = useDictation(draft.appendWords);
+  const dictation = useDictation(draft);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();

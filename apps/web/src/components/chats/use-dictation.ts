@@ -4,15 +4,19 @@ import type { BoxDictation } from "@nido/chats/screens";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { apiSend, apiSendBytes } from "@/api/api-client";
 import { useSpeech } from "@/api/chats-queries";
+import type { useDraft } from "./use-draft";
 
 const dictations = "/v1/chats/speech/dictations";
+
+type Draft = Pick<ReturnType<typeof useDraft>, "appendWords" | "saveWith">;
 
 /**
  * Each draft has its own dictation outside React state. It can finish transcribing
  * after the chat closes.
  */
-function createDictation(append: (words: string) => void) {
+function createDictation({ appendWords, saveWith }: Draft) {
   const listeners = new Set<() => void>();
+  let saved = "";
   const dictation = new Dictation({
     transport: {
       start: () => apiSend("POST", dictations, {}, isDictationStarted),
@@ -22,8 +26,10 @@ function createDictation(append: (words: string) => void) {
     },
     microphoneProblem,
     openMicrophone,
-    onEnd: append,
-    onChange: () => {
+    onEnd: appendWords,
+    onChange: ({ text }) => {
+      // Save words as they arrive in case the page reloads during dictation.
+      if (text !== saved) saveWith((saved = text));
       for (const listener of listeners) listener();
     },
   });
@@ -41,9 +47,12 @@ function createDictation(append: (words: string) => void) {
 }
 
 /** Keep the controls available until dictation ends even if the model list changes. */
-export function useDictation(append: (words: string) => void): BoxDictation | null {
+export function useDictation({ appendWords, saveWith }: Draft): BoxDictation | null {
   const installed = useSpeech().data?.inUse != null;
-  const { dictation, subscribe, ...actions } = useMemo(() => createDictation(append), [append]);
+  const { dictation, subscribe, ...actions } = useMemo(
+    () => createDictation({ appendWords, saveWith }),
+    [appendWords, saveWith],
+  );
   const state = useSyncExternalStore(subscribe, () => dictation.state);
   useEffect(() => {
     // When the chat closes or the tab changes, stop the mic and keep the last words.

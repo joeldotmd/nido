@@ -24,7 +24,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it("keeps the last words in the draft when the chat closes", async () => {
+/** Start dictating after typing a draft and wait for the first words. */
+async function dictating() {
   const dictation = "/v1/chats/speech/dictations/0193a3f0-1c2b-7d4e-8f90-123456789abc";
   const sizes: number[] = [];
   server.use(
@@ -39,12 +40,13 @@ it("keeps the last words in the draft when the chat closes", async () => {
       return HttpResponse.json({ text: "from this week" });
     }),
     http.post(`${dictation}/finish`, () => HttpResponse.json({ text: "and last week" })),
+    http.delete(dictation, () => HttpResponse.json({ text: "" })),
   );
   const client = new QueryClient();
-  const { result, unmount } = renderHook(
+  const hook = renderHook(
     () => {
       const draft = useDraft("chat");
-      return { draft, dictation: useDictation(draft.appendWords) };
+      return { draft, dictation: useDictation(draft) };
     },
     {
       wrapper: ({ children }) => (
@@ -52,6 +54,7 @@ it("keeps the last words in the draft when the chat closes", async () => {
       ),
     },
   );
+  const { result } = hook;
   await waitFor(() => expect(result.current.dictation).not.toBeNull());
   act(() => result.current.draft.setText("Read my notes"));
   act(() => result.current.dictation?.start());
@@ -59,13 +62,40 @@ it("keeps the last words in the draft when the chat closes", async () => {
   act(() => microphone.speak());
   await waitFor(() => expect(result.current.dictation?.state.text).toBe("from this week"));
   expect(sizes).toEqual([8_000]);
-  // Until dictation ends, the words appear in the box but stay out of the saved draft.
+  return hook;
+}
+
+function readDraft() {
+  const { result } = renderHook(() => useDraft("chat"));
+  return () => result.current.text;
+}
+
+it("keeps the last words in the draft when the chat closes", async () => {
+  const { result, unmount } = await dictating();
+  // Until dictation ends, the words appear in the box but stay out of the draft.
   expect(result.current.draft.text).toBe("Read my notes");
 
   unmount();
   expect(microphone.stop).toHaveBeenCalled();
-  const draft = renderHook(() => useDraft("chat"));
-  await waitFor(() =>
-    expect(draft.result.current.text).toBe("Read my notes from this week and last week"),
-  );
+  const text = readDraft();
+  await waitFor(() => expect(text()).toBe("Read my notes from this week and last week"));
+});
+
+it("keeps words transcribed before a reload during dictation", async () => {
+  const { unmount } = await dictating();
+  const stored = { ...localStorage };
+  unmount();
+  const text = readDraft();
+  await waitFor(() => expect(text()).toContain("and last week"));
+  // Simulate a reload by restoring local storage from mid-dictation and clearing memory.
+  for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value);
+  act(resetDrafts);
+  expect(text()).toBe("Read my notes from this week");
+});
+
+it("restores the saved draft when dictation is discarded", async () => {
+  const { result } = await dictating();
+  act(() => result.current.dictation?.discard());
+  act(resetDrafts);
+  expect(result.current.draft.text).toBe("Read my notes");
 });
