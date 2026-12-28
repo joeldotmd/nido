@@ -76,6 +76,14 @@ export {
 export { findItemsByName, type NameSearchOptions } from "./name-search.js";
 export { pathPattern, type PathPattern, type PatternProblem } from "./path-pattern.js";
 export {
+  walkFiles,
+  type FileWalk,
+  type FileWalkFileSystem,
+  type WalkedEntry,
+  type WalkFilesOptions,
+  type WalkStop,
+} from "./file-walk.js";
+export {
   ITEM_TYPES,
   itemTypeNamed,
   matchesItemTypes,
