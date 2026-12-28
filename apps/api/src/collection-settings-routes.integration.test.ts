@@ -223,6 +223,32 @@ describe("POST /v1/nests/:nestId/items/collection/change", () => {
     expect(await read("Tasks/page.md")).toBe(TASKS);
   });
 
+  test("sets a calendar's date and a timeline's dates, and takes them out", async () => {
+    const set = (settings: object) => changeTasks({ kind: "view", name: "All", settings });
+    await changeTasks({ kind: "field", change: { kind: "add", name: "start", type: "date" } });
+    const before = await read("Tasks/page.md");
+    const dated = await set({ date: "due", dates: ["start", "due"] });
+    expect(dated.status).toBe(200);
+    expect(dated.outcome).toMatchObject({ status: "saved", issues: [] });
+    expect(await read("Tasks/page.md")).toContain("date: due\n        dates: [start, due]\n");
+    expect((await set({ date: null, dates: [] })).status).toBe(200);
+    expect(await read("Tasks/page.md")).toBe(before);
+
+    const added = await changeTasks({
+      kind: "add-view",
+      view: { name: "Month", layout: "calendar", date: "start" },
+    });
+    expect(added.outcome).toMatchObject({ status: "saved", view: "Month" });
+    const text = await read("Tasks/page.md");
+    expect(await set({ dates: ["due"] })).toMatchObject({
+      status: 422,
+      outcome: { status: "refused", reason: "bad-view" },
+    });
+    expect((await set({ date: 5 })).status).toBe(400);
+    expect((await set({ dates: null })).status).toBe(400);
+    expect(await read("Tasks/page.md")).toBe(text);
+  });
+
   test("takes a filter eight groups deep, and clears a filter and a group with null", async () => {
     let deep: object = { field: "due", op: "is", value: "today" };
     for (let depth = 0; depth < 8; depth += 1) deep = { match: "all", parts: [deep] };

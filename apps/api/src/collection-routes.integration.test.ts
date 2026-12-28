@@ -43,6 +43,23 @@ const FILES: Record<string, string> = {
   // Items the hidden-file settings hide.
   "Tasks/.dotted.md": "---\ntitle: Dotted\nstatus: Done\n---\n",
   "Tasks/old.draft.md": "---\ntitle: Old draft\nstatus: Done\n---\n",
+  // Launch starts in January but is due in February, so only the January timeline includes it.
+  "Plans/page.md": `---
+nido:
+  schema: nido.page.v1
+  collection:
+    fields:
+      start: {type: date}
+      due: {type: date}
+    views:
+      - {name: Month, layout: calendar, date: due}
+      - {name: Time, layout: timeline, dates: [start, due]}
+      - {name: All, layout: table}
+---
+`,
+  "Plans/launch.md": "---\nstart: 2027-01-30\ndue: 2027-02-02\n---\n",
+  "Plans/review.md": "---\ndue: 2027-01-14\n---\n",
+  "Plans/someday.md": "---\n---\n",
   // A folder that isn't a page.
   "Plain/a.md": "Text.\n",
 };
@@ -134,6 +151,47 @@ describe("GET /v1/nests/:nestId/items/collection", () => {
       titles((await collection({ path: "Tasks", today })).json<CollectionAnswer>().run.items);
     expect(await thisWeek("2027-01-14")).toEqual(["Fix login"]);
     expect(await thisWeek("2027-01-18")).toEqual(["Write docs"]);
+  });
+
+  test("answers a calendar's and a timeline's items between two days, those with no date apart", async () => {
+    const plans = async (query: Record<string, string>) => {
+      const response = await collection({ path: "Plans", today: "2027-01-14", ...query });
+      expect(response.statusCode).toBe(200);
+      return response.json<CollectionAnswer>().run;
+    };
+    const january = { first: "2027-01-01", last: "2027-01-31" };
+    const review = { path: "Plans/review.md", first: "2027-01-14", last: "2027-01-14" };
+    const month = await plans({ view: "Month", ...january });
+    expect(month.dates).toEqual({
+      fields: ["due"],
+      placed: [review],
+      undated: ["Plans/someday.md"],
+    });
+    expect(month.items.map((item) => item.path)).toEqual(["Plans/review.md", "Plans/someday.md"]);
+    const launch = { path: "Plans/launch.md", first: "2027-01-30", last: "2027-02-02" };
+    expect((await plans({ view: "Time", ...january })).dates).toEqual({
+      fields: ["start", "due"],
+      placed: [launch, review],
+      undated: ["Plans/someday.md"],
+    });
+    // The calendar returns all three items without a date range. The table ignores the range.
+    expect((await plans({ view: "Month" })).items).toHaveLength(3);
+    const all = await plans({ view: "All", ...january });
+    expect([all.items.length, all.dates]).toEqual([3, null]);
+  });
+
+  test("answers 400 for one day without the other, or days it can't use", async () => {
+    const unusable: Record<string, string>[] = [
+      { first: "2027-01-01" },
+      { last: "2027-01-31" },
+      { first: "2027-01-31", last: "2027-01-01" },
+      { first: "2027-02-30", last: "2027-03-01" },
+      { first: "", last: "" },
+    ];
+    for (const days of unusable) {
+      const response = await collection({ path: "Plans", today: "2027-01-14", ...days });
+      expect(response.statusCode).toBe(400);
+    }
   });
 
   test("runs a page with pages inside that isn't a Collection with one table view", async () => {
