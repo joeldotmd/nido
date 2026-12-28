@@ -89,9 +89,11 @@ describe("nido web pair", () => {
 
   test("draws the QR code above the link when the window is wide enough", async () => {
     const { out } = await pair({}, { columns: 80 });
-    expect(out[0]).toContain("█");
-    expect(out[1]).toBe("Scan the QR code or open the link below");
-    expect(out[2]).toMatch(LINK);
+    expect(out[0]).toBe("");
+    expect(out[1]).toContain("█");
+    expect(out[2]).toBe("");
+    expect(out[3]).toBe("Scan the QR code or open the link below");
+    expect(out[4]).toMatch(LINK);
   });
 
   test("uses the address other devices reach, and the last one signed in there", async () => {

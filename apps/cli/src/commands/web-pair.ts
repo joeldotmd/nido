@@ -89,7 +89,11 @@ export async function runWebPair(options: WebPairOptions, deps: WebPairDeps): Pr
     // The browser leaves the fragment out of the initial request and the tunnel's access log.
     const link = `${address}/signin#${pairing.link}`;
     const qrCode = linkQrCode(link, deps.columns);
-    if (qrCode) deps.print(qrCode);
+    if (qrCode) {
+      deps.print("");
+      deps.print(qrCode);
+      deps.print("");
+    }
     deps.print(qrCode ? "Scan the QR code or open the link below" : "Open the link below");
     deps.print(accent(link));
     deps.print("");
