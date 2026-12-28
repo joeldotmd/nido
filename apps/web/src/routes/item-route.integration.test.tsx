@@ -115,6 +115,31 @@ describe("restoring the main panel", () => {
   );
 });
 
+it(
+  "shows how to update old ID records on the page and in the sidebar",
+  async () => {
+    const message = "The records use an old format. Run `nido catalog refresh`.";
+    const refuse = () =>
+      HttpResponse.json<ApiErrorBody>(
+        { error: { code: "old-id-records", message } },
+        { status: 409 },
+      );
+    server.use(
+      http.get("/v1/nests/:nestId/items", refuse),
+      http.get("/v1/nests/:nestId/projects", refuse),
+    );
+    renderNido(nest);
+    await waitFor(
+      () => expect(screen.getAllByText("nido catalog refresh").length).toBeGreaterThan(1),
+      firstPage,
+    );
+    expect(mainPanel().getByRole("alert")).toHaveTextContent(message.replaceAll("`", ""));
+    expect(screen.queryByText(/changed while loading/u)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  },
+  firstPageTest.timeout,
+);
+
 describe("item addresses", () => {
   it("opens an item by its ID alone and corrects the rest of the address in place", async () => {
     const router = renderNido(

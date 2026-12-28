@@ -143,7 +143,9 @@ export function isItemsById(value: unknown): value is ItemsById {
     isRecord(value.items) &&
     Object.values(value.items).every(
       (item) => item === null || (isRecord(item) && isString(item.seen) && isItemDetails(item)),
-    )
+    ) &&
+    (value.unreadable === undefined ||
+      (Array.isArray(value.unreadable) && value.unreadable.every(isString)))
   );
 }
 

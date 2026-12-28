@@ -526,5 +526,15 @@ describe("Item lookups with old ID records in one Nest", () => {
     const both = await app.inject({ method: "GET", url: `/v1/items?ids=${one},${two}` });
     expect(both.statusCode).toBe(200);
     expect((await byId(createId())).json()).toMatchObject({ error: { code: "old-id-records" } });
+
+    // Return the known item and flag only the ID that might belong to the Nest with old records.
+    const unknown = createId();
+    const mixed = await app.inject({ method: "GET", url: `/v1/items?ids=${one},${unknown}` });
+    expect(mixed.statusCode).toBe(200);
+    expect(mixed.json<ItemsById>()).toEqual({
+      items: { [one]: both.json<ItemsById>().items[one] ?? null, [unknown]: null },
+      unreadable: [unknown],
+    });
+    expect(both.json()).not.toHaveProperty("unreadable");
   });
 });
