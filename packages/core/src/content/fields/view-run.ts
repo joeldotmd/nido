@@ -4,6 +4,7 @@
 // - `is-not` keeps every item `is` leaves out, empty ones included. A value that doesn't fit its
 //   field's type matches no `is`, `has` or `in-group`.
 // - `title` in a filter or a sort is the title the item shows, compared as text.
+// - Text matches whether an accented letter was saved as one character or two. Capitals count.
 // - An empty filter group keeps every item, so a filter whose conditions couldn't be read hides
 //   nothing.
 // - Dates relative to today: `today`, `this-week` (the week starts on Monday, `WEEK_STARTS_ON`),
@@ -185,11 +186,17 @@ function daysOf({ start, end }: { start: string; end: string | null }) {
   return { first, last: last < first ? first : last };
 }
 
+/**
+ * Use the same form for comparison whether an app saved `é` as one character or as `e` plus an
+ * accent.
+ */
+const composed = (text: string) => text.normalize("NFC");
+
 /** Whether `value` is what an `is` condition looks for. */
 function isValue(value: FieldValue, wanted: FilterCondition["value"], options: RunViewOptions) {
   switch (value.kind) {
     case "text":
-      return value.text === wanted;
+      return typeof wanted === "string" && composed(value.text) === composed(wanted);
     case "url":
       return value.url === wanted;
     case "email":
@@ -382,8 +389,9 @@ function textOf(value: FieldValue): string {
  * Collection or the item itself defines the field.
  */
 function sortValue(item: ViewItem, field: FieldDefinition | undefined, name: string): FieldValue {
-  const value = valueOf(item, name);
+  if (name === TITLE) return valueOf(item, name);
   const own = item.fields.find((known) => known.name === name);
+  const value = own?.value ?? { kind: "empty" };
   const type = field?.type ?? own?.definition?.type;
   return value.kind === "empty" && type === "checkbox"
     ? { kind: "checkbox", checked: false }
