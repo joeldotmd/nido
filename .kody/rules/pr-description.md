@@ -17,6 +17,8 @@ Read Problem and Solution as if you hadn't seen the code. Each section should ma
 
 Verify each claim that a check ran or passed, including claims about CI. Flag unsupported claims, missing results, omitted failures and important gaps the author hasn't mentioned.
 
+For speed or resource savings, check the benchmark table against “Show the improvement” in `.agents/rules/commits-and-prs.md`. Flag missing comparisons, measurement details or uncertainty.
+
 Try to follow the review steps using only the repository. Flag personal names, private notes, paths outside the repository, internal plan labels and comparisons with other products.
 
 Links may point only to related GitHub issues, PRs, commits or public docs. Check that the author linked any public docs they relied on. Accept "No related links." only if none of these apply.
