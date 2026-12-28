@@ -10,6 +10,7 @@ export {
 } from "./fake-agent/scripts";
 export { readSavedSession, type SavedSession } from "./fake-agent/store";
 export { removeFolder } from "./remove-folder";
+export { longChat, writeLongChat, type LongChat, type LongChatOptions } from "./long-chat";
 export { replayEvents, replayTimes } from "./replay";
 export {
   bundledFakeAgent,

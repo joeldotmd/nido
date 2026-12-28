@@ -64,6 +64,7 @@ _Refer to `.agents/rules/repo-structure.md` for package boundaries, exports, and
 | Web dev server            | `bun run dev:web`                            |
 | Local API dev server      | `bun run dev:api`                            |
 | Chats service by hand     | `bun run dev:chats`                          |
+| Open a 3,000-turn chat    | `bun run long-chat` (throwaway Home)         |
 | Web tests                 | `bun run test:web`                           |
 | Web test watch            | `bun run test:web:watch`                     |
 | Web story tests           | `bun run test:web:stories`                   |
