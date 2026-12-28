@@ -44,6 +44,7 @@ export function DictatingBox({
   before: string;
   placeholder: string;
   dictation: BoxDictation;
+  /** Slow transcription disables Send even if you hide the dictated text. */
   canSend: boolean;
   textClassName: string;
   textStyle: CSSProperties;
@@ -119,7 +120,7 @@ export function DictatingBox({
           size="icon"
           className="disabled:bg-primary disabled:text-primary-foreground disabled:opacity-50"
           aria-label="Send"
-          disabled={finishing || !canSend}
+          disabled={finishing || late || !canSend}
           onClick={onSend}
         >
           <UiIcon icon="ui.chats.send" />

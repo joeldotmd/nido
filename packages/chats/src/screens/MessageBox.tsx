@@ -69,6 +69,8 @@ const doubleClickMs = 500;
  * During dictation, the draft and the words so far replace the field. The dictation controls
  * replace the usual buttons, including Stop for the agent. Its keyboard shortcut still works.
  * Stop dictating keeps the words in the draft. Discard dictation restores the original draft.
+ * If transcription takes over 1s, a placeholder appears and Send is disabled until the
+ * words arrive. Stop dictating and Discard dictation stay available.
  * Send waits for the last words before sending the whole draft.
  *
  * Setting `canSend` to false blocks both ways to send.

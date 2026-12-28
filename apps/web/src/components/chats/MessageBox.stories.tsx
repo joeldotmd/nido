@@ -539,7 +539,10 @@ export const Dictating: Story = {
   },
 };
 
-/** After 1s, a placeholder shows where the next words will appear. */
+/**
+ * After 1s, a placeholder shows where the next words will appear. Send is dimmed and
+ * disabled until they arrive. Stop dictating and Discard dictation stay available.
+ */
 export const SlowTranscription: Story = {
   args: {
     dictation: dictationIn({
@@ -550,6 +553,9 @@ export const SlowTranscription: Story = {
   },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector("[data-slot=skeleton]")).toBeVisible();
+    const button = (name: string) => within(canvasElement).getByRole("button", { name });
+    await expect(button("Send")).toBeDisabled();
+    await expect(button("Stop dictating")).toBeEnabled();
   },
 };
 
