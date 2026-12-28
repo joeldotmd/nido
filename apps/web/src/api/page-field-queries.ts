@@ -12,7 +12,13 @@ import type {
   PageFieldsAnswer,
 } from "@nido/core/fields-contract";
 import { isRecord } from "@nido/ui";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { parentPath } from "@/lib/nest-path";
 import { apiGet, apiSend } from "./api-client";
 import { isString, type Guard } from "./api-guards";
@@ -163,14 +169,18 @@ export function isPageFieldChangeOutcome(value: unknown): value is PageFieldChan
   return isOneOf([...ASKS, ...WRITE_FAILURES], value.status);
 }
 
-/** Read a page's fields: each with its value and its definition, and the file's revision. */
-export function usePageFields(nestId: string, path: string, { enabled = true } = {}) {
-  return useQuery({
+/** The query of a page's fields: each with its value and its definition, and the file's revision. */
+export function pageFieldsQuery(nestId: string, path: string) {
+  return queryOptions({
     queryKey: pageFieldKeys.fields(nestId, path),
     queryFn: ({ signal }) =>
       apiGet(nestPath(nestId, "/items/fields", { path }), isPageFieldsAnswer, { signal }),
-    enabled,
   });
+}
+
+/** Read a page's fields. */
+export function usePageFields(nestId: string, path: string, { enabled = true } = {}) {
+  return useQuery({ ...pageFieldsQuery(nestId, path), enabled });
 }
 
 /** Where a change to a page's frontmatter starts: the page as it was read. */
@@ -186,7 +196,7 @@ export type PageStart = {
 };
 
 /** How many requests one save sends at most, the first included. */
-const MOST_REQUESTS = 3;
+export const MOST_REQUESTS = 3;
 
 /** The statuses whose body is an answer: the asks and Core's refusals. */
 const ANSWERS = [403, 409, 422];

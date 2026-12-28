@@ -7,6 +7,7 @@ import type {
   CollectionBlockUpdate,
   CollectionChangeOutcome,
   CollectionView,
+  CollectionItem,
   CollectionViewRun,
   FilterCondition,
   FilterGroup,
@@ -15,14 +16,15 @@ import type {
   ViewDates,
   ViewGroup,
   ViewLayout,
+  ViewRun,
   ViewSort,
 } from "@nido/core/fields-contract";
 import { isRecord } from "@nido/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { parentPath } from "@/lib/nest-path";
-import { apiGet } from "./api-client";
+import { apiGetLabelled } from "./api-client";
 import { isString } from "./api-guards";
-import { nestPath } from "./content-queries";
+import { keepReadings, nestPath, readItems } from "./content-queries";
 import {
   isArrayOf,
   isFieldChoice,
@@ -46,6 +48,13 @@ type ViewAsked = {
  * an item reads the view again.
  */
 export const collectionKeys = {
+  /** Every view of the Collection at `path`. */
+  views: (nestId: string, path: string): readonly ["nest", string, "collection", string] => [
+    "nest",
+    nestId,
+    "collection",
+    path,
+  ],
   view: (
     nestId: string,
     path: string,
@@ -179,11 +188,17 @@ export function isCollectionAnswer(value: unknown): value is CollectionAnswer {
   );
 }
 
+/** An item as a view shows it. `cut` says that some of its values didn't come in full. */
+export type ViewItem = CollectionItem & { cut?: boolean };
+
+/** A view run over its items, as the Web app shows it. */
+export type CollectionRun = Omit<CollectionViewRun, "run"> & { run: ViewRun<ViewItem> };
+
 /**
  * The view with each item's fields whole: the answer has the Collection's definitions once, which
  * its items then share.
  */
-function viewRunOf(answer: CollectionAnswer): CollectionViewRun {
+function viewRunOf(answer: CollectionAnswer): CollectionRun {
   const shared = new Map(answer.collection?.fields.map((field) => [field.name, field]));
   const items = answer.run.items.map((item) => ({
     ...item,
@@ -248,10 +263,13 @@ export function useCollectionView(
   if (asked.view !== null) query.view = asked.view;
   return useQuery({
     queryKey: collectionKeys.view(nestId, path, asked),
-    queryFn: async ({ signal }) =>
-      viewRunOf(
-        await apiGet(nestPath(nestId, "/items/collection", query), isCollectionAnswer, { signal }),
+    queryFn: ({ signal }) =>
+      readItems(
+        apiGetLabelled(nestPath(nestId, "/items/collection", query), isCollectionAnswer, {
+          signal,
+        }).then(({ body, label }) => ({ body: viewRunOf(body), label })),
       ),
+    structuralSharing: keepReadings,
     enabled,
   });
 }

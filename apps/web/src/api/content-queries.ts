@@ -138,7 +138,7 @@ export function useNest(nestId: string) {
 /**
  * Mark each object with the response's reading so we know which moves its paths already reflect.
  */
-async function readItems<T>(answer: Promise<Labelled<T>>): Promise<T> {
+export async function readItems<T>(answer: Promise<Labelled<T>>): Promise<T> {
   const { body, label } = await answer;
   return markRead(body, label);
 }
@@ -153,7 +153,7 @@ function markEach(answer: ItemsById): ItemsById {
  * Update the reading even when the cache reuses an unchanged item. When only the reading changes,
  * copy the outer object so previews render again and see the new reading. Reuse the items inside.
  */
-const keepReadings = (old: unknown, next: unknown) => {
+export const keepReadings = (old: unknown, next: unknown) => {
   const shared = replaceEqualDeep(old, next);
   const seen = readingOf(next as object);
   const renewed =

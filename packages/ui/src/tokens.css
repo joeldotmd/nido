@@ -547,6 +547,8 @@
   --surface-floating-blur: 12px;
   /* The faint ring around cards in place of a border. */
   --surface-ring: color-mix(in oklab, var(--foreground) 5%, transparent);
+  /* Beside a table column that stays in view while the others scroll under it. */
+  --pinned-column-shadow: 6px 0 8px -6px color-mix(in oklab, var(--foreground) 35%, transparent);
   --type-page-title: calc(2.5rem * var(--type-scale-content));
   --type-content-h1: calc(2rem * var(--type-scale-content));
   --type-content-h2: calc(1.5rem * var(--type-scale-content));
