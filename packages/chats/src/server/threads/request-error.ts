@@ -22,6 +22,7 @@ export type ChatsRequestErrorCode =
   | "not-enough-memory"
   | "dictation-stopped"
   | "transcription-failed"
+  | "too-many-dictations"
   | "invalid-request";
 
 /** A request about chats that can't be done. The message is the one the route answers with. */

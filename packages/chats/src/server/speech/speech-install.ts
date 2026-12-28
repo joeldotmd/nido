@@ -27,6 +27,7 @@ const StateSchema = z.object({
   decodes: z.record(z.string(), z.array(DecodeSchema)).default({}),
 });
 type State = z.infer<typeof StateSchema>;
+type SavedState = Omit<State, "version">;
 
 const keptDecodes = 20;
 
@@ -206,14 +207,13 @@ export class SpeechInstalls {
 
   /** Keeps the latest 20 timings for this model across dictations. */
   async keepDecodes(id: string, latest: readonly Decode[]): Promise<void> {
-    if (latest.length === 0 || !(await this.installed(id))) return;
-    await this.#changeState((state) => ({
-      ...state,
-      decodes: {
-        ...state.decodes,
-        [id]: [...(state.decodes[id] ?? []), ...latest].slice(-keptDecodes),
-      },
-    }));
+    if (latest.length === 0) return;
+    await this.#changeState(async (state) => {
+      // Check here because the model may have been removed while this write was queued.
+      if (!(await this.installed(id))) return null;
+      const decodes = [...(state.decodes[id] ?? []), ...latest].slice(-keptDecodes);
+      return { ...state, decodes: { ...state.decodes, [id]: decodes } };
+    });
   }
 
   /** Replays the latest event for each active install, then reports progress and outcomes. */
@@ -392,21 +392,24 @@ export class SpeechInstalls {
   /**
    * Treating an unreadable state.json as empty could clear the model in use
    * after a single failed read. Only a completed install can replace it.
+   * If state.json stays unreadable, remove the model and install it again.
+   * Installing an already installed model does nothing.
    */
   async #changeState(
-    change: (state: Omit<State, "version">) => Omit<State, "version">,
+    change: (state: SavedState) => SavedState | null | Promise<SavedState | null>,
     { replaceUnreadable = false } = {},
   ) {
     await inOrder(this.#places.state, async () => {
       const empty = { inUse: null, decodes: {} };
-      let saved: Omit<State, "version">;
+      let saved: SavedState;
       try {
         saved = (await readJsonFile(this.#places.state, StateSchema, stateVersion)) ?? empty;
       } catch {
         if (!replaceUnreadable) return;
         saved = empty;
       }
-      const state = change(saved);
+      const state = await change(saved);
+      if (state === null) return;
       const text = `${JSON.stringify({ version: stateVersion, ...state }, null, 2)}\n`;
       await writeTextFile(this.#places.state, text);
     });

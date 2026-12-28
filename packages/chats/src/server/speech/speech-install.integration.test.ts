@@ -298,3 +298,27 @@ test("replaces unreadable state.json only when an install finishes", async () =>
   await install(installs, otherModel);
   expect((await installs.inUse())?.id).toBe(otherModel);
 });
+
+test("keeps the last 20 timings per model, clears them on removal, and ignores late timings", async () => {
+  const installs = speechInstalls();
+  await install(installs);
+  await install(installs, otherModel);
+  const decodes = async () => JSON.parse(await readFile(places().state, "utf8")).decodes;
+  const timing = (ms: number) => ({ soundMs: 1_000, ms });
+  await installs.keepDecodes(
+    testModel,
+    Array.from({ length: 15 }, (_, at) => timing(at)),
+  );
+  await installs.keepDecodes(
+    testModel,
+    Array.from({ length: 10 }, (_, at) => timing(15 + at)),
+  );
+  await installs.keepDecodes(otherModel, [timing(1)]);
+  expect(await decodes()).toEqual({
+    [testModel]: Array.from({ length: 20 }, (_, at) => timing(5 + at)),
+    [otherModel]: [timing(1)],
+  });
+  await Promise.all([installs.remove(testModel), installs.keepDecodes(testModel, [timing(1)])]);
+  await installs.keepDecodes(testModel, [timing(1)]);
+  expect(await decodes()).toEqual({ [otherModel]: [timing(1)] });
+});

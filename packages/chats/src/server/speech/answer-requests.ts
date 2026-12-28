@@ -32,14 +32,14 @@ export async function answerRequests(load: () => Promise<Speech>): Promise<void>
     const request = SpeechRequestSchema.parse(JSON.parse(line));
     const { id, session } = request;
     try {
-      const segments = sessions.get(session) ?? new Segments(detector());
       let pieces: Float32Array[] = [];
       if (request.type === "sound") {
+        const segments = sessions.get(session) ?? new Segments(detector());
         sessions.set(session, segments);
         pieces = segments.add(samplesOf(request.sound));
       } else {
+        const last = request.type === "finish" ? sessions.get(session)?.finish() : null;
         sessions.delete(session);
-        const last = request.type === "finish" ? segments.finish() : null;
         if (last) pieces = [last];
       }
       const texts: string[] = [];
@@ -49,8 +49,8 @@ export async function answerRequests(load: () => Promise<Speech>): Promise<void>
         const text = await decode(piece);
         if (text) texts.push(text);
         decodes.push({
-          soundMs: (piece.length / sampleRate) * 1_000,
-          ms: performance.now() - started,
+          soundMs: tenths((piece.length / sampleRate) * 1_000),
+          ms: tenths(performance.now() - started),
         });
       }
       send({ type: "text", id, text: texts.join(" "), decodes });
@@ -60,6 +60,8 @@ export async function answerRequests(load: () => Promise<Speech>): Promise<void>
     }
   }
 }
+
+const tenths = (ms: number) => Math.round(ms * 10) / 10;
 
 function send(message: SpeechMessage): void {
   process.stdout.write(`${JSON.stringify(message)}\n`);

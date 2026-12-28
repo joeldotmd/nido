@@ -153,7 +153,12 @@ test("keeps the text so far and reports why dictation stopped", async () => {
   });
 
   const lost = await listening();
+  lost.speak();
+  lost.sent[0]!.answer.resolve({ text: "Before" });
   lost.lose();
+  await settle();
+  expect(lost.dictation.state).toMatchObject({ phase: "idle", text: "Before the end." });
+  expect(lost.calls).toContain("finish s");
   expect(lost.dictation.state.problem).toEqual({ kind: "microphone-lost" });
 
   const slow = await listening();
@@ -191,4 +196,17 @@ test("opens a new session after a long microphone prompt", async () => {
   expect(dictation.state.phase).toBe("listening");
   speak();
   expect(sent).toHaveLength(1);
+});
+
+test("sends audio buffered during model loading in requests of at most 30s", async () => {
+  const { dictation, session, permission, sent, speak } = setUp();
+  void dictation.start();
+  permission.resolve();
+  await settle();
+  for (let at = 0; at < 121; at += 1) speak();
+  session.resolve({ id: "s" });
+  await settle();
+  sent[0]!.answer.resolve({ text: "" });
+  await settle();
+  expect(sent.map(({ bytes }) => bytes)).toEqual([960_000, 8_000]);
 });

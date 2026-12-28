@@ -37,6 +37,7 @@ const errorStatus: Record<ChatsRequestErrorCode, number> = {
   "speech-model-not-installed": 409,
   "not-enough-memory": 409,
   "dictation-stopped": 409,
+  "too-many-dictations": 409,
   "transcription-failed": 409,
   "folder-not-found": 400,
   "too-large": 413,

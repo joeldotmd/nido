@@ -125,7 +125,12 @@ export class SpeechProcess {
     } catch {
       // The exit handler rejects all pending requests.
     }
-    return waiting.promise;
+    try {
+      return await waiting.promise;
+    } catch (error) {
+      running.sessions.delete(asked.session);
+      throw error;
+    }
   }
 
   /** Stops the process only if it has loaded `modelId`. */

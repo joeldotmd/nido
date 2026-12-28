@@ -65,3 +65,11 @@ test("drops canceled dictations and those that stop receiving audio", async () =
   expect(dropped).toEqual([canceled, silent]);
   expect(await codeOf(dictations.finish(silent))).toBe("dictation-stopped");
 });
+
+test("refuses a ninth dictation and allows another after cancellation", async () => {
+  const { dictations } = setUp();
+  const ids = await Promise.all(Array.from({ length: 8 }, () => dictations.start()));
+  expect(await codeOf(dictations.start())).toBe("too-many-dictations");
+  await dictations.cancel(ids[0]!);
+  expect(await codeOf(dictations.start())).toBeNull();
+});

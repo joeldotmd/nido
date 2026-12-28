@@ -11,6 +11,12 @@ const errorCodes: Record<SpeechErrorKind, ChatsRequestErrorCode> = {
   failed: "transcription-failed",
 };
 
+/**
+ * Each dictation uses memory in the speech process. Count starts toward the limit
+ * so a runaway client can't exhaust that memory with simultaneous requests.
+ */
+const mostOpen = 8;
+
 export type DictationsOptions = {
   process: Pick<SpeechProcess, "open" | "listen" | "finish" | "drop">;
   keepDecodes(modelId: string, decodes: readonly Decode[]): Promise<void>;
@@ -21,14 +27,23 @@ export type DictationsOptions = {
 /** All chats in a Home share the active speech model. */
 export class Dictations {
   readonly #open = new Map<string, ReturnType<typeof setTimeout> | undefined>();
+  #starting = 0;
 
   constructor(private readonly options: DictationsOptions) {}
 
   /** Waits for the active model to load before returning the dictation ID. */
   async start(): Promise<string> {
+    if (this.#open.size + this.#starting >= mostOpen) {
+      throw new ChatsRequestError("too-many-dictations", "Too many dictations.");
+    }
     const id = crypto.randomUUID();
-    await answered(this.options.process.open(id));
-    this.#open.set(id, undefined);
+    this.#starting += 1;
+    try {
+      await answered(this.options.process.open(id));
+      this.#open.set(id, undefined);
+    } finally {
+      this.#starting -= 1;
+    }
     this.#wait(id);
     return id;
   }

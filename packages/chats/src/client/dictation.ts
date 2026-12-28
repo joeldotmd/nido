@@ -81,8 +81,12 @@ export class Dictation {
     if (!run || this.#state.phase === "finishing") return this.#state.text;
     // Before the microphone opens, there's no recording to finish.
     if (!run.mic) return this.#end(run, null);
+    return this.#finish(run, null);
+  }
+
+  async #finish(run: Run, problem: DictationProblem | null): Promise<string> {
     this.#set({ phase: "finishing" });
-    await run.mic.stop();
+    await run.mic?.stop();
     await run.opening;
     while (this.#run === run && (run.sending || run.pieces.length > 0)) await this.#send(run);
     if (this.#run !== run || run.session === null) return this.#state.text;
@@ -91,7 +95,7 @@ export class Dictation {
       if (this.#run !== run) return this.#state.text;
       run.session = null;
       this.#add(text);
-      return this.#end(run, null);
+      return this.#end(run, problem);
     } catch (error) {
       return this.#end(run, { kind: "server", error });
     }
@@ -109,7 +113,10 @@ export class Dictation {
       const mic = await this.options.openMicrophone({
         onSound: (piece) => this.#hear(run, piece),
         onLost: () => {
-          if (this.#run === run) this.#end(run, { kind: "microphone-lost" });
+          if (this.#run !== run || this.#state.phase === "finishing") return;
+          // Transcribe the words since the last pause before reporting the disconnect.
+          if (run.mic) void this.#finish(run, { kind: "microphone-lost" });
+          else this.#end(run, { kind: "microphone-lost" });
         },
       });
       if (this.#run !== run) return void mic.stop();
