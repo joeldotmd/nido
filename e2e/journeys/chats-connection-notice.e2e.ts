@@ -66,9 +66,15 @@ test("the connection notice stays above the message box and Close hides it until
   await expect(settings).toBeHidden();
   await expect(notice).toHaveCount(0);
 
-  const answered = page.waitForResponse((response) => response.ok(), { timeout: 60_000 });
+  // The settings stream can return 200 before it sends its first event. Wait for a full JSON
+  // response so the page knows the API is back before we stop it again.
+  const answered = page.waitForResponse(
+    async (response) =>
+      response.ok() && Boolean((await response.headerValue("content-type"))?.includes("json")),
+    { timeout: 60_000 },
+  );
   await nido.startApi();
-  await answered;
+  await (await answered).finished();
   await nido.stopApi();
   await expect(notice).toBeVisible({ timeout: 30_000 });
   // Reconnecting removes Close while it has focus. The message box should get focus.
