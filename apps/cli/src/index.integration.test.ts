@@ -66,14 +66,17 @@ afterEach(async () => {
 });
 
 describe("nido in a folder with its own Bun files", () => {
-  test("runs nothing from the folder, and keeps its output and exit code", async () => {
+  test("runs nothing from the folder, and keeps its output", async () => {
     expect(await run(["settings", "get", "appearance.theme"])).toEqual({
       code: 0,
       stdout: '"nido-light"\n',
       stderr: "",
     });
-    expect((await run(["not-a-command"])).code).toBe(1);
     expect(folder.preloadRan()).toBe(false);
+  });
+
+  test("keeps the exit code of a command that fails", async () => {
+    expect((await run(["not-a-command"])).code).toBe(1);
   });
 
   test("still reads the shell's variables", async () => {
