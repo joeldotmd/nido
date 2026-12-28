@@ -263,6 +263,17 @@ export const fakeAgentScripts = {
       chunks: ["Every message ", "you send ", "in the demo ", "gets this ", "same reply."],
     },
   ],
+  /** Stream text for about 3s to measure how smoothly the chat displays it. */
+  stream: Array.from({ length: 100 }, (_, index): ScriptStep[] => [
+    {
+      type: "say",
+      chunks: [
+        `Part ${index + 1} of **this reply** `,
+        index % 10 === 9 ? "ends here.\n\n" : "goes on. ",
+      ],
+    },
+    { type: "wait", ms: 30 },
+  ]).flat(),
   /**
    * A reply in Markdown, cut mid-syntax as a stream cuts it: headings, lists, a quote, a wide
    * table, a code block, a line and a paragraph in Arabic.

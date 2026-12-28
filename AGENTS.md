@@ -54,6 +54,7 @@ _Refer to `.agents/rules/repo-structure.md` for package boundaries, exports, and
 | Journeys at every size    | `bun run test:e2e:all-sizes`                 |
 | Check your real Home      | `bun run check:real-home` (read-only)        |
 | Measure large Pages       | `bun run measure:large-page`                 |
+| Measure long chats        | `bun run measure:long-chat`                  |
 | Time Nest lists           | `bun run measure:lists` (read-only)          |
 | Time opening things       | `bun run measure:load`                       |
 | Check the demo answers    | `bun run demo-answers:check`                 |

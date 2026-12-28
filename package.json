@@ -35,6 +35,7 @@
     "test:e2e:all-sizes": "bun scripts/e2e.ts",
     "shots": "bun scripts/story-shots.ts",
     "shots:compare": "bun scripts/story-shots-compare.ts",
+    "measure:long-chat": "bun run build:web && bun e2e/measure/long-chat.measure.ts",
     "measure:large-page": "bun run build:web && bun e2e/measure/large-page.measure.ts",
     "measure:load": "bun run build:web && bun e2e/measure/load.measure.ts",
     "measure:lists": "bun e2e/measure/lists.measure.ts",
