@@ -231,6 +231,7 @@ export async function connectV1(
     protocolVersion: acp.PROTOCOL_VERSION,
     agent: info ? { name: info.name, title: info.title ?? null, version: info.version } : null,
     initializeAnswer: answer,
+    takesImages: offered?.promptCapabilities?.image ?? false,
     sessions: {
       resume: offered?.sessionCapabilities?.resume ?? false,
       load: offered?.loadSession ?? false,

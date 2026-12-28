@@ -1,11 +1,13 @@
 // The fake agent's program: `bun main.ts <script> [--v1-only] [--refuse-second-initialize]
-// [--sessions=<folder>] [--no-resume] [--no-load] [--prompt-picks-script] [--refuse-new-session=<how>]`. It speaks ACP over
+// [--sessions=<folder>] [--no-resume] [--no-load] [--prompt-picks-script] [--images]
+// [--refuse-new-session=<how>]`. It speaks ACP over
 // stdin and stdout, in the version the client asks for (1 or 2), or only in version 1 with
 // `--v1-only`, and plays the script in every turn. With `--prompt-picks-script`, a prompt that is
 // a script's name plays that script instead, so chats sharing the program can each play their own.
 // With `--sessions`, it saves its sessions in that folder and picks them up again;
 // `--no-resume` and `--no-load` take those ways away in version 1. With `--refuse-new-session`, it
 // refuses every new session in one of the ways Claude Code's adapter does (`newSessionRefusal`).
+// With `--images`, it tells the client it accepts images in prompts.
 // It exits when stdin closes, or with code
 // 64 for a script or flag it doesn't know. With `NIDO_FAKE_AGENT_TRACE=1`, it writes
 // each message's method and ID to stderr, so a stuck test can show how far a turn got.
@@ -78,6 +80,7 @@ const knownFlags = new Set([
   "--no-resume",
   "--no-load",
   "--prompt-picks-script",
+  "--images",
 ]);
 const [name = "", ...flags] = process.argv.slice(2);
 const valued = (flag: string) =>
@@ -97,6 +100,7 @@ if (!isFakeAgentScript(name)) {
   );
 } else {
   const script = fakeAgentScripts[name];
+  const images = flags.includes("--images");
   const steps = flags.includes("--prompt-picks-script")
     ? (prompt: string) => (isFakeAgentScript(prompt) ? fakeAgentScripts[prompt] : script)
     : script;
@@ -107,10 +111,12 @@ if (!isFakeAgentScript(name)) {
       resume: !flags.includes("--no-resume"),
       load: !flags.includes("--no-load"),
       refuseNewSession,
+      images,
     }),
   );
   // Without version 2, the router answers a version 2 `initialize` with version 1.
-  if (!flags.includes("--v1-only")) router.withV2(fakeAgentV2(steps, store, refuseNewSession));
+  if (!flags.includes("--v1-only"))
+    router.withV2(fakeAgentV2(steps, store, refuseNewSession, images));
   const connection = router.connect(traced(ndJsonStream(stdout, stdin)));
   await connection.closed;
   process.exit(0);
