@@ -1,24 +1,26 @@
 import type { ItemSummary } from "@nido/core/content-contract";
 import { useRouter } from "@tanstack/react-router";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { useContext } from "react";
 import { readPageDocument } from "@/api/content-queries";
 import type { ItemActions } from "../item-actions";
 import { useEntryFor, useTrashedPlace } from "../trash/trashed-place";
 import { WorkspaceContext } from "../workspace-context";
+import type { Blocks } from "./block-actions";
 import type { PageCopies } from "./page-copy";
+import type { WrittenAs } from "./page-edits";
 import { pageLinksOf } from "./use-page-links";
 
-/** Whether this browser can copy a Page: it has a clipboard that takes HTML as well as text. */
-const canCopyPages = () => "clipboard" in navigator && typeof ClipboardItem !== "undefined";
+/** Check whether the browser exposes both the clipboard and `ClipboardItem`. */
+export const canCopyPages = () => "clipboard" in navigator && typeof ClipboardItem !== "undefined";
 
 /**
- * Copies the Page `copies` will give: with its formatting, as HTML and as Markdown for apps that
- * take only text, or as its words only. The clipboard item is made at once, as the browser wants
- * it made while the menu's click still counts.
+ * Create the clipboard item during the click, before the browser stops treating the request as a
+ * user action. Include HTML and Markdown for Copy, or just the words for Copy as plain text.
  */
-function copyPage(copies: Promise<PageCopies>, as: "contents" | "plain-text"): void {
-  const blob = (type: string, write: (page: PageCopies) => string) =>
-    copies.then((page) => new Blob([write(page)], { type }));
+function write(copies: Promise<PageCopies>, as: "contents" | "plain-text"): void {
+  const blob = (type: string, read: (page: PageCopies) => string) =>
+    copies.then((page) => new Blob([read(page)], { type }));
   const item =
     as === "contents"
       ? new ClipboardItem({
@@ -28,6 +30,14 @@ function copyPage(copies: Promise<PageCopies>, as: "contents" | "plain-text"): v
       : new ClipboardItem({ "text/plain": blob("text/plain", (page) => page.plainText) });
   // A refused copy changes nothing, so there's nothing to undo or say.
   navigator.clipboard.write([item]).catch(() => undefined);
+}
+
+/** Copy the selected blocks as HTML and Markdown. */
+export function copyBlocks(doc: ProseMirrorNode, blocks: Blocks, writtenAs: WrittenAs): void {
+  write(
+    import("./page-copy").then(({ blockCopies }) => blockCopies(doc, blocks, writtenAs)),
+    "contents",
+  );
 }
 
 /**
@@ -52,7 +62,7 @@ export function usePageCopyActions(item: ItemSummary | null | undefined): ItemAc
       ),
     );
   return {
-    "copy-contents": { onSelect: () => copyPage(copies(), "contents") },
-    "copy-plain-text": { onSelect: () => copyPage(copies(), "plain-text") },
+    "copy-contents": { onSelect: () => write(copies(), "contents") },
+    "copy-plain-text": { onSelect: () => write(copies(), "plain-text") },
   };
 }

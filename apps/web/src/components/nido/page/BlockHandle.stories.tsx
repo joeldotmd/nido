@@ -185,7 +185,7 @@ export const Table: Story = {
       }
     });
     await userEvent.click(handle());
-    await expect(await names()).toEqual(["Move up", "Move down", "Duplicate", "Delete"]);
+    await expect(await names()).toEqual(["Move up", "Move down", "Copy", "Duplicate", "Delete"]);
     await expect(cell.closest("table")).toHaveClass("nido-picked-block");
   },
 };
@@ -196,7 +196,7 @@ export const Menu: Story = {
     const first = within(canvasElement).getByText(/We get the keys/);
     await point(canvasElement, first);
     await userEvent.click(handle());
-    await expect(await names()).toEqual(["Move up", "Move down", "Duplicate", "Delete"]);
+    await expect(await names()).toEqual(["Move up", "Move down", "Copy", "Duplicate", "Delete"]);
     await expect(await names(false)).toEqual(["Move up"]);
     await expect(first).toHaveClass("nido-picked-block");
   },
@@ -225,6 +225,7 @@ export const CalloutMenu: Story = {
       "Turn into quote",
       "Move up",
       "Move down",
+      "Copy",
       "Duplicate",
       "Delete",
     ]);

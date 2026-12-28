@@ -229,6 +229,15 @@ const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 const inApp = (value: unknown) =>
   typeof value === "string" && /^[/#]/u.test(value) && !value.startsWith("//") ? value : null;
 
+/** Turn the full address Copy gives a page's link back into its path, or its `#…` on the page. */
+function shownAddress({ attrs }: Mark): string | null {
+  const address = textOf(attrs.href);
+  const path = address.startsWith(`${location.origin}/`)
+    ? address.slice(location.origin.length)
+    : address;
+  return inApp(attrs.kind === "fragment" ? path.slice(path.indexOf("#")) : path);
+}
+
 /**
  * A pasted link as the Page keeps it, or null for one it can't keep: one with no address, one that
  * would run code or open a file, or a path that isn't from a Page. A link from another Page keeps
@@ -245,7 +254,7 @@ function keptLink(mark: Mark): Mark | null {
     if (raw === "") return null;
     return schema.mark("nidoLink", {
       kind: mark.attrs.kind === "external" ? "broken" : mark.attrs.kind,
-      href: inApp(mark.attrs.href),
+      href: shownAddress(mark),
       route: inApp(mark.attrs.route),
       path: mark.attrs.path,
       itemId: mark.attrs.itemId,

@@ -32,6 +32,8 @@ import {
   showsHandles,
 } from "./block-handle";
 import { turnIntoQuote } from "./callout-kinds";
+import type { WrittenAs } from "./page-edits";
+import { canCopyPages, copyBlocks } from "./use-page-copy";
 
 /** Keep the same block active while the pointer moves over its handle or menu. */
 const KEEPS_HOVER = '[data-nido-block-handle], [data-nido-table-handle], [role="menu"]';
@@ -42,8 +44,11 @@ type BlockAction = {
   variant?: "destructive";
   /** Hide actions for other block types. Disable actions that apply but can't run here. */
   only?: string;
-  run: (state: EditorState, blocks: Blocks) => Transaction | null;
-};
+} & (
+  | { run: (state: EditorState, blocks: Blocks) => Transaction | null }
+  /** Copy to the clipboard without editing the page. */
+  | { copies: true }
+);
 
 /** Menu groups in display order. */
 const GROUPS: BlockAction[][] = [
@@ -72,7 +77,10 @@ const GROUPS: BlockAction[][] = [
       run: (state, blocks) => moveBlocks(state, blocks, "down"),
     },
   ],
-  [{ label: "Duplicate", icon: "ui.block.duplicate", run: duplicateBlocks }],
+  [
+    { label: "Copy", icon: "ui.action.copy", copies: true },
+    { label: "Duplicate", icon: "ui.block.duplicate", run: duplicateBlocks },
+  ],
   [{ label: "Delete", icon: "ui.block.delete", variant: "destructive", run: deleteBlocks }],
 ];
 
@@ -86,7 +94,10 @@ function rowsFor(state: EditorState, blocks: Blocks): Row[][] {
   return GROUPS.map((group) =>
     group
       .filter(({ only }) => only === undefined || only === kind)
-      .map((action) => ({ action, offered: action.run(state, blocks) !== null })),
+      .map((action) => ({
+        action,
+        offered: "copies" in action ? canCopyPages() : action.run(state, blocks) !== null,
+      })),
   ).filter((group) => group.length > 0);
 }
 
@@ -105,7 +116,14 @@ const same = (one: Shown | null, other: Shown | null) =>
  * it through external edits. Close the menu if the block disappears or can no longer be identified.
  * Hide handles on touch screens, on read-only pages, and beside unresolved edits.
  */
-export function BlockHandle({ editor }: { editor: Editor }) {
+export function BlockHandle({
+  editor,
+  writtenAs = () => undefined,
+}: {
+  editor: Editor;
+  /** Look up the original Markdown for an unchanged block. */
+  writtenAs?: WrittenAs;
+}) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [open, setOpen] = useState(false);
   /** The menu's rows, kept while it closes. */
@@ -180,7 +198,9 @@ export function BlockHandle({ editor }: { editor: Editor }) {
   };
   const run = (action: BlockAction) => {
     const blocks = pickedBlocks(editor.state);
-    if (blocks !== null) changeBlocks(editor, action.run, blocks);
+    if (blocks === null) return;
+    if ("copies" in action) copyBlocks(editor.state.doc, blocks, writtenAs);
+    else changeBlocks(editor, action.run, blocks);
   };
   return createPortal(
     <div
