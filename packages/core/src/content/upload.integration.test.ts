@@ -485,7 +485,7 @@ describe("uploading", () => {
     expect(error).toBeInstanceOf(UploadError);
     expect(error).toMatchObject({
       code: "upload-clash",
-      message: "Unable to upload: `report.pdf` is already taken.",
+      message: "Unable to upload: “report.pdf” is already taken.",
       clashes: [{ name: "report.pdf", existing: "file", keepBothName: "report (2).pdf" }],
     });
     expect(await read("docs/report.pdf")).toBe("old report");
@@ -701,7 +701,7 @@ describe("uploading", () => {
       const error = await failure(upload({ folder: "docs" }, { "a.txt": "a", ...files }));
       expect(error).toMatchObject({ code: "protected" });
       expect(error).toMatchObject({
-        message: expect.stringMatching(/^Unable to write in `\.(git|nido)`: `docs\//u),
+        message: expect.stringMatching(/^Unable to write in “\.(git|nido)”: `docs\//u),
       });
     }
     expect(await failure(upload({ folder: ".git" }, { "a.txt": "a" }))).toMatchObject({
@@ -814,7 +814,7 @@ describe("uploading", () => {
     const error = await failure(receiveUpload(nest, plan, oneGoesMissing(), byApi));
     expect(error).toMatchObject({
       code: "upload-incomplete",
-      message: "Unable to upload `b.txt`: 2 of 3 items landed",
+      message: "Unable to upload “b.txt”: 2 of 3 items landed",
       items: [
         { name: "a.txt", path: "docs/a.txt", outcome: "created" },
         { name: "report.pdf", path: "docs/report.pdf", outcome: "replaced" },

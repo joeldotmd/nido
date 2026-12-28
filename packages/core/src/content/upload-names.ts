@@ -74,7 +74,7 @@ export class UploadIncompleteError extends Error {
     readonly failed: UploadFailedItem[],
   ) {
     const landed = items.filter((item) => item.outcome !== "cancelled").length;
-    const names = failed.map((item) => `\`${item.name}\``).join(", ");
+    const names = failed.map((item) => `“${item.name}”`).join(", ");
     super(`Unable to upload ${names}: ${landed} of ${landed + failed.length} items landed`);
     this.name = "UploadIncompleteError";
   }

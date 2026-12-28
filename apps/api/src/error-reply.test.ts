@@ -95,7 +95,7 @@ describe("errorReply", () => {
       body: {
         error: {
           code: "upload-incomplete",
-          message: "Unable to upload `photos`: 1 of 2 items landed",
+          message: "Unable to upload “photos”: 1 of 2 items landed",
           upload: {
             items: [{ name: "a.txt", path: "docs/a.txt", outcome: "created" }],
             failed: [{ name: "photos", reason: "disk-full", code: "ENOSPC" }],

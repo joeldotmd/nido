@@ -112,7 +112,7 @@ export const LoadingNestTop: Story = {
     await expect(
       within(canvasElement).getByRole("heading", { level: 1, name: "Personal" }),
     ).toBeVisible();
-    await expectStatus(canvasElement, "Loading Personal");
+    await expectStatus(canvasElement, "Loading “Personal”");
   },
 };
 
@@ -204,7 +204,7 @@ export const LoadingContentsNameKnown: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("link", { name: "resources" })).toBeVisible();
     await expect(canvas.getByRole("heading", { level: 1, name: "samples" })).toBeVisible();
-    await expectStatus(canvasElement, "Loading samples");
+    await expectStatus(canvasElement, "Loading “samples”");
   },
 };
 
@@ -217,7 +217,7 @@ export const LoadingPageNameKnown: Story = {
     await expect(within(crumbs).getByText("Syntax Tour")).toHaveAttribute("aria-current", "page");
     // Nothing above the Page until it's in: its title comes with it.
     await expect(within(canvasElement).queryByRole("heading")).toBeNull();
-    await expectStatus(canvasElement, "Loading Syntax Tour");
+    await expectStatus(canvasElement, "Loading “Syntax Tour”");
   },
 };
 
@@ -232,7 +232,7 @@ export const LoadingPreviewNameKnown: Story = {
     await expect(
       within(canvasElement).getByRole("heading", { level: 1, name: "sample.pdf" }),
     ).toHaveClass("sr-only");
-    await expectStatus(canvasElement, "Loading sample.pdf");
+    await expectStatus(canvasElement, "Loading “sample.pdf”");
   },
 };
 
@@ -241,6 +241,6 @@ export const LoadingSourceNameKnown: Story = {
   decorators: [withTab({ label: "script.ts", kind: "file", path: "resources/samples/script.ts" })],
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByRole("link", { name: "samples" })).toBeVisible();
-    await expectStatus(canvasElement, "Loading script.ts");
+    await expectStatus(canvasElement, "Loading “script.ts”");
   },
 };

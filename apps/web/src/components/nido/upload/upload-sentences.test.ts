@@ -68,8 +68,8 @@ describe("upload sentences", () => {
       "1 of 2 items uploaded.",
     );
     expect(failureMessages(failed, "Personal")).toEqual([
-      "A folder named `notes` already exists in `Docs/photos`.",
-      "A folder named `map` already exists in `Docs/photos/trip`.",
+      "A folder named “notes” already exists in `Docs/photos`.",
+      "A folder named “map” already exists in `Docs/photos/trip`.",
     ]);
     expect(incomplete(["photos"], [], [{ name: "photos", reason: "folder-in-place" }], kinds)).toBe(
       "The upload didn't finish. A folder already has the same name as a file in “photos”.",
@@ -129,7 +129,7 @@ describe("upload sentences", () => {
   it("names a single oversized file and preserves a specific size limit from the server", () => {
     const refused = (details: { code: string; message?: string } | null) =>
       new ApiError("refused", 413, details, "Request refused.");
-    expect(uploadError(refused(null), "report.pdf")).toBe("`report.pdf` is too large to upload.");
+    expect(uploadError(refused(null), "report.pdf")).toBe("“report.pdf” is too large to upload.");
     expect(uploadError(refused(null), null)).toBe("This upload is too large.");
     const invalid = { code: "invalid-request", message: "Invalid request." };
     expect(uploadError(refused(invalid), null)).toBe("This upload is too large.");
@@ -159,8 +159,8 @@ describe("upload sentences", () => {
       uploadError(new ApiError(status >= 500 ? "server" : "refused", status, error, ""), null);
     const because = (reason: UploadRefusal["reason"], path: string) =>
       refused({ code: "invalid-upload", message: "Core.", uploadRefusal: { reason, path } });
-    expect(because("protected", ".nido")).toBe("You can't upload files to `.nido`.");
-    expect(because("no-free-name", "a")).toBe("No name is available for another copy of `a`.");
+    expect(because("protected", ".nido")).toBe("You can't upload files to “.nido”.");
+    expect(because("no-free-name", "a")).toBe("No name is available for another copy of “a”.");
     expect(because("invalid-path", "docs/a")).toBe("`docs/a` isn't a valid upload path.");
     expect(refused({ code: "item-gone", message: "Gone." }, 404)).toBe(
       "The upload folder couldn't be found.",
