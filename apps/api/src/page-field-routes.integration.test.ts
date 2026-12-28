@@ -650,6 +650,33 @@ describe("POST /v1/nests/:nestId/items/fields/change", () => {
     }
   });
 
+  test("renames and deletes a choice of a page's own field, its value included", async () => {
+    const field = "    mood: {type: single-choice, choices: [{name: Calm}, {name: Busy}]}\n";
+    const text = TRIP.replace("booked: true\n", "booked: true\nmood: Calm\n").replace(
+      "    budget: {type: number}\n",
+      `    budget: {type: number}\n${field}`,
+    );
+    await writeFile(join(nest.path, "Trip/page.md"), text);
+    const send = async (change: object) =>
+      post("change", {
+        path: "Trip",
+        revision: revisionOf(await read("Trip/page.md")),
+        change: { name: "mood", ...change },
+      });
+    expect((await send({ kind: "rename-choice", choice: "Calm", to: "Quiet" })).statusCode).toBe(
+      200,
+    );
+    expect(await read("Trip/page.md")).toContain("\nmood: Quiet\n");
+    expect((await send({ kind: "remove-choice", choice: "Quiet" })).statusCode).toBe(200);
+    expect(await read("Trip/page.md")).not.toContain("Quiet");
+    const gone = await send({ kind: "remove-choice", choice: "Quiet" });
+    expect(gone.statusCode).toBe(422);
+    expect(gone.json<PageFieldChangeOutcome>()).toEqual({
+      status: "refused",
+      reason: "no-such-choice",
+    });
+  });
+
   test("refuses a name another field has, and a field the Collection defines", async () => {
     const trip = await post("change", {
       path: "Trip",
@@ -679,6 +706,8 @@ describe("POST /v1/nests/:nestId/items/fields/change", () => {
       { kind: "rename", name: "budget" },
       { kind: "show", name: "budget", show: "sometimes" },
       { kind: "choices", name: "budget", choices: [{ name: "a", group: "later" }] },
+      { kind: "rename-choice", name: "budget", choice: "a" },
+      { kind: "remove-choice", name: "budget" },
     ]) {
       const response = await post("change", { path: "Trip", revision, change });
       expect(response.statusCode, JSON.stringify(change)).toBe(400);

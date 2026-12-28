@@ -33,7 +33,11 @@ import { readWebListSettings } from "./web-settings.js";
 /** Limit recursive filter validation to eight levels, counting the outer group as level one. */
 export const MAX_FILTER_DEPTH = 8;
 
-type CollectionChangeBody = StartedFrom & { change: CollectionChange };
+type CollectionChangeBody = StartedFrom & {
+  change: CollectionChange;
+  /** Set to true after the user confirms removal of the choice from affected items. */
+  removeFromItems?: boolean;
+};
 
 /**
  * After a view rename or removal, `blocks` reports whether the scan succeeded
@@ -152,7 +156,7 @@ const changeBodySchema = {
   type: "object",
   additionalProperties: false,
   required: ["path", "revision", "change"],
-  properties: { ...startedFrom, change: changeSchema },
+  properties: { ...startedFrom, change: changeSchema, removeFromItems: { type: "boolean" } },
 };
 
 /** A refused settings change can still leave a newly assigned page ID in the file. */
@@ -188,6 +192,11 @@ type CollectionSettingsRoutesOptions = {
  * Renaming or removing a field updates items visible under the Web app's
  * hidden-file settings. On 409 items-read-only, retry with saveAnyway
  * to include the listed items.
+ *
+ * Renaming a choice updates visible items that use it. If any visible items
+ * use a choice marked for deletion, the route returns 409 items-have-choice
+ * with their paths and writes nothing. After confirmation, retry with
+ * removeFromItems set to true.
  *
  * Renaming or removing a view updates matching Collection blocks on the
  * Collection page in the same write. The response reports updates to
@@ -229,7 +238,12 @@ export async function registerCollectionSettingsRoutes(
       changeCollection(
         nest.rootPath,
         body.path,
-        { ...start, writeAnyway: body.saveAnyway, change: body.change },
+        {
+          ...start,
+          writeAnyway: body.saveAnyway,
+          removeFromItems: body.removeFromItems,
+          change: body.change,
+        },
         {
           hidden,
           // Each item's rewrite waits for that item's other writes, as its value saves do.

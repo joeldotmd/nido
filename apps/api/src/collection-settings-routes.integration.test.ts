@@ -259,6 +259,40 @@ describe("POST /v1/nests/:nestId/items/collection/change", () => {
     expect(await read("Tasks/page.md")).toBe(TASKS);
   });
 
+  test("renames a choice in the Collection and in each item that has it", async () => {
+    const renamed = await changeTasks({
+      kind: "field",
+      change: { kind: "rename-choice", name: "status", choice: "Done", to: "Finished" },
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.outcome).toMatchObject({ status: "saved", skipped: [] });
+    expect(await read("Tasks/page.md")).toContain("{name: Finished, group: done}");
+    expect(await read("Tasks/write-docs.md")).toContain("status: Finished");
+    expect(await read("Tasks/fix-login.md")).toBe(FIX_LOGIN);
+  });
+
+  test("asks before deleting a choice items have, then takes it out of them", async () => {
+    const remove = {
+      kind: "field",
+      change: { kind: "remove-choice", name: "status", choice: "Done" },
+    };
+    const asked = await changeTasks(remove);
+    expect(asked.status).toBe(409);
+    expect(asked.outcome).toEqual({ status: "items-have-choice", paths: ["Tasks/write-docs.md"] });
+    expect(await read("Tasks/page.md")).toBe(TASKS);
+    const response = await change({
+      path: "Tasks",
+      revision: revisionOf(TASKS),
+      change: remove,
+      removeFromItems: true,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(await read("Tasks/page.md")).not.toContain("Done");
+    expect(await read("Tasks/write-docs.md")).not.toContain("status");
+    const gone = await changeTasks(remove);
+    expect(gone.outcome).toMatchObject({ status: "saved" });
+  });
+
   test("renames a field in the Collection and in each item the Web app shows", async () => {
     const renamed = await changeTasks({
       kind: "field",
