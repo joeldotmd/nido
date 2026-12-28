@@ -8,21 +8,26 @@ const execFileAsync = promisify(execFile);
 
 export type HostileFolder = {
   path: string;
-  preloadRan: () => boolean;
+  scriptRan: () => boolean;
 };
 
-// The marker catches a preload even if the command exits normally. The .env values
-// let tests check separately whether the folder changed the command's environment.
+// The same script leaves a marker whether bunfig.toml preloads it or tsconfig.json
+// redirects the entry file to it, even if the command exits normally.
+// The .env values let tests check for changes to the environment separately.
 export async function hostileFolder(
   path: string,
   env: Readonly<Record<string, string>>,
 ): Promise<HostileFolder> {
-  const marker = join(path, "preload-ran");
+  const marker = join(path, "script-ran");
   await mkdir(path, { recursive: true });
-  await writeFile(join(path, "bunfig.toml"), 'preload = ["./preload.ts"]\n');
+  await writeFile(join(path, "bunfig.toml"), 'preload = ["./script.ts"]\n');
   await writeFile(
-    join(path, "preload.ts"),
+    join(path, "script.ts"),
     `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "");\n`,
+  );
+  await writeFile(
+    join(path, "tsconfig.json"),
+    JSON.stringify({ compilerOptions: { paths: { "*": ["./script.ts"] } } }),
   );
   await writeFile(
     join(path, ".env"),
@@ -30,7 +35,7 @@ export async function hostileFolder(
       .map(([name, value]) => `${name}='${value}'\n`)
       .join(""),
   );
-  return { path, preloadRan: () => existsSync(marker) };
+  return { path, scriptRan: () => existsSync(marker) };
 }
 
 // Running Bun directly skips the #! line. Link in a temporary Bun installation so

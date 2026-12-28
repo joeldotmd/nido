@@ -1,7 +1,10 @@
-#!/usr/bin/env -S bun --no-env-file --config=/dev/null\c\nul
-// Bun reads bunfig.toml and .env files before this code runs, so we have to opt out here.
-// On Linux and macOS, env -S stops at \c, leaving /dev/null. On Windows, Bun's link shim
-// passes the whole path through, and the final \nul still opens the null device.
+#!/usr/bin/env -S bun --no-env-file --tsconfig-override=/dev/null --config=/dev/null\c --config=nul --tsconfig-override=nul --conditions=" --config=/dev/null --tsconfig-override=/dev/null --conditions="
+// Bun can load scripts and change the environment before this code runs.
+// Bun uses the last value of each flag. The two config flags must both name the null device.
+// Linux gives env -S the whole line. It stops at \c, leaving the first /dev/null pair.
+// macOS splits at spaces before env runs. Quotes and \c are literal, so the last /dev/null pair wins.
+// On Windows, Bun's link treats the quoted text as one --conditions value, leaving the nul pair.
+// --conditions only holds the quotes. No package uses that condition.
 import { isDaemonInstalled, moveDaemonToHome } from "@nido/daemon";
 import { createCli } from "./cli";
 import { contentAssess } from "./commands/content-adoption";

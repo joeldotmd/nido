@@ -72,7 +72,7 @@ describe("nido in a folder with its own Bun files", () => {
       stdout: '"nido-light"\n',
       stderr: "",
     });
-    expect(folder.preloadRan()).toBe(false);
+    expect(folder.scriptRan()).toBe(false);
   });
 
   test("keeps the exit code of a command that fails", async () => {

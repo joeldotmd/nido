@@ -167,7 +167,7 @@ export function superviseChatsService(
     let started: ChildProcess;
     try {
       // A relative --home depends on the monitor's working folder. Keep that folder,
-      // but tell Bun to ignore its bunfig.toml and .env files.
+      // but tell Bun to ignore local configuration and .env files.
       started = spawn(program, [...ignoreFolderFlags(), ...args], {
         env: launch.env,
         // Not the monitor's stderr: once the monitor that started it exits, writing there would

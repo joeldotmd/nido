@@ -160,7 +160,7 @@ describe("superviseChatsService", () => {
     } finally {
       process.chdir(previous);
     }
-    expect(folder.preloadRan()).toBe(false);
+    expect(folder.scriptRan()).toBe(false);
   });
 
   test("starts it again after a crash", async () => {

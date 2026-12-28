@@ -156,7 +156,7 @@ writeFileSync(${JSON.stringify(started)}, JSON.stringify([process.argv[2], proce
       const [program, args] = serviceProgram(plan.content, targetPath);
       await execFileAsync(program, args, { cwd: folder.path });
       expect(JSON.parse(await readFile(started, "utf8"))).toEqual(["run", null]);
-      expect(folder.preloadRan()).toBe(false);
+      expect(folder.scriptRan()).toBe(false);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

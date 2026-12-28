@@ -75,7 +75,7 @@ describe("nido-daemon commands", () => {
         stdout: "Background monitor: Not installed\n",
         stderr: "",
       });
-      expect(folder.preloadRan()).toBe(false);
+      expect(folder.scriptRan()).toBe(false);
     } finally {
       await rm(base, { recursive: true, force: true });
     }
