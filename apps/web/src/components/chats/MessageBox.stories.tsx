@@ -206,8 +206,12 @@ export const ControlsInUse: Story = {
     await userEvent.click(box(canvasElement));
     const picker = await within(canvasElement).findByRole("button", { name: "Picker" });
     const rect = (element: Element) => element.getBoundingClientRect();
+    const sendButton = within(canvasElement).getByRole("button", { name: "Send" });
+    // Send briefly sits one row lower as the box opens. Measuring then can put
+    // the click outside the box.
+    await waitFor(() => expect(rect(picker).top).toBe(rect(sendButton).top));
     const leading = rect(within(canvasElement).getByRole("button", { name: "Leading" }));
-    const send = rect(within(canvasElement).getByRole("button", { name: "Send" }));
+    const send = rect(sendButton);
     // The wide gap belongs between Picker and Send.
     await expect(rect(picker).left - leading.right).toBeLessThan(10);
     await expect(send.left - rect(picker).right).toBeGreaterThan(50);
