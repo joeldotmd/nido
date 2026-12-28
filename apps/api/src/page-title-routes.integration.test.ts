@@ -133,18 +133,19 @@ describe("POST /v1/nests/:nestId/items/title", () => {
     expect((await retitle(path, "Trip Plan")).json()).toMatchObject({ path: "Trip_Plan" });
   });
 
-  test("answers each refusal as its own sentence, and changes nothing", async () => {
+  test("a title another page has is saved, and the answer has the numbered path", async () => {
     await create("Notes");
+    const path = await create();
+    const reply = await retitle(path, "Notes");
+    expect(reply.statusCode).toBe(200);
+    expect(reply.json()).toMatchObject({ path: "notes-2", moved: true });
+    expect(await fileText("notes-2")).toContain("title: Notes\n");
+  });
+
+  test("answers each refusal as its own sentence, and changes nothing", async () => {
     const path = await create();
     await writeFile(join(nest.path, "loose.md"), "# Loose\n");
     const cases: [string, string, number, string, string][] = [
-      [
-        path,
-        "Notes",
-        409,
-        "name-taken",
-        "Unable to rename `untitled`: an item named `notes` already exists in this folder",
-      ],
       [path, "  ", 400, "empty-title", "Unable to rename `untitled`: the title is empty"],
       [
         path,

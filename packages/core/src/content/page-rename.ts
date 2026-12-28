@@ -9,10 +9,12 @@ import { resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { readPageTitleAndName, retitlePage } from "./page-retitle.js";
 import {
   DEFAULT_PAGE_NAMING,
+  freePageName,
   isReservedName,
   nameFromTitle,
   type PageNaming,
 } from "./page-names.js";
+import type { TitleAndName } from "./page-title-write.js";
 import { executeContentTransfer, planContentTransfer } from "./transfer.js";
 import type { ContentTransferConflict, TransferAuthority } from "./transfer-types.js";
 
@@ -61,9 +63,9 @@ function moveMessage(path: string, conflict: ContentTransferConflict | undefined
 }
 
 /**
- * Save the trimmed title and derive the folder name with `nameFromTitle`. Keep the folder and saved
- * name if the names match ignoring case. Refuse taken names without numbering them. Use `nido move`
- * to rename a standalone Markdown file.
+ * Trim the title and use `nameFromTitle` to name the folder. A change in capitalization alone
+ * leaves the folder name unchanged. If the name is taken, add the next available number to
+ * the folder name only. Use `nido move` to rename a standalone Markdown file.
  */
 export async function renamePage(
   nestRoot: string,
@@ -116,7 +118,7 @@ export async function renamePage(
       `Unable to rename \`${path}\`: the page title couldn't be updated`,
     );
   if (saved === null) throw cantEdit();
-  const retitle = (next: { title: string; name: string | null }) =>
+  const retitle = (next: TitleAndName) =>
     retitlePage(nestRoot, folder.relativePath, next, options).catch(() => {
       throw cantEdit();
     });
@@ -130,51 +132,88 @@ export async function renamePage(
     return { path: folder.relativePath, changeId: record.id, moved: false };
   }
 
-  const parent = posix.dirname(folder.relativePath);
-  const target = parent === "." ? name : posix.join(parent, name);
   if (isReservedName(name)) {
     throw new PageRenameError(
       "reserved-name",
       `Unable to rename \`${path}\`: \`${name}\` is a reserved name on Windows`,
     );
   }
-  if (await fs.stat(posix.join(nestRoot, target))) {
-    throw new PageRenameError(
-      "name-taken",
-      `Unable to rename \`${path}\`: an item named \`${name}\` already exists in this folder`,
+  const parent = posix.dirname(folder.relativePath);
+  // A Nest can move to a case-insensitive disk, so treat Notes and notes as the same name.
+  const sameKey = (other: string) => other.normalize("NFC").toLowerCase();
+  // Skip names that other items claimed after we read the directory.
+  const lost = new Set<string>();
+  for (;;) {
+    const listed = new Set((await fs.readdir(posix.join(nestRoot, parent))).map(sameKey));
+    // Count the current folder name as available so the page can reuse its number.
+    listed.delete(sameKey(current));
+    const free = await freePageName(
+      name,
+      async (candidate) => listed.has(sameKey(candidate)) || lost.has(sameKey(candidate)),
+      naming,
     );
-  }
-
-  const record = await retitle({ title: typed, name });
-  // Try to restore the previous title if the move is blocked or rolls back.
-  let keepTitle = false;
-  try {
-    const plan = await planContentTransfer("move", nestRoot, folder.relativePath, nestRoot, target);
-    if (plan.status !== "ready") {
+    if (free === null) {
       throw new PageRenameError(
-        plan.conflicts[0]?.code === "target-exists" ? "name-taken" : "move-failed",
-        moveMessage(path, plan.conflicts[0]),
+        "name-taken",
+        `Unable to rename \`${path}\`: no folder name was available after trying numbers 2 through 9999`,
       );
     }
-    const result = await executeContentTransfer(plan, {
-      confirmed: true,
-      planId: plan.id,
-      authority: options.authority,
-      retitleId: record.id,
-    });
-    if (result.status === "blocked") {
-      throw new PageRenameError("move-failed", moveMessage(path, result.conflicts[0]));
+    if (sameKey(free) === sameKey(current)) {
+      const record = await retitle({ title: typed, name: saved.name });
+      return { path: folder.relativePath, changeId: record.id, moved: false };
     }
-    if (result.status !== "complete") {
-      // Keep the new title if recovery still needs to finish the move.
-      keepTitle = result.recovery !== "rolled-back";
+    const target = parent === "." ? free : posix.join(parent, free);
+    const renamed = await moveWithTitle(target, { title: typed, name: free }, saved);
+    if (renamed !== null) return renamed;
+    lost.add(sameKey(free));
+  }
+
+  /**
+   * Save the title, then move the folder to `target`. Return null only if another item took
+   * that path and we restored the original title. The caller can then try the next number.
+   */
+  async function moveWithTitle(
+    target: string,
+    next: TitleAndName,
+    before: TitleAndName,
+  ): Promise<PageRenameResult | null> {
+    const record = await retitle(next);
+    // Restore the old title if the move is blocked or rolled back.
+    let keepTitle = false;
+    let targetTaken = false;
+    try {
+      const plan = await planContentTransfer(
+        "move",
+        nestRoot,
+        folder.relativePath,
+        nestRoot,
+        target,
+      );
+      const result = await executeContentTransfer(plan, {
+        confirmed: true,
+        planId: plan.id,
+        authority: options.authority,
+        retitleId: record.id,
+      });
+      if (result.status === "complete") return { path: target, changeId: result.id, moved: true };
+      // Recovery needs the new title to finish an interrupted move.
+      keepTitle = result.status === "interrupted" && result.recovery !== "rolled-back";
+      // A blocked or rolled-back move leaves nothing at the target.
+      // If the path exists now, another item took it.
+      targetTaken = !keepTitle && (await fs.stat(posix.join(nestRoot, target))) !== null;
+      if (result.status === "blocked") {
+        throw new PageRenameError("move-failed", moveMessage(path, result.conflicts[0]));
+      }
       throw new PageRenameError("move-failed", `Unable to rename \`${path}\`: ${result.message}`);
+    } catch (error) {
+      if (keepTitle) throw error;
+      const restored = await retitlePage(nestRoot, folder.relativePath, before, options).then(
+        () => true,
+        () => false,
+      );
+      // Restore the original title before retrying so undo returns to that title.
+      if (targetTaken && restored) return null;
+      throw error;
     }
-    return { path: target, changeId: result.id, moved: true };
-  } catch (error) {
-    if (!keepTitle) {
-      await retitlePage(nestRoot, folder.relativePath, saved, options).catch(() => undefined);
-    }
-    throw error;
   }
 }
