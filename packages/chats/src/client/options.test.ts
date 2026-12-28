@@ -88,9 +88,9 @@ test("sends only the model and effort to the selected chat", async () => {
 
 test.each([
   ["Default (recommended)", "Default"],
-  ["Sonnet", "Sonnet"],
-  ["GPT (mini) fast", "GPT (mini) fast"],
-  ["(preview)", "(preview)"],
+  ["Default (Recommended)", "Default"],
+  ["Opus (1M context)", "Opus (1M context)"],
+  ["(recommended)", "(recommended)"],
 ])("shows %s as %s on the model button", (name, short) => {
   expect(shortModelName(name)).toBe(short);
 });

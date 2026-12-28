@@ -37,9 +37,12 @@ export function currentModel(options: AgentOptionsAnswer, chosen: string | null)
   return listed(chosen) ?? listed(options.model);
 }
 
-/** Omits trailing text in parentheses on the model button unless that would leave it blank. */
+/**
+ * The button omits only a trailing "(recommended)", regardless of case.
+ * Other text in parentheses may be the only difference between two models.
+ */
 export function shortModelName(name: string): string {
-  return name.replace(/\s*\([^()]*\)\s*$/, "") || name;
+  return name.replace(/\s+\(recommended\)\s*$/i, "");
 }
 
 /** Keeps the effort level only if the new model explicitly lists it. */
