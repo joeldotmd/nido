@@ -8,7 +8,7 @@ const PROBLEM_TEXT: Record<SignInProblem["kind"], string> = {
   "wrong-link": "The link didn't work. Get a new code below.",
   "wrong-code": "That code didn't work. Please try again.",
   "too-many-tries": "Too many tries. Try again in 1 minute.",
-  unavailable: "The server didn't confirm your sign-in.",
+  unavailable: "Unable to sign in.",
 };
 
 type SignInPageProps = {

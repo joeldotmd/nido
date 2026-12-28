@@ -60,7 +60,7 @@ export async function registerSignInRoutes(app: FastifyInstance, access: Access)
         return reply.code(403).send({
           error: {
             code: "other-address",
-            message: "Unable to verify that this request came from the Web app.",
+            message: "Request refused.",
           },
         });
       }

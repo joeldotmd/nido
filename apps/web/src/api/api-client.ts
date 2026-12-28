@@ -81,13 +81,17 @@ async function requestLabelled<T>(
   }
   const body: unknown = await response.json().catch(() => undefined);
   return {
-    body: checkedAnswer(response.status, body, guard, answers),
+    body: checkedAnswer(path, response.status, body, guard, answers),
     label: response.headers.get("nido-move-count"),
   };
 }
 
-/** The answer's `body` once `guard` accepts it, or an `ApiError` that says why not. */
+/**
+ * Fetch and upload responses share the same sign-in checks.
+ * Returns the validated body or throws an `ApiError`.
+ */
 function checkedAnswer<T>(
+  path: string,
   status: number,
   body: unknown,
   guard: Guard<T>,
@@ -99,14 +103,15 @@ function checkedAnswer<T>(
     apiConnection.report("unreachable");
     throw new ApiError("unreachable", status, null, "Unable to connect to the server.");
   }
-  if (response.status === 401 && details?.code === NOT_SIGNED_IN) {
+  if (status === 401 && details?.code === NOT_SIGNED_IN) {
     signInState.refused();
     apiConnection.report("unreachable");
-    throw new ApiError("unreachable", response.status, details, "This browser isn't signed in.");
+    throw new ApiError("unreachable", status, details, "Not signed in.");
   }
-  if (response.ok && path !== SIGN_IN_ROUTE) signInState.answered();
+  const ok = status >= 200 && status <= 299;
+  if (ok && path !== SIGN_IN_ROUTE) signInState.answered();
   apiConnection.report("live");
-  if ((status < 200 || status > 299) && !(answers.includes(status) && guard(body))) {
+  if (!ok && !(answers.includes(status) && guard(body))) {
     const kind = errorKind(status);
     throw new ApiError(kind, status, details, errorMessage(kind, details?.code));
   }
@@ -204,7 +209,7 @@ export function apiSendBytes<T>(
         body = undefined;
       }
       try {
-        resolve(checkedAnswer(request.status, body, guard));
+        resolve(checkedAnswer(path, request.status, body, guard));
       } catch (error) {
         reject(error);
       }

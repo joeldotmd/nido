@@ -87,14 +87,14 @@ export function requireSender(
       return reply.code(403).send({
         error: {
           code: "other-address",
-          message: "Unable to verify that this request came from the Web app.",
+          message: "Request refused.",
         },
       });
     }
     return reply.code(401).send({
       error: {
         code: "not-signed-in",
-        message: "Unable to accept this request without a signed-in browser or a valid API key.",
+        message: "Not signed in.",
       },
     });
   });

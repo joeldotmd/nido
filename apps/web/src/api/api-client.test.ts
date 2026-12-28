@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signInState } from "@/sign-in/sign-in-state";
 import { ApiError, apiGet, apiSend, apiSendBytes, KEEPALIVE_LIMIT } from "./api-client";
 import { apiConnection } from "./api-connection";
 import { isNestList } from "./api-guards";
@@ -202,6 +203,16 @@ describe("apiSendBytes", () => {
     FakeRequest.last.end("error");
     expect(await lost).toMatchObject({ kind: "unreachable", status: null });
     expect(apiConnection.getState()).toBe("unreachable");
+  });
+
+  it("asks you to sign in again when an upload returns 401 not-signed-in", async () => {
+    signInState.signedIn();
+    const refused = failure(apiSendBytes("/v1/x", bytes, isNestList));
+    const error = { code: "not-signed-in", message: "Not signed in." };
+    FakeRequest.last.end("load", 401, JSON.stringify({ error }));
+    expect(await refused).toMatchObject({ kind: "unreachable", status: 401, ...error });
+    expect(signInState.get()).toBe("lost");
+    signInState.reset();
   });
 
   it("stops when it's canceled, and isn't a lost connection then", async () => {

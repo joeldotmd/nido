@@ -108,8 +108,7 @@ describe("the route list", () => {
           expect(answer.json<unknown>()).toEqual({
             error: {
               code: "not-signed-in",
-              message:
-                "Unable to accept this request without a signed-in browser or a valid API key.",
+              message: "Not signed in.",
             },
           });
         }
