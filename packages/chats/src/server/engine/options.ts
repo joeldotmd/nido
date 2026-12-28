@@ -54,6 +54,9 @@ export class AgentQuitError extends Error {
   }
 }
 
+/** The agent rejected the mode or acknowledged the request but kept its old mode. */
+export class ModeRefusedError extends Error {}
+
 /** How the engine runs one agent. The agent's own module gives it. */
 export type EngineAgent = {
   /** The reply's heading in the transcript, such as "Claude Agent". */
@@ -77,11 +80,13 @@ export type EngineAgent = {
    */
   denyEndsTurn?: boolean;
   /**
-   * The mode a chat runs in while it hasn't chosen one, set on its session before each turn. Left
-   * out, such a chat runs in whatever mode the agent starts in, which can be the user's own
-   * default, such as one that asks for nothing.
+   * Use this mode before each turn if no mode was chosen or the choice needs approval.
+   * Without it, the agent may start in a mode that asks for nothing. Chats can still use
+   * the last known start mode to reset an unapproved choice.
    */
   startMode?: string;
+  /** List modes that need approval once per chat. Use an empty list if none do. */
+  riskyModes: readonly string[];
   /**
    * Return `{ reason }` to reconnect on the next message and show the reason in the chat.
    * With `{ reason: null }`, the reply counts as interrupted unless the user stopped it.

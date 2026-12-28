@@ -4,6 +4,7 @@ import {
   AgentStartError,
   claudeCodeCommand,
   claudeCodeTodoTools,
+  claudeCodeRiskyModes,
   claudeCodeSessionAfterError,
   claudeCodeStartMode,
   claudeCodeStartNotice,
@@ -91,6 +92,7 @@ export function claudeCodeServiceAgent({
       // Manual, so every edit asks and Chats' own rules answer it, whatever the user's default.
       startMode: claudeCodeStartMode,
       sessionAfterError: claudeCodeSessionAfterError,
+      riskyModes: claudeCodeRiskyModes,
       // Its agent finishes a turn alone when the adapter dies.
       orphan: (sessionId) => findClaudeAgent(sessionId),
     },

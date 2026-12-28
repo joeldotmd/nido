@@ -10,6 +10,8 @@ const modes = [
   { id: "default", name: "Manual", description: "Always ask before making changes" },
   { id: "acceptEdits", name: "Accept edits", description: "Automatically accept all file edits" },
   { id: "plan", name: "Plan", description: "Create a plan before making changes" },
+  { id: "auto", name: "Auto", description: "Decide which steps need a question" },
+  { id: "bypassPermissions", name: "Bypass permissions", description: "Never ask" },
 ] as const;
 
 const choices = {

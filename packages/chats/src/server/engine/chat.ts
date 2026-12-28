@@ -37,6 +37,7 @@ import {
   type StoredMessage,
   type ThreadStateFile,
 } from "../thread-state/state";
+import type { SessionModes } from "../acp/driver";
 import type { ChatMoment } from "../threads/timeline-window";
 import type { TranscriptRow, TranscriptTurn } from "../transcript/format";
 import { indexedTranscript } from "../transcript/read";
@@ -158,6 +159,7 @@ export class Chat {
   #closed = false;
   /** Closing the chat waits for pending saves of agent options and recent choices. */
   #backgroundWrites: Promise<unknown> = Promise.resolve();
+  #settingsChanges: Promise<void> = Promise.resolve();
   /** The transcript's full path, once found. */
   #transcriptPath: Promise<string> | null = null;
 
@@ -399,7 +401,50 @@ export class Chat {
   /** Publishes the new settings immediately without changing a turn in progress. */
   async choose(choice: Pick<AgentChoice, "model" | "effort">): Promise<void> {
     this.#keepWarm.touch();
-    await this.#updateState((state) => ({ ...state, next: { ...state.next, ...choice } }));
+    await this.#changeNext(choice);
+  }
+
+  /** Returns null if the selected agent has no active session or reports no modes. */
+  get modes(): SessionModes | null {
+    const connection = this.#connection;
+    return connection?.agentId === this.#state.next.agent ? connection.modes : null;
+  }
+
+  /**
+   * Apply the mode even during a turn. If the agent refuses, leave the saved mode unchanged.
+   * The caller must check approval first. Setting `risky` records approval for the whole chat.
+   */
+  chooseMode(mode: string, { risky = false } = {}): Promise<void> {
+    this.#keepWarm.touch();
+    return this.#inTurn(async () => {
+      const connection = this.#connection;
+      const live = connection?.agentId === this.#state.next.agent ? connection : null;
+      const before = live?.choice.mode ?? null;
+      await live?.setMode(mode);
+      try {
+        await this.#changeNext({ mode }, { allowRisky: risky });
+      } catch (error) {
+        // Try to restore the previous mode without hiding the save error.
+        if (before !== null) await live?.setMode(before).catch(() => undefined);
+        throw error;
+      }
+    });
+  }
+
+  /** Whether this chat already has approval for risky modes. */
+  get riskyModesAllowed(): boolean {
+    return this.#state.riskyModesAllowed;
+  }
+
+  async #changeNext(
+    choice: Partial<Omit<AgentChoice, "agent">>,
+    { allowRisky = false } = {},
+  ): Promise<void> {
+    await this.#updateState((state) => ({
+      ...state,
+      next: { ...state.next, ...choice },
+      riskyModesAllowed: state.riskyModesAllowed || allowRisky,
+    }));
     const head = this.events.since().findLast((event) => event.type === "thread")?.head;
     const last = this.parts.file.transcript.turns.at(-1);
     this.#publishHead(head?.state ?? stateOf(last?.record.status ?? null));
@@ -880,16 +925,49 @@ export class Chat {
     }
   }
 
-  /** The model, effort and mode the chat chose, with `agent`'s start mode when it chose none. */
+  /** The agent may have set this mode itself, or the chat may predate approvals. */
+  #unapproved(agent: EngineAgent): boolean {
+    const { mode } = this.#state.next;
+    return mode !== null && agent.riskyModes.includes(mode) && !this.#state.riskyModesAllowed;
+  }
+
+  /** Use the start mode if the saved mode is missing or still needs approval. */
   #choice(agent: EngineAgent): SessionChoice {
     const { model, effort, mode } = this.#state.next;
-    return { model, effort, mode: mode ?? agent.startMode ?? null };
+    const chosen = this.#unapproved(agent) ? null : mode;
+    return { model, effort, mode: chosen ?? agent.startMode ?? null };
   }
 
   /** Applies the chat's settings before sending the prompt. */
   async #apply(connection: AgentConnection, agent: EngineAgent): Promise<void> {
     const known = await readAgentOptions(this.options.host.stateFolder, connection.agentId);
-    await connection.apply(this.#choice(agent), known);
+    await this.#inTurn(async () => {
+      await connection.apply(this.#choice(agent), known);
+      if (this.#unapproved(agent)) {
+        // Without a known start mode, keep the live mode and its saved value in sync.
+        const start = agent.startMode ?? known?.mode ?? null;
+        if (start === null && connection.choice.mode === this.#state.next.mode) return;
+        if (start !== null && connection.modes !== null) await connection.setMode(start);
+        return this.#changeNext({ mode: null });
+      }
+      const { mode } = this.#choice(agent);
+      if (mode === null || connection.modes === null) return;
+      if (connection.offersMode(mode)) return connection.setMode(mode);
+      // Switching models can remove the chosen mode. Fall back to the start mode so the
+      // turn can continue, and clear the saved choice on every open screen.
+      if (this.#state.next.mode === null) throw new Error("The agent has no such start mode.");
+      if (agent.startMode !== undefined) await connection.setMode(agent.startMode);
+      await this.#changeNext({ mode: null });
+    });
+  }
+
+  /**
+   * Apply settings in order so starting a turn can't overwrite a newer mode choice.
+   */
+  #inTurn(change: () => Promise<void>): Promise<void> {
+    const done = this.#settingsChanges.then(change);
+    this.#settingsChanges = done.catch(() => undefined);
+    return done;
   }
 
   /** Tracks the write until it settles so a failed save won't interrupt the turn. */
@@ -898,9 +976,8 @@ export class Chat {
   }
 
   /**
-   * The chat's agent, started when it isn't running. It picks up the agent's saved session, with
-   * the chat's model, effort and mode, or opens a new one. With `replay`, a version 2 agent sends
-   * the session's history first.
+   * Resume the saved session or open a new one without reapplying an unapproved risky mode.
+   * With `replay`, a version 2 agent sends the session's history first.
    */
   async #connect(
     agentId: string,
@@ -922,8 +999,11 @@ export class Chat {
       {
         idle: () => this.#keepWarm.idle,
         changed: () => this.#keepWarm.check(),
-        reported: (config, own) =>
-          this.#keep(saveAgentOptions(this.options.host.stateFolder, agentId, config, own)),
+        reported: (offered, own) =>
+          this.#keep(saveAgentOptions(this.options.host.stateFolder, agentId, offered, own)),
+        modeChanged: (mode) => {
+          if (this.#state.next.agent === agentId) this.#keep(this.#changeNext({ mode }));
+        },
       },
     );
     // An agent that dies between turns is started again by the next one.
@@ -1024,7 +1104,13 @@ export class Chat {
     const { lastStatus: _, ...entry } = listEntry(indexedTranscript(this.parts.file.transcript));
     this.events.publish({
       type: "thread",
-      head: { ...entry, state, next: this.#state.next, branch: null },
+      head: {
+        ...entry,
+        state,
+        next: this.#state.next,
+        riskyModesAllowed: this.#state.riskyModesAllowed,
+        branch: null,
+      },
     });
   }
 }

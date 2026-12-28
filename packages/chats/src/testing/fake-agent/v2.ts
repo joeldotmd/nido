@@ -56,7 +56,12 @@ function toolFields(tool: ToolCall) {
   };
 }
 
-function wire(client: acp.AgentContext, sessionId: string, signal: AbortSignal): TurnWire {
+function wire(
+  client: acp.AgentContext,
+  sessionId: string,
+  settings: SessionSettings,
+  signal: AbortSignal,
+): TurnWire {
   const update = (update: acp.SessionUpdate) =>
     client.notify("session/update", { sessionId, update });
   const text = (text: string) => ({ type: "text" as const, text });
@@ -112,6 +117,13 @@ function wire(client: acp.AgentContext, sessionId: string, signal: AbortSignal):
       }),
     askQuestion: (question, toolCallId) =>
       waitingForUser(() => askQuestion(client, sessionId, question, toolCallId, signal)),
+    changeMode: (mode) => {
+      settings.set("mode", mode);
+      return update({
+        sessionUpdate: "config_option_update",
+        configOptions: settings.configOptionsV2(),
+      });
+    },
     plan: (entries) =>
       update({
         sessionUpdate: "plan_update",
@@ -264,7 +276,7 @@ export function fakeAgentV2(
               steps: stepsFor(steps, promptText(params.prompt)),
               cwd: turn.cwd,
               link: promptLink(params.prompt),
-              wire: wire(client, sessionId, turn.signal),
+              wire: wire(client, sessionId, sessions.settings(sessionId), turn.signal),
               signal: turn.signal,
             });
             await update(idle(end));

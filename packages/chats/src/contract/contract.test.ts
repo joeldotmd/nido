@@ -71,6 +71,7 @@ const head: ThreadHead = {
   state: "running",
   next: { agent: "claude-code", model: "opus-5.5", effort: "high", mode: "default" },
   agents: ["claude-code"],
+  riskyModesAllowed: false,
   branch: null,
   turns: 1,
 };
@@ -354,6 +355,11 @@ const cases: Case[] = [
         },
         { id: "haiku", name: "Haiku", description: "Quick", efforts: null, defaultEffort: null },
       ],
+      mode: "plan",
+      modes: [
+        { id: "plan", name: "Plan", description: "Plans first", risky: false },
+        { id: "yolo", name: "Never ask", description: null, risky: true },
+      ],
       recent: [{ agent: "claude-code", model: "opus", effort: null }],
     },
     guard: isAgentOptionsAnswer,
@@ -394,6 +400,11 @@ const cases: Case[] = [
     name: "change thread body",
     schema: ChangeThreadBodySchema,
     value: { next: { model: "opus", effort: null } },
+  },
+  {
+    name: "change thread mode body",
+    schema: ChangeThreadBodySchema,
+    value: { next: { mode: "plan" } },
   },
   { name: "request body", schema: RequestAnswerBodySchema, value: { answer: "allow-once" } },
 ];

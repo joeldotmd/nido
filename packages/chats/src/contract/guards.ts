@@ -25,7 +25,13 @@ import type { Attachment, AttachmentKind } from "./attachments";
 import type { AgentChoice, FileChange } from "./basics";
 import type { ChatsEvent } from "./events";
 import type { AgentInstallEvent, InstallEnd, InstallFailureReason, InstallStep } from "./installs";
-import type { AgentEffort, AgentModel, AgentOptionsAnswer, RecentChoice } from "./options";
+import type {
+  AgentEffort,
+  AgentMode,
+  AgentModel,
+  AgentOptionsAnswer,
+  RecentChoice,
+} from "./options";
 import type { ThreadHead, ThreadState } from "./thread";
 import type { PendingRequest, RequestAnswer, TimelineItem } from "./timeline";
 import type { ChatMatch, ChatSearchAnswer } from "./search";
@@ -105,6 +111,7 @@ export function isThreadHead(value: unknown): value is ThreadHead {
     isBoolean(value.archived) &&
     isThreadState(value.state) &&
     isAgentChoice(value.next) &&
+    isBoolean(value.riskyModesAllowed) &&
     isArrayOf(value.agents, isString) &&
     isStringOrNull(value.branch) &&
     isCount(value.turns)
@@ -389,6 +396,16 @@ function isAgentModel(value: unknown): value is AgentModel {
   );
 }
 
+function isAgentMode(value: unknown): value is AgentMode {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isStringOrNull(value.description) &&
+    isBoolean(value.risky)
+  );
+}
+
 function isRecentChoice(value: unknown): value is RecentChoice {
   return (
     isRecord(value) &&
@@ -403,6 +420,8 @@ export function isAgentOptionsAnswer(value: unknown): value is AgentOptionsAnswe
     isRecord(value) &&
     isStringOrNull(value.model) &&
     isArrayOf(value.models, isAgentModel) &&
+    isStringOrNull(value.mode) &&
+    isArrayOf(value.modes, isAgentMode) &&
     isArrayOf(value.recent, isRecentChoice)
   );
 }

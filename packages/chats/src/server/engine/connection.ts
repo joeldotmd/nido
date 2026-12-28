@@ -5,12 +5,13 @@ import type {
   DriverHandlers,
   SessionModes,
 } from "../acp/driver";
-import type { AgentOptions, OwnSettings } from "../agents/agent-options";
+import type { AgentOptions, OfferedSettings, OwnSettings } from "../agents/agent-options";
 import type { AgentSessionState } from "../thread-state/state";
-import { AgentQuitError } from "./options";
+import { AgentQuitError, ModeRefusedError } from "./options";
 import type { AgentProcess, ProcessMember } from "./processes";
 import {
   choiceCategories as categories,
+  modesOf,
   openSession,
   type OpenedSession,
   type SessionChoice,
@@ -23,7 +24,9 @@ export type ConnectionChat = {
   /** The agent's background work changed: the chat looks again whether it's idle. */
   changed(): void;
   /** Reports session options and flags the settings that reflect the agent's defaults. */
-  reported(config: ConfigOption[], own: OwnSettings): void;
+  reported(offered: OfferedSettings, own: OwnSettings): void;
+  /** A mode change initiated by the agent never grants approval for risky modes. */
+  modeChanged(mode: string): void;
 };
 
 /**
@@ -34,6 +37,8 @@ export type ConnectionChat = {
 export class AgentConnection implements ProcessMember {
   #config: ConfigOption[];
   #modes: SessionModes | null;
+  /** Ignore the agent's echo of a mode change that Chats requested. */
+  #settingMode: string | null = null;
   #background: BackgroundWork[] = [];
   #left = false;
   /** Tracks which settings to restore when the chat clears a choice. */
@@ -55,7 +60,7 @@ export class AgentConnection implements ProcessMember {
     // Only a new session tells us the agent's defaults.
     const pickedUp = session.how !== "new";
     this.#chosen = { model: pickedUp, effort: pickedUp };
-    chat.reported(session.config, { model: !this.#chosen.model, effort: !this.#chosen.effort });
+    chat.reported(session, { model: !pickedUp, effort: !pickedUp, mode: !pickedUp });
   }
 
   readonly sessionId: string;
@@ -130,8 +135,13 @@ export class AgentConnection implements ProcessMember {
     return {
       model: value(categories.model),
       effort: value(categories.effort),
-      mode: value(categories.mode) ?? this.#modes?.current ?? null,
+      mode: this.modes?.current ?? null,
     };
+  }
+
+  /** The modes the session offers now, with the current one. Null for an agent without modes. */
+  get modes(): SessionModes | null {
+    return modesOf({ config: this.#config, modes: this.#modes });
   }
 
   /**
@@ -144,13 +154,14 @@ export class AgentConnection implements ProcessMember {
 
   /**
    * Set the model first because switching models can change the available effort levels.
-   * When the chat clears a choice, restore the agent's default if we know it.
+   * When the chat clears a choice, restore the agent's default if we know it. Use `setMode` separately
+   * so the mode can change during a turn.
    */
-  async apply(choice: SessionChoice, known: AgentOptions | null): Promise<void> {
+  async apply(choice: Omit<SessionChoice, "mode">, known: AgentOptions | null): Promise<void> {
     const model = choice.model ?? (this.#chosen.model ? (known?.model ?? null) : null);
     if (model !== null && model !== this.choice.model) {
       await this.#set("model", model);
-      this.chat.reported(this.#config, { model: false, effort: !this.#chosen.effort });
+      this.#report({ model: false, effort: !this.#chosen.effort, mode: false });
     }
     this.#chosen.model = choice.model !== null;
 
@@ -172,9 +183,34 @@ export class AgentConnection implements ProcessMember {
     }
     if (has(choice.effort)) this.#chosen.effort = true;
     else if (effort !== null && effort === this.choice.effort) this.#chosen.effort = false;
+  }
 
-    if (choice.mode !== null && choice.mode !== this.choice.mode)
-      await this.#set("mode", choice.mode);
+  /** Whether the session lists this mode. */
+  offersMode(mode: string): boolean {
+    return this.modes?.available.some(({ id }) => id === mode) ?? false;
+  }
+
+  /** Throws if the agent keeps the old mode, even if the request succeeded. */
+  async setMode(mode: string): Promise<void> {
+    if (mode === this.choice.mode) return;
+    this.#settingMode = mode;
+    try {
+      await this.#set("mode", mode);
+    } catch (error) {
+      // A numeric RPC error code means the agent replied. A disconnect has no such code.
+      if (error instanceof Error && "code" in error && typeof error.code === "number") {
+        throw new ModeRefusedError(error.message, { cause: error });
+      }
+      throw error;
+    } finally {
+      this.#settingMode = null;
+    }
+    // Claude Code can acknowledge a request for an unlisted mode without switching modes.
+    if (this.choice.mode !== mode) throw new ModeRefusedError("The agent didn't take the mode.");
+  }
+
+  #report(own: OwnSettings): void {
+    this.chat.reported({ config: this.#config, modes: this.#modes }, own);
   }
 
   async #set(key: keyof SessionChoice, wanted: string): Promise<void> {
@@ -232,16 +268,26 @@ export class AgentConnection implements ProcessMember {
 
   private onAgentEvent(event: Parameters<DriverHandlers["onEvent"]>[0]): void {
     if (event.sessionId !== this.sessionId) return;
+    const before = this.choice.mode;
     if (event.type === "config") {
       this.#config = event.config;
-      this.chat.reported(event.config, { model: false, effort: false });
+      this.#report({ model: false, effort: false, mode: false });
     }
     if (event.type === "background") {
       this.#background = event.work;
       this.chat.changed();
     }
-    if (event.type === "mode" && this.#modes)
-      this.#modes = { ...this.#modes, current: event.modeId };
+    if (event.type === "mode") {
+      const { modeId } = event;
+      if (this.#modes) this.#modes = { ...this.#modes, current: modeId };
+      this.#config = this.#config.map((option) =>
+        option.category === categories.mode && option.type === "select"
+          ? { ...option, value: modeId }
+          : option,
+      );
+    }
+    const { mode } = this.choice;
+    if (mode !== null && mode !== before && mode !== this.#settingMode) this.chat.modeChanged(mode);
     this.turnHandlers?.onEvent(event);
   }
 }

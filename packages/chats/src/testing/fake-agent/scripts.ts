@@ -48,6 +48,8 @@ export type ScriptStep =
   | { type: "plan"; entries: readonly string[] }
   /** The agent's to-do list, sent whole each time an entry changes. */
   | { type: "todo"; entries: readonly FakeTodo[] }
+  /** Simulates a mode change that the agent initiates without a client request. */
+  | { type: "mode"; mode: string }
   /** Waits this long, unless the turn is cancelled first. */
   | { type: "wait"; ms: number }
   /**
@@ -166,6 +168,16 @@ export const fakeAgentScripts = {
     { type: "step", tool: readAnswer },
     { type: "ask", tool: editEnv },
     { type: "say", chunks: ["done"] },
+  ],
+  /** The agent changes its own mode, then replies. */
+  "own-mode": [
+    { type: "mode", mode: "acceptEdits" },
+    { type: "say", chunks: ["I edit without asking now."] },
+  ],
+  /** The agent switches to a risky mode on its own, without approval. */
+  "own-risky-mode": [
+    { type: "mode", mode: "bypassPermissions" },
+    { type: "say", chunks: ["I run everything without asking now."] },
   ],
   /** An edit inside the folder that asks first, which Chats allows by rule, then a reply. */
   "folder-edit": [

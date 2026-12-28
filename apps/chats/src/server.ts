@@ -28,6 +28,8 @@ const errorStatus: Record<ChatsRequestErrorCode, number> = {
   "retry-not-offered": 409,
   "agent-not-found": 400,
   "model-not-offered": 409,
+  "mode-not-offered": 409,
+  "mode-not-allowed": 409,
   "program-not-installed": 409,
   "speech-model-not-found": 404,
   "speech-not-supported": 409,

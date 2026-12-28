@@ -86,6 +86,7 @@ function fakeAgent(protocol: FakeAgentProtocol = {}, shared = true): EngineAgent
       return process;
     },
     answers: { "allow-once": "allow-once", deny: "reject" },
+    riskyModes: [],
     ...(shared
       ? {
           sharedProcess: {

@@ -179,6 +179,7 @@ function headOf(id: string) {
     state: "running" as const,
     next: { agent: "fake", model: null, effort: null, mode: null },
     agents: ["fake"],
+    riskyModesAllowed: false,
     branch: null,
     turns: 1,
   };

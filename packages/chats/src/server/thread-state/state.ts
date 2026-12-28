@@ -56,6 +56,8 @@ export const ThreadStateFileSchema = z.strictObject({
   folder: PathSchema,
   /** What the next message goes to. */
   next: AgentChoiceSchema,
+  /** Approval belongs to the chat and survives session changes. */
+  riskyModesAllowed: z.boolean().default(false),
   /** The answers to the last sent messages' keys, oldest first. */
   sent: z.array(SendMessageAnswerSchema).max(sentKeys).default([]),
   /** Sent messages waiting for their turn, in order. */

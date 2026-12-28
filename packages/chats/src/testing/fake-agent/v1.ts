@@ -40,7 +40,12 @@ function toolFields(tool: ToolCall) {
   };
 }
 
-function wire(client: acp.AgentContext, sessionId: string, signal: AbortSignal): TurnWire {
+function wire(
+  client: acp.AgentContext,
+  sessionId: string,
+  settings: SessionSettings,
+  signal: AbortSignal,
+): TurnWire {
   const update = (update: acp.SessionUpdate) =>
     client.notify("session/update", { sessionId, update });
   const text = (text: string) => ({ type: "text" as const, text });
@@ -88,6 +93,10 @@ function wire(client: acp.AgentContext, sessionId: string, signal: AbortSignal):
     },
     askQuestion: (question, toolCallId) =>
       askQuestion(client, sessionId, question, toolCallId, signal),
+    changeMode: async (mode) => {
+      settings.set("mode", mode);
+      await modeChanged(client, sessionId, settings);
+    },
     plan: (entries) =>
       update({
         sessionUpdate: "plan",
@@ -253,7 +262,7 @@ export function fakeAgentV1(
             steps: stepsFor(steps, promptText(params.prompt)),
             cwd: turn.cwd,
             link: promptLink(params.prompt),
-            wire: wire(client, params.sessionId, turn.signal),
+            wire: wire(client, params.sessionId, sessions.settings(params.sessionId), turn.signal),
             signal: turn.signal,
           });
           if ("failed" in end) throw new acp.RequestError(end.code, end.failed);

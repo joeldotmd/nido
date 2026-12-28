@@ -4,6 +4,7 @@ import path from "node:path";
 import { chatsStatePlaces, type ChatsStatePlaces } from "@nido/core";
 import {
   ChatsLimits,
+  type AgentMode,
   type AgentOptionsAnswer,
   type ChangeThreadBody,
   type ChatSearchAnswer,
@@ -26,9 +27,15 @@ import {
   type TimelineQuery,
   type TimelineWindow,
 } from "../../contract";
-import { readAgentOptions, readRecentChoices } from "../agents/agent-options";
+import {
+  readAgentOptions,
+  readRecentChoices,
+  savedModes,
+  type SavedMode,
+} from "../agents/agent-options";
 import type { Chat } from "../engine/chat";
 import type { ChatsEngine } from "../engine/engine";
+import { ModeRefusedError, type EngineAgent } from "../engine/options";
 import { isOpenTurn, stateOf } from "../engine/recover";
 import type { ChatsHost } from "../host";
 import type { ChatIndex } from "../index/chat-index";
@@ -53,8 +60,8 @@ import {
 export type ChatThreadsOptions = {
   engine: ChatsEngine;
   host: Pick<ChatsHost, "nestFolder" | "stateFolder">;
-  /** Whether Chats has an agent with this ID. */
-  hasAgent(agentId: string): boolean;
+  /** Returns undefined for an unknown agent. */
+  agent(agentId: string): Pick<EngineAgent, "startMode" | "riskyModes"> | undefined;
 };
 
 /** Where every transcript of a Nest is, from its top folder: `transcriptPath()` with a pattern. */
@@ -97,6 +104,29 @@ function newChatId(nestId: string, { message, folder, choice }: NewThreadBody): 
 function titleOf(text: string): string {
   const line = text.split(/\r?\n/).find((each) => each.trim()) ?? "";
   return oneLine(line).slice(0, ChatsLimits.titleChars);
+}
+
+const modeNotOffered = () => new ChatsRequestError("mode-not-offered", "Mode not available.");
+
+/**
+ * Reject unlisted modes and risky modes without approval. Return true only for a risky
+ * choice so the chat never records approval for an ordinary mode or the default (`null`).
+ */
+function checkMode(mode: string | null, modes: readonly AgentMode[], allowed: boolean): boolean {
+  if (mode === null) return false;
+  const listed = modes.find(({ id }) => id === mode);
+  if (!listed) throw modeNotOffered();
+  if (listed.risky && !allowed) {
+    throw new ChatsRequestError("mode-not-allowed", "Mode not allowed.");
+  }
+  return listed.risky;
+}
+
+function withRisk(
+  modes: readonly SavedMode[],
+  agent: Pick<EngineAgent, "riskyModes">,
+): AgentMode[] {
+  return modes.map((mode) => ({ ...mode, risky: agent.riskyModes.includes(mode.id) }));
 }
 
 /**
@@ -156,9 +186,8 @@ export class ChatThreads {
 
   /** Saves the chat state and indexes the empty transcript before the first send. */
   async #make(nestId: string, id: string, body: NewThreadBody, index: ChatIndex): Promise<void> {
-    if (!this.options.hasAgent(body.choice.agent)) {
-      throw new ChatsRequestError("agent-not-found", "Agent not found.");
-    }
+    const { modes } = await this.agentOptions(body.choice.agent);
+    const risky = checkMode(body.choice.mode, modes, body.allowRiskyModes === true);
     if (!body.message.text.trim()) {
       throw new ChatsRequestError("invalid-request", "Message is empty.");
     }
@@ -179,6 +208,7 @@ export class ChatThreads {
       sessions: [],
       folder,
       next: body.choice,
+      riskyModesAllowed: risky,
     });
     index.indexTranscript(indexedTranscript(transcript));
   }
@@ -247,7 +277,8 @@ export class ChatThreads {
 
   /** Lists saved options for a new chat and recent choices across agents in this Home. */
   async agentOptions(agentId: string): Promise<AgentOptionsAnswer> {
-    if (!this.options.hasAgent(agentId)) {
+    const agent = this.options.agent(agentId);
+    if (agent === undefined) {
       throw new ChatsRequestError("agent-not-found", "Agent not found.");
     }
     const { stateFolder } = this.options.host;
@@ -258,20 +289,40 @@ export class ChatThreads {
     return {
       model: options?.model ?? null,
       models: options?.models ?? [],
-      recent: recent.filter(({ agent }) => this.options.hasAgent(agent)),
+      mode: agent.startMode ?? options?.mode ?? null,
+      modes: withRisk(options?.modes ?? [], agent),
+      recent: recent.filter((choice) => this.options.agent(choice.agent) !== undefined),
     };
   }
 
-  /** Uses the last known model for this chat when available, otherwise the agent's default. */
+  /**
+   * Use the last known model or the agent's default. Prefer the running session's modes
+   * because the available modes can vary by model.
+   */
   async threadOptions(nestId: string, id: string): Promise<AgentOptionsAnswer> {
     const chat = await this.#open(nestId, id);
     const options = await this.agentOptions(chat.next.agent);
-    return { ...options, model: chat.model ?? options.model };
+    const agent = this.options.agent(chat.next.agent) ?? { riskyModes: [] };
+    return {
+      ...options,
+      model: chat.model ?? options.model,
+      mode: chat.next.mode ?? options.mode,
+      modes: chat.modes ? withRisk(savedModes(chat.modes), agent) : options.modes,
+    };
   }
 
-  /** Saves the model and effort starting with the next turn. */
+  /** Mode changes apply immediately. Model and effort changes wait until the next turn. */
   async change(nestId: string, id: string, { next }: ChangeThreadBody): Promise<ThreadHead> {
     const chat = await this.#open(nestId, id);
+    if ("mode" in next) {
+      const { modes } = await this.threadOptions(nestId, id);
+      const allowed = chat.riskyModesAllowed || next.allowRiskyModes === true;
+      const risky = checkMode(next.mode, modes, allowed);
+      await chat.chooseMode(next.mode, { risky }).catch((error: unknown) => {
+        throw error instanceof ModeRefusedError ? modeNotOffered() : error;
+      });
+      return this.head(nestId, id);
+    }
     // Thread options can report the last model used. A null choice uses the agent's default.
     const options = await this.agentOptions(chat.next.agent);
     const listed = (model: string | null) => options.models.find((each) => each.id === model);
@@ -438,6 +489,7 @@ export class ChatThreads {
         effort: null,
         mode: null,
       },
+      riskyModesAllowed: saved?.riskyModesAllowed ?? false,
       branch: null,
     };
   }

@@ -28,6 +28,8 @@ export const ThreadHeadSchema = z.strictObject({
   state: ThreadStateSchema,
   /** What the next message goes to. */
   next: AgentChoiceSchema,
+  /** If true, clients can skip asking again about risky modes in this chat. */
+  riskyModesAllowed: z.boolean(),
   /** Every agent that took part, in the order they joined. */
   agents: z.array(AgentIdSchema).max(ChatsLimits.windowItems),
   /** The worktree's branch, when the chat works in one. */

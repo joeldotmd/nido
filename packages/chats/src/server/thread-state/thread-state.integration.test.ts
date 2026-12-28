@@ -23,6 +23,7 @@ const state: ThreadStateFile = {
   ],
   folder: "/work/project",
   next: { agent: "claude-code", model: null, effort: "high", mode: null },
+  riskyModesAllowed: true,
   sent: [{ key: "message-key-1", turnId, queued: false }],
   queue: [],
 };

@@ -69,6 +69,8 @@ export type TurnWire = {
     question: Extract<ScriptStep, { type: "question" }>,
     toolCallId: string,
   ): Promise<string | undefined>;
+  /** Changes the session's mode and tells the client. */
+  changeMode(mode: string): Promise<void>;
   /** The agent's to-do list, whole. */
   plan(entries: readonly FakeTodo[]): Promise<void>;
 };
@@ -215,6 +217,9 @@ export async function runTurn({
       }
       case "todo":
         await wire.plan(step.entries);
+        break;
+      case "mode":
+        await wire.changeMode(step.mode);
         break;
       case "wait":
         await sleep(step.ms, signal);

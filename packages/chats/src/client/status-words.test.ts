@@ -25,6 +25,7 @@ const head = (state: ThreadHead["state"]): ThreadHead => ({
   state,
   next: { agent: "claude-code", model: null, effort: null, mode: null },
   agents: ["claude-code"],
+  riskyModesAllowed: false,
   branch: null,
   turns: 1,
 });
