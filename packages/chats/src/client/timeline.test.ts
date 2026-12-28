@@ -140,6 +140,8 @@ describe("following a chat", () => {
       postBytes: () => Promise.reject(new Error("Not used here")),
       patch: () => Promise.reject(new Error("Not used here")),
       delete: () => Promise.reject(new Error("Not used here")),
+      fileUrl: (path) => path,
+      openFile: () => {},
       follow(at, events) {
         path = at;
         opened.push(at());
@@ -235,6 +237,8 @@ describe("older items", () => {
     patch: () => Promise.reject(new Error("Nothing to post.")),
     delete: () => Promise.reject(new Error("Nothing to delete.")),
     follow: () => ({ close() {} }),
+    fileUrl: (path) => path,
+    openFile: () => {},
   });
   const { signal } = new AbortController();
 

@@ -167,6 +167,7 @@
   --radius-radio: var(--shape-radio);
   --radius-switch: var(--shape-switch);
   --radius-chip: var(--shape-chip);
+  --radius-corner-label: var(--shape-corner-label);
   --radius-inset: var(--shape-inset);
   --radius-sheet: var(--shape-sheet);
   --radius-choice-card: var(--shape-choice-card);
@@ -271,6 +272,8 @@
   /* A choice drawn as a card, such as a Style template card, and the picture inside it. */
   --shape-choice-card: var(--shape-navigation);
   --shape-choice-preview: calc(var(--shape-choice-card) * 0.7);
+  /* The type in the corner of an attached file's square. */
+  --shape-corner-label: calc(var(--shape-choice-card) * 3 / 7);
 }
 
 /*
@@ -627,6 +630,8 @@
   --message-glass-blur: 6px;
   --message-glass-tall: rgb(236 236 236 / 0.8);
   --message-glass-tall-blur: 10px;
+  /* The glass color at full opacity for the patch behind file errors. */
+  --message-glass-solid: rgb(236 236 236 / 1);
   --message-glass-shadow: var(--elevation-card);
   --message-area: transparent;
   --message-fade-middle: 25%;
@@ -2007,7 +2012,7 @@
   --shape-field: 0;
   --shape-message-box: var(--shape-field);
   /* Sidebar rows, menu rows and multi-line fields. */
-  /* Keep the unit so the calculation for `--shape-choice-preview` produces a length. */
+  /* Keep the unit so calculations from `--shape-choice-card` produce a length. */
   --shape-navigation: 0px;
   --shape-menu-item: 0;
   --shape-multiline: 0;
@@ -2218,6 +2223,7 @@
   color-scheme: dark;
   --message-glass: rgb(51 51 51 / 0.55);
   --message-glass-tall: rgb(51 51 51 / 0.72);
+  --message-glass-solid: rgb(51 51 51 / 1);
   --elevation-card: 0 3px 10px rgb(0 0 0 / 35%);
   --elevation-floating: 0 12px 30px rgb(0 0 0 / 58%);
   --surface-floating-bg: rgb(33 33 33 / 0.8);
@@ -2381,6 +2387,7 @@ html[data-surface="solid"] {
   --message-glass-blur: 0px;
   --message-glass-tall: initial;
   --message-glass-tall-blur: 0px;
+  --message-glass-solid: initial;
   --message-glass-shadow: initial;
   --message-area: var(--canvas);
   --message-fade-middle: 0%;
@@ -2440,6 +2447,7 @@ html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
     --message-glass-blur: 0px;
     --message-glass-tall: initial;
     --message-glass-tall-blur: 0px;
+    --message-glass-solid: initial;
     --message-glass-shadow: initial;
     --message-area: var(--canvas);
     --message-fade-middle: 0%;
@@ -2455,6 +2463,7 @@ html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
     --message-glass-blur: 0px;
     --message-glass-tall: initial;
     --message-glass-tall-blur: 0px;
+    --message-glass-solid: initial;
     --message-glass-shadow: initial;
     --message-area: var(--canvas);
     --message-fade-middle: 0%;

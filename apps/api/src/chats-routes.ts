@@ -67,6 +67,8 @@ const ServiceErrorSchema = z.strictObject({
   error: z.strictObject({
     code: z.string().regex(/^[a-z-]{1,64}$/),
     message: z.string().max(ChatsLimits.labelChars).optional(),
+    /** IDs of unavailable uploads for `attachment-not-found`. */
+    attachments: z.array(z.string()).optional(),
   }),
 });
 

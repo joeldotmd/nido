@@ -1,6 +1,7 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import * as React from "react";
 
+import { HOLD_MS, SLOP } from "../press-and-hold";
 import { cn } from "../cn";
 import { usePortalContainer } from "./portal-container";
 import { asChildRender } from "./slot";
@@ -13,6 +14,8 @@ type TooltipState = {
   contentId: string;
   open: boolean;
   triggerRef: React.RefObject<HTMLElement | null>;
+  /** Opens the tooltip for a press and hold. It stays open until the next press. */
+  openByHold(): void;
 };
 
 const TooltipContext = React.createContext<TooltipState | null>(null);
@@ -67,6 +70,26 @@ function Tooltip({
   const contentId = React.useId();
   const triggerRef = React.useRef<HTMLElement | null>(null);
   const hoverable = React.useContext(HoverableContext);
+  // While the tooltip is open after a hold, this stores the cleanup function for the next-press listener.
+  const held = React.useRef<(() => void) | null>(null);
+  const latestSetOpen = React.useRef(setOpen);
+  React.useEffect(() => {
+    latestSetOpen.current = setOpen;
+  });
+  const openByHold = React.useCallback(() => {
+    held.current?.();
+    const close = () => {
+      held.current?.();
+      latestSetOpen.current(false);
+    };
+    window.addEventListener("pointerdown", close, { capture: true });
+    held.current = () => {
+      window.removeEventListener("pointerdown", close, { capture: true });
+      held.current = null;
+    };
+    latestSetOpen.current(true);
+  }, []);
+  React.useEffect(() => () => held.current?.(), []);
 
   // An open tooltip closes when the page, or anything else around its trigger, scrolls.
   React.useEffect(() => {
@@ -79,12 +102,20 @@ function Tooltip({
     return () => window.removeEventListener("scroll", onScroll, { capture: true });
   }, [open, setOpen]);
 
-  const state = React.useMemo(() => ({ contentId, open, triggerRef }), [contentId, open]);
+  const state = React.useMemo(
+    () => ({ contentId, open, triggerRef, openByHold }),
+    [contentId, open, openByHold],
+  );
   return (
     <TooltipContext.Provider value={state}>
       <TooltipPrimitive.Root
         open={open}
-        onOpenChange={(next, details) => setOpen(next, details.reason)}
+        onOpenChange={(next, details) => {
+          // Lifting a finger counts as leaving the trigger. Keep the tooltip open so there's time to read it.
+          if (!next && held.current && details.reason === "trigger-hover") return;
+          if (!next) held.current?.();
+          setOpen(next, details.reason);
+        }}
         disableHoverablePopup={!hoverable}
         {...props}
       />
@@ -92,17 +123,98 @@ function Tooltip({
   );
 }
 
+/** When triggers nest, the innermost handler runs first and claims the press. */
+const claimedPresses = new WeakSet<Event>();
+
+/**
+ * Hold a finger or pen still to open the tooltip without clicking the trigger.
+ * Moving to scroll cancels the hold. Inside a context menu trigger, the hold opens
+ * only the menu.
+ */
+function usePressAndHold(enabled: boolean, onHold: () => void) {
+  const press = React.useRef<{ timer: number; x: number; y: number } | null>(null);
+  const opened = React.useRef(false);
+  const cancel = () => {
+    window.clearTimeout(press.current?.timer);
+    press.current = null;
+  };
+  React.useEffect(() => cancel, []);
+  if (!enabled) return {};
+  return {
+    onPointerDown(event: React.PointerEvent<HTMLElement>) {
+      cancel();
+      opened.current = false;
+      if (event.pointerType === "mouse" || claimedPresses.has(event.nativeEvent)) return;
+      claimedPresses.add(event.nativeEvent);
+      if (event.currentTarget.closest('[data-slot="context-menu-trigger"]')) return;
+      const timer = window.setTimeout(() => {
+        press.current = null;
+        opened.current = true;
+        onHold();
+      }, HOLD_MS);
+      press.current = { timer, x: event.clientX, y: event.clientY };
+    },
+    onPointerMove(event: React.PointerEvent<HTMLElement>) {
+      const from = press.current;
+      if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > SLOP) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    onTouchEnd(event: React.TouchEvent<HTMLElement>) {
+      // Without this, the browser follows with mouse events and a click.
+      if (opened.current && event.cancelable) event.preventDefault();
+    },
+    onClickCapture(event: React.MouseEvent<HTMLElement>) {
+      // A pen can click without a touch event. Keyboard clicks have `detail` set to zero.
+      if (!opened.current || event.detail === 0) return;
+      opened.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    onContextMenu(event: React.MouseEvent<HTMLElement>) {
+      // The browser's own menu would cover the tooltip.
+      if (press.current || opened.current) event.preventDefault();
+    },
+  };
+}
+
+/** Run each `hold` handler after the caller's handler for the same event. */
+function withHandlers(
+  props: Partial<Record<string, unknown>>,
+  hold: ReturnType<typeof usePressAndHold>,
+) {
+  return Object.fromEntries(
+    Object.entries(hold).map(([name, handle]) => {
+      const own = props[name];
+      return [
+        name,
+        (event: never) => {
+          if (typeof own === "function") own(event);
+          handle(event);
+        },
+      ];
+    }),
+  );
+}
+
 function TooltipTrigger({
   asChild,
+  pressAndHold = true,
+  className,
   children,
   ref,
   ...props
-}: Omit<TooltipPrimitive.Trigger.Props, "ref"> & {
+}: Omit<TooltipPrimitive.Trigger.Props, "ref" | "className" | "style"> & {
   asChild?: boolean;
+  /** Disable this when pressing and holding already has another action, such as moving a button. */
+  pressAndHold?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
   children?: React.ReactNode;
   ref?: React.Ref<HTMLElement>;
 }) {
-  const { contentId, open, triggerRef } = useTooltip();
+  const { contentId, open, triggerRef, openByHold } = useTooltip();
+  const hold = usePressAndHold(pressAndHold, openByHold);
   const setTrigger = React.useCallback(
     (element: HTMLElement | null) => {
       triggerRef.current = element;
@@ -116,7 +228,13 @@ function TooltipTrigger({
       data-slot="tooltip-trigger"
       ref={setTrigger}
       aria-describedby={open ? contentId : undefined}
+      // A hold would select the trigger's text or open the phone's own menu for it.
+      className={cn(
+        pressAndHold && "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
+        className,
+      )}
       {...props}
+      {...withHandlers(props, hold)}
       {...asChildRender(asChild, children)}
     />
   );

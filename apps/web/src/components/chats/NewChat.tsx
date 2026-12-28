@@ -37,6 +37,7 @@ import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { useShortcutHint } from "../nido/keyboard-shortcuts";
 import { useChatsHost } from "./screens-host";
+import { useBoxFiles } from "./use-box-files";
 import { useDictation } from "./use-dictation";
 import { newChatDraft, useDraft } from "./use-draft";
 import { useNextMode } from "./use-next-mode";
@@ -221,10 +222,11 @@ export function NewChat({
 
   const draft = useDraft(newChatDraft(nest.id));
   const dictation = useDictation(draft);
+  const files = useBoxFiles(host, draft, boxRef);
   const send = async () => {
     if (folder === null || choice === null) return;
     const { agent, model, effort } = choice;
-    const { thread } = await draft.send(
+    const started = await draft.send(
       (message) =>
         startChat(host, {
           folder,
@@ -234,6 +236,8 @@ export function NewChat({
         }),
       JSON.stringify([folder, agent, model, effort, ownMode?.id ?? null]),
     );
+    // Keep the draft open with the missing files marked.
+    if (started === null) return;
     allowedNewChats.delete(nest.id);
     // Don't carry edits made while the chat was starting into the next new chat.
     draft.clear();
@@ -243,7 +247,7 @@ export function NewChat({
     const newChat = router.buildLocation(newChatLink(nestParam, null)).pathname;
     if (router.state.location.pathname !== newChat) return;
     // The chat takes this tab's place, so Back doesn't return to an empty new chat.
-    void router.navigate({ ...chatLink(nestParam, thread.id), replace: true });
+    void router.navigate({ ...chatLink(nestParam, started.thread.id), replace: true });
   };
 
   const modeShortcut = useShortcutHint("chats.nextMode");
@@ -265,7 +269,10 @@ export function NewChat({
   };
 
   return (
-    <WorkspacePage crumbs={[{ label: nest.displayName, path: "." }, { label: "New chat" }]}>
+    <WorkspacePage
+      crumbs={[{ label: nest.displayName, path: "." }, { label: "New chat" }]}
+      handlers={files.handlers}
+    >
       <div className="flex min-h-full flex-col px-5 pt-6 pb-4 max-sm:px-4 sm:justify-center sm:pb-[12vh]">
         <div className="flex flex-col items-center gap-2 text-center max-sm:flex-1 max-sm:justify-center sm:mb-6">
           <NidoLogo size={96} />
@@ -302,7 +309,8 @@ export function NewChat({
               ref={boxRef}
               placeholder={agentReady && agentName !== null ? `Message ${agentName}` : "Message"}
               working={false}
-              canSend={folder !== null && agentReady}
+              canSend={folder !== null && agentReady && files.canSend}
+              {...files.box}
               picker={
                 agentReady ? (
                   <>

@@ -108,6 +108,8 @@ test("sends only the model and effort to the selected chat", async () => {
       return Promise.reject(new Error("Model not available."));
     },
     follow: () => ({ close() {} }),
+    fileUrl: (path) => path,
+    openFile: () => {},
   };
   // A recent choice includes an agent, but the chat already has one.
   await expect(changeChat(host, "CONV-1", choice("big", "high"))).rejects.toThrow("not available");

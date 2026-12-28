@@ -1,6 +1,9 @@
 /** Abort with signal. Progress runs from 0 to 1 and can reach 1 before the server replies. */
 export type ByteOptions = { signal?: AbortSignal; onProgress?: (sent: number) => void };
 
+/** The parts of a click that decide whether a file opens in a new tab. */
+export type OpenClick = { ctrlKey: boolean; metaKey: boolean; button: number };
+
 /**
  * What the Chats screens need from the app they're mounted in. The Web app gives its own
  * (`apps/web/src/components/chats/screens-host.ts`); an editor extension or a standalone app later
@@ -36,4 +39,8 @@ export type ChatsHost = {
     events: Record<string, (data: string) => void>,
     onConnection?: (open: boolean) => void,
   ): { close(): void };
+  /** Returns the raw file URL for an `<img>` given a Nest path. */
+  fileUrl(path: string): string;
+  /** Opens the file at the Nest path, using `click` to decide whether to open a new tab. */
+  openFile(path: string, click: OpenClick): void;
 };

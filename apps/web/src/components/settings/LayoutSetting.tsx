@@ -286,6 +286,8 @@ function PanelViewList({
                         label={label}
                         shortcut={mac ? `⌥${arrow}` : `Alt+${arrow}`}
                         wrapTrigger={off}
+                        // A hold here moves the row.
+                        pressAndHold={!movable}
                       >
                         <Button
                           ref={(button) => {

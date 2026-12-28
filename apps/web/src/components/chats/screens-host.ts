@@ -1,14 +1,25 @@
 import type { ChatsHost } from "@nido/chats/client";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { apiGet, apiSend, apiSendBytes } from "@/api/api-client";
 import { nestPath } from "@/api/content-queries";
 import { followEventStream } from "@/api/event-stream";
+import { rawUrl } from "@/api/raw-url";
+import { pathLink } from "@/routes/item-address";
+import { useOpenInWorkspace } from "../nido/open-item";
+import { useWorkspace } from "../nido/workspace-context";
 
 /**
  * The Web app's host for the Chats screens in the Nest `nestId`. Requests throw `ApiError`, which
  * the screens pass back. `followEventStream` opens a stream again after the browser gives up on it.
  */
 export function useChatsHost(nestId: string): ChatsHost {
+  const open = useOpenInWorkspace();
+  const { nestParam } = useWorkspace();
+  const openFile = useRef<ChatsHost["openFile"]>(() => {});
+  // The open function changes with the tabs. Keep the host stable so the chat doesn't reload.
+  useEffect(() => {
+    openFile.current = (path, gesture) => open({ path }, pathLink(nestParam, path), { gesture });
+  });
   return useMemo(
     () => ({
       get: (path, guard, signal) => apiGet(nestPath(nestId, path), guard, { signal }),
@@ -30,6 +41,8 @@ export function useChatsHost(nestId: string): ChatsHost {
             ]),
           ),
         }),
+      fileUrl: (path) => rawUrl(nestId, path),
+      openFile: (path, click) => openFile.current(path, click),
     }),
     [nestId],
   );

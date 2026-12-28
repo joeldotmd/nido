@@ -317,6 +317,13 @@
     backdrop-filter: blur(var(--message-glass-tall-blur));
   }
 
+  /* In the dark theme, a reply behind the glass can make red file errors hard to read.
+     A solid patch keeps contrast at 4.5:1 or higher in both themes. When the box is
+     solid, the token is initial, so the patch disappears. */
+  .nido-message-glass .nido-message-lines {
+    background: var(--message-glass-solid, transparent);
+  }
+
   /* Paint the page color over the content to fade it behind the floating footer.
      use-floating-footer.ts sets the size of the fade. Don't mask the scrolling area.
      The browser redraws the mask on every frame while scrolling, which made long
