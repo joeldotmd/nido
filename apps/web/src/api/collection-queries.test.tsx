@@ -129,6 +129,19 @@ describe("checks of the Collection answers", () => {
     expect(isCollectionAnswer(dated({}, { needsDateField: undefined }))).toBe(false);
   });
 
+  it("takes a gallery's cards and its pictures setting, and refuses broken ones", () => {
+    const gallery = (card: unknown, view: object = {}) => ({
+      ...RUN,
+      view: { ...BOARD, layout: "gallery", ...view },
+      run: { ...RUN.run, items: RUN.run.items.map((item) => ({ ...item, card })) },
+    });
+    expect(isCollectionAnswer(gallery({ picture: "Tasks/a.png", text: null }))).toBe(true);
+    expect(isCollectionAnswer(gallery({ picture: null, text: "First words" }))).toBe(true);
+    expect(isCollectionAnswer(gallery(undefined, { picture: false }))).toBe(true);
+    expect(isCollectionAnswer(gallery({ picture: 3, text: null }))).toBe(false);
+    expect(isCollectionAnswer(gallery(undefined, { picture: "off" }))).toBe(false);
+  });
+
   it("takes a view's run, a page that isn't a Collection yet, and refuses a broken one", () => {
     expect(isCollectionAnswer(RUN)).toBe(true);
     expect(isCollectionAnswer({ ...RUN, collection: null })).toBe(true);

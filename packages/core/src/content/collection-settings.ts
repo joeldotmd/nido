@@ -83,17 +83,17 @@ export type CollectionViewInput = Pick<CollectionView, "name" | "layout"> &
   Omit<ViewSettings, "layout">;
 
 /**
- * Omitted settings normally stay unchanged. To clear a setting, pass null
- * for filter, group or date, an empty list for sort, hiddenGroups, show or
- * dates, or false for checkbox. Switching grouping fields clears hiddenGroups
- * unless the same edit supplies a new list.
+ * Omitted settings normally stay unchanged. Use `null` to clear `filter`, `group` or `date`, and
+ * `[]` to clear `sort`, `hiddenGroups`, `show` or `dates`. To restore defaults, set `checkbox` to
+ * false or `picture` to true. Changing the grouping field clears `hiddenGroups` unless the edit
+ * supplies a new list.
  */
 export type ViewSettings = Partial<
   Pick<
     CollectionView,
     "layout" | "filter" | "sort" | "group" | "hiddenGroups" | "show" | "checkbox" | "dates"
   >
-> & { date?: string | null };
+> & { date?: string | null; picture?: boolean };
 
 export type CollectionChange =
   /** If the name is taken, try adding “ (2)”, then “ (3)” and so on. */
@@ -231,7 +231,8 @@ const isSort = (sort: unknown) =>
 /** Check the structure of the supplied view settings. */
 function areSettings(settings: unknown): boolean {
   if (!isPlainObject(settings)) return false;
-  const { layout, filter, sort, group, hiddenGroups, show, checkbox, date, dates } = settings;
+  const { layout, filter, sort, group, hiddenGroups, show, checkbox, date, dates, picture } =
+    settings;
   return (
     (layout === undefined || isOneOf(VIEW_LAYOUTS, layout)) &&
     (filter === undefined || filter === null || isFilter(filter)) &&
@@ -243,7 +244,8 @@ function areSettings(settings: unknown): boolean {
     (show === undefined || isTexts(show)) &&
     (checkbox === undefined || typeof checkbox === "boolean") &&
     (date === undefined || date === null || isText(date)) &&
-    (dates === undefined || isTexts(dates))
+    (dates === undefined || isTexts(dates)) &&
+    (picture === undefined || typeof picture === "boolean")
   );
 }
 
@@ -289,7 +291,8 @@ function writtenFilter(group: FilterGroup): Record<string, unknown> {
  */
 function writtenSettings(settings: ViewSettings): [string, unknown][] {
   const written: [string, unknown][] = [];
-  const { layout, group, hiddenGroups, filter, sort, show, checkbox, date, dates } = settings;
+  const { layout, group, hiddenGroups, filter, sort, show, checkbox, date, dates, picture } =
+    settings;
   if (layout !== undefined) written.push(["layout", layout]);
   if (group !== undefined) written.push(["group", group ?? undefined]);
   if (hiddenGroups !== undefined) {
@@ -307,6 +310,7 @@ function writtenSettings(settings: ViewSettings): [string, unknown][] {
   if (checkbox !== undefined) written.push(["checkbox", checkbox || undefined]);
   if (date !== undefined) written.push(["date", date ?? undefined]);
   if (dates !== undefined) written.push(["dates", dates.length > 0 ? [...dates] : undefined]);
+  if (picture !== undefined) written.push(["picture", picture ? undefined : false]);
   return written;
 }
 

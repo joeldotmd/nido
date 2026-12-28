@@ -9,6 +9,7 @@ import { parseFrontmatter } from "../../utils/frontmatter.js";
 import type { HiddenRules } from "../hidden-rules.js";
 import type { IdMap } from "../id-map.js";
 import { listItems, type ListItemsFileSystem } from "../listing.js";
+import { readPageCard, type PageCard } from "../page-card.js";
 import { readStart } from "../page-head-cache.js";
 import { ContentInspectError } from "../types.js";
 import { readCollection, type Collection } from "./collection.js";
@@ -25,6 +26,8 @@ export interface CollectionItem extends ViewItem {
   representation: "page-container" | "standalone-markdown";
   /** What in its fields can't be read. */
   issues: FieldIssue[];
+  /** Picture or text preview. Only galleries with pictures enabled include this card. */
+  card?: PageCard;
 }
 
 export interface CollectionViewRun {
@@ -214,5 +217,13 @@ export async function runCollectionView(
     );
   }
   const run = runView(view, fields, items, runOptions);
+  // Only a gallery reads the pages' text, and only for the items it shows.
+  if (view.layout === "gallery" && view.picture !== false) {
+    const cards: CollectionItem[] = [];
+    for (const item of run.items) {
+      cards.push({ ...item, card: await readPageCard(root, item, { idMap: options.idMap, fs }) });
+    }
+    run.items = cards;
+  }
   return { collection, views, view, run, issues };
 }

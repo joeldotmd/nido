@@ -707,8 +707,9 @@ For a file path, use `changePageField` to edit the page's own fields. The file m
 - `create field` takes the type as Core names it (`single-choice`), then a choice field's choices. A
   status's choices go in To do, beside the ones given with `--in-progress` and `--done`; with none
   it starts with one in each group. It prints "Created the field `points` (Number) in `<path>`.".
-- `create view` takes `list`, `table`, `board`, `calendar` or `timeline`, and prints "Created the
-  view `Board (2)` (Board) in `<path>`." with the name as saved, since a taken name gets " (2)".
+- `create view` takes `list`, `table`, `board`, `calendar`, `timeline` or `gallery`, and prints
+  "Created the view `Board (2)` (Board) in `<path>`." with the name as saved, since a taken name
+  gets " (2)".
   If `--descending` appears without `--sort`, print "`--descending` needs `--sort`." as the reason.
 - `rename` prints "Renamed the field `status` to `stage` in `<path>`.", and `delete` "Deleted the
   view `Board` from `<path>`.". When a Collection's field is renamed in or taken from items, the

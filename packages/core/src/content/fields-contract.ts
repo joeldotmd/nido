@@ -115,12 +115,20 @@ export type PageFieldChangeOutcome =
   | { status: "refused"; reason: "unreadable-choice"; entry: UnreadableChoice }
   | PageWriteFailure;
 
+/**
+ * A picture path relative to the Nest root or the opening words of the page. Both are null for an
+ * empty card.
+ */
+export type PageCard = { picture: string | null; text: string | null };
+
 /** An item of a Collection, as a view lists it. */
 export interface CollectionItem extends ViewItem {
   name: string;
   id: string | null;
   representation: "page-container" | "standalone-markdown";
   issues: FieldIssue[];
+  /** Only gallery views with pictures enabled include this card. */
+  card?: PageCard;
 }
 
 /** A Collection with one of its views run. */
@@ -162,7 +170,7 @@ export type ViewSettings = Partial<
     CollectionView,
     "layout" | "filter" | "sort" | "group" | "hiddenGroups" | "show" | "checkbox" | "dates"
   >
-> & { date?: string | null };
+> & { date?: string | null; picture?: boolean };
 
 /** A change to a Collection's views or fields. */
 export type CollectionChange =

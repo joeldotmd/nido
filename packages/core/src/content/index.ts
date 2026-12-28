@@ -354,6 +354,7 @@ export {
   type CollectionViewRun,
   type RunCollectionViewOptions,
 } from "./fields/collection-run.js";
+export type { PageCard } from "./page-card.js";
 export {
   runView,
   WEEK_STARTS_ON,

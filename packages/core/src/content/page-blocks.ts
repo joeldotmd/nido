@@ -147,6 +147,67 @@ function plainText(items: ParsedInline[]): string {
     .join("");
 }
 
+/** The words the page shows for `items`: no pictures, no HTML, and a space for a line break. */
+function inlineWords(items: ParsedInline[]): string {
+  return items
+    .map((item) => {
+      switch (item.type) {
+        case "text":
+        case "code":
+          return item.value;
+        case "wiki-link":
+          return item.label ?? item.target;
+        case "break":
+          return " ";
+        case "html":
+          return LINE_BREAK_TAG.test(item.value) ? " " : "";
+        case "image":
+          return "";
+        default:
+          return inlineWords(item.children);
+      }
+    })
+    .join("");
+}
+
+const onOneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
+
+/**
+ * Return up to `limit` characters on one line. Skip code blocks, HTML, image descriptions and an
+ * opening heading that repeats `title`. Keep inline code.
+ */
+export function firstWords(
+  blocks: ParsedBlock[],
+  source: string,
+  title: string,
+  limit: number,
+): string {
+  const words: string[] = [];
+  let length = 0;
+  const add = (text: string) => {
+    const line = onOneLine(text);
+    if (line === "") return;
+    words.push(line);
+    length += [...line].length + 1;
+  };
+  const visit = (block: ParsedBlock) => {
+    if (length > limit || isOpaque(block)) return;
+    if (block.type === "colon-fence") {
+      const name = stringAttribute(block, "name") ?? "";
+      if (CALLOUT_KINDS.has(name.toLowerCase())) add(stringAttribute(block, "options") ?? "");
+    }
+    add(inlineWords(block.inline ?? []));
+    const children = shownChildren(block, source);
+    // The parser reads an empty task's box as its text.
+    (emptyTaskBox(block, source) === null ? children : children.slice(1)).forEach(visit);
+  };
+  const [first, ...rest] = blocks;
+  const repeats =
+    first?.type === "heading" && onOneLine(inlineWords(first.inline ?? [])) === onOneLine(title);
+  (repeats ? rest : blocks).forEach(visit);
+  return [...words.join(" ")].slice(0, limit).join("").trimEnd();
+}
+
 /** Where the block's own source starts: after its ID comment line, if it has one. */
 function sourceStart(block: ParsedBlock, source: string): number {
   return block.idMarker ? source.indexOf("\n", block.idMarker.range.end) + 1 : block.range.start;

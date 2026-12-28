@@ -222,7 +222,7 @@ describe("nido items", () => {
       COLLECTION.replace("layout: board", "layout: kanban"),
     );
     const problem =
-      "The view Board has the layout `kanban`, which isn't `list`, `table`, `board`, `calendar`, or `timeline`.";
+      "The view Board has the layout `kanban`, which isn't `list`, `table`, `board`, `calendar`, `timeline`, or `gallery`.";
     expect(await items("Tasks", { view: "Board" })).toEqual({
       ok: false,
       out: [],
@@ -282,6 +282,18 @@ describe("nido items", () => {
       expect((await items("Trip")).err).toEqual([]);
     },
   );
+
+  test("names a gallery's layout", async () => {
+    await writeFile(
+      join(nest, "Trip/page.md"),
+      "---\nnido:\n  schema: nido.page.v1\n  collection:\n    views:\n      - {name: Cards, layout: gallery, show: []}\n---\n",
+    );
+    expect(await items("Trip")).toEqual({
+      ok: true,
+      out: ["View: Cards (Gallery)", "", "Flights  Trip/flights.md"],
+      err: [],
+    });
+  });
 
   test("prints fields in the view's order", async () => {
     await writeFile(

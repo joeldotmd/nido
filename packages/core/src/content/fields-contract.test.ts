@@ -20,6 +20,7 @@ const same: [
   Same<Contract.UnreadableChoice, Core.UnreadableChoice>,
   Same<Contract.PageFieldChangeRefusal, Core.PageFieldChangeRefusal>,
   Same<Contract.PageFieldChangeOutcome, Core.PageFieldChangeOutcome>,
+  Same<Contract.PageCard, Core.PageCard>,
   Same<Contract.CollectionItem, Core.CollectionItem>,
   Same<Contract.CollectionViewRun, Core.CollectionViewRun>,
   Same<Contract.CollectionViewInput, Core.CollectionViewInput>,
@@ -30,6 +31,7 @@ const same: [
   Same<Contract.SkippedBlockPage, Core.SkippedBlockPage>,
   Same<Contract.CollectionBlockUpdate, Core.CollectionBlockUpdate>,
 ] = [
+  true,
   true,
   true,
   true,

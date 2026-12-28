@@ -13,6 +13,7 @@
 //     checkbox: true
 //     date: due
 //     dates: [start, due]
+//     picture: false
 //
 // In filters and sorts, use `field: title` for the page title.
 //
@@ -33,13 +34,14 @@ import {
 import type { ReadLimit } from "./read-limit.js";
 import type { Spelling } from "./spelling.js";
 
-export type ViewLayout = "list" | "table" | "board" | "calendar" | "timeline";
+export type ViewLayout = "list" | "table" | "board" | "calendar" | "timeline" | "gallery";
 export const VIEW_LAYOUTS: readonly ViewLayout[] = [
   "list",
   "table",
   "board",
   "calendar",
   "timeline",
+  "gallery",
 ];
 
 export type FilterOp = "is" | "is-not" | "has" | "in-group" | "not-in-group";
@@ -96,6 +98,10 @@ export interface CollectionView {
    * preserves this setting.
    */
   dates?: string[];
+  /**
+   * Set to false to hide both pictures and text previews. Switching layouts preserves this setting.
+   */
+  picture?: false;
 }
 
 /**
@@ -473,15 +479,14 @@ class ViewReader {
     return [...hidden];
   }
 
-  checkbox(view: Record<string, unknown>): boolean {
-    const { checkbox } = view;
-    if (typeof checkbox === "boolean") return checkbox;
-    if (checkbox !== undefined && checkbox !== null) {
-      this.problem(
-        `has ${this.spelling.setting(view, "checkbox")}, which isn't \`true\` or \`false\`.`,
-      );
+  /** Return `view[key]` if it's a boolean. Otherwise, return `without`. */
+  toggle(view: Record<string, unknown>, key: "checkbox" | "picture", without: boolean): boolean {
+    const written = view[key];
+    if (typeof written === "boolean") return written;
+    if (written !== undefined && written !== null) {
+      this.problem(`has ${this.spelling.setting(view, key)}, which isn't \`true\` or \`false\`.`);
     }
-    return false;
+    return without;
   }
 
   date(view: Record<string, unknown>): string | null {
@@ -604,11 +609,12 @@ export function readCollectionViews(
     };
     const hiddenGroups = reader.hiddenGroups(view);
     if (hiddenGroups.length > 0) read.hiddenGroups = hiddenGroups;
-    if (reader.checkbox(view)) read.checkbox = true;
+    if (reader.toggle(view, "checkbox", false)) read.checkbox = true;
     const date = reader.date(view);
     if (date !== null) read.date = date;
     const dates = reader.dates(view.dates);
     if (dates.length > 0) read.dates = dates;
+    if (!reader.toggle(view, "picture", true)) read.picture = false;
     if (limit.reached) break;
     views.push(read);
   }

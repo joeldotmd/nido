@@ -11,6 +11,7 @@ import type {
   CollectionViewRun,
   FilterCondition,
   FilterGroup,
+  PageCard,
   PlacedItem,
   SkippedItem,
   ViewDates,
@@ -108,6 +109,7 @@ const LAYOUTS: Record<ViewLayout, true> = {
   board: true,
   calendar: true,
   timeline: true,
+  gallery: true,
 };
 
 function isCollectionView(value: unknown): value is CollectionView {
@@ -122,7 +124,8 @@ function isCollectionView(value: unknown): value is CollectionView {
     isArrayOf(value.show, isString) &&
     (value.checkbox === undefined || typeof value.checkbox === "boolean") &&
     (value.date === undefined || isString(value.date)) &&
-    (value.dates === undefined || isArrayOf(value.dates, isString))
+    (value.dates === undefined || isArrayOf(value.dates, isString)) &&
+    (value.picture === undefined || value.picture === false)
   );
 }
 
@@ -141,6 +144,9 @@ const isAnswerField = (value: unknown): value is CollectionAnswerField =>
   (value.definition === undefined || isFieldDefinition(value.definition)) &&
   isFieldValue(value.value);
 
+const isPageCard = (value: unknown): value is PageCard =>
+  isRecord(value) && isStringOrNull(value.picture) && isStringOrNull(value.text);
+
 function isAnswerItem(value: unknown): value is CollectionAnswerItem {
   return (
     isRecord(value) &&
@@ -151,6 +157,7 @@ function isAnswerItem(value: unknown): value is CollectionAnswerItem {
     isStringOrNull(value.id) &&
     (value.representation === "page-container" || value.representation === "standalone-markdown") &&
     isArrayOf(value.issues, isFieldIssue) &&
+    (value.card === undefined || isPageCard(value.card)) &&
     typeof value.cut === "boolean"
   );
 }
