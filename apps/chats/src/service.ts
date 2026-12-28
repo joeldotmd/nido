@@ -10,8 +10,11 @@ import {
   ChatsEngine,
   ChatThreads,
   Uploads,
+  SpeechInstalls,
+  SpeechProcess,
   type AgentInstallsOptions,
   type EngineLogEvent,
+  type SpeechInstallsOptions,
 } from "@nido/chats/server";
 import pkg from "../package.json";
 import type { ChatsServiceAgent } from "./agents.js";
@@ -33,6 +36,8 @@ export type ChatsServiceOptions = ChatsServerOptions & {
     AgentInstallsOptions,
     "registryUrl" | "npmRegistry" | "stepTimeoutMs" | "startCheckTimeoutMs"
   >;
+  /** Tests can supply a local catalog and download servers. */
+  speech?: Omit<SpeechInstallsOptions, "stateFolder" | "release">;
 };
 
 export type ChatsService = {
@@ -75,9 +80,18 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     clientInfo,
     programEnv: async (id) => (await agents.find((each) => each.id === id)?.programEnv?.()) ?? null,
   });
+  const speech: SpeechInstalls = new SpeechInstalls({
+    ...options.speech,
+    stateFolder: options.stateFolder,
+    release: (modelId) => speechProcess.release(modelId),
+  });
+  const speechProcess = new SpeechProcess({
+    model: () => speech.inUse(),
+    log,
+  });
   // The lock is held, so no install runs: an install's temporary folder here is from one that
   // stopped part way.
-  await installs.removeLeftovers().catch(() => {});
+  await Promise.all([installs.removeLeftovers(), speech.removeLeftovers()]).catch(() => {});
   const uploads = new Uploads(chatsStatePlaces(options.stateFolder).uploads, log);
   await uploads.start();
   const health: ChatsServiceHealth = {
@@ -95,7 +109,7 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     server = await listenChatsServer(
       places.socket,
       () => health,
-      (app) => registerChatsRoutes(app, { threads, agents, installs, uploads }),
+      (app) => registerChatsRoutes(app, { threads, agents, installs, uploads, speech }),
       { dateHeader: options.dateHeader },
     );
     try {
@@ -119,7 +133,8 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
         try {
           uploads.close();
           await server.close();
-          await installs.close();
+          await Promise.all([installs.close(), speech.close()]);
+          await speechProcess.close();
           await engine.close();
           await threads.close();
         } finally {

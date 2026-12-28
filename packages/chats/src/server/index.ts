@@ -36,6 +36,8 @@ export {
 } from "./agents/adapter-install";
 export { Uploads, type ByteBody } from "./attachments/uploads";
 export { supportedAgent } from "./agents/supported-agents";
+export { SpeechInstalls, type SpeechInstallsOptions } from "./speech/speech-install";
+export { SpeechProcess, type SpeechProcessOptions } from "./speech/speech-process";
 export { ChatIndex, type SkippedTranscript } from "./index/chat-index";
 export { openChatIndex, type OpenedChatIndex, type ReadTranscripts } from "./index/open";
 export {

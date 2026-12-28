@@ -13,6 +13,8 @@ export type ChatsRequestErrorCode =
   | "too-large"
   | "uploads-full"
   | "disk-full"
+  | "speech-model-not-found"
+  | "speech-not-supported"
   | "invalid-request";
 
 /** A request about chats that can't be done. The message is the one the route answers with. */

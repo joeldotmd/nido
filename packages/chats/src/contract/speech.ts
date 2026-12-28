@@ -1,0 +1,77 @@
+// All chats in a Home share the speech models at `/v1/chats/speech`.
+
+import { z } from "zod";
+import { CountSchema, LabelSchema, TimeSchema } from "./basics";
+import { ChatsLimits } from "./limits";
+
+/**
+ * Only Nido screens may send `fromScreen: true` when the user requests this large download.
+ * The install route requires the flag, but any caller can set it.
+ */
+export const SpeechInstallBodySchema = z.strictObject({ fromScreen: z.literal(true) });
+
+/** The catalog ID doubles as the model folder name. */
+export const SpeechModelIdSchema = z.string().regex(/^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/);
+
+export const SpeechModelSchema = z.strictObject({
+  id: SpeechModelIdSchema,
+  name: LabelSchema,
+  maker: LabelSchema,
+  license: LabelSchema,
+  /** Attribution required by the license, if any. */
+  credit: LabelSchema.nullable(),
+  /** Estimated download size, including the runtime only if needed. */
+  downloadBytes: CountSchema,
+  languages: z.array(LabelSchema).max(ChatsLimits.windowItems),
+  state: z.enum(["not-installed", "installing", "installed"]),
+});
+export type SpeechModel = z.infer<typeof SpeechModelSchema>;
+
+/** Every speech model route returns the current catalog and install status. */
+export const SpeechAnswerSchema = z.strictObject({
+  /** Whether the runtime has a package for this computer. */
+  supported: z.boolean(),
+  /** The installed model that dictation uses. */
+  inUse: SpeechModelIdSchema.nullable(),
+  models: z.array(SpeechModelSchema).max(ChatsLimits.windowItems),
+});
+export type SpeechAnswer = z.infer<typeof SpeechAnswerSchema>;
+
+export const SpeechInstallStepSchema = z.strictObject({
+  kind: z.literal("downloading"),
+  bytes: CountSchema,
+  totalBytes: CountSchema,
+});
+
+export const SpeechInstallFailureReasonSchema = z.enum([
+  "unreachable",
+  "timeout",
+  "integrity",
+  "disk-full",
+  "failed",
+]);
+export type SpeechInstallFailureReason = z.infer<typeof SpeechInstallFailureReasonSchema>;
+
+export const SpeechInstallEndSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("installed") }),
+  z.strictObject({ kind: z.literal("failed"), reason: SpeechInstallFailureReasonSchema }),
+  z.strictObject({ kind: z.literal("canceled") }),
+]);
+export type SpeechInstallEnd = z.infer<typeof SpeechInstallEndSchema>;
+
+const installBase = {
+  modelId: SpeechModelIdSchema,
+  startedAt: TimeSchema,
+  elapsedMs: CountSchema,
+};
+
+/** Clients receive `speech-install` events over the existing agent event stream. */
+export const SpeechInstallEventSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    ...installBase,
+    type: z.literal("install-step"),
+    step: SpeechInstallStepSchema,
+  }),
+  z.strictObject({ ...installBase, type: z.literal("install-ended"), end: SpeechInstallEndSchema }),
+]);
+export type SpeechInstallEvent = z.infer<typeof SpeechInstallEventSchema>;

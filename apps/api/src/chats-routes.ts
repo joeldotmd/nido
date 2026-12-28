@@ -39,6 +39,7 @@ import { registerChatsAttachmentsRoute } from "./chats-attachments-route.js";
 import { acceptByteBodies } from "./chats-byte-body.js";
 import { registerChatsSearchRoute } from "./chats-search-route.js";
 import { registerChatsRetryRoute } from "./chats-retry-route.js";
+import { registerChatsSpeechRoutes } from "./chats-speech-routes.js";
 import { withRegisteredNest } from "./registered-nest.js";
 
 export type PassToChats = (
@@ -313,6 +314,10 @@ export async function registerChatsRoutes(
       passOn(reply, await chats.send("GET", path), AgentOptionsAnswerSchema),
     );
   });
+
+  registerChatsSpeechRoutes(app, chats, (reply, send, schema) =>
+    withService(reply, async () => passOn(reply, await send(), schema)),
+  );
 
   const installRoute = (agentId: string) => `/v1/chats/agents/${segment(agentId)}/install`;
 

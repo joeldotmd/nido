@@ -20,6 +20,7 @@ import {
   type AgentInstalls,
   type ChatThreads,
   type Uploads,
+  type SpeechInstalls,
 } from "@nido/chats/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
@@ -28,12 +29,14 @@ import { registerAttachmentsRoute } from "./attachments-route.js";
 import { checked } from "./checked.js";
 import { registerSearchRoute } from "./search-route.js";
 import { registerRetryRoute } from "./retry-route.js";
+import { registerSpeechRoutes } from "./speech-routes.js";
 
 type ChatsRoutesOptions = {
   threads: ChatThreads;
   agents: readonly ChatsServiceAgent[];
   installs: AgentInstalls;
   uploads: Uploads;
+  speech: SpeechInstalls;
 };
 
 const NestParamsSchema = z.strictObject({ nestId: z.string().min(1).max(200) });
@@ -53,7 +56,7 @@ const heartbeatMs = 25_000;
  */
 export function registerChatsRoutes(
   app: FastifyInstance,
-  { threads, agents, installs, uploads }: ChatsRoutesOptions,
+  { threads, agents, installs, uploads, speech }: ChatsRoutesOptions,
 ) {
   const nestPath = "/v1/nests/:nestId/chats";
 
@@ -96,6 +99,7 @@ export function registerChatsRoutes(
 
   registerSearchRoute(app, threads);
   registerAttachmentsRoute(app, uploads);
+  registerSpeechRoutes(app, speech);
 
   app.get(`${nestPath}/threads/:id/steps/:stepId`, async (request) => {
     const { nestId, id, stepId } = checked(StepParamsSchema, request.params);
@@ -184,9 +188,14 @@ export function registerChatsRoutes(
     const unfollow = installs.follow((event) => {
       response.write(`event: install\ndata: ${JSON.stringify(event)}\n\n`);
     });
+    // Reuse the agent event stream because browsers limit concurrent connections to one origin.
+    const unfollowSpeech = speech.follow((event) => {
+      response.write(`event: speech-install\ndata: ${JSON.stringify(event)}\n\n`);
+    });
     const finish = () => {
       clearInterval(heartbeat);
       unfollow();
+      unfollowSpeech();
     };
     response.on("close", finish);
     if (response.destroyed) finish();

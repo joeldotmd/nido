@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { bunFailure } from "./adapter-install";
+import { bunFailure } from "./bun-install";
 
 // The texts Bun 1.4.2 prints. The integration tests check them against the real `bun install`.
 test("reads the failure's kind from what Bun printed", () => {

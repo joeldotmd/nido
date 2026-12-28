@@ -7,6 +7,7 @@ import {
   type Attachment,
   type ChatsEvent,
   type NewThreadBody,
+  type SpeechAnswer,
   type ThreadHead,
 } from "@nido/chats/contract";
 import { replayEvents } from "@nido/chats/testing/replay";
@@ -423,6 +424,10 @@ export const demoHandlers = [
           { error: { code: "agent-not-found", message: "The demo has no such agent." } },
           { status: 400 },
         ),
+  ),
+  // The demo has no service to run a speech model.
+  http.get("/v1/chats/speech", () =>
+    HttpResponse.json({ supported: false, inUse: null, models: [] } satisfies SpeechAnswer),
   ),
   http.get("/v1/items", ({ request }) => {
     const ids = new URL(request.url).searchParams.get("ids")?.split(",") ?? [];

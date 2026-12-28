@@ -1,0 +1,444 @@
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, statfs } from "node:fs/promises";
+import path from "node:path";
+import { chatsStatePlaces } from "@nido/core";
+import { z } from "zod";
+import type {
+  SpeechAnswer,
+  SpeechInstallEnd,
+  SpeechInstallEvent,
+  SpeechInstallFailureReason,
+} from "../../contract";
+import { bunInstall, type BunInstallFailure } from "../process/bun-install";
+import { inOrder, readJsonFile, writeTextFile } from "../thread-state/files";
+import { ChatsRequestError } from "../threads/request-error";
+import { speechModels, voiceDetector, type SpeechCatalog, type SpeechFile } from "./catalog";
+import { downloadFile, sizeOf, type DownloadOptions } from "./download";
+import { platformPackage, speechRuntime, type SpeechRuntimePins } from "./speech-pins";
+
+// Verify all downloads in a temporary folder before renaming the runtime and model into place.
+// Chats treats the presence of both folders as proof of installation.
+
+const stateVersion = 1;
+const StateSchema = z.object({
+  version: z.literal(stateVersion),
+  inUse: z.string().nullable(),
+});
+
+const downloadPrefix = ".download-";
+/** Startup cleanup removes unfinished downloads older than this limit. */
+const keepDownloadMs = 7 * 24 * 60 * 60_000;
+
+export type SpeechInstallsOptions = {
+  /** The Chats state folder, from `chatsStateFolder`. */
+  stateFolder: string;
+  /** Stops the process before deleting files for the model it has loaded. */
+  release(modelId: string): Promise<void>;
+  /** Tests can override download sources, package hashes, platform, and available disk space. */
+  models?: SpeechCatalog;
+  detector?: SpeechFile;
+  runtime?: SpeechRuntimePins;
+  platform?: string | null;
+  npmRegistry?: string;
+  freeBytes?: (folder: string) => Promise<number>;
+  download?: Pick<DownloadOptions, "idleMs" | "retryMs">;
+};
+
+/** Everything the speech process needs to load an installed model. */
+export type InstalledSpeechModel = {
+  id: string;
+  entry: SpeechCatalog[string];
+  folder: string;
+  runtimeFolder: string;
+  /** Platform package containing the native libraries. */
+  platformPackage: string;
+};
+
+type Running = { stop: AbortController; ended: Promise<void>; latest: SpeechInstallEvent };
+type Follower = (event: SpeechInstallEvent) => void;
+
+export class SpeechInstalls {
+  readonly #models: SpeechCatalog;
+  readonly #detector: SpeechFile;
+  readonly #runtime: SpeechRuntimePins;
+  readonly #platform: string | null;
+  readonly #places;
+  readonly #running = new Map<string, Running>();
+  readonly #followers = new Set<Follower>();
+  /** Serialize installs and removals because they share the runtime folder. */
+  #changes: Promise<unknown> = Promise.resolve();
+  /** Keep partial downloads on shutdown. Discard them when the user cancels. */
+  #closing = false;
+
+  constructor(private readonly options: SpeechInstallsOptions) {
+    this.#models = options.models ?? speechModels;
+    this.#detector = options.detector ?? voiceDetector;
+    this.#runtime = options.runtime ?? speechRuntime;
+    this.#platform =
+      options.platform === undefined ? platformPackage(this.#runtime) : options.platform;
+    this.#places = chatsStatePlaces(options.stateFolder).speech;
+  }
+
+  /** Reads install status from local state without contacting the registry. */
+  async answer(): Promise<SpeechAnswer> {
+    const hasRuntime = await isFolder(this.#places.runtime(this.#runtime.version));
+    const models = await Promise.all(
+      Object.entries(this.#models).map(async ([id, entry]) => {
+        // Check active installs first so a model that finishes during the folder check still
+        // appears in the results as installing.
+        const installing = this.#running.has(id);
+        const installed = await isFolder(this.#places.model(id));
+        const { name, maker, license, credit, languages } = entry;
+        return {
+          id,
+          name,
+          maker,
+          license,
+          credit,
+          languages: [...languages],
+          downloadBytes:
+            this.#modelBytes(id) -
+            (await this.#downloadedBytes(id)) +
+            (hasRuntime ? 0 : this.#runtime.bytes),
+          state: installing
+            ? ("installing" as const)
+            : installed && hasRuntime
+              ? ("installed" as const)
+              : ("not-installed" as const),
+        };
+      }),
+    );
+    const inUse = (await this.inUse())?.id ?? null;
+    return { supported: this.#platform !== null, inUse, models };
+  }
+
+  /** Returns the active model or null if none is available. */
+  async inUse(): Promise<InstalledSpeechModel | null> {
+    const state = await readJsonFile(this.#places.state, StateSchema, stateVersion).catch(
+      () => null,
+    );
+    let id = state?.inUse ?? null;
+    // An update can remove the saved model from the catalog. Looking it up would throw.
+    if (id !== null && !Object.hasOwn(this.#models, id))
+      id = (await this.#installedIds())[0] ?? null;
+    return id === null ? null : this.installed(id);
+  }
+
+  /** Returns null unless both the model and runtime are installed on a supported platform. */
+  async installed(id: string): Promise<InstalledSpeechModel | null> {
+    const entry = this.#entry(id);
+    const folder = this.#places.model(id);
+    const runtimeFolder = this.#places.runtime(this.#runtime.version);
+    if (this.#platform === null || !(await isFolder(folder)) || !(await isFolder(runtimeFolder))) {
+      return null;
+    }
+    return { id, entry, folder, runtimeFolder, platformPackage: this.#platform };
+  }
+
+  /**
+   * Starts a background install unless the model is installed or already downloading. Use
+   * `follow` to track progress.
+   */
+  async install(id: string): Promise<void> {
+    this.#entry(id);
+    if (this.#platform === null) {
+      throw new ChatsRequestError("speech-not-supported", "Dictation isn't supported.");
+    }
+    if (this.#running.has(id) || (await this.installed(id))) return;
+    const hasRuntime = await isFolder(this.#runtimeFolder());
+    // Another request may have started the install during the folder checks.
+    if (this.#running.has(id)) return;
+    const started = Date.now();
+    const totalBytes = this.#modelBytes(id) + (hasRuntime ? 0 : this.#runtime.bytes);
+    const base = () => ({
+      modelId: id,
+      startedAt: new Date(started).toISOString(),
+      elapsedMs: Math.max(0, Date.now() - started),
+    });
+    const step = (bytes: number): SpeechInstallEvent => ({
+      ...base(),
+      type: "install-step",
+      step: { kind: "downloading", bytes: Math.min(bytes, totalBytes), totalBytes },
+    });
+    const stop = new AbortController();
+    const end = (value: SpeechInstallEnd) => {
+      this.#running.delete(id);
+      this.#send({ ...base(), type: "install-ended", end: value });
+    };
+    const ended = this.#inTurn(() =>
+      this.#run(id, stop.signal, totalBytes, (bytes) => {
+        running.latest = step(bytes);
+        this.#send(running.latest);
+      }),
+    ).then(end, (error: unknown) => end(thrownEnd(error, stop.signal)));
+    const running: Running = { stop, ended, latest: step(0) };
+    this.#running.set(id, running);
+    this.#send(running.latest);
+  }
+
+  /** Waits for cleanup after requesting cancellation. */
+  async cancel(id: string): Promise<void> {
+    this.#entry(id);
+    const running = this.#running.get(id);
+    running?.stop.abort();
+    await running?.ended;
+  }
+
+  /** Removing the last model also removes the shared runtime. */
+  async remove(id: string): Promise<void> {
+    await this.cancel(id);
+    await this.#inTurn(async () => {
+      await this.options.release(id);
+      await this.#removeFolder(this.#places.model(id));
+      await removeAll(this.#downloadFolder(id));
+      const left = await this.#installedIds();
+      if (left.length === 0) await this.#removeFolder(path.dirname(this.#runtimeFolder()));
+      const state = await readJsonFile(this.#places.state, StateSchema, stateVersion).catch(
+        () => null,
+      );
+      if (state?.inUse === id) await this.#use(left[0] ?? null);
+    });
+  }
+
+  /** Replays the latest event for each active install, then reports progress and outcomes. */
+  follow(follower: Follower): () => void {
+    for (const { latest } of this.#running.values()) follower(latest);
+    this.#followers.add(follower);
+    return () => this.#followers.delete(follower);
+  }
+
+  /** Cleans up temporary folders after an interrupted install or removal. */
+  async removeLeftovers(): Promise<void> {
+    const names = await readdir(this.#places.folder).catch(() => []);
+    await Promise.all(
+      names.map(async (name) => {
+        const at = path.join(this.#places.folder, name);
+        const old = async () =>
+          Date.now() - ((await stat(at).catch(() => null))?.mtimeMs ?? 0) > keepDownloadMs;
+        const temporary = name.startsWith(".install-") || name.startsWith(".remove-");
+        if (temporary || (name.startsWith(downloadPrefix) && (await old()))) await removeAll(at);
+      }),
+    );
+  }
+
+  async close(): Promise<void> {
+    this.#closing = true;
+    await Promise.all([...this.#running.keys()].map((id) => this.cancel(id)));
+    await this.#changes;
+  }
+
+  async #run(
+    id: string,
+    signal: AbortSignal,
+    totalBytes: number,
+    onBytes: (bytes: number) => void,
+  ): Promise<SpeechInstallEnd> {
+    if (signal.aborted) return { kind: "canceled" };
+    const failed = (reason: SpeechInstallFailureReason | "canceled"): SpeechInstallEnd =>
+      signal.aborted || reason === "canceled" ? { kind: "canceled" } : { kind: "failed", reason };
+    await mkdir(this.#places.folder, { recursive: true, mode: 0o700 });
+    const needsRuntime = !(await isFolder(this.#runtimeFolder()));
+    // Allow space for both the Bun cache and the installed runtime.
+    const model = this.#downloadFolder(id);
+    const needed =
+      this.#modelBytes(id) -
+      (await this.#downloadedBytes(id)) +
+      (needsRuntime ? this.#runtime.bytes * 2 : 0);
+    if ((await (this.options.freeBytes ?? freeBytes)(this.#places.folder)) < needed) {
+      return failed("disk-full");
+    }
+    const temporary = await mkdtemp(path.join(this.#places.folder, ".install-"));
+    try {
+      const runtime = path.join(temporary, "runtime");
+      if (needsRuntime) {
+        await mkdir(runtime);
+        const failure = await this.#installRuntime(runtime, signal, onBytes);
+        if (failure) {
+          return failed(failure.kind === "version-missing" ? "integrity" : failure.kind);
+        }
+      }
+      let done = totalBytes - this.#modelBytes(id);
+      onBytes(done);
+      // Recheck the installed model files so a runtime upgrade can reuse them.
+      if (await isFolder(this.#places.model(id))) await moveInto(this.#places.model(id), model);
+      await mkdir(model, { recursive: true, mode: 0o700 });
+      for (const file of this.#files(id)) {
+        const download = () =>
+          downloadFile(file, model, {
+            ...this.options.download,
+            signal,
+            onBytes: (bytes) => onBytes(done + bytes),
+          });
+        const target = path.join(model, file.name);
+        const kept = (await sizeOf(target)) > 0;
+        let failure = await download();
+        // If a saved file fails verification, retry once from the beginning.
+        if (failure === "integrity" && kept) {
+          await rm(target, { force: true });
+          failure = await download();
+        }
+        if (failure) {
+          // Keep partial downloads unless verification fails or the disk fills up.
+          if (failure === "integrity" || failure === "disk-full") await removeAll(model);
+          return failed(failure);
+        }
+        done += file.bytes;
+        onBytes(done);
+      }
+      // Once the renames begin, cancellation can no longer interrupt the install.
+      if (signal.aborted) return { kind: "canceled" };
+      if (needsRuntime) {
+        // All models share the same runtime version.
+        await this.#removeFolder(path.dirname(this.#runtimeFolder()));
+        await moveInto(runtime, this.#runtimeFolder());
+      }
+      await moveInto(model, this.#places.model(id));
+      await this.#use((await this.inUse())?.id ?? id);
+      return { kind: "installed" };
+    } finally {
+      await removeAll(temporary);
+      if (signal.aborted && !this.#closing) await removeAll(model);
+    }
+  }
+
+  async #installRuntime(
+    folder: string,
+    signal: AbortSignal,
+    onBytes: (bytes: number) => void,
+  ): Promise<BunInstallFailure | null> {
+    const { main, version, bytes: most } = this.#runtime;
+    const dependencies = { [main]: version, [this.#platform ?? main]: version };
+    const installed = await bunInstall(
+      folder,
+      { private: true, dependencies },
+      {
+        npmRegistry: this.options.npmRegistry,
+        signal,
+        onBytes: (bytes) => onBytes(Math.min(bytes, most)),
+        checkLockfile: async () => {
+          const text = await readFile(path.join(folder, "bun.lock"), "utf8").catch(() => "");
+          return lockfileMatches(text, this.#runtime) ? null : { kind: "integrity" };
+        },
+      },
+    );
+    return installed.ok ? null : installed.failure;
+  }
+
+  /** Keep files here across restarts until all model files pass verification. */
+  #downloadFolder(id: string): string {
+    return path.join(this.#places.folder, `${downloadPrefix}${id}`);
+  }
+
+  /** Count reusable bytes from either an installed model or a partial download. */
+  async #downloadedBytes(id: string): Promise<number> {
+    const folder = (await isFolder(this.#places.model(id)))
+      ? this.#places.model(id)
+      : this.#downloadFolder(id);
+    const sizes = await Promise.all(
+      this.#files(id).map(async ({ name, bytes }) =>
+        Math.min(bytes, await sizeOf(path.join(folder, name))),
+      ),
+    );
+    return sizes.reduce((total, size) => total + size, 0);
+  }
+
+  #runtimeFolder(): string {
+    return this.#places.runtime(this.#runtime.version);
+  }
+
+  #entry(id: string): SpeechCatalog[string] {
+    const entry = Object.hasOwn(this.#models, id) ? this.#models[id] : undefined;
+    if (!entry) {
+      throw new ChatsRequestError("speech-model-not-found", "Speech model not found.");
+    }
+    return entry;
+  }
+
+  #files(id: string): SpeechFile[] {
+    return [...this.#entry(id).files, this.#detector];
+  }
+
+  #modelBytes(id: string): number {
+    return this.#files(id).reduce((total, { bytes }) => total + bytes, 0);
+  }
+
+  async #installedIds(): Promise<string[]> {
+    const ids = Object.keys(this.#models);
+    const there = await Promise.all(ids.map((id) => isFolder(this.#places.model(id))));
+    return ids.filter((_, at) => there[at]);
+  }
+
+  async #use(id: string | null): Promise<void> {
+    const text = `${JSON.stringify({ version: stateVersion, inUse: id }, null, 2)}\n`;
+    await inOrder(this.#places.state, () => writeTextFile(this.#places.state, text));
+  }
+
+  /** Rename before deleting so a partially deleted folder never looks installed. */
+  async #removeFolder(folder: string): Promise<void> {
+    if (!(await isFolder(folder))) return;
+    const removed = path.join(this.#places.folder, `.remove-${crypto.randomUUID()}`);
+    await rename(folder, removed);
+    await rm(removed, { recursive: true, force: true, maxRetries: 5 });
+  }
+
+  #inTurn<Result>(change: () => Promise<Result>): Promise<Result> {
+    const run = this.#changes.then(change);
+    this.#changes = run.catch(() => {});
+    return run;
+  }
+
+  #send(event: SpeechInstallEvent): void {
+    for (const follower of this.#followers) follower(event);
+  }
+}
+
+// Bun writes each package as `[name@version, registry, details, integrity]`.
+const LockfileSchema = z.object({
+  packages: z.record(z.string(), z.tuple([z.string(), z.string(), z.unknown(), z.string()])),
+});
+
+/** Whether the lockfile holds exactly the pinned packages, each with its pinned hash. */
+export function lockfileMatches(text: string, pins: SpeechRuntimePins): boolean {
+  let value: unknown;
+  try {
+    value = Bun.JSONC.parse(text);
+  } catch {
+    return false;
+  }
+  const lockfile = LockfileSchema.safeParse(value);
+  if (!lockfile.success) return false;
+  const packages = Object.entries(lockfile.data.packages);
+  return (
+    packages.length === Object.keys(pins.integrity).length &&
+    packages.every(
+      ([name, [resolved, , , integrity]]) =>
+        resolved === `${name}@${pins.version}` &&
+        Object.hasOwn(pins.integrity, name) &&
+        pins.integrity[name] === integrity,
+    )
+  );
+}
+
+function thrownEnd(error: unknown, signal: AbortSignal): SpeechInstallEnd {
+  if (signal.aborted) return { kind: "canceled" };
+  const full = Reflect.get(Object(error), "code") === "ENOSPC";
+  return { kind: "failed", reason: full ? "disk-full" : "failed" };
+}
+
+async function moveInto(from: string, to: string): Promise<void> {
+  await mkdir(path.dirname(to), { recursive: true, mode: 0o700 });
+  await rm(to, { recursive: true, force: true });
+  await rename(from, to);
+}
+
+async function removeAll(folder: string): Promise<void> {
+  await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+}
+
+async function isFolder(folder: string): Promise<boolean> {
+  return (await stat(folder).catch(() => null))?.isDirectory() ?? false;
+}
+
+async function freeBytes(folder: string): Promise<number> {
+  const { bavail, bsize } = await statfs(folder);
+  return bavail * bsize;
+}

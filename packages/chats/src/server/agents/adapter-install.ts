@@ -1,19 +1,10 @@
-import {
-  lstat,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { chatsStatePlaces } from "@nido/core";
 import { z } from "zod";
 import type { InstallAsker, InstallStep } from "../../contract";
 import type { ClientInfo } from "../acp/v1";
+import { bunInstall, type BunInstallFailure } from "../process/bun-install";
 import { checkAdapterStarts } from "./adapter-check";
 import { saveAgentOptions } from "./agent-options";
 import { currentAdapterVersion, recordInstalledAdapter } from "./installed-adapters";
@@ -37,12 +28,6 @@ import {
 // registry entry's `args` and `env`, so each version starts as its entry said, whatever the
 // registry lists later.
 
-/** How long each install step may take. */
-export const installStepTimeoutMs = 5 * 60_000;
-
-/** How often the download's size is read while Bun downloads. */
-const downloadSizeEveryMs = 500;
-
 /** How to start an installed adapter. */
 export type AdapterCommand = { command: string; args: string[]; env: Record<string, string> };
 
@@ -59,15 +44,9 @@ export type InstallFailure =
   | { kind: "registry"; failure: RegistryFailure }
   | { kind: "not-listed" }
   | { kind: "entry-refused"; reason: EntryRefusal }
-  | { kind: "unreachable" }
-  | { kind: "version-missing" }
-  | { kind: "integrity" }
-  | { kind: "timeout" }
-  | { kind: "disk-full" }
+  | BunInstallFailure
   | { kind: "adapter-invalid" }
-  | { kind: "start-check"; detail: string | null }
-  | { kind: "canceled" }
-  | { kind: "failed"; detail: string | null };
+  | { kind: "start-check"; detail: string | null };
 
 export type InstallResult =
   { ok: true; adapter: InstalledAdapter } | { ok: false; failure: InstallFailure };
@@ -161,7 +140,7 @@ async function runInstall(options: InstallAdapterOptions): Promise<InstallResult
   const temporary = await mkdtemp(path.join(agentFolder, ".install-"));
   try {
     step({ kind: "downloading", version: adapter.version, bytes: 0 });
-    const download = await bunInstall(temporary, adapter, options);
+    const download = await installPackage(temporary, adapter, options);
     if (!download.ok) return fail(download.failure);
     step({ kind: "starting", version: adapter.version, bytes: download.bytes });
     const candidate = await adapterCommand(temporary, adapter);
@@ -206,87 +185,23 @@ function installed(
   return { agentId, version: adapter.version, folder, command };
 }
 
-/**
- * Runs Bun's two steps in `folder`, and says how much it downloaded: the size of its cache, where
- * Bun unpacks what it downloads, read as it grows.
- */
-async function bunInstall(
+/** Reports install progress using the size of the Bun cache. */
+async function installPackage(
   folder: string,
   adapter: ListedAdapter,
   options: InstallAdapterOptions,
-): Promise<{ ok: true; bytes: number } | { ok: false; failure: InstallFailure }> {
+) {
   const manifest = {
     private: true,
     dependencies: { [adapter.name]: adapter.version },
     adapter: { args: adapter.args, env: adapter.env },
   };
-  await writeFile(path.join(folder, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-  const cache = path.join(folder, ".cache");
-  const env: Record<string, string | undefined> = { ...process.env, BUN_INSTALL_CACHE_DIR: cache };
-  if (options.npmRegistry !== undefined) env.BUN_CONFIG_REGISTRY = options.npmRegistry;
-
-  const steps = [
-    ["install", "--lockfile-only", "--ignore-scripts"],
-    ["install", "--frozen-lockfile", "--omit=optional", "--ignore-scripts"],
-  ];
-  let bytes = 0;
-  const measure = async () => {
-    const now = await folderSize(cache);
-    if (now === bytes) return;
-    bytes = now;
-    options.onStep?.({ kind: "downloading", version: adapter.version, bytes });
-  };
-  let measuring = Promise.resolve();
-  const sizes = setInterval(() => {
-    measuring = measuring.then(measure);
-  }, downloadSizeEveryMs);
-  try {
-    for (const step of steps) {
-      const timeout = AbortSignal.timeout(options.stepTimeoutMs ?? installStepTimeoutMs);
-      const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
-      const run = Bun.spawn([process.execPath, ...step], {
-        cwd: folder,
-        env,
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-        signal,
-      });
-      const [output, errors, code] = await Promise.all([
-        new Response(run.stdout).text(),
-        new Response(run.stderr).text(),
-        run.exited,
-      ]);
-      if (options.signal?.aborted) return { ok: false, failure: { kind: "canceled" } };
-      if (timeout.aborted) return { ok: false, failure: { kind: "timeout" } };
-      if (code !== 0) return { ok: false, failure: bunFailure(`${output}\n${errors}`) };
-    }
-    clearInterval(sizes);
-    await measuring;
-    await measure();
-    return { ok: true, bytes };
-  } finally {
-    clearInterval(sizes);
-    await measuring;
-    await rm(cache, { recursive: true, force: true });
-  }
-}
-
-/** The size of the files under `folder`; 0 while it doesn't exist. Links count as themselves. */
-async function folderSize(folder: string): Promise<number> {
-  let entries;
-  try {
-    entries = await readdir(folder, { recursive: true, withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  let total = 0;
-  for (const entry of entries) {
-    if (!entry.isFile()) continue;
-    // A file Bun moved or removed since the listing.
-    total += (await lstat(path.join(entry.parentPath, entry.name)).catch(() => null))?.size ?? 0;
-  }
-  return total;
+  return bunInstall(folder, manifest, {
+    npmRegistry: options.npmRegistry,
+    stepTimeoutMs: options.stepTimeoutMs,
+    signal: options.signal,
+    onBytes: (bytes) => options.onStep?.({ kind: "downloading", version: adapter.version, bytes }),
+  });
 }
 
 /** The kind of an error thrown during an install: a full disk, or else its message. */
@@ -294,20 +209,6 @@ function thrownFailure(error: unknown): InstallFailure {
   if (!(error instanceof Error)) return { kind: "failed", detail: null };
   if ("code" in error && error.code === "ENOSPC") return { kind: "disk-full" };
   return { kind: "failed", detail: error.message };
-}
-
-/**
- * The kind of a failed Bun install, read from what it printed. Tests pin these texts, so a Bun
- * that words them differently fails a test instead of reporting the wrong kind.
- */
-export function bunFailure(output: string): InstallFailure {
-  if (/Integrity check failed/.test(output)) return { kind: "integrity" };
-  if (/\b(?:ENOSPC|NoSpaceLeft)\b|No space left on device/.test(output))
-    return { kind: "disk-full" };
-  if (/\b(?:ConnectionRefused|DNSResolveFailed)\b/.test(output)) return { kind: "unreachable" };
-  if (/No version matching|\b404\b/.test(output)) return { kind: "version-missing" };
-  const errors = output.split("\n").filter((line) => line.startsWith("error: "));
-  return { kind: "failed", detail: errors.at(-1)?.slice("error: ".length).trim() ?? null };
 }
 
 /** The parts of the adapter's `package.json` read here. */

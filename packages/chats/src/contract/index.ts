@@ -8,6 +8,7 @@ export * from "./installs";
 export * from "./limits";
 export * from "./options";
 export * from "./search";
+export * from "./speech";
 export * from "./thread";
 export * from "./timeline";
 export * from "./turn";

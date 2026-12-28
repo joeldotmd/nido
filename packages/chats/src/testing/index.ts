@@ -19,6 +19,13 @@ export {
   type FakePackage,
   type FakeServers,
 } from "../server/agents/test-registries";
+export {
+  fakeRuntimePackages,
+  startFakeSpeech,
+  testModel,
+  testPlatform,
+  type FakeSpeech,
+} from "../server/speech/test-speech";
 
 /** How the fake agent speaks ACP. By default it answers in the version the client asks for. */
 export type FakeAgentProtocol = {
