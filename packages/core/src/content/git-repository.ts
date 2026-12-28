@@ -1,8 +1,8 @@
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
-import { devNull } from "node:os";
 import { realpath } from "node:fs/promises";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
+import { SAFE_GIT_CONFIG_ARGS, safeGitVariables } from "../git/git-environment.js";
 
 export interface GitRepositoryService {
   findRepositoryRoot(path: string): Promise<string | null>;
@@ -22,34 +22,21 @@ function withoutGitVariables(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
- * Every Git process Core starts uses this, and so do Chats' checkpoints, which add their own
- * `GIT_DIR`. Other accounts may be able to write the repository, and a planted `config` or `hooks/`
- * could run a program as whoever reads the Nest. So hooks, fsmonitor and every fetch are off, and
- * Git variables from Nido's own environment are left out. That makes it safer, not safe. Git's
- * ownership check stays on: a repository another account owns is refused unless the user trusts it.
- * No optional locks either, since Core only reads.
+ * Every Git process Core starts in the user's repositories uses this, and so do Chats' checkpoints,
+ * which add their own `GIT_DIR`. Other accounts may be able to write the repository, and a planted
+ * `config` or `hooks/` could run a program as whoever reads the Nest. So hooks, fsmonitor and every
+ * fetch are off, and Git variables from Nido's own environment are left out. That makes it safer,
+ * not safe. Git's ownership check stays on: a repository another account owns is refused unless the
+ * user trusts it. The user's own Git config stays too, for their ignore settings. No optional locks
+ * either, since Core only reads.
  */
 export function isolatedGitCommand(
   directory: string,
   args: readonly string[],
 ): { args: string[]; env: NodeJS.ProcessEnv } {
   return {
-    args: [
-      "-c",
-      `core.hooksPath=${devNull}`,
-      "-c",
-      "core.fsmonitor=false",
-      "-C",
-      directory,
-      ...args,
-    ],
-    // No lazy fetch (newer Git), and no transport at all (every Git), so a fetch can't start.
-    env: {
-      ...withoutGitVariables(process.env),
-      GIT_OPTIONAL_LOCKS: "0",
-      GIT_NO_LAZY_FETCH: "1",
-      GIT_ALLOW_PROTOCOL: "",
-    },
+    args: [...SAFE_GIT_CONFIG_ARGS, "-C", directory, ...args],
+    env: { ...withoutGitVariables(process.env), ...safeGitVariables() },
   };
 }
 
