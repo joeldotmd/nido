@@ -1,7 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileLockPath, fileLockTakeoverPath } from "../filesystem/file-lock.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isNidoTempName, nidoTempName } from "../filesystem/nest-exclusions.js";
 import { writeGitRepository } from "../testing/git-repository.js";
@@ -429,5 +441,47 @@ describe("copying Pages", () => {
     expect(await recoverContentTransfer(nest, id)).toMatchObject({ status: "complete" });
     expect(await leftovers(nest, "trip")).toEqual([]);
     expect(await read(nest, "trip/links.md")).toBe("[[trip/days/itinerary]]\n");
+  });
+
+  test("recovers a copy that includes a stale lock and its takeover file", async () => {
+    // Interrupt the copy at the locked page, then repeat at the next page after the copied lock is
+    // gone.
+    for (const stopAt of ["copy/b.md", "copy/c.md"]) {
+      const nest = await tempNest();
+      const files = ["a.md", "b.md", "c.md"];
+      for (const file of files) await writePage(nest, `notes/${file}`);
+      const locked = join(nest, "notes/b.md");
+      // Simulate a stale lock with a process ID that no process uses.
+      const lock = `${JSON.stringify({ pid: 2 ** 30, startedAt: null, id: createId() })}\n`;
+      await writeFile(fileLockPath(locked), lock);
+      await writeFile(fileLockTakeoverPath(locked), lock);
+      const id = await stopBefore(nest, "copy", "notes", "copy", stopAt);
+
+      expect(await recoverContentTransfer(nest, id)).toMatchObject({ status: "complete" });
+      const ids = await Promise.all(
+        files.flatMap((file) => [idOf(nest, `notes/${file}`), idOf(nest, `copy/${file}`)]),
+      );
+      expect(new Set(ids).size).toBe(files.length * 2);
+      // Both lock files must remain in the source folder.
+      expect((await leftovers(nest, "notes")).length).toBe(2);
+    }
+  });
+
+  test("refuses a symlink in the destination without deleting files outside the Nest", async () => {
+    const nest = await tempNest();
+    const outside = await tempNest();
+    await writePage(nest, "notes/sub/page.md");
+    const id = await stopBefore(nest, "copy", "notes", "copy", "copy/sub/page.md");
+    await rename(join(nest, "copy/sub"), join(outside, "sub"));
+    await symlink(join(outside, "sub"), join(nest, "copy/sub"), "junction");
+    const before = await leftovers(outside, "sub");
+    expect(before.length).toBe(2);
+
+    expect(await recoverContentTransfer(nest, id)).toMatchObject({
+      status: "interrupted",
+      recovery: "required",
+      message: "Unable to verify the transfer destination during recovery",
+    });
+    expect(await leftovers(outside, "sub")).toEqual(before);
   });
 });

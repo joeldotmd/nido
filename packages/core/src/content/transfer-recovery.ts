@@ -2,7 +2,7 @@ import { basename, dirname, join, posix, relative, resolve, sep } from "node:pat
 import { fileLockPath, fileLockTakeoverPath, takeFileLock } from "../filesystem/file-lock.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isNidoTempName, nidoTempName } from "../filesystem/nest-exclusions.js";
-import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
+import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { isValidUuidv7 } from "../utils/id.js";
 import { copiedPagePaths, writeCopiedPages } from "./copied-pages.js";
 import { requireTransferFs, type ExecutableTransferFileSystem } from "./transfer-filesystem.js";
@@ -176,9 +176,13 @@ async function recoverClaimed(
  * Before verifying the snapshot, remove matching temporary files and locks beside the files in
  * `edited`. These paths are relative to the snapshot root. Keep every entry in the snapshot,
  * including temporary files that came with the folder.
+ *
+ * Taking and releasing a lock can remove a stale copy of it. The snapshot comparison therefore
+ * ignores locks for files in `edited`.
  */
 async function removeInterruptedWrites(
   fs: ExecutableTransferFileSystem,
+  contentRoot: string,
   rootAbsolute: string,
   snapshot: ContentTransferSnapshot,
   edited: ReadonlySet<string>,
@@ -210,6 +214,10 @@ async function removeInterruptedWrites(
       );
     });
     if (left.length === 0) continue;
+    // Skip cleanup if the path crosses a symlink. Locking or deleting files there could affect
+    // files outside the Nest. The snapshot check will reject the symlink.
+    const { relativePath } = resolvePathWithinRoot(contentRoot, folder);
+    if (await inspectPathChain(fs, contentRoot, relativePath)) continue;
     // Take over a stale lock or wait for the current writer. Skip cleanup if the lock is still
     // busy.
     const letGo = await takeFileLock(
@@ -276,7 +284,7 @@ async function recoverTransfer(
       tx.stage === "updating-links" || tx.stage === "finalizing"
         ? new Set([...linkEditedSnapshotPaths(tx), ...copiedPagePaths(tx)])
         : new Set<string>();
-    await removeInterruptedWrites(fs, targetAbsolute, tx.snapshot, edited);
+    await removeInterruptedWrites(fs, tx.targetRootPath, targetAbsolute, tx.snapshot, edited);
     if (!(await verifySnapshotAt(fs, targetAbsolute, tx.snapshot, edited))) {
       throw new Error("Unable to verify the transfer destination during recovery");
     }
@@ -286,7 +294,13 @@ async function recoverTransfer(
         tx.stage === "updating-links" || tx.stage === "finalizing"
           ? linkEditedSourcePaths(tx)
           : new Set<string>();
-      await removeInterruptedWrites(fs, sourceAbsolute, tx.snapshot, editedSource);
+      await removeInterruptedWrites(
+        fs,
+        tx.sourceRootPath,
+        sourceAbsolute,
+        tx.snapshot,
+        editedSource,
+      );
       if (!(await verifySnapshotAt(fs, sourceAbsolute, tx.snapshot, editedSource))) {
         throw new Error("Recovery found changed copy source");
       }
