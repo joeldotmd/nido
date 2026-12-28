@@ -345,7 +345,7 @@ export function MessageBox({
         </p>
       ) : null}
       {notice !== null ? (
-        <p id={noticeId} className="text-ui-sm text-status-warning-foreground px-3">
+        <p id={noticeId} className="text-ui-sm text-muted-foreground px-3">
           {notice}
         </p>
       ) : null}

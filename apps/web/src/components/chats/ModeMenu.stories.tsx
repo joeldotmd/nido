@@ -229,14 +229,15 @@ export const Asking: Story = {
   },
 };
 
-/** A light yellow button and a warning below the box show that the agent is bypassing permissions. */
+/** With Bypass permissions on, only the shield icon uses the warning color. */
 export const Bypassing: Story = {
   args: { start: "bypassPermissions", text: words },
   play: async ({ canvasElement }) => {
-    const solid = getComputedStyle(await button(canvasElement, "Bypass permissions"));
+    const bypass = await button(canvasElement, "Bypass permissions");
+    const icon = getComputedStyle(bypass.querySelector("svg") ?? bypass);
     const tokens = getComputedStyle(document.documentElement);
-    await expect(solid.backgroundColor).toBe(tokens.getPropertyValue("--warning"));
-    await expect(solid.color).toBe(tokens.getPropertyValue("--warning-foreground"));
+    await expect(icon.color).toBe(tokens.getPropertyValue("--status-warning-foreground"));
+    await expect(getComputedStyle(bypass).color).not.toBe(icon.color);
     await expect(field(canvasElement)).toHaveAccessibleDescription(
       "Claude is bypassing permissions",
     );
@@ -269,7 +270,7 @@ export const OnPhone: Story = {
     await userEvent.click(await screen.findByRole("button", { name: "Allow access" }));
     await expect(args.onPick).toHaveBeenLastCalledWith("bypassPermissions", true);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    const amber = await button(canvasElement, "Bypass permissions");
-    await waitFor(() => expect(amber).toHaveFocus());
+    const bypass = await button(canvasElement, "Bypass permissions");
+    await waitFor(() => expect(bypass).toHaveFocus());
   },
 };

@@ -696,8 +696,8 @@ export const ICON_ROLES = defineIconRoles({
   },
   "ui.chats.mode.risky": {
     title: "Risky permission mode",
-    keywords: ["permission", "mode", "bypass", "warning", "triangle"],
-    default: { library: "hugeicons", name: "Alert02Icon" },
+    keywords: ["permission", "mode", "bypass", "warning", "shield"],
+    default: { library: "hugeicons", name: "ShieldAlertIcon" },
     hasActiveState: false,
     group: "controls",
   },

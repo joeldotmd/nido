@@ -1,6 +1,5 @@
 import {
   Button,
-  cn,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -103,12 +102,7 @@ export function ModeMenu({
     <Button
       ref={buttonRef}
       variant="ghost"
-      className={cn(
-        "max-w-56 min-w-0 shrink rounded-full max-sm:size-(--control-height) max-sm:shrink-0 max-sm:p-0",
-        mode?.risky
-          ? "bg-warning text-warning-foreground hover:bg-warning-hover hover:text-warning-foreground dark:hover:bg-warning-hover aria-expanded:bg-warning-hover aria-expanded:text-warning-foreground"
-          : "bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12 aria-expanded:bg-foreground/12",
-      )}
+      className="bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12 aria-expanded:bg-foreground/12 max-w-56 min-w-0 shrink rounded-full max-sm:size-(--control-height) max-sm:shrink-0 max-sm:p-0"
       aria-label={mode ? `Mode, ${mode.name}` : "Mode"}
       {...(phone
         ? {
@@ -118,7 +112,11 @@ export function ModeMenu({
           }
         : {})}
     >
-      <UiIcon icon={mode?.risky ? "ui.chats.mode.risky" : "ui.chats.mode"} />
+      {mode?.risky ? (
+        <UiIcon icon="ui.chats.mode.risky" className="text-status-warning-foreground" />
+      ) : (
+        <UiIcon icon="ui.chats.mode" />
+      )}
       <span className="truncate max-sm:hidden">{mode?.name ?? "Mode"}</span>
     </Button>
   );
