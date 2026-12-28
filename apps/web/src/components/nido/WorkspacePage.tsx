@@ -28,6 +28,7 @@ export function WorkspacePage({
   scrollRef,
   tabKey = null,
   busy = false,
+  startAtEnd = false,
   notice = null,
   footer = null,
   children,
@@ -38,13 +39,15 @@ export function WorkspacePage({
   scrollRef?: RefObject<HTMLDivElement | null>;
   tabKey?: string | null;
   busy?: boolean;
+  /** With no saved scroll position, follow the bottom for up to `FOLLOW_MS` as content loads. */
+  startAtEnd?: boolean;
   notice?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 }) {
   const ownScrollRef = useRef<HTMLDivElement>(null);
   const scroller = scrollRef ?? ownScrollRef;
-  useTabScroll(scroller, tabKey, busy);
+  useTabScroll(scroller, tabKey, busy, startAtEnd);
   const layout = useMaximizedLayout();
   const barHidden = layout?.hides === "everything-else";
   const rowRef = useRef<HTMLDivElement>(null);

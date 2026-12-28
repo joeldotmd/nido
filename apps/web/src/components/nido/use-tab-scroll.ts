@@ -9,9 +9,11 @@ import { tabPart, useTabPart } from "./tab-places";
 type ScrollPlace = { top: number; anchor: { index: number; offset: number } | null };
 
 export const scrollPlaces = tabPart<ScrollPlace>();
+/** Follow the end as the content grows, since its final height isn't known yet. */
+const END: ScrollPlace = { top: Infinity, anchor: null };
 
 /** How long a page is followed back to its place while it's still drawn and sized, in ms. */
-const FOLLOW_MS = 1000;
+export const FOLLOW_MS = 1000;
 /** The reader scrolling themselves stops the follow. */
 const READER_SCROLLS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
@@ -47,20 +49,24 @@ function placeOf(element: HTMLElement): ScrollPlace {
 /** How much further down `element` must scroll to be at `place`. */
 function distanceTo(element: HTMLElement, place: ScrollPlace): number {
   const block = place.anchor && anchorsIn(element)?.[place.anchor.index];
-  if (!place.anchor || !block) return place.top - element.scrollTop;
+  if (!place.anchor || !block) {
+    const top = place === END ? element.scrollHeight - element.clientHeight : place.top;
+    return top - element.scrollTop;
+  }
   const edge = element.getBoundingClientRect().top;
   return block.getBoundingClientRect().top - edge + place.anchor.offset;
 }
 
 /**
- * Keeps the scroll place of the page in `scrollRef` for its tab, and scrolls back there when the
- * tab's page shows again, once it's no longer `busy`. For `FOLLOW_MS` after, the page follows its
- * place as its content takes its real size, until the reader scrolls.
+ * Restore the tab's scroll position once the page is no longer `busy`. With `startAtEnd`,
+ * a tab with no saved position opens at the bottom. Follow either position as the content
+ * takes its full size for up to `FOLLOW_MS` or until the reader scrolls.
  */
 export function useTabScroll(
   scrollRef: RefObject<HTMLElement | null>,
   tabKey: string | null,
   busy: boolean,
+  startAtEnd = false,
 ) {
   const tabPlace = useTabPart(scrollPlaces, tabKey);
   // Scrolling back isn't the reader's, so it isn't kept.
@@ -82,7 +88,7 @@ export function useTabScroll(
     const element = scrollRef.current;
     if (busy || !element || tabKey === null || restore.current === "done") return;
     if (restore.current === null) {
-      const place = tabPlace.kept();
+      const place = tabPlace.kept() ?? (startAtEnd ? END : null);
       if (!place) {
         restore.current = "done";
         return;
@@ -111,5 +117,5 @@ export function useTabScroll(
     for (const type of READER_SCROLLS) element.addEventListener(type, finish, { passive: true });
     follow();
     return pause;
-  }, [busy, scrollRef, tabKey, tabPlace]);
+  }, [busy, scrollRef, startAtEnd, tabKey, tabPlace]);
 }

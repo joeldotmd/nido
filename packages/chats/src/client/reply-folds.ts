@@ -66,15 +66,15 @@ export function replyFolds(
   });
 }
 
-/** An empty group has no summary. */
+/** The last item keeps the summary ID stable when older rows of the same reply load above it. */
 function fold(items: TimelineItem[], durationMs: number, whole: boolean): ReplyFold[] {
-  const [first] = items;
-  if (!first) return [];
+  const last = items.at(-1);
+  if (!last) return [];
   const steps = items.filter((item) => item.kind === "step");
   const folded: ReplyFold = {
     summary: {
-      id: `${first.id}:summary`,
-      turnId: first.turnId,
+      id: `${last.id}:summary`,
+      turnId: last.turnId,
       kind: "summary",
       durationMs: Math.max(0, durationMs),
       steps: steps.length,

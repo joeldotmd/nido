@@ -104,6 +104,18 @@ describe("the slot after a turn", () => {
     expect(given("B")).toMatchObject({ text: "You're welcome.", last: true });
   });
 
+  it("says when a reply's first rows aren't loaded", () => {
+    const complete = ({ turn: { id }, complete: whole }: TurnReply) => (
+      <p data-testid={id}>{String(whole)}</p>
+    );
+    const { unmount } = draw({ items: items.slice(2), hasMore: true, turnFooter: complete });
+    expect(screen.getByTestId("A")).toHaveTextContent("false");
+    expect(screen.getByTestId("B")).toHaveTextContent("true");
+    unmount();
+    draw({ hasMore: true, turnFooter: complete });
+    expect(screen.getByTestId("A")).toHaveTextContent("true");
+  });
+
   it("stays outside the fold when the turn ends with steps", () => {
     draw({
       items: [message("A", "Check"), step("A", 1)],

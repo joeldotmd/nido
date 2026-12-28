@@ -1,7 +1,13 @@
 import { timelineFromWindow } from "@nido/chats/client";
 import { isTimelineWindow } from "@nido/chats/contract/guards";
 import type { TimelineItem, TurnRecord } from "@nido/chats/contract";
-import { ChatView, MessageBubble, type TimelineHandle, TurnFooter } from "@nido/chats/screens";
+import {
+  ChatView,
+  MessageBubble,
+  OlderRows,
+  type TimelineHandle,
+  TurnFooter,
+} from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ComponentProps, useEffect, useRef } from "react";
 import { expect, waitFor, within } from "storybook/test";
@@ -635,5 +641,15 @@ export const RetriedReply: Story = {
     ).toHaveLength(1);
     await expect(canvas.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
     await expect(canvas.queryByRole("button", { name: "Retry" })).toBeNull();
+  },
+};
+
+/** Placeholder rows where older messages will show. A screen reader hears that they're loading. */
+export const LoadingOlder: Story = {
+  args: { ...notesArgs, hasMore: true, start: <OlderRows loading /> },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Loading earlier messages")).toHaveClass("sr-only");
+    await expect(canvas.getByText("Where are the upload steps?")).toBeVisible();
   },
 };

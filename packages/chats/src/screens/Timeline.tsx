@@ -30,8 +30,10 @@ import { ThinkingRow } from "./ThinkingRow";
 import { TodoList } from "./TodoList";
 
 // ChatView shares the column and bubble shape so its loading outline lines up with the chat.
+// Keep absolutely positioned screen reader text inside the chat scroller.
+// Without `relative`, it can make the whole app scroll and hide the breadcrumbs.
 export const timelineColumn =
-  "mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
+  "relative mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
 export const bubbleShape =
   "text-ui-base ml-auto max-w-[82%] rounded-multiline px-4 py-2.5 break-words whitespace-pre-wrap max-sm:max-w-[88%]";
 // Keep this color in sync with ordinary search matches in SourceViewer (`.cm-searchMatch`).
@@ -51,6 +53,8 @@ export type TurnReply = {
   text: string;
   /** Whether this is the chat's last turn. */
   last: boolean;
+  /** When false, the first rows may still be missing from `text`. */
+  complete: boolean;
 };
 
 export type TimelineHandle = {
@@ -78,6 +82,8 @@ const inSameRun = (part: Part | undefined, run: RunItem): part is RunItem =>
 
 export type TimelineProps = {
   items: readonly TimelineItem[];
+  /** Whether older rows remain before the loaded items. */
+  hasMore?: boolean;
   /** Whether the agent is still answering. */
   working?: boolean;
   /** The name of the agent that answered a turn. */
@@ -103,6 +109,8 @@ export type TimelineProps = {
    * A turn with no rows gets its footer after the preceding turn.
    */
   turnFooter?: (reply: TurnReply) => ReactNode;
+  /** Content above the oldest loaded row in the same scrolling column. */
+  start?: ReactNode;
   /** Content after the status line in the same scrolling column. */
   end?: ReactNode;
   /** Lets the caller reveal a row and clear its match color. */
@@ -143,6 +151,7 @@ export type TimelineProps = {
  */
 export function Timeline({
   items,
+  hasMore = false,
   agentName,
   working = false,
   status = null,
@@ -156,6 +165,7 @@ export function Timeline({
   todoListPlacement = "in-reply",
   todoListLength = "around-current",
   turnFooter,
+  start,
   end,
   ref,
 }: TimelineProps) {
@@ -218,7 +228,7 @@ export function Timeline({
     if (!fold) return [item];
     return fold.items[0]?.id === item.id ? [fold] : [];
   });
-  const replies = turnFooter ? repliesByPlace(shown, parts, turns ?? []) : null;
+  const replies = turnFooter ? repliesByPlace(shown, parts, turns ?? [], hasMore) : null;
   const footersAfter = (place: number) =>
     (replies?.get(place) ?? []).map((reply) => (
       <Fragment key={`${reply.turn.id}:footer`}>{turnFooter?.(reply)}</Fragment>
@@ -400,6 +410,7 @@ export function Timeline({
 
   return (
     <div ref={column} className={timelineColumn}>
+      {start}
       {footersAfter(-1)}
       {draw(parts, false).flatMap((row, index) => [row, ...footersAfter(index)])}
       <StatusLine status={status} replied={replied} indicator={indicator} />
@@ -486,7 +497,12 @@ function repliesByPlace(
   items: readonly TimelineItem[],
   parts: readonly Part[],
   turns: readonly TurnRecord[],
+  hasMore: boolean,
 ): Map<number, TurnReply[]> {
+  const oldest = items.find(({ kind }) => kind !== "plan");
+  // Without a message row we can't tell where the oldest reply began. If the whole reply
+  // is already here, treating it as incomplete costs just one more load.
+  const cutTurn = hasMore && oldest?.kind !== "message" ? oldest?.turnId : undefined;
   const texts = new Map<string | null, string[]>();
   for (const item of items) {
     if (item.kind !== "reply-text" || item.text === "") continue;
@@ -503,6 +519,7 @@ function repliesByPlace(
       turn,
       text: (texts.get(turn.id) ?? []).join("\n\n"),
       last: turn === turns.at(-1),
+      complete: turn.id !== cutTurn,
     };
     replies.set(place, [...(replies.get(place) ?? []), reply]);
   }

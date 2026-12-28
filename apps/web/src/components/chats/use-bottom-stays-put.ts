@@ -1,15 +1,14 @@
 import { useEffect, type RefObject } from "react";
 
 /**
- * Keeps the bottom of the conversation in place when it gets shorter or taller, as when the phone
- * keyboard opens under the box, so the last message doesn't go behind the box. It starts only once
- * `boxShows`: the box showing up as the chat loads makes the conversation shorter too, and a chat
- * must still open at its top.
+ * Keep the same line at the bottom when the phone keyboard opens or the message box appears.
+ * On return, keep `ready` false until the box appears. Otherwise a late box shifts
+ * the restored position down by its height.
  */
-export function useBottomStaysPut(scrollRef: RefObject<HTMLDivElement | null>, boxShows: boolean) {
+export function useBottomStaysPut(scrollRef: RefObject<HTMLDivElement | null>, ready = true) {
   useEffect(() => {
     const scroller = scrollRef.current;
-    if (!scroller || !boxShows) return;
+    if (!ready || !scroller) return;
     let height = scroller.clientHeight;
     // Tracked on scroll, because by the time the observer runs the browser may already have moved
     // it, such as down to its new end.
@@ -20,8 +19,8 @@ export function useBottomStaysPut(scrollRef: RefObject<HTMLDivElement | null>, b
     const observer = new ResizeObserver(() => {
       const before = height;
       height = scroller.clientHeight;
-      // A hidden tab is 0 high and comes back where it was. An unchanged height leaves the place
-      // alone, so a tab's kept place that was just put back stays.
+      // Hiding a tab collapses it to zero. The first observation can also report
+      // the same height after the tab has restored its scroll position.
       if (before === 0 || height === 0 || before === height) return;
       scroller.scrollTop = top + before - height;
     });
@@ -31,5 +30,5 @@ export function useBottomStaysPut(scrollRef: RefObject<HTMLDivElement | null>, b
       scroller.removeEventListener("scroll", onScroll);
       observer.disconnect();
     };
-  }, [scrollRef, boxShows]);
+  }, [ready, scrollRef]);
 }

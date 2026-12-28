@@ -17,11 +17,11 @@ import {
   ChatView,
   AgentInstallCard,
   MessageBox,
+  OlderRows,
   PermissionCard,
   TodoList,
   TodoStrip,
   TurnFooter,
-  useChatStream,
 } from "@nido/chats/screens";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
@@ -37,11 +37,13 @@ import { WorkspacePage } from "../nido/WorkspacePage";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useDraft } from "./use-draft";
+import { useOlderMessages } from "./use-older-messages";
 
 /**
- * A chat in its own tab, named after the chat and kept live while it shows (`useChatStream`), with
- * a message box at the bottom. The status line above it shows the agent's activity with the
- * indicator chosen in Settings. Pending requests appear above the box, oldest first.
+ * A live chat in a tab named after the chat. It opens at the newest message and loads older
+ * items as the reader scrolls up. Returning to the tab restores the reader's place.
+ * Above the message box, the status line shows the agent's activity with the indicator
+ * chosen in Settings. Pending requests appear oldest first.
  * A failed load offers Try again. If the event history is lost and reloading fails, the error
  * appears above the chat and updates pause until the user retries.
  * A step opens its details from the steps route: under its row, or on a phone in a sheet.
@@ -54,11 +56,16 @@ import { useDraft } from "./use-draft";
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
   const host = useChatsHost(nest.id);
-  const { timeline, error, retry, streamDown } = useChatStream(host, chatId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const tabKey = chatTabKey(chatId);
+  const { timeline, error, retry, streamDown, older, loadOlder, returning } = useOlderMessages(
+    host,
+    chatId,
+    scrollRef,
+    tabKey,
+  );
   const head = timeline?.head ?? null;
   const title = head?.title ?? null;
   const working = head?.state === "running" || head?.state === "waiting";
@@ -126,7 +133,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   });
   useTypingGoesToBox(boxRef, [scrollRef, footerRef]);
   const boxShows = timeline !== null && agentName !== null;
-  useBottomStaysPut(scrollRef, boxShows);
+  useBottomStaysPut(scrollRef, boxShows || !returning);
 
   useEffect(() => {
     if (title === null) return;
@@ -139,6 +146,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
       scrollRef={scrollRef}
       tabKey={title === null ? null : tabKey}
       busy={timeline === null && error === null}
+      startAtEnd
       footer={
         boxShows ? (
           // The same gutter as the chat above, so the box lines up with its column.
@@ -193,14 +201,17 @@ export function ChatPage({ chatId }: { chatId: string }) {
     >
       {timeline === null && error !== null ? (
         <WithoutTab>
-          <ChatLoadError error={error} onRetry={retry} />
+          <ChatLoadError error={error} onRetry={retry} className="px-5 pt-6" />
         </WithoutTab>
       ) : (
         <>
           {/* A held chat keeps its tab, so this error isn't in `WithoutTab`. */}
-          {error !== null ? <ChatLoadError error={error} onRetry={retry} /> : null}
+          {error !== null ? (
+            <ChatLoadError error={error} onRetry={retry} className="px-5 pt-6" />
+          ) : null}
           <ChatView
             items={timeline?.items ?? null}
+            hasMore={timeline?.hasMore}
             agentName={turnAgentName}
             working={working}
             status={status}
@@ -224,6 +235,13 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 }
               />
             )}
+            start={
+              older.error !== null ? (
+                <ChatLoadError error={older.error} onRetry={() => void loadOlder()} />
+              ) : timeline?.hasMore ? (
+                <OlderRows loading={older.loading} />
+              ) : null
+            }
             finishedReplies={finishedReplies}
             todoListPlacement={todoListPlacement}
             todoListLength={todoListLength}
@@ -295,15 +313,23 @@ function useTypingGoesToBox(
 
 const PHONE = "(max-width: 639px)";
 
-function ChatLoadError({ error, onRetry }: { error: unknown; onRetry(): void }) {
+function ChatLoadError({
+  error,
+  onRetry,
+  className,
+}: {
+  error: unknown;
+  onRetry(): void;
+  className?: string;
+}) {
   return (
     <LoadError
       subject="Chat"
       error={error}
-      // Chats not started: the API's own sentence says so.
+      // The API explains when Chats isn't running.
       message={isChatsNotRunning(error) ? error.message : undefined}
       onRetry={onRetry}
-      className="px-5 pt-6"
+      className={className}
     />
   );
 }
