@@ -1,11 +1,12 @@
 import type { FieldValue, PageField } from "@nido/core/fields-contract";
-import { Checkbox, toast } from "@nido/ui";
+import { Checkbox } from "@nido/ui";
 import { useEffect, useRef, useState } from "react";
 import type { ViewItem } from "@/api/collection-queries";
 import { cn } from "@/lib/utils";
 import { ChoiceCell } from "./ChoiceCell";
 import { EditableCell } from "./EditableCell";
 import { canBeEdited, fieldText, isTooLarge, typedText } from "./field-text";
+import { sayNotSaved } from "./say-not-saved";
 import type { PropertyOwner } from "./use-property-changes";
 import { useItemSaves } from "./use-item-saves";
 import { placeOf } from "./use-page-turns";
@@ -39,6 +40,7 @@ export function ValueCell({
     return (
       <CheckboxCell
         label={name}
+        itemTitle={item.title}
         checked={value.kind === "checkbox" && value.checked}
         onSave={(checked) => saveValue(property, checked)}
       />
@@ -80,12 +82,15 @@ const shownAs = (text: string, saved: FieldValue): FieldValue =>
 
 export function CheckboxCell({
   label,
+  itemTitle,
   checked,
   className = "px-2.5",
   startFocused = false,
   onSave,
 }: {
   label: string;
+  /** The page it's on, for when a change isn't saved. */
+  itemTitle: string;
   checked: boolean;
   className?: string;
   /** Takes the focus as it appears. */
@@ -113,7 +118,7 @@ export function CheckboxCell({
           void onSave(next).then((result) => {
             if (result.saved) return;
             setSent(null);
-            if (result.problem !== null) toast.add({ title: result.problem });
+            sayNotSaved(itemTitle, result);
           });
         }}
       />

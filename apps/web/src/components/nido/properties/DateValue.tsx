@@ -1,5 +1,5 @@
 import type { FieldValue, FrontmatterValue } from "@nido/core/fields-contract";
-import { Button, Calendar, Input, Popover, toast } from "@nido/ui";
+import { Button, Calendar, Input, Popover } from "@nido/ui";
 import {
   useId,
   useImperativeHandle,
@@ -12,6 +12,7 @@ import { localDay } from "@/api/collection-queries";
 import { cn } from "@/lib/utils";
 import { fieldText } from "../collection/field-text";
 import { ignoreHeldEnter } from "../collection/held-enter";
+import { sayNotSaved } from "../collection/say-not-saved";
 import type { SaveResult } from "../collection/use-item-saves";
 import { PhonePanel, PhonePanelBody } from "../PhonePanel";
 import { useMediaQuery } from "../use-media-query";
@@ -63,12 +64,7 @@ export function DateValue({
     setSent(sending);
     void onSave(next, startedFrom.current).then((result) => {
       setSent((now) => (now === sending ? null : now));
-      if (!result.saved && result.problem !== null) {
-        toast.add({
-          title: `The change to “${itemTitle}” wasn't saved.`,
-          description: result.problem,
-        });
-      }
+      sayNotSaved(itemTitle, result);
     });
   };
 

@@ -927,7 +927,7 @@ export const ICON_ROLES = defineIconRoles({
     group: "controls",
   },
   "ui.property.change-kind": {
-    title: "Change a property's type",
+    title: "Property type",
     keywords: ["change", "kind", "type", "replace", "convert"],
     default: { library: "hugeicons", name: "ReplaceIcon" },
     hasActiveState: false,

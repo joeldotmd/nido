@@ -56,6 +56,7 @@ export function MenuSections({ sections, parts }: { sections: MenuSection[]; par
         <SubTrigger>
           <UiIcon icon={row.icon} />
           {row.label}
+          {row.detail === undefined ? null : <Detail text={row.detail} />}
         </SubTrigger>
         <SubContent>{row.rows.map(draw)}</SubContent>
       </Sub>
@@ -122,14 +123,22 @@ export function PanelSections({
   ));
 }
 
+/** It takes the free space, so it ends next to a submenu's arrow. */
+function Detail({ text }: { text: string }) {
+  return (
+    <>
+      {/* Separates the two for screen readers. */}{" "}
+      <span className="text-muted-foreground flex-1 pl-4 text-right">{text}</span>
+    </>
+  );
+}
+
 function RowContent({ row }: { row: MenuRow }) {
   return (
     <>
       <UiIcon icon={row.icon} />
       <span className="min-w-0 truncate">{row.label}</span>
-      {row.detail === undefined ? null : (
-        <span className="text-muted-foreground ml-auto pl-4">{row.detail}</span>
-      )}
+      {row.detail === undefined ? null : <Detail text={row.detail} />}
       {row.hidden ? (
         <>
           <span className="sr-only">Hidden</span>
