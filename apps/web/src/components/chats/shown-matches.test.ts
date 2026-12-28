@@ -25,16 +25,16 @@ it("ignores case, accents, and bold markup inside a word", () => {
   ]);
 });
 
-it("maps address matches to link text and keeps other matches in order", () => {
+it("highlights an address only when it appears in the text", () => {
   const html =
     '<p>See the <a href="https://example.org/upload">upload guide</a>.</p><p>Then upload it.</p>';
   const text = "See the [upload guide](https://example.org/upload).\n\nThen upload it.";
-  expect(marked(html, text, "upload")).toEqual(["upload", "upload guide", "upload"]);
-  const two =
-    '<p><a href="https://a.org/one">One</a> and <a href="https://a.org/caf%C3%A9">Two</a></p>';
-  expect(marked(two, "[One](https://a.org/one) and [Two](https://a.org/café)", "cafe")).toEqual([
-    "Two",
-  ]);
+  expect(marked(html, text, "upload")).toEqual(["upload", "upload"]);
+  expect(marked(html, text, "example.org")).toEqual([]);
+  const bare =
+    '<p><a href="https://example.org/harbor">https://example.org/harbor</a> or the <a href="https://example.org/harbor/2">map</a></p>';
+  const written = "https://example.org/harbor or the [map](https://example.org/harbor/2)";
+  expect(marked(bare, written, "harbor")).toEqual(["harbor"]);
 });
 
 it("returns null for a match the row hides", () => {
@@ -56,13 +56,6 @@ it("marks a phrase that spans bold text, inline code, a link, and a line break",
     "the settings.json file, then press",
   ]);
   expect(marked(html, text, "save in the app twice")).toEqual(["Save in the app twice"]);
-});
-
-it("marks the correct link when a similar bare address comes first", () => {
-  const html =
-    '<p><a href="https://example.org/harbor">https://example.org/harbor</a> or the <a href="https://example.org/harbor/2">map</a></p>';
-  const text = "https://example.org/harbor or the [map](https://example.org/harbor/2)";
-  expect(marked(html, text, "harbor")).toEqual(["harbor", "map"]);
 });
 
 it("pairs all 600 visible matches around one hidden match", () => {

@@ -5,7 +5,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useRef } from "react";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import answers from "@/demo/chats-answers.json";
-import { ChatFindBar, ChatMenu } from "./ChatFind";
+import { ChatFindBar, ChatFindField, ChatFindSteps, ChatMenu } from "./ChatFind";
 import { useFindInChat } from "./use-find-in-chat";
 
 const chatId = "CONV-000000000000000000000007";
@@ -30,18 +30,22 @@ const matchesOf = (words: string) =>
 const unused = () => Promise.reject(new Error("This story only searches."));
 const host: ChatsHost = {
   get: async (path, guard) => {
-    const matches = matchesOf(new URLSearchParams(path.split("?")[1]).get("q") ?? "");
+    const words = new URLSearchParams(path.split("?")[1]).get("q") ?? "";
+    if (words === "fail") throw new Error("This search fails.");
+    const matches = matchesOf(words);
     const answer: unknown = { total: matches.length, matches };
     if (!guard(answer)) throw new Error("The search answer has the wrong shape.");
     return answer;
   },
   post: unused,
+  patch: unused,
+  delete: unused,
   postBytes: unused,
   follow: () => ({ close: () => {} }),
 };
 
-/** A 480px-tall chat with Find and an optional phone menu. */
-function ChatWithFind({ menu = false }: { menu?: boolean }) {
+/** Find opens automatically on desktop. On a phone, open it from More actions. */
+function ChatWithFind({ phone = false }: { phone?: boolean }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
   const find = useFindInChat({
@@ -56,20 +60,27 @@ function ChatWithFind({ menu = false }: { menu?: boolean }) {
   });
   const { openBar } = find;
   useEffect(() => {
-    if (!menu) openBar();
-  }, [menu, openBar]);
+    if (!phone) openBar();
+  }, [phone, openBar]);
   return (
     <div className="flex h-[480px] flex-col">
-      {menu ? (
-        <div className="flex justify-end p-2">
+      {phone && find.open ? <ChatFindField find={find} /> : null}
+      {phone ? (
+        <div className={find.open ? "hidden" : "flex justify-end p-2"}>
           <ChatMenu onFind={openBar} />
         </div>
-      ) : null}
-      <ChatFindBar find={find} />
+      ) : (
+        <ChatFindBar find={find} />
+      )}
       <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-auto">
         <div ref={find.layerRef} aria-hidden className="pointer-events-none relative h-0" />
         <ChatView ref={timelineRef} items={timeline.items} agentName={() => "Fake agent"} />
       </div>
+      {phone && find.open ? (
+        <div className="px-4 pt-1 pb-4">
+          <ChatFindSteps find={find} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -82,7 +93,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Find in a chat, with the same search row as a code file. Every match has a soft blue mark and the current one an amber mark, only on the words. A match in a link's address marks the link's text.",
+          "Find highlights the current match in amber and the others in blue. It searches the text you see, including link labels. On a phone, the search field replaces the chat title row, and the count and arrows replace the message box.",
       },
     },
   },
@@ -116,19 +127,31 @@ export const Matches: Story = {
   },
 };
 
-/** With no matches, Find shows “No matches” and disables both navigation buttons. */
-export const NoMatches: Story = {
+/** When nothing matches, “No results.” replaces the count and arrows. */
+export const NoResults: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.type(await canvas.findByRole("textbox", { name: "Search text" }), "zebra");
-    await waitFor(() => expect(canvas.getAllByText("No matches")).toHaveLength(2));
-    await expect(canvas.getByRole("button", { name: "Find next" })).toBeDisabled();
+    await waitFor(() => expect(canvas.getAllByText("No results.")).toHaveLength(2));
+    await expect(canvas.queryByRole("button", { name: "Find next" })).toBeNull();
   },
 };
 
-/** On a phone, closing Find returns focus to More actions. */
-export const Menu: Story = {
-  args: { menu: true },
+/** Type “fail” to see “Search failed.” in red and the Try again button. */
+export const Failed: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search text" }), "fail");
+    await expect(await canvas.findByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(canvas.getAllByText("Search failed.")).toHaveLength(2);
+    await expect(canvas.queryByRole("button", { name: "Find next" })).toBeNull();
+  },
+};
+
+/** The field and buttons are at least 44px wide and tall. Closing Find returns focus to More actions. */
+export const Phone: Story = {
+  args: { phone: true },
+  globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const more = canvas.getByRole("button", { name: "More actions" });
@@ -136,7 +159,29 @@ export const Menu: Story = {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Find" }));
     const field = await canvas.findByRole("textbox", { name: "Search text" });
     await waitFor(() => expect(field).toHaveFocus());
-    await userEvent.keyboard("{Escape}");
+    await userEvent.type(field, "sign-in");
+    const count = await canvas.findByText(/^\d+ of \d+$/);
+    await expect(count.getBoundingClientRect().top).toBeGreaterThan(
+      field.getBoundingClientRect().bottom,
+    );
+    const before = count.textContent;
+    await userEvent.click(canvas.getByRole("button", { name: "Find next" }));
+    await waitFor(() => expect(count).not.toHaveTextContent(before ?? ""));
+    const targets = () => [
+      field,
+      ...["Close search", "Find previous", "Find next", "Try again"].flatMap((name) =>
+        canvas.queryAllByRole("button", { name }),
+      ),
+    ];
+    await expect(targets()).toHaveLength(4);
+    const big = (target: HTMLElement) => Math.min(target.offsetWidth, target.offsetHeight) >= 44;
+    await expect(targets().every(big)).toBe(true);
+    await userEvent.clear(field);
+    await userEvent.type(field, "fail");
+    await canvas.findByRole("button", { name: "Try again" });
+    await expect(targets()).toHaveLength(3);
+    await expect(targets().every(big)).toBe(true);
+    await userEvent.type(field, "{Escape}");
     await waitFor(() => expect(more).toHaveFocus());
   },
 };

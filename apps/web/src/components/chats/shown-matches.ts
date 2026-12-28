@@ -67,7 +67,7 @@ function alike(one: Beside, two: Beside): number {
 
 /**
  * Pair each Markdown match with its index in the visible text's list of matches. Use null for
- * hidden matches, such as those in link addresses. If the counts differ, preserve order and
+ * text hidden in long code blocks. If the counts differ, keep the matches in order and
  * choose the pairs with the highest total score for matching surrounding text.
  */
 export function pairMatches(
@@ -132,29 +132,8 @@ export function wordsAround(text: string, { from, to }: Span): string {
   return text.slice(start, end).replace(/\s+/g, " ").trim();
 }
 
-/** Return the link text span once per match in each link address in `row`. */
-function linksWith(row: Element, pieces: readonly Piece[], words: string): Span[] {
-  return [...row.querySelectorAll("a[href]")].flatMap((link) => {
-    const own = pieces.filter(({ node }) => link.contains(node));
-    const [first, last] = [own[0], own.at(-1)];
-    if (!first || !last) return [];
-    let address = link.getAttribute("href") ?? "";
-    try {
-      address = decodeURI(address);
-    } catch {
-      // If the address has invalid encoding, compare it as written.
-    }
-    // A bare address is its own link text, so its matches are in the text already.
-    const label = own.map(({ node }) => node.data).join("");
-    if (label !== "" && address.replace(/\/$/, "").endsWith(label.replace(/\/$/, ""))) return [];
-    const span = { from: first.from, to: last.from + last.node.length };
-    return textMatches(address, words).map(() => span);
-  });
-}
-
 /**
- * Map each match of `words` in the row to a span in `shown`. Use the link text for matches in a
- * link address and null for matches with no visible text.
+ * Map each row match to its span in `shown`. Hidden matches get null.
  */
 export function shownMatches(
   row: Element,
@@ -164,12 +143,10 @@ export function shownMatches(
   const matches = rowMatches(item, words);
   const { text: shown, pieces } = shownText(row, item.kind === "reply-text");
   if (matches.length === 0) return { shown, pieces, spans: [], ordered: [] };
-  const written = matches.flatMap((match) => match.shown ?? []);
+  const written = matches.map((match) => match.shown);
   const seen = textMatches(shown, words);
   const places = pairMatches(besides(rowWords(item).text, written), besides(shown, seen));
-  const inText = places.map((place) => (place === null ? null : (seen[place] ?? null)));
-  const links = written.length < matches.length ? linksWith(row, pieces, words) : [];
-  const spans = matches.map((match) => (match.shown ? inText : links).shift() ?? null);
+  const spans = places.map((place) => (place === null ? null : (seen[place] ?? null)));
   const once = new Map(spans.flatMap((span) => (span ? [[`${span.from} ${span.to}`, span]] : [])));
   const ordered = [...once.values()].sort((one, two) => one.from - two.from);
   return { shown, pieces, spans, ordered };

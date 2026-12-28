@@ -4,10 +4,7 @@ import { rowMatches, rowWords } from "./reply-words";
 const reply = (text: string) => ({ kind: "reply-text", text });
 const words = (text: string) => rowWords(reply(text)).text;
 const found = (text: string, query: string) =>
-  rowMatches(reply(text), query).map(({ from, to, shown }) => [
-    text.slice(from, to),
-    shown !== null,
-  ]);
+  rowMatches(reply(text), query).map(({ from, to }) => text.slice(from, to));
 
 describe("searchable chat text", () => {
   test.each([
@@ -56,16 +53,17 @@ describe("searchable chat text", () => {
 
 test("maps phrases across formatting back to the original Markdown", () => {
   const text = "Open the `settings.json` file, then **press Save** twice.";
-  expect(found(text, "the settings.json file")).toEqual([["the `settings.json` file", true]]);
-  expect(found(text, "then press save twice")).toEqual([["then **press Save** twice", true]]);
-  expect(found("a **b** c", "b")).toEqual([["b", true]]);
+  expect(found(text, "the settings.json file")).toEqual(["the `settings.json` file"]);
+  expect(found(text, "then press save twice")).toEqual(["then **press Save** twice"]);
+  expect(found("a **b** c", "b")).toEqual(["b"]);
 });
 
-test("returns text and link address matches in source order", () => {
+test("finds addresses in plain text and autolinks but skips hidden link destinations", () => {
   const text = "See the [upload guide](https://example.org/upload) before the upload.";
-  expect(found(text, "upload")).toEqual([
-    ["upload", true],
-    ["upload", false],
-    ["upload", true],
+  expect(found(text, "upload")).toEqual(["upload", "upload"]);
+  expect(found(text, "example.org")).toEqual([]);
+  expect(found("Open https://example.org or <https://example.org>.", "example.org")).toEqual([
+    "example.org",
+    "example.org",
   ]);
 });

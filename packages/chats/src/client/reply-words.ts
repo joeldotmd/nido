@@ -8,14 +8,12 @@ export type RowWords = {
   text: string;
   /** Maps an offset in `text` to its offset in the original row. */
   placeOf(at: number): number;
-  /** Link address ranges in the original row. */
-  addresses: readonly Range[];
 };
 
-/** A match in the original row. `shown` is its range in `RowWords.text` or null for a link address. */
-export type RowMatch = Range & { shown: Range | null };
+/** `from` and `to` refer to the original row. `shown` gives the range in `RowWords.text`. */
+export type RowMatch = Range & { shown: Range };
 
-const asWritten = (text: string): RowWords => ({ text, placeOf: (at) => at, addresses: [] });
+const asWritten = (text: string): RowWords => ({ text, placeOf: (at) => at });
 
 const FENCE = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})/;
 /** A new block ends the preceding paragraph. */
@@ -31,8 +29,8 @@ const ADDRESS_END = /[^\s<>]*>/y;
 const SPACE = /^$|\s/;
 const SIGN = /[\p{P}\p{S}]/u;
 
-/** Record hidden markup and link addresses in this paragraph. */
-function readParagraph(text: string, { from, to }: Range, cuts: Range[], addresses: Range[]) {
+/** Record which parts to skip, including the addresses behind link labels. */
+function readParagraph(text: string, { from, to }: Range, cuts: Range[]) {
   const cut = (at: number, end: number) => cuts.push({ from: at, to: end });
   const opened: Record<string, { at: number; length: number }[]> = {};
   const brackets: Range[] = [];
@@ -66,8 +64,6 @@ function readParagraph(text: string, { from, to }: Range, cuts: Range[], address
       if (!open || !target) continue;
       cut(open.from, open.to);
       cut(at, at + target[0].length);
-      const start = at + target[0].indexOf(target[1] ?? "", 2);
-      addresses.push({ from: start, to: start + (target[1]?.length ?? 0) });
       signs.lastIndex = at + target[0].length;
     } else if (run === "<") {
       ADDRESS_END.lastIndex = end;
@@ -114,11 +110,10 @@ function readParagraph(text: string, { from, to }: Range, cuts: Range[], address
 function replyWords(text: string): RowWords {
   const cuts: Range[] = [];
   const joins = new Set<number>();
-  const addresses: Range[] = [];
   let paragraph = null as Range | null;
   let fence: string | null = null;
   const read = () => {
-    if (paragraph) readParagraph(text, paragraph, cuts, addresses);
+    if (paragraph) readParagraph(text, paragraph, cuts);
     paragraph = null;
   };
   for (let at = 0; at < text.length;) {
@@ -150,7 +145,7 @@ function replyWords(text: string): RowWords {
     at = end + 1;
   }
   read();
-  if (cuts.length === 0 && joins.size === 0) return { ...asWritten(text), addresses };
+  if (cuts.length === 0 && joins.size === 0) return asWritten(text);
 
   cuts.sort((one, two) => one.from - two.from);
   const starts: { at: number; from: number }[] = [];
@@ -176,28 +171,19 @@ function replyWords(text: string): RowWords {
   if (joins.size > 0) {
     shown = shown.replace(/\n/g, (line, at: number) => (joins.has(placeOf(at)) ? " " : line));
   }
-  return { text: shown, placeOf, addresses };
+  return { text: shown, placeOf };
 }
 
 /** Your messages show as you typed them. Replies are Markdown. */
 export const rowWords = (row: { kind: string; text: string }): RowWords =>
   row.kind === "reply-text" ? replyWords(row.text) : asWritten(row.text);
 
-/** Return matches in visible text and link addresses in source order. */
+/** Return matches in reading order. An address is searchable only where it appears as text. */
 export function rowMatches(row: { kind: string; text: string }, words: string): RowMatch[] {
-  const { text, placeOf, addresses } = rowWords(row);
-  const matches: RowMatch[] = textMatches(text, words).map((shown) => ({
+  const { text, placeOf } = rowWords(row);
+  return textMatches(text, words).map((shown) => ({
     from: placeOf(shown.from),
     to: placeOf(shown.to - 1) + 1,
     shown,
   }));
-  const inAddresses = addresses.flatMap(({ from, to }) =>
-    textMatches(row.text.slice(from, to), words).map((match) => ({
-      from: from + match.from,
-      to: from + match.to,
-      shown: null,
-    })),
-  );
-  if (inAddresses.length === 0) return matches;
-  return [...matches, ...inAddresses].sort((one, two) => one.from - two.from);
 }

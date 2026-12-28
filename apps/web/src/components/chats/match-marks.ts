@@ -123,8 +123,6 @@ export function markRow(
   current: Span | null,
   { top, bottom }: { top: number; bottom: number },
 ): Mark[] {
-  const area = row.getBoundingClientRect();
-  if (area.bottom < top || area.top > bottom) return [];
   const { ordered } = found;
   const rectOf = (index: number) => {
     const span = ordered[index];

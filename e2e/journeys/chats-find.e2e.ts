@@ -55,6 +55,7 @@ test(
     const search = page.getByRole("search");
     const field = search.getByRole("textbox", { name: "Search text" });
     const phone = (page.viewportSize()?.width ?? 1280) < 640;
+    await box.fill("A draft to keep");
     if (phone) {
       await page.getByRole("button", { name: "More actions" }).last().click();
       await page.getByRole("menuitem", { name: "Find" }).click();
@@ -63,6 +64,12 @@ test(
       await page.keyboard.press("ControlOrMeta+f");
     }
     await expect(field).toBeFocused();
+    // On phones, the count and arrows sit below the chat, outside the search field row.
+    const steps = phone ? page.getByRole("group", { name: "Matches" }) : search;
+    if (phone) {
+      await expect(box).toBeHidden();
+      await expect(page.getByRole("button", { name: "More actions" }).last()).toBeHidden();
+    }
 
     const marks = page.locator("[data-find-match]");
     const current = page.locator('[data-find-match="current"]');
@@ -74,7 +81,7 @@ test(
       return inside && mark.y >= row.y && mark.y + mark.height <= row.y + row.height;
     };
     await field.fill("harbor");
-    await expect(search.getByText(/^\d of 4$/)).toBeVisible();
+    await expect(steps.getByText(/^\d of 4$/)).toBeVisible();
     await field.press("Escape");
     await expect(search).toHaveCount(0);
     await expect(marks).toHaveCount(0);
@@ -85,7 +92,7 @@ test(
     // F3 reopens Find with the previous search term.
     await page.keyboard.press("F3");
     await expect(field).toHaveValue("harbor");
-    const count = search.getByText(/^\d of 4$/);
+    const count = steps.getByText(/^\d of 4$/);
     await expect(count).toBeVisible();
     // Advance to the last match regardless of where Find started.
     await expect(async () => {
@@ -116,7 +123,7 @@ test(
     await expect.poll(() => isOn(1)).toBe(true);
     await expect(page.getByText("Match 1 of 4")).toBeAttached();
 
-    await search.getByRole("button", { name: "Find next" }).click();
+    await steps.getByRole("button", { name: "Find next" }).click();
     await expect(count).toHaveText("2 of 4");
     await expect(bubble(40)).toBeInViewport();
     await page.keyboard.press("F3");
@@ -125,7 +132,9 @@ test(
     await expect(count).toHaveText("2 of 4");
 
     await field.fill("harbour");
-    await expect(search.getByText("No matches")).toBeVisible();
-    await expect(search.getByRole("button", { name: "Find next" })).toBeDisabled();
+    await expect(steps.getByText("No results.").first()).toBeVisible();
+    await expect(steps.getByRole("button", { name: "Find next" })).toHaveCount(0);
+    await search.getByRole("button", { name: "Close search" }).click();
+    await expect(box).toHaveValue("A draft to keep");
   },
 );

@@ -36,14 +36,14 @@ import { WithoutTab } from "@/routes/WithoutTab";
 import { useSettings } from "@/settings/settings-context";
 import { useCommandShortcuts, useShortcutHint } from "../nido/keyboard-shortcuts";
 import { useInPanel } from "../nido/in-panel";
-import { LoadError, loadErrorReason } from "../nido/LoadError";
+import { LoadError } from "../nido/LoadError";
 import { PanelMaximizeButton } from "../nido/panel-maximize";
 import { openSearch, shownViews } from "../nido/source-search";
 import { chatTabKey, useWorkspace } from "../nido/workspace-context";
 import { useMediaQuery } from "../nido/use-media-query";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
-import { ChatFindBar, ChatMenu } from "./ChatFind";
+import { ChatFindBar, ChatFindField, ChatFindSteps, ChatMenu } from "./ChatFind";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
@@ -194,6 +194,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
     inPanel,
   });
   const { open: finding, openBar } = find;
+  /** On phones, Find uses both the title row and the space below the chat. */
+  const findingOnPhone = phone && finding;
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
@@ -227,7 +229,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
           </>
         ) : undefined
       }
-      notice={<ChatFindBar find={find} />}
+      notice={phone ? null : <ChatFindBar find={find} />}
+      insteadOfBar={findingOnPhone ? <ChatFindField find={find} /> : null}
       footer={
         boxShows ? (
           <div className="relative" onKeyDown={onBoxKeyDown}>
@@ -280,55 +283,59 @@ export function ChatPage({ chatId }: { chatId: string }) {
                   />
                 ) : null}
                 <ConnectionNoticeSlot />
-                <MessageBox
-                  ref={boxRef}
-                  canSend={missing === null}
-                  placeholder={`Message ${agentName}`}
-                  working={working}
-                  stopShortcut={stopShortcut}
-                  text={draft.text}
-                  onTextChange={draft.setText}
-                  picker={
-                    <>
-                      <AgentMenu
-                        button="model"
-                        // The first message fixes the agent for this chat.
-                        agentRow={false}
-                        agents={installableAgents(agents.data?.agents ?? [])}
-                        choice={choice}
-                        optionsOf={(id) => (id === agent ? options : null)}
-                        progress={progress}
-                        onChange={choose}
-                        onInstall={installs.install}
-                        onCancel={installs.cancel}
-                        phone={phone}
-                        afterClose={() => boxRef.current?.focus()}
-                      />
-                      <ModeMenu
-                        modes={options?.modes ?? []}
-                        mode={mode}
-                        allowed={head?.riskyModesAllowed ?? false}
-                        onChange={chooseMode}
-                        shortcut={modeShortcut}
-                        phone={phone}
-                        afterClose={() => boxRef.current?.focus()}
-                      />
-                    </>
-                  }
-                  pickerError={choiceError}
-                  dictation={dictation}
-                  notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
-                  onSend={() =>
-                    draft.send(async (message) => {
-                      await saved();
-                      return outbox.send(message);
-                    })
-                  }
-                  onStop={stop}
-                />
-                <p role="status" className="sr-only">
-                  {announcedMode}
-                </p>
+                {/* Keep the message box mounted so the draft stays in place while Find is open. */}
+                <div className={findingOnPhone ? "hidden" : undefined}>
+                  <MessageBox
+                    ref={boxRef}
+                    canSend={missing === null}
+                    placeholder={`Message ${agentName}`}
+                    working={working}
+                    stopShortcut={stopShortcut}
+                    text={draft.text}
+                    onTextChange={draft.setText}
+                    picker={
+                      <>
+                        <AgentMenu
+                          button="model"
+                          // The first message fixes the agent for this chat.
+                          agentRow={false}
+                          agents={installableAgents(agents.data?.agents ?? [])}
+                          choice={choice}
+                          optionsOf={(id) => (id === agent ? options : null)}
+                          progress={progress}
+                          onChange={choose}
+                          onInstall={installs.install}
+                          onCancel={installs.cancel}
+                          phone={phone}
+                          afterClose={() => boxRef.current?.focus()}
+                        />
+                        <ModeMenu
+                          modes={options?.modes ?? []}
+                          mode={mode}
+                          allowed={head?.riskyModesAllowed ?? false}
+                          onChange={chooseMode}
+                          shortcut={modeShortcut}
+                          phone={phone}
+                          afterClose={() => boxRef.current?.focus()}
+                        />
+                      </>
+                    }
+                    pickerError={choiceError}
+                    dictation={dictation}
+                    notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
+                    onSend={() =>
+                      draft.send(async (message) => {
+                        await saved();
+                        return outbox.send(message);
+                      })
+                    }
+                    onStop={stop}
+                  />
+                  <p role="status" className="sr-only">
+                    {announcedMode}
+                  </p>
+                </div>
+                {findingOnPhone ? <ChatFindSteps find={find} /> : null}
               </div>
             </div>
           </div>

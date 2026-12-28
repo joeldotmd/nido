@@ -32,7 +32,7 @@ const items = [
     id: `${turnId}:3`,
     turnId,
     kind: "reply-text",
-    text: "See the [map](https://example.org/harbor).",
+    text: "See the [map](https://example.org/harbor) of the harbor.",
   },
 ];
 
@@ -100,7 +100,7 @@ const openChat = async () => {
   return screen.findByRole("textbox", { name: /^Message / });
 };
 
-it("marks only matching words or the link text when its address matches", async () => {
+it("counts and highlights visible words while skipping hidden link addresses", async () => {
   await openChat();
   const field = await openFind();
   fireEvent.change(field, { target: { value: "harbor" } });
@@ -114,7 +114,8 @@ it("marks only matching words or the link text when its address matches", async 
   }
 
   fireEvent.change(field, { target: { value: "nowhere" } });
-  expect(await screen.findAllByText("No matches")).toHaveLength(2);
+  expect(await screen.findAllByText("No results.")).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "Find next" })).toBeNull();
   expect(marks()).toEqual([]);
 });
 
@@ -194,22 +195,27 @@ it("starts at the first visible match in a long message", async () => {
   }
 });
 
-it("reports a failed search, clears highlights, and retries on Enter", async () => {
-  await openChat();
-  const field = await openFind();
-  fireEvent.change(field, { target: { value: "harbor" } });
-  await waitFor(() => expect(marks()).toHaveLength(2));
-  server.use(
-    http.get("/v1/nests/:nestId/chats/threads/:id/search", () => HttpResponse.error(), {
-      once: true,
-    }),
-  );
-  fireEvent.change(field, { target: { value: "pier" } });
-  expect(await screen.findAllByText("Search failed")).toHaveLength(2);
-  expect(marks()).toEqual([]);
-  fireEvent.keyDown(field, { key: "Enter" });
-  expect(await screen.findByText("Match 1 of 1")).toBeInTheDocument();
-});
+it.each(["Enter", "Try again"])(
+  "clears highlights on failure and retries the search with %s",
+  async (how) => {
+    await openChat();
+    const field = await openFind();
+    fireEvent.change(field, { target: { value: "harbor" } });
+    await waitFor(() => expect(marks()).toHaveLength(2));
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/search", () => HttpResponse.error(), {
+        once: true,
+      }),
+    );
+    fireEvent.change(field, { target: { value: "pier" } });
+    expect(await screen.findAllByText("Search failed.")).toHaveLength(2);
+    expect(marks()).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Find next" })).toBeNull();
+    if (how === "Enter") fireEvent.keyDown(field, { key: "Enter" });
+    else fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Match 1 of 1")).toBeInTheDocument();
+  },
+);
 
 it("searches for text selected in the chat while Find is open", async () => {
   await openChat();

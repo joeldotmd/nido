@@ -10,9 +10,18 @@ import { arrivedRows, isOpenTurn } from "../engine/recover";
 import { rowId } from "../index/records";
 import type { ChatMoment } from "./timeline-window";
 
-function countMatches(folded: string, words: string): number {
+/** Row text never changes, so later searches can reuse it without parsing Markdown again. */
+const folded = new WeakMap<object, string>();
+
+function foldedWords(row: { kind: string; text: string }): string {
+  const known = folded.get(row) ?? foldText(rowWords(row).text);
+  folded.set(row, known);
+  return known;
+}
+
+function countMatches(text: string, words: string): number {
   let count = 0;
-  for (let at = folded.indexOf(words); at !== -1; at = folded.indexOf(words, at + words.length)) {
+  for (let at = text.indexOf(words); at !== -1; at = text.indexOf(words, at + words.length)) {
     count += 1;
   }
   return count;
@@ -57,11 +66,7 @@ export function searchChat(
       if (row.kind !== "message" && row.kind !== "reply-text") continue;
       // Count every row for the total. Only rows that contribute to this page need
       // a map back to the original text.
-      const { text, addresses } = rowWords(row);
-      let count = countMatches(foldText(text), words);
-      for (const { from, to } of addresses) {
-        count += countMatches(foldText(row.text.slice(from, to)), words);
-      }
+      const count = countMatches(foldedWords(row), words);
       const before = total;
       total += count;
       if (total <= after || matches.length === ChatsLimits.searchMatches || count === 0) continue;

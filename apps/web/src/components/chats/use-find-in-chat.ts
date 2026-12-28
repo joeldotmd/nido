@@ -30,8 +30,7 @@ const rowIn = (scroller: Element | null, rowId: string) =>
 /**
  * The service searches the entire chat. To reach an older match, load earlier rows until
  * the matching row arrives. Draw boxes over matches in loaded rows to preserve their markup.
- * For a match in a link address, mark the link text. If the match has no visible text,
- * as in the hidden part of a long code block, scroll to the row without drawing a mark.
+ * If a long code block hides a match, scroll to its row without highlighting it.
  */
 export function useFindInChat({
   host,
@@ -142,11 +141,13 @@ export function useFindInChat({
     if (now) {
       const [origin, view] = [layer.getBoundingClientRect(), scroller.getBoundingClientRect()];
       const zone = { top: view.top - beyond(scroller), bottom: view.bottom + beyond(scroller) };
-      for (const item of items.current) {
-        if (item.kind !== "message" && item.kind !== "reply-text") continue;
+      const texts = new Map(items.current.map((item) => [item.id, item]));
+      for (const row of scroller.querySelectorAll("[data-row-id]")) {
+        const area = row.getBoundingClientRect();
+        if (area.bottom < zone.top || area.top > zone.bottom) continue;
+        const item = texts.get(row.getAttribute("data-row-id") ?? "");
+        if (item?.kind !== "message" && item?.kind !== "reply-text") continue;
         if (!hasMatch(item, now.words)) continue;
-        const row = rowIn(scroller, item.id);
-        if (!row) continue;
         const found = placesIn(row, item, now.words);
         const current = now.match?.itemId === item.id ? found.spans[now.match.place] : null;
         all.push(...markRow(origin, row, found, current ?? null, zone));
@@ -274,7 +275,10 @@ export function useFindInChat({
     typing.current = setTimeout(() => void search(words), TYPING_MS);
   };
 
+  /** Try again repeats the last search direction. */
+  const steppedBack = useRef(false);
   const step = (previous: boolean) => {
+    steppedBack.current = previous;
     if (found === null || found.words !== query) {
       clearTimeout(typing.current);
       void search(query);
@@ -318,9 +322,12 @@ export function useFindInChat({
   const close = () => {
     start();
     clearTimeout(typing.current);
-    setOpen(false);
-    setFound(null);
-    setCurrent(null);
+    // Restore the phone title row and message box before moving focus back.
+    flushSync(() => {
+      setOpen(false);
+      setFound(null);
+      setCurrent(null);
+    });
     shown.current = null;
     const back = returnTo.current;
     returnTo.current = null;
@@ -441,14 +448,16 @@ export function useFindInChat({
   }, []);
 
   const total = found?.total ?? 0;
-  const count =
-    failed && query !== ""
-      ? "Search failed"
-      : found === null || query === ""
-        ? ""
-        : total === 0
-          ? "No matches"
-          : `${current === null ? 0 : current + 1} of ${total}`;
+  const state: "typing" | "matches" | "none" | "failed" =
+    query === ""
+      ? "typing"
+      : failed
+        ? "failed"
+        : found === null
+          ? "typing"
+          : total === 0
+            ? "none"
+            : "matches";
   return {
     open,
     openBar,
@@ -456,7 +465,10 @@ export function useFindInChat({
     query,
     onQuery,
     step,
-    count,
+    /** The search state determines which controls or message to show. */
+    state,
+    count: state === "matches" ? `${current === null ? 0 : current + 1} of ${total}` : "",
+    retry: () => step(steppedBack.current),
     around: found !== null && !failed ? around : "",
     canFind: total > 0,
     fieldRef,
