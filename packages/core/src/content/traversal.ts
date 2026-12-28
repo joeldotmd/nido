@@ -5,6 +5,7 @@ import { isNidoTempName } from "../filesystem/nest-exclusions.js";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import type { ItemSummary, SortOrder } from "./content-contract.js";
 import { entryMatchesItemTypes } from "./entry-item-types.js";
+import { detailsOnce, readInOrder } from "./entry-reads.js";
 import { sortEntries } from "./entry-sort.js";
 import {
   gitRelativePath,
@@ -21,7 +22,7 @@ import {
   type HiddenReason,
   type HiddenRules,
 } from "./hidden-rules.js";
-import { inspectContent, type InspectContentOptions } from "./inspect.js";
+import { assertSafeParentChain, inspectContent, type InspectContentOptions } from "./inspect.js";
 import type { ItemType } from "./item-types.js";
 import { matchingContentTreeEvents } from "./tree-type-filter.js";
 import {
@@ -180,6 +181,33 @@ export async function listContentWithHidden(
   only?: (relativePath: string) => boolean,
 ): Promise<{ entries: ListedContent[]; hiddenCount: number }> {
   const fs = options.fs ?? nodeFileSystem;
+  const { entries, hiddenCount } = await readFolder(
+    rootPath,
+    inputPath,
+    { ...options, fs },
+    async (listed) => listed,
+    only,
+  );
+  return {
+    entries: options.sortOrder
+      ? await sortEntries(rootPath, entries, ({ entry }) => entry, options.sortOrder, fs)
+      : entries,
+    hiddenCount,
+  };
+}
+
+/**
+ * Reads entries concurrently and returns the non-null results from `read` in name order. The
+ * `fs` passed to `read` reuses the details already read for that entry.
+ */
+export async function readFolder<T, F extends NonNullable<ListContentOptions["fs"]>>(
+  rootPath: string,
+  inputPath: string,
+  options: Omit<ListContentOptions, "fs" | "sortOrder"> & { fs: F },
+  read: (listed: ListedContent, fs: F & Required<Pick<F, "describe">>) => Promise<T | null>,
+  only?: (relativePath: string) => boolean,
+): Promise<{ entries: T[]; hiddenCount: number }> {
+  const fs = detailsOnce(options.fs);
   const resolved = resolvePathWithinRoot(rootPath, inputPath);
   const targetStat = await fs.stat(resolved.absolutePath);
   if (!targetStat) {
@@ -209,7 +237,7 @@ export async function listContentWithHidden(
   const names = (await fs.readdir(resolved.absolutePath))
     .filter((name) => !isNidoTempName(name))
     .sort((a, b) => a.localeCompare(b));
-  const entries: ListedContent[] = [];
+  const shown: { name: string; relativePath: string; hidden: ListedContent["hidden"] }[] = [];
   let hiddenCount = 0;
   for (const name of names) {
     const relativePath = entryPath(resolved.relativePath, name);
@@ -228,23 +256,36 @@ export async function listContentWithHidden(
       hiddenCount += 1;
       continue;
     }
-
-    const entry = await inspectContent(rootPath, relativePath, {
-      fs,
-      resolveReference: options.resolveReference,
-      isRepositoryRoot,
-      pageFileAsFile: isPageFile(parentEntry, name),
-      unreadableAsFolder: true,
-    });
-    if (!(await entryMatchesItemTypes(rootPath, entry, options.types ?? [], fs))) continue;
-    entries.push({ entry, hidden: { gitIgnored, revealedBy: reason } });
+    shown.push({ name, relativePath, hidden: { gitIgnored, revealedBy: reason } });
   }
-  return {
-    entries: options.sortOrder
-      ? await sortEntries(rootPath, entries, ({ entry }) => entry, options.sortOrder, fs)
-      : entries,
-    hiddenCount,
-  };
+
+  const entries = await readInOrder(
+    resolved.rootPath,
+    shown,
+    async ({ name, relativePath, hidden }) => {
+      const entry = await inspectContent(rootPath, relativePath, {
+        fs,
+        resolveReference: options.resolveReference,
+        isRepositoryRoot,
+        pageFileAsFile: isPageFile(parentEntry, name),
+        unreadableAsFolder: true,
+      });
+      if (!(await entryMatchesItemTypes(rootPath, entry, options.types ?? [], fs))) return null;
+      return read({ entry, hidden }, fs);
+    },
+  );
+  // Recheck the path from the Nest root to the listed folder on disk. Cached details would
+  // hide a folder replaced by a symlink during the read.
+  const first = shown[0];
+  if (first) {
+    await assertSafeParentChain(
+      options.fs,
+      resolved.rootPath,
+      first.relativePath,
+      first.relativePath,
+    );
+  }
+  return { entries: entries.filter((entry) => entry !== null), hiddenCount };
 }
 
 /** Lists one folder, leaving out what the hidden-file rules hide. */

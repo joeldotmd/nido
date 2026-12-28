@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { buildSampleHome, type SampleNest } from "../testing/sample-home.js";
 import { createId } from "../utils/id.js";
 import { identifyNonPageContent } from "./content-identity.js";
 import type { ItemListing } from "./content-contract.js";
 import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
+import { ENTRY_READS, entryReadLimits } from "./entry-reads.js";
 import { ensureItemId } from "./item-identity.js";
 import { saveItemIdentityRecord } from "./item-identity-records.js";
 import { readNestCatalog } from "./catalog-items.js";
@@ -17,6 +18,7 @@ import { findItemsByName } from "./name-search.js";
 import { pageFolders } from "./page-folders.js";
 import { createPageHeadCache } from "./page-head-cache.js";
 import { listPagesByFolder } from "./pages.js";
+import { listContent } from "./traversal.js";
 import { moveToTrash } from "./trash.js";
 
 let dir = "";
@@ -330,6 +332,164 @@ describe("listing items", () => {
       code: "not-traversable",
     });
     await expect(listItems(nest.path, "missing")).rejects.toMatchObject({ code: "not-found" });
+  });
+});
+
+describe("reading folder entries concurrently", () => {
+  const COUNT = 200;
+  let root = "";
+  let folder = "";
+  const nameOf = (n: number) => `note-${String(n).padStart(3, "0")}.txt`;
+
+  /** Creates a Nest with 20 files in `notes` and returns its root path. */
+  async function nestOf(name: string): Promise<string> {
+    const nestRoot = join(dir, name);
+    await mkdir(join(nestRoot, ".nido"), { recursive: true });
+    await mkdir(join(nestRoot, "notes"));
+    for (let n = 0; n < 20; n++) await writeFile(join(nestRoot, "notes", nameOf(n)), "Text\n");
+    return nestRoot;
+  }
+
+  beforeAll(async () => {
+    root = join(dir, "large-folder");
+    folder = join(root, "notes");
+    await mkdir(join(root, ".nido"), { recursive: true });
+    await mkdir(folder);
+    for (let n = 0; n < COUNT; n++) await writeFile(join(folder, nameOf(n)), "Text\n");
+  });
+
+  test("preserves name order and the listing revision when reads finish out of order", async () => {
+    let asked = 0;
+    const fs = {
+      ...nodeFileSystem,
+      describe: async (path: string) => {
+        // Each group of four answers in reverse.
+        if (path.endsWith(".txt")) await Bun.sleep(3 - (asked++ % 4));
+        return nodeFileSystem.describe(path);
+      },
+    };
+    const names = Array.from({ length: COUNT }, (_, n) => nameOf(n));
+    const listing = await listItems(root, "notes", { fs });
+    expect(listing.items.map((entry) => entry.name)).toEqual(names);
+    expect(listing.revision).toBe((await listItems(root, "notes")).revision);
+    expect((await listContent(root, "notes", { fs })).map((entry) => entry.name)).toEqual(names);
+  });
+
+  test("reads each file’s details once and avoids checking parent folders for every file", async () => {
+    const asked = new Map<string, number>();
+    const count = (path: string) => asked.set(path, (asked.get(path) ?? 0) + 1);
+    const fs = {
+      ...nodeFileSystem,
+      stat: (path: string) => (count(path), nodeFileSystem.stat(path)),
+      describe: (path: string) => (count(path), nodeFileSystem.describe(path)),
+    };
+    await listItems(root, "notes", { fs });
+    for (let n = 0; n < COUNT; n++) expect(asked.get(join(folder, nameOf(n)))).toBe(1);
+    expect(asked.get(root)).toBeLessThan(5);
+    expect(asked.get(folder)).toBeLessThan(6);
+  });
+
+  test("sets the per-Nest and total read limits from the available core count", () => {
+    expect([1, 2, 3, 4, 8, 64].map(entryReadLimits)).toEqual([
+      { nest: 1, all: 2 },
+      { nest: 1, all: 2 },
+      { nest: 1, all: 2 },
+      { nest: 2, all: 3 },
+      { nest: 4, all: 7 },
+      { nest: 8, all: 16 },
+    ]);
+  });
+
+  test("shares one read limit across listings in the same Nest and enforces the total across Nests", async () => {
+    let open = 0;
+    let most = 0;
+    const fs = {
+      ...nodeFileSystem,
+      describe: async (path: string) => {
+        if (!path.endsWith(".txt")) return nodeFileSystem.describe(path);
+        most = Math.max(most, ++open);
+        await Bun.sleep(1);
+        return nodeFileSystem.describe(path).finally(() => open--);
+      },
+    };
+    const roots = await Promise.all(["b", "c", "d"].map((name) => nestOf(`limits-${name}`)));
+    // Include a listing from the trash to check that it shares the same limit.
+    const trashed = await nestOf(join("large-folder", ".nido", "trash", "entry", "item"));
+    await Promise.all([root, root, trashed].map((from) => listItems(from, "notes", { fs })));
+    expect(most).toBe(ENTRY_READS.nest);
+    await Promise.all([root, ...roots].map((nestRoot) => listItems(nestRoot, "notes", { fs })));
+    expect(most).toBe(ENTRY_READS.all);
+  });
+
+  test("lists a folder in another Nest while two listings in the first Nest wait for reads to finish", async () => {
+    const other = await nestOf("not-waiting");
+    let answer = () => {};
+    const drive = new Promise<void>((resolve) => (answer = resolve));
+    let waiting = 0;
+    const slow = {
+      ...nodeFileSystem,
+      describe: async (path: string) => {
+        if (path.endsWith(".txt")) {
+          waiting++;
+          await drive;
+        }
+        return nodeFileSystem.describe(path);
+      },
+    };
+    const stuck = [1, 2].map(() => listItems(root, "notes", { fs: slow }));
+    while (waiting < ENTRY_READS.nest) await Bun.sleep(1);
+    expect((await listItems(other, "notes")).items).toHaveLength(20);
+    expect(waiting).toBe(ENTRY_READS.nest);
+    answer();
+    for (const listing of await Promise.all(stuck)) expect(listing.items).toHaveLength(COUNT);
+  });
+
+  test("stops scheduling reads after a failure and reports the first error in name order", async () => {
+    let asked = 0;
+    const fs = {
+      ...nodeFileSystem,
+      describe: async (path: string) => {
+        if (!path.endsWith(".txt")) return nodeFileSystem.describe(path);
+        asked++;
+        const name = basename(path);
+        // The earlier entry fails later.
+        if (name === nameOf(3)) await Bun.sleep(20);
+        if (name === nameOf(3) || name === nameOf(5)) throw new Error(`EACCES: ${name}`);
+        return nodeFileSystem.describe(path);
+      },
+    };
+    const error = await listItems(root, "notes", { fs }).catch((thrown: unknown) => thrown);
+    expect(error).toEqual(new Error(`EACCES: ${nameOf(3)}`));
+    const askedThen = asked;
+    expect(askedThen).toBeLessThan(COUNT);
+    await Bun.sleep(20);
+    expect(asked).toBe(askedThen);
+  });
+
+  test("rejects the listing if the folder becomes a symlink to a location outside the Nest", async () => {
+    const nestRoot = join(dir, "swapped-folder");
+    const outside = join(dir, "swapped-outside");
+    for (const path of [join(nestRoot, ".nido"), join(nestRoot, "notes"), outside]) {
+      await mkdir(path, { recursive: true });
+    }
+    await writeFile(join(nestRoot, "notes", "plan.txt"), "Text\n");
+    await writeFile(join(outside, "plan.txt"), "Outside\n");
+    let swapped = false;
+    const fs = {
+      ...nodeFileSystem,
+      describe: async (path: string) => {
+        if (path.endsWith("plan.txt") && !swapped) {
+          swapped = true;
+          await rename(join(nestRoot, "notes"), join(nestRoot, "moved"));
+          await symlink(outside, join(nestRoot, "notes"), "junction");
+        }
+        return nodeFileSystem.describe(path);
+      },
+    };
+    await expect(listItems(nestRoot, "notes", { fs })).rejects.toMatchObject({
+      code: "outside-root",
+    });
+    expect(swapped).toBe(true);
   });
 });
 
