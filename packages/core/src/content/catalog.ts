@@ -2,6 +2,7 @@ import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { isInsideGit } from "../filesystem/nest-exclusions.js";
 import { identityChangedText } from "./catalog-finding-text.js";
 import { repairLostRecords } from "./catalog-repair.js";
+import { placeOfUnseen } from "./catalog-unreadable.js";
 import { createId } from "../utils/id.js";
 import { scanNestForCatalog, type CatalogScanFileSystem } from "./catalog-scan.js";
 import {
@@ -24,6 +25,7 @@ import type {
   CatalogIndex,
   CatalogRefreshResult,
   CatalogSource,
+  ItemIdentityRecord,
 } from "./catalog-types.js";
 
 export type RefreshNestCatalogOptions = {
@@ -99,6 +101,15 @@ function addIdentityChangeFinding(
     path: current.path,
     message: identityChangedText(current.path, previous.id, current.id),
   });
+}
+
+/** Items match by ID or by file system identity. */
+function isSameItem(before: CatalogEntry | undefined, current: CatalogEntry): boolean {
+  if (!before) return false;
+  return (
+    (before.id !== undefined && before.id === current.id) ||
+    (before.objectKey !== undefined && before.objectKey === current.objectKey)
+  );
 }
 
 function isStrongFilesystemObjectKey(value: string | undefined): boolean {
@@ -177,6 +188,8 @@ export async function refreshNestCatalog(
       if (record && recordEntryKind(record.kind) === entry.kind) entry.id = record.id;
     }
     const retainedMissing: CatalogEntry[] = [];
+    /** Entries kept from the previous index because the scan couldn't read their folder. */
+    const retainedUnseen: CatalogEntry[] = [];
 
     // The oldest records have no status. If an earlier refresh already found the item missing,
     // mark the record missing so another item now at its path can't take the ID.
@@ -199,6 +212,12 @@ export async function refreshNestCatalog(
     const currentByObject = uniqueBy(scan.entries, (entry) => entry.objectKey);
     const previousByObject = uniqueBy(previous.entries, (entry) => entry.objectKey);
     const currentByPath = new Map(scan.entries.map((entry) => [entry.path, entry]));
+    const previousByPath = new Map(
+      previous.entries
+        .filter((entry) => entry.status !== "missing")
+        .map((entry) => [entry.path, entry]),
+    );
+    const placeOf = placeOfUnseen(scan.unreadable, currentByPath, previousByObject);
     const matchedCurrent = new Set<CatalogEntry>();
     const moveIntentBySource = new Map<string, { toPath: string }>();
     const restoreIntentById = new Map<string, { path: string }>();
@@ -247,6 +266,40 @@ export async function refreshNestCatalog(
           current = objectMatch;
           continuity = "object";
         }
+      }
+      const place = oldEntry.status === "missing" ? undefined : placeOf(oldEntry.path);
+      const folderNow = place === undefined ? undefined : currentByPath.get(place);
+      if (
+        place !== undefined &&
+        // The scan saw a folder here, so discard any old entry of another kind, such as a file.
+        (!folderNow || oldEntry.kind === "container" || oldEntry.kind === "page") &&
+        // A match elsewhere means the item moved out unless it was already there in the last
+        // index. In that case it's a copy.
+        (!current ||
+          current === folderNow ||
+          matchedCurrent.has(current) ||
+          isSameItem(previousByPath.get(current.path), current))
+      ) {
+        const unseen = { ...oldEntry, path: place };
+        retainedUnseen.push(unseen);
+        // The scan may have found only a plain folder without an ID. Use the previous entry to
+        // preserve its ID and kind.
+        if (folderNow) {
+          matchedCurrent.add(folderNow);
+          scan.entries.splice(scan.entries.indexOf(folderNow), 1);
+        }
+        if (place !== oldEntry.path) {
+          events.push(
+            eventFor("moved", unseen, {
+              timestamp,
+              source,
+              idFactory,
+              fromPath: oldEntry.path,
+              confidence: "confirmed",
+            }),
+          );
+        }
+        continue;
       }
       if (!current && oldEntry.status !== "missing") {
         const samePath = currentByPath.get(oldEntry.path);
@@ -352,10 +405,27 @@ export async function refreshNestCatalog(
       events.push(eventFor("created", entry, { timestamp, source, idFactory }));
     }
 
-    // Records that lost their item before every kind followed moves and deletes.
-    const repair = await repairLostRecords(nestRoot, identities, scan.entries, fs);
+    // Unless the scan found the ID elsewhere, keep the record with the unreadable folder even
+    // if it moved. Repairing the record as lost could mark the item missing.
+    const seenIds = new Set(scan.entries.map((entry) => entry.id));
+    const unseenIds = new Set(retainedUnseen.map((entry) => entry.id));
+    const lost: ItemIdentityRecord[] = [];
+    for (const record of identities) {
+      const place =
+        record.status === "active" && !seenIds.has(record.id) ? placeOf(record.path) : undefined;
+      if (place === undefined) {
+        if (!unseenIds.has(record.id)) lost.push(record);
+        continue;
+      }
+      if (place === record.path) continue;
+      record.path = place;
+      await saveItemIdentityRecord(nestRoot, record, fs);
+    }
 
-    index.entries = [...scan.entries, ...retainedMissing].sort((a, b) => {
+    // Records that lost their item before every kind followed moves and deletes.
+    const repair = await repairLostRecords(nestRoot, lost, scan.entries, fs);
+
+    index.entries = [...scan.entries, ...retainedUnseen, ...retainedMissing].sort((a, b) => {
       const pathOrder = a.path.localeCompare(b.path);
       if (pathOrder !== 0) return pathOrder;
       return a.status.localeCompare(b.status);

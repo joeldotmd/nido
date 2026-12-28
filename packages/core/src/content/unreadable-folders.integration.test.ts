@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeGitRepository } from "../testing/git-repository.js";
-import { UNREADABLE_MODES, withUnreadable } from "../testing/unreadable-folder.js";
+import { canLockFolders, UNREADABLE_MODES, withUnreadable } from "../testing/unreadable-folder.js";
 import { createId } from "../utils/id.js";
 import { refreshNestCatalog } from "./catalog.js";
+import { readContentHistory } from "./catalog-state.js";
+import type { CatalogRefreshResult } from "./catalog-types.js";
 import { buildIdMap } from "./id-map.js";
 import { ensureItemId } from "./item-identity.js";
 import { loadIdentityRecords } from "./item-identity-records.js";
@@ -43,6 +45,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await chmod(locked, 0o755).catch(() => undefined);
   await rm(nest, { recursive: true, force: true });
 });
 
@@ -122,5 +125,179 @@ describe("lists around a folder that can't be read", () => {
       "open/plan four.md",
       "open/plan two.md",
     ]);
+  });
+});
+
+describe("the catalog with a folder that can't be read", () => {
+  /** What the refresh keeps for each item: its place, kind, ID, and whether it's there. */
+  const kept = ({ index }: CatalogRefreshResult) =>
+    index.entries.map(({ path, kind, status, id }) => ({ path, kind, status, id }));
+  const told = ({ events }: CatalogRefreshResult) =>
+    events.map(({ type, fromPath, path }) =>
+      fromPath ? `${type} ${fromPath} > ${path}` : `${type} ${path}`,
+    );
+  const records = async () =>
+    (await loadIdentityRecords(nest)).sort((a, b) => a.id.localeCompare(b.id));
+  const entryAt = (result: CatalogRefreshResult, path: string) =>
+    result.index.entries.find((entry) => entry.path === path);
+
+  for (const mode of UNREADABLE_MODES) {
+    test(`keeps what's inside a folder with mode ${modeName(mode)}, and says nothing`, async () => {
+      await writePage("locked/page.md");
+      await ensureItemId(nest, "locked/photos");
+      await ensureItemId(nest, "locked/photos/beach.txt");
+      const before = await refreshNestCatalog(nest);
+      const recordsBefore = await records();
+      expect(recordsBefore).toHaveLength(2);
+      const fs = withUnreadable({ folder: locked, mode });
+
+      // Twice, since the second compares with an index the first one wrote.
+      for (let round = 0; round < 2; round++) {
+        const during = await refreshNestCatalog(nest, { fs });
+        expect(during.events).toEqual([]);
+        expect(during.findings).toEqual([]);
+        expect(during.repair).toBeUndefined();
+        expect(during.index.entries).toEqual(before.index.entries);
+        expect(await records()).toEqual(recordsBefore);
+      }
+
+      const after = await refreshNestCatalog(nest);
+      expect(after.events).toEqual([]);
+      expect(after.index.entries).toEqual(before.index.entries);
+      expect(await readContentHistory(nest)).toEqual([]);
+    });
+  }
+
+  test("keeps IDs that only a record holds, also ones given since the last refresh", async () => {
+    await writeGitRepository(locked);
+    await writePage("locked/page.md");
+    await refreshNestCatalog(nest);
+    // A repository's files aren't written to, so these IDs go in records.
+    const folderId = (await ensureItemId(nest, "locked")).id;
+    const fileId = (await ensureItemId(nest, "locked/photos/beach.txt")).id;
+    await write("locked/new.txt", "New\n");
+    const newId = (await ensureItemId(nest, "locked/new.txt")).id;
+    const recordsBefore = await records();
+    const fs = withUnreadable({ folder: locked });
+
+    for (let round = 0; round < 2; round++) {
+      const during = await refreshNestCatalog(nest, { fs });
+      expect(during.events).toEqual([]);
+      expect(during.findings).toEqual([]);
+      expect(entryAt(during, "locked")).toMatchObject({ kind: "page", id: folderId });
+      expect(await records()).toEqual(recordsBefore);
+    }
+
+    const after = await refreshNestCatalog(nest);
+    expect(told(after)).toEqual(["created locked/new.txt"]);
+    expect(entryAt(after, "locked")?.id).toBe(folderId);
+    expect(entryAt(after, "locked/photos/beach.txt")?.id).toBe(fileId);
+    expect(entryAt(after, "locked/new.txt")?.id).toBe(newId);
+  });
+
+  test("an item moved out before the lock has moved, and one deleted elsewhere is deleted", async () => {
+    const { id } = await ensureItemId(nest, "locked/photos/beach.txt");
+    await write("gone.txt", "Gone\n");
+    await refreshNestCatalog(nest);
+    await rename(join(locked, "photos/beach.txt"), join(nest, "beach.txt"));
+    await rename(join(locked, "plan one.md"), join(nest, "open/plan one.md"));
+    await rm(join(nest, "gone.txt"));
+
+    const result = await refreshNestCatalog(nest, { fs: withUnreadable({ folder: locked }) });
+    expect(told(result).sort()).toEqual([
+      "deleted gone.txt",
+      "moved locked/photos/beach.txt > beach.txt",
+      "moved locked/plan one.md > open/plan one.md",
+    ]);
+    expect(await records()).toMatchObject([{ id, path: "beach.txt", status: "active" }]);
+    expect(told(await refreshNestCatalog(nest))).toEqual([]);
+  });
+
+  test("a copy that was already there isn't taken for the page it copies", async () => {
+    const text = createNidoPageDocument(createId(), "# Copied\n");
+    await write("locked/copied.md", text);
+    await write("z-copy.md", text);
+    const before = await refreshNestCatalog(nest);
+    const during = await refreshNestCatalog(nest, { fs: withUnreadable({ folder: locked }) });
+    expect(during.events).toEqual([]);
+    expect(during.index.entries).toEqual(before.index.entries);
+  });
+
+  test("follows a folder that moved while it can't be read, with everything inside", async () => {
+    const pageId = await writePage("stuff/locked/page.md");
+    await write("stuff/locked/list.txt", "List\n");
+    const { id } = await ensureItemId(nest, "stuff/locked/list.txt");
+    await refreshNestCatalog(nest);
+    await rename(join(nest, "stuff"), join(nest, "things"));
+    const fs = withUnreadable({ folder: join(nest, "things/locked") });
+
+    const moved = await refreshNestCatalog(nest, { fs });
+    expect(told(moved).sort()).toEqual([
+      "moved stuff > things",
+      "moved stuff/locked > things/locked",
+      "moved stuff/locked/list.txt > things/locked/list.txt",
+    ]);
+    expect(entryAt(moved, "things/locked")).toMatchObject({ kind: "page", id: pageId });
+    expect(await records()).toMatchObject([
+      { id, path: "things/locked/list.txt", status: "active" },
+    ]);
+    expect(told(await refreshNestCatalog(nest, { fs }))).toEqual([]);
+    const after = await refreshNestCatalog(nest);
+    expect(told(after)).toEqual([]);
+    expect(kept(after)).toEqual(kept(moved));
+  });
+
+  test("an item that was missing stays missing", async () => {
+    await write("locked/old.txt", "Old\n");
+    await refreshNestCatalog(nest);
+    await rm(join(locked, "old.txt"));
+    await refreshNestCatalog(nest);
+    const during = await refreshNestCatalog(nest, { fs: withUnreadable({ folder: locked }) });
+    expect(during.events).toEqual([]);
+    expect(entryAt(during, "locked/old.txt")?.status).toBe("missing");
+  });
+
+  test("without an index, what's inside shows as new once it can be read", async () => {
+    const { id } = await ensureItemId(nest, "locked/photos/beach.txt");
+    const fs = withUnreadable({ folder: locked });
+    expect(paths((await refreshNestCatalog(nest, { fs })).index.entries)).not.toContain(
+      "locked/photos",
+    );
+    expect(told(await refreshNestCatalog(nest, { fs }))).toEqual([]);
+    const after = await refreshNestCatalog(nest);
+    expect(told(after).sort()).toEqual([
+      "created locked/photos",
+      "created locked/photos/beach.txt",
+      "created locked/plan one.md",
+    ]);
+    expect(entryAt(after, "locked/photos/beach.txt")?.id).toBe(id);
+  });
+
+  test("still fails, writing nothing, when the drive or the Nest itself can't be read", async () => {
+    const before = await refreshNestCatalog(nest);
+    for (const fs of [
+      withUnreadable({ folder: locked }, "EIO"),
+      withUnreadable({ folder: nest, mode: 0o311 }),
+    ]) {
+      await expect(refreshNestCatalog(nest, { fs })).rejects.toThrow("permission denied");
+    }
+    expect((await refreshNestCatalog(nest)).index.entries).toEqual(before.index.entries);
+  });
+
+  test.skipIf(!canLockFolders)("holds with real permissions", async () => {
+    await writePage("locked/page.md");
+    const before = await refreshNestCatalog(nest);
+    for (const mode of UNREADABLE_MODES) {
+      await chmod(locked, mode);
+      const during = await refreshNestCatalog(nest);
+      const listed = paths((await listItems(nest, ".")).items);
+      const found = paths((await findItemsByName(nest, "plan two")).items);
+      await chmod(locked, 0o755);
+      expect(during.events).toEqual([]);
+      expect(during.index.entries).toEqual(before.index.entries);
+      expect(listed).toEqual(["locked", "open"]);
+      expect(found).toEqual(["open/plan two.md"]);
+    }
+    expect((await refreshNestCatalog(nest)).events).toEqual([]);
   });
 });
