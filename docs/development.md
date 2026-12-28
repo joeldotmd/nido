@@ -56,9 +56,29 @@ Or run the copy of Nido you're in with `nido web`, until Ctrl+C. In a checkout i
 
 An installed copy can also keep its Web app running in the background, on 6436, started again at every boot or login (Linux and macOS): `nido web install`, then `nido web status`, `stop`, `restart` or `uninstall`. `nido home use` restarts it when it's running, so it serves the new Home. A checkout can't install it; run `nido web` there instead.
 
+## Sign a browser in
+
+After updating, sign in once in each browser. With the Web app running, open another terminal as the account that owns the Home and run `nido web pair`. In a checkout, run `bun apps/cli/src/index.ts web pair` from the same checkout. The CLI and the Web app service use the same sign-in folder even if only your shell sets `XDG_STATE_HOME`.
+
+Before creating a code, the CLI sends a random challenge to `GET /v1/health`. The CLI checks the reply against its own key without sending the key or following redirects. If you just updated, restart the Web app. Check that both commands use the same copy of Nido, account, and Home.
+
+Scan the QR code or open the printed link to go to the start page. To open the page you requested, enter the 8-character code in that tab. Signing in uses up both the link and the code. They expire after 10m. The browser leaves the secret after `#` out of the page request, so it won't appear in the tunnel's URL log.
+
+The CLI uses `uqr` 0.1.3, which has no dependencies, to encode the link. It draws the QR code in black on white when color is on and assumes a dark background otherwise. It skips the QR code if the terminal is too narrow.
+
+- With `--port <n>`, the CLI checks only that port and the link uses `http://127.0.0.1:<n>`. Use the port serving the **page**. For `bun run start` that's 3001 by default.
+- Without `--port`, an installed copy checks only port 6436 and prefers the most recently used browser address still trusted by `NIDO_TRUSTED_HOSTS`. A checkout skips saved addresses and checks the dev ports in order until it gets a valid reply. Without a saved address, the link uses HTTPS with the first explicit hostname in the list. With no explicit hostname, it uses `127.0.0.1` on the matching port.
+- For separate `bun run dev:api` and `bun run dev:web` servers, give both the same `NIDO_API_PORT` (default 3001). If Vite prints port 5173, run `bun apps/cli/src/index.ts web pair --port 5173`. Enter the code in the tab at the address you normally use.
+
+The check can't tell which program is listening on a port. Another program on this computer can take a dev port and relay the challenge to the real API. If you run programs you don't trust, use `nido web pair --port <n>` with the port printed by `nido web`.
+
+If you lose access or go 30 days without using a session, run the command again. While the sign-in page is open, keyboard shortcuts won't affect the app behind it. Sign in once to resume work in all tabs at the same address in that browser. Open editors keep unsaved text.
+
+The API stops live updates within 30s after the browser session ends or the API key used to open the stream is replaced.
+
 ## Reach Nido through your own domain or tunnel
 
-The local API (with the Web app it serves) and the Web dev and preview servers accept requests only for `localhost`, `127.0.0.1` and `[::1]`. To reach them through another address, such as a Tailscale name or a tunnel, list it in `NIDO_TRUSTED_HOSTS`:
+The API accepts `localhost`, `127.0.0.1`, and `[::1]` by default. The dev server can also serve the page at other IP addresses and `*.localhost` names, but the API still checks the forwarded hostname. To use another name, add it to `NIDO_TRUSTED_HOSTS`.
 
 ```bash
 # .env in the main checkout; each worktree's .env is a symlink to it.
@@ -70,4 +90,4 @@ NIDO_TRUSTED_HOSTS=nido.example.com,.my-tunnel.example
 - Start the API and the Web server with the same value.
 - An installed copy's `nido web`, and its Web app service, read it from `~/.config/nido/web.env` instead (beside the saved Home), never from `.env` or the shell. Run `nido web restart` after you change it.
 
-List only addresses that are private to you, such as a Tailscale name, or behind a login, such as Cloudflare Access. Never list a public link: anyone who can reach a listed address can read and change your Nido.
+Keep the address private or put it behind a login. Use HTTPS and reserve the hostname for Nido, [even across ports](../SECURITY.md#how-nido-is-meant-to-run). Listing a hostname lets you reach the sign-in page. You still need to sign in at that address.

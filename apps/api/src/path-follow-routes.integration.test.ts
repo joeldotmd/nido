@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance, InjectOptions } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { MOVE_COUNT_HEADER } from "./path-log.js";
 
 /**
@@ -32,7 +32,7 @@ beforeEach(async () => {
   const home = await buildSampleHome(dir, { variant: "demo" });
   homePath = home.homePath;
   nest = home.nests[0]!;
-  app = await createApiApp({ homePath });
+  app = await createSignedInApp({ homePath });
   base = `/v1/nests/${nest.id}`;
   const made = await app.inject({
     method: "POST",

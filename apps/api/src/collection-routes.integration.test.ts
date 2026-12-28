@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { updateSettings } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import type { CollectionAnswer } from "./collection-answer.js";
 
 const COLLECTION = `---
@@ -78,7 +78,7 @@ beforeEach(async () => {
     await mkdir(dirname(join(nest.path, path)), { recursive: true });
     await writeFile(join(nest.path, path), text);
   }
-  app = await createApiApp({ homePath: home });
+  app = await createSignedInApp({ homePath: home });
 });
 
 afterEach(async () => {

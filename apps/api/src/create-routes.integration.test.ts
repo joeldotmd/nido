@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { updateSettings } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 
 let dir = "";
 let nest: SampleNest;
@@ -27,7 +27,7 @@ beforeEach(async () => {
   const home = await buildSampleHome(dir, { variant: "demo" });
   nest = home.nests[0]!;
   homePath = home.homePath;
-  app = await createApiApp({ homePath });
+  app = await createSignedInApp({ homePath });
 });
 
 afterEach(async () => {

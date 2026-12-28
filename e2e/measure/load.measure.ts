@@ -193,9 +193,10 @@ async function apiQuiet(network: NetworkLog, quietMs = 1500, maxMs = 30_000) {
   }
 }
 
-async function openBrowser(browser: Browser, device: Device) {
+async function openBrowser(browser: Browser, servers: NidoServers, device: Device) {
   const { context: options, cpu, network: conditions } = DEVICES[device];
   const context = await browser.newContext(options);
+  await servers.signIn(context);
   await context.addInitScript(installProbe);
   const page = await context.newPage();
   const network = await logNetwork(context, page);
@@ -241,7 +242,7 @@ async function measureLoad(
   const target = targets[flow];
   if (!target) return;
   await restartApi(servers);
-  const { context, page, network } = await openBrowser(browser, device);
+  const { context, page, network } = await openBrowser(browser, servers, device);
   try {
     for (const visit of ["cold", "warm"] as const) {
       if (visit === "warm") await page.goto("about:blank");
@@ -302,7 +303,7 @@ async function openForSteps(
   device: Device,
 ) {
   await restartApi(servers);
-  const opened = await openBrowser(browser, device);
+  const opened = await openBrowser(browser, servers, device);
   await opened.page.goto(servers.webUrl + home.nestUrl, { waitUntil: "commit" });
   await waitForMarks(opened.page, ["shell", "contents"]);
   await apiQuiet(opened.network);
@@ -407,7 +408,7 @@ async function identifyFolders(servers: NidoServers, home: LoadHome) {
   for (const path of new Set([home.folder, "areas", home.largeFolder ?? home.folder])) {
     const response = await fetch(`${servers.webUrl}/v1/nests/${home.nestId}/items/identify`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { ...servers.programHeaders, "content-type": "application/json" },
       body: JSON.stringify({ path }),
     });
     if (!response.ok) throw new Error(`Unable to give ${path} an ID: ${response.status}.`);
@@ -417,7 +418,7 @@ async function identifyFolders(servers: NidoServers, home: LoadHome) {
 /** Starts as many chats as Chats needs to show a list: 12, each with one message. */
 async function addChats(servers: NidoServers, home: LoadHome) {
   const threads = `${servers.webUrl}/v1/nests/${home.nestId}/chats/threads`;
-  const listed: unknown = await (await fetch(threads)).json();
+  const listed: unknown = await (await fetch(threads, { headers: servers.programHeaders })).json();
   const started =
     typeof listed === "object" &&
     listed !== null &&
@@ -428,7 +429,7 @@ async function addChats(servers: NidoServers, home: LoadHome) {
   for (let n = started; n < 12; n++) {
     const response = await fetch(threads, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { ...servers.programHeaders, "content-type": "application/json" },
       body: JSON.stringify({
         folder: home.nestPath,
         choice: { agent: "fake", model: null, effort: null, mode: null },
@@ -505,9 +506,9 @@ function apiRoutes(home: LoadHome): [string, string][] {
   return routes;
 }
 
-async function timeGet(url: string) {
+async function timeGet(servers: NidoServers, path: string) {
   const started = performance.now();
-  const response = await fetch(url);
+  const response = await fetch(servers.webUrl + path, { headers: servers.programHeaders });
   const body = await response.arrayBuffer();
   return { ms: performance.now() - started, status: response.status, bytes: body.byteLength };
 }
@@ -519,9 +520,9 @@ async function timeGet(url: string) {
 async function measureApi(servers: NidoServers, home: LoadHome) {
   const routes = apiRoutes(home);
   const time = async (route: string, path: string, watched: boolean) => {
-    const first = await timeGet(servers.webUrl + path);
+    const first = await timeGet(servers, path);
     const more: number[] = [];
-    for (let n = 0; n < 4; n++) more.push((await timeGet(servers.webUrl + path)).ms);
+    for (let n = 0; n < 4; n++) more.push((await timeGet(servers, path)).ms);
     const medianMs = median(more);
     await keep({
       kind: "api",
@@ -545,6 +546,7 @@ async function measureApi(servers: NidoServers, home: LoadHome) {
   const stream = new AbortController();
   const started = performance.now();
   const opened = await fetch(`${servers.webUrl}/v1/nests/${home.nestId}/events`, {
+    headers: servers.programHeaders,
     signal: stream.signal,
   });
   await keep({

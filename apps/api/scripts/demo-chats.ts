@@ -20,7 +20,7 @@ import type {
   TimelineWindow,
 } from "@nido/chats/contract";
 import { removeFolder } from "@nido/chats/testing";
-import { createApiApp } from "../src/app.js";
+import { createSignedInApp } from "../src/testing/signed-in-app.js";
 import { chatsEvents } from "../src/testing/chats-events.js";
 import { listenLocally, openEventStream, type EventStream } from "../src/testing/event-stream.js";
 import { startFakeChatsService } from "../src/testing/fake-chats-service.js";
@@ -112,7 +112,7 @@ const WORK_FOLDER = "projects/software-project";
 const SECRET = "nido-demo-secret-7d2e41";
 const choice = { agent: "fake", model: null, effort: null, mode: null };
 
-type Api = Awaited<ReturnType<typeof createApiApp>>;
+type Api = Awaited<ReturnType<typeof createSignedInApp>>;
 
 async function answer<T>(app: Api, method: "GET" | "POST", url: string, body?: object) {
   const response = await app.inject({ method, url, payload: body });
@@ -293,7 +293,7 @@ export async function recordDemoChats(
       env: { HOME: dir, USERPROFILE: dir, NIDO_DEMO_TOKEN: SECRET, ANTHROPIC_API_KEY: SECRET },
     });
     try {
-      const app = await createApiApp({ homePath, chatsSocket: service.socket });
+      const app = await createSignedInApp({ homePath, chatsSocket: service.socket });
       try {
         const baseUrl = await listenLocally(app);
         const nestUrl = `/v1/nests/${nest.id}/chats`;

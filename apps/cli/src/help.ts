@@ -277,8 +277,12 @@ const COMMAND_HELP: Record<
   web: {
     description:
       "Run the API and the Web app here, until Ctrl+C (in a checkout: a dev build, with this copy's background monitor).",
-    usage: ["nido web [--port <n>]", "nido web <install|status|stop|restart|uninstall>"].join("\n"),
-    arguments: [["<action>", "Web app service action"]],
+    usage: [
+      "nido web [--port <n>]",
+      "nido web <install|status|stop|restart|uninstall>",
+      "nido web pair [--port <n>]",
+    ].join("\n"),
+    arguments: [["<action>", "Web app action"]],
   },
   settings: {
     description: "View and change Nido settings.",

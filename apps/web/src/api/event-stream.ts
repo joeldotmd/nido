@@ -1,3 +1,6 @@
+import { signInState } from "@/sign-in/sign-in-state";
+import { checkSignIn } from "./check-sign-in";
+
 const FIRST_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 30_000;
 const EVENT_SOURCE_CLOSED = 2;
@@ -50,6 +53,7 @@ export function followEventStream(
       if (eventSource.readyState !== EVENT_SOURCE_CLOSED) return;
       eventSource.close();
       source = null;
+      void checkSignIn();
       retryTimer = setTimeout(() => {
         retryTimer = undefined;
         open(true);
@@ -58,9 +62,18 @@ export function followEventStream(
     });
   }
 
+  const unfollowSignIn = signInState.subscribe(() => {
+    if (signInState.get() !== "signed-in" || retryTimer === undefined) return;
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+    retryMs = FIRST_RETRY_MS;
+    open(true);
+  });
+
   open(false);
   return {
     close() {
+      unfollowSignIn();
       clearTimeout(retryTimer);
       retryTimer = undefined;
       source?.close();

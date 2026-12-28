@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ariaShortcut,
+  inDialog,
   isCommandShortcut,
   mediaCommand,
   shortcutHint,
@@ -481,4 +482,17 @@ describe("useShortcutHint", () => {
     window_.change(true);
     expect(result.current).toBe(hint("tabs.next", "Tab", isMacPlatform(), true));
   });
+});
+
+it("detects a dialog even when the key event targets the document body", () => {
+  const dialog = document.createElement("dialog");
+  const field = dialog.appendChild(document.createElement("input"));
+  expect(inDialog(field)).toBe(true);
+  expect(inDialog(document.createElement("input"))).toBe(false);
+  document.body.append(dialog);
+  dialog.showModal();
+  expect(inDialog(document.body)).toBe(true);
+  dialog.close();
+  expect(inDialog(document.body)).toBe(false);
+  dialog.remove();
 });

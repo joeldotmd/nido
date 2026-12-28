@@ -133,6 +133,12 @@ const browserTestProjects: TestProjectInlineConfiguration[] =
         },
       ];
 
+// The API sets the same headers when it serves the Web app itself (`apps/api/src/own-answers.ts`).
+const OWN_PAGE_ONLY = {
+  "x-frame-options": "SAMEORIGIN",
+  "content-security-policy": "frame-ancestors 'self'",
+};
+
 export default defineConfig({
   plugins: [
     react(),
@@ -243,6 +249,7 @@ export default defineConfig({
   },
   // The local Nido API (`bun run dev:api`). `vite preview` uses the same proxy and allowed hosts.
   server: {
+    headers: OWN_PAGE_ONLY,
     proxy: {
       "/v1": {
         target: `http://127.0.0.1:${process.env.NIDO_API_PORT ?? "3001"}`,

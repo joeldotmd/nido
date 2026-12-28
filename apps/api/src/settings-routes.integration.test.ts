@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { settingsFilePath, updateSettings, type SettingsSnapshot } from "@nido/core";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { listenLocally, openEventStream } from "./testing/event-stream.js";
 
 let dir = "";
@@ -17,7 +17,7 @@ beforeEach(async () => {
   ({ homePath } = await buildSampleHome(dir, { variant: "demo" }));
   // The CLI shows dotfiles; the Web app keeps the shared default.
   await updateSettings(homePath, { set: { "files.hideDotfiles": false }, client: "cli" });
-  app = await createApiApp({ homePath });
+  app = await createSignedInApp({ homePath });
 });
 
 afterEach(async () => {

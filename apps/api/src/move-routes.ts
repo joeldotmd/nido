@@ -39,6 +39,7 @@ import {
 } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readDuplicateNames } from "./web-settings.js";
+import { routeAction } from "./route-actions.js";
 
 type MoveRoutesOptions = {
   homePath: string;
@@ -263,7 +264,7 @@ export async function registerMoveRoutes(
 
   app.post<{ Params: NestParams; Body: MoveBody }>(
     "/v1/nests/:nestId/moves",
-    { schema: { params: nestParamsSchema, body: moveBodySchema } },
+    { ...routeAction("content.move"), schema: { params: nestParamsSchema, body: moveBodySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { body } = request;
@@ -337,7 +338,7 @@ export async function registerMoveRoutes(
 
   app.get<{ Params: MoveParams }>(
     "/v1/nests/:nestId/moves/:id",
-    { schema: { params: moveParamsSchema } },
+    { ...routeAction("content.read"), schema: { params: moveParamsSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const preview = previews.get(nest.id, request.params.id);
@@ -351,7 +352,10 @@ export async function registerMoveRoutes(
 
   app.get<{ Params: MoveParams; Querystring: EditsQuery }>(
     "/v1/nests/:nestId/moves/:id/edits",
-    { schema: { params: moveParamsSchema, querystring: editsQuerySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: moveParamsSchema, querystring: editsQuerySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const preview = previews.get(nest.id, request.params.id);
@@ -367,7 +371,7 @@ export async function registerMoveRoutes(
   );
   app.post<{ Params: MoveParams; Body: { confirmed: true } }>(
     "/v1/nests/:nestId/moves/:id/run",
-    { schema: { params: moveParamsSchema, body: runBodySchema } },
+    { ...routeAction("content.move"), schema: { params: moveParamsSchema, body: runBodySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const preview = previews.get(nest.id, request.params.id);

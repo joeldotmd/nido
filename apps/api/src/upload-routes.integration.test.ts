@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 
 let dir = "";
 let nest: SampleNest;
@@ -17,7 +17,7 @@ beforeEach(async () => {
   await mkdir(join(nest.path, "inbox/drop/photos"), { recursive: true });
   await writeFile(join(nest.path, "inbox/drop/report.pdf"), "old report");
   await writeFile(join(nest.path, "inbox/drop/photos/old.png"), "old photo");
-  app = await createApiApp({ homePath: home.homePath });
+  app = await createSignedInApp({ homePath: home.homePath });
 });
 
 afterEach(async () => {

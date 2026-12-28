@@ -2,7 +2,7 @@ import { DAEMON_ACTIONS } from "./commands/daemon-status.js";
 import { NEST_ACTIONS } from "./commands/nests.js";
 import { SETTINGS_ACTION_NAMES } from "./commands/settings.js";
 import { TRASH_ACTIONS } from "./commands/trash.js";
-import { WEB_SERVICE_ACTIONS } from "./commands/web-service.js";
+import { WEB_SERVICE_ACTIONS, type WebServiceAction } from "./commands/web-service.js";
 
 // What each command is, by `.agents/rules/cli-commands.md`. `command-shape.test.ts` checks the
 // real command table against these lists. Any command in neither list is a content command.
@@ -19,8 +19,11 @@ export const AREAS: Readonly<
 };
 
 /** Each service Nido runs and the actions that manage it. Its name alone starts it. */
+export type WebAction = WebServiceAction | "pair";
+export const WEB_ACTIONS: readonly WebAction[] = [...WEB_SERVICE_ACTIONS, "pair"];
+
 export const SERVICES: Readonly<Record<"web" | "daemon", readonly string[]>> = {
-  web: WEB_SERVICE_ACTIONS,
+  web: WEB_ACTIONS,
   daemon: DAEMON_ACTIONS,
 };
 
@@ -45,6 +48,7 @@ export const ACTION_WORDS: readonly string[] = [
   "stop",
   "restart",
   "uninstall",
+  "pair",
 ];
 
 export type AreaOrService = keyof typeof AREAS | keyof typeof SERVICES;

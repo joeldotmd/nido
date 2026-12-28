@@ -42,6 +42,7 @@ import {
   sendFollowed,
   type SeenQuery,
 } from "./path-log.js";
+import { routeAction } from "./route-actions.js";
 
 type ItemLookupRoutesOptions = {
   homePath: string;
@@ -225,7 +226,10 @@ export async function registerItemLookupRoutes(
 
   app.get<{ Params: NestParams; Querystring: PathQuery & EntryQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/by-path",
-    { schema: { params: nestParamsSchema, querystring: byPathQuerySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: byPathQuerySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { path, entry } = request.query;
@@ -254,7 +258,10 @@ export async function registerItemLookupRoutes(
   // A `POST` because it can write the ID into the item's frontmatter or a record.
   app.post<{ Params: NestParams; Body: PathQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/identify",
-    { schema: { params: nestParamsSchema, body: identifyBodySchema } },
+    {
+      ...routeAction("content.edit"),
+      schema: { params: nestParamsSchema, body: identifyBodySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         // Resolve the path before loading the ID map inside the queued task. Otherwise, a rename
@@ -271,7 +278,7 @@ export async function registerItemLookupRoutes(
 
   app.get<{ Querystring: IdsQuery }>(
     "/v1/items",
-    { schema: { querystring: idsQuerySchema } },
+    { ...routeAction("content.read"), schema: { querystring: idsQuerySchema } },
     // A batch can span Nests, so each item needs its own Nest’s reading.
     async (request): Promise<ItemsById> => {
       const asked = [...new Set(request.query.ids.split(","))];
@@ -291,7 +298,7 @@ export async function registerItemLookupRoutes(
 
   app.get<{ Params: IdParams }>(
     "/v1/items/:id",
-    { schema: { params: idParamsSchema } },
+    { ...routeAction("content.read"), schema: { params: idParamsSchema } },
     async (request, reply) => {
       const { value: found, label } = await findShared(request.params.id);
       if (!("missing" in found)) return reply.header(MOVE_COUNT_HEADER, label!).send(found);

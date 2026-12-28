@@ -5,6 +5,7 @@ import type { KeptIdMaps } from "./kept-id-maps.js";
 import { sendLabelled, type PathLog } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebListSettings, showHiddenProperty, type ShowHiddenQuery } from "./web-settings.js";
+import { routeAction } from "./route-actions.js";
 
 type CollectionQuery = ShowHiddenQuery & {
   path: string;
@@ -54,7 +55,10 @@ export async function registerCollectionRoutes(
 ): Promise<void> {
   app.get<{ Params: NestParams; Querystring: CollectionQuery }>(
     "/v1/nests/:nestId/items/collection",
-    { schema: { params: nestParamsSchema, querystring: collectionQuerySchema } },
+    {
+      ...routeAction("content.read"),
+      schema: { params: nestParamsSchema, querystring: collectionQuerySchema },
+    },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) =>
         sendLabelled(reply, options.counts, nest.id, async () => {

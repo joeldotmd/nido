@@ -1,10 +1,12 @@
 import type { ApiErrorBody } from "@nido/core/content-contract";
+import { signInState } from "@/sign-in/sign-in-state";
 import { apiConnection } from "./api-connection";
 import { isApiErrorBody, type Guard } from "./api-guards";
 
 /**
- * `unreachable` means no answer, which includes the dev and preview proxy's 502–504. `refused` is
- * any 4xx but 404 and 409, and `server` is an API 5xx or an answer of the wrong shape.
+ * Treat 401 `not-signed-in` like a lost connection so saves can wait for sign-in. Proxy
+ * errors 502–504 without an API answer also count as `unreachable`. Other 4xx responses
+ * except 404 and 409 are `refused`. API 5xx responses and malformed answers are `server`.
  */
 export type ApiErrorKind = "unreachable" | "refused" | "not-found" | "conflict" | "server";
 
@@ -27,6 +29,9 @@ export class ApiError extends Error {
     return this.details?.code ?? null;
   }
 }
+
+export const NOT_SIGNED_IN = "not-signed-in";
+const SIGN_IN_ROUTE = "/v1/sign-in";
 
 function errorKind(status: number): ApiErrorKind {
   if (status === 404) return "not-found";
@@ -76,13 +81,17 @@ async function requestLabelled<T>(
   }
   const body: unknown = await response.json().catch(() => undefined);
   return {
-    body: checkedAnswer(response.status, body, guard, answers),
+    body: checkedAnswer(path, response.status, body, guard, answers),
     label: response.headers.get("nido-move-count"),
   };
 }
 
-/** The answer's `body` once `guard` accepts it, or an `ApiError` that says why not. */
+/**
+ * Fetch and upload responses share the same sign-in checks.
+ * Returns the validated body or throws an `ApiError`.
+ */
 function checkedAnswer<T>(
+  path: string,
   status: number,
   body: unknown,
   guard: Guard<T>,
@@ -94,8 +103,15 @@ function checkedAnswer<T>(
     apiConnection.report("unreachable");
     throw new ApiError("unreachable", status, null, "Unable to connect to the server.");
   }
+  if (status === 401 && details?.code === NOT_SIGNED_IN) {
+    signInState.refused();
+    apiConnection.report("unreachable");
+    throw new ApiError("unreachable", status, details, "Not signed in.");
+  }
+  const ok = status >= 200 && status <= 299;
+  if (ok && path !== SIGN_IN_ROUTE) signInState.answered();
   apiConnection.report("live");
-  if ((status < 200 || status > 299) && !(answers.includes(status) && guard(body))) {
+  if (!ok && !(answers.includes(status) && guard(body))) {
     const kind = errorKind(status);
     throw new ApiError(kind, status, details, errorMessage(kind, details?.code));
   }
@@ -193,7 +209,7 @@ export function apiSendBytes<T>(
         body = undefined;
       }
       try {
-        resolve(checkedAnswer(request.status, body, guard));
+        resolve(checkedAnswer(path, request.status, body, guard));
       } catch (error) {
         reject(error);
       }

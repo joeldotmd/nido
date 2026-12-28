@@ -16,7 +16,7 @@ import {
 import type { EnsuredItemId, PageEdit, PageSaveAnswer } from "@nido/core/content-contract";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { createKeptCatalogs } from "./kept-catalogs.js";
 import { createKeptIdMaps } from "./kept-id-maps.js";
 import { createNestChangeHub } from "./nest-change-hub.js";
@@ -82,7 +82,7 @@ beforeEach(async () => {
     await mkdir(dirname(join(nest.path, path)), { recursive: true });
     await writeFile(join(nest.path, path), text);
   }
-  app = await createApiApp({ homePath: home.homePath });
+  app = await createSignedInApp({ homePath: home.homePath });
 });
 
 afterEach(async () => {
@@ -400,7 +400,7 @@ describe("POST /v1/nests/:nestId/items/fields/value", () => {
       };
     });
     try {
-      app = await createApiApp({ homePath });
+      app = await createSignedInApp({ homePath });
       const { id, revision, edit } = await pageEdit("Trip");
       const saved = await app.inject({
         method: "POST",

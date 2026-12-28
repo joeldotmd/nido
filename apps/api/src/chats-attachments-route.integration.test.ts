@@ -8,10 +8,10 @@ import { AttachmentSchema, ChatsLimits } from "@nido/chats/contract";
 import { chatsStatePlaces } from "@nido/core";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
 import { untilSilent, UploadStalledError } from "./chats-byte-body.js";
 import { createChatsServiceClient } from "./chats-service-client.js";
 import { listenLocally } from "./testing/event-stream.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { startFakeChatsService, type FakeChatsService } from "./testing/fake-chats-service.js";
 
 let dir: string;
@@ -29,7 +29,7 @@ beforeAll(async () => {
   stateFolder = await mkdtemp(join(tmpdir(), "nc-"));
   homePath = home.homePath;
   service = await startFakeChatsService(homePath, stateFolder);
-  app = await createApiApp({ homePath, chatsSocket: service.socket });
+  app = await createSignedInApp({ homePath, chatsSocket: service.socket });
   baseUrl = await listenLocally(app);
   route = `/v1/nests/${home.nests[0]!.id}/chats/attachments`;
 }, 20_000);
@@ -152,7 +152,7 @@ describe("attaching a file", () => {
   test("lets go of the connection after an upload to an unknown Nest", async () => {
     // Repeat because the 404 can race with the last upload bytes.
     for (let tries = 0; tries < 8; tries += 1) {
-      const other = await createApiApp({ homePath, chatsSocket: service.socket });
+      const other = await createSignedInApp({ homePath, chatsSocket: service.socket });
       const url = (await listenLocally(other)) + route.replace(/nests\/[^/]+/, "nests/unknown");
       const response = await fetch(`${url}?name=a.bin`, {
         method: "POST",

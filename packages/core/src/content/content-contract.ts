@@ -175,6 +175,7 @@ export type ApiErrorBody = {
       insideTrashed?: InsideTrashed;
       /** For a create's `name-taken`: what has the name, when Core could tell. */
       existing?: CreateItemExisting;
+      retryAfterSeconds?: number;
     };
 };
 

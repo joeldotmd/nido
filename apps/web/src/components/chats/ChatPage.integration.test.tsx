@@ -42,6 +42,25 @@ const streamsAfter = (seq: number) =>
     expect(source && after(source)).toBe(`${chatId}:${seq}`);
   });
 
+/**
+ * When a live stream closes, the app requests settings to check whether the user
+ * is still signed in. Without a response, it treats the whole server as unreachable
+ * and hides “Reconnecting…” in the chat.
+ */
+const answerSettings = () =>
+  server.use(
+    http.get("/v1/settings", () =>
+      HttpResponse.json({
+        status: "ok",
+        revision: "0".repeat(64),
+        client: "web",
+        values: DEFAULT_SETTING_VALUES,
+        sources: DEFAULT_SETTING_SOURCES,
+        issues: [],
+      }),
+    ),
+  );
+
 let visibility: DocumentVisibilityState = "visible";
 const showTab = (state: DocumentVisibilityState) => {
   visibility = state;
@@ -97,6 +116,7 @@ describe("a chat in its tab", () => {
   });
 
   it("shows Reconnecting… and displays the full reply once when updates resume", async () => {
+    answerSettings();
     // Stop just before the last text event so the reply is still in progress.
     const half = events.findLastIndex((event) => event.type === "text");
     renderNido(`${nest}/chats/${chatId}`);
@@ -125,6 +145,7 @@ describe("a chat in its tab", () => {
   });
 
   it("shows Reconnecting… when a chat opens mid-reply without live updates", async () => {
+    answerSettings();
     const thread = { ...recorded.head.thread, state: "running" };
     server.use(
       http.get("/v1/nests/:nestId/chats/threads/:id", () => HttpResponse.json({ thread })),

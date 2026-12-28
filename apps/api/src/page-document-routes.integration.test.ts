@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { PageDocument, PageDocumentUnchanged, PageLinks } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 
 let dir = "";
 let nest: SampleNest;
@@ -15,7 +15,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "nido-api-page-document-"));
   const home = await buildSampleHome(dir, { variant: "demo" });
   nest = home.nests[0]!;
-  app = await createApiApp({ homePath: home.homePath });
+  app = await createSignedInApp({ homePath: home.homePath });
 });
 
 afterEach(async () => {

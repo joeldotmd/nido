@@ -39,6 +39,7 @@ import {
   type WebProcessName,
   type WebRunPlan,
 } from "./web-plan.js";
+import { noBrowserLine, runWebPair, type WebPairOptions } from "./web-pair.js";
 
 /** The top folder of the copy of Nido this code is in: four up from `apps/cli/src/commands`. */
 export const COPY_FOLDER = resolve(import.meta.dir, "..", "..", "..", "..");
@@ -71,6 +72,23 @@ function readTrustedHosts(copy: NidoCopy, env: NodeJS.ProcessEnv): string[] {
     { cwd: copy.folder, env: clean, encoding: "utf8" },
   );
   return parseTrustedHosts(read.status === 0 ? read.stdout : "");
+}
+
+export function webPair(options: WebPairOptions): Promise<void> {
+  return runWebPair(options, {
+    env: process.env,
+    copy: () => nidoCopyAt(COPY_FOLDER),
+    isTerminal: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+    callerId: process.getuid?.() ?? null,
+    trustedHosts: (copy) => readTrustedHosts(copy, process.env),
+    askNido,
+    columns: process.stdout.columns,
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
+    setExitCode: (code) => {
+      process.exitCode = code;
+    },
+  });
 }
 
 /** Whether nothing listens on `port` at 127.0.0.1. */
@@ -117,6 +135,22 @@ export async function answers(url: string): Promise<boolean> {
     (response) => response.ok,
     () => false,
   );
+}
+
+async function askNido(port: number, challenge: string): Promise<{ proof: string | null } | null> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/health?challenge=${challenge}`, {
+      // A redirect could send the challenge to a different port.
+      redirect: "error",
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return null;
+    const body: unknown = await response.json().catch(() => null);
+    const proof = typeof body === "object" && body !== null && "proof" in body ? body.proof : null;
+    return { proof: typeof proof === "string" ? proof : null };
+  } catch {
+    return null;
+  }
 }
 
 const sleep = (ms: number) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
@@ -256,6 +290,8 @@ async function runPlan(plan: WebRunPlan, copy: NidoCopy, homePath: string): Prom
   } else if (first === "ready") {
     started = true;
     for (const line of plan.lines) console.log(line);
+    const noBrowser = await noBrowserLine(homePath, process.env);
+    if (noBrowser !== null) console.log(noBrowser);
     for (const line of held.splice(0)) console.log(line);
     reason = await stopped;
   } else {
@@ -307,7 +343,7 @@ async function waitUntilReady(
   const monitorPid = children.get("monitor")?.pid;
   const pending = new Set([
     `http://127.0.0.1:${plan.webPort}/`,
-    `http://127.0.0.1:${plan.apiPort}/v1/settings`,
+    `http://127.0.0.1:${plan.apiPort}/v1/health`,
   ]);
   const started = Date.now();
   while (!done) {

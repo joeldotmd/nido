@@ -65,6 +65,10 @@ Automated tests never use a real Nido Home unless they are explicitly told to (`
 
 Tests find a Home only through `useTemporaryHome` from `@nido/core/testing`, never an environment variable.
 
+Use `createSignedInApp` from `apps/api/src/testing/signed-in-app.ts` for API tests that need the program key. To test the sender check itself, use `createApiApp` with a temporary `accessFolder`.
+
+Journey fixtures sign in the browser and give `request` the program key. For a separate context, use `signIn(context)` from the servers returned by `e2e/support/nido-servers.ts`. Use `pair()` to test the sign-in page and `programHeaders` for direct API calls. Check readiness at `/v1/health`.
+
 ## Test the Contract
 
 High-value tests protect:

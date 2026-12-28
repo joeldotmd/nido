@@ -359,9 +359,12 @@ export function useShortcutHint(command: ShortcutCommand): string {
   return shortcutHint(shortcut, key, mac);
 }
 
-// Focus is in a dialog, such as Settings or the sidebar over the page, while one is open.
+// When nothing in an open dialog has focus, the browser can send key events to
+// document.body. Keep shortcuts from running in the app behind the dialog.
 export const inDialog = (target: EventTarget | null) =>
-  target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]') !== null;
+  document.querySelector("dialog[open]") !== null ||
+  (target instanceof Element &&
+    target.closest('dialog, [role="dialog"], [role="alertdialog"]') !== null);
 
 /**
  * A command a shortcut runs, given the key pressed. It returns false when it had nothing to do,

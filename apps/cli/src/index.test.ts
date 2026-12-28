@@ -207,7 +207,9 @@ describe("@nido/cli", () => {
     expect(help).toContain(
       "Usage:\n  nido web [--port <n>]\n  nido web <install|status|stop|restart|uninstall>",
     );
-    expect(help).toContain("--port <n>      Use this port. Fails if it's taken.");
+    expect(help).toContain(
+      "--port <n>      Run `nido web` on this port or fail if it's taken. For `nido web pair`, use the running Web app's port.",
+    );
     expect(help).toContain("Examples:\n  nido web\n  nido web --port 6441\n  nido web install");
   });
 
@@ -242,7 +244,7 @@ describe("@nido/cli", () => {
     }
     expect(actions).toEqual(["install", "status", "stop", "restart", "uninstall"]);
     expect(errors).toEqual([
-      "Unable to run `nido web start`: this action does not exist. Use `install`, `status`, `stop`, `restart` or `uninstall`.",
+      "Unable to run `nido web start`: this action does not exist. Use `install`, `status`, `stop`, `restart`, `uninstall` or `pair`.",
       "Unable to use `--port` with `nido web stop`: the Web app service always uses port 6436.",
     ]);
     expect(exitCode).toBe(1);
@@ -256,6 +258,17 @@ describe("@nido/cli", () => {
     cli.unsetMatchedCommand();
     cli.parse(["bun", "nido", "web", "--port", "06441"], { run: false });
     await cli.runMatchedCommand();
+    expect(calls).toEqual([{}, { port: "06441" }]);
+  });
+
+  it("runs nido web pair with the port as typed", async () => {
+    const calls: unknown[] = [];
+    const cli = createCli(testDeps({ webPair: (options) => void calls.push(options) }));
+    for (const argv of [["pair"], ["pair", "--port", "06441"]]) {
+      cli.parse(["bun", "nido", "web", ...argv], { run: false });
+      await cli.runMatchedCommand();
+      cli.unsetMatchedCommand();
+    }
     expect(calls).toEqual([{}, { port: "06441" }]);
   });
 

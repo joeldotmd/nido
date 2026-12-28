@@ -41,6 +41,7 @@ import { registerChatsSearchRoute } from "./chats-search-route.js";
 import { registerChatsRetryRoute } from "./chats-retry-route.js";
 import { registerChatsSpeechRoutes } from "./chats-speech-routes.js";
 import { withRegisteredNest } from "./registered-nest.js";
+import { routeAction } from "./route-actions.js";
 
 export type PassToChats = (
   reply: FastifyReply,
@@ -151,7 +152,7 @@ export async function registerChatsRoutes(
       withService(reply, async () => passOn(reply, await send(), schema)),
     );
 
-  app.get("/v1/nests/:nestId/chats/threads", async (request, reply) => {
+  app.get("/v1/nests/:nestId/chats/threads", routeAction("chats.read"), async (request, reply) => {
     const params = checked(NestParamsSchema, request.params, reply);
     if (!params) return reply;
     const path = `${nestRoute(params.nestId)}/threads`;
@@ -160,7 +161,7 @@ export async function registerChatsRoutes(
 
   app.post(
     "/v1/nests/:nestId/chats/threads",
-    { bodyLimit: ChatsLimits.messageBodyBytes },
+    { ...routeAction("chats.change"), bodyLimit: ChatsLimits.messageBodyBytes },
     async (request, reply) => {
       const params = checked(NestParamsSchema, request.params, reply);
       const body = params && checked(NewThreadBodySchema, request.body, reply);
@@ -175,50 +176,70 @@ export async function registerChatsRoutes(
     },
   );
 
-  app.post("/v1/nests/:nestId/chats/folders", async (request, reply) => {
-    const params = checked(NestParamsSchema, request.params, reply);
-    const body = params && checked(FolderCheckBodySchema, request.body, reply);
-    if (!params || !body) return reply;
-    const path = `${nestRoute(params.nestId)}/folders`;
-    return pass(
-      reply,
-      params.nestId,
-      () => chats.send("POST", path, body),
-      FolderCheckAnswerSchema,
-    );
-  });
+  app.post(
+    "/v1/nests/:nestId/chats/folders",
+    routeAction("chats.change"),
+    async (request, reply) => {
+      const params = checked(NestParamsSchema, request.params, reply);
+      const body = params && checked(FolderCheckBodySchema, request.body, reply);
+      if (!params || !body) return reply;
+      const path = `${nestRoute(params.nestId)}/folders`;
+      return pass(
+        reply,
+        params.nestId,
+        () => chats.send("POST", path, body),
+        FolderCheckAnswerSchema,
+      );
+    },
+  );
 
-  app.get("/v1/nests/:nestId/chats/threads/:id", async (request, reply) => {
-    const params = checked(ThreadParamsSchema, request.params, reply);
-    if (!params) return reply;
-    const path = threadRoute(params.nestId, params.id);
-    return pass(reply, params.nestId, () => chats.send("GET", path), ThreadAnswerSchema);
-  });
+  app.get(
+    "/v1/nests/:nestId/chats/threads/:id",
+    routeAction("chats.read"),
+    async (request, reply) => {
+      const params = checked(ThreadParamsSchema, request.params, reply);
+      if (!params) return reply;
+      const path = threadRoute(params.nestId, params.id);
+      return pass(reply, params.nestId, () => chats.send("GET", path), ThreadAnswerSchema);
+    },
+  );
 
-  app.patch("/v1/nests/:nestId/chats/threads/:id", async (request, reply) => {
-    const params = checked(ThreadParamsSchema, request.params, reply);
-    const body = params && checked(ChangeThreadBodySchema, request.body, reply);
-    if (!params || !body) return reply;
-    const path = threadRoute(params.nestId, params.id);
-    return pass(reply, params.nestId, () => chats.send("PATCH", path, body), ThreadAnswerSchema);
-  });
+  app.patch(
+    "/v1/nests/:nestId/chats/threads/:id",
+    routeAction("chats.change"),
+    async (request, reply) => {
+      const params = checked(ThreadParamsSchema, request.params, reply);
+      const body = params && checked(ChangeThreadBodySchema, request.body, reply);
+      if (!params || !body) return reply;
+      const path = threadRoute(params.nestId, params.id);
+      return pass(reply, params.nestId, () => chats.send("PATCH", path, body), ThreadAnswerSchema);
+    },
+  );
 
-  app.get("/v1/nests/:nestId/chats/threads/:id/options", async (request, reply) => {
-    const params = checked(ThreadParamsSchema, request.params, reply);
-    if (!params) return reply;
-    const path = `${threadRoute(params.nestId, params.id)}/options`;
-    return pass(reply, params.nestId, () => chats.send("GET", path), AgentOptionsAnswerSchema);
-  });
+  app.get(
+    "/v1/nests/:nestId/chats/threads/:id/options",
+    routeAction("chats.read"),
+    async (request, reply) => {
+      const params = checked(ThreadParamsSchema, request.params, reply);
+      if (!params) return reply;
+      const path = `${threadRoute(params.nestId, params.id)}/options`;
+      return pass(reply, params.nestId, () => chats.send("GET", path), AgentOptionsAnswerSchema);
+    },
+  );
 
-  app.get("/v1/nests/:nestId/chats/threads/:id/timeline", async (request, reply) => {
-    const params = checked(ThreadParamsSchema, request.params, reply);
-    const query = params && checked(TimelineQuerySchema, request.query, reply);
-    if (!params || !query) return reply;
-    const search = new URLSearchParams({ limit: String(query.limit) });
-    if (query.before !== undefined) search.set("before", query.before);
-    const path = `${threadRoute(params.nestId, params.id)}/timeline?${search}`;
-    return pass(reply, params.nestId, () => chats.send("GET", path), TimelineWindowSchema);
-  });
+  app.get(
+    "/v1/nests/:nestId/chats/threads/:id/timeline",
+    routeAction("chats.read"),
+    async (request, reply) => {
+      const params = checked(ThreadParamsSchema, request.params, reply);
+      const query = params && checked(TimelineQuerySchema, request.query, reply);
+      if (!params || !query) return reply;
+      const search = new URLSearchParams({ limit: String(query.limit) });
+      if (query.before !== undefined) search.set("before", query.before);
+      const path = `${threadRoute(params.nestId, params.id)}/timeline?${search}`;
+      return pass(reply, params.nestId, () => chats.send("GET", path), TimelineWindowSchema);
+    },
+  );
 
   registerChatsSearchRoute(app, chats, pass);
   await app.register(async (scope) => {
@@ -226,16 +247,20 @@ export async function registerChatsRoutes(
     registerChatsAttachmentsRoute(scope, chats, pass);
   });
 
-  app.get("/v1/nests/:nestId/chats/threads/:id/steps/:stepId", async (request, reply) => {
-    const params = checked(StepParamsSchema, request.params, reply);
-    if (!params) return reply;
-    const path = `${threadRoute(params.nestId, params.id)}/steps/${segment(params.stepId)}`;
-    return pass(reply, params.nestId, () => chats.send("GET", path), StepAnswerSchema);
-  });
+  app.get(
+    "/v1/nests/:nestId/chats/threads/:id/steps/:stepId",
+    routeAction("chats.read"),
+    async (request, reply) => {
+      const params = checked(StepParamsSchema, request.params, reply);
+      if (!params) return reply;
+      const path = `${threadRoute(params.nestId, params.id)}/steps/${segment(params.stepId)}`;
+      return pass(reply, params.nestId, () => chats.send("GET", path), StepAnswerSchema);
+    },
+  );
 
   app.post(
     "/v1/nests/:nestId/chats/threads/:id/messages",
-    { bodyLimit: ChatsLimits.messageBodyBytes },
+    { ...routeAction("chats.change"), bodyLimit: ChatsLimits.messageBodyBytes },
     async (request, reply) => {
       const params = checked(ThreadParamsSchema, request.params, reply);
       const body = params && checked(SendMessageBodySchema, request.body, reply);
@@ -252,22 +277,35 @@ export async function registerChatsRoutes(
 
   registerChatsRetryRoute(app, chats, pass);
 
-  app.post("/v1/nests/:nestId/chats/threads/:id/stop", async (request, reply) => {
-    const params = checked(ThreadParamsSchema, request.params, reply);
-    if (!params) return reply;
-    const path = `${threadRoute(params.nestId, params.id)}/stop`;
-    return pass(reply, params.nestId, () => chats.send("POST", path, {}), StopAnswerSchema);
-  });
+  app.post(
+    "/v1/nests/:nestId/chats/threads/:id/stop",
+    routeAction("chats.change"),
+    async (request, reply) => {
+      const params = checked(ThreadParamsSchema, request.params, reply);
+      if (!params) return reply;
+      const path = `${threadRoute(params.nestId, params.id)}/stop`;
+      return pass(reply, params.nestId, () => chats.send("POST", path, {}), StopAnswerSchema);
+    },
+  );
 
-  app.post("/v1/nests/:nestId/chats/threads/:id/requests/:requestId", async (request, reply) => {
-    const params = checked(RequestParamsSchema, request.params, reply);
-    const body = params && checked(RequestAnswerBodySchema, request.body, reply);
-    if (!params || !body) return reply;
-    const path = `${threadRoute(params.nestId, params.id)}/requests/${segment(params.requestId)}`;
-    return pass(reply, params.nestId, () => chats.send("POST", path, body), RequestAnsweredSchema);
-  });
+  app.post(
+    "/v1/nests/:nestId/chats/threads/:id/requests/:requestId",
+    routeAction("chats.change"),
+    async (request, reply) => {
+      const params = checked(RequestParamsSchema, request.params, reply);
+      const body = params && checked(RequestAnswerBodySchema, request.body, reply);
+      if (!params || !body) return reply;
+      const path = `${threadRoute(params.nestId, params.id)}/requests/${segment(params.requestId)}`;
+      return pass(
+        reply,
+        params.nestId,
+        () => chats.send("POST", path, body),
+        RequestAnsweredSchema,
+      );
+    },
+  );
 
-  app.get("/v1/nests/:nestId/chats/events", async (request, reply) => {
+  app.get("/v1/nests/:nestId/chats/events", routeAction("chats.read"), async (request, reply) => {
     const params = checked(NestParamsSchema, request.params, reply);
     if (!params) return reply;
     const search = eventsSearch(request.query, request.headers["last-event-id"]);
@@ -287,13 +325,13 @@ export async function registerChatsRoutes(
     );
   });
 
-  app.get("/v1/chats/agents", async (_request, reply) =>
+  app.get("/v1/chats/agents", routeAction("agents.read"), async (_request, reply) =>
     withService(reply, async () =>
       passOn(reply, await chats.send("GET", "/v1/chats/agents"), AgentListAnswerSchema),
     ),
   );
 
-  app.get("/v1/chats/agents/events", async (_request, reply) =>
+  app.get("/v1/chats/agents/events", routeAction("agents.read"), async (_request, reply) =>
     withService(reply, async () => {
       const upstream = await chats.stream("/v1/chats/agents/events");
       if (upstream.statusCode === 200) return relay(reply, upstream, streams);
@@ -306,14 +344,18 @@ export async function registerChatsRoutes(
     }),
   );
 
-  app.get("/v1/chats/agents/:agentId/options", async (request, reply) => {
-    const params = checked(AgentParamsSchema, request.params, reply);
-    if (!params) return reply;
-    const path = `/v1/chats/agents/${segment(params.agentId)}/options`;
-    return withService(reply, async () =>
-      passOn(reply, await chats.send("GET", path), AgentOptionsAnswerSchema),
-    );
-  });
+  app.get(
+    "/v1/chats/agents/:agentId/options",
+    routeAction("agents.read"),
+    async (request, reply) => {
+      const params = checked(AgentParamsSchema, request.params, reply);
+      if (!params) return reply;
+      const path = `/v1/chats/agents/${segment(params.agentId)}/options`;
+      return withService(reply, async () =>
+        passOn(reply, await chats.send("GET", path), AgentOptionsAnswerSchema),
+      );
+    },
+  );
 
   registerChatsSpeechRoutes(app, chats, (reply, send, schema) =>
     withService(reply, async () => passOn(reply, await send(), schema)),
@@ -321,24 +363,32 @@ export async function registerChatsRoutes(
 
   const installRoute = (agentId: string) => `/v1/chats/agents/${segment(agentId)}/install`;
 
-  app.post("/v1/chats/agents/:agentId/install", async (request, reply) => {
-    const params = checked(AgentParamsSchema, request.params, reply);
-    const body = params && checked(AgentInstallBodySchema, request.body ?? {}, reply);
-    if (!params || !body) return reply;
-    const path = installRoute(params.agentId);
-    return withService(reply, async () =>
-      passOn(reply, await chats.send("POST", path, body), AgentInstallAnswerSchema),
-    );
-  });
+  app.post(
+    "/v1/chats/agents/:agentId/install",
+    routeAction("agents.install"),
+    async (request, reply) => {
+      const params = checked(AgentParamsSchema, request.params, reply);
+      const body = params && checked(AgentInstallBodySchema, request.body ?? {}, reply);
+      if (!params || !body) return reply;
+      const path = installRoute(params.agentId);
+      return withService(reply, async () =>
+        passOn(reply, await chats.send("POST", path, body), AgentInstallAnswerSchema),
+      );
+    },
+  );
 
-  app.delete("/v1/chats/agents/:agentId/install", async (request, reply) => {
-    const params = checked(AgentParamsSchema, request.params, reply);
-    if (!params) return reply;
-    const path = installRoute(params.agentId);
-    return withService(reply, async () =>
-      passOn(reply, await chats.send("DELETE", path), AgentInstallAnswerSchema),
-    );
-  });
+  app.delete(
+    "/v1/chats/agents/:agentId/install",
+    routeAction("agents.install"),
+    async (request, reply) => {
+      const params = checked(AgentParamsSchema, request.params, reply);
+      if (!params) return reply;
+      const path = installRoute(params.agentId);
+      return withService(reply, async () =>
+        passOn(reply, await chats.send("DELETE", path), AgentInstallAnswerSchema),
+      );
+    },
+  );
 }
 
 const EventsSearchSchema = z.strictObject({ threads: z.string(), after: z.string().optional() });

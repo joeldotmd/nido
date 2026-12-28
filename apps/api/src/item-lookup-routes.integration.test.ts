@@ -18,12 +18,12 @@ import {
 import { compactId } from "@nido/core/addresses";
 import { acquireCatalogLock, buildSampleHome, type SampleNest } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
 import { registerItemLookupRoutes } from "./item-lookup-routes.js";
 import { createKeptCatalogs } from "./kept-catalogs.js";
 import { createKeptIdMaps } from "./kept-id-maps.js";
 import { createNestChangeHub } from "./nest-change-hub.js";
 import { PathLog } from "./path-log.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { listenLocally, openEventStream } from "./testing/event-stream.js";
 
 let dir = "";
@@ -36,7 +36,7 @@ beforeEach(async () => {
   const home = await buildSampleHome(dir, { variant: "demo" });
   nest = home.nests[0]!;
   homePath = home.homePath;
-  app = await createApiApp({ homePath });
+  app = await createSignedInApp({ homePath });
 });
 
 afterEach(async () => {

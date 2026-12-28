@@ -11,7 +11,7 @@ import type {
 import { removeFolder } from "@nido/chats/testing";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { chatsEvents as events } from "./testing/chats-events.js";
 import { listenLocally, openEventStream } from "./testing/event-stream.js";
 import { startFakeChatsService, type FakeChatsService } from "./testing/fake-chats-service.js";
@@ -84,7 +84,7 @@ describe("Chats routes, with the service and the fake agent", () => {
   beforeAll(async () => {
     setup = await setUp();
     service = await startService(setup.homePath, setup.stateFolder);
-    app = await createApiApp({ homePath: setup.homePath, chatsSocket: service.socket });
+    app = await createSignedInApp({ homePath: setup.homePath, chatsSocket: service.socket });
     request = api(app);
   });
 
@@ -443,7 +443,7 @@ describe("Chats routes, with the service and the fake agent", () => {
     await first.readUntil("Working on it");
     await app.close();
 
-    app = await createApiApp({ homePath: setup.homePath, chatsSocket: service.socket });
+    app = await createSignedInApp({ homePath: setup.homePath, chatsSocket: service.socket });
     request = api(app);
     listening = null;
     const head = (await request("GET", `${nestPath()}/threads/${thread.id}`)).json();
@@ -536,7 +536,10 @@ describe("Retrying the first message in a new chat", () => {
     /** Each run restarts the API and Chats service with the same Home and state folder. */
     const run = async (use: (app: FastifyInstance) => Promise<void>) => {
       const service = await startService(setup.homePath, setup.stateFolder);
-      const app = await createApiApp({ homePath: setup.homePath, chatsSocket: service.socket });
+      const app = await createSignedInApp({
+        homePath: setup.homePath,
+        chatsSocket: service.socket,
+      });
       try {
         await use(app);
       } finally {
@@ -595,7 +598,7 @@ describe("Chats routes without the service", () => {
   test("answer that Chats isn't running once the service stops", async () => {
     const setup = await setUp();
     const service = await startService(setup.homePath, setup.stateFolder);
-    const app = await createApiApp({ homePath: setup.homePath, chatsSocket: service.socket });
+    const app = await createSignedInApp({ homePath: setup.homePath, chatsSocket: service.socket });
     try {
       expect((await app.inject({ method: "GET", url: "/v1/chats/agents" })).statusCode).toBe(200);
       await service.stop();

@@ -13,7 +13,7 @@ import {
 } from "@nido/chats/testing";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { listenLocally, openEventStream } from "./testing/event-stream.js";
 import { startFakeChatsService, type FakeChatsService } from "./testing/fake-chats-service.js";
 
@@ -57,7 +57,7 @@ describe("Chats install routes, with the service, a fake ACP Registry and a fake
     service = await startFakeChatsService(home.homePath, stateFolder, {
       installFrom: { registryUrl: servers.registryUrl, npmUrl: servers.npmUrl },
     });
-    app = await createApiApp({ homePath: home.homePath, chatsSocket: service.socket });
+    app = await createSignedInApp({ homePath: home.homePath, chatsSocket: service.socket });
   }, 30_000);
 
   afterAll(async () => {

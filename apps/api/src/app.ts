@@ -1,4 +1,10 @@
-import { createAudioDetailsCache, createPageHeadCache, loadRegisteredNests } from "@nido/core";
+import {
+  accessStateFolder,
+  createAudioDetailsCache,
+  createPageHeadCache,
+  loadRegisteredNests,
+  openAccess,
+} from "@nido/core";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerCatalogRoutes } from "./catalog-routes.js";
 import { registerChatsRoutes } from "./chats-routes.js";
@@ -11,6 +17,7 @@ import { NestQueue } from "./nest-queue.js";
 import { registerPageTitleRoutes } from "./page-title-routes.js";
 import { PathLog } from "./path-log.js";
 import { errorReply } from "./error-reply.js";
+import { keepAnswersOwn } from "./own-answers.js";
 import { registerFileRoutes } from "./file-routes.js";
 import { registerHomeRoutes, type HomeRoutesOptions } from "./home-routes.js";
 import { registerItemLookupRoutes } from "./item-lookup-routes.js";
@@ -30,7 +37,10 @@ import { createLoopbackGuard } from "./loopback-guard.js";
 import { createMovePreviews } from "./move-previews.js";
 import { registerMoveRoutes } from "./move-routes.js";
 import { nestRootOf } from "./registered-nest.js";
+import { requireSender } from "./request-sender.js";
+import { requireRouteActions, type ListedRoute } from "./route-actions.js";
 import { registerSettingsRoutes } from "./settings-routes.js";
+import { registerSignInRoutes } from "./sign-in-routes.js";
 import { registerTransferRoutes } from "./transfer-routes.js";
 import { registerTrashRoutes } from "./trash-routes.js";
 import { registerUploadRoutes } from "./upload-routes.js";
@@ -48,12 +58,28 @@ export type CreateApiAppOptions = {
   webAppPath?: string;
   /** The Chats service's socket; the Home's by default. Tests pass their own. */
   chatsSocket?: string | null;
+  /** Tests isolate sign-ins and the program key from the account running them. */
+  accessFolder?: string;
+  /** Tests can shorten the 30s interval between session checks for open responses. */
+  checkSignInsEveryMs?: number;
+  /** Lets tests check every registered method, including the ones Fastify adds. */
+  onRoutes?: (routes: readonly ListedRoute[]) => void;
 };
+
+const NO_STATE_FOLDER =
+  "Unable to start the API: no state folder for sign-ins. Set `HOME` on macOS or Linux, or `LOCALAPPDATA` on Windows.";
 
 export async function createApiApp(options: CreateApiAppOptions): Promise<FastifyInstance> {
   await loadRegisteredNests(options.homePath);
+  const accessFolder = options.accessFolder ?? accessStateFolder(options.homePath);
+  if (!accessFolder) throw new Error(NO_STATE_FOLDER);
+  const access = await openAccess(accessFolder);
   const app = Fastify({ logger: false });
+  requireRouteActions(app, options.onRoutes);
+  app.addHook("onRequest", keepAnswersOwn);
   app.addHook("onRequest", createLoopbackGuard(options.trustedHosts));
+  requireSender(app, access, options.checkSignInsEveryMs);
+  app.addHook("onClose", () => access.saveUses().catch(() => undefined));
   app.setErrorHandler((error, _request, reply) => {
     const { status, body } = errorReply(error);
     return reply.code(status).send(body);
@@ -85,6 +111,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   app.addHook("onClose", async () => {
     movePreviews.clear();
   });
+  await registerSignInRoutes(app, access);
   await registerHomeRoutes(app, options);
   await registerNestRoutes(app, options);
   await registerContentRoutes(app, options);

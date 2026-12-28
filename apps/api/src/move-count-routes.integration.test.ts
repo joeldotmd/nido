@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createPageHeadCache, renamePage } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 import { errorReply } from "./error-reply.js";
 import { createKeptCatalogs } from "./kept-catalogs.js";
 import { createKeptIdMaps } from "./kept-id-maps.js";
@@ -36,7 +36,7 @@ const label = (answer: { headers: Record<string, unknown> }) => answer.headers[M
 
 describe("Move counts on API responses", () => {
   test("includes the move count when reading items or Collections, creating an item, or saving a title", async () => {
-    app = await createApiApp({ homePath });
+    app = await createSignedInApp({ homePath });
     const base = `/v1/nests/${nest.id}`;
     const made = await app.inject({
       method: "POST",
@@ -100,10 +100,10 @@ describe("Move counts on API responses", () => {
   });
 
   test("uses a different ID each time the API starts", async () => {
-    app = await createApiApp({ homePath });
+    app = await createSignedInApp({ homePath });
     const first = label(await app.inject({ method: "GET", url: `/v1/nests/${nest.id}/items` }));
     await app.close();
-    app = await createApiApp({ homePath });
+    app = await createSignedInApp({ homePath });
     const second = label(await app.inject({ method: "GET", url: `/v1/nests/${nest.id}/items` }));
     expect(String(second).split(".")[0]).not.toBe(String(first).split(".")[0]);
   });

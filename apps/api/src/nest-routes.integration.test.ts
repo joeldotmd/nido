@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { NestSummary } from "@nido/core";
 import { buildSampleHome, type SampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
-import { createApiApp } from "./app.js";
+import { createSignedInApp } from "./testing/signed-in-app.js";
 
 let dir = "";
 let home: SampleHome;
@@ -14,7 +14,7 @@ let app: FastifyInstance;
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "nido-api-nests-"));
   home = await buildSampleHome(dir, { variant: "full" });
-  app = await createApiApp({ homePath: home.homePath });
+  app = await createSignedInApp({ homePath: home.homePath });
 });
 
 afterAll(async () => {
