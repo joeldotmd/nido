@@ -1,5 +1,6 @@
 import {
   answerRequest,
+  bypassingWords,
   canRetry,
   chatStatus,
   connectionStatus,
@@ -18,6 +19,7 @@ import {
   AgentInstallCard,
   AgentMenu,
   MessageBox,
+  ModeMenu,
   OlderRows,
   PermissionCard,
   TodoList,
@@ -40,6 +42,7 @@ import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
 import { useDraft } from "./use-draft";
+import { useNextMode } from "./use-next-mode";
 import { useOlderMessages } from "./use-older-messages";
 
 /**
@@ -82,12 +85,16 @@ export function ChatPage({ chatId }: { chatId: string }) {
     options,
     choice,
     choose,
+    mode,
+    chooseMode,
     saved,
     error: choiceError,
   } = useChatChoice(host, nest.id, chatId, head);
   const agent = head?.next.agent ?? null;
   const nameOf = (id: string) => agents.data?.agents.find((each) => each.id === id)?.name ?? id;
   const agentName = agent === null ? null : nameOf(agent);
+  const agentShortName =
+    agents.data?.agents.find((each) => each.id === agent)?.shortName ?? agentName;
   /** The agent of a turn, or the chat's when the turn isn't loaded. */
   const turnAgentName = (turnId: string | null) => {
     const turnAgent = timeline?.turns.find(({ id }) => id === turnId)?.agent ?? agent;
@@ -141,6 +148,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
       stop();
     },
   });
+  const modeShortcut = useShortcutHint("chats.nextMode");
+  useNextMode(boxRef, options?.modes ?? [], mode, (picked) => chooseMode(picked, false));
   useTypingGoesToBox(boxRef, [scrollRef, footerRef]);
   const boxShows = timeline !== null && agentName !== null;
   useBottomStaysPut(scrollRef, boxShows || !returning);
@@ -203,22 +212,34 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 text={draft.text}
                 onTextChange={draft.setText}
                 picker={
-                  <AgentMenu
-                    button="model"
-                    // After the first message, only the model and effort can change.
-                    agentRow={false}
-                    agents={installableAgents(agents.data?.agents ?? [])}
-                    choice={choice}
-                    optionsOf={(id) => (id === agent ? options : null)}
-                    progress={progress}
-                    onChange={choose}
-                    onInstall={installs.install}
-                    onCancel={installs.cancel}
-                    phone={phone}
-                    afterClose={() => boxRef.current?.focus()}
-                  />
+                  <>
+                    <AgentMenu
+                      button="model"
+                      // The first message fixes the agent for this chat.
+                      agentRow={false}
+                      agents={installableAgents(agents.data?.agents ?? [])}
+                      choice={choice}
+                      optionsOf={(id) => (id === agent ? options : null)}
+                      progress={progress}
+                      onChange={choose}
+                      onInstall={installs.install}
+                      onCancel={installs.cancel}
+                      phone={phone}
+                      afterClose={() => boxRef.current?.focus()}
+                    />
+                    <ModeMenu
+                      modes={options?.modes ?? []}
+                      mode={mode}
+                      allowed={head?.riskyModesAllowed ?? false}
+                      onChange={chooseMode}
+                      shortcut={modeShortcut}
+                      phone={phone}
+                      afterClose={() => boxRef.current?.focus()}
+                    />
+                  </>
                 }
                 pickerError={choiceError}
+                notice={mode?.risky && agentShortName ? bypassingWords(agentShortName) : null}
                 onSend={() =>
                   draft.send(async ({ key, text }) => {
                     await saved();

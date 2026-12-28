@@ -182,6 +182,8 @@ export type AgentAdapter = z.infer<typeof AgentAdapterSchema>;
 export const AgentSummarySchema = z.strictObject({
   id: AgentIdSchema,
   name: LabelSchema,
+  /** Use this name in the bypass warning. Fall back to `name` if absent. */
+  shortName: LabelSchema.optional(),
   programName: LabelSchema,
   /** The installed program's version, when it's installed. */
   version: LabelSchema.nullable(),

@@ -687,6 +687,20 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.chats.mode": {
+    title: "Permission mode",
+    keywords: ["permission", "mode", "agent", "shield"],
+    default: { library: "hugeicons", name: "Shield01Icon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.chats.mode.risky": {
+    title: "Risky permission mode",
+    keywords: ["permission", "mode", "bypass", "warning", "triangle"],
+    default: { library: "hugeicons", name: "Alert02Icon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.chats.retry": {
     title: "Retry reply",
     keywords: ["retry", "again", "refresh", "reply", "arrow"],

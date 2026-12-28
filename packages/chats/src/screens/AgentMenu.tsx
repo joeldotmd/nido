@@ -1,4 +1,4 @@
-import { Button, cn, Popover, Sheet, SheetContent, SheetTitle, UiIcon } from "@nido/ui";
+import { Button, cn, Popover, UiIcon } from "@nido/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { agentInstalled, type InstallProgress } from "../client/install-view";
 import {
@@ -11,6 +11,7 @@ import {
 import type { AgentOptionsAnswer, AgentSummary, RecentChoice } from "../contract";
 import { AgentIcon, AgentLogo, InstallRow, type InstallableAgent } from "./AgentInstall";
 import { EffortSlider } from "./EffortSlider";
+import { MenuSheet } from "./MenuSheet";
 
 /** Why an agent can't take a chat yet, or null when it can. */
 export function agentUnready(agent: Pick<AgentSummary, "status" | "adapter">): string | null {
@@ -267,21 +268,14 @@ export function AgentMenu({
         </Button>
       )}
       {phone ? (
-        <Sheet open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
-          <SheetContent
-            side="bottom"
-            showCloseButton={false}
-            onCloseAutoFocus={focusButton}
-            className="rounded-t-sheet max-h-[85dvh] gap-0 px-2 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-          >
-            <div
-              aria-hidden
-              className="bg-muted-foreground/30 mx-auto h-1 w-9 shrink-0 rounded-full"
-            />
-            <SheetTitle className="sr-only">Agent and model</SheetTitle>
-            <div className="min-h-0 overflow-y-auto">{menu}</div>
-          </SheetContent>
-        </Sheet>
+        <MenuSheet
+          open={open}
+          onOpenChange={(next) => (next ? setOpen(true) : close())}
+          onCloseAutoFocus={focusButton}
+          title="Agent and model"
+        >
+          {menu}
+        </MenuSheet>
       ) : open ? (
         <Popover
           anchor={buttonRef}

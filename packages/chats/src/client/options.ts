@@ -1,4 +1,4 @@
-// Model and effort choices for upcoming messages.
+// Mode changes apply immediately. Model and effort changes apply to the next message.
 import type {
   AgentChoice,
   AgentModel,
@@ -13,7 +13,7 @@ export type ModelChoice = Pick<AgentChoice, "model" | "effort">;
 
 const chatPath = (threadId: string) => `/chats/threads/${encodeURIComponent(threadId)}`;
 
-/** Loads the agent's models, effort levels, and recent choices for this chat. */
+/** Loads the agent's models, effort levels, modes, and recent choices for this chat. */
 export function loadChatOptions(
   host: ChatsHost,
   threadId: string,
@@ -29,6 +29,20 @@ export function changeChat(
   { model, effort }: ModelChoice,
 ): Promise<ThreadAnswer> {
   return host.patch(chatPath(threadId), { next: { model, effort } }, isThreadAnswer);
+}
+
+/**
+ * Changes the mode even during a turn. Set `allow` only when the user explicitly
+ * approves risky modes for this chat.
+ */
+export function changeChatMode(
+  host: ChatsHost,
+  threadId: string,
+  mode: string,
+  allow: boolean,
+): Promise<ThreadAnswer> {
+  const next = { mode, ...(allow ? { allowRiskyModes: true } : {}) };
+  return host.patch(chatPath(threadId), { next }, isThreadAnswer);
 }
 
 /** Falls back to the agent's default model. Returns null if neither model is listed. */

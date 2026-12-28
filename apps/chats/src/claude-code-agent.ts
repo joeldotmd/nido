@@ -4,6 +4,7 @@ import {
   AgentStartError,
   claudeCodeCommand,
   claudeCodeTodoTools,
+  claudeCodeModeWords,
   claudeCodeRiskyModes,
   claudeCodeSessionAfterError,
   claudeCodeStartMode,
@@ -93,6 +94,7 @@ export function claudeCodeServiceAgent({
       startMode: claudeCodeStartMode,
       sessionAfterError: claudeCodeSessionAfterError,
       riskyModes: claudeCodeRiskyModes,
+      modeWords: claudeCodeModeWords,
       // Its agent finishes a turn alone when the adapter dies.
       orphan: (sessionId) => findClaudeAgent(sessionId),
     },
@@ -101,7 +103,12 @@ export function claudeCodeServiceAgent({
       return found === null ? null : claudeProgramEnv(found);
     },
     summary: async (): Promise<AgentProgramSummary> => {
-      const named = { id: claudeCodeId, name: await readName(), programName };
+      const named = {
+        id: claudeCodeId,
+        name: await readName(),
+        shortName: supportedAgent(claudeCodeId)?.shortName,
+        programName,
+      };
       const found = findProgram();
       if (found === null) return { ...named, version: null, status: "not-installed" };
       const { version } = await readClaudeProgram(found);

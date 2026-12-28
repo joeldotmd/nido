@@ -206,6 +206,7 @@ export function NewChatRoute() {
       chosenAgent={search.agent ?? null}
       chosenModel={search.model ?? null}
       chosenEffort={search.effort ?? null}
+      chosenMode={search.mode ?? null}
     />
   );
 }

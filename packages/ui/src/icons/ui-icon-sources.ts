@@ -1,5 +1,6 @@
 import type { IconRoleSource } from "@nido/core/icon-roles";
 import {
+  Alert02Icon,
   ArrowDown02Icon,
   ArrowExpand01Icon,
   ArrowLeft02Icon,
@@ -78,6 +79,7 @@ import {
   Search01Icon,
   SecurityIcon,
   Settings05Icon,
+  Shield01Icon,
   ShieldCheckIcon,
   SidebarLeftIcon,
   SidebarRightIcon,
@@ -130,6 +132,7 @@ import {
 // registry test checks that every role default is one of them.
 
 export const bundledHugeicons = {
+  Alert02Icon,
   ArrowDown02Icon,
   ArrowExpand01Icon,
   ArrowLeft02Icon,
@@ -208,6 +211,7 @@ export const bundledHugeicons = {
   Search01Icon,
   SecurityIcon,
   Settings05Icon,
+  Shield01Icon,
   ShieldCheckIcon,
   SidebarLeftIcon,
   SidebarRightIcon,

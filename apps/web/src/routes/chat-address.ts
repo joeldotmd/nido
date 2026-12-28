@@ -13,7 +13,7 @@ export const NEW_CHAT_ROUTE = "/n/$nest/chats/new";
 
 /**
  * `in` records the folder open in the Explorer. The other fields preserve the folder,
- * agent, model, and effort chosen for the new chat across tab switches.
+ * agent, model, effort, and mode chosen for the new chat across tab switches.
  */
 export interface NewChatSearch {
   in?: string;
@@ -21,6 +21,7 @@ export interface NewChatSearch {
   agent?: string;
   model?: string;
   effort?: string;
+  mode?: string;
 }
 
 /** Reads a New chat address's search, keeping only its text values. */
@@ -33,6 +34,7 @@ export function newChatSearch(search: Record<string, unknown>): NewChatSearch {
     ...text("agent"),
     ...text("model"),
     ...text("effort"),
+    ...text("mode"),
   };
 }
 

@@ -12,7 +12,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { chatsStatePlaces } from "@nido/core";
-import { AgentStartError, inOwnFolder, startAgentProcess } from "@nido/chats/server";
+import {
+  AgentStartError,
+  claudeCodeModeWords,
+  inOwnFolder,
+  startAgentProcess,
+} from "@nido/chats/server";
 import {
   bundledFakeAgent,
   fakeAdapterPackage,
@@ -95,6 +100,7 @@ const fake: ChatsServiceAgent = {
     },
     answers: { "allow-once": "allow-once", deny: "reject" },
     riskyModes: ["bypassPermissions"],
+    modeWords: claudeCodeModeWords,
   },
   summary: async () => ({
     id: "fake",

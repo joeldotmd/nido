@@ -61,7 +61,7 @@ export type ChatThreadsOptions = {
   engine: ChatsEngine;
   host: Pick<ChatsHost, "nestFolder" | "stateFolder">;
   /** Returns undefined for an unknown agent. */
-  agent(agentId: string): Pick<EngineAgent, "startMode" | "riskyModes"> | undefined;
+  agent(agentId: string): Pick<EngineAgent, "startMode" | "riskyModes" | "modeWords"> | undefined;
 };
 
 /** Where every transcript of a Nest is, from its top folder: `transcriptPath()` with a pattern. */
@@ -122,11 +122,16 @@ function checkMode(mode: string | null, modes: readonly AgentMode[], allowed: bo
   return listed.risky;
 }
 
-function withRisk(
+/** Apply the current wording and approval rules when reading modes so saved chats use them too. */
+function shownModes(
   modes: readonly SavedMode[],
-  agent: Pick<EngineAgent, "riskyModes">,
+  agent: Pick<EngineAgent, "riskyModes" | "modeWords">,
 ): AgentMode[] {
-  return modes.map((mode) => ({ ...mode, risky: agent.riskyModes.includes(mode.id) }));
+  return modes.map((mode) => ({
+    ...mode,
+    ...agent.modeWords?.[mode.id],
+    risky: agent.riskyModes.includes(mode.id),
+  }));
 }
 
 /**
@@ -290,7 +295,7 @@ export class ChatThreads {
       model: options?.model ?? null,
       models: options?.models ?? [],
       mode: agent.startMode ?? options?.mode ?? null,
-      modes: withRisk(options?.modes ?? [], agent),
+      modes: shownModes(options?.modes ?? [], agent),
       recent: recent.filter((choice) => this.options.agent(choice.agent) !== undefined),
     };
   }
@@ -307,7 +312,7 @@ export class ChatThreads {
       ...options,
       model: chat.model ?? options.model,
       mode: chat.next.mode ?? options.mode,
-      modes: chat.modes ? withRisk(savedModes(chat.modes), agent) : options.modes,
+      modes: chat.modes ? shownModes(savedModes(chat.modes), agent) : options.modes,
     };
   }
 

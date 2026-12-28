@@ -9,6 +9,7 @@ import {
   type PermissionRequest,
 } from "../acp/driver";
 import type { V1AgentCapabilities } from "../acp/v1";
+import type { ModeWords } from "../engine/options";
 import type { AdapterCommand } from "./adapter-install";
 import { adapterEntrypoint } from "./claude-code-sessions";
 
@@ -112,6 +113,15 @@ export const claudeCodeModes = [
   { id: "auto", name: "Auto", risky: false },
   { id: "bypassPermissions", name: "Bypass permissions", risky: true },
 ] as const;
+
+/** Chats describes each mode and calls the starting mode "Standard" instead of "Manual". */
+export const claudeCodeModeWords: Readonly<Record<string, ModeWords>> = {
+  default: { name: "Standard", description: "Asks before running commands" },
+  acceptEdits: { description: "Edits files without asking" },
+  plan: { description: "Makes a plan for you to approve" },
+  auto: { description: "Asks only when needed" },
+  bypassPermissions: { description: "Runs almost everything without asking" },
+};
 
 /** In these modes, Claude Code can run commands and edit files without asking. */
 export const claudeCodeRiskyModes = claudeCodeModes.flatMap(({ id, risky }) => (risky ? [id] : []));

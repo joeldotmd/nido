@@ -92,6 +92,8 @@ export const COMMAND_SHORTCUTS = {
   "chats.new": [{ code: "KeyN", modifiers: ["primary"], appWindow: true }],
   // Stops the reply in the chat that shows, wherever the focus is (`ChatPage.tsx`).
   "chats.stop": [{ code: "Period", modifiers: ["primary"] }],
+  // Only the message field handles this shortcut. See `chats/use-next-mode.ts`.
+  "chats.nextMode": [{ code: "Tab", modifiers: ["shift"], passes: true }],
   // Saves an open Page now, wherever the focus is (`PageMode.tsx`).
   "page.save": [{ code: "KeyS", modifiers: ["primary"] }],
   // Let the browser handle Ctrl/Cmd+F when the chosen panel has no Source view.

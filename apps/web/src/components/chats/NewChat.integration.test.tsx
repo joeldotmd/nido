@@ -10,7 +10,7 @@ import { resetDemoChatReplies } from "@/demo/demo-chat-replies";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
-import { firstAgent, recentFolders } from "./NewChat";
+import { firstAgent, recentFolders, resetAllowedNewChats } from "./NewChat";
 import { resetDrafts } from "./use-draft";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
@@ -33,6 +33,7 @@ afterEach(() => {
   resetInstallProgress();
   resetDrafts();
   resetDemoChatReplies();
+  resetAllowedNewChats();
   localStorage.clear();
   sessionStorage.clear();
   vi.unstubAllGlobals();
@@ -361,6 +362,59 @@ describe("a new chat", () => {
         }),
       ]),
     );
+  });
+
+  it("sends a risky mode only after approval", firstPageTest, async () => {
+    const started: unknown[] = [];
+    server.use(
+      http.post("/v1/nests/:nestId/chats/threads", async ({ request }) => {
+        started.push(await request.json());
+        return HttpResponse.json(
+          { error: { code: "internal-error", message: "Not now." } },
+          { status: 500 },
+        );
+      }),
+    );
+    // A link can specify a mode but can't grant approval.
+    renderNido(`${nest}/chats/new?agent=fake&mode=bypassPermissions`);
+    const field = await box();
+    act(() => field.focus());
+    const mode = (name: string) =>
+      screen.findByRole("button", { name: `Mode, ${name}` }, firstPage);
+    const sendAgain = async () => {
+      const times = started.length + 1;
+      fireEvent.change(field, { target: { value: "Hello" } });
+      fireEvent.click(send());
+      await waitFor(() => expect(started).toHaveLength(times));
+      return started.at(-1);
+    };
+    await mode("Standard");
+    expect(screen.queryByText("Fake agent is bypassing permissions")).toBeNull();
+    const first = await sendAgain();
+    expect(first).toMatchObject({ choice: { mode: null } });
+    expect(first).not.toHaveProperty("allowRiskyModes");
+
+    const pick = async (from: string, to: RegExp) => {
+      const button = await mode(from);
+      fireEvent.pointerDown(button, { pointerType: "mouse" });
+      fireEvent.mouseDown(button);
+      fireEvent.click(button);
+      fireEvent.click(await screen.findByRole("menuitemradio", { name: to }));
+    };
+    await pick("Standard", /^Bypass permissions/);
+    fireEvent.click(await screen.findByRole("button", { name: "Allow access" }));
+    await mode("Bypass permissions");
+    expect(screen.getByText("Fake agent is bypassing permissions")).toBeInTheDocument();
+    expect(await sendAgain()).toMatchObject({
+      choice: { mode: "bypassPermissions" },
+      allowRiskyModes: true,
+    });
+
+    await pick("Bypass permissions", /^Plan/);
+    await mode("Plan");
+    const planned = await sendAgain();
+    expect(planned).toMatchObject({ choice: { mode: "plan" } });
+    expect(planned).not.toHaveProperty("allowRiskyModes");
   });
 
   it(
