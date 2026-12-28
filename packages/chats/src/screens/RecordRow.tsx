@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { UiIcon } from "@nido/ui";
 import type { TimelineItem } from "../contract";
 
@@ -11,7 +12,13 @@ const icons = { "allow-once": "ui.chats.allowed", deny: "ui.chats.denied" } as c
  * Shows the permission decision and request title. If the decision ended the reply,
  * `stopped` explains why.
  */
-export function RecordRow({ record, stopped }: { record: RecordItem; stopped?: string }) {
+export const RecordRow = memo(function RecordRow({
+  record,
+  stopped,
+}: {
+  record: RecordItem;
+  stopped?: string;
+}) {
   return (
     <p
       className={`text-ui-sm text-muted-foreground flex min-h-7.5 min-w-0 items-center gap-2 max-sm:min-h-9 ${stopped ? "max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1" : ""}`}
@@ -30,4 +37,4 @@ export function RecordRow({ record, stopped }: { record: RecordItem; stopped?: s
       ) : null}
     </p>
   );
-}
+});
