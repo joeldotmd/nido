@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONTENTS_LAYOUT_VALUES } from "./setting-choices.js";
+import { CONTENTS_LAYOUT_VALUES, PROPERTY_LAYOUT_VALUES } from "./setting-choices.js";
 import { isIconRoleId } from "../icons/icon-roles.js";
 import { SettingsError } from "./settings-errors.js";
 import { firstIssueMessage, unknownIconRoles } from "./settings-evaluate.js";
@@ -30,17 +30,26 @@ export type FolderLayoutEdit = {
   layout: (typeof CONTENTS_LAYOUT_VALUES)[number] | null;
 };
 
+/** One page's own property layout to set, or to remove with `layout: null`. */
+export type PropertyLayoutEdit = {
+  /** The page's item ID. */
+  id: string;
+  layout: (typeof PROPERTY_LAYOUT_VALUES)[number] | null;
+};
+
 export type SettingsEdit = {
   set: Array<[SettingKey, unknown]>;
   unset: string[];
   iconOverride?: IconOverrideEdit;
   folderLayout?: FolderLayoutEdit;
+  propertyLayout?: PropertyLayoutEdit;
   /** Saves the keys a client may set in this client's block. */
   client?: SettingClient;
 };
 
 export const ICON_OVERRIDES_KEY = "appearance.iconOverrides";
 export const FOLDER_LAYOUTS_KEY = "contents.folderLayouts";
+export const PROPERTY_LAYOUTS_KEY = "pages.ownPropertyLayouts";
 
 const SettingsEditInputSchema = z.strictObject({
   set: z.record(z.string(), z.unknown()).optional(),
@@ -51,6 +60,9 @@ const SettingsEditInputSchema = z.strictObject({
   folderLayout: z
     .strictObject({ id: z.string(), layout: z.enum(CONTENTS_LAYOUT_VALUES).nullable() })
     .optional(),
+  propertyLayout: z
+    .strictObject({ id: z.string(), layout: z.enum(PROPERTY_LAYOUT_VALUES).nullable() })
+    .optional(),
   client: z.enum(SETTING_CLIENTS).optional(),
 });
 
@@ -60,7 +72,7 @@ export function validateSettingsEdit(input: unknown): SettingsEdit {
   if (!parsed.success) {
     throw new SettingsError(
       "invalid-edit",
-      'Send {"set": {"<key>": <value>}}, {"unset": ["<key>"]}, {"iconOverride": {"theme": "<theme>", "role": "<role>", "icon": <icon or null>}} and/or {"folderLayout": {"id": "<folder or Nest ID>", "layout": "grid", "list" or null}}, with an optional "client": "web" or "cli".',
+      'Send {"set": {"<key>": <value>}}, {"unset": ["<key>"]}, {"iconOverride": {"theme": "<theme>", "role": "<role>", "icon": <icon or null>}}, {"folderLayout": {"id": "<folder or Nest ID>", "layout": "grid", "list" or null}} and/or {"propertyLayout": {"id": "<page ID>", "layout": "full", "compact", "minimized", "hidden" or null}}, with an optional "client": "web" or "cli".',
     );
   }
 
@@ -125,13 +137,31 @@ export function validateSettingsEdit(input: unknown): SettingsEdit {
       `Send either folderLayout or ${FOLDER_LAYOUTS_KEY} in set or unset, not both.`,
     );
   }
-  if (set.length === 0 && unset.length === 0 && !iconOverride && !folderLayout) {
+  const { propertyLayout } = parsed.data;
+  if (propertyLayout && !UUIDV7_PATTERN.test(propertyLayout.id)) {
+    throw new SettingsError(
+      "invalid-edit",
+      `propertyLayout.id: "${propertyLayout.id}" isn't a page ID.`,
+    );
+  }
+  if (
+    propertyLayout &&
+    (set.some(([key]) => key === PROPERTY_LAYOUTS_KEY) || unset.includes(PROPERTY_LAYOUTS_KEY))
+  ) {
+    throw new SettingsError(
+      "invalid-edit",
+      `Send either propertyLayout or ${PROPERTY_LAYOUTS_KEY} in set or unset, not both.`,
+    );
+  }
+  const single = iconOverride ?? folderLayout ?? propertyLayout;
+  if (set.length === 0 && unset.length === 0 && !single) {
     throw new SettingsError("invalid-edit", "Nothing to change.");
   }
   const { client } = parsed.data;
   const edit: SettingsEdit = { set, unset };
   if (iconOverride) edit.iconOverride = iconOverride;
   if (folderLayout) edit.folderLayout = folderLayout;
+  if (propertyLayout) edit.propertyLayout = propertyLayout;
   if (client) edit.client = client;
   return edit;
 }

@@ -1,8 +1,10 @@
-import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { NidoSettings } from "@nido/core/settings-contract";
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { Button } from "@nido/ui";
 import { defaultSize, isSize } from "@nido/ui/style-templates";
 import { SettingsContext } from "@/settings/settings-context";
+import { demoItem } from "../../../.storybook/demo-items";
 import { withConnection } from "../../../.storybook/settings-state";
 import { version } from "../../../package.json";
 import { useOpenSettingsWindow } from "./settings-window-context";
@@ -28,7 +30,7 @@ const meta = {
       story: { inline: false, iframeHeight: 720 },
       description: {
         component:
-          "The Settings window, built on the shadcn Dialog: a fixed-size modal that dims and blocks the app, takes focus on open, keeps it inside, and closes with Esc, Close or a click on the backdrop, returning focus to where it was. Opens with Ctrl+, or Cmd+, and from the workspace sidebar's Settings entry. It opens on the category this browser showed last, or on General the first time. On a phone it fills the screen and shows one thing at a time: first the list of categories under the same group labels, with an arrow on each row, then the chosen category's page, with a back arrow to the list and the close button beside its title; focus goes to the back arrow when a page opens and to the category's row when the list comes back, and Escape closes the window from either. From a tablet's width up it's as described here. The sidebar scrolls independently of the page. The groups are App (General, Devices), Workspace (Appearance, Editor), Content (Files), Features (Explorer, Pages, Chats), and Help (About). Choose a section under the selected category to scroll to it. Scrolling is instant when reduced motion is on. Devices has two sections, Signed-in devices and Automatic sign-out. Appearance has these sections: Theme; Style, with a card for each style template; Surfaces, with the Surface style choice; Icons, with a group per icon pack and its icon overrides, where the interface icon overrides list starts collapsed; Notifications, with the Notification position choice; Maximize; and Layout. Editor has four sections: Tabs, with the Open items in new tabs switch, All tabs and Current tab and hover as the choices for Close buttons on tabs, Most recent and Row order as the choices for Tab shown after closing and Tab switching order, and the Open tab limit as a number field in tabs with its note; Contents mode, with Grid and List as Layout's choices and its note, and Reset selections beside the note once a folder has its own layout; Source mode, with the two size limits as number fields in MB; and Preview mode, with a Controls heading over the preview controls' position, layout, idle hiding, hide delay and the Preview controls checklists, a Display heading over Preview background, Preview edge, Opening zoom, Zoom steps, Mouse wheel, Mouse double-click and Animate zoom, an Images and SVGs heading over Show pixels when zoomed in and Transparent images, an HTML heading over Run scripts and Block scripts as the choices for scripts in HTML files, a PDFs heading over PDF pages in dark themes, and a Video and audio heading over the Autoplay videos and Loop video and audio switches, the Audio timeline choice, the Waveform limit field in minutes, the Audio artwork choice, and the Audio details limit and Cover art limit fields in MB. Files has three sections: Hidden files, with two switches and the Other hidden files pattern list; Names, with Ask every time, Keep both and Replace (existing item goes to trash) as the choices for Duplicate names; and Trash, with Time in trash. Explorer has one section, Sorting: Sort by, Order and Folders as three setting rows. Pages has three: Pages list, with Sort by and Order rows; Page mode, with the block limit as a number field, then the Check spelling and Column padding switches; and Folder names. Word separator offers Dash (trip-plan), Underscore (trip_plan), Period (trip.plan), and Space (trip plan). Capitalization offers Lowercase (iphone) and Keep capitals (iPhone). A footer under each page that has settings (not under the sidebar) says once that changes are saved automatically and applied instantly; About, and General while it has none, have no footer.",
+          "The Settings window, built on the shadcn Dialog: a fixed-size modal that dims and blocks the app, takes focus on open, keeps it inside, and closes with Esc, Close or a click on the backdrop, returning focus to where it was. Opens with Ctrl+, or Cmd+, and from the workspace sidebar's Settings entry. It opens on the category this browser showed last, or on General the first time. On a phone it fills the screen and shows one thing at a time: first the list of categories under the same group labels, with an arrow on each row, then the chosen category's page, with a back arrow to the list and the close button beside its title; focus goes to the back arrow when a page opens and to the category's row when the list comes back, and Escape closes the window from either. From a tablet's width up it's as described here. The sidebar scrolls independently of the page. The groups are App (General, Devices), Workspace (Appearance, Editor), Content (Files), Features (Explorer, Pages, Chats), and Help (About). Choose a section under the selected category to scroll to it. Scrolling is instant when reduced motion is on. Devices has two sections, Signed-in devices and Automatic sign-out. Appearance has these sections: Theme; Style, with a card for each style template; Surfaces, with the Surface style choice; Icons, with a group per icon pack and its icon overrides, where the interface icon overrides list starts collapsed; Notifications, with the Notification position choice; Maximize; and Layout. Editor has four sections: Tabs, with the Open items in new tabs switch, All tabs and Current tab and hover as the choices for Close buttons on tabs, Most recent and Row order as the choices for Tab shown after closing and Tab switching order, and the Open tab limit as a number field in tabs with its note; Contents mode, with Grid and List as Layout's choices and its note, and Reset selections beside the note once a folder has its own layout; Source mode, with the two size limits as number fields in MB; and Preview mode, with a Controls heading over the preview controls' position, layout, idle hiding, hide delay and the Preview controls checklists, a Display heading over Preview background, Preview edge, Opening zoom, Zoom steps, Mouse wheel, Mouse double-click and Animate zoom, an Images and SVGs heading over Show pixels when zoomed in and Transparent images, an HTML heading over Run scripts and Block scripts as the choices for scripts in HTML files, a PDFs heading over PDF pages in dark themes, and a Video and audio heading over the Autoplay videos and Loop video and audio switches, the Audio timeline choice, the Waveform limit field in minutes, the Audio artwork choice, and the Audio details limit and Cover art limit fields in MB. Files has three sections: Hidden files, with two switches and the Other hidden files pattern list; Names, with Ask every time, Keep both and Replace (existing item goes to trash) as the choices for Duplicate names; and Trash, with Time in trash. Explorer has one section, Sorting: Sort by, Order and Folders as three setting rows. Pages has three: Pages list, with Sort by and Order rows; Page mode, with the block limit as a number field, the Property layout dropdown with its note, and Reset selections once a page has its own layout, then the Check spelling and Column padding switches; and Folder names. Word separator offers Dash (trip-plan), Underscore (trip_plan), Period (trip.plan), and Space (trip plan). Capitalization offers Lowercase (iphone) and Keep capitals (iPhone). A footer under each page that has settings (not under the sidebar) says once that changes are saved automatically and applied instantly; About, and General while it has none, have no footer.",
       },
     },
   },
@@ -293,30 +295,34 @@ export const Editor: Story = {
   },
 };
 
+/** The settings of someone who chose layouts for single folders or pages. */
+const withOwnLayouts =
+  (own: Partial<NidoSettings>): Decorator =>
+  (Story) => (
+    <SettingsContext.Provider
+      value={{
+        connection: "live",
+        ready: true,
+        snapshot: {
+          status: "ok",
+          revision: "0".repeat(64),
+          client: "web",
+          values: { ...DEFAULT_SETTING_VALUES, ...own },
+          sources: DEFAULT_SETTING_SOURCES,
+          issues: [],
+        },
+      }}
+    >
+      <Story />
+    </SettingsContext.Provider>
+  );
+
 /** On desktop, Reset selections sits beside the layout note, vertically centered. */
 export const EditorWithFolderLayouts: Story = {
   decorators: [
-    (Story) => (
-      <SettingsContext.Provider
-        value={{
-          connection: "live",
-          ready: true,
-          snapshot: {
-            status: "ok",
-            revision: "0".repeat(64),
-            client: "web",
-            values: {
-              ...DEFAULT_SETTING_VALUES,
-              "contents.folderLayouts": { "01900000-0000-7000-8000-0000000000ff": "list" },
-            },
-            sources: { ...DEFAULT_SETTING_SOURCES, "contents.folderLayouts": "file" },
-            issues: [],
-          },
-        }}
-      >
-        <Story />
-      </SettingsContext.Provider>
-    ),
+    withOwnLayouts({
+      "contents.folderLayouts": { "01900000-0000-7000-8000-0000000000ff": "list" },
+    }),
   ],
   play: async () => {
     const dialog = within(document.body).getByRole("dialog", { name: "Settings" });
@@ -331,6 +337,26 @@ export const EditorWithFolderLayouts: Story = {
     await expect(reset.left).toBeGreaterThan(note.right);
     const offCenter = note.top + note.height / 2 - (reset.top + reset.height / 2);
     await expect(Math.abs(offCenter)).toBeLessThanOrEqual(1);
+  },
+};
+
+/** Pages with their own property layout have Reset selections too, below Property layout's note. */
+export const PagesWithOwnLayouts: Story = {
+  decorators: [
+    withOwnLayouts({
+      "pages.ownPropertyLayouts": {
+        [demoItem("areas/health").id ?? ""]: "compact",
+        [demoItem("projects/general-project").id ?? ""]: "minimized",
+      },
+    }),
+  ],
+  play: async () => {
+    const dialog = within(document.body).getByRole("dialog", { name: "Settings" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Pages" }));
+    const mode = await within(dialog).findByRole("region", { name: "Page mode" });
+    const reset = within(mode).getByRole("button", { name: "Reset selections" });
+    reset.scrollIntoView({ block: "center" });
+    await expect(reset).toBeVisible();
   },
 };
 
@@ -426,6 +452,9 @@ export const Features: Story = {
     await expect(within(list).queryByRole("combobox", { name: "Folders" })).toBeNull();
     const mode = await within(dialog).findByRole("region", { name: "Page mode" });
     await expect(within(mode).getByRole("spinbutton", { name: "Warning limit" })).toHaveValue(2000);
+    await expect(within(mode).getByRole("combobox", { name: "Property layout" })).toHaveTextContent(
+      "Full",
+    );
     await expect(within(mode).getByRole("switch", { name: "Check spelling" })).toBeChecked();
     const names = await within(dialog).findByRole("region", { name: "Folder names" });
     await expect(within(names).getByRole("combobox", { name: "Word separator" })).toHaveTextContent(

@@ -25,6 +25,7 @@ import {
   BUNDLED_THEME_IDS,
   COLOR_THEME_CHOICES,
   CONTENTS_LAYOUT_VALUES,
+  PROPERTY_LAYOUT_VALUES,
   DUPLICATE_NAMES_VALUES,
   DEFAULT_HIDDEN_PATTERNS,
   hidePatternProblem,
@@ -164,6 +165,7 @@ const PanelLayoutSchema = z
 const SizeInMBSchema = z.number().positive();
 
 const ContentsLayoutSchema = z.enum(CONTENTS_LAYOUT_VALUES);
+const PropertyLayoutSchema = z.enum(PROPERTY_LAYOUT_VALUES);
 
 /** The buttons an image's or SVG's preview controls show besides those always shown. */
 const ImageControlsSchema = z.array(z.enum(IMAGE_CONTROL_IDS));
@@ -551,6 +553,15 @@ const settingsShape = {
     .min(0)
     .default(2000)
     .describe("Ask before opening a page with more blocks than this. 0 never asks."),
+  "pages.propertyLayout": PropertyLayoutSchema.default("full").describe(
+    "How properties appear below a page's title, unless the page has its own layout in pages.ownPropertyLayouts: a row for each (full), one row of values (compact), only their heading (minimized), or not at all (hidden).",
+  ),
+  "pages.ownPropertyLayouts": z
+    .record(z.string().regex(UUIDV7_PATTERN), PropertyLayoutSchema)
+    .default({})
+    .describe(
+      "Pages with their own property layout, chosen on the page: the page's item ID, and full, compact, minimized, or hidden. These pages don't follow pages.propertyLayout.",
+    ),
   "pages.checkSpelling": z
     .boolean()
     .default(true)

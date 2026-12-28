@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ResetPageLayouts } from "./ResetLayouts";
 import {
   pageHasSettings,
   settingsCategory,
@@ -227,6 +228,7 @@ describe("the Features categories", () => {
         "Page mode",
         [
           { kind: "number", setting: "pages.warnAboveBlocks" },
+          { kind: "setting", setting: "pages.propertyLayout", NoteAction: ResetPageLayouts },
           { kind: "switch", setting: "pages.checkSpelling" },
           { kind: "switch", setting: "editor.tableColumnPadding" },
         ],

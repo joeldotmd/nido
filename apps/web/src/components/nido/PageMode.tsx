@@ -26,7 +26,9 @@ import { usePlaceholders } from "./page-loading";
 import { PageHeading } from "./PageHeading";
 import { PageIssues } from "./PageIssues";
 import { PageProperties } from "./properties/PageProperties";
+import { PropertyLayoutMenu } from "./properties/PropertyLayoutMenu";
 import { usePageProperties } from "./properties/use-page-properties";
+import { usePropertyLayout } from "./properties/use-property-layout";
 import { useTrashedPlace } from "./trash/trashed-place";
 import { holdsItems } from "./upload/picked-files";
 import { UploadDropOverlay } from "./upload/UploadDropOverlay";
@@ -67,12 +69,13 @@ function PageContent({
 
 /**
  * When a page has a title, it appears above the text, in `PageTitleField`, with its properties
- * under it. The page's text is typed in and saved as it changes, unless Nido can't write the file.
- * `title` is the name a failed save's toast gives it. While `item` is null, the page's shape shows
- * from what's `known`. A page with more blocks than `pages.warnAboveBlocks` waits for Open anyway
- * or opens in Source; without settings, or at 0, none waits. Files dropped on it upload into its
- * folder and don't change it; `scrollRef` is the scrolling element the highlight covers. A trashed
- * Page, and one deleted while it was open, are only shown: nothing typed, saved or dropped.
+ * under it, or a button beside it while they're hidden. The page's text is typed in and saved as it
+ * changes, unless Nido can't write the file. `title` is the name a failed save's toast gives it.
+ * While `item` is null, the page's shape shows from what's `known`. A page with more blocks than
+ * `pages.warnAboveBlocks` waits for Open anyway or opens in Source; without settings, or at 0, none
+ * waits. Files dropped on it upload into its folder and don't change it; `scrollRef` is the
+ * scrolling element the highlight covers. A trashed Page, and one deleted while it was open, are
+ * only shown: nothing typed, saved or dropped.
  */
 export function PageMode({
   item,
@@ -113,6 +116,7 @@ export function PageMode({
   // with the text, so the page shows both at once; once it shows, a later read leaves it.
   const propertiesAt = item?.title == null || trashed !== null || kept ? null : item.path;
   const properties = usePageProperties(nest.id, item?.id ?? null, propertiesAt);
+  const propertyLayout = usePropertyLayout(item);
   const loading = item === null || read.isPending || readsOwn || properties.isPending;
   const { isFetching, refetch } = read;
   useEffect(() => {
@@ -130,20 +134,43 @@ export function PageMode({
   const placeholders = usePlaceholders(loading);
   const largePage = useLargePage(item, failed ? undefined : read.data, onModeChange);
 
+  const { layout, choose, toggle, movesFocus } = propertyLayout;
+  const showsProperties = !loading && !failed && propertiesAt !== null;
   const top =
     item?.title == null ? null : (
-      <PageHeading item={{ ...item, title: item.title }} writable={read.data?.writable !== false} />
+      <PageHeading
+        item={{ ...item, title: item.title }}
+        writable={read.data?.writable !== false}
+        end={
+          showsProperties && properties.data && layout === "hidden" ? (
+            <PropertyLayoutMenu
+              layout={layout}
+              icon="ui.property.layout-full"
+              align="end"
+              movesFocus={movesFocus}
+              className="mt-1 max-sm:-mt-0.5 max-sm:-mr-2.5"
+              onLayout={choose}
+            />
+          ) : null
+        }
+      />
     );
   const area =
     // A page that can't be read says so itself.
-    item?.title == null || loading || failed || propertiesAt === null ? null : properties.data ? (
-      <PageProperties
-        // Each page has its own, with what was opened or typed there.
-        key={item.id ?? item.path}
-        page={{ ...placeOf(item), title: item.title }}
-        read={properties.data}
-        editable={read.data?.writable !== false}
-      />
+    item?.title == null || !showsProperties ? null : properties.data ? (
+      layout === "hidden" ? null : (
+        <PageProperties
+          // Each page has its own, with what was opened or typed there.
+          key={item.id ?? item.path}
+          page={{ ...placeOf(item), title: item.title }}
+          read={properties.data}
+          editable={read.data?.writable !== false}
+          layout={layout}
+          movesFocus={movesFocus}
+          onLayout={choose}
+          onToggle={toggle}
+        />
+      )
     ) : properties.error ? (
       <LoadError
         subject="Page properties"

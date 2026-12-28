@@ -75,6 +75,29 @@ describe("validateSettingsEdit", () => {
     ).toBe("Send either folderLayout or contents.folderLayouts in set or unset, not both.");
   });
 
+  test("checks one page's property layout: its ID, and one of the layouts or null", () => {
+    const id = "01900000-0000-7000-8000-000000000001";
+    expect(validateSettingsEdit({ propertyLayout: { id, layout: "compact" } })).toEqual({
+      set: [],
+      unset: [],
+      propertyLayout: { id, layout: "compact" },
+    });
+    expect(validateSettingsEdit({ propertyLayout: { id, layout: null } }).propertyLayout).toEqual({
+      id,
+      layout: null,
+    });
+    expect(editError({ propertyLayout: { id: "tasks", layout: "full" } })).toBe(
+      'propertyLayout.id: "tasks" isn\'t a page ID.',
+    );
+    expect(editError({ propertyLayout: { id, layout: "grid" } })).toStartWith("Send ");
+    expect(
+      editError({
+        propertyLayout: { id, layout: "full" },
+        set: { "pages.ownPropertyLayouts": {} },
+      }),
+    ).toBe("Send either propertyLayout or pages.ownPropertyLayouts in set or unset, not both.");
+  });
+
   test("checks one icon override: a known role to set, any role ID to remove", () => {
     const house = { library: "lucide", name: "Home" } as const;
     expect(
