@@ -87,7 +87,7 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
   });
   const speechProcess = new SpeechProcess({
     model: () => speech.inUse(),
-    log: options.log ?? logLine,
+    log,
   });
   // The lock is held, so no install runs: an install's temporary folder here is from one that
   // stopped part way.

@@ -141,10 +141,7 @@ export class SpeechInstalls {
   async install(id: string): Promise<void> {
     this.#entry(id);
     if (this.#platform === null) {
-      throw new ChatsRequestError(
-        "speech-not-supported",
-        "Dictation isn't supported on this computer.",
-      );
+      throw new ChatsRequestError("speech-not-supported", "Dictation isn't supported.");
     }
     if (this.#running.has(id) || (await this.installed(id))) return;
     const hasRuntime = await isFolder(this.#runtimeFolder());
@@ -351,10 +348,7 @@ export class SpeechInstalls {
   #entry(id: string): SpeechCatalog[string] {
     const entry = Object.hasOwn(this.#models, id) ? this.#models[id] : undefined;
     if (!entry) {
-      throw new ChatsRequestError(
-        "speech-model-not-found",
-        `Dictation has no speech model "${id}".`,
-      );
+      throw new ChatsRequestError("speech-model-not-found", "Speech model not found.");
     }
     return entry;
   }

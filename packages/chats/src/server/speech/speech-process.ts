@@ -23,13 +23,16 @@ export const longestClipSeconds = 60;
 
 export type SpeechErrorKind = "not-installed" | "not-enough-memory" | "stopped" | "failed";
 
+const speechErrorMessages = {
+  "not-installed": "Speech model not installed.",
+  "not-enough-memory": "Not enough memory.",
+  stopped: "Dictation stopped.",
+  failed: "Transcription failed.",
+};
+
 export class SpeechError extends Error {
   constructor(readonly kind: SpeechErrorKind) {
-    super(
-      kind === "not-enough-memory"
-        ? "There isn't enough free memory for dictation."
-        : "Unable to turn the sound into text.",
-    );
+    super(speechErrorMessages[kind]);
     this.name = "SpeechError";
   }
 }

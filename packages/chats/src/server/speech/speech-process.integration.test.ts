@@ -114,17 +114,23 @@ test("refuses to start after shutdown or without a model or enough memory", asyn
       () => null,
       (error: unknown) => error,
     );
-  expect(await kind(speech({ model: async () => null }))).toMatchObject({ kind: "not-installed" });
+  expect(await kind(speech({ model: async () => null }))).toMatchObject({
+    kind: "not-installed",
+    message: "Speech model not installed.",
+  });
   const low = speech({ availableMemory: async () => 1_499_999_999 });
   expect(await kind(low)).toMatchObject({
     kind: "not-enough-memory",
-    message: "There isn't enough free memory for dictation.",
+    message: "Not enough memory.",
   });
   expect(low.pid).toBeNull();
   expect(await kind(speech({ availableMemory: async () => 1_500_000_000 }))).toBeNull();
   const closed = speech();
   await closed.close();
-  expect(await kind(closed)).toMatchObject({ kind: "stopped" });
+  expect(await kind(closed)).toMatchObject({
+    kind: "stopped",
+    message: "Dictation stopped.",
+  });
 });
 
 test("exits when the parent process is killed", async () => {
@@ -171,7 +177,7 @@ test("reads available memory on Linux and Windows and skips macOS", async () => 
 
 test("kills the process on timeout and starts a new one for the next clip", async () => {
   const events: EngineLogEvent[] = [];
-  const process = speech({ answerMs: 300, log: (event) => events.push(event) });
+  const process = speech({ answerMs: 2_000, log: (event) => events.push(event) });
   await process.start();
   const pid = process.pid!;
   const stuck = await Promise.allSettled([
