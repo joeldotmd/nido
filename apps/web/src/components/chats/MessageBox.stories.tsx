@@ -664,7 +664,10 @@ function BoxWithDictation({
           cancel: async () => {},
         },
         microphoneProblem: () => null,
-        openMicrophone: async () => ({ stop: async () => {}, level: () => 0.8 }),
+        openMicrophone: async ({ onLost }) => {
+          loseMicrophone = onLost;
+          return { stop: async () => {}, level: () => 0.8 };
+        },
         onEnd: (words) => setText((before) => joinWords(before, words)),
         onChange: () => listeners.forEach((listener) => listener()),
       }),
@@ -752,6 +755,7 @@ export const SendDictation: Story = {
 };
 
 let lastWords = Promise.withResolvers<void>();
+let loseMicrophone = () => {};
 /** Tap Send twice after Stop dictating. The whole message goes out once the last words arrive. */
 export const SendWaitsForLastWords: Story = {
   args: { text: "Read my notes" },
@@ -776,6 +780,27 @@ export const SendWaitsForLastWords: Story = {
     lastWords.resolve();
     await waitFor(() => expect(args.onSend).toHaveBeenCalledOnce());
     await expect(await canvas.findByRole("textbox")).toHaveValue("Read my notes from this week");
+  },
+};
+
+/**
+ * Tap Send after the microphone disconnects. A spinner appears until the last words
+ * arrive, then Chats sends the message once and clears “Microphone disconnected.”
+ */
+export const SendAfterMicrophoneDisconnects: Story = {
+  ...SendWaitsForLastWords,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Dictate" }));
+    await canvas.findByRole("button", { name: "Stop dictating" });
+    loseMicrophone();
+    const send = canvas.getByRole("button", { name: "Send" });
+    await userEvent.click(send);
+    await expect(send).toHaveAttribute("aria-busy", "true");
+    await expect(args.onSend).not.toHaveBeenCalled();
+    lastWords.resolve();
+    await waitFor(() => expect(args.onSend).toHaveBeenCalledOnce());
+    await waitFor(() => expect(canvas.queryByText("Microphone disconnected.")).toBeNull());
   },
 };
 

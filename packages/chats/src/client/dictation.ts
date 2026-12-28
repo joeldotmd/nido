@@ -54,6 +54,8 @@ type Run = {
   opening: Promise<void>;
   pieces: Int16Array<ArrayBuffer>[];
   sending: Promise<void> | null;
+  /** Stop dictating, Send, and a microphone disconnect share one wait for the last words. */
+  ending: Promise<string | null> | null;
 };
 
 const idle: DictationState = { phase: "idle", text: "", late: false, problem: null };
@@ -84,6 +86,7 @@ export class Dictation {
       opening: Promise.resolve(),
       pieces: [],
       sending: null,
+      ending: null,
     };
     this.#run = run;
     this.#set({ ...idle, phase: "asking" });
@@ -93,17 +96,23 @@ export class Dictation {
 
   /**
    * Waits for the model and returns the text through the last recorded sample.
-   * Returns null on failure or discard, or if dictation is already ending or idle.
+   * If dictation is already ending, returns the same pending result.
+   * Returns null on failure or discard, or when idle.
    */
   async stop(): Promise<string | null> {
     const run = this.#run;
-    if (!run || this.#state.phase === "finishing") return null;
+    if (!run) return null;
+    if (run.ending) return run.ending;
     // Before the microphone opens, there's no recording to finish.
     if (!run.mic) return this.#end(run, null);
     return this.#finish(run, null);
   }
 
-  async #finish(run: Run, problem: DictationProblem | null): Promise<string | null> {
+  #finish(run: Run, problem: DictationProblem | null): Promise<string | null> {
+    return (run.ending ??= this.#lastWords(run, problem));
+  }
+
+  async #lastWords(run: Run, problem: DictationProblem | null): Promise<string | null> {
     this.#set({ phase: "finishing" });
     await run.mic?.stop();
     await run.opening;
@@ -133,7 +142,7 @@ export class Dictation {
       const mic = await this.options.openMicrophone({
         onSound: (piece) => this.#hear(run, piece),
         onLost: () => {
-          if (this.#run !== run || this.#state.phase === "finishing") return;
+          if (this.#run !== run || run.ending) return;
           // Transcribe the words since the last pause before reporting the disconnect.
           if (run.mic) void this.#finish(run, { kind: "microphone-lost" });
           else this.#end(run, { kind: "microphone-lost" });

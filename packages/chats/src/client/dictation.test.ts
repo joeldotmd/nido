@@ -183,6 +183,19 @@ test("keeps the text so far and reports why dictation stopped", async () => {
   expect(slow.calls).toEqual(["mic off", "cancel s"]);
 });
 
+test("returns the full text to both stop calls after the microphone disconnects", async () => {
+  const lost = await listening();
+  lost.speak();
+  lost.lose();
+  const sent = lost.dictation.stop();
+  const again = lost.dictation.stop();
+  lost.sent[0]!.answer.resolve({ text: "Before" });
+  expect(await sent).toBe("Before the end.");
+  expect(await again).toBe("Before the end.");
+  expect(lost.ended).toEqual(["Before the end."]);
+  expect(lost.dictation.state.problem).toEqual({ kind: "microphone-lost" });
+});
+
 test("closes the session when microphone access is denied", async () => {
   const { dictation, session, permission, calls } = setUp();
   void dictation.start();

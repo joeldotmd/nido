@@ -13,6 +13,7 @@ import {
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -70,8 +71,9 @@ const doubleClickMs = 500;
  * replace the usual buttons, including Stop for the agent. Its keyboard shortcut still works.
  * Stop dictating keeps the words in the draft. Discard dictation restores the original draft.
  * If transcription takes over 1s, three gray dots pulse after the last words.
- * You can tap Send at any time, even after Stop dictating. A spinner replaces the arrow
- * until the last words arrive, then the whole message goes out once. Discard dictation
+ * You can tap Send even after Stop dictating or a microphone disconnect. A spinner
+ * replaces the arrow until the last words arrive. Chats sends the whole message once
+ * and clears the disconnect notice on success. Discard dictation
  * cancels the send while you wait. If transcription fails, the box keeps the text and
  * shows why nothing was sent.
  *
@@ -198,14 +200,12 @@ export function MessageBox({
   // would undo itself.
   const switchedAt = useRef(-Infinity);
   const wasDictating = useRef(false);
-  const lastWords = useRef<Promise<string | null> | null>(null);
   const [sendWaits, setSendWaits] = useState(false);
   useEffect(() => {
     if (wasDictating.current === dictating) return;
     wasDictating.current = dictating;
     switchedAt.current = performance.now();
     if (dictating) return setDictated(true);
-    lastWords.current = null;
     setSendWaits(false);
     // On touch screens, return focus to Dictate so the keyboard stays closed.
     if (document.activeElement !== document.body) return;
@@ -216,6 +216,11 @@ export function MessageBox({
   const dictationProblem = dictation?.state.problem ?? null;
   // Hide this error after a successful send. A new error can have the same message.
   const [pastProblem, setPastProblem] = useState<typeof dictationProblem>(null);
+  // A problem can appear after you tap Send, so read the latest one when the send succeeds.
+  const latestProblem = useRef(dictationProblem);
+  useLayoutEffect(() => {
+    latestProblem.current = dictationProblem;
+  }, [dictationProblem]);
   const dictationLines =
     dictationProblem === null || dictationProblem === pastProblem
       ? null
@@ -224,13 +229,11 @@ export function MessageBox({
   const send = () => {
     if (!sendOff) deliver();
   };
-  /** Stop dictating and Send share one wait for the last words, so Send also works after Stop. */
-  const finishDictation = (box: BoxDictation) => (lastWords.current ??= box.finish());
   const sendDictated = (box: BoxDictation) => {
     sendClickedAt.current = performance.now();
     if (sendWaits) return;
     setSendWaits(true);
-    void finishDictation(box).then((said) => {
+    void box.finish().then((said) => {
       if (said === null) return setSendWaits(false);
       if (joinWords(text, said).trim() !== "" || hasFiles) deliver();
     });
@@ -242,7 +245,7 @@ export function MessageBox({
       () => {
         sending.current = false;
         setFailure(null);
-        setPastProblem(dictationProblem);
+        setPastProblem(latestProblem.current);
       },
       (error: unknown) => {
         sending.current = false;
@@ -316,7 +319,7 @@ export function MessageBox({
             textClassName={fieldClassName}
             textStyle={phoneTextLimit(covered)}
             onStop={() => {
-              if (settled()) void finishDictation(dictation);
+              if (settled()) void dictation.finish();
             }}
             sending={sendWaits}
             onSend={() => sendDictated(dictation)}
