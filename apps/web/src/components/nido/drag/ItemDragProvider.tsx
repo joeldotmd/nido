@@ -1,0 +1,336 @@
+import { PointerActivationConstraints, PreventSelection } from "@dnd-kit/dom";
+import {
+  DragDropProvider,
+  PointerSensor,
+  useDragDropManager,
+  useDragDropMonitor,
+  useDraggable,
+} from "@dnd-kit/react";
+import type { ItemSummary } from "@nido/core/content-contract";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { canDropInto, isAtOrInside } from "@/lib/nest-path";
+import { useSettings } from "@/settings/settings-context";
+import { isNestTop } from "../move/move-actions";
+import { isMacPlatform } from "../use-show-hidden";
+import { useWorkspace } from "../workspace-context";
+import { DragLabel, placeDragLabel } from "./DragLabel";
+import { useHoverOpen } from "./drop-spot";
+import { useEdgeScroll } from "./edge-scroll";
+import { ItemDragsContext, type DragList, type ItemDrags, type ListRows } from "./item-drags";
+import type { ItemDrop } from "./use-move-dropped";
+
+/** The distance in pixels the mouse or pen must move before a drag starts. */
+const DRAG_DISTANCE = 5;
+
+/** Each list checks whether a drag can start where the user pressed. */
+type ListData = { press(event: PointerEvent): boolean };
+
+// Use dnd-kit for pointer tracking and text selection. Keep the existing keyboard controls and
+// screen reader labels so Enter still opens a row. The sidebar handles scrolling and the cursor for
+// both item drags and uploads.
+const SENSORS = [
+  PointerSensor.configure({
+    activationConstraints: () => [
+      new PointerActivationConstraints.Distance({ value: DRAG_DISTANCE }),
+    ],
+    preventActivation: (event, source) => !(source.data as ListData).press(event),
+  }),
+];
+const PLUGINS = [PreventSelection];
+
+/**
+ * One provider tracks mouse and pen drags across Explorer and Pages, even when the source row scrolls out
+ * of view. It calls `onDrop` only for a valid folder. Escape, loss of window focus, or removing a
+ * list cancels the drag. Turning off `files.dragAndDrop` also cancels it and prevents new drags.
+ */
+export function ItemDragProvider({
+  onDrop,
+  children,
+}: {
+  onDrop(drop: ItemDrop): void;
+  children: ReactNode;
+}) {
+  return (
+    <DragDropProvider sensors={SENSORS} plugins={PLUGINS}>
+      <Drags onDrop={onDrop}>{children}</Drags>
+    </DragDropProvider>
+  );
+}
+
+type AddedList = { list: DragList; element: HTMLElement; rows(): ListRows };
+
+/** The source item, its list, and whether its row had focus when the drag started. */
+type Dragging = { item: ItemSummary; list: DragList; focused: boolean };
+
+function Drags({ onDrop, children }: { onDrop(drop: ItemDrop): void; children: ReactNode }) {
+  const { nest } = useWorkspace();
+  const { snapshot } = useSettings();
+  const enabled = snapshot?.values["files.dragAndDrop"] ?? true;
+  const manager = useDragDropManager();
+  const [lists, setLists] = useState<readonly AddedList[]>([]);
+  const listsNow = useRef(lists);
+  listsNow.current = lists;
+  const [dragged, setDragged] = useState<Dragging | null>(null);
+  const [target, setTarget] = useState<ItemDrags["target"]>(null);
+  // Event handlers need the current drag and target before React renders again.
+  const dragging = useRef<Dragging | null>(null);
+  const targetNow = useRef<ItemDrags["target"]>(null);
+  const pressed = useRef<Dragging | null>(null);
+  const pointer = useRef({ x: 0, y: 0 });
+  const label = useRef<HTMLDivElement>(null);
+  const drawn = useRef(0);
+  const drop = useRef(onDrop);
+  drop.current = onDrop;
+  const hover = useHoverOpen();
+
+  /** Finds the list under the pointer and the drop destination within it, if any. */
+  const spotUnderPointer = useCallback(() => {
+    const element = document.elementFromPoint(pointer.current.x, pointer.current.y);
+    const added = element && listsNow.current.find((one) => one.element.contains(element));
+    return added ? { added, spot: added.rows().spotAt(element) } : null;
+  }, []);
+
+  /**
+   * Update the drop target only when the pointer moves or the list scrolls. If another change
+   * shifts the rows under a stationary pointer, keep the highlighted folder as the destination.
+   */
+  const look = useCallback(() => {
+    const drag = dragging.current;
+    if (!drag) return;
+    const under = spotUnderPointer();
+    if (under) scroll.at(under.added.element, pointer.current.y, under.added.rows().rowHeight);
+    else scroll.stop();
+    const spot = under?.spot ?? null;
+    // Keep the dragged folder closed because it can’t be dropped inside itself.
+    hover.over(spot?.open && !isAtOrInside(spot.open.path, drag.item.path) ? spot.open : undefined);
+    const next =
+      under && spot && canDropInto(drag.item.path, spot.folder.path)
+        ? { folder: spot.folder, list: under.added.list }
+        : null;
+    targetNow.current = next;
+    setTarget((current) =>
+      current?.list === next?.list && current?.folder.path === next?.folder.path ? current : next,
+    );
+  }, [hover, spotUnderPointer]);
+  // Restart the hover timer on each scroll step so folders passing under the pointer stay closed.
+  const onScrolled = useCallback(() => {
+    hover.stop();
+    look();
+    // Check again on the next frame, after the list renders the newly visible rows.
+    cancelAnimationFrame(drawn.current);
+    drawn.current = requestAnimationFrame(look);
+  }, [hover, look]);
+  useEffect(() => () => cancelAnimationFrame(drawn.current), []);
+  const scroll = useEdgeScroll(onScrolled);
+
+  const cancel = useCallback(() => {
+    if (dragging.current) void manager?.actions.stop({ canceled: true });
+  }, [manager]);
+
+  useDragDropMonitor(
+    useMemo(
+      () => ({
+        onBeforeDragStart(event) {
+          const from = event.operation.activatorEvent;
+          if (!pressed.current) return event.preventDefault();
+          if (from instanceof PointerEvent) pointer.current = { x: from.clientX, y: from.clientY };
+          dragging.current = pressed.current;
+          setDragged(dragging.current);
+          look();
+        },
+        onDragMove(event) {
+          const move = event.nativeEvent;
+          if (!(move instanceof PointerEvent)) return;
+          // The window can miss the release event if the user releases the mouse button or lifts
+          // the pen outside it.
+          if (move.buttons === 0) return cancel();
+          if (move.clientX === pointer.current.x && move.clientY === pointer.current.y) return;
+          pointer.current = { x: move.clientX, y: move.clientY };
+          placeDragLabel(label.current, pointer.current);
+          look();
+        },
+        onDragEnd(event) {
+          const drag = dragging.current;
+          const up = event.nativeEvent;
+          // Check the drop target again only if the pointer moved since the last drag event.
+          if (
+            drag &&
+            !event.canceled &&
+            up instanceof PointerEvent &&
+            (up.clientX !== pointer.current.x || up.clientY !== pointer.current.y)
+          ) {
+            pointer.current = { x: up.clientX, y: up.clientY };
+            look();
+          }
+          const target = targetNow.current;
+          dragging.current = null;
+          pressed.current = null;
+          targetNow.current = null;
+          hover.stop();
+          scroll.stop();
+          setDragged(null);
+          setTarget(null);
+          if (!drag || event.canceled || !target) return;
+          drop.current({ item: drag.item, focused: drag.focused, ...target });
+        },
+      }),
+      [cancel, hover, look, scroll],
+    ),
+  );
+  // Position the label before the first paint so it won’t flash in the corner.
+  useLayoutEffect(() => {
+    if (dragged) placeDragLabel(label.current, pointer.current);
+  }, [dragged]);
+
+  useEffect(() => {
+    if (!dragged) return;
+    // Handle Escape first so canceling a drag leaves panels and dialogs open.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    window.addEventListener("blur", cancel);
+    // Scroll events don’t bubble. Listen during capture to catch scrolling in any list.
+    document.addEventListener("scroll", onScrolled, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("scroll", onScrolled, { capture: true });
+    };
+  }, [dragged, cancel, onScrolled]);
+
+  // Set the cursor for the whole window, including controls with their own cursor styles.
+  const shape = dragged ? (target ? "takes" : "refuses") : null;
+  useLayoutEffect(() => {
+    if (shape === null) return;
+    document.documentElement.dataset.itemDrag = shape;
+    return () => {
+      delete document.documentElement.dataset.itemDrag;
+    };
+  }, [shape]);
+
+  // Cancel the drag when the Nest or drag setting changes.
+  useEffect(() => cancel, [cancel, nest.id, enabled]);
+
+  const addList = useCallback<ItemDrags["addList"]>(
+    (list, element, rows) => {
+      const added = { list, element, rows };
+      setLists((all) => [...all, added]);
+      return () => {
+        cancel();
+        setLists((all) => all.filter((one) => one !== added));
+      };
+    },
+    [cancel],
+  );
+
+  const press = useCallback((event: PointerEvent, { list, element, rows }: AddedList) => {
+    pressed.current = null;
+    // Leave touch gestures to the browser and sidebar. On macOS, Control-click opens the context
+    // menu.
+    if (event.pointerType === "touch" || (event.ctrlKey && isMacPlatform())) return false;
+    if (!(event.target instanceof Element) || !startsDrag(event.target)) return false;
+    const item = rows().itemAt(event.target);
+    if (!item || isNestTop(item)) return false;
+    const active = document.activeElement;
+    const focused =
+      active !== null && element.contains(active) && rows().itemAt(active)?.path === item.path;
+    pressed.current = { item, list, focused };
+    return true;
+  }, []);
+
+  // Clear the press when the menu opens so moving the pen afterward can’t start a drag.
+  useEffect(() => {
+    const onMenu = () => {
+      pressed.current = null;
+    };
+    document.addEventListener("contextmenu", onMenu, { capture: true });
+    return () => document.removeEventListener("contextmenu", onMenu, { capture: true });
+  }, []);
+
+  const value = useMemo<ItemDrags>(
+    () => ({ dragged, target, addList }),
+    [dragged, target, addList],
+  );
+  return (
+    <ItemDragsContext value={value}>
+      {children}
+      {enabled
+        ? lists.map((added) => <DraggedList key={added.list} added={added} press={press} />)
+        : null}
+      {dragged ? (
+        <DragLabel ref={label} item={dragged.item} titled={dragged.list === "pages"} />
+      ) : null}
+    </ItemDragsContext>
+  );
+}
+
+/**
+ * Register the entire list once so scrolling rows into or out of view doesn’t interrupt the drag.
+ */
+function DraggedList({
+  added,
+  press,
+}: {
+  added: AddedList;
+  press(event: PointerEvent, added: AddedList): boolean;
+}) {
+  const data = useMemo<ListData>(() => ({ press: (event) => press(event, added) }), [added, press]);
+  useDraggable({ id: added.list, element: added.element, data });
+  useEffect(() => keepPenFromScrolling(added.element, data), [added.element, data]);
+  return null;
+}
+
+/**
+ * Browser scrolling can interrupt a pen drag. Disable it while the pen is over this list. Some pens
+ * only register on contact, so also prevent scrolling on `touchmove` after a pen press that can
+ * start a drag. A finger can still scroll. The cleanup function removes the listeners and resets
+ * `touch-action`.
+ */
+function keepPenFromScrolling(list: HTMLElement, { press }: ListData): () => void {
+  let penPressed = false;
+  const onOver = (event: PointerEvent) => {
+    list.style.touchAction = event.pointerType === "pen" ? "none" : "";
+  };
+  const onLeave = () => {
+    list.style.touchAction = "";
+  };
+  const onDown = (event: PointerEvent) => {
+    penPressed = event.pointerType === "pen" && press(event);
+  };
+  const onTouchMove = (event: TouchEvent) => {
+    if (penPressed && event.cancelable) event.preventDefault();
+  };
+  list.addEventListener("pointerover", onOver);
+  list.addEventListener("pointerleave", onLeave);
+  list.addEventListener("pointerdown", onDown, { capture: true });
+  list.addEventListener("touchmove", onTouchMove, { passive: false });
+  return () => {
+    list.removeEventListener("pointerover", onOver);
+    list.removeEventListener("pointerleave", onLeave);
+    list.removeEventListener("pointerdown", onDown, { capture: true });
+    list.removeEventListener("touchmove", onTouchMove);
+    list.style.touchAction = "";
+  };
+}
+
+/**
+ * A drag can start on the main row button or the space beside it. Ignore other controls and rows
+ * being renamed.
+ */
+function startsDrag(element: Element): boolean {
+  const control = element.closest("button, a, input, textarea");
+  if (control && !control.hasAttribute("data-entry-main")) return false;
+  return !element.closest("[data-row-index]")?.querySelector("[data-rename-field]");
+}

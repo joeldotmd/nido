@@ -21,7 +21,7 @@ import {
   runningPreview,
 } from "../../../../.storybook/move-previews";
 import { SLOW_PREVIEW_TOAST } from "./rename-toasts";
-import { SLOW_PREVIEW_MS } from "./RenameProvider";
+import { forgetMoveRuns, SLOW_PREVIEW_MS } from "./move-runs";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
 const samples = `${nest}/d/samples-${compactId(demoItem("resources/samples").id ?? "")}`;
@@ -118,6 +118,7 @@ beforeEach(() => stubElementSize());
 
 afterEach(() => {
   cleanup();
+  forgetMoveRuns();
   toast.close();
   localStorage.clear();
   vi.useRealTimers();
