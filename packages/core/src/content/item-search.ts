@@ -36,7 +36,7 @@ export type ItemSearchPlace =
       folder: string;
       /** Cancellation still returns matches from entries collected so far. */
       signal?: AbortSignal;
-      /** Limits entries before matching. `limit` caps the results after matching. */
+      /** Limits the listing to 100,000 entries by default. `limit` caps the matches returned. */
       maxEntries?: number;
     };
 

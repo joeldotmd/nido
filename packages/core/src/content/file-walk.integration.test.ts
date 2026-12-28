@@ -158,6 +158,16 @@ describe("listing files and folders", () => {
     await expect(walk({ maxEntries: 0 })).rejects.toThrow(RangeError);
   });
 
+  test("stops at 100,000 entries by default", async () => {
+    const names = Array.from({ length: 100_001 }, (_, index) => ({
+      name: `${index}`,
+      kind: "file" as const,
+    }));
+    const fs = { ...nodeFileSystem, readEntries: async () => names };
+    const found = await walk({ fs });
+    expect([found.entries.length, found.stopped]).toEqual([100_000, "limit"]);
+  });
+
   test("keeps partial results and checks for cancellation between folders", async () => {
     for (const name of ["a/1", "b/1", "c/1"]) await write(name);
     const controller = new AbortController();

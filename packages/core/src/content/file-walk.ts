@@ -27,7 +27,7 @@ export type WalkFilesOptions = {
   ignoredPaths?: ReadonlySet<string>;
   /** Cancellation takes effect before the next folder opens and keeps partial results. */
   signal?: AbortSignal;
-  /** Counts returned entries, including folders and symlinks. */
+  /** Returns up to 100,000 entries by default, including folders and symlinks. */
   maxEntries?: number;
   fs?: FileWalkFileSystem;
 };
@@ -50,6 +50,9 @@ export type FileWalk = {
 };
 
 type Repository = { root: string | null; ignored: ReadonlySet<string> };
+
+/** Each folder's names are read all at once. This limit applies to the entries we keep. */
+const DEFAULT_MAX_ENTRIES = 100_000;
 
 const NO_REPOSITORY: Repository = { root: null, ignored: new Set() };
 
@@ -85,10 +88,10 @@ export async function walkFiles(
   inputPath: string,
   options: WalkFilesOptions,
 ): Promise<FileWalk> {
-  const { ignoredPaths, signal, maxEntries } = options;
+  const { ignoredPaths, signal, maxEntries = DEFAULT_MAX_ENTRIES } = options;
   const fs = options.fs ?? nodeFileSystem;
   const git = options.git ?? nodeGitRepositoryService;
-  if (maxEntries !== undefined && (!Number.isInteger(maxEntries) || maxEntries < 1)) {
+  if (!Number.isInteger(maxEntries) || maxEntries < 1) {
     throw new RangeError(`Unable to list files. Limit ${maxEntries} must be a positive integer.`);
   }
   const start = resolveContentPath(rootPath, inputPath);
