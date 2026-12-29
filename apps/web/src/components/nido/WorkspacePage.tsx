@@ -103,7 +103,9 @@ export function WorkspacePage({
           // gets the space too.
           className={cn(
             "min-h-0 flex-1",
-            floating && "nido-footer-fade",
+            // Keep all layers inside the content below the footer.
+            // Scroll padding keeps focused items above it.
+            floating && "isolate [scroll-padding-bottom:var(--footer-height,0px)]",
             "[scrollbar-gutter:stable] overflow-y-auto [&:has([data-fills-area])]:[scrollbar-gutter:auto]",
           )}
         >
@@ -115,7 +117,7 @@ export function WorkspacePage({
         {floating ? (
           <div
             ref={footerRef}
-            className="pointer-events-none absolute right-(--scrollbar-size) bottom-0 left-0 bg-(--message-area)"
+            className="nido-footer-fade pointer-events-none absolute right-(--scrollbar-size) bottom-0 left-0"
           >
             {footer}
           </div>

@@ -82,6 +82,8 @@ export const OneRow: Story = {
       box.getBoundingClientRect().bottom,
     );
     await expect(getComputedStyle(box).backdropFilter).toBe("blur(6px)");
+    // A mask here slows down scrolling.
+    await expect(getComputedStyle(scroller).maskImage).toBe("none");
 
     scroller.scrollTop = scroller.scrollHeight;
     const last = space.previousElementSibling!;

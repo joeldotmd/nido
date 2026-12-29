@@ -317,25 +317,20 @@
     backdrop-filter: blur(var(--message-glass-tall-blur));
   }
 
-  /* Fade the page content behind its floating footer. The first mask layer keeps
-     the scrollbar visible. use-floating-footer.ts sets the sizes. Scroll padding
-     keeps focused items above the footer. */
+  /* Paint the page color over the content to fade it behind the floating footer.
+     use-floating-footer.ts sets the size of the fade. Don't mask the scrolling area.
+     The browser redraws the mask on every frame while scrolling, which made long
+     chats scroll much more slowly. */
   .nido-footer-fade {
-    scroll-padding-bottom: var(--footer-height, 0px);
-    mask-image:
-      linear-gradient(#000, #000),
-      linear-gradient(
+    background: linear-gradient(
         to bottom,
-        #000 calc(100% - var(--footer-height, 0px)),
-        rgb(0 0 0 / var(--message-fade-middle))
-          calc(100% - (var(--footer-height, 0px) + var(--footer-below, 0px)) / 2),
-        rgb(0 0 0 / var(--message-fade-end)) calc(100% - var(--footer-below, 0px))
-      );
-    mask-position: right, left;
-    mask-size:
-      var(--scrollbar-size, 0px) 100%,
-      100% 100%;
-    mask-repeat: no-repeat;
+        transparent,
+        color-mix(in srgb, var(--canvas) var(--message-fade-middle), transparent)
+          calc((100% - var(--footer-below, 0px)) / 2),
+        color-mix(in srgb, var(--canvas) var(--message-fade-end), transparent)
+          calc(100% - var(--footer-below, 0px))
+      )
+      var(--message-area);
   }
 
   .nido-page-title {

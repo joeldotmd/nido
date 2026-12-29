@@ -619,17 +619,18 @@
   --surface-floating-blur: 12px;
   /* In light mode, the translucent gray nearly matches the solid message box.
      One row gets a light blur. A taller box gets a stronger one.
-     The area around the box has no fill. The conversation fades from full opacity
-     at the top to --message-fade-middle halfway down and --message-fade-end at
-     the bottom edge of the box. surface-contrast.test.ts checks text at 4.5:1. */
+     The area around the box has no fill of its own. The page color fades over
+     the conversation from transparent at the top of the footer to --message-fade-middle
+     halfway down and --message-fade-end at the bottom edge of the box.
+     surface-contrast.test.ts checks text at 4.5:1. */
   --message-glass: rgb(236 236 236 / 0.8);
   --message-glass-blur: 6px;
   --message-glass-tall: rgb(236 236 236 / 0.8);
   --message-glass-tall-blur: 10px;
   --message-glass-shadow: var(--elevation-card);
   --message-area: transparent;
-  --message-fade-middle: 0.75;
-  --message-fade-end: 0;
+  --message-fade-middle: 25%;
+  --message-fade-end: 100%;
   /* The faint ring around cards in place of a border. */
   --surface-ring: color-mix(in oklab, var(--foreground) 5%, transparent);
   /* Beside a table column that stays in view while the others scroll under it. */
@@ -2379,8 +2380,8 @@ html[data-surface="solid"] {
   --message-glass-tall-blur: 0px;
   --message-glass-shadow: initial;
   --message-area: var(--canvas);
-  --message-fade-middle: 1;
-  --message-fade-end: 1;
+  --message-fade-middle: 0%;
+  --message-fade-end: 0%;
 }
 
 /* Dark glass in every theme, with the dark theme's text colors on it. */
@@ -2438,8 +2439,8 @@ html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
     --message-glass-tall-blur: 0px;
     --message-glass-shadow: initial;
     --message-area: var(--canvas);
-    --message-fade-middle: 1;
-    --message-fade-end: 1;
+    --message-fade-middle: 0%;
+    --message-fade-end: 0%;
   }
 }
 
@@ -2453,8 +2454,8 @@ html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
     --message-glass-tall-blur: 0px;
     --message-glass-shadow: initial;
     --message-area: var(--canvas);
-    --message-fade-middle: 1;
-    --message-fade-end: 1;
+    --message-fade-middle: 0%;
+    --message-fade-end: 0%;
   }
 }
 
