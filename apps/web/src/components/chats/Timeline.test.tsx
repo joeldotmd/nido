@@ -1,5 +1,11 @@
 import type { TimelineItem, TurnRecord } from "@nido/chats/contract";
-import { ChatView, MessageBubble, type TimelineHandle, type TurnReply } from "@nido/chats/screens";
+import {
+  ChatView,
+  MessageBubble,
+  type TimelineHandle,
+  type TurnReply,
+  WaitingMessages,
+} from "@nido/chats/screens";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps, createRef } from "react";
@@ -184,13 +190,27 @@ describe("the slot after a turn", () => {
 
 it("marks only waiting messages and status lines below the reply", () => {
   const { container } = draw({
-    items: [message("A", "Check"), reply("A", 1, "Looking"), message("B", "Also this")],
+    items: [message("A", "Check"), reply("A", 1, "Looking")],
     turns: [turn("A", { status: "running", endedAt: null })],
     working: true,
     status: { words: "Writing", since: null },
+    end: (
+      <WaitingMessages
+        messages={[{ key: "key-B", turnId: "B", text: "Also this", cut: false }]}
+        onUndo={() => {}}
+        loadText={async () => "Also this"}
+      />
+    ),
   });
   const marked = [...container.querySelectorAll("[data-below-reply]")];
-  expect(marked.map(({ textContent }) => textContent)).toEqual(["Also this", "Writing", "Writing"]);
+  expect(marked.map(({ textContent }) => textContent)).toEqual([
+    "Writing",
+    "Writing",
+    "Also thisWaiting",
+  ]);
+  // readRow follows previous siblings to find the last row of the reply.
+  const column = screen.getByText("Check").parentElement;
+  expect(marked.map(({ parentElement }) => parentElement)).toEqual([column, column, column]);
 });
 
 it("draws the end slot after the status line, in the same column", () => {
