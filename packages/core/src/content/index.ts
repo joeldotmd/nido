@@ -473,6 +473,7 @@ export {
   type PageRenameResult,
 } from "./page-rename.js";
 export {
+  freeRenameName,
   DEFAULT_PAGE_NAMING,
   nameFromTitle,
   pageNamingFromSettings,

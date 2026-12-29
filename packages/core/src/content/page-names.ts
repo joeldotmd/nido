@@ -104,12 +104,38 @@ export async function freePageName(
   isTaken: (candidate: string) => Promise<boolean>,
   naming: PageNaming = DEFAULT_PAGE_NAMING,
 ): Promise<string | null> {
-  const free = async (candidate: string) =>
-    !isReservedName(candidate) && !(await isTaken(candidate));
-  if (await free(name)) return name;
+  for (const candidate of candidateNames(name, naming)) {
+    if (!(await isTaken(candidate))) return candidate;
+  }
+  return null;
+}
+
+function* candidateNames(name: string, naming: PageNaming): Generator<string> {
+  if (!isReservedName(name)) yield name;
   for (let number = 2; number < MAX_NUMBER; number += 1) {
     const candidate = numbered(name, number, naming.separator);
-    if (await free(candidate)) return candidate;
+    if (!isReservedName(candidate)) yield candidate;
+  }
+}
+
+/**
+ * Try the requested folder name first, then its numbered variants.
+ * Treat `current` as available so the page can keep its own folder name and number.
+ * Return `null` if no name is available.
+ */
+export function freeRenameName(
+  name: string,
+  current: string,
+  listed: readonly string[],
+  naming: PageNaming = DEFAULT_PAGE_NAMING,
+): string | null {
+  // A Nest can move to a case-insensitive disk, so treat Notes and notes as the same name.
+  const sameKey = (other: string) => other.normalize("NFC").toLowerCase();
+  const taken = new Set(listed.map(sameKey));
+  // Count the current folder name as available so the page can reuse its number.
+  taken.delete(sameKey(current));
+  for (const candidate of candidateNames(name, naming)) {
+    if (!taken.has(sameKey(candidate))) return candidate;
   }
   return null;
 }
