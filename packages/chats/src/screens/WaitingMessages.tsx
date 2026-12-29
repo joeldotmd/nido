@@ -27,6 +27,35 @@ export type WaitingMessagesProps = {
   loadText: (message: WaitingMessage) => Promise<string>;
 };
 
+/** Each link below a waiting message needs a touch area of at least 44px × 44px. */
+function LineLink({
+  disabled = false,
+  onClick,
+  children,
+}: {
+  disabled?: boolean;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        // Keep keyboard focus on the link while the server processes Undo.
+        aria-disabled={disabled || undefined}
+        // Extend most of the touch area below the link to avoid the bubble.
+        className="text-link focus-visible:ring-ring rounded-control-sm relative underline underline-offset-4 outline-none after:absolute after:-top-1 after:-bottom-6 after:left-1/2 after:w-full after:min-w-11 after:-translate-x-1/2 focus-visible:ring-2 aria-disabled:opacity-(--opacity-dimmed-control)"
+        onClick={() => {
+          if (!disabled) onClick();
+        }}
+      >
+        {children}
+      </button>
+    </>
+  );
+}
+
 /** Shows waiting messages in queue order at the end of the timeline. */
 export function WaitingMessages({ messages, unsent, undos, ...actions }: WaitingMessagesProps) {
   return messages.map((message) => (
@@ -56,6 +85,7 @@ function WaitingBubble({
   // A new object reruns the selection effect even if some text is still selected.
   const [selected, setSelected] = useState<object | null>(null);
   const failure = undo?.failure ?? null;
+  const undoing = undo !== undefined && undo.failure === null;
   const text = message.cut ? `${message.text}…` : message.text;
   const canCopy =
     "clipboard" in navigator && (!message.cut || typeof ClipboardItem !== "undefined");
@@ -94,19 +124,10 @@ function WaitingBubble({
             <p className="text-ui-sm text-muted-foreground flex items-center gap-1.5 pr-1">
               <UiIcon icon="ui.chats.waiting" size={14} />
               {unsent ? "Waiting to send: no connection" : "Waiting"}
-              {unsent ? null : (
-                <>
-                  <span aria-hidden>·</span>
-                  <button
-                    type="button"
-                    // Extend the 40px touch area downward, away from the bubble.
-                    className="text-link focus-visible:ring-ring rounded-control-sm relative underline underline-offset-4 outline-none after:absolute after:-inset-x-2 after:-top-1 after:-bottom-5 focus-visible:ring-2"
-                    onClick={() => onSendNow(message)}
-                  >
-                    Send now
-                  </button>
-                </>
-              )}
+              <LineLink disabled={undoing} onClick={() => onUndo(message)}>
+                Undo
+              </LineLink>
+              {unsent ? null : <LineLink onClick={() => onSendNow(message)}>Send now</LineLink>}
             </p>
           )}
           {failure !== null ? (
@@ -125,10 +146,7 @@ function WaitingBubble({
           setSelected({});
         }}
       >
-        <ContextMenuItem
-          disabled={undo !== undefined && undo.failure === null}
-          onSelect={() => onUndo(message)}
-        >
+        <ContextMenuItem disabled={undoing} onSelect={() => onUndo(message)}>
           Undo send
         </ContextMenuItem>
         {canCopy ? (

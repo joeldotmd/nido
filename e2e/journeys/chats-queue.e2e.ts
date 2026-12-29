@@ -19,10 +19,12 @@ test("waiting messages survive a reload and Undo send removes only the chosen me
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await expect(waiting).toHaveText([/^reply\s*Waiting·Send now$/, /^steps\s*Waiting·Send now$/]);
+  await expect(waiting).toHaveText([
+    /^reply\s*Waiting·Undo·Send now$/,
+    /^steps\s*Waiting·Undo·Send now$/,
+  ]);
 
-  await waiting.nth(1).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Undo send" }).click();
+  await waiting.nth(1).getByRole("button", { name: "Undo" }).click();
   await expect(box).toHaveValue("steps");
   await expect(waiting).toHaveCount(1);
 

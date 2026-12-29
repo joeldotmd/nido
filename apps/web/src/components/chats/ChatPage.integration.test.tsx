@@ -304,7 +304,8 @@ describe("a chat in its tab", () => {
     await undo(bubbles[2]!);
     await undo(bubbles[0]!);
     await waitFor(() => expect(box).toHaveValue("First, in full"));
-    await undo(bubbles[1]!);
+    // Undo should append the full message just like Undo send in the menu.
+    fireEvent.click(within(bubbles[1]!).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(box).toHaveValue("First, in full\n\nSecond, in full"));
     expect(box).toHaveFocus();
   });
@@ -1217,7 +1218,7 @@ describe("writing in a chat", () => {
       fireEvent.keyDown(box, { key: "Enter" });
       await waitFor(() => expect(box).toHaveValue(""));
     }
-    const waiting = ["First", "Second"].map((text) => `${text}Waiting to send: no connection`);
+    const waiting = ["First", "Second"].map((text) => `${text}Waiting to send: no connection·Undo`);
     await waitFor(() => expect(unsent()).toEqual(waiting));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(tried.every((body) => keyOf(body) === keyOf(tried[0]))).toBe(true);
