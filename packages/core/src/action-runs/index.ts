@@ -5,4 +5,6 @@ export {
   type Action,
   type ActionInputProblem,
 } from "./define-action.js";
+export { inspectAction } from "./inspect-action.js";
 export { listAction } from "./list-action.js";
+export { treeAction } from "./tree-action.js";

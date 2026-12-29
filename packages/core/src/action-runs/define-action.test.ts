@@ -1,17 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import { ActionInputError, actionFacts, defineAction, runAction } from "./define-action.js";
-import { listAction } from "./list-action.js";
+import { treeAction } from "./tree-action.js";
 
 const context = { folder: "/notes" };
 
 async function refusal(json: string): Promise<unknown> {
-  return runAction(listAction, JSON.parse(json), context).catch((error: unknown) => error);
+  return runAction(treeAction, JSON.parse(json), context).catch((error: unknown) => error);
 }
 
 describe("runAction", () => {
   test.each([
     ['{"path": 5}', "path"],
+    ['{"path": ".", "depth": -1}', "depth"],
+    ['{"path": ".", "depth": 1.5}', "depth"],
     ['{"path": ".", "types": ["page", "photo"]}', "types.1"],
     ['{"path": ".", "folder": "/"}', "folder"],
     ["{}", "path"],
@@ -19,7 +21,7 @@ describe("runAction", () => {
   ])("rejects %s and reports where the input is invalid", async (json, field) => {
     const error = await refusal(json);
     if (!(error instanceof ActionInputError)) throw error;
-    expect(error.action).toBe("list");
+    expect(error.action).toBe("tree");
     expect(error.problems.map((problem) => problem.field)).toEqual([field]);
     expect(error.message).toContain(error.problems[0]!.reason);
   });

@@ -596,7 +596,7 @@ export async function treeContentWithSummary(
 }
 
 /** The tree and summary that a walk's events describe. */
-async function collectContentTree(
+export async function collectContentTree(
   events: AsyncIterable<ContentTreeEvent>,
 ): Promise<ContentTreeResult> {
   let root: ContentTreeNode | undefined;

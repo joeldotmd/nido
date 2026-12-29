@@ -4,6 +4,8 @@ import type { HiddenReason } from "../content/hidden-rules.js";
 import { ITEM_TYPES } from "../content/item-types.js";
 import type {
   ContainerNode,
+  ContentTraversalSummary,
+  ContentTreeNode,
   DiscoveryEntry,
   FileNode,
   PageNode,
@@ -75,3 +77,24 @@ export const HiddenSchema = z.strictObject({
   gitIgnored: z.boolean(),
   revealedBy: HiddenReasonSchema.nullable(),
 }) satisfies z.ZodType<ItemSummary["hidden"]>;
+
+export const ContentTreeNodeSchema: z.ZodType<ContentTreeNode> = z.strictObject({
+  entry: DiscoveryEntrySchema,
+  get children() {
+    return z.array(ContentTreeNodeSchema);
+  },
+  ignored: z.boolean().optional(),
+  revealedBy: HiddenReasonSchema.optional(),
+});
+
+export const ContentTraversalSummarySchema = z.strictObject({
+  emittedEntries: z.number(),
+  hiddenIgnoredEntries: z.number(),
+  shownIgnoredEntries: z.number(),
+  hiddenRepositoryInternals: z.number(),
+  prunedRepositories: z.number(),
+  truncatedByDepth: z.boolean(),
+  truncatedByEntries: z.boolean(),
+  maxDepth: z.number(),
+  maxEntries: z.number(),
+}) satisfies z.ZodType<ContentTraversalSummary>;

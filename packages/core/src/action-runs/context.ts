@@ -3,6 +3,7 @@ import type { SortOrder } from "../content/content-contract.js";
 import type { HiddenRules } from "../content/hidden-rules.js";
 import type { PageFolders } from "../content/page-folders.js";
 import type { PageHeadCache } from "../content/page-head-cache.js";
+import type { ContentTreeEvent } from "../content/types.js";
 
 export type KeptLists = {
   catalog: () => Promise<NestCatalog>;
@@ -23,6 +24,8 @@ export type ActionContext = {
   sortOrder?: SortOrder;
   /** Pass the lists the client keeps so the action doesn't read them again. */
   keptLists?: KeptLists;
+  /** Receives each entry as `tree` finds it, then the summary. */
+  onTreeEvent?: (event: ContentTreeEvent) => void;
 };
 
 export type NestActionContext = ActionContext & { nestRoot: string };
