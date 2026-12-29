@@ -39,6 +39,7 @@ import {
   TYPE_OPTION_DESCRIPTION,
   typeOptionValue,
 } from "./type-option.js";
+import { lineRangeValue } from "./line-range.js";
 import { isUsageError, usageErrorMessage } from "./usage-error.js";
 import { isCliIconMode, type CliIconMode } from "./ui/icons.js";
 import { configureCliColor, danger, isCliColorMode, type CliColorMode } from "./ui/style.js";
@@ -83,7 +84,7 @@ type TreeOptions = TypedListOptions & {
   all?: boolean;
 };
 
-type ReadOptions = IconOptions & ContentReadCliOptions & { id?: unknown };
+type ReadOptions = IconOptions & { raw?: boolean; id?: unknown; lines?: unknown };
 
 type CreatePageOptions = IconOptions & {
   in?: string;
@@ -475,14 +476,22 @@ export function createCli(deps: CliDeps) {
       .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
       .option("--id <id>", "Read the item with this ID, in any Nest")
       .option("--raw", "Print raw Markdown instead of the terminal preview")
+      .option("--lines <range>", "Show only these lines, such as 10 or 10-20")
       .example("nido read ./notes.md")
+      .example("nido read ./notes.md --lines 10-20")
       .example("nido read ./notes.md --raw")
       .example("nido read ./.env")
       .example("nido read --id 0198c0de-0000-7000-8000-000000000000"),
   ).action(async (path: string | undefined, options: ReadOptions) => {
     const iconMode = iconModeFor(options);
     if (!iconMode) return;
-    const readOptions = { raw: options.raw ?? false };
+    const lines = options.lines === undefined ? undefined : lineRangeValue(options.lines);
+    if (lines && "problem" in lines) {
+      deps.printError(danger(lines.problem));
+      deps.setExitCode(1);
+      return;
+    }
+    const readOptions = { raw: options.raw ?? false, ...(lines && { lines }) };
     if ((path === undefined) === (options.id === undefined)) {
       deps.printError(danger("Usage: `nido read <path>` or `nido read --id <id>`"));
       deps.setExitCode(1);

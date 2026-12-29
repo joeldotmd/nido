@@ -623,17 +623,33 @@ Keep UUIDs, schema names, representation strings, and plain labels textually unc
 
 ## Read output
 
-Read exposes the shared Core read capability as terminal-native output:
-
 ```text
 nido read <path>
 nido read <path> --raw
+nido read <path> --lines <range>
 nido read --id <id>
 ```
 
 `nido read --id <id>` prints the item exactly as `read <path>` does. It searches every Nest of the
 Home, so it works from any folder. When no item has the ID it says so, and names the path where
 the item was last seen if the catalog remembers one.
+
+### With `--lines <range>`
+
+Use `10` for one line or `10-20` for lines 10 through 20. Count from 1 in the file itself,
+including a page's properties. This works with `--id`, `--nest`, and items in the trash.
+In a terminal, right-align line numbers and leave two spaces before the text. When piped or
+redirected, write only the selected lines, exactly as stored, including their line endings.
+
+- For invalid input, show how to enter a number or range. For zero, say "enter 1 or higher".
+  For a reversed range, say "put the smaller number first".
+- Stop at the last line. If the first requested line is past the end, name the line or range
+  and path, then say "that line doesn't exist." or "those lines don't exist."
+- For an empty file, a binary file, or a folder without a page, print "`notes.txt` is empty.",
+  "`photo.jpg` isn't a text file.", or "The folder `photos` has no page." Other read errors
+  use the usual messages.
+
+### Without `--lines`
 
 - Page in an interactive terminal -> render the semantic Page body with Bun's terminal Markdown renderer,
   without Nido frontmatter.

@@ -100,7 +100,13 @@ export {
   type ItemSearchPlace,
   type ItemSearchQuery,
 } from "./item-search.js";
-export { LinePastEndError, readLines, type LinesRead, type ReadLinesOptions } from "./line-read.js";
+export {
+  FolderWithoutPageError,
+  LinePastEndError,
+  readLines,
+  type LinesRead,
+  type ReadLinesOptions,
+} from "./line-read.js";
 export {
   ITEM_TYPES,
   itemTypeNamed,
@@ -255,8 +261,11 @@ export {
   findTrashedForId,
   insideTrashedFolderError,
   readContentOrTrashed,
+  readLinesOrTrashed,
   readTrashedItem,
+  readTrashedLines,
   type ContentReadWithTrash,
+  type LinesReadWithTrash,
   type ReadContentOrTrashedOptions,
   type ReadTrashedOptions,
   type TrashedById,

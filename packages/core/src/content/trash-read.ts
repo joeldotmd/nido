@@ -4,6 +4,7 @@ import type { TrashRetention } from "../settings/setting-choices.js";
 import { isValidUuidv7 } from "../utils/id.js";
 import type { InsideTrashed, TrashedMark, TrashListItem } from "./content-contract.js";
 import { resolveContentPath } from "./inspect.js";
+import { readLines, type LinesRead, type ReadLinesOptions } from "./line-read.js";
 import { readContent, type ContentReadResult, type ReadContentOptions } from "./read.js";
 import { isPathInside } from "./transfer-path.js";
 import { listTrash, listTrashAt, TRASH_DAMAGED_FIX } from "./trash.js";
@@ -21,13 +22,16 @@ import { ContentInspectError, type DiscoveryEntry } from "./types.js";
 
 export type { TrashedById, TrashedMark };
 
-/** A read's answer, and what the trash holds for it. */
-export type ContentReadWithTrash = ContentReadResult & {
+type TrashMarks = {
   /** Set when the item read is in the trash. */
   trash?: TrashedMark;
   /** Other items in the trash that came from this path, newest first. Left out when there are none. */
   trashedAtPath?: TrashedMark[];
 };
+
+export type ContentReadWithTrash = ContentReadResult & TrashMarks;
+
+export type LinesReadWithTrash = LinesRead & TrashMarks;
 
 /** A trashed item's read options: `readContent`'s, and the time in trash for `expiresAt`. */
 export type ReadTrashedOptions = ReadContentOptions & {
@@ -127,32 +131,52 @@ export async function openTrashEntry(nestRoot: string, entryId: string): Promise
   return { record, item, root: entryPaths(trashFolder, entryId).item };
 }
 
+/** Read from the trash entry and use `place` to report paths relative to the caller. */
+type ReadTrashed<Read> = (
+  root: string,
+  name: string,
+  place: (path: string) => string,
+) => Promise<Read>;
+
+const trashedContent =
+  (options: ReadContentOptions): ReadTrashed<ContentReadResult> =>
+  async (root, name, place) =>
+    placeRead(await readContent(root, name, options), place);
+
+const trashedLines =
+  (lines: ReadLinesOptions): ReadTrashed<LinesRead> =>
+  async (root, name, place) => {
+    const read = await readLines(root, name, lines);
+    return { ...read, path: place(read.path) };
+  };
+
 /**
  * `at` is the path the answer gives the item, relative to the root the caller asked from. By
  * default that's the path in its record, or its name at the Nest's top folder for a damaged entry.
  */
-async function readEntry(
+async function readEntry<Read extends object>(
   nestRoot: string,
   entryId: string,
   at: string | undefined,
-  { retention, ...options }: ReadTrashedOptions,
-): Promise<ContentReadWithTrash> {
+  retention: TrashRetention | undefined,
+  readItem: ReadTrashed<Read>,
+): Promise<Read & TrashMarks> {
   const { record, item, root } = await openTrashEntry(nestRoot, entryId);
 
   // Rooting the read at the entry's own folder keeps it there: a path can't leave it, a symlink is
   // refused, and `.nido` rules don't hide the item. The record's name and path never find the item.
-  let read: ContentReadResult;
+  let read: Read;
   try {
-    read = await readContent(root, item.name, options);
+    const place = placeAt(item.name, at ?? record?.path ?? item.name);
+    read = await readItem(root, item.name, place);
   } catch (error) {
     // The entry went between finding it and reading it.
     if (error instanceof ContentInspectError && error.code === "not-found") throw notInTrash();
     throw error;
   }
-  const place = placeAt(item.name, at ?? record?.path ?? item.name);
   const trashedAt = record?.trashedAt ?? null;
   return {
-    ...placeRead(read, place),
+    ...read,
     trash: {
       entryId,
       path: record?.path ?? null,
@@ -170,9 +194,18 @@ async function readEntry(
 export function readTrashedItem(
   nestRoot: string,
   entryId: string,
-  options: ReadTrashedOptions = {},
+  { retention, ...options }: ReadTrashedOptions = {},
 ): Promise<ContentReadWithTrash> {
-  return readEntry(nestRoot, entryId, undefined, options);
+  return readEntry(nestRoot, entryId, undefined, retention, trashedContent(options));
+}
+
+export function readTrashedLines(
+  nestRoot: string,
+  entryId: string,
+  lines: ReadLinesOptions,
+  { retention }: { retention?: TrashRetention } = {},
+): Promise<LinesReadWithTrash> {
+  return readEntry(nestRoot, entryId, undefined, retention, trashedLines(lines));
 }
 
 /** The Nest's trash rows, or none when its trash folder is damaged: a read never fails for it. */
@@ -201,15 +234,48 @@ function nestPathOf(nestRoot: string, rootPath: string, inputPath: string): stri
  * `nestRoot` looks in the trash, and a damaged trash folder counts as an empty one. Its only write
  * is putting back a stopped delete's item (`readTrashEntry`).
  */
-export async function readContentOrTrashed(
+export function readContentOrTrashed(
   rootPath: string,
   inputPath: string,
   options: ReadContentOrTrashedOptions,
 ): Promise<ContentReadWithTrash> {
   const { nestRoot, retention, ...readOptions } = options;
-  let live: ContentReadResult;
+  return readOrTrashed(
+    { rootPath, inputPath, nestRoot, retention },
+    () => readContent(rootPath, inputPath, readOptions),
+    trashedContent(readOptions),
+  );
+}
+
+/** Use the same trash lookup as `readContentOrTrashed` for line ranges. */
+export function readLinesOrTrashed(
+  rootPath: string,
+  inputPath: string,
+  lines: ReadLinesOptions,
+  { nestRoot, retention }: { nestRoot: string; retention?: TrashRetention },
+): Promise<LinesReadWithTrash> {
+  return readOrTrashed(
+    { rootPath, inputPath, nestRoot, retention },
+    () => readLines(rootPath, inputPath, lines),
+    trashedLines(lines),
+  );
+}
+
+type TrashLookup = {
+  rootPath: string;
+  inputPath: string;
+  nestRoot: string;
+  retention: TrashRetention | undefined;
+};
+
+async function readOrTrashed<Read extends object>(
+  { rootPath, inputPath, nestRoot, retention }: TrashLookup,
+  readLive: () => Promise<Read>,
+  readItem: ReadTrashed<Read>,
+): Promise<Read & TrashMarks> {
+  let live: Read;
   try {
-    live = await readContent(rootPath, inputPath, readOptions);
+    live = await readLive();
   } catch (error) {
     if (!(error instanceof ContentInspectError && error.code === "not-found")) throw error;
     const path = nestPathOf(nestRoot, rootPath, inputPath);
@@ -228,10 +294,10 @@ export async function readContentOrTrashed(
       }
       throw error;
     }
-    let trashed: ContentReadWithTrash;
+    let trashed: Read & TrashMarks;
     try {
       const at = resolveContentPath(rootPath, inputPath).relativePath;
-      trashed = await readEntry(nestRoot, newest.id, at, { ...readOptions, retention });
+      trashed = await readEntry(nestRoot, newest.id, at, retention, readItem);
     } catch (readError) {
       // The entry left the trash after it was listed: nothing is at the path now.
       if (readError instanceof TrashError && readError.code === "not-in-trash") throw error;

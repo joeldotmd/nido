@@ -1616,6 +1616,44 @@ describe("@nido/cli", () => {
     }
   });
 
+  it("accepts --lines with a path or --id and rejects invalid ranges", async () => {
+    const calls: string[] = [];
+    const cli = createCli(
+      testDeps({
+        contentRead: (path, _iconMode, { lines }) => {
+          calls.push(`path:${path}:${lines?.startLine}-${lines?.endLine}`);
+        },
+        contentReadById: (id, _iconMode, { lines }) => {
+          calls.push(`id:${id}:${lines?.startLine}-${lines?.endLine}`);
+        },
+        enterNest: async (name) => {
+          calls.push(`nest:${name}`);
+          return true;
+        },
+        printError: (message) => calls.push(message),
+      }),
+    );
+    for (const argv of [
+      ["read", "cart.ts", "--lines", "10"],
+      ["read", "--id", "abc", "--lines=10-20"],
+      ["read", "garden", "--nest", "work", "--lines", "8"],
+      ["read", "cart.ts", "--lines", "ten"],
+      ["read", "cart.ts"],
+    ]) {
+      cli.unsetMatchedCommand();
+      cli.parse(["bun", "nido", ...argv], { run: false });
+      await cli.runMatchedCommand();
+    }
+    expect(calls).toEqual([
+      "path:cart.ts:10-10",
+      "id:abc:10-20",
+      "nest:work",
+      "path:garden:8-8",
+      "Unable to use `--lines ten`: enter a line number or range, such as 10 or 10-20.",
+      "path:cart.ts:undefined-undefined",
+    ]);
+  });
+
   it("keeps number-like arguments as typed", async () => {
     for (const value of numberLike) {
       const calls: string[] = [];

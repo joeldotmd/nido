@@ -126,6 +126,21 @@ describe("find", () => {
 });
 
 describe("read", () => {
+  test("reads lines from pages and trashed files and rejects reversed ranges", async () => {
+    expect(await answer(readAction, { path: "resources/samples/sample.png", endLine: 2 })).toEqual(
+      expect.objectContaining({ kind: "binary" }),
+    );
+    const trashed = await answer(readAction, { path: "inbox/draft.txt", startLine: 1 });
+    expect(trashed).toMatchObject({ kind: "text", path: "inbox/draft.txt", text: "second\n" });
+    expect(trashed.trash?.path).toBe("inbox/draft.txt");
+
+    const page = { path: "areas/health", startLine: 1, endLine: 1 };
+    expect(await answer(readAction, page)).toMatchObject({ path: "areas/health/page.md" });
+
+    const backwards = runAction(readAction, { ...page, startLine: 2 }, context);
+    expect(await backwards.catch((caught: unknown) => caught)).toBeInstanceOf(ActionInputError);
+  });
+
   test("looks in the trash only with the Nest's top folder", async () => {
     const input = { path: "inbox/draft.txt" };
     const trashed = await answer(readAction, input);
