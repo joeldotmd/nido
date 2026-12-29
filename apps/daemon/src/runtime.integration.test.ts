@@ -1092,6 +1092,8 @@ describe("a change that waits when the monitor stops", () => {
         child.kill("SIGINT");
         await waitFor(async () => (await running.status()).health?.state === "stopping");
         await waitFor(running.marked);
+        // By then its 100ms poll has seen the stop, and it only waits for the stop to finish.
+        await new Promise((done) => setTimeout(done, 300));
         child.kill("SIGTERM");
         await exited;
         const stopped = await running.status();

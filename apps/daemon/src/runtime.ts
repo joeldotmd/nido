@@ -535,9 +535,10 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     clearInterval(interval);
     clearInterval(purgeInterval);
     clearInterval(heartbeat);
+    await stop();
+    // Only now: a second signal during the stop must still clear the status and the lock.
     process.removeListener("SIGINT", onSignal);
     process.removeListener("SIGTERM", onSignal);
-    await stop();
   }
   return end ?? "stop-requested";
 }
