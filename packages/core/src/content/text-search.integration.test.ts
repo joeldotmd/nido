@@ -254,6 +254,12 @@ for (const regex of [false, true]) {
   });
 }
 
+test("accepts time limits beyond the maximum timer delay", async () => {
+  await write("a.txt", "hit");
+  const { summary } = await run("hit", { maxTimeMs: Number.MAX_SAFE_INTEGER });
+  expect(summary).toMatchObject({ matches: 1, cutBy: [] });
+});
+
 test("returns on timeout even if the file never opens", async () => {
   await write("a.txt", "hit");
   const openFile = () => new Promise<never>(() => undefined);

@@ -103,6 +103,9 @@ const LEAST = {
   maxLineLength: 3,
 } as const;
 
+/** Timers with longer delays fire immediately. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
 function checkLimits(options: TextSearchOptions): void {
   for (const [name, least] of Object.entries(LEAST)) {
     const value: unknown = Reflect.get(options, name);
@@ -170,7 +173,10 @@ function matcherFor(query: TextQuery, options: TextSearchOptions): Matcher {
 
 function stopAfter({ signal, maxTimeMs }: TextSearchOptions) {
   const timeUp = new AbortController();
-  const timer = maxTimeMs === undefined ? undefined : setTimeout(() => timeUp.abort(), maxTimeMs);
+  const timer =
+    maxTimeMs === undefined
+      ? undefined
+      : setTimeout(() => timeUp.abort(), Math.min(maxTimeMs, LONGEST_TIMER_MS));
   const stop = signal ? AbortSignal.any([signal, timeUp.signal]) : timeUp.signal;
   return {
     signal: stop,
