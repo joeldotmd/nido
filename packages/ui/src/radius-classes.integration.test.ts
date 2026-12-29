@@ -123,11 +123,6 @@ const staysRound: Allowed[] = [
 /** Remove each exception when the component starts using the selected style. */
 const notFixedYet: Allowed[] = [
   {
-    file: "apps/web/src/index.css",
-    found: "border-radius: 9999px",
-    why: "Scrollbar corners.",
-  },
-  {
     file: `${nido}/move/MoveProgress.tsx`,
     found: "rounded-full",
     times: 2,
@@ -190,11 +185,6 @@ const notFixedYet: Allowed[] = [
     found: "ring-2",
     times: 2,
     why: "Focus rings on the title and Open button in a row.",
-  },
-  {
-    file: `${nido}/LayoutToggle.tsx`,
-    found: "ring-1",
-    why: "Focus rings on the Grid and List buttons.",
   },
   {
     file: `${nido}/NameTakenDialog.tsx`,
@@ -287,51 +277,6 @@ const notFixedYet: Allowed[] = [
     file: `${chats}/WaitingMessages.tsx`,
     found: "ring-2",
     why: "Focus ring around a waiting message in Chats.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 4px",
-    why: "Ring around a divider while its block menu is open.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 5px",
-    why: "Highlights for the current link and text typed for page search or the slash menu.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 7px",
-    why: "Tint behind a block while its menu is open.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 13px",
-    times: 3,
-    why: "Highlights for blocks and dividers changed elsewhere and for unsaved or retained text.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 9px",
-    times: 2,
-    why: "List item highlights for external changes and unsaved or retained text.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 9999px",
-    times: 2,
-    why: "Conflict tag, code language button, and callout type button.",
-  },
-  {
-    file: globals,
-    found: "border-radius: 21px",
-    why: "Code blocks in chat replies.",
-  },
-  { file: globals, found: "border-radius: 15px", why: "Tables in chat replies." },
-  {
-    file: globals,
-    found: "0 0 0 3px var(--ring)",
-    times: 4,
-    why: "Focus rings on previews, the Conflict tag, code language buttons, and rows.",
   },
 ];
 
