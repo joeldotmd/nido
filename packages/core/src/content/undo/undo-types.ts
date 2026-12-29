@@ -136,10 +136,9 @@ export type UndoChangeOptions = {
 };
 
 /**
- * Why a change wasn't undone: no change has the ID; a delete, which leaves nothing to bring back;
- * its items changed since, or their record can't tell; something it would bring back is no longer
- * in the trash; it came from another Nest; it didn't finish; its record is from before undo; an
- * action it needs refused or failed; or it stopped after some steps ran (`incomplete`).
+ * Why undo failed. `deleted` covers permanent deletion itself and a block move whose saved text was
+ * cleared for deletion. `changed` includes cases where the record can't confirm that the items are
+ * unchanged. `incomplete` means some steps ran before undo stopped.
  */
 export type UndoErrorCode =
   | "not-found"

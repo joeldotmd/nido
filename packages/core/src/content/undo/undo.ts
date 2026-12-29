@@ -5,6 +5,7 @@ import { fileErrorCode } from "../../filesystem/file-errors.js";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { readRegularFile } from "../../filesystem/regular-file.js";
 import { createId, isValidUuidv7 } from "../../utils/id.js";
+import type { ChangedPage } from "../block-move/block-move-texts.js";
 import { ensureManagedDirectory } from "../catalog-state.js";
 import { claimChange, isChangeRunning, releaseChange } from "../change-runner.js";
 import { recoverContentTransfer } from "../transfer-recovery.js";
@@ -289,6 +290,35 @@ async function finishMove(nestRoot: string, transferId: string, journal: UndoJou
   if (result.status === "interrupted" && result.recovery === "rolled-back") return false;
   const message = result.status === "interrupted" ? result.message : "the move is blocked.";
   throw new UndoError("incomplete", undoText.incomplete(message), partial);
+}
+
+/**
+ * Try to finish each stopped undo whose remaining steps need the saved text of a move in `deleted`,
+ * which has the pages about to be deleted by move ID. Leave an undo alone if its blocks would go
+ * back to one of those pages. Return whether any was tried. Ignore any that can't be finished.
+ */
+export async function finishUndosNeeding(
+  nestRoot: string,
+  deleted: ReadonlyMap<string, readonly Pick<ChangedPage, "role">[]>,
+): Promise<boolean> {
+  const deletes = (move: string, role: ChangedPage["role"]) =>
+    deleted.get(move)?.some((page) => page.role === role) ?? false;
+  let tried = false;
+  for (const { id } of await listUnfinishedUndos(nestRoot)) {
+    const journal = await readJournal(nestRoot, id).catch(() => null);
+    if (journal === null) continue;
+    const pending = journal.pendingTransferId;
+    const undone = journal.actions
+      .slice(journal.done.length)
+      .flatMap((action) => (action.action === "move-blocks" ? [action.changeId] : []));
+    if (![pending, ...undone].some((move) => move !== null && deleted.has(move))) continue;
+    // The blocks go back to the source of the move, which is the target of its undo.
+    if (pending !== null && deletes(pending, "target")) continue;
+    if (undone.some((move) => deletes(move, "source"))) continue;
+    tried = true;
+    await recoverUndo(nestRoot, id, { authority: journal.authority }).catch(() => undefined);
+  }
+  return tried;
 }
 
 /** The Nest's undos that stopped partway, oldest first. A journal that can't be read is left out. */
