@@ -108,6 +108,7 @@ export function DeviceRows({ onSignedOut = openSignInPage }: { onSignedOut?: () 
       {data.devices.map((device) => (
         <SettingsRow
           key={device.id}
+          className="flex-nowrap wrap-anywhere"
           title={device.browser}
           description={device.current ? "Current device" : lastActiveText(device.lastUsedAt, now)}
         >

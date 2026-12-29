@@ -37,6 +37,41 @@ export const SignedInBrowsers: Story = {
   },
 };
 
+export const Phone: Story = {
+  globals: { viewport: { value: "phone" } },
+  parameters: {
+    demoHandlers: [
+      http.get("/v1/devices", () =>
+        HttpResponse.json({
+          devices: [
+            { id: "d1", browser: "Safari on iPhone", lastUsedAt: Date.now(), current: true },
+            {
+              id: "d2",
+              browser: "A browser with a very long name on a computer with a very long name",
+              lastUsedAt: Date.now(),
+              current: false,
+            },
+          ],
+        }),
+      ),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const rows = within(canvasElement);
+    for (const name of [/^Safari on iPhone$/, /^A browser with/]) {
+      const text = (await rows.findByText(name)).parentElement!.getBoundingClientRect();
+      const button = rows
+        .getByRole("button", {
+          name: new RegExp(`Sign out of ${name.source.replace(/[$^]/g, "")}`),
+        })
+        .getBoundingClientRect();
+      await expect(button.left).toBeGreaterThanOrEqual(text.right);
+      await expect(button.right).toBeLessThanOrEqual(window.innerWidth);
+      await expect((button.top + button.bottom) / 2).toBeCloseTo((text.top + text.bottom) / 2, 0);
+    }
+  },
+};
+
 export const SignOutAsksFirst: Story = {
   play: async ({ canvasElement, args }) => {
     const rows = within(canvasElement);
