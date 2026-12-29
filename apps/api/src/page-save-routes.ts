@@ -33,7 +33,6 @@ import { createPageQueue, pageKey, type PageQueue } from "./page-queue.js";
 import { PathLog, PathLogError, seenProperty } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebTableColumnPadding } from "./web-settings.js";
-import { routeAction } from "./route-actions.js";
 
 /**
  * The largest save this route reads. A save that merges carries the Page's whole start text, and
@@ -666,7 +665,6 @@ export async function registerPageSaveRoutes(
   app.post<{ Params: NestParams; Body: PageSaveBody }>(
     "/v1/nests/:nestId/items/document/edits",
     {
-      ...routeAction("content.edit"),
       bodyLimit: PAGE_SAVE_BODY_LIMIT,
       schema: { params: nestParamsSchema, body: saveBodySchema },
       validatorCompiler: exactly,
@@ -686,7 +684,6 @@ export async function registerPageSaveRoutes(
   app.post<{ Params: NestParams; Body: PageRestoreBody }>(
     "/v1/nests/:nestId/items/document/restore",
     {
-      ...routeAction("content.edit"),
       bodyLimit: PAGE_SAVE_BODY_LIMIT,
       schema: { params: nestParamsSchema, body: restoreBodySchema },
       validatorCompiler: exactly,

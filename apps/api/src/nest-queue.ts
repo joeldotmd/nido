@@ -62,8 +62,8 @@ export class NestQueue {
   }
 
   /**
-   * Run without other moves or shared writes. Pass the Nest-relative paths this task moves or
-   * removes. Omit them to wait for all uploads.
+   * Run without other moves or shared writes. Pass the Nest-relative paths the task moves or
+   * removes. Include any destination folder it creates. Omit the paths to wait for all uploads.
    *
    * Pass a function if earlier tasks can move these paths. The queue calls it on every scan.
    */

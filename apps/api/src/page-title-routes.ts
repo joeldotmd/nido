@@ -1,4 +1,6 @@
-import { renamePage } from "@nido/core";
+import { readdirSync } from "node:fs";
+import { join, posix } from "node:path";
+import { freeRenameName, nameFromTitle, renamePage } from "@nido/core";
 import type { PageTitleAnswer, PageTitleBody } from "@nido/core/content-contract";
 import type { FastifyInstance } from "fastify";
 import type { KeptIdMaps } from "./kept-id-maps.js";
@@ -7,7 +9,6 @@ import { hintFor, MOVE_COUNT_HEADER, PathLog, seenProperty } from "./path-log.js
 import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readPageNaming } from "./web-settings.js";
-import { routeAction } from "./route-actions.js";
 
 const pageTitleSchema = {
   type: "object",
@@ -19,6 +20,15 @@ const pageTitleSchema = {
     title: { type: "string" },
   },
 } as const;
+
+/** If the parent folder can’t be read, return an empty list and let the rename report the error. */
+function namesIn(folder: string): string[] {
+  try {
+    return readdirSync(folder);
+  } catch {
+    return [];
+  }
+}
 
 /**
  * `POST /v1/nests/:nestId/items/title` calls `renamePage` and returns the current path, whether the
@@ -40,14 +50,36 @@ export async function registerPageTitleRoutes(
   const { moves = new NestQueue(), counts = new PathLog(), rename = renamePage } = options;
   app.post<{ Params: NestParams; Body: PageTitleBody }>(
     "/v1/nests/:nestId/items/title",
-    { ...routeAction("content.edit"), schema: { params: nestParamsSchema, body: pageTitleSchema } },
+    { schema: { params: nestParamsSchema, body: pageTitleSchema } },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
         const naming = await readPageNaming(options.homePath);
+        const name = nameFromTitle(request.body.title.trim(), naming);
+        const followed = hintFor(counts, nest.id, request.body.path, request.body.seen);
+        // An upload into the current folder or the destination can interrupt the rename.
+        // If the name is taken, use the same numbered destination as Core so uploads into
+        // the existing folder can continue.
+        const affected = (): readonly string[] => {
+          const [path] = followed();
+          if (path === undefined) return [];
+          if (name === null) return [path];
+          const parent = posix.dirname(path);
+          const free = freeRenameName(
+            name,
+            posix.basename(path),
+            namesIn(join(nest.rootPath, parent)),
+            naming,
+          );
+          return free === null ? [path] : [path, posix.join(parent, free)];
+        };
+        // Keep the paths from the start of the save. Once the rename creates the new folder,
+        // checking again would let uploads in.
+        let running: readonly string[] | null = null;
         // Queue the title save even when a move is already running in this Nest.
         const { value: result, label } = await moves.run(
           nest.id,
           () => {
+            running = affected();
             const path = counts.follow(nest.id, request.body.path, request.body.seen);
             return counts.during(
               nest.id,
@@ -68,7 +100,7 @@ export async function registerPageTitleRoutes(
               },
             );
           },
-          hintFor(counts, nest.id, request.body.path, request.body.seen),
+          () => running ?? affected(),
         );
         const answer: PageTitleAnswer = {
           path: result.path,

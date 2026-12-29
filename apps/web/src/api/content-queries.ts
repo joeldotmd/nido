@@ -19,6 +19,7 @@ import type {
   PageSaveAnswer,
   PageSaveBody,
 } from "@nido/core/content-contract";
+import { keepPosition, markPosition, positionOf } from "./answer-positions";
 import { ApiError, apiGet, apiGetLabelled, apiSend, type Labelled } from "./api-client";
 import { isPathRefusal, markRead, readingOf } from "./readings";
 import {
@@ -87,8 +88,21 @@ export const contentKeys = {
   nameSearch: (
     nestId: string,
     name: string,
-    { showHidden = false, type, pagesOnly = false }: NameSearchOptions = {},
-  ) => ["nest", nestId, "search", name, { showHidden, type: type ?? "any", pagesOnly }] as const,
+    {
+      showHidden = false,
+      type,
+      pagesOnly = false,
+      canContain = false,
+      outside,
+    }: NameSearchOptions = {},
+  ) =>
+    [
+      "nest",
+      nestId,
+      "search",
+      name,
+      { showHidden, type: type ?? "any", pagesOnly, canContain, outside: outside ?? null },
+    ] as const,
   itemById: (id: string) => ["item", id] as const,
   itemsByIds: (ids: readonly string[]) => ["items", ...ids] as const,
 } satisfies Record<string, (...args: never[]) => QueryKey>;
@@ -154,12 +168,13 @@ function markEach(answer: ItemsById): ItemsById {
  * copy the outer object so previews render again and see the new reading. Reuse the items inside.
  */
 export const keepReadings = (old: unknown, next: unknown) => {
-  const shared = replaceEqualDeep(old, next);
+  const shared = keepPosition(old, next);
   const seen = readingOf(next as object);
   const renewed =
     shared === old && typeof old === "object" && old !== null && readingOf(old) !== seen;
   if (!renewed) return markRead(shared, seen);
-  return markRead(Array.isArray(shared) ? [...shared] : { ...(shared as object) }, seen);
+  const copy = Array.isArray(shared) ? [...shared] : { ...(shared as object) };
+  return markPosition(markRead(copy, seen), positionOf(next));
 };
 
 /** A folder's listing, for `useFolder` and for the sidebar's `useQueries` over its open folders. */
@@ -214,8 +229,9 @@ export function useItemById(id: string, { enabled = true } = {}) {
 }
 
 /**
- * Many items by ID, in requests of up to `MAX_IDS_PER_LOOKUP` IDs: each ID's item, or null when
- * nothing has it. `pending` until every request has answered; `error` is the first failed
+ * Look up at most `MAX_IDS_PER_LOOKUP` IDs per request. Each result is an item or null. `unreadable`
+ * identifies unresolved IDs that might belong to a Nest with old records.
+ * `pending` until every request has answered; `error` is the first failed
  * request's, and `retry` sends the failed requests again.
  */
 export function useItemsByIds(ids: readonly string[]) {
@@ -241,6 +257,7 @@ export function useItemsByIds(ids: readonly string[]) {
       const failed = results.filter((result) => result.isError);
       return {
         items,
+        unreadable: new Set(results.flatMap((result) => result.data?.unreadable ?? [])),
         pending: results.some((result) => result.isPending),
         error: failed[0]?.error ?? null,
         retry: () => {
@@ -464,7 +481,7 @@ export function pageDocumentQuery(
     // A changed read is kept as the document before with its changed parts: that's the document
     // the read was for.
     structuralSharing: (before: unknown, read: unknown) => {
-      const kept = replaceEqualDeep(before, read);
+      const kept = keepPosition(before, read);
       if (isPageDocument(read) && isPageDocument(kept) && readFor.has(read)) {
         readFor.set(kept, readFor.get(read)!);
       }
@@ -474,7 +491,8 @@ export function pageDocumentQuery(
       // Moved to another folder, its links go from there: it's read in full.
       const before = readBeforeMove();
       const renamed = before && parentPath(before.path) === parentPath(path) ? before : undefined;
-      const held = queryClient.getQueryData<PageDocument>(queryKey) ?? renamed?.document;
+      const own = queryClient.getQueryData<PageDocument>(queryKey);
+      const held = own ?? renamed?.document;
       if (!held) {
         return answer(
           await apiGet(
@@ -488,9 +506,13 @@ export function pageDocumentQuery(
       const read = await apiGet(nestPath(nestId, "/items/document", query), isPageDocumentRead, {
         signal,
       });
-      if (isPageDocumentUnchanged(read)) return answer(held);
-      const own = id !== null && held.pageId === id;
-      if (own && read.pageId !== null && read.pageId !== id) throw new AnotherPageAtPath();
+      if (isPageDocumentUnchanged(read)) {
+        // Only update the position for this path. The read tells us nothing about the document now
+        // at the old path.
+        return answer(own ? markPosition(own, positionOf(read)) : held);
+      }
+      const sameId = id !== null && held.pageId === id;
+      if (sameId && read.pageId !== null && read.pageId !== id) throw new AnotherPageAtPath();
       return answer(read);
     },
   });
@@ -534,26 +556,47 @@ export function useTrash(nestId: string) {
 }
 
 /**
- * A name search's options: the peek, `type: "page"` to find Pages only, and `pagesOnly` to find
- * the Nido Pages and the folders with one below.
+ * Use `type: "page"` for pages alone, `pagesOnly` for pages and their ancestor folders, and
+ * `canContain` for folders and pages stored as folders. `outside` leaves out the item at that path
+ * and everything in it.
  */
-type NameSearchOptions = Peek & PagesOnly & { type?: "page" };
+type NameSearchOptions = Peek &
+  PagesOnly & { type?: "page"; canContain?: boolean; outside?: string };
 
 /**
- * Runs only for a name with more than spaces, as the API refuses an empty one. With `type` it
- * finds only Pages, so files and folders don't use up the API's limit.
+ * Skip blank queries because the API rejects them. The API applies `type`, `canContain`, and
+ * `outside` before counting results toward the limit.
  */
 export function useNameSearch(
   nestId: string,
   name: string,
-  { showHidden = false, type, pagesOnly = false }: NameSearchOptions = {},
+  {
+    showHidden = false,
+    type,
+    pagesOnly = false,
+    canContain = false,
+    outside,
+  }: NameSearchOptions = {},
 ) {
   return useQuery({
-    queryKey: contentKeys.nameSearch(nestId, name, { showHidden, type, pagesOnly }),
+    queryKey: contentKeys.nameSearch(nestId, name, {
+      showHidden,
+      type,
+      pagesOnly,
+      canContain,
+      outside,
+    }),
     queryFn: ({ signal }) =>
       readItems(
         apiGetLabelled(
-          nestPath(nestId, "/items/search", { name, showHidden, type: type ?? false, pagesOnly }),
+          nestPath(nestId, "/items/search", {
+            name,
+            showHidden,
+            type: type ?? false,
+            pagesOnly,
+            canContain,
+            outside: outside ?? false,
+          }),
           isNameSearchResult,
           { signal },
         ),

@@ -275,6 +275,7 @@ describe("POST trash restore", () => {
       path: "inbox/boarding-pass.pdf",
       beside: false,
       replaced: null,
+      changeId: expect.any(String),
     });
     expect(await readdir(join(nest.path, "inbox"))).toContain("boarding-pass.pdf");
   });

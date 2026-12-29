@@ -84,11 +84,22 @@ describe("settingsGroups", () => {
         group.categories.map((category) => category.label),
       ]),
     ).toEqual([
-      ["App", ["General"]],
+      ["App", ["General", "Devices"]],
       ["Workspace", ["Appearance", "Editor"]],
       ["Content", ["Files"]],
       ["Features", ["Explorer", "Pages", "Chats"]],
       ["Help", ["About"]],
+    ]);
+  });
+});
+
+describe("the Devices category", () => {
+  it("lists the signed-in devices, then Automatic sign-out in a section of its own", () => {
+    expect(
+      settingsCategory("devices").sections.map((section) => [section.label, section.blocks]),
+    ).toEqual([
+      ["Signed-in devices", [{ kind: "devices" }]],
+      ["Automatic sign-out", [{ kind: "setting", setting: "devices.signOutAfter" }]],
     ]);
   });
 });

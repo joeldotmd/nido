@@ -16,6 +16,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { createMovePreviews } from "./move-previews.js";
 import { ANOTHER_MOVE_RUNNING, registerMoveRoutes } from "./move-routes.js";
+import { NestQueue } from "./nest-queue.js";
+import { registerUploadRoutes } from "./upload-routes.js";
 
 let dir = "";
 let homePath = "";
@@ -101,8 +103,8 @@ function gate() {
 }
 
 /**
- * An app with only the move routes, whose run waits at `waitAt` before removing the first original,
- * until the test opens it. `reached` is called when it starts waiting.
+ * Register only the move and upload routes. If the test supplies `waitAt`, pause before removing
+ * the first file from `trip`. Call `reached` when the pause starts.
  */
 async function appWithRun(waitAt?: Promise<void>, reached?: () => void): Promise<void> {
   await app.close();
@@ -119,8 +121,11 @@ async function appWithRun(waitAt?: Promise<void>, reached?: () => void): Promise
       await nodeFileSystem.removeFile!(path);
     },
   };
+  const moves = new NestQueue();
+  await registerUploadRoutes(app, { homePath, moves });
   await registerMoveRoutes(app, {
     homePath,
+    moves,
     previews: createMovePreviews(),
     movingNests: new Set(),
     idMaps: { forget() {} },
@@ -641,6 +646,41 @@ describe("POST /v1/nests/:nestId/moves/:id/run", () => {
     // The refused move can run once the first is done.
     expect((await runMove(second.id)).statusCode).toBe(202);
     expect(await finished(second.id)).toMatchObject({ state: "complete" });
+  });
+
+  test("delays uploads into the destination folder until the move finishes", async () => {
+    const wait = gate();
+    const reached = gate();
+    await appWithRun(wait.opened, reached.open);
+    const { id } = await preview({ from: "trip", to: "archive/trip" });
+    expect((await runMove(id)).statusCode).toBe(202);
+    await reached.opened;
+
+    const part = (rest: string) => `--files\r\nContent-Disposition: form-data; ${rest}\r\n`;
+    const upload = app
+      .inject({
+        method: "POST",
+        url: `/v1/nests/${nest.id}/uploads`,
+        headers: { "content-type": "multipart/form-data; boundary=files" },
+        payload:
+          part(`name="plan"\r\n\r\n${JSON.stringify({ folder: "archive/trip" })}`) +
+          part('name="path"\r\n\r\nnew.txt') +
+          part('name="file"; filename="new.txt"\r\n\r\nnew') +
+          "--files--\r\n",
+      })
+      .then((answer) => answer.statusCode);
+    await Bun.sleep(200);
+    const during = await readdir(join(nest.path, "archive/trip"));
+    wait.open();
+
+    expect(await finished(id)).toMatchObject({ state: "complete" });
+    expect(during.sort()).toEqual(["notes.md", "plan.md"]);
+    expect(await upload).toBe(200);
+    expect((await readdir(join(nest.path, "archive/trip"))).sort()).toEqual([
+      "new.txt",
+      "notes.md",
+      "plan.md",
+    ]);
   });
 
   test("refuses a preview that isn't ready, and a body other than the confirmation", async () => {

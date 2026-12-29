@@ -219,7 +219,7 @@ describe("the Pages sidebar", () => {
   });
 
   it("says Nothing inside under a Page with no Pages inside", async () => {
-    renderNido(`${nest}/pages`);
+    renderNido(nest);
     await showPages();
     const pages = within(await pagesList());
     fireEvent.click(await pages.findByRole("button", { name: "areas contents" }));
@@ -349,27 +349,37 @@ describe("the activity bar", () => {
   const mainHeading = (name: string) =>
     screen.findByRole("heading", { level: 1, name }, { timeout: 3000 });
 
-  it("shows the chosen context's list and opens its home view in the main panel", async () => {
+  it("switches sidebar lists without changing the main panel or URL", async () => {
     const router = renderNido(nest);
     await row("resources");
+    fireEvent.click(await row("inbox"));
+    await mainHeading("inbox");
+    const shown = router.state.location.href;
     expect(context("Explorer")).toHaveAttribute("aria-selected", "true");
 
-    fireEvent.click(context("Pages"));
-    expect(context("Pages")).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByRole("navigation", { name: "Pages" })).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Explorer" })).toBeNull();
-    await waitFor(() => expect(router.state.location.pathname).toBe(`${nest}/pages`));
-    await mainHeading("Pages");
+    for (const name of ["Pages", "Projects", "Explorer"]) {
+      fireEvent.click(context(name));
+      expect(context(name)).toHaveAttribute("aria-selected", "true");
+      expect(await screen.findByRole("navigation", { name })).toBeInTheDocument();
+      expect(router.state.location.href).toBe(shown);
+    }
+    expect(screen.queryByRole("navigation", { name: "Projects" })).toBeNull();
+    await mainHeading("inbox");
+  });
 
-    fireEvent.click(context("Projects"));
-    expect(await screen.findByRole("navigation", { name: "Projects" })).toBeInTheDocument();
-    await waitFor(() => expect(router.state.location.pathname).toBe(`${nest}/projects`));
-    await mainHeading("Projects");
+  it("closes and reopens the panel with the current view’s icon", async () => {
+    const router = renderNido(nest);
+    await row("resources");
+    const shown = router.state.location.href;
+    fireEvent.click(context("Explorer"));
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Explorer" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Open left panel" })).toBeInTheDocument();
+    expect(context("Explorer")).toHaveAttribute("aria-selected", "false");
 
     fireEvent.click(context("Explorer"));
     await row("resources");
-    await waitFor(() => expect(router.state.location.pathname).toMatch(new RegExp(`^${nest}/?$`)));
-    await mainHeading("Personal");
+    expect(context("Explorer")).toHaveAttribute("aria-selected", "true");
+    expect(router.state.location.href).toBe(shown);
   });
 
   it("shows the Chats list on Chats, leaving the main panel as it was", async () => {
@@ -389,7 +399,7 @@ describe("the activity bar", () => {
     expect(screen.getByRole("textbox", { name: "Search chats" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Explorer" })).toBeNull();
-    // Chats has no view of its own in the main panel: only opening a chat changes it.
+    // Choosing Chats leaves the main panel unchanged until you open a chat.
     expect(router.state.location.href).toBe(shown);
     await mainHeading("Personal");
   });
@@ -565,22 +575,13 @@ describe("the activity bar", () => {
   it("leaves the main panel alone while a list is browsed, until an item opens", async () => {
     const router = renderNido(nest);
     await row("resources");
-    fireEvent.click(context("Pages"));
-    await waitFor(() => expect(router.state.location.pathname).toBe(`${nest}/pages`));
-
-    // Back in the Explorer, its home view shows; opening folders in the tree changes nothing.
-    fireEvent.click(context("Explorer"));
-    await waitFor(() => expect(router.state.location.pathname).toMatch(new RegExp(`^${nest}/?$`)));
     const shown = router.state.location.href;
     fireEvent.click(await screen.findByRole("button", { name: "resources contents" }));
     expect(await row("samples")).toBeInTheDocument();
     expect(router.state.location.href).toBe(shown);
 
-    // Opening an item does change it, and choosing the context again brings its home view back.
     fireEvent.click(await row("samples"));
     await waitFor(() => expect(router.state.location.pathname).toMatch(/\/d\/samples-/));
-    fireEvent.click(context("Explorer"));
-    await waitFor(() => expect(router.state.location.pathname).toMatch(new RegExp(`^${nest}/?$`)));
   });
 
   it("moves focus between contexts with the arrow keys, without choosing one", async () => {

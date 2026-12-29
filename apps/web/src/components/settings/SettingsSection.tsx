@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, UiIcon } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import type { SettingsBlock, SettingsSection as Section } from "./settings-categories";
+import { DeviceRows } from "./devices/DeviceRows";
 import { LayoutSetting } from "./LayoutSetting";
 import { NumberSetting } from "./NumberSetting";
 import { OpeningZoomSetting } from "./OpeningZoomSetting";
@@ -110,6 +111,8 @@ function SettingsBlocks({
         return <LayoutSetting key="panel-layout" />;
       case "style-template":
         return <StyleTemplateSetting key="style-template" />;
+      case "devices":
+        return <DeviceRows key="devices" />;
       case "group":
         return <SettingsGroup key={index} block={block} />;
       case "subsection":
@@ -130,11 +133,14 @@ export function SettingsSection({
   const descriptionId = useId();
   return (
     <section aria-labelledby={headingId} className="scroll-mt-2">
-      <h4 className="nido-settings-section-heading border-b pb-2">
-        <span ref={headingRef} id={headingId} tabIndex={-1} className="outline-none">
-          {section.label}
-        </span>
-      </h4>
+      <div className="flex items-center justify-between gap-4 border-b pb-2">
+        <h4 className="nido-settings-section-heading">
+          <span ref={headingRef} id={headingId} tabIndex={-1} className="outline-none">
+            {section.label}
+          </span>
+        </h4>
+        {section.Action && <section.Action />}
+      </div>
       {section.description && (
         <p id={descriptionId} className="nido-settings-description pt-3">
           {section.description}

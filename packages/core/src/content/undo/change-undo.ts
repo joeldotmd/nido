@@ -9,8 +9,7 @@ import { executeContentTransfer, planContentTransfer } from "../transfer.js";
 import { hashFile } from "../transfer-filesystem.js";
 import { snapshotDigestAt } from "../transfer-snapshot.js";
 import { readPageTitleAndName, retitlePage, type RetitleRecord } from "../page-retitle.js";
-import type { TitleAndName } from "../page-title-write.js";
-import { transferCanBeUndone } from "../transfer-state.js";
+import { listTransferTransactionIds, transferCanBeUndone } from "../transfer-state.js";
 import type { ContentTransferConflict, TransferAuthority } from "../transfer-types.js";
 import { findChange, type Change, type ChangeKind } from "./change-lookup.js";
 import { undoText } from "./undo-text.js";
@@ -23,13 +22,16 @@ export type UndoContext = {
   now: () => Date;
 };
 
+/** Planning needs only the Nest root to read change records. */
+type PlanContext = Pick<UndoContext, "nestRoot">;
+
 /**
  * How one kind of change is undone. `check` refuses, changing nothing, when what the change left
  * isn't as it left it. `plan` lists the opposite actions, in the order they run.
  */
 type ChangeUndo<C extends Change> = {
   check(change: C, context: UndoContext): Promise<void>;
-  plan(change: C, context: UndoContext): Promise<UndoAction[]>;
+  plan(change: C, context: PlanContext): Promise<UndoAction[]>;
 };
 
 const absolute = (nestRoot: string, path: string) => join(nestRoot, ...path.split("/"));
@@ -73,7 +75,7 @@ async function assertTitleUnchanged(context: UndoContext, path: string, record: 
 /** Return the move's title change, or null if the move has no linked title change. */
 async function renameRetitle(
   record: TransferRecord,
-  context: UndoContext,
+  context: PlanContext,
 ): Promise<RetitleRecord | null> {
   if (!record.retitleId) return null;
   const change = await findChange(context.nestRoot, record.retitleId);
@@ -241,7 +243,7 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
 };
 
 /** The change an undo's step made, by its ID. */
-async function stepChange(step: UndoStep, context: UndoContext): Promise<Change> {
+async function stepChange(step: UndoStep, context: PlanContext): Promise<Change> {
   const change = await findChange(context.nestRoot, step.id);
   if (!change) {
     throw new UndoError("changed", undoText.changed(step.action === "move" ? step.to : step.path));
@@ -268,7 +270,7 @@ export function checkChange(change: Change, context: UndoContext): Promise<void>
   }
 }
 
-export function planChange(change: Change, context: UndoContext): Promise<UndoAction[]> {
+export function planChange(change: Change, context: PlanContext): Promise<UndoAction[]> {
   switch (change.kind) {
     case "transfer":
       return CHANGE_UNDO.transfer.plan(change, context);
@@ -306,15 +308,29 @@ export class UndoMoveStopped extends UndoError {
     readonly transferId: string,
     message: string,
   ) {
-    super("unfinished", message);
+    super("unfinished", message, null, "stopped");
   }
 }
 
 /**
- * Runs one action through Core's own move, trash and restore, as a person's would run, and gives
- * the step it made: the action with the ID it got as a change of its own.
+ * A transfer writes a transaction before changing files. If neither a transaction nor an audit
+ * record exists, the transfer never started.
  */
-export async function runAction(action: UndoAction, context: UndoContext): Promise<UndoStep> {
+export async function hasTransferStarted(nestRoot: string, id: string): Promise<boolean> {
+  if (await findChange(nestRoot, id)) return true;
+  return (await listTransferTransactionIds(nodeFileSystem, nestRoot)).includes(id);
+}
+
+/**
+ * Runs one action through Core's own move, trash and restore, as a person's would run, and gives
+ * the step it made: the action with the ID it got as a change of its own. Once planning succeeds,
+ * `beforeMove` receives the move ID before any files move.
+ */
+export async function runAction(
+  action: UndoAction,
+  context: UndoContext,
+  beforeMove: (transferId: string) => Promise<void>,
+): Promise<UndoStep> {
   const options = { authority: context.authority, now: context.now };
   if (action.action === "trash") {
     const entry = await moveToTrash(
@@ -350,17 +366,21 @@ export async function runAction(action: UndoAction, context: UndoContext): Promi
     );
     return { action: "retitle", id: record.id, path: record.path };
   }
-  return move(context, action.from, action.to, action.retitle);
+  return move(context, action, beforeMove);
 }
 
 /** Moves the item at `from` to `to`, as `nido move` does, links updated again. */
 async function move(
   context: UndoContext,
-  from: string,
-  to: string,
-  retitle?: TitleAndName,
+  { from, to, retitle }: Extract<UndoAction, { action: "move" }>,
+  beforeMove: (transferId: string) => Promise<void>,
 ): Promise<UndoStep> {
   const source = absolute(context.nestRoot, from);
+  // Check the old folder name before writing the title so a name conflict leaves the page
+  // untouched.
+  if (retitle && (await nodeFileSystem.stat(absolute(context.nestRoot, to)))) {
+    throw new UndoError("refused", undoText.refused(restoreNameTakenText(to)));
+  }
   // Restore the title before moving the folder so the move includes the restored metadata.
   const retitled = retitle
     ? await retitlePage(context.nestRoot, from, retitle, context).catch((error: unknown) => {
@@ -387,11 +407,27 @@ async function move(
     await putBack();
     throw new UndoError("refused", undoText.refused(conflictReason(conflict)));
   }
+  await beforeMove(plan.id).catch(async (error: unknown) => {
+    await putBack();
+    throw refusal(error);
+  });
   const result = await executeContentTransfer(plan, {
     confirmed: true,
     planId: plan.id,
     authority: context.authority,
     ...(retitled ? { retitleId: retitled.id } : {}),
+  }).catch(async (error: unknown) => {
+    // If the move may have started, leave it for recovery. Otherwise, restore the title and report
+    // the refusal.
+    if (await hasTransferStarted(context.nestRoot, plan.id).catch(() => true)) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new UndoMoveStopped(
+        plan.id,
+        undoText.refused(`moving \`${from}\` back stopped: ${reason}`),
+      );
+    }
+    await putBack();
+    throw refusal(error);
   });
   if (result.status === "blocked") {
     await putBack();
@@ -406,7 +442,7 @@ async function move(
     // Rolled back, nothing moved. Otherwise it's partway, and recovery finishes it.
     if (result.recovery === "rolled-back") {
       await putBack();
-      throw new UndoError("refused", message);
+      throw new UndoError("refused", message, null, "rolled-back");
     }
     throw new UndoMoveStopped(result.id, message);
   }

@@ -621,6 +621,7 @@ describe("demo new chats", () => {
     expect(status).toBe(200);
     if (!isNewThreadAnswer(body)) throw new Error("The demo's new chat answer can't be read.");
     expect(body.thread).toMatchObject({ title: "Fix the checkout", folder: "~/code/shop-web" });
+    expect(body.thread.path).toBeNull();
     expect((await start("demo-new-1", "Fix the checkout")).body).toEqual(body);
 
     const list = await answer(nestPath(nestId, "/chats/threads"));
@@ -631,7 +632,9 @@ describe("demo new chats", () => {
 
     await vi.advanceTimersByTimeAsync(20_000);
     const after = await answer(nestPath(nestId, "/chats/threads"));
-    expect(isThreadListAnswer(after.body) && after.body.threads[0]?.turns).toBe(1);
+    if (!isThreadListAnswer(after.body)) throw new Error("The demo's chats can't be read.");
+    expect(after.body.threads[0]?.turns).toBe(1);
+    expect(after.body.threads[0]?.path).toContain(`/${body.thread.id}/transcript.md`);
   });
 
   it("refuse a new chat it can't read", async () => {

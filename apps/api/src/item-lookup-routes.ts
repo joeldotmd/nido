@@ -9,10 +9,12 @@ import {
   findTrashedAtPath,
   findTrashedItemByPath,
   findTrashedForId,
+  isOldIdRecordsError,
   loadRegisteredNests,
   type ApiErrorBody,
   type IdMap,
   type ItemDetails,
+  type ItemIdentityError,
   type ItemsById,
   type ItemLastSeen,
   type MissingItem,
@@ -42,7 +44,6 @@ import {
   sendFollowed,
   type SeenQuery,
 } from "./path-log.js";
-import { routeAction } from "./route-actions.js";
 
 type ItemLookupRoutesOptions = {
   homePath: string;
@@ -58,8 +59,16 @@ type ItemLookupRoutesOptions = {
   position?: () => number;
 };
 
+/**
+ * Return the error for this ID when old records prevent a lookup. The batch can then return the
+ * other items.
+ */
+type Found = ItemDetails | MissingItem | ItemIdentityError;
+
 /** An ID lookup returns the item and its Nest’s reading. A missing item has no reading. */
-type Counted = { value: ItemDetails | MissingItem; label: string | null };
+type Counted = { value: Found; label: string | null };
+
+const isItem = (found: Found): found is ItemDetails => "summary" in found;
 
 type IdParams = {
   id: string;
@@ -136,7 +145,7 @@ export async function registerItemLookupRoutes(
   const trashedIds = createTrashedIdIndex();
 
   /** Each ID looked up in every Nest at once, with ID maps of its own. */
-  async function lookUp(ids: readonly string[]): Promise<(ItemDetails | MissingItem)[]> {
+  async function lookUp(ids: readonly string[]): Promise<Found[]> {
     const nests = await loadRegisteredNests(homePath);
     const lookup = await idMaps.lookup(nests);
     // The lookups run at once, so each Nest's map is built here first, not by each of them.
@@ -144,7 +153,13 @@ export async function registerItemLookupRoutes(
       await Promise.all(
         nests.map(async (nest) => {
           if (!lookup.idMaps.has(nest.id)) {
-            lookup.idMaps.set(nest.id, await buildIdMap(nest.rootPath));
+            try {
+              lookup.idMaps.set(nest.id, await buildIdMap(nest.rootPath));
+            } catch (error) {
+              // Leave this Nest out of the batch’s ID maps so `findItemById` can keep searching the
+              // others.
+              if (!isOldIdRecordsError(error)) throw error;
+            }
           }
         }),
       );
@@ -158,7 +173,15 @@ export async function registerItemLookupRoutes(
     };
     const found = await Promise.all(
       ids.map((id) =>
-        findItemById(homePath, id, { idMaps: lookup.idMaps, freshIdMap, headCache, refresh }),
+        findItemById(homePath, id, {
+          idMaps: lookup.idMaps,
+          freshIdMap,
+          headCache,
+          refresh,
+        }).catch((error: unknown) => {
+          if (isOldIdRecordsError(error)) return error;
+          throw error;
+        }),
       ),
     );
     lookup.keep();
@@ -188,7 +211,7 @@ export async function registerItemLookupRoutes(
       left = [];
       asked.forEach((id, index) => {
         const item = found[index]!;
-        if ("missing" in item) {
+        if (!isItem(item)) {
           if (last || mark.still()) answers.set(id, { value: item, label: null });
           else left.push(id);
         } else if (mark.still(item.nestId)) {
@@ -201,7 +224,7 @@ export async function registerItemLookupRoutes(
         const { value, label } = await counts.read(nestId, () => lookUp(inNest));
         inNest.forEach((id, index) => {
           const item = value[index]!;
-          if ("missing" in item) answers.set(id, { value: item, label: null });
+          if (!isItem(item)) answers.set(id, { value: item, label: null });
           else if (item.nestId === nestId) answers.set(id, { value: item, label });
           // The item is now in a different Nest, so we need a reading from that Nest.
           else left.push(id);
@@ -227,7 +250,6 @@ export async function registerItemLookupRoutes(
   app.get<{ Params: NestParams; Querystring: PathQuery & EntryQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/by-path",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: byPathQuerySchema },
     },
     async (request, reply) =>
@@ -259,7 +281,6 @@ export async function registerItemLookupRoutes(
   app.post<{ Params: NestParams; Body: PathQuery & SeenQuery }>(
     "/v1/nests/:nestId/items/identify",
     {
-      ...routeAction("content.edit"),
       schema: { params: nestParamsSchema, body: identifyBodySchema },
     },
     async (request, reply) =>
@@ -278,7 +299,7 @@ export async function registerItemLookupRoutes(
 
   app.get<{ Querystring: IdsQuery }>(
     "/v1/items",
-    { ...routeAction("content.read"), schema: { querystring: idsQuerySchema } },
+    { schema: { querystring: idsQuerySchema } },
     // A batch can span Nests, so each item needs its own Nest’s reading.
     async (request): Promise<ItemsById> => {
       const asked = [...new Set(request.query.ids.split(","))];
@@ -288,20 +309,23 @@ export async function registerItemLookupRoutes(
       const answers = await findCounted(ids);
       // Each answer under the ID as the caller wrote it, in the order asked.
       const items: ItemsById["items"] = {};
+      const unreadable: string[] = [];
       for (const id of asked) {
         const { value, label } = answers.get(uuid(id))!;
-        items[id] = "missing" in value ? null : { ...value, seen: label! };
+        items[id] = isItem(value) ? { ...value, seen: label! } : null;
+        if (isOldIdRecordsError(value)) unreadable.push(id);
       }
-      return { items };
+      return { items, ...(unreadable.length > 0 && { unreadable }) };
     },
   );
 
   app.get<{ Params: IdParams }>(
     "/v1/items/:id",
-    { ...routeAction("content.read"), schema: { params: idParamsSchema } },
+    { schema: { params: idParamsSchema } },
     async (request, reply) => {
       const { value: found, label } = await findShared(request.params.id);
-      if (!("missing" in found)) return reply.header(MOVE_COUNT_HEADER, label!).send(found);
+      if (isOldIdRecordsError(found)) throw found;
+      if (isItem(found)) return reply.header(MOVE_COUNT_HEADER, label!).send(found);
       // Where it was last seen, so the Web app can offer its nearest folder.
       const lastSeen: ItemLastSeen | null =
         found.nestId === null

@@ -35,11 +35,3 @@ export function duplicatePageIdText(paths: string[], id: string): string {
 export function identityChangedText(path: string, from: string, to: string): string {
   return `Unable to keep the ID of \`${path}\`: it changed from ${from} to ${to}.`;
 }
-
-/**
- * `identity-conflict`: the old layout's two folders hold different records for one ID, so the
- * migration stopped for the whole Nest.
- */
-export function recordClashText(id: string): string {
-  return `Unable to move the ID records into one store: \`.nido/content/${id}.json\` and \`.nido/content/items/${id}.json\` hold different records for the same ID (${id}).`;
-}

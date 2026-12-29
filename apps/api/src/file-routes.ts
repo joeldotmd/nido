@@ -20,7 +20,6 @@ import {
   readWebTextLimits,
   type HtmlScripts,
 } from "./web-settings.js";
-import { routeAction } from "./route-actions.js";
 
 type FileRoutesOptions = {
   homePath: string;
@@ -304,7 +303,6 @@ export async function registerFileRoutes(
   app.get<{ Params: NestParams; Querystring: RawQuery }>(
     "/v1/nests/:nestId/raw",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: rawQuerySchema },
     },
     async (request, reply) =>
@@ -320,7 +318,6 @@ export async function registerFileRoutes(
   app.get<{ Params: NestParams; Querystring: PathSeenQuery }>(
     "/v1/nests/:nestId/archive",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: pathSeenSchema },
     },
     async (request, reply) =>
@@ -335,7 +332,6 @@ export async function registerFileRoutes(
   app.get<{ Params: NestParams; Querystring: PathEntrySeenQuery }>(
     "/v1/nests/:nestId/html-preview",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: pathEntrySeenSchema },
     },
     async (request, reply) =>
@@ -351,7 +347,6 @@ export async function registerFileRoutes(
   app.get<{ Params: NestParams; Querystring: TextQuery }>(
     "/v1/nests/:nestId/items/text",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: textQuerySchema },
     },
     async (request, reply) =>
@@ -368,7 +363,6 @@ export async function registerFileRoutes(
   app.get<{ Params: NestParams; Querystring: PathEntryQuery }>(
     "/v1/nests/:nestId/items/audio-details",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: pathEntrySchema },
     },
     async (request, reply) =>
@@ -389,7 +383,6 @@ export async function registerFileRoutes(
   app.get<{ Params: NestParams; Querystring: PathEntrySeenQuery }>(
     "/v1/nests/:nestId/items/audio-cover",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: pathEntrySeenSchema },
     },
     async (request, reply) =>
@@ -405,7 +398,6 @@ export async function registerFileRoutes(
   app.get<{ Params: NestParams; Querystring: PathEntryQuery }>(
     "/v1/nests/:nestId/items/captions",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: pathEntrySchema },
     },
     async (request, reply) =>

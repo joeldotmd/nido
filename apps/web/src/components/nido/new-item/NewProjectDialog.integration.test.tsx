@@ -127,7 +127,6 @@ describe("the New project dialog", () => {
     fireEvent.change(field, { target: { value: "kitchen" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await showProjects();
     const list = await screen.findByRole("navigation", { name: "Projects" });
     expect(await within(list).findByRole("button", { name: "Kitchen" })).toBeInTheDocument();
   });

@@ -19,7 +19,6 @@ import {
   type NestParams,
   type PathQuery,
 } from "./registered-nest.js";
-import { routeAction } from "./route-actions.js";
 
 type DocumentQuery = PathQuery & EntryQuery & { unlessRevision?: string };
 
@@ -94,7 +93,6 @@ export async function registerPageDocumentRoutes(
   app.get<{ Params: NestParams; Querystring: DocumentQuery }>(
     "/v1/nests/:nestId/items/document",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: documentQuerySchema },
     },
     async (request, reply) =>
@@ -115,7 +113,6 @@ export async function registerPageDocumentRoutes(
   app.get<{ Params: NestParams; Querystring: PathQuery & EntryQuery }>(
     "/v1/nests/:nestId/items/document/links",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: linksQuerySchema },
     },
     async (request, reply) =>

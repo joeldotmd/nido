@@ -164,6 +164,27 @@ describe("Reset selections", () => {
     expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
+  it("shows known folder paths when old ID records prevent another lookup", async () => {
+    const answers = { [samplesId]: demoAnswers.byId[samplesId], [goneId]: null };
+    server.use(
+      http.get("/v1/items", () =>
+        HttpResponse.json({
+          items: { ...answers, [samplesId]: { ...answers[samplesId], seen: "0" } },
+          unreadable: [goneId],
+        }),
+      ),
+    );
+    const { section } = openEditor(state({ [samplesId]: "list", [goneId]: "grid" }));
+    fireEvent.click(within(section).getByRole("button", { name: "Reset selections" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reset selections" });
+    await waitFor(() =>
+      expect(rowTexts(dialog).slice(1)).toEqual([
+        ["Personal", "resources/samples", "List"],
+        ["—", "Path unavailable", "Grid"],
+      ]),
+    );
+  });
+
   it("can't reset while settings can't be saved", () => {
     const { section } = openEditor(state({ [samplesId]: "list" }, "offline"));
     expect(within(section).getByRole("button", { name: "Reset selections" })).toBeDisabled();

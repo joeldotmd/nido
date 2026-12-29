@@ -27,7 +27,6 @@ import { NestQueue } from "./nest-queue.js";
 import { pageKey, queuedAtPath, type PageQueue } from "./page-queue.js";
 import { MOVE_COUNT_HEADER, PathLog } from "./path-log.js";
 import { PAGE_SAVE_BODY_LIMIT } from "./page-save-routes.js";
-import { routeAction } from "./route-actions.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebListSettings } from "./web-settings.js";
 
@@ -77,8 +76,9 @@ function filterGroup(depth: number): object {
 }
 
 /**
- * Omit a setting to leave it unchanged. To clear a setting, use `null` for `filter`, `group` or
- * `date`. Use `[]` for `sort`, `hiddenGroups`, `show` or `dates`, and `false` for `checkbox`.
+ * Omit a setting to leave it unchanged. Use `null` to clear `filter`, `group` or `date`, and `[]`
+ * to clear `sort`, `hiddenGroups`, `show` or `dates`. To restore defaults, set `checkbox` to false
+ * or `picture` to true.
  */
 const settings = {
   layout: { enum: [...VIEW_LAYOUTS] },
@@ -98,6 +98,7 @@ const settings = {
   checkbox: { type: "boolean" },
   date: { type: ["string", "null"] },
   dates: texts,
+  picture: { type: "boolean" },
 };
 
 const changeSchema = {
@@ -292,7 +293,6 @@ export async function registerCollectionSettingsRoutes(
   app.post<{ Params: NestParams; Body: CollectionChangeBody }>(
     "/v1/nests/:nestId/items/collection/change",
     {
-      ...routeAction("content.edit"),
       // Allow room for the full original page text when the client retries.
       bodyLimit: PAGE_SAVE_BODY_LIMIT,
       schema: { params: nestParamsSchema, body: changeBodySchema },

@@ -5,11 +5,11 @@ import { InfoTooltip, tooltipOnKeyboardFocus } from "./InfoTooltip";
 const ICONS = { left: "ui.sidebar.toggle", right: "ui.panel.right-toggle" } as const;
 
 /**
- * A side panel's open or close button; `position` names the panel. "Open left panel" sits in the
- * main panel's top row while the panel is closed and "Close left panel" in its own top row while
- * it's open, each at the same outer end, and the same for the right panel. `empty` dims "Open"
- * while the panel has nothing to show. A tap or a click doesn't show its tooltip when focus lands
- * on it, as when a panel opening or closing puts it there.
+ * The button opens or closes the panel named by `position`. It stays above the activity bar as its
+ * label changes, for example from “Open left panel” to “Close left panel”. On phones, the open
+ * button sits at the corresponding end of the main tab row. `empty` dims "Open" while the panel has
+ * nothing to show. A tap or a click doesn't show its tooltip when focus lands on it, as when a
+ * panel opening or closing puts it there.
  */
 export function PanelToggle({
   position,

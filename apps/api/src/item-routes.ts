@@ -7,7 +7,6 @@ import type { KeptIdMaps } from "./kept-id-maps.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebListSettings, showHiddenProperty, type ShowHiddenQuery } from "./web-settings.js";
 import { sendLabelled, type PathLog } from "./path-log.js";
-import { routeAction } from "./route-actions.js";
 
 type ItemRoutesOptions = {
   homePath: string;
@@ -50,7 +49,6 @@ export async function registerItemRoutes(
   app.get<{ Params: NestParams; Querystring: ItemsQuery }>(
     "/v1/nests/:nestId/items",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: itemsQuerySchema },
     },
     async (request, reply) =>

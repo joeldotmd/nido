@@ -1,6 +1,7 @@
 import { join, relative, resolve, sep } from "node:path";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { nestDisplayName } from "../nests/nest-details.js";
 import { isInternal, type CatalogItemsFileSystem } from "./catalog-items.js";
 import { loadRegisteredNests, type RegisteredNest } from "./catalog-home.js";
 import { readContentHistory } from "./catalog-state.js";
@@ -8,7 +9,11 @@ import type { ItemDetails, ItemLastSeen, ItemSummary } from "./content-contract.
 import { hasGitMarker } from "./git-repository.js";
 import { buildIdMap, type IdMap } from "./id-map.js";
 import { inspectContent } from "./inspect.js";
-import { loadIdentityRecords } from "./item-identity-records.js";
+import {
+  isOldIdRecordsError,
+  loadIdentityRecords,
+  oldIdRecordsError,
+} from "./item-identity-records.js";
 import { listedItem, recordIds } from "./listing.js";
 import { ancestorPaths } from "./pages.js";
 import type { PageHeadCache } from "./page-head-cache.js";
@@ -145,32 +150,40 @@ export async function findItemById(
   const freshIdMap =
     options.freshIdMap ??
     ((nest: RegisteredNest) => buildIdMap(nest.rootPath, { fresh: true, fs }));
-  const nests = await loadRegisteredNests(homePath, fs);
+  let nests = await loadRegisteredNests(homePath, fs);
+  let refused: RegisteredNest | null = null;
   // Track the maps this call checked because another lookup can replace shared maps between
   // passes.
   const asked = new Map<string, IdMap>();
 
   for (const fresh of [false, true]) {
     for (const nest of nests) {
-      let idMap = fresh ? await freshIdMap(nest) : idMaps.get(nest.id);
-      // The first pass already asked this very map.
-      if (fresh && idMap === asked.get(nest.id)) continue;
-      idMap ??= await buildIdMap(nest.rootPath, { fs });
-      idMaps.set(nest.id, idMap);
-      if (!fresh) asked.set(nest.id, idMap);
-      const path = idMap.get(id);
-      const summary = path ? await summaryAt(nest.rootPath, path, { ...options, fs }) : null;
-      // A stale map can name a path that now holds another item.
-      if (path && summary?.id === id)
-        return { nestId: nest.id, summary, ancestorPaths: ancestorPaths(path) };
-      // The move may have removed the original file. Check the ID at the destination before
-      // reporting the item missing.
-      if (path && summary?.id !== id) {
-        for (const moved of await pathsAfterUnfinishedMoves(nest.rootPath, path, fs)) {
-          const there = await summaryAt(nest.rootPath, moved, { ...options, fs });
-          if (there?.id === id)
-            return { nestId: nest.id, summary: there, ancestorPaths: ancestorPaths(moved) };
+      try {
+        let idMap = fresh ? await freshIdMap(nest) : idMaps.get(nest.id);
+        // The first pass already asked this very map.
+        if (fresh && idMap === asked.get(nest.id)) continue;
+        idMap ??= await buildIdMap(nest.rootPath, { fs });
+        idMaps.set(nest.id, idMap);
+        if (!fresh) asked.set(nest.id, idMap);
+        const path = idMap.get(id);
+        const summary = path ? await summaryAt(nest.rootPath, path, { ...options, fs }) : null;
+        // A stale map can name a path that now holds another item.
+        if (path && summary?.id === id)
+          return { nestId: nest.id, summary, ancestorPaths: ancestorPaths(path) };
+        // The move may have removed the original file. Check the ID at the destination before
+        // reporting the item missing.
+        if (path && summary?.id !== id) {
+          for (const moved of await pathsAfterUnfinishedMoves(nest.rootPath, path, fs)) {
+            const there = await summaryAt(nest.rootPath, moved, { ...options, fs });
+            if (there?.id === id)
+              return { nestId: nest.id, summary: there, ancestorPaths: ancestorPaths(moved) };
+          }
         }
+      } catch (error) {
+        if (!isOldIdRecordsError(error)) throw error;
+        // Skip this Nest on subsequent passes and keep looking in the others.
+        refused ??= nest;
+        nests = nests.filter((other) => other !== nest);
       }
     }
   }
@@ -185,6 +198,8 @@ export async function findItemById(
       return { missing: true, nestId: nest.id, lastKnownPath: path, nearestExistingParent: parent };
     }
   }
+  // The skipped Nest may have the ID. Report the record error if no other Nest recognizes it.
+  if (refused) throw oldIdRecordsError(await nestDisplayName(refused, fs));
   return { missing: true, nestId: null, lastKnownPath: null, nearestExistingParent: null };
 }
 

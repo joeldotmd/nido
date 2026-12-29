@@ -58,13 +58,17 @@ An installed copy can also keep its Web app running in the background, on 6436, 
 
 ## Sign a browser in
 
-After updating, sign in once in each browser. With the Web app running, open another terminal as the account that owns the Home and run `nido web pair`. In a checkout, run `bun apps/cli/src/index.ts web pair` from the same checkout. The CLI and the Web app service use the same sign-in folder even if only your shell sets `XDG_STATE_HOME`.
+After updating, sign in once in each browser. If you're already signed in on another device, open **Settings › Devices › Add a device**. On the new device, scan the QR code in the dialog or enter the 8-character code on the sign-in page. Keep the dialog open until the new browser signs in. If you close the dialog, close the tab, or reload the page, Nido cancels the unused link and code if the request reaches the API.
 
-Before creating a code, the CLI sends a random challenge to `GET /v1/health`. The CLI checks the reply against its own key without sending the key or following redirects. If you just updated, restart the Web app. Check that both commands use the same copy of Nido, account, and Home.
+At `127.0.0.1`, `localhost`, or `[::1]`, the dialog shows only the 8-character code. A QR code would point to the phone itself. Enter the code at any address for the same Nido. After 20 wrong guesses across all visitors, the 8-character code stops working. If the dialog shows a QR code, you can still scan it until it expires.
 
-Scan the QR code or open the printed link to go to the start page. To open the page you requested, enter the 8-character code in that tab. Signing in uses up both the link and the code. They expire after 10m. The browser leaves the secret after `#` out of the page request, so it won't appear in the tunnel's URL log.
+To pair from the terminal, start the Web app. Open another terminal as the account that owns the Home and run `nido web pair`. In a checkout, run `bun apps/cli/src/index.ts web pair` from the same checkout. The CLI and the Web app service use the same sign-in folder even if only your shell sets `XDG_STATE_HOME`.
 
-The CLI uses `uqr` 0.1.3, which has no dependencies, to encode the link. It draws the QR code in black on white when color is on and assumes a dark background otherwise. It skips the QR code if the terminal is too narrow.
+Scan the QR code in the dialog or terminal, or open the printed link, to go to the start page. To open the page you requested, enter the 8-character code in that tab. Signing in uses up both the link and the code. They expire after 10m. The browser leaves the secret after `#` out of the page request, so it won't appear in the tunnel's URL log.
+
+Before creating a code, the CLI sends a random challenge to `GET /v1/health`. The CLI never sends its key or follows redirects. It stops unless the reply proves the API shares its key. If you just updated, restart the Web app. Check that both commands use the same copy of Nido, account, and Home.
+
+The Web app and CLI use `uqr` 0.1.3, which has no dependencies, to encode the sign-in link. The CLI draws the QR code in black on white when color is on and assumes a dark background otherwise. It skips the QR code if the terminal is too narrow.
 
 - With `--port <n>`, the CLI checks only that port and the link uses `http://127.0.0.1:<n>`. Use the port serving the **page**. For `bun run start` that's 3001 by default.
 - Without `--port`, an installed copy checks only port 6436 and prefers the most recently used browser address still trusted by `NIDO_TRUSTED_HOSTS`. A checkout skips saved addresses and checks the dev ports in order until it gets a valid reply. Without a saved address, the link uses HTTPS with the first explicit hostname in the list. With no explicit hostname, it uses `127.0.0.1` on the matching port.
@@ -72,9 +76,11 @@ The CLI uses `uqr` 0.1.3, which has no dependencies, to encode the link. It draw
 
 The check can't tell which program is listening on a port. Another program on this computer can take a dev port and relay the challenge to the real API. If you run programs you don't trust, use `nido web pair --port <n>` with the port printed by `nido web`.
 
-If you lose access or go 30 days without using a session, run the command again. While the sign-in page is open, keyboard shortcuts won't affect the app behind it. Sign in once to resume work in all tabs at the same address in that browser. Open editors keep unsaved text.
+In **Settings › Devices**, review the browsers listed under **Signed-in devices**. Choose **Sign out** beside a browser and confirm to end its session immediately. Under **Automatic sign-out**, set **Sign out inactive devices** to **7 days**, **30 days** (the default), **90 days**, or **Never**. The setting applies to every browser in the Home. Shortening the limit signs out browsers already inactive that long. Increasing it won't restore expired sessions.
 
-The API stops live updates within 30s after the browser session ends or the API key used to open the stream is replaced.
+To sign in again, get a new code from a signed-in browser or run the pairing command again. While the sign-in page is open, keyboard shortcuts won't affect the app behind it. Signing in resumes work in all tabs at the same address in that browser. Open editors keep unsaved text.
+
+Signing out a browser closes its live update streams immediately. The API closes a stream within 30s if its browser session ends for any other reason or if the API key used to open it is replaced.
 
 ## Reach Nido through your own domain or tunnel
 

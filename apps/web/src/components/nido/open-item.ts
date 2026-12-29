@@ -13,10 +13,9 @@ import { useWorkspace, type TabTarget, type WorkspaceContextValue } from "./work
 export type OpenGesture = Pick<MouseEvent, "ctrlKey" | "metaKey" | "button">;
 
 /**
- * Where to open: `gesture` is the click, `newTab` asks for a new tab outright. `keepOverlay`
- * leaves the sidebar's overlay open, as choosing a context on the activity bar does.
+ * Where to open: `gesture` is the click, `newTab` asks for a new tab outright.
  */
-export type OpenOptions = { gesture?: OpenGesture; newTab?: boolean; keepOverlay?: boolean };
+export type OpenOptions = { gesture?: OpenGesture; newTab?: boolean };
 
 /**
  * Whether an open goes to a new tab: Ctrl or ⌘ held, or the middle button. With
@@ -75,7 +74,7 @@ export function openInPanel(
  * Opens a page of the workspace with `openInPanel`: in the current tab, or in a new tab when
  * `opensNewTab` says so. In a side panel's page, a new tab opens in the main panel
  * (`openInMain`), as Ctrl+click, a middle-click or "Open in new tab" asks; other opens stay in the
- * panel's tab. An open from the sidebar's overlay closes it, unless `keepOverlay` says not to.
+ * panel's tab. An open from the sidebar's overlay closes it.
  */
 export function useOpenInWorkspace() {
   const router = useRouter();
@@ -95,7 +94,7 @@ export function useOpenInWorkspace() {
         openInMain(target, destination);
         return;
       }
-      if (!options.keepOverlay) closeOverlay();
+      closeOverlay();
       const began = openInPanel(
         router,
         { beginOpen, tabAddress, showHeldTab },

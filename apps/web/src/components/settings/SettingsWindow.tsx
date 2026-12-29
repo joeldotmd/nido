@@ -98,9 +98,11 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
       what wasn't saved, as for any other field. */}
       <SourceLimitPairProvider page={categoryId}>
         <SettingsBlockBanner className={`${inset} pb-3`}>
+          {/* Use `relative` to position screen reader labels inside the scrolling page. Otherwise, they
+          increase the window’s scroll height and choosing a section scrolls the whole window. */}
           <div
             ref={pageRef}
-            className={`min-h-0 flex-1 space-y-8 overflow-y-auto scroll-smooth ${inset} pb-6`}
+            className={`relative min-h-0 flex-1 space-y-8 overflow-y-auto scroll-smooth ${inset} pb-6`}
           >
             {category.Body && <category.Body />}
             {category.sections.map((section) => (

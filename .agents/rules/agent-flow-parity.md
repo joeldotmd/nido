@@ -27,6 +27,10 @@ The interface and protocol can look different, but both flows must use the same:
 - state transitions
 - audit and recovery semantics
 
+## Action lists
+
+When you add or change a CLI command, add or update its entry in `apps/cli/src/command-actions.ts`. For API routes, keep `apps/api/src/action-routes.ts` up to date except for the three open routes. See “Adding a route” in `authentication-authorization.md`. Add new actions to `packages/core/src/actions/` or, for Chats, to `packages/chats/src/contract/actions.ts`.
+
 ## Incremental Proving Slices
 
 A thin human or agent adapter may land first when a vertical slice is explicitly being used to prove a new Core capability.
@@ -102,12 +106,14 @@ A user workflow isn't done until:
 - An agent can preview, run and finish a move through the API with no person approving, the same as `nido move` and `nido recover`. An agent's Replace (`ifTaken: "replace"`) moves the item at the target to trash, also with no person approving. Limits and a person's approval for moves an agent runs come with agent permissions.
 - A move, a restore or an upload whose name is taken and that sends no choice follows the Duplicate names setting, the person's: under Keep both the item lands beside the other, and under Replace the item already there goes to the trash, with no person asked.
 - `nido nest adopt` and `nido nest unregister` work for any caller running as the Home's owner account, a person or an agent they started (Core's `adoptNest` and `unregisterNest` check the account, not who is typing). An agent can't confirm them yet: both need the slug typed in a terminal, and refuse without one. The agent's way to confirm, and the API and MCP routes, come with agent parity for every CLI command.
-- Undo has its CLI flow, `nido undo <id>`, which agents use too; the API has no undo route yet, and its routes don't return the change's ID yet: Core keeps a restore's and an upload's inside Core (`restoreTrashEntry`, `receiveRecordedUpload`) until it does.
+- Undo has its CLI flow, `nido undo <id>`, which agents use too; the API accepts a change ID at `POST /v1/nests/:nestId/undos`. Core keeps the upload change ID in `receiveRecordedUpload`, but the upload route still omits it. Only `nido recover <id>` can finish an interrupted undo.
 - Agents must not delete for good: not an item, a trash entry, or the whole trash. `nido delete` and `nido trash empty` enforce it by asking in a terminal, with no `--yes`. The API can't tell a person from an agent, so its delete routes can't refuse an agent that calls them directly, until agent permissions exist.
 
 - Chats' API routes (`apps/api/src/chats-routes.ts`) are the agent flow for chats: list and read chats, start one, send a message, stop a turn, and install an agent on Chats' supported list or cancel its install. An agent must not answer a chat's permission requests, change a chat's mode or add an agent outside that list through the API, and no CLI command, MCP tool or skill offers those three. The API still accepts answers from any authenticated sender.
 
 ## Intentional Exceptions
+
+Leave adding a browser to a person. A browser signed in with a leaked API key could stay signed in after the key is replaced. Agents may still use the key to list browsers, sign them out, and cancel codes. See [Checking the sender](authentication-authorization.md#checking-the-sender).
 
 If an agent is deliberately barred from an action (e.g. destructive credential export):
 

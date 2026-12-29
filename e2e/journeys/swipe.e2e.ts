@@ -113,7 +113,7 @@ test(
     await expectClosed(page);
     expect(await table.evaluate((scroller) => scroller.scrollLeft)).toBeLessThan(200);
 
-    await swipe(page, page.getByRole("tablist"), 150);
+    await swipe(page, page.getByRole("tablist", { name: "Open tabs" }), 150);
     await expectClosed(page);
 
     await paragraph.evaluate((text) => document.getSelection()?.selectAllChildren(text));

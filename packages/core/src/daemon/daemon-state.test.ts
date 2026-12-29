@@ -89,6 +89,7 @@ function runningWith(nests: DaemonNestHealth[]): DaemonState {
     health: health({ nests }),
     catchingUpSince: pending[0] ?? null,
     olderMonitor: null,
+    unfinishedChanges: false,
     handover: null,
     paused: null,
   };

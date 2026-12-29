@@ -88,7 +88,7 @@ const isTall = (canvasElement: HTMLElement) => {
 /** Sample controls for the optional slots. */
 const controls = {
   leading: (
-    <Button variant="secondary" size="icon" className="rounded-full" aria-label="Leading">
+    <Button variant="secondary" size="icon" aria-label="Leading">
       <UiIcon icon="ui.action.add" />
     </Button>
   ),
@@ -99,7 +99,7 @@ const controls = {
     </Button>
   ),
   voice: (
-    <Button variant="secondary" size="icon" className="rounded-full" aria-label="Voice">
+    <Button variant="secondary" size="icon" aria-label="Voice">
       <UiIcon icon="ui.media.unmute" />
     </Button>
   ),

@@ -14,7 +14,13 @@ export const COLOR_THEME_CHOICES = [...BUNDLED_THEME_IDS, "system"] as const;
 export const BUNDLED_FILE_ICON_THEME_IDS = ["modern-file-icons"] as const;
 export const BUNDLED_INTERFACE_ICON_THEME_IDS = ["nido-default"] as const;
 
-// Where toasts show. The default comes first.
+export const SIGN_OUT_AFTER_VALUES = ["7-days", "30-days", "90-days", "never"] as const;
+
+export function signOutAfterDays(value: (typeof SIGN_OUT_AFTER_VALUES)[number]): number | null {
+  return value === "never" ? null : Number.parseInt(value, 10);
+}
+
+// The first toast position is the default.
 export const TOAST_POSITIONS = [
   "bottom-right",
   "bottom-center",
@@ -242,6 +248,12 @@ export const SETTING_CHOICES = {
   }),
   "appearance.interfaceIconTheme": choices(BUNDLED_INTERFACE_ICON_THEME_IDS, {
     "nido-default": "Nido default",
+  }),
+  "devices.signOutAfter": choices(SIGN_OUT_AFTER_VALUES, {
+    "7-days": "7 days",
+    "30-days": "30 days",
+    "90-days": "90 days",
+    never: "Never",
   }),
   "appearance.toastPosition": choices(TOAST_POSITIONS, {
     "bottom-right": "Bottom right",
@@ -621,6 +633,10 @@ export const SETTING_TEXT = {
   "appearance.interfaceIconTheme": {
     title: "Interface icon pack",
     description: "Icons for Nido's buttons, menus, and navigation.",
+  },
+  "devices.signOutAfter": {
+    title: "Sign out inactive devices",
+    description: "Signs out devices you haven't used for the selected time.",
   },
   "appearance.toastPosition": {
     title: "Notification position",

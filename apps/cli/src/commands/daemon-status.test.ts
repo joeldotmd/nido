@@ -34,6 +34,7 @@ function state(overrides: Partial<DaemonState>): DaemonState {
     olderMonitor: null,
     handover: null,
     paused: null,
+    unfinishedChanges: false,
     ...overrides,
   };
 }
@@ -107,6 +108,20 @@ describe("daemonStatusLines", () => {
       "Background monitor: Stopped",
       "Run `nido daemon restart` to start it.",
     ]);
+  });
+
+  test("stopped with changes it couldn't finish", () => {
+    expect(daemonStatusLines(state({ state: "stopped", unfinishedChanges: true }), now)).toEqual([
+      "Background monitor: Stopped",
+      "Some recent changes aren't in your history yet. You can add them by running `nido daemon restart`.",
+    ]);
+  });
+
+  test("unfinished changes don't show in any other state", () => {
+    for (const other of ["running", "not-responding", "not-installed"] as const) {
+      const lines = daemonStatusLines(state({ state: other, unfinishedChanges: true }), now);
+      expect(lines.join("\n")).not.toContain("Some recent changes");
+    }
   });
 
   test("not installed", () => {

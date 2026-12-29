@@ -69,6 +69,7 @@ const head: ThreadHead = {
   id: thread,
   title: "Fix login redirect",
   folder: "~/code/shop-web",
+  path: `sources/conversations/nido-chats/2026/${thread}/transcript.md`,
   createdAt: at,
   lastActivityAt: later,
   archived: false,
@@ -648,6 +649,11 @@ describe("the browser's guards", () => {
       expect([key, schema.safeParse(wrong).success]).toEqual([key, false]);
       expect([key, guard(wrong)]).toEqual([key, false]);
     }
+  });
+
+  test("the schema and browser guard accept a null transcript path before the first turn", () => {
+    const value = { ...head, path: null, turns: 0 };
+    expect([ThreadHeadSchema.safeParse(value).success, isThreadHead(value)]).toEqual([true, true]);
   });
 
   test("both check the messages that wait in a chat's head", () => {

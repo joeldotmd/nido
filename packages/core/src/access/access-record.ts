@@ -4,10 +4,12 @@ import { accessPlaces, prepareAccessFolder } from "./access-places.js";
 
 /** Record the session ID for a sign-in. Never include a token, link, code, or program key. */
 export type AccessEvent =
-  | { event: "code-made" }
+  | { event: "code-made"; session?: string }
   | { event: "signed-in"; session: string; browser: string; address: string; with: "link" | "code" }
   | { event: "wrong-link" | "wrong-code" | "too-many-tries"; visitor: string }
   | { event: "code-ended" }
+  | { event: "signed-out"; session: string; browser: string }
+  | { event: "sign-out-time-changed"; days: number | null; ended: number }
   | { event: "tries-not-recorded" }
   | { event: "key-replaced" | "browsers-signed-out"; reason: "loosened" | "unreadable" };
 

@@ -45,7 +45,11 @@ export {
   type EnsureItemIdFileSystem,
   type EnsureItemIdOptions,
 } from "./item-identity.js";
-export { identityRecordsStamp, loadIdentityRecords } from "./item-identity-records.js";
+export {
+  identityRecordsStamp,
+  isOldIdRecordsError,
+  loadIdentityRecords,
+} from "./item-identity-records.js";
 export { buildIdMap, type BuildIdMapOptions, type IdMap } from "./id-map.js";
 export {
   findItemById,
@@ -131,10 +135,17 @@ export {
 export { openFolderArchive, type FolderArchive } from "./folder-archive.js";
 export { ifNameTaken, transferIfNameTaken, type DuplicateNames } from "./duplicate-names.js";
 export { findUploadClashes } from "./upload-clashes.js";
-export { listUnfinishedUndos, recoverUndo, undoChange } from "./undo/undo.js";
+export {
+  listUnfinishedUndos,
+  readPathsUndoChanges,
+  readUndoResult,
+  recoverUndo,
+  undoChange,
+} from "./undo/undo.js";
 export { undoText } from "./undo/undo-text.js";
 export {
   UndoError,
+  type UndoAction,
   type UndoChangeOptions,
   type UndoErrorCode,
   type UndoResult,
@@ -331,6 +342,9 @@ export type {
   TextLimits,
   TextRead,
   TrashListItem,
+  UndoAnswer,
+  UndoBody,
+  UndoStarted,
   UploadChoice,
   UploadClash,
   UploadedItem,
@@ -477,6 +491,7 @@ export {
   type PageRenameResult,
 } from "./page-rename.js";
 export {
+  freeRenameName,
   DEFAULT_PAGE_NAMING,
   nameFromTitle,
   pageNamingFromSettings,

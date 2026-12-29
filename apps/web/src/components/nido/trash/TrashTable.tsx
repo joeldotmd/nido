@@ -311,7 +311,7 @@ export function TrashTable({
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           {/* Sized so a row fits at 1,280 px with the left panel open, with the widest date. */}
-          <TableHead className="w-[38%] min-w-52 pl-3">Name</TableHead>
+          <TableHead className="w-[38%] min-w-40 pl-3">Name</TableHead>
           <TableHead className="min-w-36">Original location</TableHead>
           {/* Fits "Yesterday, 10:00 AM", the widest date it shows. */}
           <TableHead className="w-44 min-w-44">Date trashed</TableHead>

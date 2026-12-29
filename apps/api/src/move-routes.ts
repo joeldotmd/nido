@@ -39,7 +39,6 @@ import {
 } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readDuplicateNames } from "./web-settings.js";
-import { routeAction } from "./route-actions.js";
 
 type MoveRoutesOptions = {
   homePath: string;
@@ -264,7 +263,7 @@ export async function registerMoveRoutes(
 
   app.post<{ Params: NestParams; Body: MoveBody }>(
     "/v1/nests/:nestId/moves",
-    { ...routeAction("content.move"), schema: { params: nestParamsSchema, body: moveBodySchema } },
+    { schema: { params: nestParamsSchema, body: moveBodySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { body } = request;
@@ -338,7 +337,7 @@ export async function registerMoveRoutes(
 
   app.get<{ Params: MoveParams }>(
     "/v1/nests/:nestId/moves/:id",
-    { ...routeAction("content.read"), schema: { params: moveParamsSchema } },
+    { schema: { params: moveParamsSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const preview = previews.get(nest.id, request.params.id);
@@ -353,7 +352,6 @@ export async function registerMoveRoutes(
   app.get<{ Params: MoveParams; Querystring: EditsQuery }>(
     "/v1/nests/:nestId/moves/:id/edits",
     {
-      ...routeAction("content.read"),
       schema: { params: moveParamsSchema, querystring: editsQuerySchema },
     },
     async (request, reply) =>
@@ -371,7 +369,7 @@ export async function registerMoveRoutes(
   );
   app.post<{ Params: MoveParams; Body: { confirmed: true } }>(
     "/v1/nests/:nestId/moves/:id/run",
-    { ...routeAction("content.move"), schema: { params: moveParamsSchema, body: runBodySchema } },
+    { schema: { params: moveParamsSchema, body: runBodySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const preview = previews.get(nest.id, request.params.id);
@@ -415,7 +413,10 @@ export async function registerMoveRoutes(
                 },
               );
             },
-            [source],
+            // Wait for uploads into the source and destination and block new ones during the move.
+            // The destination appears in listings before the move finishes, so an upload there
+            // could interrupt it.
+            [source, target],
           )
           .then(
             ({ value, label }) => {

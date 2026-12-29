@@ -106,12 +106,15 @@ function VisibleLine({ status, indicator }: { status: ChatStatus; indicator: Act
       <span dir="auto" className="text-foreground min-w-0 truncate">
         {status.words}
       </span>
-      {status.since !== null ? <Elapsed since={status.since} held={status.held ?? false} /> : null}
+      {status.since !== null ? (
+        <ElapsedTime since={status.since} held={status.held ?? false} />
+      ) : null}
     </p>
   );
 }
 
-function Elapsed({ since, held }: { since: string; held: boolean }) {
+/** The status line and JumpToLatest both keep this timer out of screen reader announcements. */
+export function ElapsedTime({ since, held }: { since: string; held: boolean }) {
   const now = useNow(since, held);
   return (
     <span className="shrink-0 tabular-nums">

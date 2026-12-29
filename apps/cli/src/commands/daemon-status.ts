@@ -34,6 +34,10 @@ const NEXT_STEP = {
   "not-installed": "Run `nido daemon install` to install it.",
 } as const;
 
+/** Replaces the "stopped" step when the last stop left changes unrecorded. */
+const UNFINISHED_CHANGES =
+  "Some recent changes aren't in your history yet. You can add them by running `nido daemon restart`.";
+
 /**
  * The first line: which copy the monitor runs from, and its state. Without a status, or with one
  * from an older monitor, there's no copy to name, so it's the label line.
@@ -85,7 +89,8 @@ export function daemonStatusLines(state: DaemonState, now: Date): string[] {
     state.olderMonitor !== "running" &&
     !devBuildHolds
   ) {
-    lines.push(NEXT_STEP[display]);
+    const unfinished = display === "stopped" && state.unfinishedChanges;
+    lines.push(unfinished ? UNFINISHED_CHANGES : NEXT_STEP[display]);
   }
   if (state.olderMonitor === "running") {
     lines.push(

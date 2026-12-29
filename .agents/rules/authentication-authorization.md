@@ -15,31 +15,37 @@ The owner widens the guard only through the `NIDO_TRUSTED_HOSTS` environment var
 
 ### Adding a route
 
-Give every route an action from `apps/api/src/route-actions.ts`. Pass `routeAction("content.read")` as the route options, for example, or spread it alongside `schema`. The API refuses to start if any action is missing. Only `GET /v1/health`, `POST /v1/sign-in`, and the built Web files are open. Health returns `{"status":"ok"}`. Include a proof only for a valid challenge with a loopback `Host`. Health and Web files also accept HEAD. Require a sender everywhere else under `/v1`, including unknown paths (401 `not-signed-in`).
+Add each new route to `ROUTE_ACTIONS` in `apps/api/src/action-routes.ts`. List its actions under the HTTP method and URL pattern. HEAD uses the GET entry. The API refuses to start if a route has neither a listed action nor an open mark.
 
-Keep GET and HEAD read-only. `sign-in.integration.test.ts` checks the registered routes for missing senders and compares Home files before and after non-streaming API GET requests. An action describes the operation. It grants no separate permissions.
+Use `routeAction` from `apps/api/src/route-actions.ts` only to mark `GET /v1/health`, `POST /v1/sign-in`, and the built Web files as open. Keep these routes out of the table. Health and Web files also accept HEAD. Health returns `{"status":"ok"}`. Include a proof only for a valid challenge with a loopback `Host`.
+
+Every other route requires a sender regardless of its table entry. Require a sender even for unknown paths under `/v1` (401 `not-signed-in`). The action list grants no permissions. Nothing uses it to check permissions yet.
+
+Keep GET and HEAD read-only. `sign-in.integration.test.ts` checks that protected routes reject requests without a sender and compares Home files before and after non-streaming API GET requests.
 
 ### Checking the sender
 
 - **Browser.** Match the session token hash and the request's `Host`, including the port. Try every cookie with the expected name until a session matches. A page on another port can set more cookies with that name. For changes, require the exact saved `Origin` (scheme, hostname, and port). For GET and HEAD, reject a different `Origin` or a `Sec-Fetch-Site` other than `same-origin` or `none` with 403 `other-address`. Plain HTTP reads can omit both headers.
 - **Sign-in.** Require the exact serialized `Origin` (scheme, hostname, and any nondefault port). Reject paths and trailing slashes. If present, `Sec-Fetch-Site` must be `same-origin`. Otherwise the origin's host and port must match `Host`. A proxy can rewrite `Host`, so keep both values.
-- **Local program.** Accept `Authorization: Bearer <key>` only with a loopback `Host` and no `Origin`. Programs running as the owner, including agents started by Chats, can read the key and pair browsers.
+- **Local program.** Accept `Authorization: Bearer <key>` only with a loopback `Host` and no `Origin`. Programs running as the owner, including agents started by Chats, can read the key and run `nido web pair` locally.
 
 Keep `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`, and `frame-ancestors 'self'` on the raw response so streams get them too. A route with its own CSP replaces the default policy. Keep the frame header in place.
 
 ### Protecting sign-ins
 
-Before creating a pairing, send a random challenge to `GET /v1/health`. Require proof that the API shares the CLI's program key. Never send the key or follow redirects. A valid reply doesn't identify the program listening on that port. Another local program can relay the challenge to the API. Check only the port specified by `--port`. Without it, check only 6436 for an installed copy.
+Require a signed-in browser for `POST /v1/devices/codes`. Return 403 `other-sender` for the API key. Check the session and save the code under the same file lock as sign-out. If sign-out removed the session first, return 401 `not-signed-in`. The CLI creates codes directly.
 
-Keep the random token in an `HttpOnly`, `SameSite=Strict` cookie. HTTPS also requires `Secure` and the `__Host-` prefix. Hash the host and port into the name to avoid collisions across ports. Core expires sessions after 30 days of inactivity even though the cookie requests 400 days.
+Before the CLI creates a pairing, send a random challenge to `GET /v1/health`. Require proof that the API shares the CLI's program key. Never send the key or follow redirects. A valid reply doesn't identify the program listening on that port. Another local program can relay the challenge to the API. Check only the port specified by `--port`. Without it, check only 6436 for an installed copy.
 
-Close each live update stream within 30s after its browser session ends or the API key that opened it is replaced.
+Keep the random token in an `HttpOnly`, `SameSite=Strict` cookie. HTTPS also requires `Secure` and the `__Host-` prefix. Hash the host and port into the name to avoid collisions across ports. The cookie requests 400 days. Core enforces the Home's inactivity limit (`devices.signOutAfter`) independently. Apply the old limit before the new one so expired sessions stay expired.
+
+When a browser signs out, cancel the unused links and codes it created and close its live update streams immediately. Keep the sign-out response open so it can clear the current browser's cookie. Close a stream within 30s if its browser session ends for any other reason or if the API key used to open it is replaced.
 
 Count code attempts by the last IP in `X-Forwarded-For` (the tunnel's entry), or `unknown` if invalid or missing. Count IPv6 visitors by /64 and IPv4 visitors by address, including IPv4-mapped IPv6 addresses. Loopback hosts share one count. Five wrong codes pause that visitor for 1m. Count each wrong guess against every pending code. Disable each code at 20 misses across visitors. Leave its link usable. Give used, expired, and invalid links the same refusal.
 
 Keep `nido/access/<home key>/` in this computer's default state folder, outside the synced Home. Ignore `XDG_STATE_HOME` so the CLI and service share sign-ins. Store only hashes of links, codes, and session tokens in `access.json`. Keep `api-key` private to the account. On Unix, replace a key found accessible to others and discard sign-ins found writable by others. Check the parent folder before tightening its permissions, including at startup. If others could write to it, discard all sign-ins and replace the key. Windows skips Unix ownership and mode checks.
 
-Record replacements, sign-outs, pairing, sign-in, and failed attempts in `record.jsonl`. Create it with mode `0600` on Unix so only this account can read or write it. Use the session ID for sign-ins. Never record a link, code, token, or key. Each API process logs up to 10 failed attempts per hour and one notice when it skips more. Once the file exceeds 1 MiB, the next append rotates it to `record.1.jsonl`.
+Record replacements, sign-outs, changes to Automatic sign-out, pairing, sign-in, and failed attempts in `record.jsonl`. Create it with mode `0600` on Unix so only this account can read or write it. Use the session ID for sign-ins. Never record a link, code, token, or key. Each API process logs up to 10 failed attempts per hour and one notice when it skips more. Once the file exceeds 1 MiB, the next append rotates it to `record.1.jsonl`.
 
 ### Protected changes
 

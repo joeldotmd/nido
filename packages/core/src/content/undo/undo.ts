@@ -10,6 +10,7 @@ import { recoverContentTransfer } from "../transfer-recovery.js";
 import { findChange, UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import {
   checkChange,
+  hasTransferStarted,
   planChange,
   runAction,
   UndoMoveStopped,
@@ -55,17 +56,27 @@ async function readJournal(nestRoot: string, id: string): Promise<UndoJournal | 
 }
 
 /**
- * Runs the journal's actions not done yet, saving it after each. Done, it writes the undo's record
- * and removes the journal. When an action refuses or fails before anything changed, the journal
- * goes and the error passes on; after something changed, the journal stays, for `recoverUndo`,
- * and it throws `incomplete` with the steps that ran.
+ * Runs the journal's actions not done yet, saving it after each. Save the move ID before each move
+ * so recovery can find it after a crash. On success, write the undo record and remove the journal.
+ * If a step fails before anything changes, remove the journal and propagate the error. If any step
+ * completed or a move stopped partway, keep the journal for `recoverUndo` and throw `incomplete`
+ * with the completed steps.
  */
 async function runJournal(
   journal: UndoJournal,
   context: UndoContext,
   recovered: boolean,
+  options: UndoChangeOptions,
 ): Promise<UndoResult> {
   const { nestRoot } = context;
+  const aroundStep = options.aroundStep ?? ((_action, run) => run());
+  const saveJournal = () =>
+    writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, journal.id, journal);
+  const beforeMove = async (transferId: string) => {
+    journal.pendingTransferId = transferId;
+    await saveJournal();
+    options.onMove?.(transferId);
+  };
   const partial = (): UndoResult => ({
     id: journal.id,
     undid: journal.undoes,
@@ -73,11 +84,12 @@ async function runJournal(
   });
   try {
     for (const action of journal.actions.slice(journal.done.length)) {
-      journal.done.push(await runAction(action, context));
-      await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, journal.id, journal);
+      journal.done.push(await aroundStep(action, () => runAction(action, context, beforeMove)));
+      journal.pendingTransferId = null;
+      await saveJournal();
     }
   } catch (error) {
-    if (error instanceof UndoMoveStopped) journal.pendingTransferId = error.transferId;
+    journal.pendingTransferId = error instanceof UndoMoveStopped ? error.transferId : null;
     const message = error instanceof Error ? error.message : String(error);
     if (journal.done.length === 0 && journal.pendingTransferId === null) {
       await rm(journalPath(nestRoot, journal.id), { force: true });
@@ -85,9 +97,7 @@ async function runJournal(
         ? error
         : new UndoError("refused", undoText.refused(message));
     }
-    await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, journal.id, journal).catch(
-      () => undefined,
-    );
+    await saveJournal().catch(() => undefined);
     throw new UndoError("incomplete", undoText.incomplete(message), partial());
   }
   const record: UndoRecord = {
@@ -101,8 +111,15 @@ async function runJournal(
     recovered,
     steps: journal.done,
   };
-  await writeJson(nestRoot, UNDO_RECORDS_RELATIVE_DIR, journal.id, record);
-  await rm(journalPath(nestRoot, journal.id), { force: true });
+  try {
+    await writeJson(nestRoot, UNDO_RECORDS_RELATIVE_DIR, journal.id, record);
+    await rm(journalPath(nestRoot, journal.id), { force: true });
+  } catch (error) {
+    // All steps finished. Keep the journal so recovery can save the record needed to redo the
+    // change.
+    const message = error instanceof Error ? error.message : String(error);
+    throw new UndoError("incomplete", undoText.incomplete(message), partial());
+  }
   return partial();
 }
 
@@ -135,7 +152,7 @@ export async function undoChange(
   await checkChange(change, context);
   const journal: UndoJournal = {
     schema: "nido.undo-transaction.v1",
-    id: createId(),
+    id: options.id ?? createId(),
     authority: options.authority,
     undoes: id,
     startedAt: now().toISOString(),
@@ -144,7 +161,37 @@ export async function undoChange(
     pendingTransferId: null,
   };
   await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, journal.id, journal);
-  return runJournal(journal, context, false);
+  return runJournal(journal, context, false, options);
+}
+
+/**
+ * Reads a completed undo from disk. Returns `null` if the ID belongs to another kind of change or
+ * no completed undo has that ID.
+ */
+export async function readUndoResult(nestRoot: string, id: string): Promise<UndoResult | null> {
+  const change = await findChange(nestRoot, id);
+  if (change?.kind !== "undo") return null;
+  return { id, undid: change.record.undoes, steps: change.record.steps };
+}
+
+/**
+ * Lists each affected path once without changing the Nest. Moves include both paths. Trash and
+ * restore actions include the item path. Returns `[]` for a title change alone or a change that
+ * can’t be undone. Returns `null` if the record is missing, which can happen while a change is
+ * running.
+ */
+export async function readPathsUndoChanges(nestRoot: string, id: string): Promise<string[] | null> {
+  const change = await findChange(nestRoot, id);
+  if (!change) return null;
+  const actions = await planChange(change, { nestRoot }).catch((error: unknown) => {
+    if (error instanceof UndoError) return [];
+    throw error;
+  });
+  const paths = actions.flatMap((action) => {
+    if (action.action === "move") return [action.from, action.to];
+    return action.action === "retitle" ? [] : [action.path];
+  });
+  return [...new Set(paths)];
 }
 
 /**
@@ -172,15 +219,19 @@ export async function recoverUndo(
     if (moved) journal.done.push({ action: "move", id: pending, from: action.from, to: action.to });
     await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, journal.id, journal);
   }
-  return runJournal(journal, context, true);
+  return runJournal(journal, context, true, options);
 }
 
-/** Finishes a move the undo ran that stopped. True when it's done; false when it rolled back. */
+/**
+ * Finishes a move the undo ran that stopped. True when it's done; false when it rolled back or
+ * never started. In either case, recovery still needs to run the move.
+ */
 async function finishMove(nestRoot: string, transferId: string, journal: UndoJournal) {
   const partial = { id: journal.id, undid: journal.undoes, steps: journal.done };
   const change = await findChange(nestRoot, transferId);
   if (change?.kind === "transfer" && change.record.outcome === "complete") return true;
   if (change?.kind === "transfer" && change.record.outcome === "rolled-back") return false;
+  if (!(await hasTransferStarted(nestRoot, transferId))) return false;
   const result = await recoverContentTransfer(nestRoot, transferId).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     throw new UndoError("incomplete", undoText.incomplete(message), partial);

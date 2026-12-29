@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { endWindowsProcessTree } from "@nido/core/windows-process-tree";
 
 /** How long the agent and what it started get after SIGTERM before SIGKILL. */
 export const killAfterMs = 1_500;
@@ -55,8 +56,9 @@ export function groupExists(group: number): boolean {
 // afterward is just cleanup. Agents save sessions as they go, so immediate termination risks no
 // more loss than a crash. If the agent exits on its own, children can survive.
 async function stopOnWindows(child: ChildProcess, pid: number, exited: Promise<unknown>) {
-  if (isRunning(child)) await taskkillTree(pid);
+  if (isRunning(child)) await endWindowsProcessTree(pid);
   child.stdin?.end();
+  // If `taskkill` failed, end at least the agent itself.
   const timer = setTimeout(() => child.kill("SIGKILL"), killAfterMs);
   await exited;
   clearTimeout(timer);
@@ -64,18 +66,6 @@ async function stopOnWindows(child: ChildProcess, pid: number, exited: Promise<u
 
 function isRunning(child: ChildProcess): boolean {
   return child.exitCode === null && child.signalCode === null;
-}
-
-function taskkillTree(pid: number): Promise<void> {
-  return new Promise((resolve) => {
-    const taskkill = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
-      stdio: "ignore",
-      windowsHide: true,
-    });
-    // A failed taskkill (the tree already gone) still lets the fallback kill run.
-    taskkill.once("error", () => resolve());
-    taskkill.once("exit", () => resolve());
-  });
 }
 
 function signalGroup(group: number, signal: NodeJS.Signals) {

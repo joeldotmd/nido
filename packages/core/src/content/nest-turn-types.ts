@@ -1,8 +1,8 @@
 /** How a change shares its Nest with other changes. Paths are Nest-relative. */
 export type NestTurn =
   /**
-   * Runs without other `alone` or `together` changes. List the paths this change moves
-   * or removes. Omitting them makes it wait for every upload.
+   * Run without other `alone` or `together` changes. List the paths the change moves or removes
+   * and any destination folder it creates. Omit the paths to wait for all uploads.
    */
   | { kind: "alone"; paths?: readonly string[] }
   /** Can overlap other `together` changes and uploads. */

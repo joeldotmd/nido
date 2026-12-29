@@ -105,6 +105,14 @@ export function daemonHealthPath(stateFolder: string): string {
   return join(stateFolder, "status.json");
 }
 
+/**
+ * Keep the marker for unfinished changes separate from `status.json`. The monitor deletes its
+ * status to signal that it has stopped, but the warning must survive an interrupted refresh.
+ */
+export function unfinishedChangesPath(stateFolder: string): string {
+  return join(stateFolder, "unfinished-changes.json");
+}
+
 // Windows answers EPERM, not ENOENT, while a stopping monitor deletes its status. The delete takes
 // milliseconds, so retry up to four times over 150ms. An EPERM that lasts longer, or comes from
 // another system, is a real permission problem.

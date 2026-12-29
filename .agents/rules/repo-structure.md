@@ -124,9 +124,12 @@ Owns Nido business logic and domain behavior:
 - domain models and schema validation
 - application services and workflows
 - storage, persistence, and filesystem abstractions
+- shared safety settings for all Git commands and the Git runner for version history in `src/git/`
 - stable shared contracts exposed to adapters
 
 **Rule:** Core stays pure. It never imports from `apps/**`.
+
+Keep all imports for `@nido/core/actions` within `packages/core/src/actions/`. The Chats contract may use this entry only with `import type`.
 
 ### `packages/chats`
 

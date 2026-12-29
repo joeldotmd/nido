@@ -347,7 +347,7 @@ function BarButton({
       aria-pressed={pressed ? on : undefined}
       data-on={on || undefined}
       disabled={disabled}
-      className={cn("rounded-full disabled:bg-transparent", on && "bg-accent")}
+      className={cn("disabled:bg-transparent", on && "bg-accent")}
       style={style}
       onClick={onPress}
     >

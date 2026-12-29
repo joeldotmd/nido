@@ -17,6 +17,7 @@ function SidePanelExample({
   maximized = false,
   rowSlidesAway = false,
   newPage = false,
+  keepsBar = false,
 }: {
   position: SidePanelPosition;
   beside: boolean;
@@ -25,10 +26,32 @@ function SidePanelExample({
   rowSlidesAway?: boolean;
   /** A "New page" button in the panel that closes it and shows a title field on the page. */
   newPage?: boolean;
+  /** Keep the activity bar visible when the panel closes. */
+  keepsBar?: boolean;
 }) {
   const [open, setOpen] = useState(true);
   const [titled, setTitled] = useState(false);
   const [width, setWidth] = useState(initialWidth ?? SIDE_PANEL_WIDTH[position].initial);
+  const toggle = (action: "Open" | "Close", onClick: () => void) => (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={`${action} ${position} panel`}
+      onClick={onClick}
+    >
+      <UiIcon icon="ui.action.close" />
+    </Button>
+  );
+  const bar = (
+    <div
+      className={cn(
+        "border-divider flex w-(--activity-bar-width) shrink-0 justify-center py-(--activity-bar-padding-y)",
+        position === "left" ? "border-r" : "border-l",
+      )}
+    >
+      <UiIcon icon="ui.action.details" />
+    </div>
+  );
   const panel = (
     <SidePanel
       position={position}
@@ -44,26 +67,9 @@ function SidePanelExample({
           : undefined
       }
       header={<h2 className="text-ui-base truncate px-2 font-semibold">notes.md</h2>}
-      toggle={(close) => (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Close ${position} panel`}
-          onClick={close}
-        >
-          <UiIcon icon="ui.action.close" />
-        </Button>
-      )}
-      bar={
-        <div
-          className={cn(
-            "border-divider flex w-(--activity-bar-width) shrink-0 justify-center py-(--activity-bar-padding-y)",
-            position === "left" ? "border-r" : "border-l",
-          )}
-        >
-          <UiIcon icon="ui.action.details" />
-        </div>
-      }
+      toggle={(close) => toggle("Close", close)}
+      bar={bar}
+      closed={keepsBar ? { toggle: toggle("Open", () => setOpen(true)), bar } : undefined}
     >
       <p className="text-muted-foreground text-ui-sm p-6">Markdown file in inbox</p>
       {newPage ? (
@@ -123,7 +129,7 @@ const meta = {
       story: { inline: false, height: "28rem" },
       description: {
         component:
-          "A panel at the left or right edge of the window (`position`), beside the main panel, such as the Explorer on the left and an item's details on the right. Its top row holds the shown view's header; its activity bar runs down its outer edge beside the view, with its toggle at the top, in the panel's outer corner, level with the top row. Maximized, it fills the window, with no resize edge and no toggle. Beside the main panel it keeps the width it's given; dragging its inner edge resizes it, as do the arrow keys, Home and End once the edge has focus. Side-by-side panels each keep at least 240 px. A side panel can expand until the main panel reaches that minimum. On narrow screens (`beside` off) it slides in from its own edge over a dimmed page, as a dialog, and on a phone it fills the screen: Escape, its toggle or a tap on the dimmed page closes it. Screen readers call it \"Left panel\" or \"Right panel\" either way.",
+          "A panel at the left or right edge of the window (`position`), beside the main panel, such as the Explorer on the left and an item's details on the right. Its top row holds the shown view's header; its activity bar runs down its outer edge beside the view, with its toggle at the top, in the panel's outer corner, level with the top row. Maximized, it fills the window, with no resize edge and no toggle. Beside the main panel it keeps the width it's given; dragging its inner edge resizes it, as do the arrow keys, Home and End once the edge has focus. Side-by-side panels each keep at least 240 px. A side panel can expand until the main panel reaches that minimum. On narrow screens (`beside` off) it slides in from its own edge over a dimmed page, as a dialog, and on a phone it fills the screen: Escape, its toggle or a tap on the dimmed page closes it. With `closed`, the activity bar and toggle stay at the window edge when you close the panel. Screen readers announce an open panel as “Left panel” or “Right panel”.",
       },
     },
   },
@@ -151,6 +157,46 @@ export const CloseAndOpen: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Open panel" }));
     await expect(panelOf(canvasElement, "right").getBoundingClientRect().width).toBe(480);
   },
+};
+
+/**
+ * When the panel closes, the bar stays at the window edge and the toggle keeps its position and
+ * focus. The resize handle and panel landmark disappear.
+ */
+function closesToItsBar(position: SidePanelPosition): Story["play"] {
+  return async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const close = canvas.getByRole("button", { name: `Close ${position} panel` });
+    const at = close.getBoundingClientRect();
+    await userEvent.click(close);
+    await expect(canvas.queryByRole("complementary")).toBeNull();
+    await expect(canvas.queryByRole("separator")).toBeNull();
+    const open = canvas.getByRole("button", { name: `Open ${position} panel` });
+    await expect(open).toHaveFocus();
+    await expect(open.getBoundingClientRect()).toEqual(at);
+    const bar = canvasElement.querySelector(`[data-panel-bar="${position}"]`)!;
+    // With reduced motion every change still takes 1ms, so the panel's border goes a moment later.
+    await waitFor(() => expect(bar.getBoundingClientRect().width).toBe(48));
+    const box = bar.getBoundingClientRect();
+    await expect(position === "left" ? box.left : box.right).toBe(
+      position === "left" ? 0 : canvasElement.ownerDocument.body.clientWidth,
+    );
+    await userEvent.click(open);
+    await expect(panelOf(canvasElement, position)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: `Close ${position} panel` })).toHaveFocus();
+    // Left closed, to show it.
+    await userEvent.click(canvas.getByRole("button", { name: `Close ${position} panel` }));
+  };
+}
+
+export const ClosedKeepsItsBar: Story = {
+  args: { keepsBar: true },
+  play: closesToItsBar("right"),
+};
+
+export const LeftClosedKeepsItsBar: Story = {
+  args: { position: "left", keepsBar: true },
+  play: closesToItsBar("left"),
 };
 
 /**

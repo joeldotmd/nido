@@ -29,6 +29,7 @@ import {
   CodeSquareIcon,
   ComputerTerminal01Icon,
   Copy01Icon,
+  CopyPlusIcon,
   DashboardSpeed01Icon,
   Delete02Icon,
   DeleteColumnIcon,
@@ -125,6 +126,7 @@ import {
   Folders,
   Maximize,
   Minimize,
+  MonitorSmartphone,
   Plus,
 } from "lucide-react";
 
@@ -161,6 +163,7 @@ export const bundledHugeicons = {
   CodeSquareIcon,
   ComputerTerminal01Icon,
   Copy01Icon,
+  CopyPlusIcon,
   DashboardSpeed01Icon,
   Delete02Icon,
   DeleteColumnIcon,
@@ -249,6 +252,7 @@ export const bundledLucideIcons = {
   Folders,
   Maximize,
   Minimize,
+  MonitorSmartphone,
   Plus,
 };
 

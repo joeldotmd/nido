@@ -35,18 +35,17 @@ Current State:
 
 - A Page or Markdown file keeps its ID in its `nido:` frontmatter, unless it's inside a Git repository below the Nest top or its frontmatter can't be edited safely.
 - Every other ID is kept in a record, one file per record: `.nido/content/<id>.json`, schema `nido.item-identity.v1`, with `id`, `kind` (`page`, `file`, `container`, `symlink`, `reference` or `unsupported`), `path` and `status` (`active` or `missing`).
-- Until a Nest is migrated, `.nido/content/` can also hold older records: `nido.content.v1` file and folder records, and records in `.nido/content/items/`.
-- A Nest's catalog refresh moves its older records into the new format, once. The old files are kept under `.nido/audit/migrations/<id>/`, with the audit file `.nido/audit/migrations/<id>.json` (`nido.migration-audit.v1`) beside it.
+- Treat a `nido.content.v1` record in `.nido/content/` or any `.json` entry in `.nido/content/items/` as an old layout. Operations that need those records must stop with `old-id-records` before changing the Nest.
+- Older versions recorded each migration in `.nido/audit/migrations/<id>.json` (`nido.migration-audit.v1`). Core no longer reads these audit files or the `.nido/content/format` marker.
 - The catalog refresh follows every record through moves and deletes, except `unsupported` ones, which aren't cataloged. Transfers carry file, folder, Page and reference records.
 
 Rules:
 
-- Read records only through Core's `loadIdentityRecords`, which reads older records in the new shape too. Don't parse `.nido/content/` or `.nido/content/items/` yourself; only the migration does.
+- Read item ID records only through Core’s `loadIdentityRecords`. Parsing `.nido/content/` directly can skip old records and give existing items new IDs.
 - Write and remove records only through `saveItemIdentityRecord` and `removeItemIdentityRecord`, and only in the new format. Code that has to write a record file another way calls `markIdentityRecordsChanged` after it: readers may rely on `.nido/content/records-version` changing with every record written or removed.
 - Give an item the ID of the one active record for its path and kind. A record of another kind at that path never gives the item its ID.
-- `.nido/content/format` marks a Nest whose records are all in the new format. Only the migration writes it: don't create, edit or delete it manually.
-- Keep `.nido/audit/migrations/`: it holds the only copy of the older record files.
-- Findings never nag. When a record lost its item, settle it without a finding: follow the item's moves when they're clear, and otherwise mark the record missing, which keeps its ID. Report only what needs a person: several active records for one path, a record whose kind no longer matches its item and an ID clash in the migration.
+- Preserve the audit files in `.nido/audit/migrations/`.
+- Findings never nag. When a record lost its item, settle it without a finding: follow the item's moves when they're clear, and otherwise mark the record missing, which keeps its ID. Report only what needs a person: multiple active records for the same path or a record whose kind no longer matches the item.
 
 ## Identity continuity
 

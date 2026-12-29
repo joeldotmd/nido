@@ -150,7 +150,7 @@ describe("a row's ⋯", () => {
 describe("a row's +", () => {
   it("makes a Page inside the row by default, opens it, and opens the row", async () => {
     const bodies = answerCreates(created("resources/manual-page/Untitled"));
-    const router = renderNido(`${nest}/pages`);
+    const router = renderNido(nest);
     await showContext("Pages");
     const pages = await list("Pages", "resources");
     fireEvent.click(pages.getByRole("button", { name: "resources contents" }));
@@ -288,7 +288,7 @@ describe("a row's +", () => {
         { status: 400 },
       ),
     );
-    renderNido(`${nest}/pages`);
+    renderNido(nest);
     await showContext("Pages");
     const pages = await list("Pages", "resources");
     fireEvent.click(pages.getByRole("button", { name: "New page in resources" }));
@@ -298,7 +298,7 @@ describe("a row's +", () => {
   });
 
   it("passes a right-click to the row's menu, as the row's other buttons do", async () => {
-    renderNido(`${nest}/pages`);
+    renderNido(nest);
     await showContext("Pages");
     const pages = await list("Pages", "resources");
     fireEvent.contextMenu(pages.getByRole("button", { name: "New page in resources" }));

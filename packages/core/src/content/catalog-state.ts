@@ -48,15 +48,21 @@ export type CatalogStateFileSystem = Pick<
     "writeTextExclusive" | "linkExclusive" | "describe" | "appendText" | "readRegularText"
   >;
 
-async function ensureDirectory(fs: CatalogStateFileSystem, path: string): Promise<void> {
+async function ensureDirectory(
+  fs: CatalogStateFileSystem,
+  nestRoot: string,
+  relativePath: string,
+): Promise<string> {
+  const path = join(nestRoot, relativePath);
   const existing = await fs.stat(path);
   if (!existing) {
     await fs.mkdir(path);
-    return;
+    return path;
   }
   if (existing.kind !== "directory") {
-    throw new Error(`Nido managed state path is not a directory: "${path}"`);
+    throw new Error(`Nido managed state path is not a directory: "${relativePath}"`);
   }
+  return path;
 }
 
 /** Creates `relativeDir`, which starts with `.nido`, one folder at a time; a non-folder in the way throws. */
@@ -71,12 +77,13 @@ export async function ensureManagedDirectory(
     throw new Error(`Cataloging requires a directory-backed Nest .nido: "${nestRoot}"`);
   }
 
-  let current = nidoPath;
+  let folder = nidoPath;
+  let current = ".nido";
   for (const segment of relativeDir.split("/").filter(Boolean).slice(1)) {
-    current = join(current, segment);
-    await ensureDirectory(fs, current);
+    current = posix.join(current, segment);
+    folder = await ensureDirectory(fs, nestRoot, current);
   }
-  return current;
+  return folder;
 }
 
 /** Ignore new files in this folder without overwriting an existing `.gitignore`. */

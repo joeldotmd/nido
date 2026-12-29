@@ -1,5 +1,6 @@
 import type { ApiErrorBody } from "@nido/core/content-contract";
 import { signInState } from "@/sign-in/sign-in-state";
+import { markPosition } from "./answer-positions";
 import { apiConnection } from "./api-connection";
 import { isApiErrorBody, type Guard } from "./api-guards";
 
@@ -81,7 +82,10 @@ async function requestLabelled<T>(
   }
   const body: unknown = await response.json().catch(() => undefined);
   return {
-    body: checkedAnswer(path, response.status, body, guard, answers),
+    body: markPosition(
+      checkedAnswer(path, response.status, body, guard, answers),
+      response.headers.get("nido-change-position"),
+    ),
     label: response.headers.get("nido-move-count"),
   };
 }

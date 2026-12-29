@@ -15,14 +15,25 @@ import {
   MediaCredits,
   PdfReaderCredits,
 } from "./AboutSettings";
+import { AddDevice } from "./devices/AddDevice";
 import { IconRoleSettings } from "./IconRoleSettings";
 import { ResetFolderLayouts } from "./ResetFolderLayouts";
 import { SETTINGS_HELP, SETTINGS_SECTION } from "../nido/row-buttons/row-buttons-text";
 
 export type SettingsCategoryId =
-  "general" | "appearance" | "editor" | "files" | "explorer" | "pages" | "chats" | "about";
+  | "general"
+  | "devices"
+  | "appearance"
+  | "editor"
+  | "files"
+  | "explorer"
+  | "pages"
+  | "chats"
+  | "about";
 export type SettingsSectionId =
   | "general.sidebarRows"
+  | "devices.list"
+  | "devices.signOut"
   | "appearance.theme"
   | "appearance.style"
   | "appearance.surfaces"
@@ -82,6 +93,7 @@ export type SettingsBlock =
   | { kind: "panel-layout" }
   /** Style template's cards, each with a picture of its template, by `StyleTemplateSetting`. */
   | { kind: "style-template" }
+  | { kind: "devices" }
   /**
    * Blocks that belong together, such as one icon pack: its first block (the pack's row) heads
    * the group, and the subsections after it are indented under it.
@@ -111,6 +123,8 @@ export type SettingsSection = {
   /** Under the heading, and the description of each row that has none of its own. */
   description?: string;
   blocks: readonly SettingsBlock[];
+  /** Shown at the right of the heading. */
+  Action?: ComponentType;
 };
 
 export type SettingsCategory = {
@@ -156,6 +170,24 @@ export const settingsGroups: readonly SettingsGroup[] = [
               { kind: "setting", setting: "explorer.plusClick" },
               { kind: "setting", setting: "projects.plusClick" },
             ],
+          },
+        ],
+      },
+      {
+        id: "devices",
+        label: "Devices",
+        icon: "ui.settings.devices",
+        sections: [
+          {
+            id: "devices.list",
+            label: "Signed-in devices",
+            Action: AddDevice,
+            blocks: [{ kind: "devices" }],
+          },
+          {
+            id: "devices.signOut",
+            label: "Automatic sign-out",
+            blocks: [{ kind: "setting", setting: "devices.signOutAfter" }],
           },
         ],
       },
@@ -496,6 +528,8 @@ function blockHasSettings(block: SettingsBlock): boolean {
     case "panel-layout":
     case "style-template":
       return true;
+    case "devices":
+      return false;
     case "group":
       return block.blocks.some(blockHasSettings);
     case "subsection":

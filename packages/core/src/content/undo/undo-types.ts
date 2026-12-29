@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { isValidUuidv7 } from "../../utils/id.js";
+import type { UndoResult, UndoStep } from "../content-contract.js";
 import { TransferAuthoritySchema, type TransferAuthority } from "../transfer-types.js";
+
+export type { UndoResult, UndoStep };
 
 const IdSchema = z.string().refine(isValidUuidv7, "Expected UUIDv7");
 
@@ -36,8 +39,7 @@ export const UndoStepSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("trash"), id: IdSchema, path: z.string() }),
   z.object({ action: z.literal("restore"), id: IdSchema, path: z.string() }),
   z.object({ action: z.literal("retitle"), id: IdSchema, path: z.string() }),
-]);
-export type UndoStep = z.infer<typeof UndoStepSchema>;
+]) satisfies z.ZodType<UndoStep>;
 
 /**
  * An undo while it runs, `.nido/transactions/undos/<id>.json`: the actions it planned and those
@@ -77,9 +79,6 @@ export const UndoRecordSchema = z.object({
 });
 export type UndoRecord = z.infer<typeof UndoRecordSchema>;
 
-/** What an undo did: the undo's own ID, to undo it by, and each action it ran, in order. */
-export type UndoResult = { id: string; undid: string; steps: UndoStep[] };
-
 /** An undo that stopped partway, as `listUnfinishedUndos` gives it. */
 export type UnfinishedUndo = {
   id: string;
@@ -95,6 +94,15 @@ export type UndoChangeOptions = {
   /** How the undo was asked: `local-cli` from `nido undo`, `local-api` from the API. */
   authority: TransferAuthority;
   now?: () => Date;
+  /** Supply a fresh UUIDv7 when the caller needs the undo ID before the undo starts. */
+  id?: string;
+  /**
+   * Wrap each step to record its effects as soon as it ends. Call `run` once and pass through its
+   * result or error.
+   */
+  aroundStep?: (action: UndoAction, run: () => Promise<UndoStep>) => Promise<UndoStep>;
+  /** Receives the move ID after Core saves it in the journal and before the move starts. */
+  onMove?: (transferId: string) => void;
 };
 
 /**
@@ -121,6 +129,11 @@ export class UndoError extends Error {
     message: string,
     /** For `incomplete`: the undo's ID, to recover it by, and the steps that ran. */
     readonly partial: UndoResult | null = null,
+    /**
+     * A failed move can roll back or stop partway. If it stops partway, some or all of the item may
+     * be at either path. `null` means nothing moved.
+     */
+    readonly moveEnded: "rolled-back" | "stopped" | null = null,
   ) {
     super(message);
     this.name = "UndoError";
