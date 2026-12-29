@@ -76,3 +76,18 @@ export {
   type TodoListLength,
   type TodoListPlacement,
 } from "./todo-list";
+export {
+  Dictation,
+  type DictationOptions,
+  type DictationProblem,
+  type DictationState,
+  type DictationTransport,
+} from "./dictation";
+export {
+  MicrophoneError,
+  microphoneProblem,
+  openMicrophone,
+  type Microphone,
+  type MicrophoneHandlers,
+  type MicrophoneProblem,
+} from "./mic-capture";

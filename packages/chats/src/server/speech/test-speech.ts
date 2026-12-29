@@ -1,3 +1,4 @@
+import path from "node:path";
 // Local test servers provide eight fake runtime packages and two small speech models.
 import { createHash } from "node:crypto";
 import {
@@ -32,6 +33,8 @@ export type FakeSpeech = {
   status: number | null;
   stop(): Promise<void>;
 };
+
+export const standInSpeechProgram = [path.join(import.meta.dir, "stand-in-process.ts")];
 
 /** Match the real package layout by listing platform packages as optional dependencies. */
 export function fakeRuntimePackages(): Promise<FakePackage[]> {
