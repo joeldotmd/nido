@@ -5,6 +5,7 @@ import {
   type ProcessIdentity,
 } from "../filesystem/process-liveness.js";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
+import { claimChange, releaseChange } from "./change-runner.js";
 import type { ExecutableTransferFileSystem } from "./transfer-filesystem.js";
 import {
   assertManagedFileSafe,
@@ -14,14 +15,9 @@ import {
 } from "./transfer-state.js";
 import type { TransferTransaction } from "./transfer-types.js";
 
-// A transfer can stop while its process stays alive, so for this process's own transfers only
-// this set says which are still running.
-const runningHere = new Set<string>();
-
 /** Names this process as the transfer's runner. Call `releaseTransfer` once it stops. */
 export async function claimTransfer(tx: TransferTransaction): Promise<void> {
-  tx.runner = await currentProcessIdentity();
-  runningHere.add(tx.id);
+  tx.runner = await claimChange(tx.id);
 }
 
 /**
@@ -42,23 +38,8 @@ export async function releaseTransfer(
   } finally {
     // Releasing earlier could let recovery in this process take over while the transfer record
     // still names us.
-    releaseTransferHere(tx.id);
+    releaseChange(tx.id);
   }
-}
-
-/** Forgets the claim in this process only, leaving the record as it is. */
-export function releaseTransferHere(id: string): void {
-  runningHere.delete(id);
-}
-
-/** Whether a process is running the transfer right now, this one or another. */
-export async function isTransferRunning(tx: TransferTransaction): Promise<boolean> {
-  if (tx.runner === null) return false;
-  const self = await currentProcessIdentity();
-  if (tx.runner.pid === self.pid && tx.runner.startedAt === self.startedAt) {
-    return runningHere.has(tx.id);
-  }
-  return isProcessRunning(tx.runner);
 }
 
 function stillRunning(id: string): Error {

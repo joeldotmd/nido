@@ -33,7 +33,8 @@ import { transferLinkResult, updateTransferLinks } from "./transfer-links.js";
 import { moveToTrash } from "./trash.js";
 import { putBackFromTrash } from "./trash-restore.js";
 import type { TrashEntry } from "./trash-types.js";
-import { claimTransfer, releaseTransfer, releaseTransferHere } from "./transfer-runner.js";
+import { releaseChange } from "./change-runner.js";
+import { claimTransfer, releaseTransfer } from "./transfer-runner.js";
 import {
   auditSource,
   checkpointTransfer,
@@ -539,7 +540,7 @@ async function runPlannedTransfer(
     transactionPath = await saveTransferTransaction(fs, tx, true);
   } catch (error) {
     // The record may be another transfer's, so leave it as it is.
-    releaseTransferHere(tx.id);
+    releaseChange(tx.id);
     throw error;
   }
 

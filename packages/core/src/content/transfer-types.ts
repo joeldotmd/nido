@@ -123,6 +123,15 @@ export const TransferAuthoritySchema = z.enum([
 ]);
 export type TransferAuthority = z.infer<typeof TransferAuthoritySchema>;
 
+/**
+ * The process running a change, saved in the change's record so other processes can tell whether it
+ * still runs. Null once the change ends or stops, and in a record from before Nido named it.
+ */
+export const ChangeRunnerSchema = z
+  .object({ pid: z.number().int().positive(), startedAt: z.string().nullable() })
+  .nullable()
+  .default(null);
+
 export type ContentTransferApproval = {
   confirmed: true;
   planId: string;
@@ -323,14 +332,8 @@ export const TransferTransactionSchema = z.object({
   authority: TransferAuthoritySchema,
   startedAt: z.string(),
   updatedAt: z.string(),
-  /**
-   * The process running the transfer, so that another one doesn't recover it at the same time.
-   * Null once it stops without finishing, and in a record from before Nido named it.
-   */
-  runner: z
-    .object({ pid: z.number().int().positive(), startedAt: z.string().nullable() })
-    .nullable()
-    .default(null),
+  /** Also keeps another process from recovering the transfer while it runs. */
+  runner: ChangeRunnerSchema,
   sourceRootPath: z.string(),
   sourcePath: z.string(),
   targetRootPath: z.string(),

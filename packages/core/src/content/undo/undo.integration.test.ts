@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { createId } from "../../utils/id.js";
 import { refreshNestCatalog } from "../catalog.js";
+import { isChangeRunning } from "../change-runner.js";
 import { saveItemIdentityRecord } from "../item-identity-records.js";
 import { renamePage } from "../page-rename.js";
 import { transactionRelativePath } from "../transfer-state.js";
@@ -24,7 +25,7 @@ import {
   UNDO_TRANSACTIONS_RELATIVE_DIR,
   undoChange,
 } from "./undo.js";
-import { UndoError, UndoRecordSchema, type UndoJournal } from "./undo-types.js";
+import { UndoError, UndoJournalSchema, UndoRecordSchema, type UndoJournal } from "./undo-types.js";
 
 let nest = "";
 
@@ -537,6 +538,7 @@ describe("undoChange", () => {
       ],
       done: [{ action: "move", id: back.id, from: "archive/notes.md", to: "inbox/notes.md" }],
       pendingTransferId: null,
+      runner: null,
     };
     await mkdir(join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR), { recursive: true });
     await writeFile(
@@ -594,6 +596,7 @@ describe("undoChange", () => {
       actions: [{ action: "move", from: "archive/plan.md", to: "inbox/plan.md" }],
       done: [],
       pendingTransferId: plan.id,
+      runner: null,
     };
     await mkdir(join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR), { recursive: true });
     await writeFile(
@@ -716,6 +719,11 @@ describe("undoChange", () => {
     });
     expect(await child.exited).not.toBe(0);
     expect((await listUnfinishedUndos(nest)).map((undo) => undo.id)).toEqual([id]);
+    const journal = UndoJournalSchema.parse(
+      JSON.parse(await text(`${UNDO_TRANSACTIONS_RELATIVE_DIR}/${id}.json`)),
+    );
+    expect(journal.runner?.pid).toBe(child.pid);
+    expect(await isChangeRunning(journal)).toBe(false);
 
     const recovered = await recoverUndo(nest, id, byCli);
 

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isValidUuidv7 } from "../utils/id.js";
 import { ItemIdentityKindSchema } from "./catalog-types.js";
 import type { DeletePreview, ItemKind, ItemRole } from "./content-contract.js";
-import { TransferAuthoritySchema } from "./transfer-types.js";
+import { ChangeRunnerSchema, TransferAuthoritySchema } from "./transfer-types.js";
 
 const IdSchema = z.string().refine(isValidUuidv7, "Expected UUIDv7");
 const ItemKindSchema = z.enum([
@@ -110,6 +110,7 @@ export const DeleteRecordSchema = z.object({
   /** `interrupted` until the item is gone; it stays when the delete stops part of the way. */
   outcome: z.enum(["interrupted", "deleted"]),
   endedAt: z.string().datetime().nullable(),
+  runner: ChangeRunnerSchema,
 });
 export type DeleteRecord = z.infer<typeof DeleteRecordSchema>;
 

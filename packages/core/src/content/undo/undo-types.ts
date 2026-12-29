@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { isValidUuidv7 } from "../../utils/id.js";
 import type { UndoResult, UndoStep } from "../content-contract.js";
-import { TransferAuthoritySchema, type TransferAuthority } from "../transfer-types.js";
+import {
+  ChangeRunnerSchema,
+  TransferAuthoritySchema,
+  type TransferAuthority,
+} from "../transfer-types.js";
 
 export type { UndoResult, UndoStep };
 
@@ -57,6 +61,7 @@ export const UndoJournalSchema = z.object({
   actions: z.array(UndoActionSchema),
   done: z.array(UndoStepSchema),
   pendingTransferId: IdSchema.nullable(),
+  runner: ChangeRunnerSchema,
 });
 export type UndoJournal = z.infer<typeof UndoJournalSchema>;
 

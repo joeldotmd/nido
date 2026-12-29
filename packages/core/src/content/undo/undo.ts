@@ -6,6 +6,7 @@ import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { readRegularFile } from "../../filesystem/regular-file.js";
 import { createId, isValidUuidv7 } from "../../utils/id.js";
 import { ensureManagedDirectory } from "../catalog-state.js";
+import { claimChange, isChangeRunning, releaseChange } from "../change-runner.js";
 import { recoverContentTransfer } from "../transfer-recovery.js";
 import { findChange, UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import {
@@ -53,6 +54,20 @@ async function readJournal(nestRoot: string, id: string): Promise<UndoJournal | 
   }
   const journal = UndoJournalSchema.parse(JSON.parse(text));
   return journal.id === id ? journal : null;
+}
+
+/** Clears the runner of an undo that ended. One that finished has no journal left to change. */
+async function releaseUndo(nestRoot: string, id: string): Promise<void> {
+  try {
+    const journal = await readJournal(nestRoot, id);
+    if (journal?.runner) {
+      await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, id, { ...journal, runner: null });
+    }
+  } catch {
+    // The journal names this process until it exits. Don't hide how the undo itself ended.
+  } finally {
+    releaseChange(id);
+  }
 }
 
 /**
@@ -150,18 +165,25 @@ export async function undoChange(
   }
   const context: UndoContext = { nestRoot, authority: options.authority, now };
   await checkChange(change, context);
+  const undoId = options.id ?? createId();
   const journal: UndoJournal = {
     schema: "nido.undo-transaction.v1",
-    id: options.id ?? createId(),
+    id: undoId,
     authority: options.authority,
     undoes: id,
     startedAt: now().toISOString(),
     actions: await planChange(change, context),
     done: [],
     pendingTransferId: null,
+    runner: null,
   };
-  await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, journal.id, journal);
-  return runJournal(journal, context, false, options);
+  try {
+    journal.runner = await claimChange(undoId);
+    await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, undoId, journal);
+    return await runJournal(journal, context, false, options);
+  } finally {
+    await releaseUndo(nestRoot, undoId);
+  }
 }
 
 /**
@@ -197,7 +219,7 @@ export async function readPathsUndoChanges(nestRoot: string, id: string): Promis
 /**
  * Finishes the undo with this ID that stopped partway, as `nido recover` finishes a move: a move
  * it ran that stopped is finished first, then the actions left run. Null when no unfinished undo
- * has this ID.
+ * has this ID. Refuses an undo that a process is still running.
  */
 export async function recoverUndo(
   nestRoot: string,
@@ -206,20 +228,32 @@ export async function recoverUndo(
 ): Promise<UndoResult | null> {
   const journal = await readJournal(nestRoot, id);
   if (!journal) return null;
+  // The sentence `recoverContentTransfer` uses for a move that's still running.
+  if (await isChangeRunning(journal)) {
+    throw new Error(`Unable to recover "${id}": it's still running.`);
+  }
   const context: UndoContext = {
     nestRoot,
     authority: options.authority,
     now: options.now ?? (() => new Date()),
   };
-  const pending = journal.pendingTransferId;
-  const action = journal.actions[journal.done.length];
-  if (pending && action?.action === "move") {
-    const moved = await finishMove(nestRoot, pending, journal);
-    journal.pendingTransferId = null;
-    if (moved) journal.done.push({ action: "move", id: pending, from: action.from, to: action.to });
-    await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, journal.id, journal);
+  try {
+    journal.runner = await claimChange(id);
+    await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, id, journal);
+    const pending = journal.pendingTransferId;
+    const action = journal.actions[journal.done.length];
+    if (pending && action?.action === "move") {
+      const moved = await finishMove(nestRoot, pending, journal);
+      journal.pendingTransferId = null;
+      if (moved) {
+        journal.done.push({ action: "move", id: pending, from: action.from, to: action.to });
+      }
+      await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, id, journal);
+    }
+    return await runJournal(journal, context, true, options);
+  } finally {
+    await releaseUndo(nestRoot, id);
   }
-  return runJournal(journal, context, true, options);
 }
 
 /**

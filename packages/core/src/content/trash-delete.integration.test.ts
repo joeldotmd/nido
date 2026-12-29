@@ -267,6 +267,7 @@ describe("deleteItem", () => {
         startedAt: NOW.toISOString(),
         outcome: "deleted",
         endedAt: NOW.toISOString(),
+        runner: null,
       },
     ]);
     const text = await readFile(
