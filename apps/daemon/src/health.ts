@@ -58,7 +58,7 @@ export async function clearDaemonHealth(stateFolder: string): Promise<void> {
   await rm(daemonHealthPath(stateFolder), { force: true });
 }
 
-/** Marks that a stop left changes unrecorded. */
+/** Write this before the final refresh so an interrupted stop leaves a warning. */
 export async function writeUnfinishedChanges(stateFolder: string, at: Date): Promise<void> {
   const mark = { schema: "nido.daemon-unfinished-changes.v1", at: at.toISOString() };
   await writeTextFileAtomic(unfinishedChangesPath(stateFolder), `${JSON.stringify(mark)}\n`);

@@ -106,8 +106,8 @@ export function daemonHealthPath(stateFolder: string): string {
 }
 
 /**
- * Its presence in the monitor's state folder means the last stop left changes unrecorded. The status
- * can't say so: it goes at the stop, since a missing status means "stopped".
+ * Keep the marker for unfinished changes separate from `status.json`. The monitor deletes its
+ * status to signal that it has stopped, but the warning must survive an interrupted refresh.
  */
 export function unfinishedChangesPath(stateFolder: string): string {
   return join(stateFolder, "unfinished-changes.json");

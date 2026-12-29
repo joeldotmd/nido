@@ -1027,7 +1027,7 @@ describe("a change that waits when the monitor stops", () => {
     try {
       await running.start({ finishChangesMs: 300 });
       await running.change("slow.txt");
-      // The last refresh waits for this lock, standing in for one that takes longer than the limit.
+      // Hold the catalog lock so the final refresh exceeds the time limit.
       releaseCatalog = await acquireCatalogLock(running.nest);
       await running.requestStop();
       expect(await running.ended()).toBe("stop-requested");
@@ -1107,12 +1107,12 @@ describe("a change that waits when the monitor stops", () => {
         const exited = new Promise((done) => child?.once("exit", done));
         await waitFor(running.isUpToDate, 15_000);
         await running.change("held.txt");
-        // The last refresh waits for this lock, so the first signal has something to wait for.
+        // Block the final refresh so shutdown is still in progress when the second signal arrives.
         releaseCatalog = await acquireCatalogLock(running.nest);
         child.kill("SIGINT");
         await waitFor(async () => (await running.status()).health?.state === "stopping");
         await waitFor(running.marked);
-        // By then its 100ms poll has seen the stop, and it only waits for the stop to finish.
+        // Give the 100ms poll time to notice the stop and reach the wait for shutdown to finish.
         await new Promise((done) => setTimeout(done, 300));
         child.kill("SIGTERM");
         await exited;

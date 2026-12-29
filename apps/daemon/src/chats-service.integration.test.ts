@@ -347,7 +347,7 @@ describe("the monitor and the Chats service", () => {
     expect(isProcessAlive(pid)).toBe(false);
   });
 
-  // `stopLockHolder` gives both waits together 15 seconds, so they can't follow one another.
+  // The two 10s waits must overlap to fit within the 15s allowed by `stopLockHolder`.
   test.skipIf(process.platform === "win32")(
     "finishes waiting changes while the service's turns end",
     async () => {
@@ -366,7 +366,7 @@ describe("the monitor and the Chats service", () => {
         join(nest, ".nido", "nest.json"),
         JSON.stringify({ version: 1, id: nestId, displayName: "notes", purpose: "personal" }),
       );
-      // The startup refresh waits for this lock, so the stop has a refresh to wait for.
+      // Block the startup refresh so it is still running when shutdown starts.
       const releaseCatalog = await acquireCatalogLock(nest);
       try {
         let released = 0;
@@ -383,7 +383,7 @@ describe("the monitor and the Chats service", () => {
         const started = Date.now();
         await requestDaemonStop(daemonStopRequestPath(stateFolder));
         expect(await ended).toBe("stop-requested");
-        // Not when it returned: that also waits for the startup refresh.
+        // Measure lock release. Returning from `monitorHome` also requires the startup refresh to finish.
         expect(released - started).toBeGreaterThanOrEqual(1900);
         expect(released - started).toBeLessThan(3900);
       } finally {

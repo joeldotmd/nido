@@ -35,7 +35,7 @@ export type DaemonState = {
   handover: HandoverRecord | null;
   /** The service's monitor, while it's paused for a dev build. */
   paused: PausedRecord | null;
-  /** The last stop left changes unrecorded (`unfinishedChangesPath`). The next start records them. */
+  /** True while the marker at `unfinishedChangesPath` exists. Startup picks up unfinished changes. */
   unfinishedChanges: boolean;
 };
 

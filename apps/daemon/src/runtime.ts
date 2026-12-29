@@ -48,7 +48,7 @@ export type DaemonRuntimeOptions = {
   trashPurgeIntervalMs?: number;
   /** How often it rewrites its status while it runs (5s). */
   heartbeatMs?: number;
-  /** How long a stop works on waiting changes, for all Nests together (10s). */
+  /** Time to record pending changes across all Nests during shutdown (10s by default). */
   finishChangesMs?: number;
   now?: () => Date;
   onReady?: () => void;
@@ -72,9 +72,9 @@ export type MonitorOptions = DaemonRuntimeOptions & {
   /** The copy it runs from: this one by default. */
   copy?: NidoCopy;
   /**
-   * Asked every 100ms, with its stop request: a reason makes it stop monitoring and return that
-   * reason. For `paused` and `taken-over`, a dev build takes over, so it leaves waiting changes to
-   * that monitor's startup refresh.
+   * The monitor checks this every 100ms along with stop requests. If it gets a reason, it stops
+   * and returns that reason. For `paused` and `taken-over`, the dev build's startup refresh
+   * picks up pending changes. With `record-gone`, there may be no monitor to take over.
    */
   yieldWhen?: () => Promise<Exclude<MonitorEnd, "stop-requested" | "signal"> | null>;
   /**
@@ -108,13 +108,14 @@ export async function runDaemon(options: DaemonRuntimeOptions): Promise<void> {
  * stop request, signal or `yieldWhen`, hand it to the next monitor if `handsOverChatsService`
  * allows it. Otherwise stop it.
  *
- * Once shutdown starts, the monitor opens no new watchers and stops writing "running". It waits for
- * active refreshes and refreshes each Nest with a waiting change once more, for up to
- * `finishChangesMs` (10s) in total and while the Chats service stops. What it can't finish is marked
- * in `unfinished-changes.json`, and the next startup catches up and removes the mark. The monitor
- * clears its status and releases the lock before returning. A second SIGINT or SIGTERM ends the
- * process without waiting. When a dev build takes over, it does none of this waiting for changes and
- * leaves no mark: that monitor refreshes every Nest at its start.
+ * Once shutdown starts, the monitor opens no new watchers and stops writing "running". While the Chats
+ * service stops, the monitor waits for active refreshes and refreshes each Nest that still has
+ * pending changes. All Nests share one deadline (`finishChangesMs`, 10s by default). If changes
+ * remain, the next startup refresh catches up and removes `unfinished-changes.json`.
+ *
+ * A handover to a dev build skips this work and writes no marker. The next monitor refreshes
+ * every Nest on startup. The monitor clears its status and releases the lock before returning.
+ * A second SIGINT or SIGTERM skips the remaining wait but still clears the status and lock.
  */
 export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> {
   const debounceMs = options.debounceMs ?? 250;
@@ -131,12 +132,12 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   const startedAt = now().toISOString();
   /** An earlier stop left changes, and this monitor's startup refresh hasn't covered them yet. */
   let leftOver = existsSync(unfinishedChangesPath(stateFolder));
-  /** The removal of that mark. A stop waits for it, so it can't remove the stop's own mark. */
+  /** Wait for startup to remove the old marker so it can't delete the new one during shutdown. */
   let markRemoved = Promise.resolve();
   const nestHealth = new Map<string, DaemonHealth["nests"][number]>();
   /**
-   * When each Nest's watcher last signalled, so a refresh knows whether it covered the change. A
-   * refresh that did removes the entry, so a Nest listed here has a change waiting.
+   * The last watcher signal for each Nest with pending changes. A refresh clears the entry
+   * only if it started after that signal.
    */
   const lastSignal = new Map<string, number>();
   const watchSets = new Map<string, DirectoryWatchSet>();
@@ -268,7 +269,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     // The first signal marks the Nest pending; a burst keeps the first time.
     const entry = nestHealth.get(nest.id);
     if (entry && entry.pendingSince === undefined) entry.pendingSince = signalled.toISOString();
-    // The stop refreshes the Nest itself.
+    // Shutdown handles pending changes without a debounce timer.
     if (stopping) return;
     const existing = timers.get(nest.id);
     if (existing) clearTimeout(existing);
@@ -373,8 +374,8 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   };
 
   /**
-   * Waits for active refreshes, then refreshes each Nest that still has a change waiting. False when
-   * one of them failed. A Nest that left `home.json`, or whose folder is gone, has nothing to record.
+   * For each Nest, wait for any active refresh and refresh again if changes remain. Return false
+   * if a final refresh fails or time runs out. Skip Nests removed from `home.json` or disk.
    */
   const finishChanges = async (timeUp: () => boolean): Promise<boolean> => {
     const nests = await loadRegisteredNests(options.homePath);
@@ -385,7 +386,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
         if (timeUp()) return false;
         try {
           await stat(nest.rootPath);
-          // Not through the queue, which starts nothing once stopping.
+          // Refresh directly because the queue stops accepting work during shutdown.
           await refreshOne(nest, "daemon");
           return true;
         } catch (error) {
@@ -397,12 +398,12 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   };
 
   /**
-   * Gives `finishChanges` its time. The mark is written first and removed once everything is
-   * recorded, so it's also there when the process is ended meanwhile.
+   * Write the marker before starting the timed refresh so it survives a forced exit.
+   * Remove it only after both startup and shutdown have finished recording changes.
    */
   const finishChangesInTime = async () => {
-    // The dev build waits only 5s for the lock, and refreshes every Nest at its start. So does the
-    // paused monitor when the dev build doesn't start.
+    // The dev build waits only 5s for the lock. It refreshes every Nest on startup, as does
+    // the paused monitor if the dev build fails to start.
     if (end === "paused" || end === "taken-over") return;
     if (queues.size === 0 && lastSignal.size === 0) return;
     await markRemoved;
@@ -449,9 +450,9 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     registryTimer = undefined;
     registryWatcher?.close();
     registryWatcher = undefined;
-    // Before any waiting: `stopLockHolder` gives a monitor more time only once it says "stopping".
+    // Report "stopping" first so `stopLockHolder` allows time for both waits.
     await writeHealth("stopping").catch(() => undefined);
-    // Closed only now, so a change made just before the stop can still signal during that write.
+    // Keep watchers open during the write to catch changes made just before shutdown.
     for (const watcher of watchSets.values()) watcher.close();
     watchSets.clear();
     await Promise.all([finishChangesInTime(), stopChats()]);
@@ -541,7 +542,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     clearInterval(purgeInterval);
     clearInterval(heartbeat);
     await stop();
-    // Only now: a second signal during the stop must still clear the status and the lock.
+    // Keep handling signals through shutdown so a second signal still clears the status and lock.
     process.removeListener("SIGINT", onSignal);
     process.removeListener("SIGTERM", onSignal);
   }
