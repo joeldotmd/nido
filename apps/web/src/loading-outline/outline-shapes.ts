@@ -79,6 +79,11 @@ type Place = {
   radius: number;
   dx: number;
   dy: number;
+  /**
+   * Offsets from outside the nearest scroll container. A sticky button keeps these offsets as the
+   * list scrolls past it.
+   */
+  outer: { dx: number; dy: number };
   scrolls: boolean;
   opacity: number;
 };
@@ -241,7 +246,16 @@ export function outlineOf(screen: HTMLElement): Outline {
     const style = window.getComputedStyle(element);
     if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return;
     const opacity = Math.round(outer.opacity * (parseFloat(style.opacity) || 1) * 100) / 100;
-    const place = opacity === outer.opacity ? outer : { ...outer, opacity };
+    const sticky = style.position === "sticky";
+    // A long list renders only the rows near the viewport. Use those rows as placeholders at the
+    // top, where the list reopens.
+    const skipped = Number(element.getAttribute("data-skipped-rows-height")) || 0;
+    const place = {
+      ...outer,
+      opacity,
+      dx: sticky && isSet(style.left, style.right) ? outer.outer.dx : outer.dx,
+      dy: sticky && isSet(style.top, style.bottom) ? outer.outer.dy : outer.dy,
+    };
     const box = moved(element.getBoundingClientRect(), place);
     const shown = within(box, place.clip);
     // Keep checking children of elements such as `display: contents` that have no box of their own.
@@ -290,15 +304,16 @@ export function outlineOf(screen: HTMLElement): Outline {
     }
     if (!place.scrolls) panels.push(...linesOf(box, place.clip, style));
 
-    let inside = place;
+    let inside = { ...place, dy: place.dy - skipped };
     if (style.overflowX !== "visible" || style.overflowY !== "visible") {
       // Keep the tab list scrolled to the active tab on reload.
       const staysScrolled = element.matches('[data-starts-at-end], [role="tablist"]');
       inside = {
         clip: shown,
         radius: Math.round(parseFloat(style.borderTopLeftRadius) || 0),
-        dx: place.dx + (staysScrolled ? 0 : element.scrollLeft),
-        dy: place.dy + (staysScrolled ? 0 : element.scrollTop),
+        dx: inside.dx + (staysScrolled ? 0 : element.scrollLeft),
+        dy: inside.dy + (staysScrolled ? 0 : element.scrollTop),
+        outer: { dx: place.dx, dy: place.dy },
         scrolls: place.scrolls || element.scrollHeight > element.clientHeight + 1,
         opacity,
       };
@@ -319,7 +334,15 @@ export function outlineOf(screen: HTMLElement): Outline {
       }
     }
   };
-  visit(screen, { clip: view, radius: 0, dx: 0, dy: 0, scrolls: false, opacity: 1 });
+  visit(screen, {
+    clip: view,
+    radius: 0,
+    dx: 0,
+    dy: 0,
+    outer: { dx: 0, dy: 0 },
+    scrolls: false,
+    opacity: 1,
+  });
   return {
     panels,
     looks,
@@ -351,6 +374,9 @@ const onSameLine = (last: Area, bar: Area) =>
   Math.abs(last.top + last.bottom - bar.top - bar.bottom) < 6 &&
   bar.left >= last.left &&
   bar.left - last.right < WORD_GAP;
+
+/** Check whether either edge on this axis has a sticky offset. */
+const isSet = (...edges: string[]) => edges.some((edge) => edge !== "" && edge !== "auto");
 
 /** Keep thin dividers that the empty area check would otherwise skip. */
 const isLine = ({ left, top, right, bottom }: Area) =>
@@ -384,9 +410,9 @@ function panelsOf(screen: HTMLElement, view: Area): Panel[] {
     return isEmpty(area) ? [] : [filled(fill, area)];
   };
   return [
-    ...panel('[data-panel="left"]', SIDEBAR),
+    ...panel('[data-panel="left"], [data-panel-bar="left"]', SIDEBAR),
     ...panel('[data-panel="main"] > [role="tabpanel"]', PAGE),
-    ...panel('[data-panel="right"]', PAGE),
+    ...panel('[data-panel="right"], [data-panel-bar="right"]', PAGE),
   ];
 }
 

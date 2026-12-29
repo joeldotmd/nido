@@ -13,7 +13,13 @@ import {
 import { OUTLINE_ICONS } from "./outline-icons";
 
 const KEY = "nido.loadingOutline";
-const STEP = "k3x9";
+const RECENT_KEY = "nido.loadingOutlines";
+const ADDRESS = "/n/secret-nest-a1/i/private-diary-b2";
+/** The page sits between the open left panel and the right activity bar. */
+const FIRST_PAGE = [
+  [296, 40, 936, 760],
+  [1232, 0, 48, 800],
+];
 const root = () => document.getElementById("root")!;
 const outline = () => document.getElementById("loading-outline");
 /** Add the clipping container’s offset to get the element’s position in the viewport. */
@@ -59,7 +65,9 @@ function load(windowWidth = 1280, windowHeight = 800) {
   vi.stubGlobal("innerWidth", windowWidth);
   vi.stubGlobal("innerHeight", windowHeight);
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query === "(min-width: 1024px)" && windowWidth >= 1024,
+    matches: query.startsWith("(min-width: 1024px")
+      ? windowWidth >= 1024
+      : query === "(max-width: 639px)" && windowWidth < 640,
   }));
   const page = new DOMParser().parseFromString(withOutlineIcons(indexHtml), "text/html");
   const script = page.body.querySelector("script:not([src])")?.textContent;
@@ -79,7 +87,7 @@ function saveScreen() {
 describe("Loading outline", () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="root"></div>';
-    history.replaceState({ __TSR_key: STEP }, "");
+    history.replaceState(null, "", ADDRESS);
     vi.stubGlobal("innerWidth", 1280);
     vi.stubGlobal("innerHeight", 800);
     // Supply element and text bounds because happy-dom doesn’t calculate layout.
@@ -102,24 +110,99 @@ describe("Loading outline", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     localStorage.clear();
-    history.replaceState(null, "");
+    sessionStorage.clear();
+    history.replaceState(null, "", "/");
   });
 
-  it("saves layout data in session storage without text, names, or paths", () => {
+  it("saves the layout without page text, names, or paths", () => {
     saveScreen();
     const saved = sessionStorage.getItem(KEY)!;
+    expect(localStorage.getItem(RECENT_KEY)).toBe(`[${saved}]`);
     expect(saved).not.toMatch(/secret|plans|folders|private|diary|svg|nido|card/i);
     expect(Object.keys(JSON.parse(saved) as object).sort()).toEqual([
+      "addresses",
       "groups",
       "height",
       "looks",
       "panels",
-      "step",
       "theme",
       "version",
       "width",
     ]);
-    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("reuses the saved outline in a new tab only when the address matches", () => {
+    saveScreen();
+    sessionStorage.clear();
+    load();
+    expect(boxes("shape")).toContainEqual([300, 300, 20, 20]);
+    for (const other of [`${ADDRESS}?mode=source`, `${ADDRESS}#goals`, "/n/secret-nest-a1", "/"]) {
+      history.replaceState(null, "", other);
+      load();
+      expect(boxes("shape"), other).toEqual([]);
+    }
+  });
+
+  it("shows the top level of the last Nest at each home address", () => {
+    localStorage.setItem("nido.lastNest", '"0190-A1"');
+    history.replaceState(null, "", "/n/secret-nest-0190a1");
+    saveScreen();
+    expect(localStorage.getItem(RECENT_KEY)).not.toMatch(/a1|secret/i);
+    for (const home of ["/", "/n", "/n/"]) {
+      sessionStorage.clear();
+      history.replaceState(null, "", home);
+      load();
+      expect(boxes("shape"), home).toContainEqual([300, 300, 20, 20]);
+    }
+    localStorage.setItem("nido.lastNest", '"c3"');
+    load();
+    expect(boxes("shape")).toEqual([]);
+  });
+
+  it("keeps one outline for each of the ten most recent addresses", () => {
+    const saved = () => JSON.parse(localStorage.getItem(RECENT_KEY)!) as unknown[];
+    saveScreen();
+    saveScreen();
+    expect(saved()).toHaveLength(1);
+    for (let index = 0; index < 10; index++) {
+      history.replaceState(null, "", `/n/a1/i/${index}`);
+      saveScreen();
+    }
+    expect(saved()).toHaveLength(10);
+    sessionStorage.clear();
+    load();
+    expect(boxes("shape")).not.toEqual([]);
+    history.replaceState(null, "", ADDRESS);
+    load();
+    expect(boxes("shape")).toEqual([]);
+  });
+
+  it("places rows at the top of a scrolled list and keeps sticky buttons in place", () => {
+    root().innerHTML = screen.replace(
+      /<h1>[\s\S]*<\/a>/,
+      `<div class="scroller" style="overflow-y: auto">
+        <div class="list" data-skipped-rows-height="5000">
+          <p class="row" style="background-color: rgb(1, 2, 3)"></p>
+        </div>
+        <p class="sticky" style="position: sticky; bottom: 0; background-color: rgb(4, 5, 6)"></p>
+      </div>`,
+    );
+    Object.defineProperty(root().querySelector(".scroller")!, "scrollTop", { value: 5200 });
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      if (this.matches(".list")) return new DOMRect(336, -5060, 900, 9000);
+      if (this.matches(".row")) return new DOMRect(336, -60, 900, 40);
+      if (this.matches(".sticky")) return new DOMRect(1100, 720, 60, 60);
+      return new DOMRect(296, 40, 984, 760);
+    });
+    saveLoadingOutline(root());
+    root().innerHTML = "";
+    load();
+    const at = (color: string) =>
+      drawn()
+        .filter((box) => box.style.backgroundColor === color)
+        .map(placeOf);
+    expect(at("rgb(1, 2, 3)")).toEqual([[336, 140, 900, 40]]);
+    expect(at("rgb(4, 5, 6)")).toEqual([[1100, 720, 60, 60]]);
   });
 
   it("shows gray placeholders on reload without exposing text or interactive controls", () => {
@@ -194,13 +277,13 @@ describe("Loading outline", () => {
     }
   });
 
-  it("shows only panels on a first visit or a different history entry", () => {
+  it("draws the basic layout on a first visit or at an address with no saved outline", () => {
     load();
     expect(boxes("shape")).toEqual([]);
     expect(boxes("sidebar")).toEqual([[0, 0, 296, 800]]);
-    expect(boxes("page")).toEqual([[296, 40, 984, 760]]);
+    expect(boxes("page")).toEqual(FIRST_PAGE);
     saveScreen();
-    history.replaceState({ __TSR_key: "other" }, "");
+    history.replaceState(null, "", "/n/other");
     load();
     expect(boxes("page")).toEqual([[296, 40, 984, 760]]);
     expect(boxes("shape")).toEqual([]);
@@ -213,7 +296,10 @@ describe("Loading outline", () => {
     expect(boxes("page")).toEqual([[0, 40, 390, 804]]);
     expect(boxes("shape")).toEqual([]);
     load(1280, 700);
-    expect(boxes("page")).toEqual([[296, 40, 984, 660]]);
+    expect(boxes("page")).toEqual([
+      [296, 40, 936, 660],
+      [1232, 0, 48, 700],
+    ]);
     expect(boxes("shape")).toEqual([]);
   });
 
@@ -222,10 +308,17 @@ describe("Loading outline", () => {
     localStorage.setItem("nido.rightPanel.open", "true");
     localStorage.setItem("nido.rightPanel.width", "400");
     load();
-    expect(boxes("sidebar")).toEqual([]);
+    expect(boxes("sidebar")).toEqual([[0, 0, 48, 800]]);
     expect(boxes("page")).toEqual([
-      [0, 40, 880, 760],
+      [48, 40, 832, 760],
       [880, 0, 400, 800],
+    ]);
+    // At 820 px, the page has an activity bar on each side and no open panels.
+    load(820, 1180);
+    expect(boxes("sidebar")).toEqual([[0, 0, 48, 1180]]);
+    expect(boxes("page")).toEqual([
+      [48, 40, 724, 1140],
+      [772, 0, 48, 1180],
     ]);
   });
 
@@ -239,7 +332,8 @@ describe("Loading outline", () => {
       "7",
       "[]",
       JSON.stringify({ ...good, version: 0 }),
-      JSON.stringify({ ...good, version: 1 }),
+      JSON.stringify({ ...good, version: 2 }),
+      JSON.stringify({ ...good, addresses: undefined }),
       JSON.stringify({ ...good, groups: undefined }),
       JSON.stringify({ ...good, groups: [[1, 2, 3]] }),
       JSON.stringify({ ...good, groups: [[clip, [[1, 2, 3]]]] }),
@@ -254,6 +348,7 @@ describe("Loading outline", () => {
     ];
     for (const saved of broken) {
       sessionStorage.setItem(KEY, saved);
+      localStorage.setItem(RECENT_KEY, `[${saved}]`);
       load();
       expect(boxes("sidebar"), saved.slice(0, 80)).toEqual([[0, 0, 296, 800]]);
       expect(boxes("shape"), saved.slice(0, 80)).toEqual([]);
@@ -276,7 +371,6 @@ describe("Loading outline", () => {
   it("keeps the previous outline while the page loads", () => {
     saveScreen();
     const before = sessionStorage.getItem(KEY);
-    history.replaceState({ __TSR_key: "loading" }, "");
     root().innerHTML = screen.replace("<h1>", '<div aria-busy="true"></div><h1>');
     saveLoadingOutline(root());
     expect(sessionStorage.getItem(KEY)).toBe(before);

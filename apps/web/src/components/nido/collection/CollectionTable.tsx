@@ -97,7 +97,7 @@ export function CollectionTable({
           ))}
         </tr>
       </TableHeader>
-      <TableBody ref={listRef}>
+      <TableBody ref={listRef} data-skipped-rows-height={paddingTop || undefined}>
         {paddingTop > 0 ? (
           <tr aria-hidden="true" style={{ height: paddingTop }}>
             <td colSpan={columns} />

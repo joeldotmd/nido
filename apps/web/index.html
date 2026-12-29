@@ -113,8 +113,9 @@
     <div id="root"></div>
     <!-- loading outline icons -->
     <script>
-      // If the history entry, viewport size, color mode, style template, and text size match, draw
-      // the previous layout with gray placeholders for content. Otherwise, draw just the panels.
+      // Draw the saved layout with gray placeholders if the address, viewport size, color mode,
+      // style template, and text size all match. Otherwise, draw just the panels, dividers, and any
+      // activity bars.
       // Keep the saved format in sync with `src/loading-outline/loading-outline.ts`.
       (function () {
         var FILLS = ["--outline-sidebar", "--outline-page", "--outline-line"];
@@ -174,14 +175,16 @@
         }
         function firstPanels() {
           var beside = window.matchMedia("(min-width: 1024px)").matches;
+          // At widths of 640 px and up, a closed panel still shows its 48 px activity bar.
+          var bar = window.matchMedia("(max-width: 639px)").matches ? 0 : 48;
           var left =
             beside && read("localStorage", "nido.leftPanel.open") !== false
               ? panelWidth("left", 296)
-              : 0;
+              : bar;
           var right =
             beside && read("localStorage", "nido.rightPanel.open") === true
               ? Math.max(240, Math.min(panelWidth("right", 384), width - left - 240))
-              : 0;
+              : bar;
           var panels = [
             [1, left, 40, width - left - right, height - 40],
             [2, left, 39, width - left - right, 1],
@@ -189,32 +192,59 @@
           if (left)
             panels.push(
               [0, 0, 0, left, height],
-              [2, 47, 0, 1, height],
+              [2, bar - 1, 0, 1, height],
               [2, left - 1, 0, 1, height],
             );
           if (right)
-            panels.push([1, width - right, 0, right, height], [2, width - right, 0, 1, height]);
+            panels.push(
+              [1, width - right, 0, right, height],
+              [2, width - right, 0, 1, height],
+              [2, width - bar, 0, 1, height],
+            );
           return panels;
         }
-        var saved = read("sessionStorage", "nido.loadingOutline");
-        var fits =
-          saved !== null &&
-          typeof saved === "object" &&
-          saved.version === 2 &&
-          saved.width === width &&
-          saved.height === height &&
-          isList(saved.panels, 1000, isNumbers(5)) &&
-          isList(saved.looks, 1000, isLook) &&
-          isList(saved.groups, 1000, isGroup);
-        var step = window.history.state && window.history.state.__TSR_key;
+        function fits(saved) {
+          return (
+            saved !== null &&
+            typeof saved === "object" &&
+            saved.version === 3 &&
+            saved.width === width &&
+            saved.height === height &&
+            isList(saved.addresses, 2, Number.isFinite) &&
+            isList(saved.panels, 1000, isNumbers(5)) &&
+            isList(saved.looks, 1000, isLook) &&
+            isList(saved.groups, 1000, isGroup)
+          );
+        }
+        // Keep this hash in sync with `codeOf` in `loading-outline.ts`.
+        function codeOf(address) {
+          var code = 2166136261;
+          for (var index = 0; index < address.length; index++) {
+            code = Math.imul(code ^ address.charCodeAt(index), 16777619);
+          }
+          return code >>> 0;
+        }
+        var here = window.location;
+        // At `/`, `/n`, and `/n/`, look up the outline by the ID of the last Nest the person
+        // opened.
+        var address = /^\/(n\/?)?$/.test(here.pathname)
+          ? String(read("localStorage", "nido.lastNest"))
+          : here.pathname + here.search + here.hash;
+        var code = codeOf(address);
         var page = document.documentElement;
         var theme = [
           page.classList.contains("dark") ? "dark" : "light",
           page.getAttribute("data-style-template") || "",
           page.getAttribute("data-size") || "",
         ].join(" ");
-        var samePage =
-          fits && typeof step === "string" && saved.step === step && saved.theme === theme;
+        function isThisPage(saved) {
+          return saved.theme === theme && saved.addresses.indexOf(code) >= 0;
+        }
+        // Try this tab’s outline first, then the most recent outlines from all tabs and windows.
+        var own = read("sessionStorage", "nido.loadingOutline");
+        var recent = read("localStorage", "nido.loadingOutlines");
+        var known = [own].concat(Array.isArray(recent) ? recent.slice(0, 10) : []).filter(fits);
+        var saved = known.filter(isThisPage)[0];
 
         var outline = document.createElement("div");
         outline.id = "loading-outline";
@@ -236,7 +266,7 @@
           });
         }
         var icons = document.getElementById("loading-outline-icons");
-        if (samePage) {
+        if (saved) {
           saved.groups.forEach(function (group) {
             var clip = group[0];
             var holder = box(outline, clip[0], clip[1], clip[2], clip[3]);
@@ -260,7 +290,7 @@
             });
           });
         } else {
-          (fits ? saved.panels : firstPanels()).forEach(function (panel) {
+          (known[0] ? known[0].panels : firstPanels()).forEach(function (panel) {
             if (!FILLS[panel[0]]) return;
             var area = box(outline, panel[1], panel[2], panel[3], panel[4]);
             area.style.backgroundColor = "var(" + FILLS[panel[0]] + ")";

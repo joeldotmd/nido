@@ -1,19 +1,25 @@
-import { writeStored } from "@/lib/browser-storage";
+import { compactId } from "@nido/core/addresses";
+import { isRecord } from "@nido/ui";
+import { readStored, writeStored } from "@/lib/browser-storage";
+import { readLastNest } from "@/routes/last-nest";
 import { outlineOf, type Outline } from "./outline-shapes";
 
-// The inline script in `index.html` reads this key before the app loads. Bump the version in both
-// places when the stored format changes.
+// Session storage holds this tab’s outline. Local storage shares recent outlines with new tabs and
+// windows. The script in `index.html` reads both before the app loads. When the format changes,
+// update the version in both files.
 const STORAGE_KEY = "nido.loadingOutline";
-const VERSION = 2;
+const RECENT_KEY = "nido.loadingOutlines";
+const MOST_RECENT = 10;
+const VERSION = 3;
 
 /**
- * Save the viewport and layout without text, names, or paths. The router’s random history key
- * identifies the entry without storing its URL. The `theme` field combines the color mode, style
- * template, and text size so a reload can skip an outdated layout.
+ * Save the viewport size and layout without page text, names, or paths. Each entry in `addresses`
+ * is a hash. The `theme` field lets the browser skip this layout if the color mode, style
+ * template, or text size has changed.
  */
 type SavedOutline = Outline & {
   version: typeof VERSION;
-  step: string;
+  addresses: number[];
   width: number;
   height: number;
   theme: string;
@@ -27,21 +33,47 @@ const LOADING = [
 
 /** Keep the previous outline until the workspace has finished loading and the initial outline is gone. */
 export function saveLoadingOutline(root: HTMLElement): void {
-  const state: unknown = window.history.state;
-  const step = (state as { __TSR_key?: unknown } | null)?.__TSR_key;
   const screen = root.querySelector("main");
-  if (typeof step !== "string" || !screen || document.getElementById("loading-outline")) return;
+  if (!screen || document.getElementById("loading-outline")) return;
   if (screen.querySelector(LOADING)) return;
   const saved: SavedOutline = {
     version: VERSION,
-    step,
+    addresses: addressCodes(window.location),
     width: window.innerWidth,
     height: window.innerHeight,
     theme: themeOf(document.documentElement),
     ...outlineOf(screen),
   };
-  // Use session storage so each tab keeps its own outline.
   writeStored(STORAGE_KEY, saved, "sessionStorage");
+  const others = (readStored(RECENT_KEY, isOutlineList) ?? []).filter(
+    ({ addresses }) => addresses[0] !== saved.addresses[0],
+  );
+  writeStored(RECENT_KEY, [saved, ...others].slice(0, MOST_RECENT));
+}
+
+const isOutlineList = (value: unknown): value is Pick<SavedOutline, "addresses">[] =>
+  Array.isArray(value) &&
+  value.every((entry: unknown) => isRecord(entry) && Array.isArray(entry.addresses));
+
+/**
+ * Hash the page address first. At the top level of the last Nest opened, also hash the Nest ID so
+ * the home addresses can find this outline. Keep both lookups in sync with `index.html`.
+ */
+function addressCodes({ pathname, search, hash }: Location): number[] {
+  const own = codeOf(pathname + search + hash);
+  const nest = readLastNest();
+  const [, segment] = /^\/n\/([^/]+)\/?$/.exec(pathname) ?? [];
+  const isTop = nest !== undefined && segment?.endsWith(`-${compactId(nest)}`) === true;
+  return isTop ? [own, codeOf(nest)] : [own];
+}
+
+/** Use FNV-1a to match an address without saving the address itself. */
+function codeOf(address: string): number {
+  let code = 2166136261;
+  for (let index = 0; index < address.length; index++) {
+    code = Math.imul(code ^ address.charCodeAt(index), 16777619);
+  }
+  return code >>> 0;
 }
 
 /**
