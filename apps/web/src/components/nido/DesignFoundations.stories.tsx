@@ -114,9 +114,9 @@ const shapeRoles = [
     label: "Cards / popovers",
     token: "--shape-surface",
     utility: "rounded-surface",
-    value: "28px",
+    value: "26px",
   },
-  { label: "Nested panels", token: "--shape-nested", utility: "rounded-nested", value: "21px" },
+  { label: "Nested panels", token: "--shape-nested", utility: "rounded-nested", value: "18px" },
 ] as const;
 
 const roundnessPresets = [
@@ -137,7 +137,7 @@ const roundnessPresets = [
   },
   {
     label: "Hybrid Soft (default)",
-    values: ["9999px", "9999px", "50%", "26px", "28px", "21px"],
+    values: ["9999px", "9999px", "50%", "26px", "26px", "18px"],
     description:
       "Approved default: pill controls and opened tabs, circle icon buttons, very soft surfaces.",
   },

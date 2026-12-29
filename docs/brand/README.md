@@ -48,7 +48,7 @@ Each PNG in `apps/web/src/assets/brand/` already holds at least this clear space
 
 Nido's default primary brand color is Blue-Indigo `#365BD8`.
 
-It is the default for primary actions and brand accents. The approved light/dark palette, explicit hover/pressed/focus states, neutral surfaces, status colors, Manrope/IBM Plex Mono typography, and shape and elevation roles are implemented through `packages/ui` (the tokens in `src/tokens.css`, and the bundled themes and fonts), `apps/web/styles/globals.css`, `apps/web/src/appearance/`, and production components. The basic components take shadcn's Luma shapes and sizes: pill buttons and fields, circular square icon-only buttons, 26px dialogs and cards, 22px menus. Nido's own parts keep 26px viewer / 28px surface / 21px nested-container radii. Storybook offers the real light/dark, four radius reference presets, and bundled-font comparisons.
+It is the default for primary actions and brand accents. The approved light/dark palette, explicit hover/pressed/focus states, neutral surfaces, status colors, Manrope/IBM Plex Mono typography, and shape and elevation roles are implemented through `packages/ui` (the tokens in `src/tokens.css`, and the bundled themes and fonts), `apps/web/styles/globals.css`, `apps/web/src/appearance/`, and production components. The basic components take shadcn's Luma shapes and sizes: pill buttons and fields, circular square icon-only buttons, 26px dialogs and cards, 22px menus. The selected style sets the corner radius for each named shape. In Soft, viewers and surfaces use 26px, and nested containers use 18px. Storybook offers the real light/dark, four radius reference presets, and bundled-font comparisons.
 
 ## Brand Dark Gray
 

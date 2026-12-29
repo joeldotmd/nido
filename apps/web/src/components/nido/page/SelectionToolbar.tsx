@@ -295,7 +295,7 @@ function StyleButton({
         aria-label={style.label}
         aria-pressed={style.mark === "link" ? undefined : on}
         data-on={on || undefined}
-        className={cn("rounded-full", on && "bg-accent")}
+        className={cn(on && "bg-accent")}
         onClick={() => runPageKey(editor, style.command)}
       >
         <UiIcon icon={style.icon} size={18} />
