@@ -5,6 +5,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   UiIcon,
+  useOnScreenKeyboardHeight,
 } from "@nido/ui";
 import {
   useLayoutEffect,
@@ -186,14 +187,17 @@ export function ChatFindField({ find }: { find: Find }) {
   );
 }
 
-/** On phones, the match count and arrows replace the message box. */
+/** On phones, the match count and arrows replace the message box and stay above the keyboard. */
 export function ChatFindSteps({ find }: { find: Find }) {
   const { retryRef, onFocus, onBlur } = useNoteFocus(find);
+  const keyboardHeight = useOnScreenKeyboardHeight();
   return (
     <div
       role="group"
       aria-label="Matches"
       className="flex min-h-11 items-center justify-between"
+      // The margin shrinks the chat area so the current match stays above the keyboard.
+      style={keyboardHeight > 0 ? { marginBottom: keyboardHeight } : undefined}
       onKeyDown={closesOnEscape(find)}
       onFocus={onFocus}
       onBlur={onBlur}

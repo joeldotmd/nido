@@ -53,7 +53,13 @@ const host: ChatsHost = {
 };
 
 /** Find opens automatically on desktop. On a phone, open it from More actions. */
-function ChatWithFind({ phone = false }: { phone?: boolean }) {
+function ChatWithFind({
+  phone = false,
+  fillsWindow = false,
+}: {
+  phone?: boolean;
+  fillsWindow?: boolean;
+}) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
   const find = useFindInChat({
@@ -71,7 +77,7 @@ function ChatWithFind({ phone = false }: { phone?: boolean }) {
     if (!phone) openBar();
   }, [phone, openBar]);
   return (
-    <div className="flex h-[480px] flex-col">
+    <div className={`flex flex-col ${fillsWindow ? "fixed inset-0" : "h-[480px]"}`}>
       {phone && find.open ? <ChatFindField find={find} /> : null}
       {phone ? (
         <div className={find.open ? "hidden" : "flex justify-end p-2"}>
@@ -210,5 +216,53 @@ export const PhoneStepFailed: Story = {
     await waitFor(() => expect(again).toHaveFocus());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(more).toHaveFocus());
+  },
+};
+
+const keyboardHeight = 300;
+let fakeViewport = Object.assign(new EventTarget(), { height: 0, scale: 1, offsetTop: 0 });
+
+/** Simulate an open phone keyboard by shrinking the visual viewport. */
+function openFakeKeyboard() {
+  const real = Object.getOwnPropertyDescriptor(window, "visualViewport");
+  fakeViewport = Object.assign(new EventTarget(), {
+    height: window.innerHeight - keyboardHeight,
+    scale: 1,
+    offsetTop: 0,
+  });
+  Object.defineProperty(window, "visualViewport", { value: fakeViewport, configurable: true });
+  return () => {
+    if (real) Object.defineProperty(window, "visualViewport", real);
+    else Reflect.deleteProperty(window, "visualViewport");
+  };
+}
+
+/** The match count, arrows, and current match stay visible while the keyboard is open. */
+export const PhoneKeyboard: Story = {
+  args: { phone: true, fillsWindow: true },
+  globals: { viewport: { value: "phone" } },
+  parameters: { docs: { story: { inline: false, height: "700px" } } },
+  beforeEach: openFakeKeyboard,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Find" }));
+    // Recheck the height because Storybook can resize the window after the story starts.
+    fakeViewport.height = window.innerHeight - keyboardHeight;
+    fakeViewport.dispatchEvent(new Event("resize"));
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search text" }), "sign-in");
+    const steps = canvas.getByRole("group", { name: "Matches" });
+    const bottom = () => steps.getBoundingClientRect().bottom;
+    await waitFor(() => expect(marks(canvasElement, "current").length).toBeGreaterThan(0));
+    await userEvent.click(canvas.getByRole("button", { name: "Find next" }));
+    await waitFor(() => {
+      const mark = marks(canvasElement, "current")[0]!.getBoundingClientRect();
+      expect(mark.top).toBeGreaterThan(0);
+      expect(mark.bottom).toBeLessThan(steps.getBoundingClientRect().top);
+    });
+    await expect(bottom()).toBeLessThanOrEqual(fakeViewport.height);
+    fakeViewport.height = window.innerHeight;
+    fakeViewport.dispatchEvent(new Event("resize"));
+    await waitFor(() => expect(bottom()).toBeGreaterThan(window.innerHeight - keyboardHeight));
   },
 };
