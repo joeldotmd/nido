@@ -368,8 +368,10 @@ export const demoHandlers = [
     if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
     const body = await bodyOf(request);
     if (!isNewThreadBody(body)) return invalidRequest();
-    const { folder, choice, message } = body;
-    return HttpResponse.json(startDemoChat(folder, choice, message.key, message.text));
+    const { folder, choice, message, allowRiskyModes } = body;
+    return HttpResponse.json(
+      startDemoChat(folder, choice, message.key, message.text, allowRiskyModes),
+    );
   }),
   http.get(
     "/v1/nests/:nestId/chats/threads/:id",

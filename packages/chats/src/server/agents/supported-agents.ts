@@ -14,6 +14,8 @@ export const supportedAgents = [
     registryId: "claude-acp",
     /** The agent's name as the ACP Registry gives it, shown until Chats has read the registry. */
     name: "Claude Agent",
+    /** The name to use in the warning below the message box. */
+    shortName: "Claude",
     /** The agent's own program, which its adapter runs. */
     program: "claude",
     /**

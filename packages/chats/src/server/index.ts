@@ -10,6 +10,7 @@ export { inOwnFolder } from "./process/own-folder";
 export {
   claudeCodeOptions,
   claudeCodeCommand,
+  claudeCodeModeWords,
   claudeCodeRiskyModes,
   claudeCodeSessionAfterError,
   claudeCodeStartMode,

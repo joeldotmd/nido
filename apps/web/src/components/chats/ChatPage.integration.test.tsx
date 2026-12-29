@@ -869,6 +869,133 @@ describe("writing in a chat", () => {
     expect(changes).toEqual([{ next: { model: null, effort: null } }]);
   });
 
+  /** Record each change and let the demo handler answer the request. */
+  function changes() {
+    const sent: unknown[] = [];
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async ({ request }) => {
+        sent.push(await request.clone().json());
+        return undefined;
+      }),
+    );
+    return sent;
+  }
+  const pickMode = async (from: string, to: string) => {
+    const button = await screen.findByRole("button", { name: `Mode, ${from}` });
+    fireEvent.pointerDown(button, { pointerType: "mouse" });
+    fireEvent.mouseDown(button);
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: new RegExp(`^${to}`) }));
+  };
+  const bypassing = "Fake agent is bypassing permissions";
+
+  it("shows a warning while bypassing permissions and remembers approval for this chat", async () => {
+    const sent = changes();
+    const { stream, box } = await openChat();
+    if (running?.type !== "thread") throw new Error("The demo chat has no running head.");
+    const { head } = running;
+    act(() => box.focus());
+    await pickMode("Standard", "Bypass permissions");
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toEqual([]);
+    expect(screen.queryByText(bypassing)).toBeNull();
+
+    await pickMode("Standard", "Bypass permissions");
+    fireEvent.click(await screen.findByRole("button", { name: "Allow access" }));
+    expect(await screen.findByText(bypassing)).toBeInTheDocument();
+    const allowed = { next: { mode: "bypassPermissions", allowRiskyModes: true } };
+    await waitFor(() => expect(sent).toEqual([allowed]));
+
+    // Another screen or the agent can change the mode too.
+    const changed = (seq: number, mode: string) =>
+      act(() =>
+        stream.emit("chats", {
+          ...running,
+          seq: last + seq,
+          head: {
+            ...head,
+            state: "idle",
+            next: { ...head.next, mode },
+            riskyModesAllowed: true,
+          },
+        }),
+      );
+    changed(1, "bypassPermissions");
+    changed(2, "plan");
+    act(() => box.focus());
+    expect(await screen.findByRole("button", { name: "Mode, Plan" })).toBeInTheDocument();
+    expect(screen.queryByText(bypassing)).toBeNull();
+    await pickMode("Plan", "Bypass permissions");
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({ next: { mode: "bypassPermissions" } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("announces each mode on Shift+Tab and skips Bypass permissions", async () => {
+    const sent = changes();
+    const { box } = await openChat();
+    act(() => box.focus());
+    await screen.findByRole("button", { name: "Mode, Standard" });
+    for (const name of ["Accept edits", "Plan", "Auto", "Standard"]) {
+      expect(fireEvent.keyDown(box, { key: "Tab", code: "Tab", shiftKey: true })).toBe(false);
+      expect(await screen.findByRole("button", { name: `Mode, ${name}` })).toBeInTheDocument();
+      expect(screen.getByText(`Mode, ${name}`)).toHaveAttribute("role", "status");
+    }
+    await waitFor(() => expect(sent).toHaveLength(4));
+    // Elsewhere, Shift+Tab moves the focus back.
+    const button = screen.getByRole("button", { name: "Mode, Standard" });
+    expect(fireEvent.keyDown(button, { key: "Tab", code: "Tab", shiftKey: true })).toBe(true);
+  });
+
+  it("keeps the Bypass permissions warning until the new mode is saved", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { stream, box } = await openChat();
+    if (running?.type !== "thread") throw new Error("The demo chat has no running head.");
+    const { head } = running;
+    act(() =>
+      stream.emit("chats", {
+        ...running,
+        seq: last + 1,
+        head: {
+          ...head,
+          state: "idle",
+          next: { ...head.next, mode: "bypassPermissions" },
+          riskyModesAllowed: true,
+        },
+      }),
+    );
+    expect(await screen.findByText(bypassing)).toBeInTheDocument();
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", async () => {
+        await answer.promise;
+        return undefined;
+      }),
+    );
+    act(() => box.focus());
+    await pickMode("Bypass permissions", "Plan");
+    expect(await screen.findByRole("button", { name: "Mode, Plan" })).toBeInTheDocument();
+    expect(screen.getByText(bypassing)).toBeInTheDocument();
+    answer.resolve();
+    await waitFor(() => expect(screen.queryByText(bypassing)).toBeNull());
+  });
+
+  it("restores the previous mode and shows why the change failed", async () => {
+    server.use(
+      http.patch("/v1/nests/:nestId/chats/threads/:id", () =>
+        HttpResponse.json(
+          { error: { code: "mode-not-offered", message: "Mode not available." } },
+          { status: 409 },
+        ),
+      ),
+    );
+    const { box } = await openChat();
+    act(() => box.focus());
+    await pickMode("Standard", "Plan");
+    expect((await screen.findByRole("alert")).textContent).toBe("Mode not available.");
+    expect(screen.getByRole("button", { name: "Mode, Standard" })).toBeInTheDocument();
+  });
+
   it("shows Stop while the agent works, which stops it, as Ctrl+. does", async () => {
     const { sent, stops } = posts();
     const { stream, box } = await openChat();

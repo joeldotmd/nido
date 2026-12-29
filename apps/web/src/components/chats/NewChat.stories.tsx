@@ -12,7 +12,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Choose New chat in the Chats list to open a new tab. In the installed app, press Ctrl+N or ⌘N on a Mac. The folder chip shows the folder open in the Explorer or the folder from the newest chat. If neither is available, choose a folder before sending. Open the agent chip to pick an agent and model or reuse a recent choice. When the agent lists models, you can also open the same menu from the expanded message box. The page address keeps your choices when you switch tabs. The first message starts the chat in this tab, and its first line becomes the title. On desktop, the controls sit in the center of the page. On phones, the message box sits at the bottom.",
+          "Choose New chat in the Chats list to open a new tab. In the installed app, press Ctrl+N or ⌘N on a Mac. The folder chip shows the folder open in the Explorer or the folder from the newest chat. If neither is available, choose a folder before sending. Open the agent chip to pick an agent and model or reuse a recent choice. When the agent lists models, you can also open the same menu from the expanded message box. Once the agent lists its modes, use the mode button in the expanded box to choose a permission mode. The page address keeps your choices across tab switches. Approval for Bypass permissions stays in memory until you start the chat, so reloading before you send means you need to approve it again. The first message starts the chat in this tab, and its first line becomes the title. On desktop, the controls sit in the center of the page. On phones, the message box sits at the bottom.",
       },
     },
   },
@@ -22,6 +22,7 @@ const meta = {
     chosenAgent: null,
     chosenModel: null,
     chosenEffort: null,
+    chosenMode: null,
   },
   render: ({ inFolder }) => (
     <NidoAppStory

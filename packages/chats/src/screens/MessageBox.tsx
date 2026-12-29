@@ -78,6 +78,7 @@ export function MessageBox({
   picker,
   voice,
   pickerError = null,
+  notice = null,
   onSend,
   onStop,
   ref,
@@ -95,8 +96,10 @@ export function MessageBox({
   above?: ReactNode;
   /** Appears only when the box expands, on the left of the bottom row after any `leading` control. */
   picker?: ReactNode;
-  /** Show why the model change failed unless a send error already explains the failure. */
+  /** Show why a model or mode change failed unless a send error takes precedence. */
   pickerError?: unknown;
+  /** The warning stays below the box even when it collapses to one row. */
+  notice?: string | null;
   /** Appears next to Send or Stop. */
   voice?: ReactNode;
   stopShortcut?: string;
@@ -113,6 +116,7 @@ export function MessageBox({
   const empty = text.trim() === "" && !hasFiles;
   const sendOff = empty || !canSend;
   const failureId = useId();
+  const noticeId = useId();
   // The field requests an overlay on focus so other fields keep the browser's
   // own keyboard handling, and the box sits above it by the height the keyboard reports.
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -193,7 +197,7 @@ export function MessageBox({
     // On-screen keyboards rarely offer an easy way to press Shift+Enter.
     if (onScreenKeyboard) return;
     event.preventDefault();
-    // Picking a model focuses this field, so holding Enter could send the draft.
+    // Choosing a model or mode can return focus here while Enter is still down.
     if (event.repeat) return;
     send();
   };
@@ -254,7 +258,11 @@ export function MessageBox({
           placeholder={placeholder}
           aria-label={placeholder}
           aria-invalid={failure !== null || undefined}
-          aria-describedby={failure !== null ? failureId : undefined}
+          aria-describedby={
+            [failure !== null && failureId, notice !== null && noticeId]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
           rows={1}
           style={phoneTextLimit(covered)}
           // Match the height of a single line to the buttons so the text stays vertically aligned.
@@ -334,6 +342,11 @@ export function MessageBox({
       ) : pickerError !== null ? (
         <p role="alert" className="text-ui-sm text-destructive-text px-3">
           {reasonOf(pickerError)}
+        </p>
+      ) : null}
+      {notice !== null ? (
+        <p id={noticeId} className="text-ui-sm text-muted-foreground px-3">
+          {notice}
         </p>
       ) : null}
     </div>

@@ -15,6 +15,7 @@ export type { ByteOptions, ChatsHost } from "./host";
 export { uploadAttachment } from "./attachments";
 export {
   changeChat,
+  changeChatMode,
   currentModel,
   loadChatOptions,
   recentRows,
@@ -22,6 +23,7 @@ export {
   type ModelChoice,
   type RecentRow,
 } from "./options";
+export { bypassingWords, currentMode, nextMode } from "./modes";
 export {
   cutWords,
   loadStep,

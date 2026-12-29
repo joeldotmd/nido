@@ -373,6 +373,7 @@ function isAgentSummary(value: unknown): value is AgentSummary {
     isRecord(value) &&
     isString(value.id) &&
     isString(value.name) &&
+    (value.shortName === undefined || isString(value.shortName)) &&
     isString(value.programName) &&
     isStringOrNull(value.version) &&
     isAgentStatus(value.status) &&

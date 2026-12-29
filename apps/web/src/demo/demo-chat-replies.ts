@@ -111,6 +111,7 @@ export function startDemoChat(
   next: AgentChoice,
   key: string,
   text: string,
+  riskyModesAllowed = false,
 ): NewThreadAnswer {
   const known = started.find((chat) => chat.key === key);
   if (known) return known.answer;
@@ -128,7 +129,7 @@ export function startDemoChat(
     archived: false,
     state: "idle",
     next,
-    riskyModesAllowed: false,
+    riskyModesAllowed,
     agents: [next.agent],
     branch: null,
     turns: 0,

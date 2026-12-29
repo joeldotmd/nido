@@ -54,6 +54,9 @@ export class AgentQuitError extends Error {
   }
 }
 
+/** Omit `name` to keep the name the agent reports. */
+export type ModeWords = { name?: string; description: string };
+
 /** The agent rejected the mode or acknowledged the request but kept its old mode. */
 export class ModeRefusedError extends Error {}
 
@@ -87,6 +90,11 @@ export type EngineAgent = {
   startMode?: string;
   /** List modes that need approval once per chat. Use an empty list if none do. */
   riskyModes: readonly string[];
+  /**
+   * Mode descriptions and optional names by ID. For unlisted IDs, the API returns the
+   * name and description the agent reported.
+   */
+  modeWords?: Readonly<Record<string, ModeWords>>;
   /**
    * Return `{ reason }` to reconnect on the next message and show the reason in the chat.
    * With `{ reason: null }`, the reply counts as interrupted unless the user stopped it.

@@ -16,6 +16,7 @@ export {
   type AgentLogoFiles,
   type InstallableAgent,
 } from "./AgentInstall";
+export { ModeMenu } from "./ModeMenu";
 export { FolderChip, folderName } from "./FolderChip";
 export { PermissionCard, reasonOf } from "./PermissionCard";
 export { StepRow } from "./StepRow";

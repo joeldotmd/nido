@@ -1,6 +1,20 @@
-import type { AgentSummary, RecentChoice, ThreadHead } from "@nido/chats/contract";
-import { agentInstalled, checkFolder, currentModel, startChat } from "@nido/chats/client";
-import { AgentMenu, AgentsCard, FolderChip, MessageBox, agentUnready } from "@nido/chats/screens";
+import type { AgentMode, AgentSummary, RecentChoice, ThreadHead } from "@nido/chats/contract";
+import {
+  agentInstalled,
+  bypassingWords,
+  checkFolder,
+  currentMode,
+  currentModel,
+  startChat,
+} from "@nido/chats/client";
+import {
+  AgentMenu,
+  AgentsCard,
+  FolderChip,
+  MessageBox,
+  ModeMenu,
+  agentUnready,
+} from "@nido/chats/screens";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -20,8 +34,16 @@ import { useMediaQuery } from "../nido/use-media-query";
 import { NEW_CHAT_TAB_KEY, useWorkspace } from "../nido/workspace-context";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
+import { useShortcutHint } from "../nido/keyboard-shortcuts";
 import { useChatsHost } from "./screens-host";
 import { newChatDraft, useDraft } from "./use-draft";
+import { useNextMode } from "./use-next-mode";
+
+/** Keep each Nest's approved address in memory across tab switches. Reloading clears it. */
+const allowedNewChats = new Map<string, string>();
+
+/** Simulate a reload in tests. */
+export const resetAllowedNewChats = () => allowedNewChats.clear();
 
 /** How many folders the folder chip's menu offers. */
 const RECENT_FOLDERS = 5;
@@ -45,7 +67,7 @@ export function firstAgent(
 /**
  * Start a chat in its own tab. Use the folder open in the Explorer (`inFolder`, a Nest path)
  * or fall back to the newest chat's folder. Without a folder, Send stays disabled.
- * The tab's address keeps the folder, agent, model, and effort across tab switches.
+ * The tab's address keeps the folder, agent, model, effort, and mode across tab switches.
  * The first message creates the chat in this tab and its first line becomes the title.
  */
 export function NewChat({
@@ -54,12 +76,14 @@ export function NewChat({
   chosenAgent,
   chosenModel,
   chosenEffort,
+  chosenMode,
 }: {
   inFolder: string | null;
   chosenFolder: string | null;
   chosenAgent: string | null;
   chosenModel: string | null;
   chosenEffort: string | null;
+  chosenMode: string | null;
 }) {
   const { nest, nestParam, showTab } = useWorkspace();
   const host = useChatsHost(nest.id);
@@ -72,6 +96,24 @@ export function NewChat({
   const phone = useMediaQuery(PHONE);
   // The agent chosen in the card for adding agents: while one is, the card stays, to show its install.
   const [cardAgent, setCardAgent] = useState<string | null>(null);
+  // A link can change either folder even when the agent and mode stay the same.
+  const addressOf = (folder: string | null, next: RecentChoice | null, mode: string | null) =>
+    JSON.stringify([
+      nest.id,
+      inFolder,
+      folder,
+      next?.agent ?? null,
+      next?.model || null,
+      next?.effort || null,
+      mode,
+    ]);
+  const address = addressOf(
+    chosenFolder,
+    chosenAgent === null ? null : { agent: chosenAgent, model: chosenModel, effort: chosenEffort },
+    chosenMode,
+  );
+  const [allowedAt, setAllowedAt] = useState(allowedNewChats.get(nest.id) ?? null);
+  const allowed = allowedAt === address;
   const boxRef = useRef<HTMLTextAreaElement>(null);
   // The Explorer's folder, as the server names it; a folder that's gone leaves the next choice.
   const explorer = useQuery({
@@ -82,16 +124,29 @@ export function NewChat({
     staleTime: Infinity,
   });
   const recent = recentFolders(threads);
-  const goTo = (folderPath: string | null, next: RecentChoice | null) =>
+  const goTo = (
+    folderPath: string | null,
+    next: RecentChoice | null,
+    mode: string | null,
+    allow = allowed,
+  ) => {
+    // Carry approval to the address chosen here before the router opens it.
+    if (allow && mode !== null) {
+      const to = addressOf(folderPath, next, mode);
+      allowedNewChats.set(nest.id, to);
+      setAllowedAt(to);
+    }
     void router.navigate({
       ...newChatLink(nestParam, inFolder, {
         ...(folderPath === null ? {} : { folder: folderPath }),
         ...(next === null ? {} : { agent: next.agent }),
         ...(next?.model ? { model: next.model } : {}),
         ...(next?.effort ? { effort: next.effort } : {}),
+        ...(mode === null ? {} : { mode }),
       }),
       replace: true,
     });
+  };
   // Until the Explorer's folder is known, there's no folder yet, so a quick Send can't go elsewhere.
   const explorerPending = inFolder !== null && explorer.isPending;
   const folder =
@@ -108,8 +163,26 @@ export function NewChat({
     agent === null
       ? null
       : { agent, model: gone ? null : chosenModel, effort: gone ? null : chosenEffort };
-  const choose = (next: RecentChoice) => goTo(chosenFolder, next);
-  const agentName = agents.find(({ id }) => id === agent)?.name ?? null;
+  // Mode IDs belong to one agent, so switching agents clears the choice.
+  const choose = (next: RecentChoice) =>
+    goTo(chosenFolder, next, next.agent === agent ? chosenMode : null);
+  const picked = options?.modes.find(({ id }) => id === chosenMode) ?? null;
+  // A risky mode in the address needs matching approval in memory.
+  const ownMode = picked !== null && (!picked.risky || allowed) ? picked : null;
+  const mode = options && currentMode(options, ownMode?.id ?? null);
+  const chooseMode = (next: AgentMode, allow: boolean) => {
+    if (choice === null) return;
+    goTo(chosenFolder, choice, next.id, allow || allowed);
+  };
+  // Forget approval on a different address or a new chat without a mode.
+  useEffect(() => {
+    if (chosenMode !== null && allowedNewChats.get(nest.id) === address) return;
+    allowedNewChats.delete(nest.id);
+    setAllowedAt(null);
+  }, [chosenMode, nest.id, address]);
+  const chosen = agents.find(({ id }) => id === agent);
+  const agentName = chosen?.name ?? null;
+  const agentShortName = chosen?.shortName ?? agentName;
   const agentReady = agents.some((each) => each.id === agent && agentUnready(each) === null);
   // No agent installed yet: the card offers them, until one is chosen there and installed.
   const showCard = cardAgent !== null || (agents.length > 0 && !agents.some(agentInstalled));
@@ -121,7 +194,7 @@ export function NewChat({
     if (chosenAgent !== cardAgent) choose({ agent: cardAgent, model: null, effort: null });
   });
 
-  // Shown again as the address takes a choice, so the tab comes back with it.
+  // Keep the tab's address up to date so switching back restores the same choices.
   useEffect(() => {
     showTab({
       key: NEW_CHAT_TAB_KEY,
@@ -130,7 +203,7 @@ export function NewChat({
       path: null,
       icon: "ui.projection.chats",
     });
-  }, [showTab, inFolder, chosenFolder, chosenAgent, chosenModel, chosenEffort]);
+  }, [showTab, inFolder, chosenFolder, chosenAgent, chosenModel, chosenEffort, chosenMode]);
 
   useEffect(() => {
     // A keyboard is there to type on at once; a phone's would cover the welcome.
@@ -142,15 +215,27 @@ export function NewChat({
     if (folder === null || choice === null) return;
     const { agent, model, effort } = choice;
     const { thread } = await draft.send(
-      (message) => startChat(host, { folder, choice: { ...choice, mode: null }, message }),
-      JSON.stringify([folder, agent, model, effort]),
+      (message) =>
+        startChat(host, {
+          folder,
+          choice: { ...choice, mode: ownMode?.id ?? null },
+          ...(ownMode?.risky ? { allowRiskyModes: true } : {}),
+          message,
+        }),
+      JSON.stringify([folder, agent, model, effort, ownMode?.id ?? null]),
     );
+    allowedNewChats.delete(nest.id);
     // Don't carry edits made while the chat was starting into the next new chat.
     draft.clear();
     void queryClient.invalidateQueries({ queryKey: chatThreadsKey(nest.id) });
     // The chat takes this tab's place, so Back doesn't return to an empty new chat.
     void router.navigate({ ...chatLink(nestParam, thread.id), replace: true });
   };
+
+  const modeShortcut = useShortcutHint("chats.nextMode");
+  const announcedMode = useNextMode(boxRef, options?.modes ?? [], mode, (next) =>
+    chooseMode(next, false),
+  );
 
   const menu = {
     agents,
@@ -190,7 +275,7 @@ export function NewChat({
             <FolderChip
               folder={folder}
               recent={recent}
-              onChange={(chosen) => goTo(chosen, chosenAgent === null ? null : choice)}
+              onChange={(chosen) => goTo(chosen, chosenAgent === null ? null : choice, chosenMode)}
               onCheck={async (path) => (await checkFolder(host, { path, in: "computer" })).folder}
               afterChoose={() => boxRef.current?.focus()}
             />
@@ -203,13 +288,32 @@ export function NewChat({
               placeholder={agentReady && agentName !== null ? `Message ${agentName}` : "Message"}
               working={false}
               canSend={folder !== null && agentReady}
-              picker={agentReady ? <AgentMenu {...menu} button="model" /> : null}
+              picker={
+                agentReady ? (
+                  <>
+                    <AgentMenu {...menu} button="model" />
+                    <ModeMenu
+                      modes={options?.modes ?? []}
+                      mode={mode}
+                      allowed={allowed}
+                      onChange={chooseMode}
+                      shortcut={modeShortcut}
+                      phone={phone}
+                      afterClose={menu.afterClose}
+                    />
+                  </>
+                ) : null
+              }
+              notice={mode?.risky && agentShortName ? bypassingWords(agentShortName) : null}
               text={draft.text}
               onTextChange={draft.setText}
               onSend={send}
               onStop={() => {}}
             />
           </div>
+          <p role="status" className="sr-only">
+            {announcedMode}
+          </p>
         </div>
       </div>
     </WorkspacePage>

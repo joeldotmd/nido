@@ -35,6 +35,7 @@ describe("Claude Code in the agents list", () => {
     expect(await agent.summary()).toEqual({
       id: "claude-code",
       name: "Claude Agent",
+      shortName: "Claude",
       programName: "Claude Code",
       version: null,
       status: "not-installed",
@@ -47,6 +48,7 @@ describe("Claude Code in the agents list", () => {
     expect(await agent.summary()).toEqual({
       id: "claude-code",
       name: "Claude Agent",
+      shortName: "Claude",
       programName: "Claude Code",
       version: "2.1.346",
       status: "ready",

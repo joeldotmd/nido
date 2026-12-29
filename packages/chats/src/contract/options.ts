@@ -21,7 +21,7 @@ export const AgentModelSchema = z.strictObject({
 });
 export type AgentModel = z.infer<typeof AgentModelSchema>;
 
-/** A permission mode the agent offers. The agent supplies the ID, name, and optional description. */
+/** Chats keeps the agent's mode ID but may supply its own name and description. */
 export const AgentModeSchema = z.strictObject({
   id: LabelSchema,
   name: LabelSchema,
