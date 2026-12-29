@@ -61,7 +61,7 @@ export async function readRegularFile(path: string): Promise<string> {
   }
 }
 
-/** Reads the regular file at `path` to its end, without keeping the content. */
+/** Returns the initial file size and the number of bytes read without keeping the contents. */
 export async function measureRegularFile(path: string): Promise<{ size: number; read: number }> {
   const handle = await openRegularFile(path, constants.O_RDONLY);
   try {

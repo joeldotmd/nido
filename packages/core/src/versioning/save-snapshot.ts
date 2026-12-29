@@ -78,8 +78,8 @@ function shownByGit(path: string): string {
 const STORAGE_FULL = /No space left on device|Disk quota exceeded/;
 
 /**
- * Return the unreadable source path as Git printed it. Return null for write failures and
- * errors that name no file.
+ * Returns the source path as Git printed it, or null if Git reports a write failure
+ * or doesn't identify the unreadable file.
  */
 function unreadablePath(stderr: string): string | null {
   // Git reports read errors differently above its large file threshold (512 MB by default).
@@ -93,7 +93,7 @@ function unreadablePath(stderr: string): string | null {
   return start < 0 ? null : stderr.slice(start + marker.length).replace(/\n$/, "");
 }
 
-/** Whether a file fails to read, or ends before the size it has now or had when it was listed. */
+/** Checks for read errors and short reads. A file can shrink before or during the read. */
 async function stopsPartway(path: string, listedSize: number): Promise<boolean> {
   try {
     const { size, read } = await measureRegularFile(path);
@@ -169,12 +169,12 @@ async function hashPaths(
     const isShown = (entry: { path: string }) => shownByGit(entry.path) === shown;
     const index = batch.findIndex(isShown);
     if (index < 0) {
-      // Git 2.56 doesn't name a large file it can't read, so read the batch ourselves to find it.
+      // Git 2.56 can omit the path when it can't read a large file. Check the whole batch.
       const unreadable = new Set<string>();
       for (const { path, size } of batch) {
         if (await stopsPartway(join(at.workTree, path), size)) unreadable.add(path);
       }
-      // Every file can be read, so the history is the problem.
+      // If all files read successfully now, we can't tell which file to skip.
       if (unreadable.size === 0) throw failure;
       await removeUnfinishedPacks(at.gitDir);
       failed.push(...unreadable);

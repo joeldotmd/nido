@@ -541,7 +541,7 @@ describe("saveSnapshot", () => {
     },
   );
 
-  /** A runner whose failed hashing says what Git 2.56 says about a large file, without a name. */
+  /** Simulates Git 2.56's error when it can't read a large file and omits the path. */
   function withoutName(before?: () => Promise<void>): { git: GitRunner; failures: () => number } {
     let failures = 0;
     const nameless: GitRunner = {
