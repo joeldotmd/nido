@@ -71,6 +71,7 @@ function WaitingBubble({
       <ContextMenuTrigger asChild>
         <div
           ref={row}
+          data-below-reply=""
           // Let keyboard users focus the message before pressing Shift+F10 or the Menu key.
           tabIndex={0}
           role="group"

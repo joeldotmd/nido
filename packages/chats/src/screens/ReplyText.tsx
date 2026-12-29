@@ -1,5 +1,5 @@
 import { UiIcon } from "@nido/ui";
-import { createElement, type ComponentProps } from "react";
+import { createElement, memo, type ComponentProps } from "react";
 import { defaultRehypePlugins, Streamdown, type Components, type ControlsConfig } from "streamdown";
 import { codeBlock } from "./CodeBlock";
 import { codeColors, streamingCodeColors } from "./code-colors";
@@ -141,6 +141,8 @@ const plainComponents: Components = Object.fromEntries(plainTags.map((tag) => [t
 // every other Copy here.
 const componentsWithCopy: Components = { ...plainComponents, code: codeBlock(true) };
 const componentsWithoutCopy: Components = { ...plainComponents, code: codeBlock(false) };
+// Keep the link settings stable across Streamdown renders.
+const linkSafety = { enabled: false };
 const plugins = { code: codeColors };
 const streamingPlugins = { code: streamingCodeColors };
 
@@ -156,7 +158,13 @@ const streamingPlugins = { code: streamingCodeColors };
  * show; any other becomes a link. While the reply is still coming in (`streaming`), a growing code
  * block only has its new tail colored again; when it ends, every block is colored from scratch.
  */
-export function ReplyText({ text, streaming = false }: { text: string; streaming?: boolean }) {
+export const ReplyText = memo(function ReplyText({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
   const canCopy = "clipboard" in navigator;
   return (
     <div className="nido-markdown nido-reply">
@@ -166,7 +174,7 @@ export function ReplyText({ text, streaming = false }: { text: string; streaming
         components={canCopy ? componentsWithCopy : componentsWithoutCopy}
         rehypePlugins={rehypePlugins}
         plugins={streaming ? streamingPlugins : plugins}
-        linkSafety={{ enabled: false }}
+        linkSafety={linkSafety}
         lineNumbers={false}
         codeBlockMaxHeight={0}
         tableMaxHeight={0}
@@ -175,4 +183,4 @@ export function ReplyText({ text, streaming = false }: { text: string; streaming
       </Streamdown>
     </div>
   );
-}
+});
