@@ -274,6 +274,17 @@ test("frees the process slot on abort even if the caller stops reading", async (
   expect(summary).toMatchObject({ matches: 2, cutBy: [] });
 }, 20_000);
 
+test("ends the child process even if the caller stops at the summary", async () => {
+  await write("a.txt", "hit");
+  const query = { text: "hit", regex: true };
+  for (let search = 0; search < 2; search += 1) {
+    const { value } = await start(query, { signal: AbortSignal.abort() }).next();
+    expect(value).toMatchObject({ kind: "summary", cutBy: ["signal"] });
+  }
+  const { summary } = await run(query, { maxTimeMs: 10_000 });
+  expect(summary).toMatchObject({ matches: 1, cutBy: [] });
+}, 20_000);
+
 test("returns on timeout even if the file never opens", async () => {
   await write("a.txt", "hit");
   const openFile = () => new Promise<never>(() => undefined);

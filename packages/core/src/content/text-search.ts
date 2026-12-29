@@ -340,6 +340,8 @@ async function* search(
       cutBy.add("expression-unavailable");
       summary.detail = error.message;
     }
+    // End the child process now. If the caller stops at the summary, `finally` may never run.
+    matching.end();
     summary.cutBy = [...cutBy];
     yield summary;
   } finally {
