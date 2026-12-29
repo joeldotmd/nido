@@ -33,6 +33,8 @@ function transaction(nestRootPath: string): TransferTransaction {
     targetPath: "inbox/file.txt",
     nestRootPath,
     sourceNestRootPath: null,
+    sourceNestId: null,
+    targetNestId: null,
     identityMigrations: [],
     copiedPages: [],
     snapshot: {

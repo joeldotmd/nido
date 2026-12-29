@@ -340,6 +340,9 @@ export const TransferTransactionSchema = z.object({
   targetPath: z.string(),
   nestRootPath: z.string(),
   sourceNestRootPath: z.string().nullable().default(null),
+  /** For a move between Nests: both Nests' IDs, when their `nest.json` could be read. */
+  sourceNestId: z.string().nullable().default(null),
+  targetNestId: z.string().nullable().default(null),
   identityMigrations: z.array(ContentIdentityMigrationSchema).default([]),
   // Transitional read support for transactions written during early reconciliation dogfood.
   identityMigration: ContentIdentityMigrationSchema.nullable().optional(),
@@ -399,7 +402,13 @@ export const TransferAuditRecordSchema = z.object({
   id: z.string(),
   operation: z.enum(["copy", "move"]),
   source: z.discriminatedUnion("scope", [
-    z.object({ scope: z.literal("nest"), relation: z.enum(["same", "other"]), path: z.string() }),
+    z.object({
+      scope: z.literal("nest"),
+      relation: z.enum(["same", "other"]),
+      path: z.string(),
+      /** The other Nest's ID, for a move between Nests. */
+      nestId: z.string().nullable().default(null),
+    }),
     z.object({ scope: z.literal("external"), name: z.string() }),
   ]),
   /** From the top of the Nest that holds the record. */
@@ -417,3 +426,27 @@ export const TransferAuditRecordSchema = z.object({
   retitleId: z.string().nullable().default(null),
 });
 export type TransferAuditRecord = z.infer<typeof TransferAuditRecordSchema>;
+
+/**
+ * The source Nest's record of a move to another Nest, `.nido/audit/transfers/<id>.json`, with the
+ * same ID as the target Nest's record. Its own schema keeps `undoChange` from taking it for a move
+ * within this Nest. It lists no edited files: a move to another Nest edits none that stay here.
+ */
+export const TransferSourceRecordSchema = z.object({
+  schema: z.literal("nido.transfer-source-audit.v1"),
+  id: z.string(),
+  operation: z.literal("move"),
+  principal: z.literal("local-owner"),
+  authority: TransferAuthoritySchema,
+  /** Where the item was, from the top of this Nest. */
+  sourcePath: z.string(),
+  /** Where it went: the other Nest's ID, null when unknown, and the path from that Nest's top. */
+  target: z.object({ nestId: z.string().nullable(), path: z.string() }),
+  startedAt: z.string(),
+  completedAt: z.string().nullable(),
+  /** `interrupted` from the start of the move until it ends. */
+  outcome: z.enum(["complete", "interrupted", "rolled-back"]),
+  recovered: z.boolean(),
+  runner: ChangeRunnerSchema,
+});
+export type TransferSourceRecord = z.infer<typeof TransferSourceRecordSchema>;

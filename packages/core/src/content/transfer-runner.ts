@@ -11,6 +11,7 @@ import {
   assertManagedFileSafe,
   checkpointTransfer,
   recoveryLockRelativePath,
+  releaseTransferSourceRecord,
   transactionRelativePath,
 } from "./transfer-state.js";
 import type { TransferTransaction } from "./transfer-types.js";
@@ -30,6 +31,7 @@ export async function releaseTransfer(
   now: () => string,
 ): Promise<void> {
   try {
+    await releaseTransferSourceRecord(fs, tx).catch(() => undefined);
     // A transfer that finished, or rolled back, has no record left to write.
     const record = resolvePathWithinRoot(tx.nestRootPath, transactionRelativePath(tx.id));
     if (!(await fs.stat(record.absolutePath).catch(() => null))) return;

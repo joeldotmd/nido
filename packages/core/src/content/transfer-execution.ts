@@ -35,16 +35,19 @@ import { putBackFromTrash } from "./trash-restore.js";
 import { releaseTrashAudit } from "./trash-state.js";
 import type { TrashEntry } from "./trash-types.js";
 import { releaseChange } from "./change-runner.js";
+import { readNestId } from "../nests/nest-details.js";
 import { claimTransfer, releaseTransfer } from "./transfer-runner.js";
 import {
   auditSource,
   checkpointTransfer,
+  otherSourceNest,
   recordTransferProgress,
   removeTransferTransaction,
   saveTransferTransaction,
   transferCanBeUndone,
   tryWriteTransferAudit,
   writeTransferAudit,
+  writeTransferSourceRecord,
 } from "./transfer-state.js";
 import type {
   ContentTransferApproval,
@@ -523,6 +526,11 @@ async function runPlannedTransfer(
   }
 
   const startedAt = now();
+  const otherNest = otherSourceNest({
+    operation: plan.operation,
+    sourceNestRootPath: plan.sourceNestRootPath ?? null,
+    nestRootPath: plan.nestRootPath,
+  });
   const tx: TransferTransaction = {
     schema: "nido.transfer-transaction.v5",
     id: plan.id,
@@ -538,6 +546,8 @@ async function runPlannedTransfer(
     targetPath: plan.targetPath,
     nestRootPath: plan.nestRootPath,
     sourceNestRootPath: plan.sourceNestRootPath ?? null,
+    sourceNestId: otherNest && (await readNestId(otherNest)),
+    targetNestId: otherNest && (await readNestId(plan.nestRootPath)),
     identityMigrations: plan.identityMigrations ?? [],
     copiedPages: plan.copiedPages ?? [],
     snapshot: plan.snapshot,
@@ -562,6 +572,12 @@ async function runPlannedTransfer(
   }
 
   try {
+    // Written after the transaction, so a crash in between leaves a move that recovery finds.
+    await writeTransferSourceRecord(fs, tx, "interrupted", false, now).catch(async (error) => {
+      // Nothing was copied yet. A transaction that can't be removed stays for recovery.
+      await removeTransferTransaction(fs, tx.nestRootPath, tx.id).catch(() => undefined);
+      throw error;
+    });
     return await runTransfer(fs, tx, transactionPath, now, replacedTrashEntryId);
   } finally {
     await releaseTransfer(fs, tx, now);

@@ -9,8 +9,10 @@ import { isValidUuidv7 } from "../utils/id.js";
 import { isPathInside } from "./transfer-path.js";
 import {
   TransferProgressSchema,
+  TransferSourceRecordSchema,
   TransferTransactionSchema,
   type TransferProgress,
+  type TransferSourceRecord,
   type TransferTransaction,
 } from "./transfer-types.js";
 
@@ -376,15 +378,15 @@ export function transferCanBeUndone(
 export function auditSource(
   tx: TransferTransaction,
 ):
-  | { scope: "nest"; relation: "same" | "other"; path: string }
+  | { scope: "nest"; relation: "same"; path: string }
+  | { scope: "nest"; relation: "other"; nestId: string | null; path: string }
   | { scope: "external"; name: string } {
   const sourceAbsolute = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
   if (tx.sourceNestRootPath) {
-    return {
-      scope: "nest",
-      relation: resolve(tx.sourceNestRootPath) === resolve(tx.nestRootPath) ? "same" : "other",
-      path: toDomainPath(relative(tx.sourceNestRootPath, sourceAbsolute)) || ".",
-    };
+    const path = toDomainPath(relative(tx.sourceNestRootPath, sourceAbsolute)) || ".";
+    return resolve(tx.sourceNestRootPath) === resolve(tx.nestRootPath)
+      ? { scope: "nest", relation: "same", path }
+      : { scope: "nest", relation: "other", nestId: tx.sourceNestId, path };
   }
   if (isPathInside(tx.nestRootPath, sourceAbsolute)) {
     return {
@@ -446,6 +448,70 @@ async function editedFilesOutside(
   return files;
 }
 
+/** The source Nest's top, when the transfer changes that Nest too: a move between two Nests. */
+export function otherSourceNest(
+  tx: Pick<TransferTransaction, "operation" | "sourceNestRootPath" | "nestRootPath">,
+): string | null {
+  if (tx.operation !== "move" || !tx.sourceNestRootPath) return null;
+  const root = resolve(tx.sourceNestRootPath);
+  return root === resolve(tx.nestRootPath) ? null : root;
+}
+
+/**
+ * Writes the source Nest's record of a move between Nests; other transfers have none. Skips a
+ * source Nest whose `.nido` is gone, so finishing a move never brings a removed Nest's folder back.
+ */
+export async function writeTransferSourceRecord(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  outcome: TransferAuditOutcome,
+  recovered: boolean,
+  now: () => string,
+): Promise<void> {
+  const nestRoot = otherSourceNest(tx);
+  if (nestRoot === null) return;
+  if ((await fs.stat(resolve(nestRoot, ".nido")))?.kind !== "directory") return;
+  const sourceAbsolute = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
+  const targetAbsolute = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
+  const ended = outcome !== "interrupted";
+  const record: TransferSourceRecord = {
+    schema: "nido.transfer-source-audit.v1",
+    id: tx.id,
+    operation: "move",
+    principal: "local-owner",
+    authority: tx.authority,
+    sourcePath: toDomainPath(relative(nestRoot, sourceAbsolute)) || ".",
+    target: {
+      nestId: tx.targetNestId,
+      path: toDomainPath(relative(tx.nestRootPath, targetAbsolute)) || ".",
+    },
+    startedAt: tx.startedAt,
+    completedAt: ended ? now() : null,
+    outcome,
+    recovered,
+    runner: ended ? null : tx.runner,
+  };
+  await writeJsonAtomic(fs, nestRoot, auditRelativePath(tx.id), record);
+}
+
+/** Clears the runner in the source Nest's record, if the move left one there. */
+export async function releaseTransferSourceRecord(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+): Promise<void> {
+  const nestRoot = otherSourceNest(tx);
+  if (nestRoot === null) return;
+  const path = await assertManagedFileSafe(fs, nestRoot, auditRelativePath(tx.id));
+  if (!(await fs.stat(path))) return;
+  const { data } = TransferSourceRecordSchema.safeParse(JSON.parse(await fs.readText(path)));
+  if (!data?.runner) return;
+  await writeJsonAtomic(fs, nestRoot, auditRelativePath(tx.id), { ...data, runner: null });
+}
+
+/**
+ * Writes the transfer's record, and the source Nest's after it for a move between Nests. The source
+ * Nest may be gone by now, so a failure there doesn't stop the transfer from ending.
+ */
 export async function writeTransferAudit(
   fs: ExecutableTransferFileSystem,
   tx: TransferTransaction,
@@ -495,7 +561,9 @@ export async function writeTransferAudit(
     replacedTrashEntryId,
     retitleId: tx.retitleId,
   };
-  return writeJsonAtomic(fs, tx.nestRootPath, auditRelativePath(tx.id), record);
+  const path = await writeJsonAtomic(fs, tx.nestRootPath, auditRelativePath(tx.id), record);
+  await writeTransferSourceRecord(fs, tx, outcome, recovered, now).catch(() => undefined);
+  return path;
 }
 
 export async function tryWriteTransferAudit(
