@@ -20,6 +20,9 @@ import { readingPlace } from "./reading-place";
 
 const oldestRows = tabPart<string>();
 
+/** Limit how long repeated keystrokes can delay older messages. */
+const REST_WITHIN_MS = 200;
+
 /**
  * Follow the live chat and load 50 older items at a time within one view height of the top.
  * `returning` means the tab has a saved scroll position. `inFrame` is the part of the chat to draw.
@@ -73,12 +76,25 @@ export function useOlderMessages(
   // At the end, we can draw older rows after the first frame. Restoring any other scroll
   // position requires the heights of all the rows above it.
   const opensAtEnd = !returning || left?.atEnd === true;
-  const whole = useDeferredValue(timeline !== null, false) || !opensAtEnd;
+  const loaded = timeline !== null;
+  const deferred = useDeferredValue(loaded, false);
+  const [atOnce, setAtOnce] = useState(!opensAtEnd);
+  const whole = deferred || atOnce;
   const [height] = useState(() => window.innerHeight);
   const inFrame = useMemo(
     () => (whole || timeline === null ? timeline : turnsThatFill(timeline, height)),
     [whole, timeline, height],
   );
+  // Folded notes and code can take less room than their text suggests. If the first rows leave
+  // a gap, draw the rest before the browser paints so the newest message doesn't move.
+  useLayoutEffect(() => {
+    if (loaded && !whole && !fillsView(scrollRef.current)) setAtOnce(true);
+  }, [loaded, whole, scrollRef]);
+  useEffect(() => {
+    if (!loaded || whole) return;
+    const timer = setTimeout(() => setAtOnce(true), REST_WITHIN_MS);
+    return () => clearTimeout(timer);
+  }, [loaded, whole]);
 
   const readyAt = useRef<number | null>(null);
   const canLoad = whole && oldest !== null && timeline?.hasMore === true && older.error === null;
@@ -110,6 +126,15 @@ export function useOlderMessages(
   }, [canLoad, oldest, loadOlder, returning, scrollRef]);
 
   return { ...chat, inFrame, returning };
+}
+
+/** Exclude placeholders above the first row. They can hide a gap in the messages. */
+function fillsView(scroller: HTMLElement | null): boolean {
+  const first = scroller?.querySelector("[data-row-id]");
+  if (!scroller || !first) return false;
+  const top =
+    first.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+  return scroller.scrollHeight - top >= scroller.clientHeight;
 }
 
 /**

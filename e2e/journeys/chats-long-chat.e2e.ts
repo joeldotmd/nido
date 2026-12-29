@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { chatsTest as test, expect, layout } from "../support/fixtures.js";
+import { chatsTest as test, expect, layout, type Nido } from "../support/fixtures.js";
 import { explorerItem, openSidebar } from "../support/workspace.js";
 
 const TURNS = 45;
@@ -11,6 +11,45 @@ const bubble = (page: Page, text: string) =>
 /** How far a message's bubble is from the window's top. */
 const topOf = async (page: Page, text: string) =>
   (await bubble(page, text).boundingBox())?.y ?? Number.NaN;
+
+/** Send the messages to a new chat, wait for the agent to finish, and return the chat's ID. */
+async function finishedChat(page: Page, nido: Nido, messages: string[]) {
+  const [first, ...rest] = messages;
+  const chats = `/v1/nests/${nido.personal.id}/chats/threads`;
+  const started = await page.request.post(chats, {
+    data: {
+      folder: nido.at("resources"),
+      choice: { agent: "fake", model: null, effort: null, mode: null },
+      message: { key: crypto.randomUUID(), text: first },
+    },
+  });
+  expect(started.ok(), await started.text()).toBe(true);
+  const { thread } = (await started.json()) as { thread: { id: string } };
+  for (const text of rest) {
+    const sent = await page.request.post(`${chats}/${thread.id}/messages`, {
+      data: { key: crypto.randomUUID(), text },
+    });
+    expect(sent.ok(), await sent.text()).toBe(true);
+  }
+  await expect
+    .poll(
+      async () => {
+        const answer = await page.request.get(`${chats}/${thread.id}/timeline?limit=50`);
+        const { items, turns } = (await answer.json()) as {
+          items: { kind: string; text?: string }[];
+          turns: { endedAt: string | null }[];
+        };
+        const head = await page.request.get(`${chats}/${thread.id}`);
+        const { thread: now } = (await head.json()) as { thread: { state: string } };
+        const asked = items.some(({ text }) => text === messages.at(-1));
+        const ended = turns.every(({ endedAt }) => endedAt !== null);
+        return `${now.state} ${asked && ended ? items[0]?.kind : ""}`;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe("idle reply-text");
+  return thread.id;
+}
 
 /** The wheel event stops scroll restoration. `scrollIntoView` alone doesn't. */
 const scrollTo = (row: Locator) =>
@@ -54,38 +93,14 @@ test(
   async ({ page, nido }) => {
     // Setup sends 45 messages and waits for the agent to finish before opening the chat.
     test.slow();
-    const chats = `/v1/nests/${nido.personal.id}/chats/threads`;
-    const started = await page.request.post(chats, {
-      data: {
-        folder: nido.at("resources"),
-        choice: { agent: "fake", model: null, effort: null, mode: null },
-        message: { key: crypto.randomUUID(), text: "Message 1" },
-      },
-    });
-    expect(started.ok(), await started.text()).toBe(true);
-    const { thread } = (await started.json()) as { thread: { id: string } };
-    for (let turn = 2; turn <= TURNS; turn++) {
-      const sent = await page.request.post(`${chats}/${thread.id}/messages`, {
-        data: { key: crypto.randomUUID(), text: `Message ${turn}` },
-      });
-      expect(sent.ok(), await sent.text()).toBe(true);
-    }
-    await expect
-      .poll(
-        async () => {
-          const answer = await page.request.get(`${chats}/${thread.id}/timeline?limit=3`);
-          const { items } = (await answer.json()) as { items: { kind: string; text?: string }[] };
-          const head = await page.request.get(`${chats}/${thread.id}`);
-          const { thread: now } = (await head.json()) as { thread: { state: string } };
-          const asked = items.some(({ text }) => text === `Message ${TURNS}`);
-          return `${now.state} ${asked ? items[0]?.kind : ""}`;
-        },
-        { timeout: 60_000 },
-      )
-      .toBe("idle reply-text");
+    const id = await finishedChat(
+      page,
+      nido,
+      Array.from({ length: TURNS }, (_, turn) => `Message ${turn + 1}`),
+    );
 
     await watchNewest(page);
-    await page.goto(`${nido.nestPath}/chats/${thread.id}`);
+    await page.goto(`${nido.nestPath}/chats/${id}`);
     const last = bubble(page, `Message ${TURNS}`);
     await expect(last).toBeInViewport();
     await expect(bubble(page, "Message 1")).toHaveCount(0);
@@ -132,5 +147,22 @@ test(
     for (const turn of [1, 2, 14, 15, 30, 31, TURNS]) {
       await expect(bubble(page, `Message ${turn}`)).toHaveCount(1);
     }
+  },
+);
+
+test(
+  "keeps the newest message in place when its reply has folded notes",
+  layout,
+  async ({ page, nido }) => {
+    // The text of the notes would fill the first frame, but they show as one row.
+    const id = await finishedChat(page, nido, [
+      ...Array.from({ length: 12 }, (_, turn) => `Message ${turn + 1}`),
+      "notes",
+    ]);
+    await watchNewest(page);
+    await page.goto(`${nido.nestPath}/chats/${id}`);
+    await expect(page.getByText("All ten notes are done.")).toBeInViewport();
+    await expect(bubble(page, "Message 6")).toBeAttached();
+    expect(await newestMoved(page)).toBeLessThan(2);
   },
 );
