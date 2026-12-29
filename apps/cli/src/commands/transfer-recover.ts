@@ -17,7 +17,7 @@ import { command, danger, heading, secondary, successStrong } from "../ui/style.
 
 type RecoverCommandDeps = TransferResultDeps & {
   nestRootPath: string;
-  /** The Home whose Nest list finds the other Nest of an undo between Nests. */
+  /** Recovery uses this Home's Nest list to locate the other Nest. */
   homePath?: string | null;
   timeZone?: string;
   list?: typeof listUnfinishedTransfers;
@@ -26,7 +26,7 @@ type RecoverCommandDeps = TransferResultDeps & {
   recoverUndo?: typeof recoverUndo;
 };
 
-/** The unfinished undos, after the transfers, each marked as running or with how to finish it. */
+/** List undos after transfers. Show a recovery command only for undos that have stopped. */
 function printUnfinishedUndos(undos: UnfinishedUndo[], deps: RecoverCommandDeps): void {
   if (undos.length === 0) return;
   deps.print("");

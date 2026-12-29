@@ -558,7 +558,7 @@ describe("undoChange", () => {
     ]);
     expect((await refusal(undoChange(nest, journal.id, byCli))).code).toBe("unfinished");
 
-    // Only one of two recoveries started together runs.
+    // Concurrent recoveries must finish the undo only once.
     const ended = await Promise.allSettled([
       recoverUndo(nest, journal.id, byCli),
       recoverUndo(nest, journal.id, byCli),

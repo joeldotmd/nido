@@ -16,10 +16,7 @@ import { nestRootIn, type UndoNests } from "./undo-nests.js";
 import { undoText } from "./undo-text.js";
 import { UndoError, type UndoAction, type UndoStep } from "./undo-types.js";
 
-/**
- * What an undo runs in: the Nest that holds the change's record, and who asked. `nests` is null
- * unless the change moved an item between Nests.
- */
+/** The caller and the Nest that holds the change record. Only moves between Nests need `nests`. */
 export type UndoContext = {
   nestRoot: string;
   nests: UndoNests | null;
@@ -27,7 +24,7 @@ export type UndoContext = {
   now: () => Date;
 };
 
-/** Planning only reads change records. */
+/** Planning needs only the Nest locations to read change records. */
 type PlanContext = Pick<UndoContext, "nestRoot" | "nests">;
 
 /**
@@ -70,8 +67,8 @@ async function assertInTrash(context: UndoContext, entryId: string, path: string
 type TransferRecord = Extract<Change, { kind: "transfer" }>["record"];
 
 /**
- * For a move between Nests, the IDs of the Nest it left and the one it went to, which holds
- * `record`. Null for any other transfer.
+ * Return the source and target Nest IDs for a move between Nests. The target holds `record`.
+ * Return null for other transfers.
  */
 function nestIdsOf(record: TransferRecord, { nests }: PlanContext) {
   const { operation, source, targetPath } = record;
@@ -275,7 +272,7 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
   },
 };
 
-/** The context in the Nest that holds the step's record: for a move, the one it went to. */
+/** Read each step's record in the Nest that holds it. For a move, that's the target Nest. */
 function stepContext<C extends PlanContext>(step: UndoStep, context: C): C {
   if (step.action === "retitle") return context;
   const nestId = step.action === "move" ? step.toNestId : step.nestId;
@@ -372,7 +369,7 @@ export async function runAction(
   beforeMove: (transferId: string) => Promise<void>,
 ): Promise<UndoStep> {
   const options = { authority: context.authority, now: context.now };
-  // Only the undo of a move between Nests names the Nest.
+  // Only moves between Nests require explicit Nest IDs.
   const inNest = "nestId" in action && action.nestId ? { nestId: action.nestId } : {};
   if (action.action === "trash") {
     const nestRoot = nestRootIn(context, action.nestId);
@@ -412,8 +409,8 @@ export async function runAction(
 }
 
 /**
- * Moves the item at `from` to `to`, as `nido move` does, links updated again. Between Nests, the
- * move's transaction and its main record are in the Nest it goes to.
+ * Move `from` to `to` and update links as `nido move` does. For moves between Nests, the target
+ * Nest holds the transaction and the main audit record.
  */
 async function move(
   context: UndoContext,

@@ -734,7 +734,7 @@ export type PageTitleAnswer = {
 
 /**
  * Each move, move to trash, restore, or title change has its own change ID. Paths are relative to
- * the Nest root. The undo of a move between Nests also gives the ID of the Nest each path is in.
+ * the Nest root. For moves between Nests, each path also has a Nest ID.
  */
 export type UndoStep =
   | {

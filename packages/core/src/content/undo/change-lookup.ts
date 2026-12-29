@@ -36,8 +36,8 @@ export type Change =
 export type ChangeKind = Change["kind"];
 
 /**
- * A move that left this Nest for another one. The other Nest's record, a `transfer`, says how the
- * move left things, so the undo reads that one.
+ * The source record points to the target Nest. Only the target's `transfer` record has the digests
+ * needed to verify the item before undo.
  */
 export type MovedOut = { kind: "moved-out"; record: TransferSourceRecord };
 

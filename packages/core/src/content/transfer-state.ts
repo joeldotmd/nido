@@ -364,8 +364,8 @@ function toDomainPath(path: string): string {
 }
 
 /**
- * Whether `nido undo` can undo a transfer: a copy can, and a move within one Nest or from another
- * one whose ID the record has. A move from outside every Nest can't be moved back by its record.
+ * Copies and moves within a Nest qualify for undo. A move from another Nest needs its source Nest
+ * ID. Moves from outside all Nests never qualify.
  */
 export function transferCanBeUndone(
   operation: TransferTransaction["operation"],

@@ -47,7 +47,7 @@ const undoParamsSchema = {
   properties: { ...nestParamsSchema.properties, id: { type: "string", minLength: 1 } },
 } as const;
 
-/** The Nests a step touches. A step names none unless it undoes a move between Nests. */
+/** Steps default to the current Nest unless the move crossed Nest boundaries. */
 function nestsOf(step: UndoStep | UndoAction, ownId: string): string[] {
   if (step.action === "retitle") return [ownId];
   if (step.action !== "move") return [step.nestId ?? ownId];
@@ -56,8 +56,8 @@ function nestsOf(step: UndoStep | UndoAction, ownId: string): string[] {
 
 /**
  * Record moves as `moved` and moves to trash as `gone`. Restoring an item or reverting a title
- * leaves existing paths valid. An item moved to another Nest is `gone` from the one it left, and
- * leaves the paths in the other valid.
+ * leaves existing paths valid. For a move between Nests, mark the source path as `gone`.
+ * Existing paths in the target Nest stay valid.
  */
 function stepChanges(step: UndoStep, nestId: string): PathChange[] {
   if (step.action === "move") {
@@ -70,7 +70,7 @@ function stepChanges(step: UndoStep, nestId: string): PathChange[] {
 /**
  * A listing may have shown a partial copy at the destination. After rollback, mark only that path
  * as gone. If the move stopped partway, either path may have changed. A refusal before the move
- * starts leaves both paths valid. Between Nests, each Nest has only one of the two paths.
+ * starts leaves both paths valid. For moves between Nests, log only the path in the current Nest.
  */
 function failedStepChanges(action: UndoAction, nestId: string, error: unknown): PathChange[] {
   if (action.action !== "move") return [];
@@ -96,7 +96,7 @@ function failedAnswer(
     : answer;
 }
 
-/** The registered Nest with this ID, and whether its real folder sorts before `nest`'s. */
+/** Look up the other Nest and compare real paths to determine queue order. */
 async function otherNest(homePath: string, nest: RegisteredNest, id: string) {
   const other = (await loadRegisteredNests(homePath)).find((entry) => entry.id === id);
   if (!other) return null;
@@ -128,7 +128,7 @@ export async function registerUndoRoutes(
         const affected = await readPathsUndoChanges(nest.rootPath, changeId, homePath).catch(
           () => null,
         );
-        // A move between Nests changes both, so it waits for its turn in each.
+        // Wait for both Nests before moving the item back.
         const other =
           affected?.other &&
           (await otherNest(homePath, nest, affected.other.nestId).catch(() => null));

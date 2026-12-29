@@ -99,7 +99,7 @@ async function expectInWork() {
   expect(exists(personal, "plans/Roadmap")).toBe(false);
 }
 
-/** Both Nests have the same record of the undo, and neither has anything unfinished. */
+/** Check that both Nests recorded the same undo and neither has unfinished work. */
 async function expectSameRecord(result: UndoResult) {
   const path = `${UNDO_RECORDS_RELATIVE_DIR}/${result.id}.json`;
   expect(await text(personal, path)).toBe(await text(work, path));
@@ -243,7 +243,7 @@ describe("undoing a move between Nests", () => {
     await expectMissing(work, inWork);
     await rename(join(home, "away"), personal);
 
-    // Another Nest took its folder.
+    // The folder still exists, but it now belongs to a different Nest.
     const nestJson = await text(personal, ".nido/nest.json");
     await write(personal, ".nido/nest.json", nestJson.replace(PERSONAL_ID, createId()));
     await expectMissing(work, inWork);
@@ -285,7 +285,7 @@ describe("undoing a move between Nests", () => {
 });
 
 describe("recovering an undo between Nests", () => {
-  /** Undoes the move in another process that kills itself during the undo's move. */
+  /** Start undo in a child process that exits abruptly while moving the item back. */
   async function killedUndo(nest: string, changeId: string, stage: string): Promise<string> {
     const id = createId();
     const script = `

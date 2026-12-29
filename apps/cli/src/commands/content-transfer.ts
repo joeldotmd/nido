@@ -211,9 +211,8 @@ async function recoverCommand(
 }
 
 /**
- * How to undo a transfer that's done, if it can be. The record of one from another Nest is in the
- * Nest it went into, so the line names that Nest with `--nest`. A move between Nests is undone only
- * when the saved Home lists both, so otherwise nothing is printed.
+ * For transfers from another Nest, name the target with `--nest` so the command works from any
+ * folder. For moves between Nests, omit the command unless the saved Home lists both Nests.
  */
 async function printUndo(
   result: Extract<ContentTransferExecutionResult, { status: "complete" }>,

@@ -49,7 +49,8 @@ function stillRunning(id: string): Error {
 }
 
 /**
- * Only one recovery may proceed, of a transfer or, with its own lock's path, of an undo. Reclaim locks from dead processes and return a release callback.
+ * Allow only one recovery per transfer or undo. An undo supplies its own lock path. Reclaim locks
+ * left by dead processes and return a callback that releases the lock.
  */
 export async function lockRecovery(
   fs: ExecutableTransferFileSystem,

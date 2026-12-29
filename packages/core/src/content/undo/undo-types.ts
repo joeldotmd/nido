@@ -12,9 +12,8 @@ export type { UndoResult, UndoStep };
 const IdSchema = z.string().refine(isValidUuidv7, "Expected UUIDv7");
 
 /**
- * One opposite action an undo plans before it starts: move an item, move one to the trash, restore
- * a trash entry, or put a page's saved title and name back. Paths are Nest-relative. Only the undo
- * of a move between Nests names the Nests, by ID.
+ * An undo can move an item, send it to the trash, restore it, or restore a page's title and saved
+ * name. Paths are relative to each Nest. Only moves between Nests require explicit Nest IDs.
  */
 export const UndoActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -86,16 +85,16 @@ export const UndoJournalSchema = z.object({
   actions: z.array(UndoActionSchema),
   done: z.array(UndoStepSchema),
   pendingTransferId: IdSchema.nullable(),
-  /** For a move between Nests: the Nest the undo wasn't started in. */
+  /** The other Nest, relative to the Nest where undo started. */
   otherNest: z.object({ id: IdSchema, name: z.string() }).nullable().default(null),
   runner: ChangeRunnerSchema,
 });
 export type UndoJournal = z.infer<typeof UndoJournalSchema>;
 
 /**
- * The record of one finished undo, `.nido/audit/undos/<id>.json`. An undo is a change of its own:
- * undoing it undoes its steps, newest first, which redoes what it undid. The undo of a move between
- * Nests has the same record in both.
+ * Store each completed undo in `.nido/audit/undos/<id>.json`. Both Nests keep the same record for
+ * a move between them. Undoing this record reverses its steps in order from newest to oldest,
+ * redoing the original change.
  */
 export const UndoRecordSchema = z.object({
   schema: z.literal("nido.undo-audit.v1"),
@@ -112,7 +111,7 @@ export const UndoRecordSchema = z.object({
 });
 export type UndoRecord = z.infer<typeof UndoRecordSchema>;
 
-/** An undo that runs or stopped partway, as `listUnfinishedUndos` gives it. */
+/** A running or interrupted undo returned by `listUnfinishedUndos`. */
 export type UnfinishedUndo = {
   id: string;
   /** The change it undoes. */
@@ -121,17 +120,14 @@ export type UnfinishedUndo = {
   /** How many of its actions are done, of how many. */
   done: number;
   total: number;
-  /** A process still runs it, so it can't be recovered yet. */
+  /** Recovery must wait until the current process stops running this undo. */
   running: boolean;
 };
 
 export type UndoChangeOptions = {
   /** How the undo was asked: `local-cli` from `nido undo`, `local-api` from the API. */
   authority: TransferAuthority;
-  /**
-   * The Home whose Nest list finds the other Nest of a move between Nests. Without it, such a move
-   * can't be undone.
-   */
+  /** Undoing a move between Nests requires the Home's Nest list to locate the other Nest. */
   homePath?: string | null;
   now?: () => Date;
   /** Supply a fresh UUIDv7 when the caller needs the undo ID before the undo starts. */
@@ -146,10 +142,10 @@ export type UndoChangeOptions = {
 };
 
 /**
- * Why a change wasn't undone: no change has the ID; a delete, which leaves nothing to bring back;
- * its items changed since, or their record can't tell; something it would bring back is no longer
- * in the trash; it came from outside a Nest, or its other Nest can't be found; it didn't finish; its record is from before undo; an
- * action it needs refused or failed; or it stopped after some steps ran (`incomplete`).
+ * Undo can fail if the record is missing, predates undo, or describes a deletion or unfinished
+ * change. It also fails if the item changed, can't be verified, left the trash, came from outside
+ * all Nests, or belongs to a missing Nest. An action can fail or be refused. `incomplete` means
+ * the undo stopped partway.
  */
 export type UndoErrorCode =
   | "not-found"

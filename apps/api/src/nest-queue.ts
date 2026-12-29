@@ -77,15 +77,14 @@ export class NestQueue {
   }
 
   /**
-   * Run a change that moves something between two Nests, alone in both. Pass the Nests in the order
-   * of their real folders, as `withNestTurns` takes them, so two changes in opposite directions
-   * can't wait for each other.
+   * Hold a turn in each Nest for the duration of the move. Pass the Nests in real path order,
+   * matching `withNestTurns`, so moves in opposite directions can't deadlock.
    */
   async runInBoth<T>(
     [first, second]: readonly [NestPaths, NestPaths],
     task: () => Promise<T>,
   ): Promise<T> {
-    // The second turn is asked for outside the first one's task: Core refuses a turn inside another.
+    // Request the second turn outside the first callback. Core rejects nested requests.
     let release = () => {};
     const ended = new Promise<void>((done) => (release = done));
     let firstRun: Promise<void> | undefined;
@@ -258,7 +257,7 @@ export class NestQueue {
   }
 }
 
-/** A Nest and the paths in it that a change moves or removes. */
+/** Paths a change moves or removes in one Nest. */
 type NestPaths = { nestId: string; paths: readonly string[] };
 
 type Queued = QueuedNestTurn & { task: Task };

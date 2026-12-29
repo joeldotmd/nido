@@ -694,7 +694,7 @@ describe("undoing a move between Nests", () => {
       const metadata = { version: 1, id, displayName: slug, purpose: "personal" };
       await writeFile(join(home, path, ".nido", "nest.json"), JSON.stringify(metadata));
     }
-    // The API moves only within a Nest, so this move is the CLI's.
+    // Simulate a CLI move because the API can only move items within one Nest.
     const plan = await planContentTransfer("move", nest, "inbox/notes.md", other, "notes.md");
     const approval = { confirmed: true, planId: plan.id, authority: "local-cli" } as const;
     expect((await executeContentTransfer(plan, approval)).status).toBe("complete");
@@ -728,7 +728,7 @@ describe("undoing a move between Nests", () => {
     expect(existsSync(join(other, "notes.md"))).toBe(false);
     const gone = await inNest(otherId, "POST", "/trash", { path: "notes.md", seen });
     expect(gone.json<unknown>()).toMatchObject({ error: { code: "item-gone" } });
-    // The other Nest has the same undo.
+    // The same undo ID must work in the other Nest.
     expect((await inNest(otherId, "GET", `/undos/${undone.id}`)).json<UndoAnswer>()).toEqual(
       undone,
     );

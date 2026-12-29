@@ -49,8 +49,8 @@ export async function readNestIdAndName(
 }
 
 /**
- * The folder of the registered Nest with this ID. Null when the Home doesn't list it, or when the
- * folder is missing or its own `nest.json` has another ID.
+ * Return the registered folder only if its `nest.json` confirms the requested Nest ID. Return null
+ * if the Home has no matching entry, the folder is missing, or the ID differs.
  */
 export async function findNestRootById(
   homePath: string,

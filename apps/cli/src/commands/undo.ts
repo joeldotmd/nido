@@ -4,7 +4,7 @@ import { command, danger, secondary } from "../ui/style.js";
 
 export type UndoCommandDeps = {
   nestRootPath: string;
-  /** The Home whose Nest list finds the other Nest of a move between Nests. */
+  /** Undo uses this Home's Nest list to locate the other Nest. */
   homePath?: string | null;
   print(line: string): void;
   printError(line: string): void;
@@ -34,7 +34,7 @@ export function stepLine(step: UndoStep): string {
   return `Restored \`${step.path}\``;
 }
 
-/** The saved Home, or null when there's none to read: most undos don't need it. */
+/** A missing Home needn't block an undo within one Nest. */
 export function undoHomePath(): Promise<string | null> {
   return resolveHomePath({ env: process.env }).catch(() => null);
 }

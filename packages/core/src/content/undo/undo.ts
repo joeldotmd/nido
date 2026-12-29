@@ -61,8 +61,8 @@ async function readJournal(nestRoot: string, id: string): Promise<UndoJournal | 
 }
 
 /**
- * One undo of a change at a time, from either Nest: the next one waits, then finds the change
- * already undone. Both Nests use the lock in the folder that sorts first.
+ * Both Nests lock the same change in the Nest whose real path sorts first. A second attempt
+ * waits for the first to finish before checking whether the change can still be undone.
  */
 async function lockChange(
   nestRoot: string,
@@ -99,8 +99,8 @@ async function releaseUndo(nestRoot: string, id: string): Promise<void> {
  * so recovery can find it after a crash. On success, write the undo record and remove the journal.
  * If a step fails before anything changes, remove the journal and propagate the error. If any step
  * completed or a move stopped partway, keep the journal for `recoverUndo` and throw `incomplete`
- * with the completed steps. The undo of a move between Nests keeps its journal only in the Nest it
- * was started in, and writes the same record in both.
+ * with the completed steps. For moves between Nests, keep the journal only where undo started
+ * and write the same completion record in both Nests.
  */
 async function runJournal(
   journal: UndoJournal,
@@ -180,8 +180,7 @@ async function runJournal(
  * else's by accident. When it stops after something changed, it throws `incomplete` with the
  * undo's ID, and `recoverUndo` finishes it.
  *
- * A move between Nests can be undone from either Nest, as can its undo. The other Nest is found by
- * its ID in the Home's Nest list.
+ * Undo and redo can start in either Nest. Both look up the other Nest by ID in the Home's list.
  */
 export async function undoChange(
   nestRoot: string,
@@ -241,7 +240,7 @@ export async function readUndoResult(nestRoot: string, id: string): Promise<Undo
 /**
  * Lists each affected path once without changing the Nest. Moves include both paths. Trash and
  * restore actions include the item path. `paths` is `[]` for a title change alone or a change that
- * can’t be undone. `other` has the paths in the other Nest when a move between Nests is undone.
+ * can't be undone. For moves between Nests, `other` lists the paths in the other Nest.
  * Returns `null` if the record is missing, which can happen while a change is running.
  */
 export async function readPathsUndoChanges(
@@ -282,8 +281,8 @@ export async function readPathsUndoChanges(
 }
 
 /**
- * The Nests a stopped undo still needs, from its journal. Refuses, keeping the journal, when the
- * other Nest can't be found and something is left to do there.
+ * Check the journal for work left in the other Nest. If that Nest is missing and still needed,
+ * stop recovery and keep the journal for a later attempt.
  */
 async function journalNests(
   nestRoot: string,
@@ -319,8 +318,8 @@ async function journalNests(
 
 /**
  * Resume an interrupted undo, finishing any pending move before the remaining steps.
- * Return null if no unfinished undo has this ID. Refuse recovery while the undo is running or
- * another recovery of it is. An undo between Nests is recovered from the Nest it was started in.
+ * Recover from the Nest where undo started. Return null if no unfinished undo has this ID.
+ * Refuse recovery while the original undo or another recovery is running.
  */
 export async function recoverUndo(
   nestRoot: string,
@@ -331,7 +330,7 @@ export async function recoverUndo(
   const lockPath = posix.join(UNDO_TRANSACTIONS_RELATIVE_DIR, `${id}.recovering`);
   const unlock = await lockRecovery(nodeFileSystem, nestRoot, id, lockPath);
   try {
-    // Read again under the lock: a recovery that held it before may have finished the undo.
+    // A previous recovery may have finished the undo before we acquired the lock.
     const journal = await readJournal(nestRoot, id);
     return journal && (await recoverJournal(nestRoot, journal, options));
   } finally {
@@ -405,8 +404,7 @@ async function finishMove(nestRoot: string, transferId: string, journal: UndoJou
 }
 
 /**
- * The Nest's undos that run or stopped partway, oldest first. A journal that can't be read is left
- * out.
+ * List running and interrupted undos oldest first, skipping unreadable journals.
  */
 export async function listUnfinishedUndos(nestRoot: string): Promise<UnfinishedUndo[]> {
   const folder = join(nestRoot, ...UNDO_TRANSACTIONS_RELATIVE_DIR.split("/"));
@@ -416,7 +414,7 @@ export async function listUnfinishedUndos(nestRoot: string): Promise<UnfinishedU
     const journal = await readJournal(nestRoot, name.slice(0, -".json".length)).catch(() => null);
     if (!journal) continue;
     const running = await isChangeRunning(journal);
-    // It can finish between reading its journal and checking who's running it.
+    // The undo may have finished while we checked its process.
     if (!running && !(await readJournal(nestRoot, journal.id).catch(() => null))) continue;
     undos.push({
       id: journal.id,

@@ -105,8 +105,8 @@ async function refreshTransferRootCatalogs(
     await refreshNestCatalog(tx.sourceNestRootPath, { fs, source });
   }
   if (!tx.sourceNestRootPath || resolve(tx.sourceNestRootPath) !== resolve(tx.nestRootPath)) {
-    // An item that comes back to a Nest it left before is still listed there as missing. Without
-    // this, the refresh would mark its ID record missing too.
+    // The catalog may still list a returning item as missing. Keep the refresh from marking its ID
+    // record missing again.
     const migrations = otherSourceNest(tx) === null ? [] : transferMigrations(tx);
     await refreshNestCatalog(tx.nestRootPath, {
       fs,
@@ -116,7 +116,7 @@ async function refreshTransferRootCatalogs(
   }
 }
 
-/** The ID records the transfer carries, once each. */
+/** Combine both migration fields, keeping one record per ID. */
 function transferMigrations(tx: TransferTransaction): ContentIdentityMigration[] {
   return [
     ...(tx.identityMigrations ?? []),
@@ -413,7 +413,7 @@ export async function completeTransferTransaction(
   await removeTransferTransaction(fs, tx.nestRootPath, tx.id);
   const source = auditSource(tx);
   const otherNest = otherSourceNest(tx);
-  // Undoing a move between Nests needs both Nests' IDs, to find each from the other.
+  // Undo needs both Nest IDs so it can start from either Nest.
   const canBeUndone =
     transferCanBeUndone(tx.operation, source) && (otherNest === null || tx.targetNestId !== null);
   return {

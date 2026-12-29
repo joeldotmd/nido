@@ -3,13 +3,13 @@ import { findChange, type Change, type MovedOut } from "./change-lookup.js";
 import { undoText } from "./undo-text.js";
 import { UndoError } from "./undo-types.js";
 
-/** The two Nests of a move between Nests: the one the undo was started in, and the other. */
+/** `here` is the Nest where undo started, which can be either end of the move. */
 export type UndoNests = {
   here: { id: string; rootPath: string };
   other: { id: string; name: string; rootPath: string };
 };
 
-/** The folder of the Nest with this ID, or the context's own Nest when the undo names none. */
+/** Resolve a Nest ID to its root. Steps without an ID use the current context's root. */
 export function nestRootIn(
   context: { nestRoot: string; nests: UndoNests | null },
   nestId: string | undefined,
@@ -22,9 +22,9 @@ export function nestRootIn(
 type OtherNest = { id: string; name: string; missing: string };
 
 /**
- * The other Nest of the move that `change` is, or that the undo `change` ran, by this Nest's record
- * of it. `missing` is the refusal when that Nest can't be found. Null for a change within one Nest
- * and for a record without the other Nest's ID.
+ * Read the other Nest's ID and name from the local record. For a redo, follow the undo's move
+ * step. Return null for local changes or missing IDs. `missing` explains which Nest couldn't be
+ * found.
  */
 async function otherNestOf(nestRoot: string, change: Change | MovedOut): Promise<OtherNest | null> {
   if (change.kind === "moved-out") {
@@ -37,7 +37,7 @@ async function otherNestOf(nestRoot: string, change: Change | MovedOut): Promise
   }
   if (change.kind === "transfer") {
     const { operation, source, outcome, targetPath } = change.record;
-    // A move that didn't finish is refused for that, whether or not its other Nest is there.
+    // Report an unfinished move even if the other Nest is missing.
     if (operation !== "move" || outcome !== "complete") return null;
     if (source.scope !== "nest" || source.relation !== "other") return null;
     const { nestId: id, nestName: name } = source;
@@ -52,8 +52,8 @@ async function otherNestOf(nestRoot: string, change: Change | MovedOut): Promise
 }
 
 /**
- * Finds the other Nest of a move between Nests by its ID, in the Home's Nest list. Refuses when it
- * can't be found. Null when the change needs no other Nest, or this Nest has no ID.
+ * Look up the other Nest by ID in the Home's Nest list. Fail if the lookup misses. Return null if
+ * there's no other Nest to look up or the local Nest has no ID.
  */
 export async function findUndoNests(
   nestRoot: string,
@@ -69,10 +69,7 @@ export async function findUndoNests(
   return { here: { id: own.id, rootPath: nestRoot }, other: { id, name, rootPath } };
 }
 
-/**
- * The record to undo by, and the Nest that holds it. For a move that left this Nest, that's the
- * other Nest's record: only it says how the move left things.
- */
+/** Follow a source record to the target Nest, where the move's digests are stored. */
 export async function changeToUndo(
   nestRoot: string,
   change: Change | MovedOut,
@@ -87,7 +84,7 @@ export async function changeToUndo(
     there.record.source.scope === "nest" &&
     there.record.source.nestId === nests.here.id;
   if (!isSameMove) {
-    // The other Nest gets its record when the move ends.
+    // An interrupted move may have stopped before writing the target record.
     throw outcome === "interrupted"
       ? new UndoError("unfinished", undoText.unfinished(target.path))
       : new UndoError("changed", undoText.cantCheck(target.path));
