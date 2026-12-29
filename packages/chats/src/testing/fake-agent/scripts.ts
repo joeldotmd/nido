@@ -160,6 +160,11 @@ export const fakeAgentScripts = {
     { type: "step", tool: runTests },
     { type: "say", chunks: ["The tests pass."] },
   ],
+  /** Time a full reply with 20 consecutive reads in a long chat. */
+  "many-steps": [
+    ...Array.from({ length: 20 }, (): ScriptStep => ({ type: "step", tool: readAnswer })),
+    { type: "say", chunks: ["All 20 steps are done."] },
+  ],
   /**
    * A read, then an edit of `.env` that asks first, then a reply. The file is sensitive, so Chats
    * always shows the request.
