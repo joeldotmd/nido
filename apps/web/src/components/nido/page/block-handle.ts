@@ -9,7 +9,8 @@ import { isList, isListItem } from "./tiptap-to-page-blocks";
 import { scrollerOf } from "./typed-menu-place";
 
 /**
- * Find the block under the pointer, position its handle, and highlight it while the menu is open.
+ * Find the block under the pointer, position its handle, and highlight it while the menu is open
+ * or fade it while it's dragged (`block-drag.ts`).
  */
 
 /** Hide hover handles when the primary pointer is coarse. */
@@ -39,7 +40,7 @@ const REACH = 24;
 /** Use the code label height as the maximum first-line height for blocks without text. */
 const LINE = 32;
 
-const boxAt = (view: EditorView, position: number) => {
+export const boxAt = (view: EditorView, position: number) => {
   const shown = view.nodeDOM(position);
   return shown instanceof HTMLElement ? shown.getBoundingClientRect() : null;
 };
@@ -48,7 +49,7 @@ const boxAt = (view: EditorView, position: number) => {
  * Find the child closest to `y`. Positions are relative to the start of the document, with `parent`
  * content starting at `start`.
  */
-function childNear(view: EditorView, parent: ProseMirrorNode, start: number, y: number) {
+export function childNear(view: EditorView, parent: ProseMirrorNode, start: number, y: number) {
   const places: number[] = [];
   parent.forEach((_child, offset) => places.push(start + offset));
   // Find the last child starting at or above `y` by binary search to avoid measuring every block.
@@ -122,6 +123,17 @@ export const isNotSaved = (state: EditorState, { from, to }: Blocks) =>
     return position < to && position + size > from;
   });
 
+/** The part of the window the page shows in. */
+export function paneOf(view: EditorView) {
+  const pane = scrollerOf(view.dom)?.getBoundingClientRect();
+  return {
+    left: pane?.left ?? 0,
+    right: pane?.right ?? window.innerWidth,
+    top: Math.max(pane?.top ?? 0, 0),
+    bottom: Math.min(pane?.bottom ?? window.innerHeight, window.innerHeight),
+  };
+}
+
 /**
  * Find where a block's "+" and handle start. Align them in the margin beside the first line. If that line has scrolled out of view, keep
  * the handle beside the visible part of the block, except for a table. Return null if the handle
@@ -135,31 +147,36 @@ export function handleSpot(
   const line = firstLine(view, blocks.from);
   const box = boxAt(view, blocks.from);
   if (line === null || box === null) return null;
-  const pane = scrollerOf(view.dom)?.getBoundingClientRect();
-  const [paneLeft, paneTop] = [pane?.left ?? 0, Math.max(pane?.top ?? 0, 0)];
-  const paneBottom = Math.min(pane?.bottom ?? window.innerHeight, window.innerHeight);
+  const pane = paneOf(view);
   const isTable = view.state.doc.nodeAt(blocks.from)?.type.name === "table";
   let top = line - HANDLE_HEIGHT / 2;
-  if (!isTable) top = Math.max(top, Math.min(paneTop + GAP, box.bottom - HANDLE_HEIGHT));
-  if (top < paneTop || top + HANDLE_HEIGHT > paneBottom) return null;
+  if (!isTable) top = Math.max(top, Math.min(pane.top + GAP, box.bottom - HANDLE_HEIGHT));
+  if (top < pane.top || top + HANDLE_HEIGHT > pane.bottom) return null;
   const gap = GAP + (isNotSaved(view.state, blocks) ? NOT_SAVED : 0);
   const { left } = view.dom.getBoundingClientRect();
-  const adds = left - GAP - HANDLE_WIDTH - ADD_WIDTH >= paneLeft;
+  const adds = left - GAP - HANDLE_WIDTH - ADD_WIDTH >= pane.left;
   const width = HANDLE_WIDTH + (adds ? ADD_WIDTH : 0);
-  return { left: Math.max(left - gap - width, paneLeft), top, adds };
+  return { left: Math.max(left - gap - width, pane.left), top, adds };
 }
 
-const pickedBlocksKey = new PluginKey<Blocks | null>("nidoPickedBlocks");
+/** The blocks with an open menu, or the ones being dragged. */
+type Picked = Blocks & { dragged: boolean };
+
+const pickedBlocksKey = new PluginKey<Picked | null>("nidoPickedBlocks");
 
 /**
- * Current range of the blocks with an open menu, or null if the menu is closed or the blocks are
- * gone.
+ * Current range of the blocks with an open menu or being dragged, or null if there are none or
+ * they're gone.
  */
 export const pickedBlocks = (state: EditorState) => pickedBlocksKey.getState(state) ?? null;
 
-/** Highlight `blocks` or pass null to clear the highlight. */
-export const pickBlocks = (state: EditorState, blocks: Blocks | null): Transaction =>
-  state.tr.setMeta(pickedBlocksKey, { blocks }).setMeta("addToHistory", false);
+/** Highlight `blocks`, or fade them if they're `dragged`. Pass null to clear either. */
+export const pickBlocks = (
+  state: EditorState,
+  blocks: Blocks | null,
+  dragged = false,
+): Transaction =>
+  state.tr.setMeta(pickedBlocksKey, { blocks, dragged }).setMeta("addToHistory", false);
 
 /**
  * Return the matching position after replacement, null if there's no reliable match, or undefined
@@ -265,42 +282,47 @@ export function followBlocks(transaction: Transaction, { from, to }: Blocks): Bl
  * Return the requested range, null to clear it, or undefined if the transaction leaves the range
  * alone.
  */
-function asked(meta: unknown): Blocks | null | undefined {
+function asked(meta: unknown): Picked | null | undefined {
   if (typeof meta !== "object" || meta === null || !("blocks" in meta)) return undefined;
   const { blocks } = meta;
   if (blocks === null) return null;
   if (typeof blocks !== "object" || !("from" in blocks) || !("to" in blocks)) return undefined;
   const { from, to } = blocks;
-  return typeof from === "number" && typeof to === "number" ? { from, to } : undefined;
+  if (typeof from !== "number" || typeof to !== "number") return undefined;
+  return { from, to, dragged: "dragged" in meta && meta.dragged === true };
 }
 
-/** Track the blocks with an open menu and highlight them with `.nido-picked-block`. */
+/**
+ * Track the blocks with an open menu or being dragged. The first get `.nido-picked-block`, the
+ * others `.nido-dragged-block`.
+ */
 export const PickedBlocks = Extension.create({
   name: "nidoPickedBlocks",
   addProseMirrorPlugins: () => [
-    new Plugin<Blocks | null>({
+    new Plugin<Picked | null>({
       key: pickedBlocksKey,
       state: {
         init: () => null,
         apply(transaction, picked) {
           const next = asked(transaction.getMeta(pickedBlocksKey));
           if (next !== undefined) return next;
-          return picked && transaction.docChanged ? followBlocks(transaction, picked) : picked;
+          if (picked === null || !transaction.docChanged) return picked;
+          const followed = followBlocks(transaction, picked);
+          return followed && { ...followed, dragged: picked.dragged };
         },
       },
       props: {
         decorations(state) {
           const picked = pickedBlocks(state);
           if (picked === null) return null;
-          const tints: Decoration[] = [];
+          const look = picked.dragged ? "nido-dragged-block" : "nido-picked-block";
+          const looks: Decoration[] = [];
           state.doc.nodesBetween(picked.from, picked.to, (node, position) => {
             if (position < picked.from) return true;
-            tints.push(
-              Decoration.node(position, position + node.nodeSize, { class: "nido-picked-block" }),
-            );
+            looks.push(Decoration.node(position, position + node.nodeSize, { class: look }));
             return false;
           });
-          return DecorationSet.create(state.doc, tints);
+          return DecorationSet.create(state.doc, looks);
         },
       },
     }),

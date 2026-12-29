@@ -15,9 +15,10 @@ import {
 } from "@nido/ui";
 import type { EditorState } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Blocks } from "./block-actions";
+import { COPY_ROOM, LINE, useBlockDrag, type BlockDrag } from "./block-drag";
 import {
   blocksBeside,
   HANDLE_HEIGHT,
@@ -111,7 +112,41 @@ const same = (one: Shown | null, other: Shown | null) =>
   one?.doc === other?.doc;
 
 /**
- * Hover over an editable block to show its "+" and handle. Opening the menu highlights the block and tracks
+ * The dragged block as it looks in the page, on the page's color so nothing shows through, and the
+ * line where it goes above that.
+ */
+function Dragged({ drag }: { drag: BlockDrag }) {
+  const { copy, color, left, top, width, line } = drag;
+  const show = useCallback((box: HTMLElement | null) => box?.replaceChildren(copy), [copy]);
+  return (
+    <>
+      <div
+        ref={show}
+        data-nido-dragged-copy=""
+        inert
+        className="nido-markdown pointer-events-none fixed z-40"
+        style={{
+          left: left - COPY_ROOM.x,
+          top: top - COPY_ROOM.y,
+          width: width + 2 * COPY_ROOM.x,
+          padding: `${COPY_ROOM.y}px ${COPY_ROOM.x}px`,
+          backgroundColor: color,
+        }}
+      />
+      {line && (
+        <div
+          data-nido-drop-line=""
+          className="bg-primary rounded-small pointer-events-none fixed z-50"
+          style={{ left: line.left, top: line.top - LINE / 2, width: line.width, height: LINE }}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * Hover over an editable block to show its "+" and handle. A click on the handle opens the menu, and
+ * dragging it moves one of the page's own blocks. Opening the menu highlights the block and tracks
  * it through external edits. Close the menu if the block disappears or can no longer be identified.
  * Hide handles on touch screens, on read-only pages, and beside unresolved edits.
  */
@@ -133,17 +168,39 @@ export function BlockHandle({
   const [rows, setRows] = useState<BlockRow[][]>([]);
   const [types, setTypes] = useState<BlockTypes | null>(null);
   const [onHandle, setOnHandle] = useState(false);
-  /** Keep the handle beside the selected block until the menu finishes closing. */
-  const busy = useRef(false);
+  /** Keep the handle for the same block until the menu finishes closing, or the drag ends. */
+  const busy = useRef<"menu" | "drag" | null>(null);
   /** The pointer over the page or its margin, or null anywhere else. */
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const updateRef = useRef<() => void>(() => {});
   const container = usePortalContainer() ?? document.body;
+  /** What `shown` is now, for a press that becomes a drag. */
+  const latest = useRef<Shown | null>(null);
+  const { drag, press, wasDrag } = useBlockDrag(
+    editor,
+    useMemo(
+      () => ({
+        handled: () => latest.current,
+        onStart() {
+          busy.current = "drag";
+        },
+        onEnd(at) {
+          busy.current = null;
+          setOnHandle(false);
+          pointer.current = at;
+          updateRef.current();
+        },
+      }),
+      [],
+    ),
+  );
+  /** Whether the menu was open when the handle was pressed. */
+  const wasOpen = useRef(false);
 
   useEffect(() => {
     const { view } = editor;
     const update = () => {
-      if (view.isDestroyed) return;
+      if (view.isDestroyed || busy.current === "drag") return;
       const picked = busy.current ? pickedBlocks(editor.state) : null;
       // If the block disappears, close the menu before removing its handle.
       if (busy.current && picked === null) return setOpen(false);
@@ -156,6 +213,7 @@ export function BlockHandle({
       const spot = blocks && handleSpot(view, blocks);
       if (busy.current && spot === null) return;
       const next = blocks && spot && { blocks, ...spot, doc: editor.state.doc };
+      latest.current = next;
       setShown((now) => (same(now, next) ? now : next));
     };
     let frame = 0;
@@ -204,7 +262,7 @@ export function BlockHandle({
     if (next) {
       // Wait for the next frame to position the handle against the updated document.
       if (shown.doc !== editor.state.doc) return;
-      busy.current = true;
+      busy.current = "menu";
       setRows(blockRows(editor.state, shown.blocks, { canMoveTo }));
       setTypes(blockTypes(editor.state, shown.blocks));
       editor.view.dispatch(pickBlocks(editor.state, shown.blocks));
@@ -218,10 +276,11 @@ export function BlockHandle({
     const blocks = pickedBlocks(editor.state);
     if (blocks !== null) runBlockAction(editor, action, blocks, writtenAs, onMoveTo);
   };
-  return createPortal(
+  const handle = (
     <div
       data-nido-block-handle=""
-      className="fixed z-40 flex"
+      // Dragging hides it, but it still holds the pointer.
+      className={cn("fixed z-40 flex", drag && "opacity-0")}
       style={{ left: shown.left, top: shown.top }}
     >
       {shown.adds && (
@@ -237,11 +296,27 @@ export function BlockHandle({
         onOpenChange={change}
         onOpenChangeComplete={(opened) => {
           if (opened) return;
-          busy.current = false;
+          busy.current = null;
           updateRef.current();
         }}
       >
-        <DropdownMenuTrigger asChild>
+        <DropdownMenuTrigger
+          asChild
+          onPointerDown={(event) => {
+            wasOpen.current = open;
+            if (!open) press(event);
+          }}
+          onMouseDown={(event) => {
+            // Preserve the editor selection when the handle is pressed.
+            event.preventDefault();
+            // The click opens the menu, not the press, which can become a drag.
+            if (!open) event.preventBaseUIHandler();
+          }}
+          onClick={(event) => {
+            // A click without a press, as a screen reader's, opens it already.
+            if (event.detail > 0 && !wasOpen.current && !wasDrag.current) change(true);
+          }}
+        >
           <button
             type="button"
             tabIndex={-1}
@@ -249,15 +324,14 @@ export function BlockHandle({
             className={cn(
               "rounded-small text-muted-foreground flex items-center justify-center",
               (open || onHandle) && "bg-accent text-foreground",
+              drag && "cursor-grabbing",
             )}
             style={{ width: HANDLE_WIDTH, height: HANDLE_HEIGHT }}
-            // Preserve the editor selection when the handle is pressed.
-            onMouseDown={(event) => event.preventDefault()}
             onPointerEnter={() => setOnHandle(true)}
             onPointerLeave={() => setOnHandle(false)}
             onContextMenu={(event) => {
               event.preventDefault();
-              change(true);
+              if (!drag) change(true);
             }}
           >
             <UiIcon icon="ui.block.handle" size={16} />
@@ -302,7 +376,13 @@ export function BlockHandle({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-    </div>,
+    </div>
+  );
+  return createPortal(
+    <>
+      {handle}
+      {drag && <Dragged drag={drag} />}
+    </>,
     container,
   );
 }

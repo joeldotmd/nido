@@ -7,6 +7,7 @@ import { BlockHandle } from "./BlockHandle";
 import { markNotSaved, notSavedMarks } from "./not-saved-marks";
 import { pageExtensions } from "./page-schema";
 import { PageTyping } from "./page-typing";
+import { SourcePickerHost } from "./SourcePickerHost";
 import { TableCellView } from "./table-cell-view";
 import { TableMenus } from "./TableMenus";
 
@@ -89,6 +90,7 @@ function MovingPage({
       <EditorContent editor={editor} className="nido-page-content" />
       {editor && <BlockHandle editor={editor} />}
       {editor && <TableMenus editor={editor} />}
+      {editor && <SourcePickerHost editor={editor} />}
     </div>
   );
 }
@@ -103,7 +105,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The handle in the page's margin beside the block under the pointer, and its menu, on a computer. Each list item has its own handle, a quote has one, and all of them are in one column. A click opens the block's actions and tints the block, or puts a ring around a table, a callout or a divider.",
+          "The handle in the page's margin beside the block under the pointer, and its menu, on a computer. Each list item has its own handle, a quote has one, and all of them are in one column. A click opens the block's actions and tints the block, or puts a ring around a table, a callout or a divider. Dragging it moves one of the page's own blocks: a copy that looks like the block follows the pointer, the block stays in its place, faded, and a blue line shows where it goes.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -361,5 +363,136 @@ export const Deletes: Story = {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await expect(within(canvasElement).queryByText("Return the router")).toBeNull();
     await waitFor(() => expect(page(canvasElement)).toHaveFocus());
+  },
+};
+
+const copy = () => document.querySelector<HTMLElement>("[data-nido-dragged-copy]");
+const line = () => document.querySelector<HTMLElement>("[data-nido-drop-line]");
+const mouse = { pointerId: 1, pointerType: "mouse", button: 0 };
+
+/** Presses the handle of the block with `element` and moves the mouse to the middle of `over`. */
+async function drag(canvas: HTMLElement, element: Element, over: Element) {
+  await point(canvas, element);
+  // Wait for the handle to appear beside the block we're about to drag. It can stay beside the
+  // previous block for one frame. For a callout or table, look above the title or corner.
+  const block = element.closest("table") ?? element;
+  const top = (each: Element) => each.getBoundingClientRect().top;
+  await waitFor(() => expect(Math.abs(top(handle()) - top(block))).toBeLessThan(30));
+  const box = handle().getBoundingClientRect();
+  const from = { clientX: box.left + 9, clientY: middle(box) };
+  fireEvent.pointerDown(handle(), { ...mouse, ...from });
+  // A little above the middle, so it's the place before that block.
+  const target = over.getBoundingClientRect();
+  const to = { clientX: from.clientX + 12, clientY: middle(target) - 4 };
+  fireEvent.pointerMove(handle(), { ...mouse, ...to });
+  return { from, to };
+}
+
+/** Each element's place in the block, and how it's drawn. */
+const look = (block: Element) => {
+  const { left, top } = block.getBoundingClientRect();
+  return [block, ...block.querySelectorAll("*")].map((element) => {
+    const box = element.getBoundingClientRect();
+    const arrow = getComputedStyle(element, "::after").maskImage;
+    const { color, font, backgroundColor, borderColor } = getComputedStyle(element);
+    const place = [box.left - left, box.top - top, box.width, box.height].map(Math.round);
+    return { place, color, font, backgroundColor, borderColor, arrow };
+  });
+};
+
+/** The drop line stays above the text in the preview. */
+const expectCopyBelowLine = () =>
+  waitFor(() =>
+    expect(copy()!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      line()!.getBoundingClientRect().bottom - 0.5,
+    ),
+  );
+
+/** Drag a single line of text close to the drop line. The preview should stay below it. */
+export const CopyClearOfLine: Story = {
+  play: async ({ canvasElement }) => {
+    const text = (words: string | RegExp) => within(canvasElement).getByText(words);
+    const last = text("The new address goes to the bank first.");
+    const { to } = await drag(canvasElement, text("The ramp is in the back."), last);
+    await waitFor(() => expect(line()).toBeVisible());
+    const at = middle(line()!.getBoundingClientRect());
+    for (const clientY of [at - 8, at, at + 8]) {
+      fireEvent.pointerMove(handle(), { ...mouse, clientX: to.clientX, clientY });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await expectCopyBelowLine();
+    }
+  },
+};
+
+/** A table over the list: its copy covers the text, and the line is above the copy. */
+export const Dragging: Story = {
+  play: async ({ canvasElement }) => {
+    const cell = within(canvasElement).getByText("Room");
+    const list = page(canvasElement).querySelector("ul")!;
+    await drag(canvasElement, cell, list);
+    await waitFor(() => expect(line()).toBeVisible());
+    const table = cell.closest("table")!;
+    await waitFor(() => expect(getComputedStyle(table).opacity).toBe("0.3"));
+    await expect(getComputedStyle(copy()!).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    const [above, below] = [list.previousElementSibling!, list];
+    const at = middle(line()!.getBoundingClientRect());
+    await expect(at).toBeGreaterThan(above.getBoundingClientRect().bottom);
+    await expect(at).toBeLessThan(below.getBoundingClientRect().top);
+    await expect(Number(getComputedStyle(line()!).zIndex)).toBeGreaterThan(
+      Number(getComputedStyle(copy()!).zIndex),
+    );
+    await expectCopyBelowLine();
+  },
+};
+export const DraggingDark: Story = { ...Dragging, ...dark };
+
+/** The copy of each kind of block looks as the block does. Escape puts everything back. */
+export const DraggedCopy: Story = {
+  play: async ({ canvasElement }) => {
+    const text = (words: string | RegExp) => within(canvasElement).getByText(words);
+    const before = page(canvasElement).textContent;
+    const blocks = [/We get the keys/, "The ramp is in the back.", "Room", "Books"].map(text);
+    for (const element of blocks) {
+      const block = [...page(canvasElement).children].find((each) => each.contains(element))!;
+      await point(canvasElement, element);
+      // At the original position, no drop line shifts the preview.
+      const { from, to } = await drag(canvasElement, element, element);
+      await waitFor(() => expect(copy()).not.toBeNull());
+      const shown = copy()!.querySelector(".ProseMirror")!.firstElementChild!;
+      // Either one can still be drawing.
+      await waitFor(() => expect(look(shown)).toEqual(look(block)));
+      const [one, other] = [block.getBoundingClientRect(), shown.getBoundingClientRect()];
+      await expect(Math.round(other.left - one.left)).toBe(to.clientX - from.clientX);
+      await expect(Math.round(other.top - one.top)).toBe(Math.round(to.clientY - from.clientY));
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      fireEvent.pointerUp(handle(), { ...mouse, ...to });
+      await waitFor(() => expect(copy()).toBeNull());
+      await expect(line()).toBeNull();
+      await expect(canvasElement.querySelector(".nido-dragged-block")).toBeNull();
+    }
+    await expect(page(canvasElement).textContent).toBe(before);
+  },
+};
+
+/**
+ * Dragging a list item does nothing. Dragging a block over its original position shows no drop line.
+ */
+export const NothingToDrop: Story = {
+  play: async ({ canvasElement }) => {
+    const text = (words: string | RegExp) => within(canvasElement).getByText(words);
+    const last = text("The new address goes to the bank first.");
+    const { to } = await drag(canvasElement, text("Read the meters"), last);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(copy()).toBeNull();
+    // Moving the pointer over a draggable block mustn't start a drag on that block.
+    fireEvent.pointerMove(last, { ...mouse, ...to });
+    await waitFor(() => expect(offLevel(last)).toBeLessThan(5));
+    fireEvent.pointerMove(last, { ...mouse, ...to });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(copy()).toBeNull();
+    fireEvent.pointerUp(handle(), { ...mouse, ...to });
+    await drag(canvasElement, text(/We get the keys/), page(canvasElement).querySelector("ul")!);
+    await waitFor(() => expect(copy()).not.toBeNull());
+    await expect(line()).toBeNull();
   },
 };

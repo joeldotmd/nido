@@ -594,6 +594,10 @@
     border-radius: var(--radius-small);
     outline-offset: 6px;
   }
+  /* A block being dragged stays in its place, faded (`BlockHandle.tsx`). */
+  .nido-markdown .nido-dragged-block {
+    opacity: 0.3;
+  }
   /* Cells selected by a drag: tinted. The text cursor and highlight are hidden meanwhile. */
   .nido-markdown :where(td, th).selectedCell {
     background-color: color-mix(in oklab, var(--primary) 18%, transparent);
