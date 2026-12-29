@@ -475,8 +475,8 @@ Hidden projects (1)
 
 ## Pages output
 
-`nido pages` lists the current Nest's Pages like the Web's Pages view: one heading per folder
-over that folder's Pages, both in `pages.sortOrder` (Sort by and Order; it has no Folders part).
+`nido pages` groups the pages in the current Nest by folder. Each folder has a heading followed by
+its pages. Both follow `pages.sortOrder`, which has **Sort by** and **Order** but no **Folders** option.
 Each heading is the folder's real Nest path, as written on disk, in the path style, or the
 Nest's name in bold for Pages at the Nest top. The rows stay plain.
 By name or kind the folders keep tree order, reversed for Z to A; by a date or size a folder sits

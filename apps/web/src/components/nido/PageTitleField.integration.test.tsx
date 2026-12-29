@@ -273,7 +273,7 @@ describe("A new page", () => {
         HttpResponse.json({ path: made }, { status: 201, ...movesSoFar() }),
       ),
     );
-    renderNido(`${nest}/pages`);
+    renderNido(nest);
     fireEvent.click(await screen.findByRole("button", { name: "Add" }, firstPage));
     fireEvent.click(await screen.findByRole("menuitem", { name: "New page" }));
     const field = await titleField();
@@ -306,7 +306,7 @@ describe("A new page", () => {
             : HttpResponse.json({ error: { code: "not-found" } }, { status: 404 });
         }),
       );
-      renderNido(`${nest}/pages`);
+      renderNido(nest);
       fireEvent.click(await screen.findByRole("button", { name: "Add" }, firstPage));
       fireEvent.click(await screen.findByRole("menuitem", { name: "New page" }));
       const field = await titleField();
