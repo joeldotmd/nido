@@ -39,8 +39,8 @@ export type AddedItem = {
 };
 
 /**
- * The record an upload leaves in `.nido/audit/uploads/<id>.json` when it replaced anything or a
- * Merge added anything. v2 adds each replaced item's `digest` and `added`.
+ * The record every upload that put something in place leaves in `.nido/audit/uploads/<id>.json`.
+ * v2 adds each replaced item's `digest` and `added`.
  */
 export type UploadRecord = {
   schema: "nido.upload-audit.v2";
@@ -55,18 +55,22 @@ export type UploadRecord = {
   /** `failed` when the upload stopped partway; `replaced` then lists what it had replaced. */
   outcome: "complete" | "failed";
   replaced: ReplacedItem[];
+  /** How many uploaded files landed, at any depth. A folder doesn't count. */
+  files: number;
   /** Everything it added where nothing had the name, Merge's and the rest, in the order it landed. */
   added: AddedItem[];
 };
 
 /**
- * What undo reads of an upload's record: what it replaced, what took its place, and what a Merge
- * added. A v1 record, from before uploads could be undone, has neither digests nor `added`.
+ * What undo reads of an upload's record: what it replaced, what took its place, and what it added.
+ * A v1 record, from before uploads could be undone, has neither digests nor `added`.
  */
 export const UploadRecordSchema = z.object({
   schema: z.enum(["nido.upload-audit.v1", "nido.upload-audit.v2"]),
   id: z.string(),
   folder: z.string(),
+  /** Null in a record from before Nido counted them. */
+  files: z.number().int().nonnegative().nullable().default(null),
   replaced: z.array(
     z.object({
       path: z.string(),

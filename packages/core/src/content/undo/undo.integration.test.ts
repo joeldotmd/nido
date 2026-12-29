@@ -319,6 +319,47 @@ describe("undoChange", () => {
     expect(await text("inbox/2027/goals.md")).toBe("# Goals\n");
   });
 
+  test("sends what a plain upload added to the trash, leaving what was there before", async () => {
+    const uploaded = await receiveRecordedUpload(
+      nest,
+      parseUploadPlan({ folder: "inbox", choices: { "plan.md": "keep-both" } }),
+      uploadFiles({ "plan.md": "# New plan\n", "photos/map.png": "map" }),
+      { authority: "local-api" },
+    );
+
+    const undo = await undoChange(nest, changeIdOf(uploaded), byCli);
+
+    expect((await readdir(join(nest, "inbox"))).sort()).toEqual(["notes.md", "plan.md"]);
+    expect(await text("inbox/plan.md")).toBe("# Plan\n");
+    // In the trash, not deleted: the redo brings the same files back.
+    expect((await listTrash(nest)).map((row) => row.path).sort()).toEqual([
+      "inbox/photos",
+      "inbox/plan (2).md",
+    ]);
+    await undoChange(nest, undo.id, byCli);
+    expect(await text("inbox/plan (2).md")).toBe("# New plan\n");
+    expect(await text("inbox/photos/map.png")).toBe("map");
+  });
+
+  test("refuses to undo a plain upload when a file was added to its folder since", async () => {
+    const uploaded = await receiveRecordedUpload(
+      nest,
+      parseUploadPlan({ folder: "inbox" }),
+      uploadFiles({ "photos/map.png": "map", "agenda.md": "# Agenda\n" }),
+      { authority: "local-api" },
+    );
+    await writeFile(join(nest, "inbox/photos/mine.png"), "mine");
+
+    const error = await refusal(undoChange(nest, changeIdOf(uploaded), byCli));
+
+    expect(error.message).toBe(
+      "Unable to undo: `inbox/photos` has changed since the original command ran.",
+    );
+    expect(await text("inbox/photos/mine.png")).toBe("mine");
+    expect(await text("inbox/agenda.md")).toBe("# Agenda\n");
+    expect(await listTrash(nest)).toEqual([]);
+  });
+
   test("sends everything a mixed upload added to the trash, its Merge's and the rest", async () => {
     const uploaded = await receiveRecordedUpload(
       nest,
