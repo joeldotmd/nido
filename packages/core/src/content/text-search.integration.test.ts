@@ -19,6 +19,8 @@ const HIDING = { hideDotfiles: true, hideGitIgnored: true, patterns: [], showHid
 const FOLDER = { folder: ".", hidden: HIDING };
 /** The engine can take seconds to give up on this expression with `SLOW_LINE`. */
 const SLOW = { text: "^(a+)+$", regex: true };
+/** The engine never finishes matching this expression against 4,000 consecutive `a`s. */
+const ENDLESS = { text: ".*.*.*.*=x", regex: true };
 const SLOW_LINE = `${"a".repeat(40)}!`;
 
 let root = "";
@@ -260,6 +262,18 @@ test("accepts time limits beyond the maximum timer delay", async () => {
   expect(summary).toMatchObject({ matches: 1, cutBy: [] });
 });
 
+test("frees the process slot on abort even if the caller stops reading", async () => {
+  for (const path of ["a.txt", "b.txt"]) await write(path, "hit");
+  const query = { text: "hit", regex: true };
+  for (let search = 0; search < 2; search += 1) {
+    const cancel = new AbortController();
+    await start(query, { signal: cancel.signal }).next();
+    cancel.abort();
+  }
+  const { summary } = await run(query, { maxTimeMs: 5000 });
+  expect(summary).toMatchObject({ matches: 2, cutBy: [] });
+}, 20_000);
+
 test("returns on timeout even if the file never opens", async () => {
   await write("a.txt", "hit");
   const openFile = () => new Promise<never>(() => undefined);
@@ -288,9 +302,22 @@ describe("slow regular expressions", () => {
   }, 60_000);
 
   test("runs another search after repeated timeouts", async () => {
-    await write("b.txt", SLOW_LINE);
-    for (let search = 0; search < 3; search += 1) await run(SLOW, { maxTimeMs: 100 });
-    const { summary } = await run({ text: "a+!", regex: true });
+    await write("b.txt", "a".repeat(4000));
+    for (let search = 0; search < 3; search += 1) await run(ENDLESS, { maxTimeMs: 300 });
+    const { summary } = await run({ text: "a+$", regex: true });
     expect(summary).toMatchObject({ matches: 1, cutBy: [] });
   }, 60_000);
+});
+
+test("reports startup failures and still finds plain text", async () => {
+  await write("a.txt", "hit");
+  const options = { bunPath: join(root, "missing") };
+  for (let search = 0; search < 3; search += 1) {
+    const { summary } = await run({ text: "hit", regex: true }, options);
+    expect(summary).toMatchObject({ searchedFiles: 0, cutBy: ["expression-unavailable"] });
+    expect(summary.detail).toContain("Unable to run the regular expression.");
+  }
+  expect((await run("hit", options)).summary).toMatchObject({ matches: 1, cutBy: [] });
+  // Failed starts must leave a slot available for the next search.
+  expect((await run({ text: "hit", regex: true })).summary).toMatchObject({ matches: 1 });
 });

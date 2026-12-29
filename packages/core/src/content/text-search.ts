@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { readInOrder } from "./entry-reads.js";
 import { expressionMatcher, needsLineBreak, type ExpressionProblem } from "./expression-match.js";
-import { ExpressionRunner } from "./expression-runner.js";
+import { ExpressionProcessError, ExpressionRunner } from "./expression-runner.js";
 import { openNestFile } from "./file-bytes.js";
 import { walkFiles, type WalkFilesOptions } from "./file-walk.js";
 import { pathAndAncestors } from "./hidden-rules.js";
@@ -42,14 +42,24 @@ export type TextSearchOptions = MatchingLinesOptions & {
   maxTimeMs?: number;
   signal?: AbortSignal;
   openFile?: OpenSearchedFile;
+  /** Path to Bun for regular expression searches. Defaults to the current executable. */
+  bunPath?: string;
 };
 
 /**
  * Results may be incomplete if the folder scan reached its entry limit (`entries`)
- * or the engine gave up on a line (`expression`).
+ * or the engine gave up on a line (`expression`). If the child process fails to start or
+ * exits early, the summary reports `expression-unavailable`.
  */
 export type TextSearchCut =
-  "signal" | "time" | "matches" | "matches-per-file" | "files" | "entries" | "expression";
+  | "signal"
+  | "time"
+  | "matches"
+  | "matches-per-file"
+  | "files"
+  | "entries"
+  | "expression"
+  | "expression-unavailable";
 
 export type FoundFile = {
   kind: "file";
@@ -73,6 +83,8 @@ export type TextSearchSummary = {
   unreadableFolders: number;
   /** Empty if the search finished without cutting any results short. */
   cutBy: TextSearchCut[];
+  /** Details for logging when a regular expression can't run. */
+  detail?: string;
 };
 
 export type TextQueryProblem = "empty" | "line-break" | ExpressionProblem;
@@ -159,7 +171,10 @@ function matcherFor(query: TextQuery, options: TextSearchOptions): Matcher {
   const { text, regex, caseSensitive = false } = query;
   const { before, after, maxMatches, maxMatchesPerFile, maxLineLength } = options;
   const lineOptions = { before, after, maxMatches, maxMatchesPerFile, maxLineLength };
-  if (regex) return new ExpressionRunner({ source: text, caseSensitive, options: lineOptions });
+  if (regex) {
+    const input = { source: text, caseSensitive, options: lineOptions };
+    return new ExpressionRunner(input, options.bunPath);
+  }
   const lines = new LineMatcher(plainTextMatcher(text, caseSensitive), lineOptions);
   let last: Promise<unknown> = Promise.resolve();
   const match = (content: string) => {
@@ -199,6 +214,10 @@ function stopAfter({ signal, maxTimeMs }: TextSearchOptions) {
 /**
  * Searches a Nest or any other folder line by line without writing to disk. The search
  * skips binary files and files over 2 MB. The caller sets the result limits.
+ *
+ * Read `results` to the end or call `return()`, as `for await` does on `break`.
+ * Otherwise, an unfinished regular expression search keeps its child process until
+ * a signal or time limit stops it.
  */
 export function searchText(
   rootPath: string,
@@ -261,55 +280,65 @@ async function* search(
         ? { kind: "left-out" }
         : readSearchedFile(rootPath, path, { open: openFile, wanted: wantedPath });
 
-    matcher = matcherFor(query, options);
-    search: for (let from = 0; from < paths.length; from += FILES_AT_ONCE) {
-      const batch = paths.slice(from, from + FILES_AT_ONCE);
-      const contents = await stop.orStop(readInOrder(rootPath, batch, read));
-      if (!contents) {
-        cutBy.add(stop.reason());
-        break;
-      }
-      const texts: { path: string; match: Promise<MatchedText> }[] = [];
-      for (const file of contents) {
-        if (file.kind === "left-out") continue;
-        if (file.kind === "not-text") {
-          summary.notTextFiles += 1;
-          continue;
-        }
-        const { path } = file;
-        // A path list can include both a Page folder and its `page.md` file.
-        if (seen.has(path)) continue;
-        seen.add(path);
-        if (file.kind === "too-large") summary.tooLarge.push({ path, size: file.size });
-        else if (file.kind === "unreadable") summary.unreadable.push({ path, reason: file.reason });
-        else {
-          const match = matcher.match(file.text);
-          // Handle rejections even if the search stops before we await this match.
-          match.catch(() => undefined);
-          texts.push({ path, match });
-        }
-      }
-      for (const { path, match } of texts) {
-        const found = await stop.orStop(match);
-        if (!found) {
+    const matching = matcherFor(query, options);
+    matcher = matching;
+    // If the caller stops reading, the generator may never reach `finally`.
+    stop.signal.addEventListener("abort", () => matching.end(), { once: true });
+    try {
+      search: for (let from = 0; from < paths.length; from += FILES_AT_ONCE) {
+        const batch = paths.slice(from, from + FILES_AT_ONCE);
+        const contents = await stop.orStop(readInOrder(rootPath, batch, read));
+        if (!contents) {
           cutBy.add(stop.reason());
-          break search;
+          break;
         }
-        summary.searchedFiles += 1;
-        if (found.gaveUp) cutBy.add("expression");
-        const { lines, matches, limit } = found;
-        if (matches > 0 && summary.matchedFiles === maxFiles) {
-          cutBy.add("files");
-          break search;
+        const texts: { path: string; match: Promise<MatchedText> }[] = [];
+        for (const file of contents) {
+          if (file.kind === "left-out") continue;
+          if (file.kind === "not-text") {
+            summary.notTextFiles += 1;
+            continue;
+          }
+          const { path } = file;
+          // A path list can include both a Page folder and its `page.md` file.
+          if (seen.has(path)) continue;
+          seen.add(path);
+          if (file.kind === "too-large") summary.tooLarge.push({ path, size: file.size });
+          else if (file.kind === "unreadable")
+            summary.unreadable.push({ path, reason: file.reason });
+          else {
+            const match = matcher.match(file.text);
+            // Handle rejections even if the search stops before we await this match.
+            match.catch(() => undefined);
+            texts.push({ path, match });
+          }
         }
-        if (limit) cutBy.add(limit);
-        if (matches > 0) {
-          summary.matchedFiles += 1;
-          summary.matches += matches;
-          yield { kind: "file", path, lines, cut: limit !== null };
+        for (const { path, match } of texts) {
+          const found = await stop.orStop(match);
+          if (!found) {
+            cutBy.add(stop.reason());
+            break search;
+          }
+          summary.searchedFiles += 1;
+          if (found.gaveUp) cutBy.add("expression");
+          const { lines, matches, limit } = found;
+          if (matches > 0 && summary.matchedFiles === maxFiles) {
+            cutBy.add("files");
+            break search;
+          }
+          if (limit) cutBy.add(limit);
+          if (matches > 0) {
+            summary.matchedFiles += 1;
+            summary.matches += matches;
+            yield { kind: "file", path, lines, cut: limit !== null };
+          }
+          if (limit === "matches") break search;
         }
-        if (limit === "matches") break search;
       }
+    } catch (error) {
+      if (!(error instanceof ExpressionProcessError)) throw error;
+      cutBy.add("expression-unavailable");
+      summary.detail = error.message;
     }
     summary.cutBy = [...cutBy];
     yield summary;
