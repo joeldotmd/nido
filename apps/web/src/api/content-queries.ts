@@ -88,8 +88,21 @@ export const contentKeys = {
   nameSearch: (
     nestId: string,
     name: string,
-    { showHidden = false, type, pagesOnly = false }: NameSearchOptions = {},
-  ) => ["nest", nestId, "search", name, { showHidden, type: type ?? "any", pagesOnly }] as const,
+    {
+      showHidden = false,
+      type,
+      pagesOnly = false,
+      canContain = false,
+      outside,
+    }: NameSearchOptions = {},
+  ) =>
+    [
+      "nest",
+      nestId,
+      "search",
+      name,
+      { showHidden, type: type ?? "any", pagesOnly, canContain, outside: outside ?? null },
+    ] as const,
   itemById: (id: string) => ["item", id] as const,
   itemsByIds: (ids: readonly string[]) => ["items", ...ids] as const,
 } satisfies Record<string, (...args: never[]) => QueryKey>;
@@ -541,26 +554,47 @@ export function useTrash(nestId: string) {
 }
 
 /**
- * A name search's options: the peek, `type: "page"` to find Pages only, and `pagesOnly` to find
- * the Nido Pages and the folders with one below.
+ * Use `type: "page"` for pages alone, `pagesOnly` for pages and their ancestor folders, and
+ * `canContain` for folders and pages stored as folders. `outside` leaves out the item at that path
+ * and everything in it.
  */
-type NameSearchOptions = Peek & PagesOnly & { type?: "page" };
+type NameSearchOptions = Peek &
+  PagesOnly & { type?: "page"; canContain?: boolean; outside?: string };
 
 /**
- * Runs only for a name with more than spaces, as the API refuses an empty one. With `type` it
- * finds only Pages, so files and folders don't use up the API's limit.
+ * Skip blank queries because the API rejects them. The API applies `type`, `canContain`, and
+ * `outside` before counting results toward the limit.
  */
 export function useNameSearch(
   nestId: string,
   name: string,
-  { showHidden = false, type, pagesOnly = false }: NameSearchOptions = {},
+  {
+    showHidden = false,
+    type,
+    pagesOnly = false,
+    canContain = false,
+    outside,
+  }: NameSearchOptions = {},
 ) {
   return useQuery({
-    queryKey: contentKeys.nameSearch(nestId, name, { showHidden, type, pagesOnly }),
+    queryKey: contentKeys.nameSearch(nestId, name, {
+      showHidden,
+      type,
+      pagesOnly,
+      canContain,
+      outside,
+    }),
     queryFn: ({ signal }) =>
       readItems(
         apiGetLabelled(
-          nestPath(nestId, "/items/search", { name, showHidden, type: type ?? false, pagesOnly }),
+          nestPath(nestId, "/items/search", {
+            name,
+            showHidden,
+            type: type ?? false,
+            pagesOnly,
+            canContain,
+            outside: outside ?? false,
+          }),
           isNameSearchResult,
           { signal },
         ),
