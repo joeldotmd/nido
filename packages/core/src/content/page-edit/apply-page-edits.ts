@@ -594,7 +594,7 @@ export function applyPageEdits(
       const item = document.byKey.get(key)!;
       const marker = markerStart(text, item);
       const body = withLineFeeds(
-        textWithoutContainers(text, { start: marker, end: item.range.end }),
+        textWithoutContainers(text, { start: marker, end: blockEnd(text, item) }),
       );
       return { comment: writer.idComment(key), body };
     },

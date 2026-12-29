@@ -67,7 +67,7 @@ export function isTight(text: string, blocks: PageBlock[]): boolean {
   return blocks.every(
     (block, index) =>
       index === 0 ||
-      !/\n[ \t>]*\r?\n/u.test(text.slice(blocks[index - 1]!.range.end, block.range.start)),
+      !/\n[ \t>]*\r?\n/u.test(text.slice(blockEnd(text, blocks[index - 1]!), block.range.start)),
   );
 }
 
@@ -205,8 +205,8 @@ function listRegion(
     if (next === undefined) {
       // Checked: a list keeps an item, so `from` is past the first.
       return {
-        start: items[from - 1]!.range.end,
-        end: items[to - 1]!.range.end,
+        start: blockEnd(text, items[from - 1]!),
+        end: blockEnd(text, items[to - 1]!),
         text: "",
         points: numbered ? [{ old: markerStart(text, items[0]!), base: null }] : [],
       };
@@ -229,9 +229,10 @@ function listRegion(
 
   const written = writeItems(blocks, shape, start + from, previous, writer);
   const fitted = fitToPlace(written.text, prefix);
-  const regionStart = from < items.length ? itemStart(text, items[from]!) : reference.range.end;
+  const regionStart =
+    from < items.length ? itemStart(text, items[from]!) : blockEnd(text, reference);
   const lead = from < items.length ? "" : separator + prefix;
-  let end = from < to ? items[to - 1]!.range.end : regionStart;
+  let end = from < to ? blockEnd(text, items[to - 1]!) : regionStart;
   let tail = from < to || next === undefined ? "" : separator + prefix;
   if (next !== undefined && next.id !== null) {
     // The ID comment of the item after goes under the last item written.
