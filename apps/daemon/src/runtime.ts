@@ -110,8 +110,9 @@ export async function runDaemon(options: DaemonRuntimeOptions): Promise<void> {
  *
  * Once shutdown starts, the monitor opens no new watchers and stops writing "running". While the Chats
  * service stops, the monitor finishes each Nest with pending changes: it waits for the Nest's active
- * refresh and refreshes again if changes remain. All Nests share one deadline (`finishChangesMs`, 10s by default). If changes
- * remain, the next monitor catches up and removes `unfinished-changes.json` once no Nest is pending.
+ * refresh and refreshes again if changes remain. All Nests share one deadline (`finishChangesMs`,
+ * 10s by default). If changes remain, the next monitor catches up and removes
+ * `unfinished-changes.json` once no Nest is pending.
  *
  * A handover to a dev build skips this work and writes no marker. The next monitor refreshes
  * every Nest on startup. The monitor clears its status and releases the lock before returning.
