@@ -108,11 +108,10 @@ export async function runDaemon(options: DaemonRuntimeOptions): Promise<void> {
  * stop request, signal or `yieldWhen`, hand it to the next monitor if `handsOverChatsService`
  * allows it. Otherwise stop it.
  *
- * Once shutdown starts, the monitor opens no new watchers and stops writing "running". While the Chats
- * service stops, the monitor finishes each Nest with pending changes: it waits for the Nest's active
- * refresh and refreshes again if changes remain. All Nests share one deadline (`finishChangesMs`,
- * 10s by default). If changes remain, the next monitor catches up and removes
- * `unfinished-changes.json` once no Nest is pending.
+ * Once shutdown starts, the monitor opens no new watchers and stops writing "running". While Chats
+ * stops, the monitor tries to record pending changes across all Nests within one deadline
+ * (`finishChangesMs`, 10s by default). If changes remain at exit, the next monitor keeps
+ * `unfinished-changes.json` until no Nest is pending.
  *
  * A handover to a dev build skips this work and writes no marker. The next monitor refreshes
  * every Nest on startup. The monitor clears its status and releases the lock before returning.
@@ -131,9 +130,9 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   // Best effort: a temp file it can't remove shouldn't stop the monitor.
   await removeStaleDaemonHealthTemps(stateFolder).catch(() => undefined);
   const startedAt = now().toISOString();
-  /** An earlier stop left changes, and a Nest may still have to catch up on them. */
+  /** An earlier stop left a marker that this monitor still needs to clear. */
   let leftOver = existsSync(unfinishedChangesPath(stateFolder));
-  /** Wait for the old marker's removal so it can't delete the new one during shutdown. */
+  /** Finish removing the old marker before writing a new one at shutdown. */
   let markRemoved = Promise.resolve();
   const nestHealth = new Map<string, DaemonHealth["nests"][number]>();
   /**
@@ -206,9 +205,8 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
       events: result.events.length,
       findings: result.findings.length,
     };
-    // A signal that came after this refresh started may not be in it, and a Nest that isn't
-    // watched yet can still miss a change: either way it stays pending. A stop closes the
-    // watchers, so then only the signal counts.
+    // A signal during the refresh may mean we missed a change. Keep unwatched Nests pending
+    // too, except during shutdown, when we close all watchers before the final refresh.
     const covered = (lastSignal.get(nest.id) ?? 0) < started;
     if (covered) lastSignal.delete(nest.id);
     if (covered && (stopping || watchSets.has(nest.id))) settle(entry, written);
@@ -312,8 +310,8 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   const anyPending = () => [...nestHealth.keys()].some(isPending);
 
   /**
-   * Removes an earlier stop's marker once no Nest is pending. A Nest whose startup refresh failed
-   * stays pending, so its changes keep the warning until a later refresh records them.
+   * Keep the previous stop's marker until every Nest catches up. A failed startup refresh
+   * leaves the Nest pending even if the watcher sends no new signal.
    */
   const removeOldMark = () => {
     if (!leftOver || anyPending()) return;
@@ -394,8 +392,8 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   };
 
   /**
-   * For each pending Nest, wait for any active refresh and refresh again if changes remain. Return
-   * false if a final refresh fails or time runs out. Skip Nests removed from `home.json` or disk.
+   * Wait only for pending Nests and refresh any that still need it. Skip Nests removed from
+   * `home.json` or disk. Return false if a refresh fails or time runs out before it can start.
    */
   const finishChanges = async (timeUp: () => boolean): Promise<boolean> => {
     const nests = await loadRegisteredNests(options.homePath);
@@ -403,7 +401,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
       nests.map(async (nest) => {
         if (!isPending(nest.id)) return true;
         await queues.get(nest.id)?.catch(() => undefined);
-        // The refresh it waited for may have covered the changes.
+        // The queued refresh may already have recorded the changes.
         if (!isPending(nest.id)) return true;
         if (timeUp()) return false;
         try {
@@ -420,18 +418,17 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   };
 
   /**
-   * Write the marker before starting the timed refresh so it survives a forced exit.
-   * Remove it once every pending Nest is recorded, also when that happens after the time limit but
-   * before the process ends. By then the next monitor may have written its own marker, so remove
-   * only this stop's.
+   * Write the marker before refreshing so it survives a forced exit. A refresh can still finish
+   * after the deadline, when another monitor may hold the lock. Check the marker's timestamp
+   * before removing it so we don't clear a newer warning.
    */
   const finishChangesInTime = async () => {
     // The dev build waits only 5s for the lock. It refreshes every Nest on startup, as does
     // the paused monitor if the dev build fails to start.
     if (end === "paused" || end === "taken-over") return;
-    // A periodic refresh or a trash purge can run with no change behind it.
+    // A periodic refresh or trash purge can run even when nothing changed.
     if (!anyPending()) {
-      // Without Nests in its status, it stopped before it could tell what the marker is about.
+      // Before we read the Nest list, we can't tell whether an old marker still applies.
       if (nestHealth.size > 0) removeOldMark();
       await markRemoved;
       return;

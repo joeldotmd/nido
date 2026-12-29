@@ -1062,7 +1062,7 @@ describe("a change that waits when the monitor stops", () => {
     try {
       await running.start({ finishChangesMs: 300, integrityIntervalMs: 200 });
       releaseCatalog = await acquireCatalogLock(running.nest);
-      // Give a periodic refresh time to start and wait for the lock.
+      // Allow time for a periodic refresh to reach the locked catalog.
       await new Promise((done) => setTimeout(done, 800));
       expect((await running.status()).catchingUpSince).toBeNull();
       await running.requestStop();
@@ -1087,7 +1087,7 @@ describe("a change that waits when the monitor stops", () => {
       );
       const homeFile = join(running.home, ".nido", "home.json");
       const registry = JSON.parse(await readFile(homeFile, "utf8"));
-      // Listed first, so its held refresh keeps the periodic check from reaching the changed Nest.
+      // List the locked Nest first so the periodic check stalls before it reaches the changed Nest.
       registry.nests.unshift({ id: otherId, slug: "other", path: "nests/other" });
       await writeFile(homeFile, JSON.stringify(registry));
       const ready = new Promise<void>((done) => {
@@ -1095,7 +1095,7 @@ describe("a change that waits when the monitor stops", () => {
       });
       await ready;
       releaseCatalog = await acquireCatalogLock(other);
-      // Give a periodic refresh time to start and wait for the lock.
+      // Allow time for a periodic refresh to reach the locked catalog.
       await new Promise((done) => setTimeout(done, 2000));
       await running.change("last.txt");
       await running.requestStop();
@@ -1151,7 +1151,7 @@ describe("a change that waits when the monitor stops", () => {
       try {
         await writeUnfinishedChanges(running.stateDir, new Date());
         await writeFile(join(running.nest, "missed.txt"), "changed while nothing ran");
-        // The startup refresh fails once it has waited 5s for this lock.
+        // Hold the lock past the startup refresh's 5s timeout.
         releaseCatalog = await acquireCatalogLock(running.nest);
         await new Promise<void>((done) =>
           running.launch({
@@ -1159,7 +1159,7 @@ describe("a change that waits when the monitor stops", () => {
             integrityIntervalMs: next === "refresh" ? 1000 : 600_000,
           }),
         );
-        // Give the monitor time to remove the marker, if it wrongly does.
+        // Wait past the ready signal to catch an accidental marker removal.
         await new Promise((done) => setTimeout(done, 200));
         expect(await running.marked()).toBe(true);
 

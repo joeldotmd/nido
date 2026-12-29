@@ -64,7 +64,7 @@ export async function writeUnfinishedChanges(stateFolder: string, at: Date): Pro
   await writeTextFileAtomic(unfinishedChangesPath(stateFolder), `${JSON.stringify(mark)}\n`);
 }
 
-/** Removes the marker. With `at`, only the one written with that time. */
+/** Pass `at` to skip removal if another stop has replaced the marker. */
 export async function clearUnfinishedChanges(stateFolder: string, at?: Date): Promise<void> {
   const path = unfinishedChangesPath(stateFolder);
   if (at) {
