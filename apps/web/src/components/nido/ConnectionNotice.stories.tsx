@@ -73,6 +73,7 @@ export const Live: Story = {
 
 /** Check that the dialog or menu stays open after pressing the text and then Close. */
 async function pressesLeaveOpen(open: () => HTMLElement) {
+  await waitFor(() => expect(open()).toBeVisible());
   const notice = within(document.body)
     .getByText(/^Unable to connect/)
     .closest("[role=status]");
