@@ -1,4 +1,5 @@
 import type { Plugin } from "vite";
+import { isAppPage } from "./app-page.ts";
 
 const STYLESHEET = /\s*<link rel="stylesheet"[^>]*>/g;
 const OUTLINE_END = "<!-- loading outline ends -->";
@@ -23,6 +24,9 @@ export function stylesAfterOutlinePlugin(): Plugin {
     name: "nido-styles-after-outline",
     apply: "build",
     // Run after Vite inserts the stylesheet links.
-    transformIndexHtml: { order: "post", handler: stylesAfterOutline },
+    transformIndexHtml: {
+      order: "post",
+      handler: (html, { filename }) => (isAppPage(filename) ? stylesAfterOutline(html) : undefined),
+    },
   };
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
+import { isAppPage } from "./app-page.ts";
 
 const PLACE = "<!-- loading outline icons -->";
 const DRAWINGS = path.join(import.meta.dirname, "../src/loading-outline/outline-icons.txt");
@@ -17,5 +18,9 @@ export function withOutlineIcons(html: string): string {
 }
 
 export function outlineIconsPlugin(): Plugin {
-  return { name: "nido-outline-icons", transformIndexHtml: withOutlineIcons };
+  return {
+    name: "nido-outline-icons",
+    transformIndexHtml: (html, { filename }) =>
+      isAppPage(filename) ? withOutlineIcons(html) : undefined,
+  };
 }
