@@ -1,9 +1,11 @@
-import { readdir, rm } from "node:fs/promises";
+import { readdir, realpath, rm } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { writeTextAtomic } from "../../filesystem/atomic-write.js";
 import { fileErrorCode } from "../../filesystem/file-errors.js";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
+import { takeProcessLock } from "../../filesystem/process-lock.js";
 import { readRegularFile } from "../../filesystem/regular-file.js";
+import { findNestRootById } from "../../nests/nest-details.js";
 import { createId, isValidUuidv7 } from "../../utils/id.js";
 import { ensureManagedDirectory } from "../catalog-state.js";
 import { claimChange, isChangeRunning, releaseChange } from "../change-runner.js";
@@ -18,6 +20,7 @@ import {
   UndoMoveStopped,
   type UndoContext,
 } from "./change-undo.js";
+import { changeToUndo, findUndoNests, nestRootIn, type UndoNests } from "./undo-nests.js";
 import { undoText } from "./undo-text.js";
 import {
   UndoError,
@@ -57,6 +60,26 @@ async function readJournal(nestRoot: string, id: string): Promise<UndoJournal | 
   return journal.id === id ? journal : null;
 }
 
+/**
+ * One undo of a change at a time, from either Nest: the next one waits, then finds the change
+ * already undone. Both Nests use the lock in the folder that sorts first.
+ */
+async function lockChange(
+  nestRoot: string,
+  nests: UndoNests | null,
+  changeId: string,
+): Promise<() => Promise<void>> {
+  const roots = nests ? [nestRoot, nests.other.rootPath] : [nestRoot];
+  const [root] = (await Promise.all(roots.map((path) => realpath(path)))).sort();
+  const folder = await ensureManagedDirectory(
+    nodeFileSystem,
+    root!,
+    UNDO_TRANSACTIONS_RELATIVE_DIR,
+  );
+  const release = await takeProcessLock(join(folder, `${changeId}.lock`), { fs: nodeFileSystem });
+  return release!;
+}
+
 /** Clear the runner after an interruption. A completed undo has already removed its journal. */
 async function releaseUndo(nestRoot: string, id: string): Promise<void> {
   try {
@@ -76,7 +99,8 @@ async function releaseUndo(nestRoot: string, id: string): Promise<void> {
  * so recovery can find it after a crash. On success, write the undo record and remove the journal.
  * If a step fails before anything changes, remove the journal and propagate the error. If any step
  * completed or a move stopped partway, keep the journal for `recoverUndo` and throw `incomplete`
- * with the completed steps.
+ * with the completed steps. The undo of a move between Nests keeps its journal only in the Nest it
+ * was started in, and writes the same record in both.
  */
 async function runJournal(
   journal: UndoJournal,
@@ -128,6 +152,11 @@ async function runJournal(
     steps: journal.done,
   };
   try {
+    const other = context.nests?.other.rootPath;
+    // If the other Nest is gone by now, don't recreate its `.nido`.
+    if (other && (await nodeFileSystem.stat(join(other, ".nido")))?.kind === "directory") {
+      await writeJson(other, UNDO_RECORDS_RELATIVE_DIR, journal.id, record);
+    }
     await writeJson(nestRoot, UNDO_RECORDS_RELATIVE_DIR, journal.id, record);
     await rm(journalPath(nestRoot, journal.id), { force: true });
   } catch (error) {
@@ -150,6 +179,9 @@ async function runJournal(
  * the change with this ID is undone, never "the last change", so a caller never undoes someone
  * else's by accident. When it stops after something changed, it throws `incomplete` with the
  * undo's ID, and `recoverUndo` finishes it.
+ *
+ * A move between Nests can be undone from either Nest, as can its undo. The other Nest is found by
+ * its ID in the Home's Nest list.
  */
 export async function undoChange(
   nestRoot: string,
@@ -164,26 +196,35 @@ export async function undoChange(
     }
     throw new UndoError("not-found", undoText.notFound(id));
   }
-  const context: UndoContext = { nestRoot, authority: options.authority, now };
-  await checkChange(change, context);
-  const undoId = options.id ?? createId();
-  const journal: UndoJournal = {
-    schema: "nido.undo-transaction.v1",
-    id: undoId,
-    authority: options.authority,
-    undoes: id,
-    startedAt: now().toISOString(),
-    actions: await planChange(change, context),
-    done: [],
-    pendingTransferId: null,
-    runner: null,
-  };
+  const nests = await findUndoNests(nestRoot, change, options.homePath);
+  const context: UndoContext = { nestRoot, nests, authority: options.authority, now };
+  const unlock = await lockChange(nestRoot, nests, id);
   try {
-    journal.runner = await claimChange(undoId);
-    await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, undoId, journal);
-    return await runJournal(journal, context, false, options);
+    const toUndo = await changeToUndo(nestRoot, change, nests);
+    const heldIn = { ...context, nestRoot: toUndo.nestRoot };
+    await checkChange(toUndo.change, heldIn);
+    const undoId = options.id ?? createId();
+    const journal: UndoJournal = {
+      schema: "nido.undo-transaction.v1",
+      id: undoId,
+      authority: options.authority,
+      undoes: id,
+      startedAt: now().toISOString(),
+      actions: await planChange(toUndo.change, heldIn),
+      done: [],
+      pendingTransferId: null,
+      otherNest: nests && { id: nests.other.id, name: nests.other.name },
+      runner: null,
+    };
+    try {
+      journal.runner = await claimChange(undoId);
+      await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, undoId, journal);
+      return await runJournal(journal, context, false, options);
+    } finally {
+      await releaseUndo(nestRoot, undoId);
+    }
   } finally {
-    await releaseUndo(nestRoot, undoId);
+    await unlock();
   }
 }
 
@@ -199,28 +240,87 @@ export async function readUndoResult(nestRoot: string, id: string): Promise<Undo
 
 /**
  * Lists each affected path once without changing the Nest. Moves include both paths. Trash and
- * restore actions include the item path. Returns `[]` for a title change alone or a change that
- * can’t be undone. Returns `null` if the record is missing, which can happen while a change is
- * running.
+ * restore actions include the item path. `paths` is `[]` for a title change alone or a change that
+ * can’t be undone. `other` has the paths in the other Nest when a move between Nests is undone.
+ * Returns `null` if the record is missing, which can happen while a change is running.
  */
-export async function readPathsUndoChanges(nestRoot: string, id: string): Promise<string[] | null> {
+export async function readPathsUndoChanges(
+  nestRoot: string,
+  id: string,
+  homePath: string | null = null,
+): Promise<{ paths: string[]; other: { nestId: string; paths: string[] } | null } | null> {
   const change = await findChange(nestRoot, id);
   if (!change) return null;
-  const actions = await planChange(change, { nestRoot }).catch((error: unknown) => {
-    if (error instanceof UndoError) return [];
+  try {
+    const nests = await findUndoNests(nestRoot, change, homePath);
+    const toUndo = await changeToUndo(nestRoot, change, nests);
+    const actions = await planChange(toUndo.change, { nestRoot: toUndo.nestRoot, nests });
+    const places = actions.flatMap((action) => {
+      if (action.action === "retitle") return [];
+      if (action.action !== "move") return [{ nestId: action.nestId, path: action.path }];
+      return [
+        { nestId: action.fromNestId, path: action.from },
+        { nestId: action.toNestId, path: action.to },
+      ];
+    });
+    const otherId = nests?.other.id ?? null;
+    const pathsIn = (inOther: boolean) => [
+      ...new Set(
+        places
+          .filter(({ nestId }) => (otherId !== null && nestId === otherId) === inOther)
+          .map(({ path }) => path),
+      ),
+    ];
+    return {
+      paths: pathsIn(false),
+      other: otherId === null ? null : { nestId: otherId, paths: pathsIn(true) },
+    };
+  } catch (error) {
+    if (error instanceof UndoError) return { paths: [], other: null };
     throw error;
-  });
-  const paths = actions.flatMap((action) => {
-    if (action.action === "move") return [action.from, action.to];
-    return action.action === "retitle" ? [] : [action.path];
-  });
-  return [...new Set(paths)];
+  }
+}
+
+/**
+ * The Nests a stopped undo still needs, from its journal. Refuses, keeping the journal, when the
+ * other Nest can't be found and something is left to do there.
+ */
+async function journalNests(
+  nestRoot: string,
+  journal: UndoJournal,
+  homePath: string | null | undefined,
+): Promise<UndoNests | null> {
+  const { otherNest } = journal;
+  if (!otherNest) return null;
+  const left = journal.actions.slice(journal.done.length);
+  const move = left.find((action) => action.action === "move");
+  const rootPath = homePath ? await findNestRootById(homePath, otherNest.id) : null;
+  if (!rootPath) {
+    if (move) {
+      const text =
+        move.toNestId === otherNest.id ? undoText.missingNestTo : undoText.missingNestFrom;
+      throw new UndoError("other-nest", text(move.from, otherNest.name));
+    }
+    const restore = left.find(
+      (action) => action.action === "restore" && action.nestId === otherNest.id,
+    );
+    if (restore?.action === "restore") {
+      throw new UndoError("not-in-trash", undoText.notInTrash(restore.path));
+    }
+    return null;
+  }
+  const ids = journal.actions.flatMap((action) =>
+    action.action === "move" ? [action.fromNestId, action.toNestId] : [],
+  );
+  const ownId = ids.find((id) => id !== undefined && id !== otherNest.id);
+  if (!ownId) return null;
+  return { here: { id: ownId, rootPath: nestRoot }, other: { ...otherNest, rootPath } };
 }
 
 /**
  * Resume an interrupted undo, finishing any pending move before the remaining steps.
  * Return null if no unfinished undo has this ID. Refuse recovery while the undo is running or
- * another recovery of it is.
+ * another recovery of it is. An undo between Nests is recovered from the Nest it was started in.
  */
 export async function recoverUndo(
   nestRoot: string,
@@ -249,27 +349,38 @@ async function recoverJournal(
   if (await isChangeRunning(journal)) {
     throw new Error(`Unable to recover "${id}": it's still running.`);
   }
+  const nests = await journalNests(nestRoot, journal, options.homePath);
   const context: UndoContext = {
     nestRoot,
+    nests,
     authority: options.authority,
     now: options.now ?? (() => new Date()),
   };
+  const unlock = await lockChange(nestRoot, nests, journal.undoes);
   try {
     journal.runner = await claimChange(id);
     await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, id, journal);
     const pending = journal.pendingTransferId;
     const action = journal.actions[journal.done.length];
     if (pending && action?.action === "move") {
-      const moved = await finishMove(nestRoot, pending, journal);
+      const moved = await finishMove(nestRootIn(context, action.toNestId), pending, journal);
       journal.pendingTransferId = null;
       if (moved) {
-        journal.done.push({ action: "move", id: pending, from: action.from, to: action.to });
+        const { from, to, fromNestId, toNestId } = action;
+        journal.done.push({
+          action: "move",
+          id: pending,
+          from,
+          to,
+          ...(fromNestId && toNestId && { fromNestId, toNestId }),
+        });
       }
       await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, id, journal);
     }
     return await runJournal(journal, context, true, options);
   } finally {
     await releaseUndo(nestRoot, id);
+    await unlock();
   }
 }
 

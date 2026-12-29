@@ -412,6 +412,10 @@ export async function completeTransferTransaction(
   );
   await removeTransferTransaction(fs, tx.nestRootPath, tx.id);
   const source = auditSource(tx);
+  const otherNest = otherSourceNest(tx);
+  // Undoing a move between Nests needs both Nests' IDs, to find each from the other.
+  const canBeUndone =
+    transferCanBeUndone(tx.operation, source) && (otherNest === null || tx.targetNestId !== null);
   return {
     status: "complete",
     id: tx.id,
@@ -423,10 +427,11 @@ export async function completeTransferTransaction(
     links: transferLinkResult(tx),
     // A transfer finished by recovery can't be undone: its record can't say what a Replace trashed.
     undo:
-      !recovered && transferCanBeUndone(tx.operation, source)
+      !recovered && canBeUndone
         ? {
             nestRootPath: tx.nestRootPath,
             fromOtherNest: !(source.scope === "nest" && source.relation === "same"),
+            ...(otherNest !== null && { movedFromNest: otherNest }),
           }
         : null,
   };

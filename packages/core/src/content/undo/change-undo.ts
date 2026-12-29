@@ -12,18 +12,23 @@ import { readPageTitleAndName, retitlePage, type RetitleRecord } from "../page-r
 import { listTransferTransactionIds, transferCanBeUndone } from "../transfer-state.js";
 import type { ContentTransferConflict, TransferAuthority } from "../transfer-types.js";
 import { findChange, type Change, type ChangeKind } from "./change-lookup.js";
+import { nestRootIn, type UndoNests } from "./undo-nests.js";
 import { undoText } from "./undo-text.js";
 import { UndoError, type UndoAction, type UndoStep } from "./undo-types.js";
 
-/** What an undo runs in: the Nest, and who asked. */
+/**
+ * What an undo runs in: the Nest that holds the change's record, and who asked. `nests` is null
+ * unless the change moved an item between Nests.
+ */
 export type UndoContext = {
   nestRoot: string;
+  nests: UndoNests | null;
   authority: TransferAuthority;
   now: () => Date;
 };
 
-/** Planning needs only the Nest root to read change records. */
-type PlanContext = Pick<UndoContext, "nestRoot">;
+/** Planning only reads change records. */
+type PlanContext = Pick<UndoContext, "nestRoot" | "nests">;
 
 /**
  * How one kind of change is undone. `check` refuses, changing nothing, when what the change left
@@ -64,6 +69,20 @@ async function assertInTrash(context: UndoContext, entryId: string, path: string
 
 type TransferRecord = Extract<Change, { kind: "transfer" }>["record"];
 
+/**
+ * For a move between Nests, the IDs of the Nest it left and the one it went to, which holds
+ * `record`. Null for any other transfer.
+ */
+function nestIdsOf(record: TransferRecord, { nests }: PlanContext) {
+  const { operation, source, targetPath } = record;
+  if (operation === "copy" || source.scope !== "nest" || source.relation === "same") return null;
+  const target = nests && [nests.here, nests.other].find((nest) => nest.id !== source.nestId);
+  if (!source.nestId || !target) {
+    throw new UndoError("other-nest", undoText.otherNest(targetPath));
+  }
+  return { source: source.nestId, target: target.id };
+}
+
 /** Refuse undo if the saved title or folder name has changed since this edit. */
 async function assertTitleUnchanged(context: UndoContext, path: string, record: RetitleRecord) {
   const now = await readPageTitleAndName(context.nestRoot, path).catch(() => null);
@@ -103,6 +122,7 @@ async function checkTransfer(
   if (!transferCanBeUndone(record.operation, record.source)) {
     throw new UndoError("other-nest", undoText.otherNest(record.targetPath));
   }
+  nestIdsOf(record, context);
   if (record.schema === "nido.transfer-audit.v2") {
     throw new UndoError("too-old", undoText.tooOld(record.targetPath));
   }
@@ -128,6 +148,7 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
     // Replace sent to the trash.
     async plan({ record }, context) {
       const actions: UndoAction[] = [];
+      const nestIds = nestIdsOf(record, context);
       if (record.operation === "copy") {
         actions.push({ action: "trash", path: record.targetPath });
       } else if (record.source.scope === "nest") {
@@ -136,6 +157,7 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
           action: "move",
           from: record.targetPath,
           to: record.source.path,
+          ...(nestIds && { fromNestId: nestIds.target, toNestId: nestIds.source }),
           ...(retitle ? { retitle: retitle.before } : {}),
         });
       } else {
@@ -146,6 +168,7 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
           action: "restore",
           entryId: record.replacedTrashEntryId,
           path: record.targetPath,
+          ...(nestIds && { nestId: nestIds.target }),
         });
       }
       return actions;
@@ -209,19 +232,29 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
     // Undoing an undo undoes its steps, newest first: that redoes what it undid.
     async check({ record }, context) {
       for (const step of record.steps) {
-        const change = await stepChange(step, context);
+        const inNest = stepContext(step, context);
+        const change = await stepChange(step, inNest);
         // Its moves never replace anything, so one finished by recovery can be redone too.
         if (step.action === "move" && change.kind === "transfer") {
-          await checkTransfer(change.record, context, true);
+          await checkTransfer(change.record, inNest, true);
         } else {
-          await checkChange(change, context);
+          await checkChange(change, inNest);
         }
       }
     },
     async plan({ record }, context) {
       const actions: UndoAction[] = [];
       for (const step of record.steps.slice().reverse()) {
-        actions.push(...(await planChange(await stepChange(step, context), context)));
+        const inNest = stepContext(step, context);
+        const planned = await planChange(await stepChange(step, inNest), inNest);
+        const nestId = step.action === "trash" || step.action === "restore" ? step.nestId : null;
+        actions.push(
+          ...planned.map((action) =>
+            nestId && (action.action === "trash" || action.action === "restore")
+              ? { ...action, nestId }
+              : action,
+          ),
+        );
       }
       return actions;
     },
@@ -242,10 +275,17 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
   },
 };
 
+/** The context in the Nest that holds the step's record: for a move, the one it went to. */
+function stepContext<C extends PlanContext>(step: UndoStep, context: C): C {
+  if (step.action === "retitle") return context;
+  const nestId = step.action === "move" ? step.toNestId : step.nestId;
+  return { ...context, nestRoot: nestRootIn(context, nestId) };
+}
+
 /** The change an undo's step made, by its ID. */
 async function stepChange(step: UndoStep, context: PlanContext): Promise<Change> {
   const change = await findChange(context.nestRoot, step.id);
-  if (!change) {
+  if (!change || change.kind === "moved-out") {
     throw new UndoError("changed", undoText.changed(step.action === "move" ? step.to : step.path));
   }
   return change;
@@ -332,19 +372,21 @@ export async function runAction(
   beforeMove: (transferId: string) => Promise<void>,
 ): Promise<UndoStep> {
   const options = { authority: context.authority, now: context.now };
+  // Only the undo of a move between Nests names the Nest.
+  const inNest = "nestId" in action && action.nestId ? { nestId: action.nestId } : {};
   if (action.action === "trash") {
-    const entry = await moveToTrash(
-      context.nestRoot,
-      absolute(context.nestRoot, action.path),
-      options,
-    ).catch((error: unknown) => {
-      throw refusal(error);
-    });
-    return { action: "trash", id: entry.id, path: entry.path };
+    const nestRoot = nestRootIn(context, action.nestId);
+    const entry = await moveToTrash(nestRoot, absolute(nestRoot, action.path), options).catch(
+      (error: unknown) => {
+        throw refusal(error);
+      },
+    );
+    return { action: "trash", id: entry.id, path: entry.path, ...inNest };
   }
   if (action.action === "restore") {
     // A taken name is refused, never kept beside or replaced.
-    const result = await restoreTrashEntry(context.nestRoot, action.entryId, options).catch(
+    const nestRoot = nestRootIn(context, action.nestId);
+    const result = await restoreTrashEntry(nestRoot, action.entryId, options).catch(
       (error: unknown) => {
         throw refusal(error);
       },
@@ -355,7 +397,7 @@ export async function runAction(
         undoText.refused(`\`${result.path}\` is back, but Nido couldn't save its record.`),
       );
     }
-    return { action: "restore", id: result.changeId, path: result.path };
+    return { action: "restore", id: result.changeId, path: result.path, ...inNest };
   }
   if (action.action === "retitle") {
     const { title, name } = action;
@@ -369,16 +411,20 @@ export async function runAction(
   return move(context, action, beforeMove);
 }
 
-/** Moves the item at `from` to `to`, as `nido move` does, links updated again. */
+/**
+ * Moves the item at `from` to `to`, as `nido move` does, links updated again. Between Nests, the
+ * move's transaction and its main record are in the Nest it goes to.
+ */
 async function move(
   context: UndoContext,
-  { from, to, retitle }: Extract<UndoAction, { action: "move" }>,
+  { from, to, fromNestId, toNestId, retitle }: Extract<UndoAction, { action: "move" }>,
   beforeMove: (transferId: string) => Promise<void>,
 ): Promise<UndoStep> {
-  const source = absolute(context.nestRoot, from);
+  const source = absolute(nestRootIn(context, fromNestId), from);
+  const targetRoot = nestRootIn(context, toNestId);
   // Check the old folder name before writing the title so a name conflict leaves the page
   // untouched.
-  if (retitle && (await nodeFileSystem.stat(absolute(context.nestRoot, to)))) {
+  if (retitle && (await nodeFileSystem.stat(absolute(targetRoot, to)))) {
     throw new UndoError("refused", undoText.refused(restoreNameTakenText(to)));
   }
   // Restore the title before moving the folder so the move includes the restored metadata.
@@ -396,7 +442,7 @@ async function move(
     "move",
     dirname(source),
     basename(source),
-    context.nestRoot,
+    targetRoot,
     to,
   ).catch(async (error: unknown) => {
     await putBack();
@@ -419,7 +465,7 @@ async function move(
   }).catch(async (error: unknown) => {
     // If the move may have started, leave it for recovery. Otherwise, restore the title and report
     // the refusal.
-    if (await hasTransferStarted(context.nestRoot, plan.id).catch(() => true)) {
+    if (await hasTransferStarted(targetRoot, plan.id).catch(() => true)) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new UndoMoveStopped(
         plan.id,
@@ -446,5 +492,11 @@ async function move(
     }
     throw new UndoMoveStopped(result.id, message);
   }
-  return { action: "move", id: result.id, from, to };
+  return {
+    action: "move",
+    id: result.id,
+    from,
+    to,
+    ...(fromNestId && toNestId && { fromNestId, toNestId }),
+  };
 }

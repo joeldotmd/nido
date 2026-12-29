@@ -1,9 +1,11 @@
-import { undoChange, UndoError, type UndoStep } from "@nido/core";
+import { resolveHomePath, undoChange, UndoError, type UndoStep } from "@nido/core";
 import { requireNestRoot } from "./content-catalog.js";
 import { command, danger, secondary } from "../ui/style.js";
 
 export type UndoCommandDeps = {
   nestRootPath: string;
+  /** The Home whose Nest list finds the other Nest of a move between Nests. */
+  homePath?: string | null;
   print(line: string): void;
   printError(line: string): void;
   undo?: typeof undoChange;
@@ -32,6 +34,11 @@ export function stepLine(step: UndoStep): string {
   return `Restored \`${step.path}\``;
 }
 
+/** The saved Home, or null when there's none to read: most undos don't need it. */
+export function undoHomePath(): Promise<string | null> {
+  return resolveHomePath({ env: process.env }).catch(() => null);
+}
+
 /**
  * `nido undo <id>`: undoes the change in the current Nest with this ID, through Core's
  * `undoChange`, and says what it did and how to redo it. Refused, it says why and changes nothing.
@@ -41,6 +48,7 @@ export async function runUndoCommand(id: string, deps: UndoCommandDeps): Promise
   try {
     const result = await (deps.undo ?? undoChange)(deps.nestRootPath, id, {
       authority: "local-cli",
+      homePath: deps.homePath ?? null,
     });
     result.steps.forEach((step) => deps.print(stepLine(step)));
     deps.print(undoLine(result.id, "redo it"));
@@ -71,6 +79,7 @@ export async function undoCommand(id: string): Promise<boolean> {
   }
   const success = await runUndoCommand(id, {
     nestRootPath,
+    homePath: await undoHomePath(),
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
   });

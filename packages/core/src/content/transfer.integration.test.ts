@@ -784,7 +784,10 @@ describe("safe content transfer", () => {
 
       const result = await executeContentTransfer(move, approve(move), { fs });
 
-      expect(result).toMatchObject({ status: "complete", undo: null });
+      expect(result).toMatchObject({
+        status: "complete",
+        undo: { nestRootPath: targetNest, fromOtherNest: true, movedFromNest: sourceNest },
+      });
       expect(seen).toEqual(["interrupted", true]);
       const record = await sourceRecord(move.id);
       expect(record).toEqual({
@@ -823,9 +826,12 @@ describe("safe content transfer", () => {
       }
     });
 
-    test("doesn't change what an undo says in either Nest", async () => {
+    test("offers no undo, and refuses it in either Nest, when a Nest had no ID", async () => {
+      await rm(join(sourceNest, ".nido", "nest.json"));
+      await rm(join(targetNest, ".nido", "nest.json"));
       const move = await plan();
-      await executeContentTransfer(move, approve(move));
+      const result = await executeContentTransfer(move, approve(move));
+      expect(result).toMatchObject({ status: "complete", undo: null });
 
       await expect(
         undoChange(sourceNest, move.id, { authority: "local-cli" }),

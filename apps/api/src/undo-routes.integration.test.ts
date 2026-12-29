@@ -675,3 +675,98 @@ describe("undoing a move with Replace", () => {
     }
   });
 });
+
+describe("undoing a move between Nests", () => {
+  let other = "";
+  let otherId = "";
+  let changeId = "";
+
+  beforeEach(async () => {
+    other = join(home, "nests", "two");
+    otherId = createId();
+    const nests = [
+      { id: nestId, slug: "one", path: "nests/one" },
+      { id: otherId, slug: "two", path: "nests/two" },
+    ];
+    await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests }));
+    await mkdir(join(other, ".nido"), { recursive: true });
+    for (const { id, slug, path } of nests) {
+      const metadata = { version: 1, id, displayName: slug, purpose: "personal" };
+      await writeFile(join(home, path, ".nido", "nest.json"), JSON.stringify(metadata));
+    }
+    // The API moves only within a Nest, so this move is the CLI's.
+    const plan = await planContentTransfer("move", nest, "inbox/notes.md", other, "notes.md");
+    const approval = { confirmed: true, planId: plan.id, authority: "local-cli" } as const;
+    expect((await executeContentTransfer(plan, approval)).status).toBe("complete");
+    changeId = plan.id;
+  });
+
+  const inNest = (id: string, method: "GET" | "POST", url: string, payload?: object) =>
+    app.inject({ method, url: `/v1/nests/${id}${url}`, ...(payload && { payload }) });
+
+  async function undoIn(id: string, undoes: string): Promise<UndoAnswer> {
+    const started = await inNest(id, "POST", "/undos", { changeId: undoes });
+    const url = `/undos/${started.json<{ id: string }>().id}`;
+    for (;;) {
+      const answer = (await inNest(id, "GET", url)).json<UndoAnswer>();
+      if (answer.state !== "running") return answer;
+      await Bun.sleep(20);
+    }
+  }
+
+  test("works from either Nest, and an earlier listing of the Nest it left says it's gone", async () => {
+    const listing = await inNest(otherId, "GET", "/items?path=.");
+    const seen = String(listing.headers[MOVE_COUNT_HEADER]);
+
+    const undone = await undoIn(nestId, changeId);
+
+    expect(undone).toMatchObject({
+      state: "complete",
+      steps: [{ from: "notes.md", to: "inbox/notes.md", fromNestId: otherId, toNestId: nestId }],
+    });
+    expect(await text("inbox/notes.md")).toBe("# Notes\n");
+    expect(existsSync(join(other, "notes.md"))).toBe(false);
+    const gone = await inNest(otherId, "POST", "/trash", { path: "notes.md", seen });
+    expect(gone.json<unknown>()).toMatchObject({ error: { code: "item-gone" } });
+    // The other Nest has the same undo.
+    expect((await inNest(otherId, "GET", `/undos/${undone.id}`)).json<UndoAnswer>()).toEqual(
+      undone,
+    );
+
+    expect((await undoIn(otherId, undone.id)).state).toBe("complete");
+    expect(exists("inbox/notes.md")).toBe(false);
+    expect(existsSync(join(other, "notes.md"))).toBe(true);
+  });
+
+  test("runs once when both Nests ask at the same time", async () => {
+    const answers = await Promise.all([undoIn(nestId, changeId), undoIn(otherId, changeId)]);
+
+    expect(answers.map(({ state }) => state).sort()).toEqual(["complete", "failed"]);
+    const failed = answers.find(({ state }) => state === "failed");
+    expect(failed).toMatchObject({ error: { code: "changed" } });
+    expect(await text("inbox/notes.md")).toBe("# Notes\n");
+  });
+
+  test("waits for a change in the other Nest", async () => {
+    const held = await takeNestTurn(other, { kind: "alone" }, { what: "change" });
+    const running = undoIn(nestId, changeId);
+    try {
+      await Bun.sleep(300);
+      expect(exists("inbox/notes.md")).toBe(false);
+    } finally {
+      await held.release();
+    }
+    expect((await running).state).toBe("complete");
+  });
+
+  test("names the other Nest when it can't be found", async () => {
+    await rm(join(other, ".nido", "nest.json"));
+    expect(await undoIn(nestId, changeId)).toMatchObject({
+      state: "failed",
+      error: {
+        code: "other-nest",
+        message: `Unable to move \`notes.md\` back from "two" because that Nest can't be found.`,
+      },
+    });
+  });
+});

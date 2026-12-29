@@ -157,11 +157,12 @@ export type ContentTransferExecutionResult =
       /** Link updates and skipped files across the transfer, including files that stayed in place. */
       links: TransferLinkResult | null;
       /**
-       * The Nest whose `nido undo <id>` undoes it, and whether its source was elsewhere (only a
-       * copy's can be). Null when it can't be undone: a move from another Nest or from outside one,
-       * or a transfer finished by recovery.
+       * The Nest whose `nido undo <id>` undoes it, and whether its source was elsewhere.
+       * `movedFromNest`: the source Nest of a move between Nests, which its undo needs too. Null
+       * when it can't be undone: a move from outside every Nest or between Nests without IDs, or a
+       * transfer finished by recovery.
        */
-      undo: { nestRootPath: string; fromOtherNest: boolean } | null;
+      undo: { nestRootPath: string; fromOtherNest: boolean; movedFromNest?: string } | null;
       replaced?: TrashEntry;
     }
   | { status: "blocked"; conflicts: ContentTransferConflict[]; replaced?: TrashEntry }
@@ -435,8 +436,9 @@ export type TransferAuditRecord = z.infer<typeof TransferAuditRecordSchema>;
 
 /**
  * Both Nests use the same move ID in `.nido/audit/transfers/<id>.json`. The source record has
- * a separate schema so `undoChange` can't mistake it for a local move. It omits edited files
- * because the move leaves files remaining in the source Nest unchanged.
+ * a separate schema so `undoChange` can't mistake it for a local move: it finds the target Nest by
+ * this record and reads the record there. It omits edited files because the move leaves files
+ * remaining in the source Nest unchanged.
  */
 export const TransferSourceRecordSchema = z.object({
   schema: z.literal("nido.transfer-source-audit.v1"),

@@ -372,7 +372,33 @@ describe("a move's link updates", () => {
     ]);
   });
 
-  test("a move from another Nest prints no undo line, since it can't be undone", async () => {
+  test("a move from another Nest names the Nest it went into, when the Home lists both", async () => {
+    const run = async (listed: string[]) => {
+      const output: string[] = [];
+      await runContentTransferCommand("move", "projects/nido", "personal/nido", {
+        rootPath: "/work",
+        sourceCwd: "/personal",
+        print: (line) => output.push(line),
+        printError: (line) => output.push(line),
+        iconMode: "none",
+        nestName: async (rootPath) => (listed.includes(rootPath) ? rootPath.slice(1) : null),
+        plan: async () => movePlanWithLinks(),
+        execute: async () => ({
+          ...complete("move"),
+          undo: { nestRootPath: "/work", fromOtherNest: true, movedFromNest: "/personal" },
+        }),
+      });
+      return output;
+    };
+    const moved = "Moved `projects/nido` to `personal/nido`";
+    expect(await run(["/work", "/personal"])).toEqual([
+      moved,
+      "Run `nido undo transfer-1 --nest work` to undo it.",
+    ]);
+    expect(await run(["/work"])).toEqual([moved]);
+  });
+
+  test("a move that can't be undone prints no undo line", async () => {
     const output: string[] = [];
     const success = await runContentTransferCommand("move", "projects/nido", "personal/nido", {
       rootPath: "/nest",

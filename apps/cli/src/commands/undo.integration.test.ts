@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { listTrash, UndoError } from "@nido/core";
 import {
   buildSampleHome,
@@ -171,4 +171,38 @@ describe("nido undo", () => {
       "Unable to undo `019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f71`: no change in this Nest has this ID.",
     );
   });
+
+  test("a move to another Nest prints a line that undoes it from anywhere, and works in both", async () => {
+    const home = await buildSampleHome(join(root, "two-nests"), { variant: "full" });
+    const [from, to] = home.nests;
+    if (!from || !to) throw new Error("expected two sample Nests");
+    await useTemporaryHome(env, home.homePath);
+    const toName = basename(to.path);
+    const run = (cwd: string, args: string[]) => {
+      const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], {
+        cwd,
+        env: { ...process.env, ...env, NO_COLOR: "1" },
+        stdio: ["ignore", "pipe", "pipe"],
+        encoding: "utf8",
+      });
+      expect([status, stderr]).toEqual([0, ""]);
+      return stdout.trim().split("\n");
+    };
+    await mkdir(join(from.path, "travel"));
+    const pass = join(from.path, "travel/pass.pdf");
+    await writeFile(pass, "boarding pass");
+    const moved = run(root, ["move", pass, "pass.pdf", "--nest", toName]);
+    const line = new RegExp(`^Run \`nido (undo ${ID} --nest ${toName})\` to undo it\\.$`);
+    const printed = line.exec(moved[1] ?? "")?.[1];
+    if (!printed) throw new Error(`no undo line in ${moved.join("\n")}`);
+    expect(existsSync(pass)).toBe(false);
+
+    const undone = run(root, printed.split(" "));
+
+    expect(undone[0]).toBe("Moved `pass.pdf` to `travel/pass.pdf`");
+    expect(existsSync(pass)).toBe(true);
+    run(from.path, ["undo", idIn(undone[1])]);
+    expect(existsSync(pass)).toBe(false);
+    expect(existsSync(join(to.path, "pass.pdf"))).toBe(true);
+  }, 30_000);
 });

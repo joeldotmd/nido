@@ -1,5 +1,7 @@
+import { realpath } from "node:fs/promises";
 import {
   createId,
+  loadRegisteredNests,
   readPathsUndoChanges,
   readUndoResult,
   undoChange,
@@ -14,7 +16,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { createKeptUndos } from "./kept-undos.js";
-import { sendError, thrownAnswer } from "./move-routes.js";
+import { fromNestTop, sendError, thrownAnswer } from "./move-routes.js";
 import type { NestQueue } from "./nest-queue.js";
 import { MOVE_COUNT_HEADER, type PathChange, type PathLog } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
@@ -45,32 +47,61 @@ const undoParamsSchema = {
   properties: { ...nestParamsSchema.properties, id: { type: "string", minLength: 1 } },
 } as const;
 
+/** The Nests a step touches. A step names none unless it undoes a move between Nests. */
+function nestsOf(step: UndoStep | UndoAction, ownId: string): string[] {
+  if (step.action === "retitle") return [ownId];
+  if (step.action !== "move") return [step.nestId ?? ownId];
+  return [...new Set([step.fromNestId ?? ownId, step.toNestId ?? ownId])];
+}
+
 /**
  * Record moves as `moved` and moves to trash as `gone`. Restoring an item or reverting a title
- * leaves existing paths valid.
+ * leaves existing paths valid. An item moved to another Nest is `gone` from the one it left, and
+ * leaves the paths in the other valid.
  */
-function stepChanges(step: UndoStep): PathChange[] {
-  if (step.action === "move") return [{ kind: "moved", from: step.from, to: step.to }];
+function stepChanges(step: UndoStep, nestId: string): PathChange[] {
+  if (step.action === "move") {
+    if (step.fromNestId === step.toNestId) return [{ kind: "moved", from: step.from, to: step.to }];
+    return step.fromNestId === nestId ? [{ kind: "gone", paths: [step.from] }] : [];
+  }
   return step.action === "trash" ? [{ kind: "gone", paths: [step.path] }] : [];
 }
 
 /**
  * A listing may have shown a partial copy at the destination. After rollback, mark only that path
  * as gone. If the move stopped partway, either path may have changed. A refusal before the move
- * starts leaves both paths valid.
+ * starts leaves both paths valid. Between Nests, each Nest has only one of the two paths.
  */
-function failedStepChanges(action: UndoAction, error: unknown): PathChange[] {
+function failedStepChanges(action: UndoAction, nestId: string, error: unknown): PathChange[] {
   if (action.action !== "move") return [];
   const ended = error instanceof UndoError ? error.moveEnded : "stopped";
-  if (ended === "rolled-back") return [{ kind: "gone", paths: [action.to] }];
-  return ended === "stopped" ? [{ kind: "unsure", paths: [action.from, action.to] }] : [];
+  const isBetween = action.fromNestId !== action.toNestId;
+  const from = !isBetween || action.fromNestId === nestId ? [action.from] : [];
+  const to = !isBetween || action.toNestId === nestId ? [action.to] : [];
+  if (ended === "rolled-back") return to.length > 0 ? [{ kind: "gone", paths: to }] : [];
+  return ended === "stopped" ? [{ kind: "unsure", paths: [...from, ...to] }] : [];
 }
 
-function failedAnswer(nest: RegisteredNest, id: string, error: unknown): UndoAnswer {
-  const answer = { id, state: "failed" as const, error: thrownAnswer(nest, error) };
-  return error instanceof UndoError && error.partial
-    ? { ...answer, steps: error.partial.steps }
+function failedAnswer(
+  nest: RegisteredNest,
+  other: RegisteredNest | null,
+  id: string,
+  thrown: unknown,
+): UndoAnswer {
+  const error = thrownAnswer(nest, thrown);
+  if (other && error.message !== undefined) error.message = fromNestTop(other, error.message);
+  const answer = { id, state: "failed" as const, error };
+  return thrown instanceof UndoError && thrown.partial
+    ? { ...answer, steps: thrown.partial.steps }
     : answer;
+}
+
+/** The registered Nest with this ID, and whether its real folder sorts before `nest`'s. */
+async function otherNest(homePath: string, nest: RegisteredNest, id: string) {
+  const other = (await loadRegisteredNests(homePath)).find((entry) => entry.id === id);
+  if (!other) return null;
+  const [own, others] = await Promise.all([realpath(nest.rootPath), realpath(other.rootPath)]);
+  return { nest: other, isFirst: others < own };
 }
 
 /**
@@ -94,40 +125,58 @@ export async function registerUndoRoutes(
         // the paths are unknown. An empty list would skip that wait.
         // A folder can reappear before the undo finishes. Make uploads into that folder wait too,
         // since a new file could interrupt the undo.
-        const affected = await readPathsUndoChanges(nest.rootPath, changeId).catch(() => null);
+        const affected = await readPathsUndoChanges(nest.rootPath, changeId, homePath).catch(
+          () => null,
+        );
+        // A move between Nests changes both, so it waits for its turn in each.
+        const other =
+          affected?.other &&
+          (await otherNest(homePath, nest, affected.other.nestId).catch(() => null));
+        const paths = affected?.paths;
+        const inTurn = <T>(task: () => Promise<T>): Promise<T> => {
+          if (!other || !affected?.other) return moves.run(nest.id, task, paths);
+          const own = { nestId: nest.id, paths: affected.paths };
+          return moves.runInBoth(
+            other.isFirst ? [affected.other, own] : [own, affected.other],
+            task,
+          );
+        };
         const id = createId();
         const kept = undos.start(nest.id, id);
-        void moves
-          .run(
-            nest.id,
-            async () => {
-              const result = await undo(nest.rootPath, changeId, {
-                authority: "local-api",
-                id,
-                onMove: (moveId) => {
-                  kept.moveId = moveId;
-                },
-                // Log each step separately. A list read during a restore must distinguish the
-                // restored item from the one that just moved away.
-                aroundStep: async (action, run) => {
-                  const { value: step } = await counts.during(nest.id, run, {
-                    after: () => idMaps.forget(nest.id),
-                    changes: stepChanges,
-                    failed: (error) => failedStepChanges(action, error),
-                  });
-                  kept.moveId = null;
-                  return step;
-                },
-              });
-              // Capture the move count before the next queued change can advance it.
-              return { result, label: counts.label(nest.id) };
+        void inTurn(async () => {
+          const result = await undo(nest.rootPath, changeId, {
+            authority: "local-api",
+            homePath,
+            id,
+            onMove: (moveId) => {
+              kept.moveId = moveId;
             },
-            affected ?? undefined,
-          )
-          .then(
-            ({ result, label }) => undos.end(kept, { state: "complete", ...result }, label),
-            (error: unknown) => undos.end(kept, failedAnswer(nest, id, error)),
-          );
+            // Log each step separately. A list read during a restore must distinguish the
+            // restored item from the one that just moved away.
+            aroundStep: async (action, run) => {
+              const logged = nestsOf(action, nest.id).reduce(
+                (task, nestId) => async () => {
+                  const { value } = await counts.during(nestId, task, {
+                    after: () => idMaps.forget(nestId),
+                    changes: (step) => stepChanges(step, nestId),
+                    failed: (error) => failedStepChanges(action, nestId, error),
+                  });
+                  return value;
+                },
+                run,
+              );
+              const step = await logged();
+              kept.moveId = null;
+              return step;
+            },
+          });
+          // Capture the move count before the next queued change can advance it.
+          return { result, label: counts.label(nest.id) };
+        }).then(
+          ({ result, label }) => undos.end(kept, { state: "complete", ...result }, label),
+          (error: unknown) =>
+            undos.end(kept, failedAnswer(nest, other ? other.nest : null, id, error)),
+        );
         const started: UndoStarted = { id };
         return reply.code(202).send(started);
       }),

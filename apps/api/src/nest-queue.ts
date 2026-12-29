@@ -76,6 +76,38 @@ export class NestQueue {
     return this.#add(nestId, () => ({ kind: "alone", paths: hint() }), "change", task);
   }
 
+  /**
+   * Run a change that moves something between two Nests, alone in both. Pass the Nests in the order
+   * of their real folders, as `withNestTurns` takes them, so two changes in opposite directions
+   * can't wait for each other.
+   */
+  async runInBoth<T>(
+    [first, second]: readonly [NestPaths, NestPaths],
+    task: () => Promise<T>,
+  ): Promise<T> {
+    // The second turn is asked for outside the first one's task: Core refuses a turn inside another.
+    let release = () => {};
+    const ended = new Promise<void>((done) => (release = done));
+    let firstRun: Promise<void> | undefined;
+    await new Promise<void>((started, failed) => {
+      firstRun = this.run(
+        first.nestId,
+        () => {
+          started();
+          return ended;
+        },
+        first.paths,
+      );
+      firstRun.catch(failed);
+    });
+    try {
+      return await this.run(second.nestId, task, second.paths);
+    } finally {
+      release();
+      await firstRun;
+    }
+  }
+
   /** Run saves and item creation concurrently while no move is running. */
   share<T>(nestId: string, task: () => Promise<T>): Promise<T> {
     return this.#add(nestId, () => ({ kind: "together" }), "save", task);
@@ -225,6 +257,9 @@ export class NestQueue {
     }
   }
 }
+
+/** A Nest and the paths in it that a change moves or removes. */
+type NestPaths = { nestId: string; paths: readonly string[] };
 
 type Queued = QueuedNestTurn & { task: Task };
 

@@ -211,18 +211,19 @@ async function recoverCommand(
 }
 
 /**
- * How to undo a transfer that's done, if it can be: a copy from another Nest is undone in the Nest
- * it went into, so the line names it with `--nest`. A move from another Nest can't be undone, so
- * nothing is printed.
+ * How to undo a transfer that's done, if it can be. The record of one from another Nest is in the
+ * Nest it went into, so the line names that Nest with `--nest`. A move between Nests is undone only
+ * when the saved Home lists both, so otherwise nothing is printed.
  */
 async function printUndo(
   result: Extract<ContentTransferExecutionResult, { status: "complete" }>,
   deps: TransferResultDeps,
 ): Promise<void> {
   if (!result.undo) return;
-  const nest = result.undo.fromOtherNest
-    ? await (deps.nestName ?? savedHomeNestName)(result.undo.nestRootPath)
-    : null;
+  const { nestRootPath, fromOtherNest, movedFromNest } = result.undo;
+  const nestName = deps.nestName ?? savedHomeNestName;
+  const nest = fromOtherNest ? await nestName(nestRootPath) : null;
+  if (movedFromNest && (!nest || !(await nestName(movedFromNest)))) return;
   deps.print(undoLine(result.id, "undo it", nest));
 }
 

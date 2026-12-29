@@ -538,6 +538,7 @@ describe("undoChange", () => {
       ],
       done: [{ action: "move", id: back.id, from: "archive/notes.md", to: "inbox/notes.md" }],
       pendingTransferId: null,
+      otherNest: null,
       runner: null,
     };
     await mkdir(join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR), { recursive: true });
@@ -609,6 +610,7 @@ describe("undoChange", () => {
       actions: [{ action: "move", from: "archive/plan.md", to: "inbox/plan.md" }],
       done: [],
       pendingTransferId: plan.id,
+      otherNest: null,
       runner: null,
     };
     await mkdir(join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR), { recursive: true });
@@ -666,17 +668,15 @@ describe("undoChange", () => {
 
   test("uses the supplied undo ID and lists both paths for undo and redo after a move with Replace", async () => {
     const moved = await transfer("move", "inbox/notes.md", "archive/notes.md", "replace");
-    expect(await readPathsUndoChanges(nest, moved.id)).toEqual([
-      "archive/notes.md",
-      "inbox/notes.md",
-    ]);
+    const paths = ["archive/notes.md", "inbox/notes.md"];
+    expect(await readPathsUndoChanges(nest, moved.id)).toEqual({ paths, other: null });
     const id = createId();
     expect(await readPathsUndoChanges(nest, id)).toBeNull();
 
     expect((await undoChange(nest, moved.id, { ...byCli, id })).id).toBe(id);
 
     // Redo sends the restored item to trash before moving the other item back to the destination.
-    expect(await readPathsUndoChanges(nest, id)).toEqual(["archive/notes.md", "inbox/notes.md"]);
+    expect(await readPathsUndoChanges(nest, id)).toEqual({ paths, other: null });
   });
 
   test("records the move ID before execution so recovery can start a pending move", async () => {
@@ -811,7 +811,7 @@ describe("undoChange", () => {
 
     const deleted = await refusal(undoChange(nest, DELETE_ID, byCli));
     expect(deleted.code).toBe("deleted");
-    expect(await readPathsUndoChanges(nest, DELETE_ID)).toEqual([]);
+    expect(await readPathsUndoChanges(nest, DELETE_ID)).toEqual({ paths: [], other: null });
     expect(deleted.message).toBe(
       "Unable to undo: `inbox/plan.md` was deleted for good, so there's nothing to bring back.",
     );

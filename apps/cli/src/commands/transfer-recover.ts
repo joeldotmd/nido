@@ -11,12 +11,14 @@ import {
 import { formatHistoryTimestamp, requireNestRoot } from "./content-catalog.js";
 import { formatCliPath } from "./content-format.js";
 import { field, printExecutionResult, type TransferResultDeps } from "./content-transfer.js";
-import { recoverLine, stepLine, undoLine } from "./undo.js";
+import { recoverLine, stepLine, undoHomePath, undoLine } from "./undo.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { command, danger, heading, secondary, successStrong } from "../ui/style.js";
 
 type RecoverCommandDeps = TransferResultDeps & {
   nestRootPath: string;
+  /** The Home whose Nest list finds the other Nest of an undo between Nests. */
+  homePath?: string | null;
   timeZone?: string;
   list?: typeof listUnfinishedTransfers;
   recover?: typeof recoverContentTransfer;
@@ -136,6 +138,7 @@ async function finishUndo(id: string, deps: RecoverCommandDeps): Promise<boolean
   try {
     const result = await (deps.recoverUndo ?? recoverUndo)(deps.nestRootPath, id, {
       authority: "local-cli",
+      homePath: deps.homePath ?? null,
     });
     if (!result) return false;
     result.steps.forEach((step) => deps.print(stepLine(step)));
@@ -163,6 +166,7 @@ export async function transferRecover(
   }
   const success = await runRecoverCommand(id, {
     nestRootPath,
+    homePath: await undoHomePath(),
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
     iconMode,

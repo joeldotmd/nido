@@ -12,6 +12,12 @@ export const undoText = {
   notInTrash: (path: string) => `Unable to undo: \`${path}\` is no longer in the trash.`,
   otherNest: (path: string) =>
     `Unable to undo: \`${path}\` came from another Nest or from outside one. Move it back by hand.`,
+  /** The item came from the Nest `name`, which is gone. */
+  missingNestTo: (path: string, name: string) =>
+    `Unable to move \`${path}\` back to "${name}" because that Nest can't be found.`,
+  /** The item went to the Nest `name`, which is gone. */
+  missingNestFrom: (path: string, name: string) =>
+    `Unable to move \`${path}\` back from "${name}" because that Nest can't be found.`,
   rolledBack: (path: string) =>
     `Unable to undo: the change to \`${path}\` was rolled back, so nothing changed.`,
   unfinished: (path: string) =>
