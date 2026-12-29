@@ -67,6 +67,41 @@ const nulList = (paths: string[]) => (paths.length > 0 ? `${paths.join("\0")}\0`
 const splitNul = (output: Buffer) => output.toString("utf8").split("\0").filter(Boolean);
 const text = (output: Buffer) => output.toString("utf8").trim();
 
+/** A path as Git prints it in an error: other control characters than tab and newline become `?`. */
+function shownByGit(path: string): string {
+  return path.replace(/\p{Cc}/gu, (character) =>
+    character === "\t" || character === "\n" || character > "\x7f" ? character : "?",
+  );
+}
+
+/**
+ * The file Git stopped at because it can't be read, as Git prints it. Null when Git couldn't write
+ * the history or stopped for another reason.
+ */
+function unreadablePath(stderr: string): string | null {
+  if (/No space left on device|Disk quota exceeded/.test(stderr)) return null;
+  // Git reads files from 512 MB in another way, with an error of its own.
+  const big = /^fatal: failed to read (?:\d+ bytes )?from '([\s\S]+)'(?:: [^']*)?\n$/m.exec(stderr);
+  if (big) return big[1] ?? null;
+  // Git says this both when it can't write the object and when it can't read the file to the end.
+  const unwritten = /failed to insert into database/.test(stderr);
+  if (unwritten && !/^error: (?:read error|short read) while indexing /m.test(stderr)) return null;
+  const marker = "fatal: Unable to process path ";
+  const start = stderr.lastIndexOf(marker);
+  return start < 0 ? null : stderr.slice(start + marker.length).replace(/\n$/, "");
+}
+
+/**
+ * Git leaves an unfinished pack behind when it can't read a big file to the end. Without this, each
+ * save would add one. The history lock is held, so no other Git is writing one.
+ */
+async function removeUnfinishedPacks(gitDir: string): Promise<void> {
+  const folder = join(gitDir, "objects", "pack");
+  for (const name of await readdir(folder).catch(() => [])) {
+    if (name.startsWith("tmp_pack_")) await rm(join(folder, name), { force: true });
+  }
+}
+
 type GitTarget = { gitDir: string; workTree: string; indexFile: string };
 
 /**
@@ -111,14 +146,18 @@ async function hashPaths(
       runs.unshift(rest);
       continue;
     }
-    const marker = "fatal: Unable to process path ";
-    const start = result.stderr.lastIndexOf(marker);
-    const path = start < 0 ? null : result.stderr.slice(start + marker.length).replace(/\n$/, "");
-    const index = batch.findIndex((entry) => entry.path === path);
-    // Stop the save if Git can't write the history. The source file may be readable.
-    const storage = /failed to insert into database|No space left on device|Disk quota exceeded/;
-    if (index < 0 || storage.test(result.stderr)) {
+    const shown = unreadablePath(result.stderr);
+    const isShown = (entry: { path: string }) => shownByGit(entry.path) === shown;
+    const index = batch.findIndex(isShown);
+    if (shown === null || index < 0) {
       throw new GitCommandError("update-index", result.exitCode, result.stderr, WRITE_TIMEOUT_MS);
+    }
+    await removeUnfinishedPacks(at.gitDir);
+    // Git can show two names alike. Hash them in separate batches to learn which one it means.
+    const second = batch.findIndex((entry, place) => place > index && isShown(entry));
+    if (second > 0) {
+      runs.unshift(batch.slice(0, second), [...batch.slice(second), ...rest]);
+      continue;
     }
     failed.push(batch[index]?.path ?? "");
     runs.unshift(batch.slice(0, index), [...batch.slice(index + 1), ...rest]);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
@@ -507,5 +508,70 @@ describe("saveSnapshot", () => {
       "refs/heads/main",
       "refs/heads",
     ]);
+  });
+
+  // Files Linux opens but fails to read: `speed` like a bad sector, `mtu` with fewer bytes than
+  // its size, like a file cut short during the read.
+  const network = "sys/devices/virtual/net/lo";
+  test.skipIf(!existsSync(`/${network}/speed`)).each([
+    ["speed", "512m"],
+    ["mtu", "512m"],
+    // From this size, Git reads a file in another way and fails with other words.
+    ["speed", "1"],
+    ["mtu", "1"],
+  ])(
+    "saves the other files when reading %s stops partway, with big files from %s",
+    async (name, big) => {
+      await git.run(["config", "core.bigFileThreshold", big], { gitDir: history.gitDir });
+      await writeTestFile(workTree, "a.md", "a\n");
+      await writeTestFile(workTree, "z.md", "z\n");
+      const good = [join(workTree, "a.md"), join(workTree, "z.md")].map((path) => path.slice(1));
+      const bad = `${network}/${name}`;
+      const list = await listTestFiles("/", good[0] ?? "", bad, good[1] ?? "");
+      const describeAnywhere = (path: string) => describeTestFile("/", path);
+      const saved = await saveSnapshot(input(list, { workTree: "/", describe: describeAnywhere }));
+      expect(saved).toMatchObject({
+        status: "saved",
+        warnings: [{ path: bad, reason: "unreadable" }],
+      });
+      expect(await show(good[0] ?? "")).toBe("a\n");
+      expect(await show(good[1] ?? "")).toBe("z\n");
+      const packs = await readdir(join(history.gitDir, "objects", "pack")).catch(() => []);
+      expect(packs.filter((file) => file.startsWith("tmp_"))).toEqual([]);
+    },
+  );
+
+  test.skipIf(!canLockFolders)(
+    "warns about the right unreadable file when Git prints two names alike",
+    async () => {
+      const names = ["Icon\r", "Icon?", "Icon\u0001", "tab\t.md", "z.md"];
+      for (const name of names) await writeTestFile(workTree, name, `${name}\n`);
+      const closed = ["Icon\u0001", "tab\t.md"];
+      for (const name of closed) await chmod(join(workTree, name), 0o000);
+      const saved = await saveSnapshot(input(await wanted(...names)));
+      expect(saved).toMatchObject({
+        status: "saved",
+        warnings: closed.map((path) => ({ path, reason: "unreadable" as const })),
+      });
+      for (const name of ["Icon\r", "Icon?", "z.md"]) expect(await show(name)).toBe(`${name}\n`);
+    },
+  );
+
+  test("stops when the disk is full, also after a file that can't be read", async () => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    const stderr = [
+      "error: read error while indexing a.md: Input/output error",
+      "error: unable to write file: No space left on device",
+      "fatal: Unable to process path a.md\n",
+    ].join("\n");
+    const full: GitRunner = {
+      program: git.program,
+      run: async (args, options) =>
+        args[0] === "update-index"
+          ? { exitCode: 128, stdout: Buffer.alloc(0), stderr }
+          : git.run(args, options),
+    };
+    const error = await rejection(saveSnapshot(input(await wanted("a.md"), { git: full })));
+    expect(error).toMatchObject({ code: "storage-full" });
   });
 });
