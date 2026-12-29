@@ -188,7 +188,8 @@ type CollectionSettingsRoutesOptions = {
  * POST /v1/nests/:nestId/items/collection/change edits fields and views.
  * Send the page folder path and revision. On 409 send-start-text, retry
  * with the original page text. A 422 response gives the reason Core refused
- * the settings change.
+ * the settings change. To follow moves, pass the `nido-move-count` value
+ * that came with this path in `seen`.
  *
  * Renaming or removing a field updates items visible under the Web app's
  * hidden-file settings. On 409 items-read-only, retry with saveAnyway
@@ -299,10 +300,13 @@ export async function registerCollectionSettingsRoutes(
     },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const { body } = request;
         let label = "";
         const answer = await moves.share(nest.id, async (): Promise<CollectionChangeAnswer> => {
           label = counts.label(nest.id);
+          // Use the current path for the entire change, including assigning a page ID and updating
+          // Collection blocks on other pages.
+          const { path, seen } = request.body;
+          const body = { ...request.body, path: counts.follow(nest.id, path, seen) };
           const { outcome, blocks } = await queuedAtPath(pageQueue, nest, body.path, async () => {
             const outcome = await change(nest, body);
             return {

@@ -107,6 +107,11 @@ const READS: (Row & { shows: (answer: { body: string }) => unknown })[] = [
     shows: (answer) => (JSON.parse(answer.body) as { kind: string }).kind,
   },
   {
+    name: "fields",
+    request: (at, seen) => get("/items/fields", query(at(), seen)),
+    shows: (answer) => (JSON.parse(answer.body) as { revision: string }).revision,
+  },
+  {
     name: "upload clashes",
     request: (at, seen) =>
       post("/uploads/clashes", {
@@ -148,6 +153,31 @@ const WRITES: Row[] = [
   {
     name: "delete",
     request: (at, seen) => post("/items/delete", { path: at("note.txt"), seen, confirmed: true }),
+  },
+  {
+    name: "field value",
+    request: (at, seen) =>
+      post("/items/fields/value", { path: at(), seen, revision: "r", name: "due", value: null }),
+  },
+  {
+    name: "field change",
+    request: (at, seen) =>
+      post("/items/fields/change", {
+        path: at(),
+        seen,
+        revision: "r",
+        change: { kind: "add", name: "due", type: "date" },
+      }),
+  },
+  {
+    name: "Collection change",
+    request: (at, seen) =>
+      post("/items/collection/change", {
+        path: at(),
+        seen,
+        revision: "r",
+        change: { kind: "add-view", view: { name: "Table", layout: "table" } },
+      }),
   },
 ];
 
