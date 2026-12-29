@@ -175,8 +175,9 @@ function closesToItsBar(position: SidePanelPosition): Story["play"] {
     await expect(open).toHaveFocus();
     await expect(open.getBoundingClientRect()).toEqual(at);
     const bar = canvasElement.querySelector(`[data-panel-bar="${position}"]`)!;
+    // With reduced motion every change still takes 1ms, so the panel's border goes a moment later.
+    await waitFor(() => expect(bar.getBoundingClientRect().width).toBe(48));
     const box = bar.getBoundingClientRect();
-    await expect(box.width).toBe(48);
     await expect(position === "left" ? box.left : box.right).toBe(
       position === "left" ? 0 : canvasElement.ownerDocument.body.clientWidth,
     );

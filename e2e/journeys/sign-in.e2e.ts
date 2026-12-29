@@ -140,7 +140,7 @@ test("blocks shortcuts even without focus until another tab signs in", async ({
   const second = await context.newPage();
   await second.goto(`${nido.webUrl}${nido.nestPath}/trash`);
   await expect(second.getByRole("heading", { name: "Trash" }).first()).toBeVisible();
-  const tabs = second.getByRole("tab");
+  const tabs = second.getByRole("tablist", { name: "Open tabs" }).getByRole("tab");
   const openTabs = await tabs.count();
   expect(openTabs).toBeGreaterThan(0);
 
