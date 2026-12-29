@@ -45,7 +45,7 @@ function LineLink({
         // Keep keyboard focus on the link while the server processes Undo.
         aria-disabled={disabled || undefined}
         // Extend most of the touch area below the link to avoid the bubble.
-        className="text-link focus-visible:ring-ring rounded-control-sm relative underline underline-offset-4 outline-none after:absolute after:-top-1 after:-bottom-6 after:left-1/2 after:w-full after:min-w-11 after:-translate-x-1/2 focus-visible:ring-2 aria-disabled:opacity-(--opacity-dimmed-control)"
+        className="text-link focus-visible:ring-ring rounded-control-sm relative underline-offset-4 outline-none after:absolute after:-top-1 after:-bottom-6 after:left-1/2 after:w-full after:min-w-11 after:-translate-x-1/2 hover:underline focus-visible:ring-(length:--focus-ring-width) aria-disabled:opacity-(--opacity-dimmed-control)"
         onClick={() => {
           if (!disabled) onClick();
         }}

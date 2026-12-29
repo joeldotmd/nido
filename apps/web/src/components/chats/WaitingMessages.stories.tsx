@@ -105,8 +105,16 @@ export const LinksByKeyboard: Story = {
   play: async ({ canvasElement, args }) => {
     const message = within(bubble(canvasElement));
     while (document.activeElement !== bubble(canvasElement)) await userEvent.tab();
+    const undo = message.getByRole("button", { name: "Undo" });
+    const look = () => [
+      getComputedStyle(undo).textDecorationLine,
+      getComputedStyle(undo).boxShadow,
+    ];
+    const [line, ring] = look();
+    await expect(line).toBe("none");
     await userEvent.tab();
-    await expect(message.getByRole("button", { name: "Undo" })).toHaveFocus();
+    await expect(undo).toHaveFocus();
+    await expect(look()[1]).not.toBe(ring);
     await userEvent.keyboard("{Enter}");
     await expect(args.onUndo).toHaveBeenCalledWith(messages[0]);
     await userEvent.tab();

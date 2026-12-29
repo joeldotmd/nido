@@ -276,8 +276,7 @@ const notFixedYet: Allowed[] = [
   {
     file: `${chats}/WaitingMessages.tsx`,
     found: "ring-2",
-    times: 2,
-    why: "Focus rings around a waiting message in Chats and its Undo and Send now links.",
+    why: "Focus ring around a waiting message in Chats.",
   },
 ];
 
