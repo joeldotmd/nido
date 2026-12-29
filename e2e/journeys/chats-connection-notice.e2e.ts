@@ -66,9 +66,13 @@ test("the connection notice stays above the message box and Close hides it until
   await expect(settings).toBeHidden();
   await expect(notice).toHaveCount(0);
 
-  const answered = page.waitForResponse((response) => response.ok(), { timeout: 60_000 });
+  // The app loads the Home again only once it has reconnected. An event stream can answer earlier.
+  const reconnected = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/v1/home" && response.ok(),
+    { timeout: 60_000 },
+  );
   await nido.startApi();
-  await answered;
+  await reconnected;
   await nido.stopApi();
   await expect(notice).toBeVisible({ timeout: 30_000 });
   // Reconnecting removes Close while it has focus. The message box should get focus.
