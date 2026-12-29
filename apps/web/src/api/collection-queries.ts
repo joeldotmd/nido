@@ -23,6 +23,7 @@ import type {
 import { isRecord } from "@nido/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { parentPath } from "@/lib/nest-path";
+import { markPosition, positionOf } from "./answer-positions";
 import { apiGetLabelled } from "./api-client";
 import { isString } from "./api-guards";
 import { keepReadings, nestPath, readItems } from "./content-queries";
@@ -215,7 +216,7 @@ function viewRunOf(answer: CollectionAnswer): CollectionRun {
       value,
     })),
   }));
-  return { ...answer, run: { ...answer.run, items } };
+  return markPosition({ ...answer, run: { ...answer.run, items } }, positionOf(answer));
 }
 
 const isSkippedItem = (value: unknown): value is SkippedItem =>

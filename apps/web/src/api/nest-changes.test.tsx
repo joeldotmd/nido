@@ -8,12 +8,14 @@ import { SettingsContext } from "@/settings/settings-context";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
+import { markPosition } from "./answer-positions";
 import { apiConnection } from "./api-connection";
 import { collectionKeys } from "./collection-queries";
 import { contentKeys } from "./content-queries";
 import { DataSourceProvider } from "./data-source";
 import { isStaleAfter, useNestChanges, useSettingsChanges } from "./nest-changes";
 import { pageFieldKeys } from "./page-field-queries";
+import { createNidoQueryClient } from "./query-client";
 
 const nestId = "0192f0e0-0000-7000-8000-000000000001";
 
@@ -220,7 +222,7 @@ describe("useNestChanges", () => {
 
   beforeEach(() => {
     vi.stubGlobal("EventSource", FakeEventSource);
-    queryClient = new QueryClient();
+    queryClient = createNidoQueryClient();
   });
 
   /** Reads every answer in `keys`, as the page would after the stream opens. */
@@ -246,6 +248,12 @@ describe("useNestChanges", () => {
         </QueryClientProvider>
       ),
     });
+  }
+
+  /** Simulates the browser opening the connection and the API sending `start` at `position`. */
+  async function start(position = "api:5") {
+    await emit("open", "");
+    await emit("start", { position });
   }
 
   const invalidated = () =>
@@ -319,7 +327,7 @@ describe("useNestChanges", () => {
 
   it("reports the connection, and reloads nothing when the browser resumes the stream", async () => {
     follow();
-    await emit("open", "");
+    await start();
     load();
     act(() => FakeEventSource.instances[0]?.fail(0));
     expect(apiConnection.getState()).toBe("unreachable");
@@ -336,7 +344,7 @@ describe("useNestChanges", () => {
       act(() => FakeEventSource.instances[0]?.fail(2));
       act(() => vi.advanceTimersByTime(1_000));
       expect(FakeEventSource.instances).toHaveLength(2);
-      await emit("open", "");
+      await start();
       expect(invalidated()).toHaveLength(Object.keys(keys).length - 2);
     } finally {
       vi.useRealTimers();
@@ -350,7 +358,7 @@ describe("useNestChanges", () => {
 
     visibility.mockReturnValue("visible");
     act(() => document.dispatchEvent(new Event("visibilitychange")));
-    await emit("open", "");
+    await start();
     load();
     expect(invalidated()).toEqual([]);
 
@@ -360,7 +368,7 @@ describe("useNestChanges", () => {
     visibility.mockReturnValue("visible");
     act(() => document.dispatchEvent(new Event("visibilitychange")));
     expect(FakeEventSource.instances).toHaveLength(2);
-    await emit("open", "");
+    await start();
     expect(invalidated()).toHaveLength(Object.keys(keys).length - 2);
   });
 
@@ -369,41 +377,78 @@ describe("useNestChanges", () => {
     // change made in between would otherwise go unseen.
     follow();
     load();
-    await emit("open", "");
+    await start();
     expect(invalidated()).toHaveLength(Object.keys(keys).length - 2);
   });
 
-  it("reads again an answer whose first read was still running when the stream opened", async () => {
+  it("refreshes results with older or missing positions and results from another API process", async () => {
     follow();
-    const answers: Array<(value: string) => void> = [];
+    load();
+    const read = (key: readonly unknown[], position: string | null) =>
+      queryClient.setQueryData(key, markPosition({}, position));
+    read(keys.details, null);
+    read(keys.listing, "api:5");
+    read(keys.projects, "api:12");
+    read(keys.top, "api:4");
+    read(keys.text, "another-api:9");
+    await start("api:5");
+    const kept = ["listing", "projects", "otherNest", "nests"];
+    expect(invalidated()).toEqual(Object.keys(keys).filter((name) => !kept.includes(name)));
+  });
+
+  it("skips the refresh when all results except the Nest details have the starting position", async () => {
+    follow();
+    for (const [name, key] of Object.entries(keys)) {
+      queryClient.setQueryData(key, markPosition({}, name === "details" ? null : "api:5"));
+    }
+    await start("api:5");
+    expect(invalidated()).toEqual([]);
+  });
+
+  it.each([
+    ["keeps", "api:5", 1],
+    ["shows and then refreshes", "api:4", 2],
+  ])("%s an answer still on its way at the start, stamped %s", async (_, position, reads) => {
+    follow();
+    const answers: Array<(value: object) => void> = [];
     const observer = new QueryObserver(queryClient, {
       queryKey: keys.listing,
-      queryFn: () => new Promise<string>((resolve) => answers.push(resolve)),
+      queryFn: () => new Promise<object>((resolve) => answers.push(resolve)),
     });
     const unsubscribe = observer.subscribe(() => {});
+    await start("api:5");
     expect(answers).toHaveLength(1);
 
-    await emit("open", "");
-    expect(answers).toHaveLength(2);
-    // The first read may have read the files before the API watched them, so it's never shown.
-    await act(async () => answers[0]?.("before"));
-    expect(queryClient.getQueryData(keys.listing)).toBeUndefined();
-    await act(async () => answers[1]?.("after"));
-    expect(queryClient.getQueryData(keys.listing)).toBe("after");
+    await act(async () => answers[0]?.(markPosition({ read: 1 }, position)));
+    expect(queryClient.getQueryData(keys.listing)).toEqual({ read: 1 });
+    await vi.waitFor(() => expect(answers).toHaveLength(reads));
+    // A refresh must not trigger a third read.
+    await act(async () => answers[1]?.({ read: 2 }));
+    expect(answers).toHaveLength(reads);
     unsubscribe();
+  });
+
+  it("updates the position even when the cache reuses the same object", async () => {
+    follow();
+    queryClient.setQueryData(keys.listing, markPosition({ items: [] }, "api:4"));
+    const first = queryClient.getQueryData(keys.listing);
+    queryClient.setQueryData(keys.listing, markPosition({ items: [] }, "api:5"));
+    expect(queryClient.getQueryData(keys.listing)).toBe(first);
+    await start("api:5");
+    expect(invalidated()).toEqual([]);
   });
 
   it("reloads nothing on a first visit, when only the Nest's details have loaded", async () => {
     queryClient.setQueryData(keys.details, {});
     follow();
-    await emit("open", "");
+    await start();
     expect(invalidated()).toEqual([]);
   });
 
   it("reloads a Nest come back to over answers read earlier", async () => {
     load();
     follow();
-    await emit("open", "");
+    await start();
     expect(invalidated()).toHaveLength(Object.keys(keys).length - 2);
   });
 
