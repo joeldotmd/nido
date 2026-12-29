@@ -405,7 +405,14 @@ export const demoHandlers = [
   ),
   http.get(
     "/v1/nests/:nestId/chats/threads/:id/timeline",
-    demoChat(() => ({ items: [], turns: [], requests: [], hasMore: false, seq: 0 })),
+    demoChat(() => ({
+      items: [],
+      turns: [],
+      requests: [],
+      hasMore: false,
+      seq: 0,
+      start: "00000000-0000-4000-9000-000000000001",
+    })),
   ),
   http.get("/v1/nests/:nestId/chats/events", replayChats),
   // Each message gets the demo's one recorded reply (`demo-chat-replies.ts`).

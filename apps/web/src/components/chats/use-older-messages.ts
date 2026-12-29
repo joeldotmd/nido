@@ -25,9 +25,9 @@ export function useOlderMessages(
   const oldestPlace = useTabPart(oldestRows, tabKey);
   const [returning] = useState(() => scrollPlace.kept() !== null);
   const [backTo] = useState(() => (returning ? oldestPlace.kept() : null));
-  const { nest, tabFor, openTabs } = useWorkspace();
+  const { nest, tabFor } = useWorkspace();
   const [kept] = useState(() => {
-    const left = keptChat(nest.id, chatId, openTabs());
+    const left = keptChat(nest.id, chatId);
     return left && !returning ? newestRows(left) : left;
   });
   const drawOlder = useCallback(

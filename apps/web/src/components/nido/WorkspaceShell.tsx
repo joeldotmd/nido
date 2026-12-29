@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useMatch, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { contentKeys, itemByPathQuery } from "@/api/content-queries";
+import { forgetClosedTabChats } from "@/components/chats/kept-chats";
 import { NewChatShortcut } from "@/components/chats/use-new-chat";
 import { OutboxSender } from "@/components/chats/use-outbox";
 import { useDataSource } from "@/api/data-source";
@@ -872,6 +873,7 @@ export function WorkspaceShell({
   useEffect(() => {
     const open = new Set(tabs.map((tab) => tab.key));
     forgetClosedTabs(nest.id, (key) => open.has(key));
+    forgetClosedTabChats(nest.id, new Set(tabs.map((tab) => tab.id)));
   }, [nest.id, tabs]);
   // The empty panel's address with tabs open, typed or from history: the tab used last shows in
   // its place, and the panel never does.

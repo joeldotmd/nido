@@ -1,7 +1,7 @@
 import { fromRow, type ChatTimeline } from "@nido/chats/client";
 import type { WorkspaceTab } from "../nido/workspace-context";
 
-type KeptChat = { tabId: string; timeline: ChatTimeline };
+type KeptChat = { nestId: string; tabId: string; timeline: ChatTimeline };
 
 /** Limit memory use by reloading less recent chats on return. */
 const MOST_CHATS = 5;
@@ -23,23 +23,21 @@ export function keepChat(
   const key = keyOf(nestId, chatId);
   // Reinsert the chat to move it to the end of the map, leaving the oldest first.
   chats.delete(key);
-  chats.set(key, { tabId: tab.id, timeline });
+  chats.set(key, { nestId, tabId: tab.id, timeline });
   const [oldest] = chats.keys();
   if (chats.size > MOST_CHATS && oldest !== undefined) chats.delete(oldest);
 }
 
 /** The chat as it was left, or null once its tab has closed. */
-export function keptChat(
-  nestId: string,
-  chatId: string,
-  openTabs: readonly Pick<WorkspaceTab, "id">[],
-): ChatTimeline | null {
-  const key = keyOf(nestId, chatId);
-  const kept = chats.get(key);
-  if (!kept) return null;
-  if (openTabs.some(({ id }) => id === kept.tabId)) return kept.timeline;
-  chats.delete(key);
-  return null;
+export function keptChat(nestId: string, chatId: string): ChatTimeline | null {
+  return chats.get(keyOf(nestId, chatId))?.timeline ?? null;
+}
+
+/** Drops the rows of the Nest's closed tabs, so a reopened tab loads its chat again. */
+export function forgetClosedTabChats(nestId: string, openIds: ReadonlySet<string>): void {
+  for (const [key, kept] of chats) {
+    if (kept.nestId === nestId && !openIds.has(kept.tabId)) chats.delete(key);
+  }
 }
 
 /** Skip rendering older rows when the chat reopens at the end. */

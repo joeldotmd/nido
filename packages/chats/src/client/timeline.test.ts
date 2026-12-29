@@ -21,12 +21,14 @@ const message: TimelineItem = {
   sentAt: "2026-01-01T09:00:02.000Z",
 };
 const reply: TimelineItem = { id: `${turnId}:1`, turnId, kind: "reply-text", text: "" };
+const start = "00000000-0000-4000-8000-000000000001";
 const window: TimelineWindow = {
   items: [message],
   turns: [],
   requests: [],
   hasMore: false,
   seq: 2,
+  start,
 };
 
 const play = (events: ChatsEvent[]) =>
@@ -117,6 +119,9 @@ test("the stream continues each chat after its last number", () => {
   expect(chatsEventsQuery(seen)).toBe(
     `threads=${thread},CONV-000000000000000000000002&after=${thread}:12,CONV-000000000000000000000002:0`,
   );
+  expect(chatsEventsQuery(new Map([[thread, 12]]), start)).toBe(
+    `threads=${thread}&after=${thread}:12&start=${start}`,
+  );
 });
 
 describe("following a chat", () => {
@@ -160,7 +165,7 @@ describe("following a chat", () => {
     followChat(
       host,
       thread,
-      () => timeline.seq,
+      () => timeline,
       (event) => {
         timeline = applyChatsEvent(timeline, event);
       },
@@ -170,8 +175,8 @@ describe("following a chat", () => {
     send(JSON.stringify({ thread, seq: 4, type: "nothing" }));
     reopen();
     expect(opened).toEqual([
-      `/chats/events?threads=${thread}&after=${thread}:2`,
-      `/chats/events?threads=${thread}&after=${thread}:3`,
+      `/chats/events?threads=${thread}&after=${thread}:2&start=${start}`,
+      `/chats/events?threads=${thread}&after=${thread}:3&start=${start}`,
     ]);
     expect(timeline.items).toEqual([message, reply]);
   });

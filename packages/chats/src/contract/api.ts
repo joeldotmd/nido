@@ -102,6 +102,8 @@ export const TimelineWindowSchema = z.strictObject({
   hasMore: z.boolean(),
   /** The chat's last event number in this answer; the live stream continues after it. */
   seq: z.int().min(0),
+  /** The service generates a new ID on each start. Send it back with `seq` when requesting updates. */
+  start: z.uuid(),
 });
 export type TimelineWindow = z.infer<typeof TimelineWindowSchema>;
 

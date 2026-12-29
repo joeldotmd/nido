@@ -318,7 +318,8 @@ export function isTimelineWindow(value: unknown): value is TimelineWindow {
     isArrayOf(value.turns, isTurnRecord) &&
     isArrayOf(value.requests, isPendingRequest) &&
     isBoolean(value.hasMore) &&
-    isCount(value.seq)
+    isCount(value.seq) &&
+    isString(value.start)
   );
 }
 

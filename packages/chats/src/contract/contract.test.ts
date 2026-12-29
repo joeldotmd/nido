@@ -61,6 +61,7 @@ import {
 const thread = "CONV-6f1c0a9be4d27c3a5b8e9f10";
 const otherThread = "CONV-00000000000000000000beef";
 const turnId = "0193a3f0-1c2b-7d4e-8f90-123456789abc";
+const start = "0193a3f0-1c2b-4d4e-8f90-123456789abd";
 const parentId = "0193a3f0-0000-7000-8000-000000000001";
 const at = "2026-12-01T14:02:11Z";
 const later = "2026-12-01T14:03:00Z";
@@ -266,7 +267,7 @@ const cases: Case[] = [
   {
     name: "timeline window",
     schema: TimelineWindowSchema,
-    value: { items, turns: [turn], requests: [request], hasMore: true, seq: 23 },
+    value: { items, turns: [turn], requests: [request], hasMore: true, seq: 23, start },
     guard: isTimelineWindow,
   },
   {
@@ -559,6 +560,7 @@ describe("the Chats contract", () => {
           requests: [],
           hasMore: false,
           seq: 0,
+          start,
         }),
         TimelineWindowSchema,
         ChatsLimits.windowItems + 1,
@@ -575,8 +577,9 @@ describe("the Chats contract", () => {
         ChatsEventsQuerySchema.parse({
           threads: `${thread},${otherThread}`,
           after: `${thread}:12`,
+          start,
         }),
-      ).toEqual({ threads: [thread, otherThread], after: { [thread]: 12 } });
+      ).toEqual({ threads: [thread, otherThread], after: { [thread]: 12 }, start });
       expect(ChatsEventsQuerySchema.parse({ threads: thread })).toEqual({
         threads: [thread],
         after: {},
@@ -590,6 +593,7 @@ describe("the Chats contract", () => {
       ["a number that isn't one", { threads: thread, after: `${thread}:x` }],
       ["a chat named twice", { threads: `${thread},${thread}` }],
       ["two numbers for one chat", { threads: thread, after: `${thread}:3,${thread}:4` }],
+      ["a start ID that isn't a UUID", { threads: thread, start: "1" }],
       ["an unknown field", { threads: thread, since: "1" }],
     ])("refuses %s", (_name, query) => {
       expect(ChatsEventsQuerySchema.safeParse(query).success).toBe(false);

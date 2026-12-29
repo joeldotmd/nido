@@ -105,7 +105,7 @@ export function useChatStream(
     const stream = followChat(
       host,
       threadId,
-      () => current.current?.seq ?? 0,
+      () => current.current,
       (event) => {
         const before = current.current;
         // Once stale, the window loading again brings what these events would have.

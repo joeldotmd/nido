@@ -34,6 +34,8 @@ const chatStream = () =>
   });
 const after = (source: FakeEventSource) =>
   new URL(source.url, "http://localhost").searchParams.get("after");
+const startOf = (source: FakeEventSource) =>
+  new URL(source.url, "http://localhost").searchParams.get("start");
 
 /**
  * Waits until the open stream continues after `seq`. A load that just answered draws first, and
@@ -184,22 +186,88 @@ describe("a chat in its tab", () => {
       items: recorded.timeline.items.map((item) =>
         item.kind === "reply-text" ? { ...item, text } : item,
       ),
+      turns: recorded.timeline.turns.map((turn) =>
+        text === "pong" ? turn : { ...turn, status: "stopped", stopReason: "cancelled" },
+      ),
     }));
     renderNido(`${nest}/chats/${chatId}`);
     await screen.findByText("pong", {}, firstPage);
     await streamsAfter(recorded.timeline.seq);
     const before = loads.count;
 
-    text = "The finished reply";
+    text = "The stopped reply";
     await leaveAndReturn();
     await screen.findByText("pong", {}, firstPage);
     const stream = await chatStream();
     act(() => stream.emit("chats", { thread: chatId, seq: 40, type: "resync" }));
-    expect(await screen.findByText("The finished reply")).toBeInTheDocument();
+    expect(await screen.findByText("The stopped reply")).toBeInTheDocument();
     expect(loads.count).toBe(before + 1);
     await streamsAfter(40);
-    // The finished reply should include the Copy button.
+    // The reply stopped while the user was away.
     expect(screen.getByRole("button", { name: /^Copy/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("sends the saved start ID and reloads the chat on resync", async () => {
+    let start = recorded.timeline.start;
+    const loads = countLoads(() => ({ ...recorded.timeline, start }));
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const before = loads.count;
+
+    const old = start;
+    start = "00000000-0000-4000-9000-000000000002";
+    await leaveAndReturn();
+    await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const stream = await chatStream();
+    expect(startOf(stream)).toBe(old);
+    // Simulate the service rejecting the old start ID.
+    act(() => stream.emit("chats", { thread: chatId, seq: 1, type: "resync" }));
+    await waitFor(async () => expect(startOf(await chatStream())).toBe(start));
+    expect(loads.count).toBe(before + 1);
+  });
+
+  it("loads the chat again when its closed tab is reopened", async () => {
+    const loads = countLoads();
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByText("pong", {}, firstPage);
+    await leaveAndReturn();
+    await screen.findByText("pong", {}, firstPage);
+    const before = loads.count;
+
+    const [tab] = within(screen.getByRole("tablist", { name: "Open tabs" })).getAllByRole("tab");
+    act(() => tab!.focus());
+    fireEvent.keyDown(tab!, { key: "Delete", code: "Delete" });
+    await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
+    fireEvent.keyDown(document.body, { key: "T", code: "KeyT", altKey: true, shiftKey: true });
+    await screen.findByText("pong", {}, firstPage);
+    expect(loads.count).toBe(before + 1);
+  });
+
+  it("restores all 500 rows and the scroll position without waiting for a response", async () => {
+    const [message] = recorded.timeline.items.filter(({ kind }) => kind === "message");
+    const items = Array.from({ length: 500 }, (_, index) => ({
+      ...message,
+      id: `${message!.turnId}:${500 - index}`,
+      text: index === 0 ? "pong" : `Row ${500 - index}`,
+    }));
+    const loads = countLoads(() => ({ ...recorded.timeline, items }));
+    renderNido(`${nest}/chats/${chatId}`);
+    const last = await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const scroller = last.closest(".overflow-y-auto")!;
+    // A wheel event stops the chat from scrolling to the latest message.
+    fireEvent.wheel(scroller);
+    scroller.scrollTop = 1_234;
+    fireEvent.scroll(scroller);
+    loads.held = true;
+
+    await leaveAndReturn();
+    const back = await screen.findByText("pong", {}, firstPage);
+    expect(document.querySelectorAll("p[data-row-id]")).toHaveLength(500);
+    expect(back.closest(".overflow-y-auto")!.scrollTop).toBe(1_234);
   });
 
   it("closes its stream while hidden and opens it again after the last event it holds", async () => {
