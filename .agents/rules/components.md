@@ -177,9 +177,10 @@ The role system lives in `@nido/ui`; `repo-structure.md` ("`packages/ui`") says 
 
 ### Icon Sizing
 
-- Content icons beside text default to `1.4em`. They read clearly larger than the text and still scale with it.
+- Use `size="file"` by default for `ItemIcon` and its placeholder. **File icon size** under **Appearance → Icons** sets the icon to 1.4, 1.55, or 1.7 times the adjacent text size. The default is 1.55. For other icons beside a label, use `size="text"` (`1.4em`).
+- Use `size="activity-bar"` for activity bar icons (18, 21, or 24 px) and `size="top-row"` for buttons at the top of a panel (18, 20, or 22 px). Both follow **Interface icon size**. Use `size="tree-arrow"` for the arrow beside a folder (12, 14, or 16 px). It follows **File icon size**. Keep the values in `tokens.css` and leave button sizes and row heights unchanged.
 - Standalone UI icons default to `1.125rem` (18px at the normal root size).
-- `UiIcon` sets its size inline, so it beats container rules like `Button`'s SVG sizing. Icon-only buttons keep the 18px default. Use `size="text"` only for an icon beside a label.
+- `UiIcon` sets its size inline, so it beats container rules like `Button`'s SVG sizing. Keep the default 18 px icon in other icon-only buttons. Reserve `size="text"` for icons beside labels.
 - Override size only for deliberate compact indicators/disclosures or standalone illustrative icons.
 
 ### Icon Licenses

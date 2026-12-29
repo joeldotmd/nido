@@ -194,7 +194,7 @@ function PhoneEntry({ entry, nestName, now, restoring, onRestore, onDelete }: Ro
         <div className="min-w-0 flex-1">
           <Name entry={entry} link={link} />
           {/* Only the location shrinks, so a long one never cuts off the time left. */}
-          <p className="text-ui-sm text-muted-foreground flex min-w-0 pl-[calc(1.4em+0.75rem)]">
+          <p className="text-ui-sm text-muted-foreground flex min-w-0 pl-[calc(var(--file-icon-size)+0.75rem)]">
             <span className="min-w-0 truncate">{trashEntryLocation(entry, nestName)}</span>
             {now && (
               <span className="shrink-0 whitespace-pre" data-time-left>

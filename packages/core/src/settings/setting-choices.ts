@@ -105,6 +105,9 @@ export const SURFACE_STYLE_VALUES = ["glass", "solid", "dark-glass"] as const;
 // How much room controls take, in display order; the default is normal. `@nido/ui`'s `tokens.css`
 // scales its size unit by 0.9 for small and 1.1 for large.
 export const SIZE_VALUES = ["small", "normal", "large"] as const;
+// Both icon settings list sizes in this order. Interface icons default to Large and file icons to
+// Medium. The dimensions are in `@nido/ui/tokens.css`.
+export const ICON_SIZE_VALUES = ["small", "medium", "large"] as const;
 // Nido's style templates, in display order; the default is luma. `@nido/ui`'s `tokens.css` has a
 // block of shared values for each.
 export const STYLE_TEMPLATE_VALUES = [
@@ -356,6 +359,16 @@ export const SETTING_CHOICES = {
   "appearance.size": choices(SIZE_VALUES, {
     small: "Small",
     normal: "Normal",
+    large: "Large",
+  }),
+  "appearance.interfaceIconSize": choices(ICON_SIZE_VALUES, {
+    small: "Small",
+    medium: "Medium",
+    large: "Large",
+  }),
+  "appearance.fileIconSize": choices(ICON_SIZE_VALUES, {
+    small: "Small",
+    medium: "Medium",
     large: "Large",
   }),
   "appearance.surfaceStyle": choices(SURFACE_STYLE_VALUES, {
@@ -674,6 +687,15 @@ export const SETTING_TEXT = {
   "appearance.size": {
     title: "Size",
     description: "How much room buttons, fields, and rows take.",
+  },
+  "appearance.interfaceIconSize": {
+    title: "Interface icon size",
+    description: "Resizes icons in the activity bar and at the top of each panel.",
+  },
+  "appearance.fileIconSize": {
+    title: "File icon size",
+    description:
+      "Resizes the icons beside file, folder, page, and project names. Folder arrows change size too.",
   },
   "appearance.surfaceStyle": {
     title: "Surface style",

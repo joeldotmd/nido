@@ -77,7 +77,10 @@ export function SidebarEntry({
   const tree = depth !== undefined;
   const mainButton = useRef<HTMLButtonElement>(null);
   const chevron = expand && (
-    <UiIcon icon={expand.open ? "ui.tree.expanded" : "ui.tree.collapsed"} size={tree ? 12 : 16} />
+    <UiIcon
+      icon={expand.open ? "ui.tree.expanded" : "ui.tree.collapsed"}
+      size={tree ? "tree-arrow" : 16}
+    />
   );
   const arrow = expand && (
     <CollapsibleTrigger

@@ -18,7 +18,9 @@ export const PanelMaximizeContext = createContext<{
  */
 export function PanelMaximizeButton() {
   const panel = use(PanelMaximizeContext);
-  return panel ? <MaximizeButton maximized={panel.maximized} onToggle={panel.onToggle} /> : null;
+  return panel ? (
+    <MaximizeButton maximized={panel.maximized} onToggle={panel.onToggle} iconSize="default" />
+  ) : null;
 }
 
 /**
@@ -42,6 +44,7 @@ export function PageWithoutRow({ children }: { children: ReactNode }) {
         >
           <MaximizeButton
             maximized
+            iconSize="default"
             onToggle={() => {
               panel.onToggle();
               // Move focus to the page before the Restore button disappears.
