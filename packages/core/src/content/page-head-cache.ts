@@ -42,10 +42,14 @@ const OPENING = /^\uFEFF?---[ \t]*\r?\n/;
 // A closing line with its line break. The opening has no line break before it, so it never matches.
 const CLOSING = /\r?\n---[ \t]*\r?\n/;
 
-/** The file's first bytes, stopping once it's clear where the frontmatter ends. */
+/**
+ * Read up to 64 KiB. Unless `withText` is set, stop as soon as the frontmatter ends or we know
+ * there's none.
+ */
 export async function readStart(
   path: string,
   fs: PageHeadFileSystem,
+  { withText = false }: { withText?: boolean } = {},
 ): Promise<{ text: string; complete: boolean }> {
   if (!fs.readByteChunks) {
     const text = await fs.readText(path);
@@ -60,6 +64,7 @@ export async function readStart(
     text += decoder.decode(chunk.subarray(0, room), { stream: true });
     bytes += Math.min(chunk.length, room);
     if (chunk.length > room) return { text, complete: false };
+    if (withText) continue;
     const noFrontmatter = text.length >= 3 && !text.startsWith("---");
     if (noFrontmatter || CLOSING.test(text)) return { text, complete: false };
   }

@@ -36,6 +36,7 @@ export const LAYOUT_LABELS: Readonly<Record<ViewLayout, string>> = {
   board: "Board",
   calendar: "Calendar",
   timeline: "Timeline",
+  gallery: "Gallery",
 };
 
 const CURRENT_PATH = "(Current path)";

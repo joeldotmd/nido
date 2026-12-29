@@ -142,7 +142,7 @@ describe("settings that hold themselves or a value with no text", () => {
       "The field `kind` has a list as its type, which Nido can't read yet.",
       "The field `due` has a group of settings as its `show`, which isn't `always` or `never`.",
       "The status Shut in `status` has a group of settings as its group, which isn't `to-do`, `in-progress`, or `done`.",
-      "The view A has a group of settings as its layout, which isn't `list`, `table`, `board`, `calendar`, or `timeline`.",
+      "The view A has a group of settings as its layout, which isn't `list`, `table`, `board`, `calendar`, `timeline`, or `gallery`.",
       "The view B looks for `due` to be a group of settings, which isn't a date, today, this-week, or overdue.",
       "The view B looks for `status` in a group of settings, which isn't `to-do`, `in-progress`, or `done`.",
       "The view B looks for `tags` to have a group of settings, which isn't one of its choices.",
@@ -630,6 +630,26 @@ describe("a Collection's views", () => {
     ]);
   });
 
+  test("a gallery's pictures are off with `false`, on without it, and anything else is an issue", () => {
+    const written = ["false", "true", "", "off", "[false]"];
+    const read = collectionOf(
+      [
+        "    views:",
+        ...written.map((value, at) => `      - {name: V${at}, layout: gallery, picture: ${value}}`),
+        "      - {name: Kept, layout: table, picture: false}",
+      ].join("\n"),
+    );
+    expect(read?.views.map((view) => view.picture)).toEqual([
+      false,
+      ...Array.from({ length: written.length - 1 }, () => undefined),
+      false,
+    ]);
+    expect(messages(read)).toEqual([
+      "The view V3 has the picture `off`, which isn't `true` or `false`.",
+      "The view V4 has a list as its picture, which isn't `true` or `false`.",
+    ]);
+  });
+
   test("hidden groups are read by name, with null for the items with no value", () => {
     const read = collectionOf(
       [
@@ -727,7 +747,7 @@ describe("a Collection's views", () => {
         "      - {name: 'a --> b', layout: list}",
         "      - {name: '  ', layout: list}",
         "      - {layout: list}",
-        "      - {name: Later, layout: gallery}",
+        "      - {name: Later, layout: roadmap}",
         "      - Board",
         "      - {name: 2027, layout: list}",
         "      - {name: ' Board ', layout: board}",
@@ -746,7 +766,7 @@ describe("a Collection's views", () => {
       "The view “a --> b” has `-->` in its name.",
       "A view has no name.",
       "A view has no name.",
-      "The view Later has the layout `gallery`, which isn't `list`, `table`, `board`, `calendar`, or `timeline`.",
+      "The view Later has the layout `roadmap`, which isn't `list`, `table`, `board`, `calendar`, `timeline`, or `gallery`.",
       "A view isn't a list of settings, such as `{name: All, layout: table}`.",
       "The view “a\nb” has a line break in its name.",
     ]);

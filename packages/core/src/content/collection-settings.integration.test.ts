@@ -501,6 +501,22 @@ describe("changing one view", () => {
     expect(await set(on.replace("true #", "maybe #"), { checkbox: false })).toBe(TASKS);
   });
 
+  test("turns a gallery's pictures off, and takes the setting out when they're on", async () => {
+    const off = TASKS.replace("layout: list", "layout: list\n        picture: false # smaller");
+    const set = async (from: string, settings: ViewSettings) => {
+      await write("Tasks/page.md", from);
+      await change({ kind: "view", name: "This week", settings });
+      return read("Tasks/page.md");
+    };
+    expect(await set(off, { layout: "gallery" })).toBe(
+      off.replace("layout: list", "layout: gallery"),
+    );
+    expect(await set(off, { picture: false })).toBe(off);
+    expect(await set(off, { picture: true })).toBe(TASKS);
+    expect(await set(TASKS, { picture: true })).toBe(TASKS);
+    expect(collectionOf(await set(TASKS, { picture: false }))?.views[0]?.picture).toBe(false);
+  });
+
   describe("that places items by date", () => {
     const DATED = replaced(
       TASKS,
@@ -1528,6 +1544,7 @@ describe("refusing a change", () => {
       { kind: "view", name: "Board", settings: { show: "due" } },
       { kind: "view", name: "Board", settings: { checkbox: "true" } },
       { kind: "view", name: "Board", settings: { checkbox: null } },
+      { kind: "view", name: "Board", settings: { picture: "true" } },
       { kind: "view", name: "Board", settings: { hiddenGroups: "Done" } },
       { kind: "view", name: "Board", settings: { hiddenGroups: null } },
       { kind: "view", name: "Board", settings: { hiddenGroups: ["Done", 1] } },

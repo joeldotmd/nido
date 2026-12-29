@@ -192,7 +192,7 @@ const COMMAND_HELP: Record<
     arguments: [
       ["<path>", "Collection's folder, or a page folder with pages inside it"],
       ["<name>", "View name. If the name is taken, (2) is added."],
-      ["<layout>", "list, table, board, calendar, or timeline"],
+      ["<layout>", "list, table, board, calendar, timeline, or gallery"],
     ],
   },
   "create folder": {

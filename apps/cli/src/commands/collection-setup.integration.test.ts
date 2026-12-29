@@ -345,7 +345,7 @@ describe("nido create view", () => {
         "Cards",
         "grid",
         {},
-        "`grid` isn't a layout. Use list, table, board, calendar, or timeline.",
+        "`grid` isn't a layout. Use list, table, board, calendar, timeline, or gallery.",
       ],
       [
         "Tasks",
