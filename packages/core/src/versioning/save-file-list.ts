@@ -29,7 +29,10 @@ export type SaveWarning = {
   /** A Nest path, or "." for the Nest itself. */
   path: string;
   reason:
-    /** The last saved copy stays. */
+    /**
+     * The last saved copy stays. For a `.gitignore`, that covers everything in its folder, because
+     * nobody knows which files it lists.
+     */
     | "unreadable"
     /** The name isn't valid text, so the file can't be opened by it. */
     | "unstorable-name"
@@ -48,6 +51,8 @@ export type SaveFileSystem = {
   readEntries(path: string): Promise<FileSystemName[]>;
   describe(path: string): Promise<FileSystemDetails | null>;
   readText(path: string): Promise<string>;
+  /** Whether files in the folder can be opened. A folder can allow listing without this. */
+  canEnter(path: string): Promise<boolean>;
   isReadable(path: string): Promise<boolean>;
 };
 
@@ -55,12 +60,16 @@ export const nodeSaveFileSystem: SaveFileSystem = {
   readEntries: nodeFileSystem.readEntries,
   describe: nodeFileSystem.describe,
   readText: nodeFileSystem.readText,
-  isReadable: (path) =>
-    access(path, constants.R_OK).then(
-      () => true,
-      () => false,
-    ),
+  canEnter: (path) => hasAccess(path, constants.X_OK),
+  isReadable: (path) => hasAccess(path, constants.R_OK),
 };
+
+function hasAccess(path: string, mode: number): Promise<boolean> {
+  return access(path, mode).then(
+    () => true,
+    () => false,
+  );
+}
 
 export type SaveFileList = {
   /** The files to save, by Nest path and in path order. */
@@ -68,11 +77,14 @@ export type SaveFileList = {
   deviceOnly: Map<string, FileFacts>;
   /** Files that keep their last saved copy. Use `isKept` to include files in unreadable folders. */
   keepPaths: Set<string>;
-  /** Folders that couldn't be listed. "" is the Nest itself. */
+  /** Folders that couldn't be opened, or whose `.gitignore` couldn't. "" is the Nest itself. */
   keepFolders: string[];
   /** What was left out, and by which rule. A folder counts once, without what's inside. */
   skipped: Map<string, SkipRule>;
-  /** Pass these private ID records to `historyOf` when keeping a path's last saved copy. */
+  /**
+   * Private ID records, and record folders that couldn't be read. Pass them to `historyOf` when
+   * keeping a path's last saved copy.
+   */
   privateRecords: Set<string>;
   repositories: { path: string; choice: RepositoryChoice }[];
   warnings: SaveWarning[];
@@ -118,13 +130,15 @@ type Found = {
   /** Null if the metadata was unreadable or the entry is a socket, pipe, or device. */
   facts: FileFacts | null;
   problem?: "unreadable" | "unsupported-kind";
+  /** What the warning names, if it isn't the path itself. */
+  cause?: string;
   /** The innermost repository that holds the path. */
   repository: string | null;
 };
 
 /**
  * List links as links without descending into linked folders. The scan reads file contents only
- * for ID records when a device-only folder is configured. Reading a record can follow a symlink.
+ * for ID records when a device-only folder is configured. A linked record is private, never read.
  *
  * The scan captures each record's metadata before reading it. If the metadata changes by save
  * time, rebuild the list because the record may now name a private item.
@@ -144,6 +158,7 @@ export async function buildSaveFileList(input: {
   const { nestRoot, settings, lastVersion, isIgnored } = input;
   const fs = input.fs ?? nodeSaveFileSystem;
   const run = limiter(FILE_CONCURRENCY);
+  const hasPrivateItems = settings.deviceOnlyFolders.length > 0;
   const absolute = (path: string) => (path === "" ? nestRoot : join(nestRoot, ...path.split("/")));
   const named = input.paths && new Set(input.paths);
   const aboveNamed = new Set(input.paths?.flatMap(foldersAbove));
@@ -180,9 +195,7 @@ export async function buildSaveFileList(input: {
     } catch (error) {
       // A Nest that's gone, such as on a drive that isn't connected, must not empty its history.
       if (folder !== "" && isMissingPathError(error)) return warnIfUnstorable(folder);
-      const problem = "unreadable";
-      found.set(folder, { kind: "directory", facts: null, problem, repository: above });
-      return;
+      return keepFolder(folder, above);
     }
     let repository = above;
     const gitName = entries.find((entry) => isGitName(entry.name))?.name;
@@ -200,6 +213,11 @@ export async function buildSaveFileList(input: {
         return;
       }
     }
+    // Git can't start in such a folder, and reports a `.gitignore` there even if it has none.
+    if (!(await run(() => fs.canEnter(absolute(folder))))) return keepFolder(folder, above);
+    if (await hasUnreadableIgnoreFile(folder, entries, repository)) {
+      return keepFolder(folder, above, folder === "" ? ".gitignore" : `${folder}/.gitignore`);
+    }
     await Promise.all(
       entries.map(async ({ name, kind }) => {
         const path = folder === "" ? name : `${folder}/${name}`;
@@ -207,6 +225,28 @@ export async function buildSaveFileList(input: {
         if (inside || aboveNamed.has(path)) await visit(path, kind, inside, repository);
       }),
     );
+  }
+
+  function keepFolder(folder: string, repository: string | null, cause?: string) {
+    found.set(folder, { kind: "directory", facts: null, problem: "unreadable", cause, repository });
+    if (!hasPrivateItems) return;
+    if (isInside(folder, RECORDS_FOLDER)) list.privateRecords.add(folder);
+    else if (folder === "" || isInside(RECORDS_FOLDER, folder)) {
+      list.privateRecords.add(RECORDS_FOLDER);
+    }
+  }
+
+  /** Checked before asking Git, which answers as if such a file had no rules. */
+  async function hasUnreadableIgnoreFile(
+    folder: string,
+    entries: FileSystemName[],
+    repository: string | null,
+  ): Promise<boolean> {
+    const rulesCount = settings.excludeGitIgnored || repository !== null;
+    if (!rulesCount || isInside(folder, ".nido")) return false;
+    // Git never follows a linked `.gitignore`, so a link has no rules to miss.
+    const hasFile = entries.some(({ name, kind }) => name === ".gitignore" && kind === "file");
+    return hasFile && !(await run(() => fs.isReadable(join(absolute(folder), ".gitignore"))));
   }
 
   async function visit(
@@ -228,6 +268,7 @@ export async function buildSaveFileList(input: {
     try {
       details = await run(() => fs.describe(absolute(path)));
     } catch {
+      if (hasPrivateItems && isInside(path, RECORDS_FOLDER)) list.privateRecords.add(path);
       found.set(path, { kind, facts: null, problem: "unreadable", repository });
       return;
     }
@@ -239,15 +280,15 @@ export async function buildSaveFileList(input: {
       found.set(path, { kind, facts, problem: "unsupported-kind", repository });
       return;
     }
-    if (settings.deviceOnlyFolders.length > 0 && (await isPrivateRecord(path))) {
-      list.privateRecords.add(path);
-    }
+    if (hasPrivateItems && (await isPrivateRecord(path, facts.kind))) list.privateRecords.add(path);
     found.set(path, { kind: facts.kind, facts, repository });
   }
 
-  /** Treat unreadable ID records as private because they might name a device-only item. */
-  async function isPrivateRecord(path: string): Promise<boolean> {
-    if (!isInside(path, RECORDS_FOLDER) || !path.endsWith(".json")) return false;
+  /** Treat linked and unreadable ID records as private: they might name a device-only item. */
+  async function isPrivateRecord(path: string, kind: FileFacts["kind"]): Promise<boolean> {
+    if (!isInside(path, RECORDS_FOLDER)) return false;
+    if (kind === "symlink") return true;
+    if (!path.endsWith(".json")) return false;
     try {
       const text = await run(() => fs.readText(absolute(path)));
       const record = RecordPathSchema.parse(JSON.parse(text));
@@ -298,7 +339,7 @@ export async function buildSaveFileList(input: {
   const trackedFolders = new Set([...(tracked ?? [])].flatMap(foldersAbove));
 
   const toSave: { path: string; facts: FileFacts; history: HistoryKind }[] = [];
-  for (const [path, { kind, facts, problem, repository }] of entries) {
+  for (const [path, { kind, facts, problem, cause, repository }] of entries) {
     const about = { kind, size: facts?.size, repositoryIgnored: repositoryIgnored.has(path) };
     const isTracked = tracked?.has(path) || trackedFolders.has(path);
     const decision = decide(
@@ -316,7 +357,7 @@ export async function buildSaveFileList(input: {
       else list.skipped.set(path, decision.rule);
     } else if (decision.action === "enter") {
       list.keepFolders.push(path);
-      warn(path === "" ? "." : path, "unreadable");
+      warn(cause ?? (path === "" ? "." : path), "unreadable");
     } else if (facts !== null) {
       toSave.push({ path, facts, history: decision.history });
     } else if (problem !== undefined) {

@@ -42,7 +42,7 @@ export type RulesContext = {
   repositories: readonly string[];
   /** Set when the folders above the path were already checked against the patterns. */
   foldersChecked?: boolean;
-  /** The records in `.nido/content/` that name a device-only item. */
+  /** What may name a device-only item: records in `.nido/content/`, and folders of records. */
   privateRecords?: ReadonlySet<string>;
 };
 
@@ -76,7 +76,7 @@ export function historyOf(
 ): HistoryKind {
   const deviceOnly = isInside(path, ".nido")
     ? isInside(path, BRAIN_FOLDER) ||
-      privateRecords.has(path) ||
+      pathAndAncestors(path.split("/")).some((candidate) => privateRecords.has(candidate)) ||
       (isInside(path, AUDIT_FOLDER) && settings.deviceOnlyFolders.length > 0)
     : settings.deviceOnlyFolders.some((folder) => isInside(path, folder));
   return deviceOnly ? "device-only" : "main";

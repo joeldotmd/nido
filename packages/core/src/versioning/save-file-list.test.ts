@@ -11,6 +11,7 @@ import {
   type SaveFileList,
   type SaveFileSystem,
 } from "./save-file-list.js";
+import { historyOf } from "./save-rules.js";
 import {
   defaultVersionHistorySettings,
   type VersionHistorySettings,
@@ -23,7 +24,7 @@ type Entry = {
   size?: number;
   text?: string;
   /** `read` blocks folder listings or file reads. `describe` also blocks metadata reads. */
-  denied?: "read" | "describe";
+  denied?: "read" | "describe" | "enter";
   /** Listed by its folder, then not found. */
   gone?: boolean;
 };
@@ -50,12 +51,13 @@ function nestInMemory(entries: Record<string, Entry>) {
   const listed: string[] = [];
   const described: string[] = [];
   const checked: string[] = [];
+  const read: string[] = [];
   const fs: SaveFileSystem = {
     readEntries: async (path) => {
       const folder = relative(path);
       const entry = all.get(folder);
       if (entry?.kind !== "directory" || entry.gone) throw failure("ENOENT");
-      if (entry.denied) throw failure("EACCES");
+      if (entry.denied === "read") throw failure("EACCES");
       listed.push(folder);
       const prefix = folder === "" ? "" : `${folder}/`;
       return [...all].flatMap(([key, { kind }]) => {
@@ -72,16 +74,18 @@ function nestInMemory(entries: Record<string, Entry>) {
       return { kind: entry.kind, size, mtimeNs: FACTS.mtimeNs, mode: FACTS.mode };
     },
     readText: async (path) => {
+      read.push(relative(path));
       const entry = all.get(relative(path));
       if (!entry || entry.denied) throw failure("EACCES");
       return entry.text ?? "";
     },
+    canEnter: async (path) => all.get(relative(path))?.denied !== "enter",
     isReadable: async (path) => {
       checked.push(relative(path));
       return !all.get(relative(path))?.denied;
     },
   };
-  return { fs, listed, described, checked };
+  return { fs, listed, described, checked, read };
 }
 
 type Options = {
@@ -298,6 +302,78 @@ describe("what can't be read", () => {
     },
   );
 
+  test("a folder whose .gitignore can't be read keeps its last saved copies", async () => {
+    const nest = nestInMemory({
+      ".gitignore": file,
+      "work/.gitignore": { kind: "file", denied: "read" },
+      "work/secret.txt": file,
+      "work/deep/new.md": file,
+      "notes.md": file,
+    });
+    const { list, asked } = await build(nest);
+    expect(saved(list).main).toEqual([".gitignore", "notes.md"]);
+    expect(isKept(list, "work/secret.txt")).toBe(true);
+    expect(isKept(list, "work/deep/new.md")).toBe(true);
+    expect(list.warnings).toEqual([{ path: "work/.gitignore", reason: "unreadable" }]);
+    expect(asked).toEqual([{ folder: "", paths: [".gitignore", "notes.md", "work"] }]);
+  });
+
+  test("an unreadable .gitignore above a named path counts too", async () => {
+    const nest = nestInMemory({
+      "work/.gitignore": { kind: "file", denied: "read" },
+      "work/secret.txt": file,
+    });
+    const { list } = await build(nest, { paths: ["work/secret.txt"] });
+    expect(saved(list).main).toEqual([]);
+    expect(isKept(list, "work/secret.txt")).toBe(true);
+  });
+
+  test("an unreadable .gitignore whose rules don't count holds back only itself", async () => {
+    const tree = {
+      ".gitignore": { kind: "file", denied: "read" },
+      "code/site/.git/HEAD": file,
+      "code/site/index.html": file,
+      "notes.md": file,
+    } satisfies Record<string, Entry>;
+    const repositories = new Map([["code/site", "save-files"]] as const);
+    const { list } = await build(nestInMemory(tree), {
+      settings: { excludeGitIgnored: false, repositories },
+    });
+    expect(saved(list).main).toEqual(["code/site/index.html", "notes.md"]);
+    expect(list.warnings).toEqual([{ path: ".gitignore", reason: "unreadable" }]);
+  });
+
+  test("a repository's own unreadable .gitignore counts whatever the Nest's setting is", async () => {
+    const nest = nestInMemory({
+      "code/site/.git/HEAD": file,
+      "code/site/.gitignore": { kind: "file", denied: "read" },
+      "code/site/secret.txt": file,
+      "notes.md": file,
+    });
+    const { list } = await build(nest, {
+      settings: { excludeGitIgnored: false, repositories: new Map([["code/site", "save-files"]]) },
+    });
+    expect(saved(list).main).toEqual(["notes.md"]);
+    expect(isKept(list, "code/site/secret.txt")).toBe(true);
+    expect(list.warnings).toEqual([{ path: "code/site/.gitignore", reason: "unreadable" }]);
+  });
+
+  test("a folder that can't be entered is unreadable itself, and Git isn't asked inside it", async () => {
+    const nest = nestInMemory({
+      "code/site": { kind: "directory", denied: "enter" },
+      "code/site/.git/HEAD": file,
+      "code/site/index.html": file,
+      "notes.md": file,
+    });
+    const { list, asked } = await build(nest, {
+      settings: { repositories: new Map([["code/site", "save-files"]]) },
+    });
+    expect(saved(list).main).toEqual(["notes.md"]);
+    expect(isKept(list, "code/site/index.html")).toBe(true);
+    expect(list.warnings).toEqual([{ path: "code/site", reason: "unreadable" }]);
+    expect(asked).toEqual([{ folder: "", paths: ["code/site", "notes.md"] }]);
+  });
+
   test("gives no warning when a .gitignore lists it", async () => {
     const nest = nestInMemory({
       "build/locked.js": { kind: "file", denied: "read" },
@@ -420,6 +496,34 @@ describe("device-only folders", () => {
     });
     expect(isKept(list, ".nido/content/inside.json")).toBe(true);
     expect(list.privateRecords.has(".nido/content/inside.json")).toBe(true);
+  });
+
+  test.each([
+    ["the record", ".nido/content/inside.json", "describe"],
+    ["its folder", ".nido/content", "read"],
+    ["its folder, which still lists its names", ".nido/content", "enter"],
+    ["a folder of older records", ".nido/content/items", "read"],
+    ["Nido's folder", ".nido", "read"],
+  ] as const)("a kept record is private when nothing can open %s", async (_name, path, denied) => {
+    const kind = path.endsWith(".json") ? "file" : "directory";
+    const { list } = await build(nestInMemory({ ...tree, [path]: { kind, denied } }), {
+      settings: { deviceOnlyFolders: ["private"] },
+    });
+    const record = path.endsWith("items") ? `${path}/old.json` : ".nido/content/inside.json";
+    const settings = { ...defaultVersionHistorySettings(), deviceOnlyFolders: ["private"] };
+    expect(isKept(list, record)).toBe(true);
+    expect(historyOf(record, settings, list.privateRecords)).toBe("device-only");
+  });
+
+  test("a linked record is private, and is never read", async () => {
+    const nest = nestInMemory({
+      ...tree,
+      ".nido/content/link.json": { kind: "symlink", text: JSON.stringify({ path: "public.md" }) },
+    });
+    const { list } = await build(nest, { settings: { deviceOnlyFolders: ["private"] } });
+    expect(list.deviceOnly.has(".nido/content/link.json")).toBe(true);
+    expect(nest.read).toContain(".nido/content/other.json");
+    expect(nest.read).not.toContain(".nido/content/link.json");
   });
 
   test("give a warning when nothing has exactly that name", async () => {

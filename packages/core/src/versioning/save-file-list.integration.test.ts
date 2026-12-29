@@ -211,6 +211,49 @@ describe("buildSaveFileList on a real Nest", () => {
     }
   });
 
+  test.skipIf(!canLockFolders)(
+    "one .gitignore or repository that can't be opened holds back only its folder",
+    async () => {
+      await write(
+        "work/secret.txt",
+        "work/deep/new.md",
+        "listed/a.md",
+        "code/site/a.md",
+        "open.md",
+      );
+      await writeText("work/.gitignore", "secret.txt\n");
+      await writeGitRepository(join(nest, "code", "site"));
+      await chmod(join(nest, "work", ".gitignore"), 0o000);
+      // Names can be listed, but nothing can be opened.
+      await chmod(join(nest, "listed"), 0o444);
+      await chmod(join(nest, "code", "site"), 0o444);
+      try {
+        const { list, main } = await build({
+          repositories: new Map([["code/site", "save-files"]]),
+        });
+        expect(main).toEqual(["open.md"]);
+        expect(list.keepFolders).toEqual(["code/site", "listed", "work"]);
+        expect(list.warnings).toEqual([
+          { path: "code/site", reason: "unreadable" },
+          { path: "listed", reason: "unreadable" },
+          { path: "work/.gitignore", reason: "unreadable" },
+        ]);
+      } finally {
+        await chmod(join(nest, "listed"), 0o755);
+        await chmod(join(nest, "code", "site"), 0o755);
+      }
+    },
+  );
+
+  // Git never follows such a link, so its rules never counted.
+  test.skipIf(isWindows)("a .gitignore that is a link holds nothing back", async () => {
+    await write("notes.md");
+    await symlink(join(root, "missing"), join(nest, ".gitignore"));
+    const { list, main } = await build();
+    expect(main).toEqual([".gitignore", "notes.md"]);
+    expect(list.warnings).toEqual([]);
+  });
+
   test("lists only the named paths, by the same rules", async () => {
     await write("a/one.md", "a/debug.log", "b/two.md", "c.md");
     await writeText(".gitignore", "*.log\n");

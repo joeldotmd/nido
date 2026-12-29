@@ -234,6 +234,13 @@ describe("historyOf", () => {
     expect(historyOf(".nido/nest.json", using, privateRecords)).toBe("main");
   });
 
+  test("everything in a private folder of records is private, and nothing beside it", () => {
+    const using = settings({ deviceOnlyFolders: ["private"] });
+    const folder = new Set([".nido/content/items"]);
+    expect(historyOf(".nido/content/items/a.json", using, folder)).toBe("device-only");
+    expect(historyOf(".nido/content/items.json", using, folder)).toBe("main");
+  });
+
   test("AI memory alone doesn't move the activity log", () => {
     expect(historyOf(".nido/audit/content/events.jsonl", settings())).toBe("main");
   });
