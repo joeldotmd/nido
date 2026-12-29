@@ -1,8 +1,9 @@
 import {
   DEFAULT_HIDDEN_RULES,
   inspectContent,
-  listContent,
+  listAction,
   readContentOrTrashed,
+  runAction,
   treeContentWithSummary,
   type ContentTraversalOptions,
 } from "@nido/core";
@@ -84,9 +85,14 @@ export async function registerContentRoutes(
       schema: { params: nestParamsSchema, querystring: contentQuerySchema },
     },
     async (request, reply) =>
-      withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => ({
-        entries: await listContent(nest.rootPath, contentPath(request.query)),
-      })),
+      withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
+        const { entries } = await runAction(
+          listAction,
+          { path: contentPath(request.query) },
+          { folder: nest.rootPath },
+        );
+        return { entries: entries.map(({ entry }) => entry) };
+      }),
   );
 
   app.get<{ Params: NestParams; Querystring: TreeQuery }>(
