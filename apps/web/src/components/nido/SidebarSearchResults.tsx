@@ -49,7 +49,7 @@ export function SidebarSearchResults({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
       {items.length === 0 ? (
-        <p className="text-ui-sm text-muted-foreground px-2 py-2">No matches</p>
+        <p className="text-navigation text-muted-foreground px-2 py-2">No matches</p>
       ) : (
         <ul aria-label="Search results">
           {items.map((item) => (
@@ -63,7 +63,7 @@ export function SidebarSearchResults({
                 label={
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate">{pagesOnly ? itemTitle(item) : item.name}</span>
-                    <span className="text-ui-xs text-muted-foreground truncate">
+                    <span className="text-sub text-muted-foreground truncate">
                       <FolderPath path={parentPath(item.path)} nestName={nest.displayName} />
                     </span>
                   </span>
@@ -75,7 +75,7 @@ export function SidebarSearchResults({
         </ul>
       )}
       {truncated ? (
-        <p className="text-ui-xs text-muted-foreground px-2 py-2">Showing the first 200 matches</p>
+        <p className="text-sub text-muted-foreground px-2 py-2">Showing the first 200 matches</p>
       ) : null}
     </div>
   );

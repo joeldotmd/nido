@@ -288,6 +288,19 @@ export function followedPartOf(element: Element): FollowedPart | undefined {
 }
 
 /**
+ * Find the element that holds the first nonblank text node outside an SVG. A tab label can have its
+ * own font size. If there’s no text, measure the part itself.
+ */
+function textOf(part: Element): Element {
+  const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const holder = texts.currentNode.parentElement;
+    if (holder && texts.currentNode.nodeValue?.trim() && !holder.closest("svg")) return holder;
+  }
+  return part;
+}
+
+/**
  * Measures every followed part under `root` against the shadcn parts it follows in `style`, for the
  * properties it lists only.
  */
@@ -316,8 +329,9 @@ export function measureFollowedParts(
       }
     }
     const actual = getComputedStyle(element);
+    const text = getComputedStyle(textOf(element));
     for (const [longhand, expected] of expectedValues(element, declarations, style)) {
-      const nido = actual.getPropertyValue(longhand);
+      const nido = (longhand === "font-size" ? text : actual).getPropertyValue(longhand);
       if (nido !== expected) {
         differences.push(`${part} ${longhand}: Nido ${nido}, ${style} ${expected}`);
       }

@@ -95,6 +95,8 @@ Follow [Keyboard and Focus](accessibility.md#keyboard-and-focus). Use `--field-e
 
 The keyboard focus ring follows the shape it outlines. Draw it on the element that carries the corner radius, so a rounded row gets a rounded ring and a pill button a pill ring. A row with several focusable parts uses the shared `nido-focus-row` (`styles/globals.css`): one ring around the whole row, none on its parts.
 
+Choose text sizes by the role each piece of text plays. For rows, tabs, fields, and messages in a list, use the selected style’s size for that control, such as `text-navigation`. Use `text-sub` for sections within a category, counts, dates, and hints. Keep supporting text at most as large as the label it belongs to. Keep the fixed `text-ui-*` sizes for page content, chat replies, folder contents, previews, and the right side of Settings. The stories in `apps/web/src/components/nido/TextLevels.stories.tsx` compare text sizes across all seven styles.
+
 Use named shapes such as `rounded-card` or `var(--radius-card)` for corners and `--focus-ring-width` for focus rings. Use `rounded-round` for bars and handles. The test in `packages/ui/src/radius-classes.integration.test.ts` flags fixed radii, including `rounded-full`, and fixed ring widths. Document each exception there and remove it when the component follows the style.
 
 Anything that expands and collapses (a Settings subsection, an Explorer folder) uses the shadcn Collapsible (`Collapsible` from `@nido/ui`). Give its trigger a fixed name, such as "planning contents" or "Icon overrides", and let `aria-expanded` say whether it's open. Never put "Expand" or "Collapse" in the name.
