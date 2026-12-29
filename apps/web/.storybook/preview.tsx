@@ -12,6 +12,7 @@ import {
   isStyleTemplate,
 } from "@nido/ui/style-templates";
 import { DataSourceProvider } from "@/api/data-source";
+import { resetKeptChats } from "@/components/chats/kept-chats";
 import { ChosenIconsProvider } from "@/components/icons/ChosenIconsProvider";
 import { defaultIconProviders, IconProvidersProvider } from "@/components/nido/IconProviders";
 import { isDemoState } from "@/demo/demo-states";
@@ -176,6 +177,8 @@ const preview: Preview = {
       showDemoState(state, parameters.demoHandlers);
     },
   ],
+  // Stories share a page, so one story can show a finished chat from an earlier story.
+  beforeEach: () => resetKeptChats(),
   decorators: [
     (Story, context) => (
       <StoryGate>
