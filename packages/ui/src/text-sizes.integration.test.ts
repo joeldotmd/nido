@@ -72,13 +72,33 @@ const notFixedYet = [
   `${chats}/WaitingMessages.tsx`,
 ];
 
+/**
+ * Open PRs can add these files or give them fixed text sizes in any order. After each PR merges,
+ * move files that use fixed sizes to the appropriate list above and drop the rest.
+ */
+const inProgress = [
+  `${nido}/SidebarRowsSkeleton.tsx`,
+  `${nido}/collection/ChoiceMenu.tsx`,
+  `${nido}/collection/ChoicePicker.tsx`,
+  `${nido}/collection/CollectionMode.tsx`,
+  `${nido}/collection/CollectionText.tsx`,
+  `${nido}/collection/ViewTabs.tsx`,
+  `${settings}/DictationSettings.tsx`,
+  `${settings}/SpeechModelFacts.tsx`,
+  `${chats}/Attachments.tsx`,
+];
+
 test("only the listed files use fixed text sizes", () => {
+  const files = componentFiles();
   // Skip `cn.ts` because it registers the size classes without applying them to text.
-  const found = componentFiles().filter(
+  const found = files.filter(
     (file) =>
       file !== "packages/ui/src/cn.ts" &&
+      !inProgress.includes(file) &&
       fixedText.test(readFileSync(path.join(repoRoot, file), "utf8")),
   );
-  // Compare both lists in full so the test also catches files that no longer use a fixed size.
-  expect(found.sort()).toEqual([...pageContent, ...notFixedYet].sort());
+  // Ignore deleted files so the PR that removes one can merge independently. Compare the remaining
+  // lists in full to catch files that no longer use fixed sizes.
+  const listed = [...pageContent, ...notFixedYet].filter((file) => files.includes(file));
+  expect(found.sort()).toEqual(listed.sort());
 });
