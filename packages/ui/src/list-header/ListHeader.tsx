@@ -31,7 +31,7 @@ export function ListHeader({
     >
       <label
         className={cn(
-          "nido-motion-fast text-muted-foreground bg-background/60 flex h-(--search-height) min-w-0 flex-1 items-center gap-(--search-gap) rounded-full border-(length:--control-border-width) border-(--field-edge) px-(--search-padding-x) transition-[color,border-color] max-sm:h-(--search-height-phone)",
+          "nido-motion-fast text-muted-foreground bg-background/60 rounded-field flex h-(--search-height) min-w-0 flex-1 items-center gap-(--search-gap) border-(length:--control-border-width) border-(--field-edge) px-(--search-padding-x) transition-[color,border-color] max-sm:h-(--search-height-phone)",
           "has-[input:focus-visible]:border-(--field-edge-active)",
         )}
       >
@@ -43,7 +43,7 @@ export function ListHeader({
           aria-label={filterLabel}
           autoComplete="off"
           spellCheck={false}
-          className="text-ui-sm text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent outline-none"
+          className="text-navigation text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent outline-none"
           onChange={(event) => onFilterChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape" && filter !== "") {

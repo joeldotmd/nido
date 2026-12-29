@@ -155,7 +155,6 @@ const notFixedYet: Allowed[] = [
     found: "rounded-full",
     why: "Placeholder for a switch.",
   },
-  { file: `${nido}/AppTabs.tsx`, found: "rounded-full", why: "Close button on a tab." },
   {
     file: `${nido}/collection/ChoiceChip.tsx`,
     found: "rounded-full",
@@ -239,11 +238,6 @@ const notFixedYet: Allowed[] = [
     why: "Label on the folder under the dragged files.",
   },
   {
-    file: `${settings}/StyleTemplateSetting.tsx`,
-    found: "ring-3",
-    why: "Ring around the selected style card.",
-  },
-  {
     file: `${chats}/AgentInstall.tsx`,
     found: "rounded-full",
     why: "Cancel button during agent installation.",
@@ -293,11 +287,6 @@ const notFixedYet: Allowed[] = [
     file: `${chats}/WaitingMessages.tsx`,
     found: "ring-2",
     why: "Focus ring around a waiting message in Chats.",
-  },
-  {
-    file: "packages/ui/src/list-header/ListHeader.tsx",
-    found: "rounded-full",
-    why: "Search field in the sidebar header.",
   },
   {
     file: globals,

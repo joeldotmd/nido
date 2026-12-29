@@ -1,6 +1,6 @@
 import { replyEnd } from "../client/status-words";
 import type { TurnStatus } from "../contract";
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { CopyReply, RetryReply } from "./MessageActions";
 import { reasonOf } from "./PermissionCard";
 import { ReplyState } from "./ReplyState";
@@ -14,7 +14,7 @@ import { ReplyState } from "./ReplyState";
  * When the new reply appears, focus moves from Retry to Copy under the first attempt,
  * or to the footer if Copy is unavailable.
  */
-export function TurnFooter({
+export const TurnFooter = memo(function TurnFooter({
   text,
   loadText,
   status,
@@ -70,7 +70,12 @@ export function TurnFooter({
   if (end === null && !canCopy && !onRetry) return null;
   return (
     // -mt-4 brings the footer closer to the reply than the column gap allows.
-    <div ref={footer} tabIndex={-1} className="-mt-4 flex min-w-0 flex-col gap-1 outline-none">
+    <div
+      ref={footer}
+      data-reply-footer=""
+      tabIndex={-1}
+      className="-mt-4 flex min-w-0 flex-col gap-1 outline-none"
+    >
       {end !== null ? <ReplyState end={end} /> : null}
       {onRetry || canCopy ? (
         <div className={`flex items-center gap-1.5 ${onRetry ? "" : "-ml-1.5"}`}>
@@ -91,4 +96,4 @@ export function TurnFooter({
       ) : null}
     </div>
   );
-}
+});

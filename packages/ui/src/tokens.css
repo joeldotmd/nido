@@ -103,6 +103,7 @@
   --text-label: var(--label-text);
   --text-navigation: var(--nav-row-text);
   --text-navigation--line-height: var(--nav-row-line);
+  --text-sub: var(--sub-text);
   --text-menu: var(--menu-text);
   --text-menu--line-height: var(--control-line);
   --text-menu-sm: var(--menu-text-sm);
@@ -530,9 +531,9 @@
   --tab-list-gap: calc(var(--size-unit) * 1);
   --tab-close-size: calc(var(--size-unit) * 6);
   --tab-close-margin-x: calc(var(--size-unit) * 1);
-  /* The list header: a search box, taller on a phone, and the New button beside it. */
+  /* Spacing and height for the search box and New button above a sidebar list. The box matches the style’s field height on a computer. */
   --list-header-gap: calc(var(--size-unit) * 1.5);
-  --search-height: calc(var(--size-unit) * 8.5);
+  --search-height: var(--control-height);
   --search-height-phone: calc(var(--size-unit) * 10);
   --search-padding-x: calc(var(--size-unit) * 3);
   --search-gap: calc(var(--size-unit) * 2);
@@ -880,6 +881,8 @@
   /* A sidebar row's text and line height. */
   --nav-row-text: var(--type-ui-sm);
   --nav-row-line: 1.4;
+  /* Smaller text for sections within a category, counts, dates, and hints. */
+  --sub-text: var(--type-ui-xs);
   /* The gap in a button, a text field's and a select field's top and bottom padding, and a
      select list row's end padding, which leaves room for its check mark. */
   --control-gap: calc(var(--size-unit) * 1.5);
@@ -1088,6 +1091,7 @@
   /* A sidebar row's text and line height. */
   --nav-row-text: var(--type-ui-sm);
   --nav-row-line: 1.4;
+  --sub-text: var(--type-ui-xs);
   /* The gap in a button, a text field's and a select field's top and bottom padding, and a
      select list row's end padding, which leaves room for its check mark. */
   --control-gap: calc(var(--size-unit) * 1.5);
@@ -1291,6 +1295,7 @@
   /* A sidebar row's text and line height. */
   --nav-row-text: var(--type-ui-sm);
   --nav-row-line: 1.4;
+  --sub-text: var(--type-ui-xs);
   /* The gap in a button, a text field's and a select field's top and bottom padding, and a
      select list row's end padding, which leaves room for its check mark. */
   --control-gap: calc(var(--size-unit) * 1.5);
@@ -1495,6 +1500,7 @@
   /* A sidebar row's text and line height. */
   --nav-row-text: var(--type-ui-sm);
   --nav-row-line: 1.4;
+  --sub-text: var(--type-ui-xs);
   /* The gap in a button, a text field's and a select field's top and bottom padding, and a
      select list row's end padding, which leaves room for its check mark. */
   --control-gap: calc(var(--size-unit) * 1.5);
@@ -1699,6 +1705,7 @@
   /* A sidebar row's text and line height. */
   --nav-row-text: var(--type-ui-sm);
   --nav-row-line: 1.4;
+  --sub-text: var(--type-ui-xs);
   /* The gap in a button, a text field's and a select field's top and bottom padding, and a
      select list row's end padding, which leaves room for its check mark. */
   --control-gap: calc(var(--size-unit) * 1.5);
@@ -1903,6 +1910,7 @@
   /* A sidebar row's text and line height. */
   --nav-row-text: var(--type-ui-xs);
   --nav-row-line: calc(1 / 0.75);
+  --sub-text: var(--type-ui-tooltip);
   /* The gap in a button, a text field's and a select field's top and bottom padding, and a
      select list row's end padding, which leaves room for its check mark. */
   --control-gap: calc(var(--size-unit) * 1);
@@ -2110,6 +2118,7 @@
   /* A sidebar row's text and line height. */
   --nav-row-text: var(--type-ui-xs);
   --nav-row-line: calc(1 / 0.75);
+  --sub-text: var(--type-ui-tooltip);
   /* The gap in a button, a text field's and a select field's top and bottom padding, and a
      select list row's end padding, which leaves room for its check mark. */
   --control-gap: calc(var(--size-unit) * 1.5);

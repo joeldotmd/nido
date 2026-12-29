@@ -150,7 +150,7 @@ describe("ItemIcon", () => {
       unmount();
       return result;
     };
-    const base = "/icon-themes/modern-file-icons/0.1.2/";
+    const base = "/icon-themes/modern-file-icons/0.2.0/";
     expect(sources("nido-light")).toEqual([
       `${base}ada_light.svg`,
       unknownFile,

@@ -51,7 +51,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The top of each list in the left panel: a search box that narrows the list as you type, such as "Search pages". Its children go to its right, on the same row: the list\'s "New" button, which the Web draws on a computer (a phone gets a floating button instead). Escape in the box empties it. The box is a 34px pill that takes the room the button leaves; on a phone, 40px.',
+          "The search box above each sidebar list filters the list as you type. Press Escape in the box to clear it. On a computer, the New button sits on the right and the box fills the rest of the row. The selected style sets the box’s height and corners. On a phone, the box keeps those corners, and the New button floats over the list.",
       },
     },
   },

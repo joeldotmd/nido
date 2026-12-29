@@ -1,5 +1,5 @@
 import { UiIcon } from "@nido/ui";
-import type { Ref } from "react";
+import { memo } from "react";
 import type { SummaryWords } from "../client/reply-folds";
 
 /**
@@ -7,25 +7,26 @@ import type { SummaryWords } from "../client/reply-folds";
  * version reports its expanded state. Pass the button to `onOpen` so the sheet can return
  * focus when it closes. The screen reader label spells out the duration.
  */
-export function SummaryRow({
-  words,
+export const SummaryRow = memo(function SummaryRow({
+  id,
+  lead,
+  rest,
+  spoken,
   open = false,
   onOpen,
   controls,
   opens = "below",
-  ref,
-}: {
-  words: SummaryWords;
+}: SummaryWords & {
+  id?: string;
   open?: boolean;
   onOpen: (row: HTMLButtonElement) => void;
   /** ID of the expanded section below the button. */
   controls?: string;
   opens?: "below" | "dialog";
-  ref?: Ref<HTMLButtonElement>;
 }) {
   return (
     <button
-      ref={ref}
+      id={id}
       type="button"
       aria-expanded={opens === "below" ? open : undefined}
       aria-controls={opens === "below" && open ? controls : undefined}
@@ -40,9 +41,9 @@ export function SummaryRow({
         <UiIcon icon="ui.chats.step.open" size={15} />
       </span>
       <span aria-hidden="true" className="min-w-0 truncate">
-        <span className="text-foreground font-medium">{words.lead}</span> · {words.rest}
+        <span className="text-foreground font-medium">{lead}</span> · {rest}
       </span>
-      <span className="sr-only">{words.spoken}</span>
+      <span className="sr-only">{spoken}</span>
     </button>
   );
-}
+});

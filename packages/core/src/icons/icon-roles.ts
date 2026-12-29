@@ -1046,6 +1046,15 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: true,
     group: "content",
   },
+  "nido.file": {
+    title: "File",
+    description:
+      "Only changes the icon for New file in menus. Files in lists use the file icon pack.",
+    keywords: ["file", "document", "blank", "empty"],
+    default: { library: "hugeicons", name: "FileEmpty01Icon" },
+    hasActiveState: false,
+    group: "content",
+  },
   "nido.project": {
     title: "Project",
     keywords: ["project", "workspace", "board", "folder"],
@@ -1069,7 +1078,8 @@ export const ICON_ROLES = defineIconRoles({
   },
   "nido.container.collapsed": {
     title: "Folder, collapsed",
-    description: "Used when the file icon pack has no folder icon.",
+    description:
+      "Changes the icon for New folder in menus. Collapsed folders in lists also use this icon when the file icon pack has no folder icon.",
     keywords: ["folder", "directory", "container", "closed"],
     default: { library: "lucide", name: "Folder" },
     hasActiveState: true,

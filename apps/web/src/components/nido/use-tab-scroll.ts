@@ -21,7 +21,7 @@ const anchorsIn = (element: HTMLElement) =>
   element.querySelector("[data-scroll-anchors]")?.children ?? null;
 
 /** The first of `blocks` whose bottom is below `edge`; they run down the page in order. */
-function firstBelow(blocks: HTMLCollection, edge: number): number {
+export function firstBelow(blocks: HTMLCollection, edge: number): number {
   let low = 0;
   let high = blocks.length - 1;
   let found = -1;

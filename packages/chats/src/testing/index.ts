@@ -22,6 +22,7 @@ export {
 } from "../server/agents/test-registries";
 export {
   fakeRuntimePackages,
+  standInSpeechProgram,
   startFakeSpeech,
   testModel,
   testPlatform,
