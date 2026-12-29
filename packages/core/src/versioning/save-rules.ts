@@ -42,7 +42,7 @@ export type RulesContext = {
   repositories: readonly string[];
   /** Set when the folders above the path were already checked against the patterns. */
   foldersChecked?: boolean;
-  /** What may name a device-only item: records in `.nido/content/`, and folders of records. */
+  /** Private ID records under `.nido/content/`. A folder marks every record inside it as private. */
   privateRecords?: ReadonlySet<string>;
 };
 

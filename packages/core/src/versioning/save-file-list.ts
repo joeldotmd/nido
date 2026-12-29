@@ -30,8 +30,8 @@ export type SaveWarning = {
   path: string;
   reason:
     /**
-     * The last saved copy stays. For a `.gitignore`, that covers everything in its folder, because
-     * nobody knows which files it lists.
+     * Keep the last saved copy. If the scan can't read a `.gitignore` whose rules apply,
+     * keep the whole folder's last saved contents to avoid including ignored files.
      */
     | "unreadable"
     /** The name isn't valid text, so the file can't be opened by it. */
@@ -51,7 +51,7 @@ export type SaveFileSystem = {
   readEntries(path: string): Promise<FileSystemName[]>;
   describe(path: string): Promise<FileSystemDetails | null>;
   readText(path: string): Promise<string>;
-  /** Whether files in the folder can be opened. A folder can allow listing without this. */
+  /** Whether the scan can enter the folder. Listing names alone doesn't require this permission. */
   canEnter(path: string): Promise<boolean>;
   isReadable(path: string): Promise<boolean>;
 };
@@ -77,13 +77,13 @@ export type SaveFileList = {
   deviceOnly: Map<string, FileFacts>;
   /** Files that keep their last saved copy. Use `isKept` to include files in unreadable folders. */
   keepPaths: Set<string>;
-  /** Folders that couldn't be opened, or whose `.gitignore` couldn't. "" is the Nest itself. */
+  /** Keep the last saved copy of every file under these folders. `""` means the whole Nest. */
   keepFolders: string[];
   /** What was left out, and by which rule. A folder counts once, without what's inside. */
   skipped: Map<string, SkipRule>;
   /**
-   * Private ID records, and record folders that couldn't be read. Pass them to `historyOf` when
-   * keeping a path's last saved copy.
+   * Pass this set to `historyOf` when keeping a saved copy. It includes private ID records
+   * and entire folders when the scan can't check individual records.
    */
   privateRecords: Set<string>;
   repositories: { path: string; choice: RepositoryChoice }[];
@@ -130,7 +130,7 @@ type Found = {
   /** Null if the metadata was unreadable or the entry is a socket, pipe, or device. */
   facts: FileFacts | null;
   problem?: "unreadable" | "unsupported-kind";
-  /** What the warning names, if it isn't the path itself. */
+  /** The file to name in the warning when it prevents a scan of the whole folder. */
   cause?: string;
   /** The innermost repository that holds the path. */
   repository: string | null;
@@ -138,7 +138,8 @@ type Found = {
 
 /**
  * List links as links without descending into linked folders. The scan reads file contents only
- * for ID records when a device-only folder is configured. A linked record is private, never read.
+ * for ID records when a device-only folder is configured. In that case, the scan treats
+ * linked records as private without reading their targets.
  *
  * The scan captures each record's metadata before reading it. If the metadata changes by save
  * time, rebuild the list because the record may now name a private item.
@@ -213,7 +214,8 @@ export async function buildSaveFileList(input: {
         return;
       }
     }
-    // Git can't start in such a folder, and reports a `.gitignore` there even if it has none.
+    // Git can't start in a folder it can't enter. From outside, it can report a permission error
+    // for `.gitignore` even when the file doesn't exist.
     if (!(await run(() => fs.canEnter(absolute(folder))))) return keepFolder(folder, above);
     if (await hasUnreadableIgnoreFile(folder, entries, repository)) {
       return keepFolder(folder, above, folder === "" ? ".gitignore" : `${folder}/.gitignore`);
@@ -236,7 +238,7 @@ export async function buildSaveFileList(input: {
     }
   }
 
-  /** Checked before asking Git, which answers as if such a file had no rules. */
+  /** Check before running Git so an unreadable `.gitignore` affects only its own folder. */
   async function hasUnreadableIgnoreFile(
     folder: string,
     entries: FileSystemName[],
@@ -244,7 +246,7 @@ export async function buildSaveFileList(input: {
   ): Promise<boolean> {
     const rulesCount = settings.excludeGitIgnored || repository !== null;
     if (!rulesCount || isInside(folder, ".nido")) return false;
-    // Git never follows a linked `.gitignore`, so a link has no rules to miss.
+    // Git reads ignore rules only from regular files, never through symlinks.
     const hasFile = entries.some(({ name, kind }) => name === ".gitignore" && kind === "file");
     return hasFile && !(await run(() => fs.isReadable(join(absolute(folder), ".gitignore"))));
   }
@@ -284,7 +286,7 @@ export async function buildSaveFileList(input: {
     found.set(path, { kind: facts.kind, facts, repository });
   }
 
-  /** Treat linked and unreadable ID records as private: they might name a device-only item. */
+  /** Linked, unreadable, or malformed records might name device-only items. */
   async function isPrivateRecord(path: string, kind: FileFacts["kind"]): Promise<boolean> {
     if (!isInside(path, RECORDS_FOLDER)) return false;
     if (kind === "symlink") return true;

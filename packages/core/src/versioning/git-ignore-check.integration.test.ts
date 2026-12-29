@@ -80,7 +80,7 @@ describe("gitIgnoreCheck", () => {
     expect([...ignored]).toEqual(["dist/app.js"]);
   });
 
-  // Git only prints a warning then, and answers as if the file had no rules.
+  // Only Git's warning reveals that the result is missing matches from the unreadable file.
   test.skipIf(!canLockFolders)("fails when Git can't read a .gitignore", async () => {
     await chmod(join(nest, "code", "site", ".gitignore"), 0o000);
     const failure = await isIgnored(nest, ["code/site/dist/app.js", "debug.log"]).catch(

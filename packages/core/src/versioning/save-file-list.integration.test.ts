@@ -224,7 +224,7 @@ describe("buildSaveFileList on a real Nest", () => {
       await writeText("work/.gitignore", "secret.txt\n");
       await writeGitRepository(join(nest, "code", "site"));
       await chmod(join(nest, "work", ".gitignore"), 0o000);
-      // Names can be listed, but nothing can be opened.
+      // Read permission without execute permission lets the scan list names but not enter either folder.
       await chmod(join(nest, "listed"), 0o444);
       await chmod(join(nest, "code", "site"), 0o444);
       try {
@@ -245,7 +245,7 @@ describe("buildSaveFileList on a real Nest", () => {
     },
   );
 
-  // Git never follows such a link, so its rules never counted.
+  // Git never follows a linked `.gitignore`, so even a missing target is harmless.
   test.skipIf(isWindows)("a .gitignore that is a link holds nothing back", async () => {
     await write("notes.md");
     await symlink(join(root, "missing"), join(nest, ".gitignore"));

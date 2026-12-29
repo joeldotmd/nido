@@ -11,8 +11,8 @@ const CHECK_TIMEOUT_MS = 10 * 60_000;
 const splitNames = (output: Buffer) => output.toString("utf8").split("\0").filter(Boolean);
 
 /**
- * Git only prints a warning when it can't open a `.gitignore`, and then answers as if the file had
- * no rules. The one harmless case is a link, which Git never follows.
+ * Git can return a normal exit code after skipping an unreadable `.gitignore`. Check stderr
+ * for missed rules. A symlink warning is harmless because Git never follows linked `.gitignore` files.
  */
 function missedRules(stderr: string): boolean {
   return [...stderr.matchAll(/unable to access '.*': (.*)$/gmu)].some(
