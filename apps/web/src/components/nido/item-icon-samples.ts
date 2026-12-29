@@ -23,6 +23,11 @@ export const fileIconSamples = [
 ] as const;
 
 export const folderIconSamples = [
+  "projects",
+  "resources",
+  "wiki",
+  "tools",
+  "archive",
   "src",
   "components",
   "tests",
