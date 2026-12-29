@@ -35,7 +35,7 @@ function definitionLink({ type, range }: ParsedBlock, source: string): ParsedLin
 }
 
 /** Expose footnote contents and link destinations to `parsedLinks`, even in nested blocks. */
-function opened(block: ParsedBlock, source: string): ParsedBlock[] {
+export function opened(block: ParsedBlock, source: string): ParsedBlock[] {
   const children = block.children.flatMap((child) => opened(child, source));
   if (block.type === "footnote-definition") return children;
   const link = definitionLink(block, source);
