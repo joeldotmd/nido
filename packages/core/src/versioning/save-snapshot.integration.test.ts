@@ -541,6 +541,74 @@ describe("saveSnapshot", () => {
     },
   );
 
+  /** A runner whose failed hashing says what Git 2.56 says about a large file, without a name. */
+  function withoutName(before?: () => Promise<void>): { git: GitRunner; failures: () => number } {
+    let failures = 0;
+    const nameless: GitRunner = {
+      program: git.program,
+      run: async (args, options) => {
+        const result = await git.run(args, options);
+        if (args[0] !== "update-index" || (result.exitCode === 0 && !before)) return result;
+        failures += 1;
+        await before?.();
+        before = undefined;
+        const stderr = "fatal: failed to read object data\n";
+        return { exitCode: 128, stdout: Buffer.alloc(0), stderr };
+      },
+    };
+    return { git: nameless, failures: () => failures };
+  }
+
+  test.skipIf(!existsSync(`/${network}/speed`))(
+    "finds every unreadable file when Git doesn't name one",
+    async () => {
+      await git.run(["config", "core.bigFileThreshold", "1"], { gitDir: history.gitDir });
+      await writeTestFile(workTree, "a.md", "a\n");
+      await writeTestFile(workTree, "z.md", "z\n");
+      const [first, last] = ["a.md", "z.md"].map((name) => join(workTree, name).slice(1));
+      const bad = [`${network}/speed`, `${network}/mtu`];
+      const list = await listTestFiles("/", first ?? "", ...bad, last ?? "");
+      const nameless = withoutName();
+      const saved = await saveSnapshot(
+        input(list, {
+          git: nameless.git,
+          workTree: "/",
+          describe: (path) => describeTestFile("/", path),
+        }),
+      );
+      expect(saved).toMatchObject({
+        status: "saved",
+        warnings: bad.map((path) => ({ path, reason: "unreadable" as const })),
+      });
+      expect(await show(first ?? "")).toBe("a\n");
+      expect(await show(last ?? "")).toBe("z\n");
+      expect(nameless.failures()).toBe(1);
+    },
+  );
+
+  test("finds a file that got shorter when Git doesn't name one", async () => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await writeTestFile(workTree, "b.md", "a longer text\n");
+    const list = await wanted("a.md", "b.md");
+    const nameless = withoutName(() => writeTestFile(workTree, "b.md", "b\n"));
+    const saved = await saveSnapshot(input(list, { git: nameless.git }));
+    expect(saved).toMatchObject({
+      status: "saved",
+      warnings: [{ path: "b.md", reason: "unreadable" }],
+    });
+    expect(await show("a.md")).toBe("a\n");
+  });
+
+  test("stops when Git names no file and every file can be read", async () => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await writeTestFile(workTree, "b.md", "b\n");
+    const nameless = withoutName(async () => {});
+    const list = await wanted("a.md", "b.md");
+    const error = await rejection(saveSnapshot(input(list, { git: nameless.git })));
+    expect(error).toMatchObject({ code: "git-failed" });
+    expect(nameless.failures()).toBe(1);
+  });
+
   test.skipIf(!canLockFolders)(
     "warns about the right unreadable file when Git prints two names alike",
     async () => {

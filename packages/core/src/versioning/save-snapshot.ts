@@ -4,6 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { renameReplacing } from "../filesystem/atomic-write.js";
 import { isMissingPathError } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { measureRegularFile, NotRegularFileError } from "../filesystem/regular-file.js";
 import { GitCommandError } from "../git/git-errors.js";
 import { DEFAULT_GIT_TIMEOUT_MS, type GitRunner } from "../git/git-runner.js";
 import { createId } from "../utils/id.js";
@@ -74,12 +75,13 @@ function shownByGit(path: string): string {
   );
 }
 
+const STORAGE_FULL = /No space left on device|Disk quota exceeded/;
+
 /**
  * Return the unreadable source path as Git printed it. Return null for write failures and
- * other errors so the save stops.
+ * errors that name no file.
  */
 function unreadablePath(stderr: string): string | null {
-  if (/No space left on device|Disk quota exceeded/.test(stderr)) return null;
   // Git reports read errors differently above its large file threshold (512 MB by default).
   const big = /^fatal: failed to read (?:\d+ bytes )?from '([\s\S]+)'(?:: [^']*)?\n$/m.exec(stderr);
   if (big) return big[1] ?? null;
@@ -89,6 +91,16 @@ function unreadablePath(stderr: string): string | null {
   const marker = "fatal: Unable to process path ";
   const start = stderr.lastIndexOf(marker);
   return start < 0 ? null : stderr.slice(start + marker.length).replace(/\n$/, "");
+}
+
+/** Whether a file fails to read, or ends before the size it has now or had when it was listed. */
+async function stopsPartway(path: string, listedSize: number): Promise<boolean> {
+  try {
+    const { size, read } = await measureRegularFile(path);
+    return read < Math.max(size, listedSize);
+  } catch (error) {
+    return !(error instanceof NotRegularFileError);
+  }
 }
 
 /**
@@ -146,11 +158,28 @@ async function hashPaths(
       runs.unshift(rest);
       continue;
     }
+    const failure = new GitCommandError(
+      "update-index",
+      result.exitCode,
+      result.stderr,
+      WRITE_TIMEOUT_MS,
+    );
+    if (STORAGE_FULL.test(result.stderr)) throw failure;
     const shown = unreadablePath(result.stderr);
     const isShown = (entry: { path: string }) => shownByGit(entry.path) === shown;
     const index = batch.findIndex(isShown);
-    if (shown === null || index < 0) {
-      throw new GitCommandError("update-index", result.exitCode, result.stderr, WRITE_TIMEOUT_MS);
+    if (index < 0) {
+      // Git 2.56 doesn't name a large file it can't read, so read the batch ourselves to find it.
+      const unreadable = new Set<string>();
+      for (const { path, size } of batch) {
+        if (await stopsPartway(join(at.workTree, path), size)) unreadable.add(path);
+      }
+      // Every file can be read, so the history is the problem.
+      if (unreadable.size === 0) throw failure;
+      await removeUnfinishedPacks(at.gitDir);
+      failed.push(...unreadable);
+      runs.unshift([...batch.filter((entry) => !unreadable.has(entry.path)), ...rest]);
+      continue;
     }
     await removeUnfinishedPacks(at.gitDir);
     // Retry paths that Git prints identically in separate batches to isolate the unreadable file.

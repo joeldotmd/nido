@@ -61,6 +61,23 @@ export async function readRegularFile(path: string): Promise<string> {
   }
 }
 
+/** Reads the regular file at `path` to its end, without keeping the content. */
+export async function measureRegularFile(path: string): Promise<{ size: number; read: number }> {
+  const handle = await openRegularFile(path, constants.O_RDONLY);
+  try {
+    const { size } = await handle.stat();
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let read = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) return { size, read };
+      read += bytesRead;
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
 export type RecordFileSystem = Pick<FileSystem, "stat" | "readText"> &
   Pick<Partial<FileSystem>, "readRegularText">;
 
