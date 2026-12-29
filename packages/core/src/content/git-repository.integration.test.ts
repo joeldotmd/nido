@@ -6,7 +6,7 @@ import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { writeGitRepository } from "../testing/git-repository.js";
-import { emptyGitFolder } from "./empty-git-folder.js";
+import { withEmptyGitFolder } from "./empty-git-folder.js";
 import { walkFiles } from "./file-walk.js";
 import { nodeGitRepositoryService, type GitRepositoryService } from "./git-repository.js";
 import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
@@ -305,11 +305,19 @@ describe("a Nest without a repository", () => {
     ]);
   });
 
-  test("makes its empty Git folder again after the system clears temporary files", async () => {
-    await inNest(".gitignore", "*.log\n");
-    await inNest("debug.log");
-    expect(await ignoredNames()).toEqual(["debug.log"]);
-    await rm(await emptyGitFolder(), { recursive: true });
-    expect(await ignoredNames()).toEqual(["debug.log"]);
+  test("removes the empty Git folder after each call, even a failed one", async () => {
+    const used: string[] = [];
+    const use = async (folder: string) => {
+      used.push(folder);
+      expect(existsSync(join(folder, "HEAD"))).toBe(true);
+    };
+    await withEmptyGitFolder(use);
+    const failing = withEmptyGitFolder(async (folder) => {
+      await use(folder);
+      throw new Error("Git failed");
+    });
+    await expect(failing).rejects.toThrow("Git failed");
+    expect(new Set(used).size).toBe(2);
+    expect(used.filter((folder) => existsSync(folder))).toEqual([]);
   });
 });

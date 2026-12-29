@@ -4,7 +4,7 @@ import { realpath } from "node:fs/promises";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { SAFE_GIT_CONFIG_ARGS, safeGitVariables } from "../git/git-environment.js";
-import { emptyGitFolder } from "./empty-git-folder.js";
+import { withEmptyGitFolder } from "./empty-git-folder.js";
 
 export interface GitRepositoryService {
   findRepositoryRoot(path: string): Promise<string | null>;
@@ -225,12 +225,14 @@ async function readIgnoredPathsWithoutRepository(folder: string): Promise<Set<st
   try {
     // `git init` sets this on macOS and Windows, where file names usually ignore case.
     const ignoreCase = process.platform === "darwin" || process.platform === "win32";
-    return await readIgnoredPathSnapshot(folder, [
-      "-c",
-      `core.ignoreCase=${ignoreCase}`,
-      `--git-dir=${await emptyGitFolder()}`,
-      `--work-tree=${folder}`,
-    ]);
+    return await withEmptyGitFolder((gitFolder) =>
+      readIgnoredPathSnapshot(folder, [
+        "-c",
+        `core.ignoreCase=${ignoreCase}`,
+        `--git-dir=${gitFolder}`,
+        `--work-tree=${folder}`,
+      ]),
+    );
   } catch {
     return new Set();
   }
