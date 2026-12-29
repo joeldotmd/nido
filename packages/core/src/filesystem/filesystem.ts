@@ -78,6 +78,11 @@ export interface FileSystem {
   chown?(path: string, owner: number, group: number): Promise<void>;
   /** Waits until what was written to the file is on the disk, not only in the system's cache. */
   syncFile?(path: string): Promise<void>;
+  /**
+   * Waits until the names in a folder are on the disk. Does nothing on Windows, or where the file
+   * system can't sync a folder.
+   */
+  syncFolder?(path: string): Promise<void>;
 }
 
 function kindOf(
@@ -87,6 +92,8 @@ function kindOf(
   if (value.isDirectory()) return "directory";
   return value.isFile() ? "file" : "other";
 }
+
+const CANNOT_SYNC_FOLDER: ReadonlySet<string | undefined> = new Set(["EINVAL", "ENOTSUP"]);
 
 export const nodeFileSystem = {
   async stat(path) {
@@ -171,6 +178,17 @@ export const nodeFileSystem = {
     const handle = await open(path, "r+");
     try {
       await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  },
+  async syncFolder(path) {
+    if (process.platform === "win32") return;
+    const handle = await open(path, "r");
+    try {
+      await handle.sync();
+    } catch (error) {
+      if (!CANNOT_SYNC_FOLDER.has(fileErrorCode(error))) throw error;
     } finally {
       await handle.close();
     }

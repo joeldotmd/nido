@@ -86,6 +86,16 @@ describe("createGitRunner", () => {
     expect(fake.inputs).toEqual(["one.md\0two.md\0"]);
   });
 
+  test("syncs what a command writes only when the caller asks", async () => {
+    const fake = fakeSpawn((child) => child.close(0));
+    const git = createGitRunner({ program, spawn: fake.spawn });
+    await git.run(["write-tree"], { gitDir: "/v/a.git", syncWrites: true });
+    await git.run(["ls-files"], { gitDir: "/v/a.git" });
+    const [write, read] = fake.started;
+    expect(write?.args).toContain("core.fsync=loose-object,reference");
+    expect(read?.args.join(" ")).not.toContain("core.fsync");
+  });
+
   test("runs next to the history when a command has no working folder", async () => {
     const fake = fakeSpawn((child) => child.close(0));
     const git = createGitRunner({

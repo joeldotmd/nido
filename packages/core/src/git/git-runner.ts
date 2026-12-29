@@ -2,7 +2,12 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { endWindowsProcessTree } from "../filesystem/windows-process-tree.js";
-import { isolatedGitConfigArgs, isolatedGitEnv, type GitProtocol } from "./git-environment.js";
+import {
+  isolatedGitConfigArgs,
+  isolatedGitEnv,
+  syncedGitConfigArgs,
+  type GitProtocol,
+} from "./git-environment.js";
 import type { GitProgram } from "./git-program.js";
 import { GitCommandError } from "./git-errors.js";
 
@@ -26,6 +31,8 @@ export type GitRunOptions = {
   signal?: AbortSignal;
   /** Lets Git copy from another folder on this device. Every protocol is off when left out. */
   allowProtocol?: GitProtocol;
+  /** Waits until the objects and branches the command writes are on the disk. */
+  syncWrites?: boolean;
   /** Exit codes that aren't a failure. Only 0 by default. */
   okExitCodes?: number[];
 };
@@ -119,6 +126,7 @@ export function createGitRunner(options: {
     run(args, run = {}) {
       const argv = [
         ...isolatedGitConfigArgs(run.gitDir),
+        ...(run.syncWrites ? syncedGitConfigArgs(options.program.version) : []),
         ...(run.gitDir ? [`--git-dir=${run.gitDir}`] : []),
         ...(run.workTree ? [`--work-tree=${run.workTree}`] : []),
         ...args,

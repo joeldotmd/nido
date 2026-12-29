@@ -2,7 +2,8 @@ import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { nodeFileSystem as fs } from "../filesystem/filesystem.js";
 import { takeProcessLock } from "../filesystem/process-lock.js";
-import type { GitRunner } from "../git/git-runner.js";
+import { GitCommandError } from "../git/git-errors.js";
+import { DEFAULT_GIT_TIMEOUT_MS, type GitRunner } from "../git/git-runner.js";
 import {
   ensureOwnFile,
   ensureOwnFolder,
@@ -64,10 +65,24 @@ async function lacksHistoryParts(gitDir: string): Promise<boolean> {
   return !(await fs.readText(join(gitDir, "HEAD"))).startsWith("ref: refs/heads/");
 }
 
-async function assertGitOpens(git: GitRunner, gitDir: string): Promise<void> {
-  const check = await git.run(["rev-parse", "--git-dir"], { gitDir, okExitCodes: [0, 128] });
-  if (check.exitCode === 0) return;
-  throw new VersioningError("history-damaged", { path: gitDir, detail: check.stderr });
+/**
+ * Checks that Git opens the history and can read the newest version with all its folders. File
+ * contents aren't read, which keeps this quick.
+ */
+async function assertNewestVersionOpens(git: GitRunner, gitDir: string): Promise<void> {
+  const run = { gitDir, okExitCodes: [0, 1, 128] };
+  const newest = await git.run(["ls-tree", "-r", "-d", HISTORY_BRANCH], run);
+  if (newest.exitCode === 0) return;
+  // A history without versions has no branch. Git only warns about a branch it can't read.
+  const branch = await git.run(["for-each-ref", HISTORY_BRANCH], run);
+  if (branch.exitCode === 0 && branch.stdout.length === 0 && branch.stderr === "") return;
+  const failure = versioningFailure(
+    new GitCommandError("ls-tree", newest.exitCode, newest.stderr, DEFAULT_GIT_TIMEOUT_MS),
+    dirname(gitDir),
+  );
+  // Without access, we can't tell whether it's damaged.
+  if (failure instanceof VersioningError && failure.code !== "git-failed") throw failure;
+  throw new VersioningError("history-damaged", { path: gitDir, detail: newest.stderr });
 }
 
 async function writeAttributes(gitDir: string): Promise<void> {
@@ -97,12 +112,37 @@ async function createHistory(git: GitRunner, gitDir: string): Promise<void> {
       // Other accounts should have read access only, regardless of umask or inherited access lists.
       "--shared=0644",
     ];
-    await git.run(init, { gitDir: staged });
+    // Git ignores this until 2.45. A later default could keep branches outside `refs/`.
+    await git.run(init, { gitDir: staged, env: { GIT_DEFAULT_REF_FORMAT: "files" } });
     await writeAttributes(staged);
+    // Git doesn't sync these. A history whose `HEAD` a power cut emptied would be set aside.
+    for (const name of ["HEAD", "config"]) await fs.syncFile(join(staged, name));
+    await fs.syncFolder(join(staged, "refs"));
+    await fs.syncFolder(staged);
     await fs.rename(staged, gitDir);
+    await fs.syncFolder(dirname(gitDir));
   } finally {
     await rm(staging, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/**
+ * Git syncs the objects it writes, but not the folders it moves them into. Call before moving the
+ * branch. Every object folder is synced, since a stopped save may have left objects this one uses.
+ */
+export async function syncObjectFolders(gitDir: string): Promise<void> {
+  const objects = join(gitDir, "objects");
+  for (const name of await fs.readdir(objects)) {
+    if (/^[0-9a-f]{2}$|^pack$/.test(name)) await fs.syncFolder(join(objects, name));
+  }
+  await fs.syncFolder(objects);
+}
+
+/** Call after moving the branch. Git before 2.36 doesn't sync the branch at all. */
+export async function syncBranch(gitDir: string): Promise<void> {
+  const branch = join(gitDir, HISTORY_BRANCH);
+  await fs.syncFile(branch);
+  await fs.syncFolder(dirname(branch));
 }
 
 /** Moving the branch locks the branch, `HEAD` and the packed refs. A killed Git can leave any. */
@@ -150,7 +190,7 @@ export async function openHistory(
       if (!damaged) {
         // Check ownership before running Git because `config` can tell Git to run programs.
         await ensureOwnFile(join(gitDir, "config"));
-        await assertGitOpens(git, gitDir);
+        await assertNewestVersionOpens(git, gitDir);
         await writeAttributes(gitDir);
         return { status: "opened", setAside: null };
       }
@@ -174,7 +214,7 @@ export async function openHistoryForReading(
     if (found.kind !== "directory" || (await lacksHistoryParts(gitDir))) {
       throw new VersioningError("history-damaged", { path: gitDir });
     }
-    await assertGitOpens(git, gitDir);
+    await assertNewestVersionOpens(git, gitDir);
     return "opened";
   } catch (error) {
     throw versioningFailure(error, dirname(gitDir));

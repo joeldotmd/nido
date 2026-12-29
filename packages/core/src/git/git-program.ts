@@ -37,8 +37,12 @@ export function parseGitVersion(output: string): string | null {
 }
 
 export function isSuitableGitVersion(version: string): boolean {
+  return isGitVersionAtLeast(version, MINIMUM_GIT_VERSION);
+}
+
+export function isGitVersionAtLeast(version: string, minimum: string): boolean {
   const have = version.split(".").map(Number);
-  const need = MINIMUM_GIT_VERSION.split(".").map(Number);
+  const need = minimum.split(".").map(Number);
   for (let part = 0; part < 3; part += 1) {
     const difference = (have[part] ?? 0) - (need[part] ?? 0);
     if (difference !== 0) return difference > 0;

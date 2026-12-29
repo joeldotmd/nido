@@ -1,12 +1,14 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { createGitRunner, type GitRunner } from "../git/git-runner.js";
 import { canLockFolders } from "../testing/unreadable-folder.js";
 import {
   HISTORY_ATTRIBUTES,
+  HISTORY_BRANCH,
   openHistory,
   openHistoryForReading,
   removeGitLocks,
@@ -169,6 +171,86 @@ describe("openHistory", () => {
       }
     },
   );
+});
+
+describe("the newest version", () => {
+  let ids: Record<"commit" | "tree" | "folder", string>;
+
+  // One version, with a file in a folder.
+  beforeEach(async () => {
+    await openHistory(git, gitDir);
+    const make = async (args: string[], input: string) =>
+      gitText(await git.run(args, { gitDir, input }));
+    const blob = await make(["hash-object", "-w", "--stdin"], "text\n");
+    const folder = await make(["mktree"], `100644 blob ${blob}\tnote.md\n`);
+    const tree = await make(["mktree"], `040000 tree ${folder}\tnotes\n`);
+    const env = {
+      GIT_AUTHOR_NAME: "Sample",
+      GIT_AUTHOR_EMAIL: "sample@nido.invalid",
+      GIT_COMMITTER_NAME: "Sample",
+      GIT_COMMITTER_EMAIL: "sample@nido.invalid",
+    };
+    const commit = gitText(
+      await git.run(["commit-tree", tree], { gitDir, input: "Save changes\n", env }),
+    );
+    await git.run(["update-ref", HISTORY_BRANCH, commit], { gitDir });
+    ids = { commit, tree, folder };
+  });
+
+  const objectFile = (id: string) => join(gitDir, "objects", id.slice(0, 2), id.slice(2));
+
+  async function expectDamaged(): Promise<void> {
+    for (const open of [openHistory, openHistoryForReading]) {
+      const error = await rejection(open(git, gitDir));
+      expect(error).toMatchObject({ code: "history-damaged", path: gitDir });
+    }
+    expect(await readdir(nests)).toEqual(["a.git"]);
+  }
+
+  test("can be read in a history that opens", async () => {
+    expect(await openHistory(git, gitDir)).toEqual({ status: "opened", setAside: null });
+    expect(await openHistoryForReading(git, gitDir)).toBe("opened");
+  });
+
+  test.each(["commit", "tree", "folder"] as const)(
+    "makes the history damaged when its %s is empty or gone",
+    async (part) => {
+      const file = objectFile(ids[part]);
+      await chmod(file, 0o644);
+      await writeFile(file, "");
+      await expectDamaged();
+      await rm(file);
+      await expectDamaged();
+    },
+  );
+
+  test("makes the history damaged when the branch is empty", async () => {
+    await writeFile(join(gitDir, HISTORY_BRANCH), "");
+    await expectDamaged();
+  });
+
+  test.skipIf(!canLockFolders)("isn't damaged when Nido may not read it", async () => {
+    await chmod(objectFile(ids.commit), 0o000);
+    const error = await rejection(openHistory(git, gitDir));
+    expect(error).toMatchObject({ code: "read-denied" });
+  });
+});
+
+test("a new history is on the disk before it's in place", async () => {
+  const file = spyOn(nodeFileSystem, "syncFile");
+  const folder = spyOn(nodeFileSystem, "syncFolder");
+  try {
+    await openHistory(git, gitDir);
+    const staged = join(`${gitDir}.new`, "history.git");
+    expect(file.mock.calls.map(([path]) => path)).toEqual([
+      join(staged, "HEAD"),
+      join(staged, "config"),
+    ]);
+    expect(folder.mock.calls.map(([path]) => path)).toEqual([join(staged, "refs"), staged, nests]);
+  } finally {
+    file.mockRestore();
+    folder.mockRestore();
+  }
 });
 
 describe("leftover Git locks", () => {

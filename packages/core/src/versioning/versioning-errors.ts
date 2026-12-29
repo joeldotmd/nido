@@ -79,7 +79,7 @@ const READ_CALLS: ReadonlySet<unknown> = new Set([
   "readlink",
 ]);
 const GIT_READ_REFUSED =
-  /could not open .* for reading|unable to read|could not read|cannot read|opendir/i;
+  /could not open .* for reading|unable to open loose object|unable to read|could not read|cannot read|opendir/i;
 
 function isInside(folder: string, path: string): boolean {
   const rest = relative(folder, path);

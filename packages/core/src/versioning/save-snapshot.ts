@@ -7,7 +7,7 @@ import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { GitCommandError } from "../git/git-errors.js";
 import { DEFAULT_GIT_TIMEOUT_MS, type GitRunner } from "../git/git-runner.js";
 import { createId } from "../utils/id.js";
-import { HISTORY_BRANCH } from "./history-store.js";
+import { HISTORY_BRANCH, syncBranch, syncObjectFolders } from "./history-store.js";
 import { VersioningError, versioningFailure } from "./versioning-errors.js";
 import type { HistoryPaths } from "./versioning-paths.js";
 
@@ -53,7 +53,7 @@ const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 // but keep batches large enough to avoid frequent process starts on Windows.
 const BATCH_FILES = 10_000;
 const BATCH_BYTES = 1024 ** 3;
-const HASH_TIMEOUT_MS = 10 * 60_000;
+const WRITE_TIMEOUT_MS = 10 * 60_000;
 /** How often a file that changed during the save is read again. */
 const SETTLE_ROUNDS = 3;
 const IDENTITY = { name: "Nido", email: "nido@nido.invalid" };
@@ -100,8 +100,9 @@ async function hashPaths(
       {
         ...at,
         input: nulList(batch.map((entry) => entry.path)),
-        timeoutMs: HASH_TIMEOUT_MS,
+        timeoutMs: WRITE_TIMEOUT_MS,
         okExitCodes: [0, 128],
+        syncWrites: true,
       },
     );
     if (result.exitCode === 0) {
@@ -117,7 +118,7 @@ async function hashPaths(
     // Stop the save if Git can't write the history. The source file may be readable.
     const storage = /failed to insert into database|No space left on device|Disk quota exceeded/;
     if (index < 0 || storage.test(result.stderr)) {
-      throw new GitCommandError("update-index", result.exitCode, result.stderr, HASH_TIMEOUT_MS);
+      throw new GitCommandError("update-index", result.exitCode, result.stderr, WRITE_TIMEOUT_MS);
     }
     failed.push(batch[index]?.path ?? "");
     runs.unshift(batch.slice(0, index), [...batch.slice(index + 1), ...rest]);
@@ -244,7 +245,8 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
       if ((await input.describe(path)) !== null) warnings.push({ path, reason: "unstorable-name" });
     }
 
-    const tree = text((await git.run(["write-tree"], bare)).stdout);
+    const synced = { ...bare, syncWrites: true, timeoutMs: WRITE_TIMEOUT_MS };
+    const tree = text((await git.run(["write-tree"], synced)).stdout);
     const seconds = Math.floor(input.now.getTime() / 1000);
     const identity = {
       GIT_AUTHOR_NAME: IDENTITY.name,
@@ -274,14 +276,18 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
             gitDir: history.gitDir,
             input: input.message,
             env: identity,
+            syncWrites: true,
           })
         ).stdout,
       );
+      await syncObjectFolders(history.gitDir);
       const moved = await git.run(["update-ref", HISTORY_BRANCH, version, parent ?? ZERO_ID], {
         gitDir: history.gitDir,
         okExitCodes: [0, 128],
+        syncWrites: true,
       });
       if (moved.exitCode === 0) {
+        await syncBranch(history.gitDir);
         await keepIndexFor(version);
         return { status: "saved", version, warnings };
       }

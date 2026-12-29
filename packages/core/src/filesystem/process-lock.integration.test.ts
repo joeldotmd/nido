@@ -119,6 +119,40 @@ describe("a lock that can't be read", () => {
   });
 });
 
+test("a lock that stays held when it can't be read is on the disk before it's in place", async () => {
+  const synced: string[] = [];
+  const recording = {
+    ...nodeFileSystem,
+    syncFile: async (path: string) => {
+      synced.push(
+        `${path === lockPath() ? "in place" : "before"}: ${await readFile(path, "utf8")}`,
+      );
+      await nodeFileSystem.syncFile(path);
+    },
+  };
+  const withoutLinks = {
+    ...recording,
+    linkExclusive: refusing(nodeFileSystem.linkExclusive, "ENOTSUP"),
+  };
+  for (const fs of [recording, withoutLinks]) {
+    const release = await takeProcessLock(lockPath(), { fs, timeoutMs: 1000, unreadable: "held" });
+    const lock = await readFile(lockPath(), "utf8");
+    expect(synced.splice(0)).toEqual(
+      fs === recording ? [`before: ${lock}`] : [`before: ${lock}`, `in place: ${lock}`],
+    );
+    await release?.();
+  }
+  await (
+    await takeProcessLock(lockPath(), { fs: recording, timeoutMs: 1000 })
+  )?.();
+  expect(synced).toEqual([]);
+
+  const failing = { ...withoutLinks, syncFile: refusing(nodeFileSystem.syncFile, "EIO") };
+  const options = { fs: failing, timeoutMs: 1000, unreadable: "held" as const };
+  await expect(takeProcessLock(lockPath(), options)).rejects.toMatchObject({ code: "EIO" });
+  expect(await nodeFileSystem.stat(lockPath())).toBeNull();
+});
+
 test.skipIf(process.platform === "win32")(
   "a lock gets the permissions the caller names, with and without hard links",
   async () => {

@@ -1,4 +1,5 @@
 import { devNull } from "node:os";
+import { isGitVersionAtLeast } from "./git-program.js";
 
 /**
  * Options for every Git command Nido runs. Another account may be able to write the repository, and
@@ -107,4 +108,13 @@ export function isolatedGitConfigArgs(gitDir?: string): string[] {
   ];
   if (gitDir) settings.push(`safe.directory=${gitDir.replaceAll("\\", "/")}`);
   return [...SAFE_GIT_CONFIG_ARGS, ...settings.flatMap((setting) => ["-c", setting])];
+}
+
+/**
+ * Settings for a command whose objects or branch must survive a power cut. By default, Git moves a
+ * branch without waiting until its objects are on the disk. `batch` syncs many objects at once.
+ */
+export function syncedGitConfigArgs(version: string): string[] {
+  if (!isGitVersionAtLeast(version, "2.36.0")) return ["-c", "core.fsyncObjectFiles=true"];
+  return ["-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=batch"];
 }

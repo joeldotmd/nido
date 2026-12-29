@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { GitCommandError } from "../git/git-errors.js";
+import { isGitVersionAtLeast } from "../git/git-program.js";
 import type { GitRunner } from "../git/git-runner.js";
 import { canLockFolders } from "../testing/unreadable-folder.js";
 import { HISTORY_BRANCH, openHistory } from "./history-store.js";
@@ -460,5 +462,50 @@ describe("saveSnapshot", () => {
     const error = await rejection(saveSnapshot(input(await wanted("a.md"), { git: failing })));
     expect(error).toMatchObject({ code: failure.code });
     expect(await indexFiles()).toEqual(before);
+  });
+
+  test("puts the objects and the branch on the disk before it says saved", async () => {
+    // Older Git doesn't report its syncs this way.
+    if (!isGitVersionAtLeast(git.program.version, "2.40.0")) return;
+    await writeTestFile(workTree, "notes/a.md", "a\n");
+    const steps: string[] = [];
+    const tracing: GitRunner = {
+      program: git.program,
+      run: async (args, options) => {
+        const trace = join(root, "trace");
+        await rm(trace, { force: true });
+        const env = { ...options?.env, GIT_TRACE2_EVENT: trace };
+        const result = await git.run(args, { ...options, env });
+        const flushes = /"category":"fsync","name":"hardware-flush","count":[1-9]/;
+        if (flushes.test(await readFile(trace, "utf8"))) steps.push(args[0] ?? "");
+        return result;
+      },
+    };
+    const name = (path: string) => path.slice(history.gitDir.length + 1).replaceAll("\\", "/");
+    const file = spyOn(nodeFileSystem, "syncFile").mockImplementation(async (path) => {
+      steps.push(name(path));
+    });
+    const folder = spyOn(nodeFileSystem, "syncFolder").mockImplementation(async (path) => {
+      if (name(path) === "objects/pack") return;
+      steps.push(name(path).replace(/^objects\/[0-9a-f]{2}$/, "objects/xx"));
+    });
+    try {
+      const saved = await saveSnapshot(input(await wanted("notes/a.md"), { git: tracing }));
+      expect(saved.status).toBe("saved");
+    } finally {
+      file.mockRestore();
+      folder.mockRestore();
+    }
+    // The file, two folders and the version make four objects, each in a folder of its own.
+    expect(steps).toEqual([
+      "update-index",
+      "write-tree",
+      "commit-tree",
+      ...Array<string>(4).fill("objects/xx"),
+      "objects",
+      "update-ref",
+      "refs/heads/main",
+      "refs/heads",
+    ]);
   });
 });

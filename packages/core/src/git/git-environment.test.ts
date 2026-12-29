@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { devNull } from "node:os";
-import { GIT_NULL_PATH, isolatedGitConfigArgs, isolatedGitEnv } from "./git-environment.js";
+import {
+  GIT_NULL_PATH,
+  isolatedGitConfigArgs,
+  isolatedGitEnv,
+  syncedGitConfigArgs,
+} from "./git-environment.js";
 
 describe("isolatedGitEnv", () => {
   test("keeps PATH and drops every other variable, GIT_* included", () => {
@@ -96,5 +101,16 @@ describe("isolatedGitConfigArgs", () => {
   test("trusts the history, with forward slashes", () => {
     const settings = isolatedGitConfigArgs("C:\\Home\\.nido\\versioning\\home.git");
     expect(settings).toContain("safe.directory=C:/Home/.nido/versioning/home.git");
+  });
+});
+
+describe("syncedGitConfigArgs", () => {
+  test.each([
+    ["2.32.0", ["-c", "core.fsyncObjectFiles=true"]],
+    ["2.35.9", ["-c", "core.fsyncObjectFiles=true"]],
+    ["2.36.0", ["-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=batch"]],
+    ["3.0.0", ["-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=batch"]],
+  ])("uses the setting Git %s knows", (version, args) => {
+    expect(syncedGitConfigArgs(version)).toEqual(args);
   });
 });

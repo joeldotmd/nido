@@ -28,6 +28,10 @@ describe("versioningFailure", () => {
       "write-denied",
     ],
     ["error: could not open 'objects/pack' for reading: Permission denied\n", "read-denied"],
+    [
+      "error: unable to open loose object 1f: Permission denied\nfatal: not a tree object\n",
+      "read-denied",
+    ],
     ["fatal: bad object\n", "git-failed"],
   ])("tells from Git's text %p that it's %s", (stderr, code) => {
     const error = failure(git(stderr));
