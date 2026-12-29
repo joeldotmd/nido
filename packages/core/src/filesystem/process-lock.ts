@@ -39,6 +39,13 @@ export type ProcessLockOptions = {
   timeoutMs?: number;
   signal?: AbortSignal;
   platform?: NodeJS.Platform;
+  /**
+   * An unreadable lock is taken over as broken by default. Use "held" when another account or
+   * computer may have written it, because then we can't tell a broken lock from one in use.
+   */
+  unreadable?: "broken" | "held";
+  /** Permission bits for the lock file. Without them, the folder may let other accounts write it. */
+  mode?: number;
 };
 
 /**
@@ -129,11 +136,11 @@ export function holderWatch(holder: ProcessIdentity): () => Promise<boolean> {
 }
 
 // Track each lock by token so a new holder gets its own start time check.
-function lockWatch(): (found: LockRead) => Promise<boolean> {
+function lockWatch(unreadable: "broken" | "held"): (found: LockRead) => Promise<boolean> {
   let last: { token: string; running: () => Promise<boolean> } | undefined;
   return async (found) => {
     if (found.kind === "gone") return false;
-    if (found.kind === "unreadable") return found.young;
+    if (found.kind === "unreadable") return unreadable === "held" || found.young;
     if (last?.token !== found.token) {
       last = { token: found.token, running: holderWatch(found.process) };
     }
@@ -151,10 +158,11 @@ async function placeLock(
   path: string,
   text: string,
   platform: NodeJS.Platform,
+  mode: number | undefined,
 ): Promise<boolean> {
   const inPlace = async () => {
     try {
-      await fs.writeTextExclusive(path, text);
+      await fs.writeTextExclusive(path, text, mode);
       return true;
     } catch (error) {
       if (isAlreadyExists(error)) return false;
@@ -166,7 +174,7 @@ async function placeLock(
   if (!fs.linkExclusive) return inPlace();
   const temp = nidoTempName(path, createId());
   try {
-    await fs.writeTextExclusive(temp, text);
+    await fs.writeTextExclusive(temp, text, mode);
     await fs.linkExclusive(temp, path);
     return true;
   } catch (error) {
@@ -237,9 +245,10 @@ async function takeOver(
   payload: string,
   guardBlocks: (found: LockRead) => Promise<boolean>,
   platform: NodeJS.Platform,
+  mode: number | undefined,
 ): Promise<boolean> {
   const guard = `${path}.takeover`;
-  if (!(await placeLock(fs, guard, payload, platform))) {
+  if (!(await placeLock(fs, guard, payload, platform, mode))) {
     const held = await readLock(fs, guard, { at: null });
     if (held.kind !== "gone" && !(await guardBlocks(held))) {
       await fs.remove(guard).catch(() => undefined);
@@ -261,7 +270,15 @@ async function takeOver(
  */
 export async function takeProcessLock(
   path: string,
-  { fs, beforeTry, timeoutMs = Infinity, signal, platform = process.platform }: ProcessLockOptions,
+  {
+    fs,
+    beforeTry,
+    timeoutMs = Infinity,
+    signal,
+    platform = process.platform,
+    unreadable = "broken",
+    mode,
+  }: ProcessLockOptions,
 ): Promise<(() => Promise<void>) | null> {
   const token = createId();
   const started = Date.now();
@@ -272,13 +289,13 @@ export async function takeProcessLock(
     startedAt: new Date().toISOString(),
     processStartedAt: self.startedAt ?? undefined,
   })}\n`;
-  const lockBlocks = lockWatch();
-  const guardBlocks = lockWatch();
+  const lockBlocks = lockWatch(unreadable);
+  const guardBlocks = lockWatch(unreadable);
   const seen: { at: number | null } = { at: null };
   let inUseSince: number | null = null;
 
   const tryLock = async (): Promise<"taken" | "again" | "wait"> => {
-    if (await placeLock(fs, path, payload, platform)) return "taken";
+    if (await placeLock(fs, path, payload, platform, mode)) return "taken";
     const found = await readLock(fs, path, seen);
     if (found.kind === "gone") return "again";
     if (await lockBlocks(found)) return "wait";
@@ -287,7 +304,16 @@ export async function takeProcessLock(
       found.kind === "holder"
         ? now.kind === "holder" && now.token === found.token
         : now.kind === "unreadable" && !now.young;
-    const removed = await takeOver(fs, path, stillStale, token, payload, guardBlocks, platform);
+    const removed = await takeOver(
+      fs,
+      path,
+      stillStale,
+      token,
+      payload,
+      guardBlocks,
+      platform,
+      mode,
+    );
     return removed ? "again" : "wait";
   };
 

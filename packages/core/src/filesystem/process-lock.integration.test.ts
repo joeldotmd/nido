@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFileSystem } from "./filesystem.js";
@@ -86,6 +86,53 @@ describe("a lock in use", () => {
     expect(await readdir(folder)).toEqual(["lock.json"]);
   });
 });
+
+describe("a lock that can't be read", () => {
+  async function leaveBroken(path: string): Promise<void> {
+    await writeFile(path, "{ not a lock");
+    const old = new Date(Date.now() - 60_000);
+    await utimes(path, old, old);
+  }
+
+  test("is taken over once no one is writing it", async () => {
+    await leaveBroken(lockPath());
+    const release = await take(3000);
+    expect(release).not.toBeNull();
+    await release?.();
+  });
+
+  test("stays held when the caller asks for that, and is left as it was", async () => {
+    await leaveBroken(lockPath());
+    const options = { fs: nodeFileSystem, timeoutMs: 200, unreadable: "held" as const };
+    expect(await takeProcessLock(lockPath(), options)).toBeNull();
+    expect(await readFile(lockPath(), "utf8")).toBe("{ not a lock");
+    expect(await readdir(folder)).toEqual(["lock.json"]);
+  });
+
+  test("still lets the caller take over from a process that stopped", async () => {
+    await writeFile(lockPath(), lockJson(process.pid, "another start time"));
+    const options = { fs: nodeFileSystem, timeoutMs: 3000, unreadable: "held" as const };
+    const release = await takeProcessLock(lockPath(), options);
+    expect(release).not.toBeNull();
+    await release?.();
+    expect(await readdir(folder)).toEqual([]);
+  });
+});
+
+test.skipIf(process.platform === "win32")(
+  "a lock gets the permissions the caller names, with and without hard links",
+  async () => {
+    const withoutLinks = {
+      ...nodeFileSystem,
+      linkExclusive: refusing(nodeFileSystem.linkExclusive, "ENOTSUP"),
+    };
+    for (const fs of [nodeFileSystem, withoutLinks]) {
+      const release = await takeProcessLock(lockPath(), { fs, timeoutMs: 1000, mode: 0o600 });
+      expect((await stat(lockPath())).mode & 0o777).toBe(0o600);
+      await release?.();
+    }
+  },
+);
 
 function refusing<Args extends unknown[], Result>(
   call: (...args: Args) => Promise<Result>,
