@@ -23,6 +23,7 @@ import {
   moveToTrash,
   readContentHistory,
   refreshNestCatalog,
+  unfinishedChangesPath,
   updateSettings,
   watchDirectoryTree,
 } from "@nido/core";
@@ -34,7 +35,13 @@ import {
 } from "@nido/core/testing";
 import { getDaemonStatus, stopDaemon } from "./api.js";
 import { CHATS_SERVICE_ENV } from "./chats-service.js";
-import { monitorHome, runDaemon } from "./runtime.js";
+import {
+  clearUnfinishedChanges,
+  daemonStopRequestPath,
+  requestDaemonStop,
+  writeUnfinishedChanges,
+} from "./health.js";
+import { monitorHome, runDaemon, type MonitorEnd, type MonitorOptions } from "./runtime.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -907,6 +914,360 @@ describe("a Home where one Nest fails", () => {
       } finally {
         await chmod(locked, 0o755);
         await running.stop();
+      }
+    },
+    60_000,
+  );
+});
+
+describe("a change that waits when the monitor stops", () => {
+  /** A Home with one cataloged Nest. The debounce is so long that only a stop records a change. */
+  async function oneNest() {
+    const base = await mkdtemp(join(tmpdir(), "nido-daemon-stopping-"));
+    const home = join(base, "nido");
+    const nest = join(home, "nests", "notes");
+    const nestId = createId();
+    await mkdir(join(home, ".nido"), { recursive: true });
+    await mkdir(join(nest, ".nido"), { recursive: true });
+    await writeFile(
+      join(home, ".nido", "home.json"),
+      JSON.stringify({ version: 1, nests: [{ id: nestId, slug: "notes", path: "nests/notes" }] }),
+    );
+    await writeFile(
+      join(nest, ".nido", "nest.json"),
+      JSON.stringify({ version: 1, id: nestId, displayName: "notes", purpose: "personal" }),
+    );
+    await refreshNestCatalog(nest, { source: "on-demand" });
+    const { env, stateDir } = monitorPlaces(base, home);
+    await mkdir(stateDir, { recursive: true });
+    const status = () => getDaemonStatus(home, { env });
+    let ended: Promise<MonitorEnd> | undefined;
+    const requestStop = () => requestDaemonStop(daemonStopRequestPath(stateDir));
+    return {
+      home,
+      nest,
+      stateDir,
+      status,
+      isUpToDate: () => upToDate(home, env, nestId),
+      requestStop,
+      /** Starts a monitor in this process, and waits until it's up to date. */
+      async start(options: Partial<MonitorOptions> = {}) {
+        this.launch(options);
+        await waitFor(() => upToDate(home, env, nestId), 15_000);
+      },
+      launch(options: Partial<MonitorOptions> = {}) {
+        ended = monitorHome({
+          homePath: home,
+          stateFolder: stateDir,
+          releaseLock: async () => undefined,
+          debounceMs: 600_000,
+          heartbeatMs: 50,
+          ...options,
+        });
+        ended.catch(() => undefined);
+      },
+      /** Adds a file, and waits until the running monitor has seen it. */
+      async change(name: string) {
+        await writeFile(join(nest, name), "changed");
+        await waitFor(async () => (await status()).catchingUpSince !== null, 15_000);
+      },
+      ended: () => ended,
+      recorded: async (name: string) =>
+        (await readContentHistory(nest)).some((event) => event.path === name),
+      marked: () =>
+        access(unfinishedChangesPath(stateDir)).then(
+          () => true,
+          () => false,
+        ),
+      async cleanup() {
+        if (ended) {
+          await requestStop();
+          await ended.catch(() => undefined);
+        }
+        await rm(base, { recursive: true, force: true });
+      },
+    };
+  }
+
+  for (const end of ["stop-requested", "record-gone"] as const) {
+    test(`is recorded before it stops (${end})`, async () => {
+      const running = await oneNest();
+      let recordGone = false;
+      try {
+        await running.start({ yieldWhen: async () => (recordGone ? "record-gone" : null) });
+        await running.change("last.txt");
+        expect(await running.recorded("last.txt")).toBe(false);
+
+        if (end === "record-gone") recordGone = true;
+        else await running.requestStop();
+        expect(await running.ended()).toBe(end);
+        expect(await running.recorded("last.txt")).toBe(true);
+        expect(await running.marked()).toBe(false);
+        expect((await running.status()).health).toBeNull();
+      } finally {
+        await running.cleanup();
+      }
+    }, 60_000);
+  }
+
+  for (const end of ["paused", "taken-over"] as const) {
+    test(`is left to the monitor that takes over (${end})`, async () => {
+      const running = await oneNest();
+      let yields = false;
+      try {
+        await running.start({ yieldWhen: async () => (yields ? end : null) });
+        await running.change("last.txt");
+        yields = true;
+        expect(await running.ended()).toBe(end);
+        expect(await running.recorded("last.txt")).toBe(false);
+        expect(await running.marked()).toBe(false);
+
+        await running.start();
+        expect(await running.recorded("last.txt")).toBe(true);
+      } finally {
+        await running.cleanup();
+      }
+    }, 60_000);
+  }
+
+  test("is left for the next start when the time runs out", async () => {
+    const running = await oneNest();
+    let releaseCatalog: (() => Promise<void>) | undefined;
+    try {
+      await running.start({ finishChangesMs: 300 });
+      await running.change("slow.txt");
+      // Hold the catalog lock so the final refresh exceeds the time limit.
+      releaseCatalog = await acquireCatalogLock(running.nest);
+      await running.requestStop();
+      expect(await running.ended()).toBe("stop-requested");
+      expect(await running.recorded("slow.txt")).toBe(false);
+      const stopped = await running.status();
+      expect(stopped.health).toBeNull();
+      expect(stopped.unfinishedChanges).toBe(true);
+
+      await releaseCatalog();
+      releaseCatalog = undefined;
+      await running.start();
+      await waitFor(async () => !(await running.marked()));
+      expect(await running.recorded("slow.txt")).toBe(true);
+    } finally {
+      await releaseCatalog?.();
+      await running.cleanup();
+    }
+  }, 60_000);
+
+  test("leaves no marker when only a periodic refresh runs", async () => {
+    const running = await oneNest();
+    let releaseCatalog: (() => Promise<void>) | undefined;
+    try {
+      await running.start({ finishChangesMs: 300, integrityIntervalMs: 200 });
+      releaseCatalog = await acquireCatalogLock(running.nest);
+      // Allow time for a periodic refresh to reach the locked catalog.
+      await new Promise((done) => setTimeout(done, 800));
+      expect((await running.status()).catchingUpSince).toBeNull();
+      await running.requestStop();
+      expect(await running.ended()).toBe("stop-requested");
+      expect(await running.marked()).toBe(false);
+    } finally {
+      await releaseCatalog?.();
+      await running.cleanup();
+    }
+  }, 60_000);
+
+  test("doesn't wait for a refresh of a Nest without changes", async () => {
+    const running = await oneNest();
+    let releaseCatalog: (() => Promise<void>) | undefined;
+    try {
+      const other = join(running.home, "nests", "other");
+      const otherId = createId();
+      await mkdir(join(other, ".nido"), { recursive: true });
+      await writeFile(
+        join(other, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id: otherId, displayName: "other", purpose: "personal" }),
+      );
+      const homeFile = join(running.home, ".nido", "home.json");
+      const registry = JSON.parse(await readFile(homeFile, "utf8"));
+      // List the locked Nest first so the periodic check stalls before it reaches the changed Nest.
+      registry.nests.unshift({ id: otherId, slug: "other", path: "nests/other" });
+      await writeFile(homeFile, JSON.stringify(registry));
+      const ready = new Promise<void>((done) => {
+        running.launch({ onReady: done, finishChangesMs: 2000, integrityIntervalMs: 1500 });
+      });
+      await ready;
+      releaseCatalog = await acquireCatalogLock(other);
+      // Allow time for a periodic refresh to reach the locked catalog.
+      await new Promise((done) => setTimeout(done, 2000));
+      await running.change("last.txt");
+      await running.requestStop();
+      expect(await running.ended()).toBe("stop-requested");
+      expect(await running.recorded("last.txt")).toBe(true);
+      expect(await running.marked()).toBe(false);
+    } finally {
+      await releaseCatalog?.();
+      await running.cleanup();
+    }
+  }, 60_000);
+
+  test("removes the marker when the refresh finishes after the time limit", async () => {
+    const running = await oneNest();
+    let releaseCatalog: (() => Promise<void>) | undefined;
+    try {
+      await running.start({ finishChangesMs: 300 });
+      await running.change("late.txt");
+      releaseCatalog = await acquireCatalogLock(running.nest);
+      await running.requestStop();
+      expect(await running.ended()).toBe("stop-requested");
+      expect(await running.marked()).toBe(true);
+
+      await releaseCatalog();
+      releaseCatalog = undefined;
+      await waitFor(async () => !(await running.marked()));
+      expect(await running.recorded("late.txt")).toBe(true);
+    } finally {
+      await releaseCatalog?.();
+      await running.cleanup();
+    }
+  }, 60_000);
+
+  test("removes only the marker of its own stop", async () => {
+    const running = await oneNest();
+    try {
+      const own = new Date("2026-12-01T09:00:00.000Z");
+      const next = new Date("2026-12-01T09:00:01.000Z");
+      await writeUnfinishedChanges(running.stateDir, next);
+      await clearUnfinishedChanges(running.stateDir, own);
+      expect(await running.marked()).toBe(true);
+      await clearUnfinishedChanges(running.stateDir, next);
+      expect(await running.marked()).toBe(false);
+    } finally {
+      await running.cleanup();
+    }
+  });
+
+  for (const next of ["stop", "refresh"] as const) {
+    test(`keeps the marker after a failed startup refresh until the next ${next}`, async () => {
+      const running = await oneNest();
+      let releaseCatalog: (() => Promise<void>) | undefined;
+      try {
+        await writeUnfinishedChanges(running.stateDir, new Date());
+        await writeFile(join(running.nest, "missed.txt"), "changed while nothing ran");
+        // Hold the lock past the startup refresh's 5s timeout.
+        releaseCatalog = await acquireCatalogLock(running.nest);
+        await new Promise<void>((done) =>
+          running.launch({
+            onReady: done,
+            integrityIntervalMs: next === "refresh" ? 1000 : 600_000,
+          }),
+        );
+        // Wait past the ready signal to catch an accidental marker removal.
+        await new Promise((done) => setTimeout(done, 200));
+        expect(await running.marked()).toBe(true);
+
+        await releaseCatalog();
+        releaseCatalog = undefined;
+        if (next === "refresh") await waitFor(async () => !(await running.marked()), 15_000);
+        await running.requestStop();
+        expect(await running.ended()).toBe("stop-requested");
+        expect(await running.recorded("missed.txt")).toBe(true);
+        expect(await running.marked()).toBe(false);
+      } finally {
+        await releaseCatalog?.();
+        await running.cleanup();
+      }
+    }, 60_000);
+  }
+
+  test("removes an old marker at the stop when the only pending Nest has no folder", async () => {
+    const running = await oneNest();
+    try {
+      await writeUnfinishedChanges(running.stateDir, new Date());
+      await rename(running.nest, `${running.nest}-away`);
+      await new Promise<void>((done) => running.launch({ onReady: done }));
+      expect(await running.marked()).toBe(true);
+      await running.requestStop();
+      expect(await running.ended()).toBe("stop-requested");
+      expect(await running.marked()).toBe(false);
+    } finally {
+      await running.cleanup();
+    }
+  }, 60_000);
+
+  test("stops at once when nothing waits", async () => {
+    const running = await oneNest();
+    try {
+      await running.start({ finishChangesMs: 600_000 });
+      await running.requestStop();
+      expect(await running.ended()).toBe("stop-requested");
+      expect(await running.marked()).toBe(false);
+    } finally {
+      await running.cleanup();
+    }
+  }, 60_000);
+
+  // Windows doesn't let go of a watched folder.
+  test.skipIf(process.platform === "win32")(
+    "skips a Nest whose folder is gone",
+    async () => {
+      const running = await oneNest();
+      try {
+        await running.start();
+        await running.change("gone.txt");
+        await rename(running.nest, `${running.nest}-away`);
+        await running.requestStop();
+        expect(await running.ended()).toBe("stop-requested");
+        expect(await running.marked()).toBe(false);
+        // The refresh would have made its folder again.
+        await expect(access(running.nest)).rejects.toThrow();
+      } finally {
+        await running.cleanup();
+      }
+    },
+    60_000,
+  );
+
+  // On Windows, a signal ends a process at once.
+  test.skipIf(process.platform === "win32")(
+    "doesn't hold up a second stop signal",
+    async () => {
+      const running = await oneNest();
+      let releaseCatalog: (() => Promise<void>) | undefined;
+      let child: ReturnType<typeof spawn> | undefined;
+      try {
+        child = spawn(
+          process.execPath,
+          [
+            resolve(import.meta.dir, "index.ts"),
+            "run",
+            "--home",
+            running.home,
+            "--state-dir",
+            running.stateDir,
+            "--debounce-ms",
+            "600000",
+            "--heartbeat-ms",
+            "50",
+          ],
+          { env: monitorOnly, stdio: "ignore" },
+        );
+        const exited = new Promise((done) => child?.once("exit", done));
+        await waitFor(running.isUpToDate, 15_000);
+        await running.change("held.txt");
+        // Block the final refresh so shutdown is still in progress when the second signal arrives.
+        releaseCatalog = await acquireCatalogLock(running.nest);
+        child.kill("SIGINT");
+        await waitFor(async () => (await running.status()).health?.state === "stopping");
+        await waitFor(running.marked);
+        // Give the 100ms poll time to notice the stop and reach the wait for shutdown to finish.
+        await new Promise((done) => setTimeout(done, 300));
+        child.kill("SIGTERM");
+        await exited;
+        const stopped = await running.status();
+        expect(stopped.health).toBeNull();
+        expect(stopped.unfinishedChanges).toBe(true);
+      } finally {
+        if (child && child.exitCode === null) child.kill("SIGKILL");
+        await releaseCatalog?.();
+        await running.cleanup();
       }
     },
     60_000,

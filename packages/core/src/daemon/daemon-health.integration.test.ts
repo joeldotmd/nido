@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { daemonHealthPath, readDaemonHealth } from "./daemon-health.js";
+import { daemonHealthPath, readDaemonHealth, unfinishedChangesPath } from "./daemon-health.js";
 import { daemonStateKey } from "./daemon-places.js";
 import { readDaemonState } from "./daemon-state.js";
 import { olderMonitorFolder } from "./older-monitor.js";
@@ -86,7 +86,17 @@ describe("readDaemonState", () => {
       olderMonitor: null,
       handover: null,
       paused: null,
+      unfinishedChanges: false,
     });
+  });
+
+  test("says when the last stop left unfinished changes", async () => {
+    const root = await home();
+    const stateFolder = join(root, "state");
+    await mkdir(stateFolder);
+    await writeFile(unfinishedChangesPath(stateFolder), "{}\n");
+    const state = await readDaemonState(root, { stateFolder, service, now });
+    expect(state.unfinishedChanges).toBe(true);
   });
 
   // Regression: every read, even each poll of a wait, started a process to look for an older

@@ -32,6 +32,10 @@ Current State:
 - Ask Core's `isDaemonUpToDate` whether one Nest is caught up. Don't read its marks in `status.json` yourself.
 - People read five states, from Core's `daemon-state-labels.ts`: Up to date, Catching up, Not responding, Stopped and Not installed (no status and no service).
 - Keep `nido daemon stop` blocking until the monitor has stopped, and able to end a hung one. Only signal a process confirmed to be that monitor. Keep `install` reporting success only once it runs, and `uninstall` stopping it first: when that stop fails, `uninstall` changes nothing. Never delete an older Nido's `.nido/daemon/`.
+- Write "stopping" first to start the 15s wait in `stopLockHolder`. Give all Nests together 10s (`FINISH_CHANGES_MS`) to record pending changes. Run this alongside the 10s wait for Chats turns so both fit. Stop immediately on a second signal.
+- Use `pendingSince` to identify pending Nests. A periodic refresh or trash purge alone doesn't count. A failed startup refresh leaves the Nest pending for retry at shutdown.
+- Before the final refresh, write `unfinished-changes.json` in the state folder only if changes are pending. Leave it for the next monitor if changes remain at exit. Remove it once no Nest is pending. If a refresh finishes late but before exit, remove the file only if its `at` matches this stop.
+- On handover to a dev build, skip the final refresh, write no marker and release the lock immediately. The dev build waits only 5s for the lock. Whichever monitor starts next refreshes every Nest.
 - Keep the monitor's own files out of the Home. Its status, heartbeat, lock, stop requests and handover records belong to one computer, and a Home may be synced to others. They live in this computer's state folder, one per Home, and only Core's `daemonStateFolder` builds its path. Never write one computer's state into `.nido/`, `.nido/daemon/` included. Only Nest turn tickets are exempt. Keep one ticket in `.nido/catalog/changes/` for each running or waiting change that requests a turn. Each ticket identifies its computer. Ignore tickets from other computers and keep the folder's own `.gitignore` so Git ignores new tickets.
 - Never treat the files in a Home's `.nido/daemon/` as the current monitor's state. Ask Core's `olderMonitorAt` whether an older monitor still runs.
 - The handover record decides who monitors: a dev build's monitor only while the record names it, the service's monitor only while there's no record. Write the handover and paused records and the taken-over notes only through `apps/daemon/src/handover-records.ts`, and read them through Core (`readDaemonState`). A dev monitor removes only a record that names it.
@@ -45,7 +49,6 @@ Target Direction:
 - It records an outside change within about 2s after changes go quiet, and catches a missed signal within 5 minutes. These are starting targets, to adjust from measurements.
 - Every Nido write, the API's included, records its own change before it returns.
 - It keeps a tree of each Nest and refreshes only the folders that changed.
-- On a stop request, it records its pending changes within a bound, then stops.
 
 ## Thin Entry Points
 
