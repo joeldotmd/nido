@@ -368,6 +368,52 @@ describe("applyPageEdits: items in an existing list", () => {
     ).toBe("> - a\n> - new\n>   - x\n> - b\n");
   });
 
+  test("turning an item into a to-do keeps the blank line after its nested list in a quote or callout", () => {
+    const todo = (key: string) => item("b", [keep(`${key}.0`)], key, false);
+    for (const [below, nested] of [
+      ["1. n", "- c"],
+      ["After", "- c"],
+      ["After", "- c\n>     - d"],
+    ]) {
+      expect(
+        written(
+          `> [!NOTE]\n> - b\n>   ${nested}\n>\n> ${below}\n`,
+          edit("b0.0", 0, 1, todo("b0.0.0")),
+        ),
+      ).toBe(`> [!NOTE]\n> - [ ] b\n>   ${nested}\n>\n> ${below}\n`);
+    }
+    expect(
+      written("> - b\r\n>   - c\r\n>\r\n> After\r\n", edit("b0.0", 0, 1, todo("b0.0.0"))),
+    ).toBe("> - [ ] b\r\n>   - c\r\n>\r\n> After\r\n");
+    expect(
+      written(
+        "- a\n  > - b\n  >   - c\n  >\n  > After\n",
+        edit("b0.0.0.0", 0, 1, todo("b0.0.0.0.0")),
+      ),
+    ).toBe("- a\n  > - [ ] b\n  >   - c\n  >\n  > After\n");
+  });
+
+  test("adding, deleting or moving items keeps the blank line between the quoted list and the next paragraph", () => {
+    const text = "> - a\n> - b\n>   - c\n>\n> After\n";
+    expect(written(text, edit("b0.0", 2, 2, item("new")))).toBe(
+      "> - a\n> - b\n>   - c\n> - new\n>\n> After\n",
+    );
+    expect(written(text, edit("b0.0", 1, 2))).toBe("> - a\n>\n> After\n");
+    expect(written(text, edit("b0.0", 0, 2, keep("b0.0.1"), keep("b0.0.0")))).toBe(
+      "> - b\n>   - c\n> - a\n>\n> After\n",
+    );
+  });
+
+  test("editing a loose list in a quote preserves the blank line after a nested list", () => {
+    const text = "> - a\n>   - b\n>\n> - d\n";
+    expect(written(text, edit("b0.0", 0, 1, item("x", [keep("b0.0.0.0")], "b0.0.0")))).toBe(
+      "> - x\n>   - b\n>\n> - d\n",
+    );
+    expect(written(text, edit("b0.0", 2, 2, item("new")))).toBe(
+      "> - a\n>   - b\n>\n> - d\n>\n> - new\n",
+    );
+  });
+
   test("Windows line endings stay", () => {
     expect(written("1. a\r\n2. b\r\n", edit("b0", 0, 0, item("new")))).toBe(
       "1. new\r\n2. a\r\n3. b\r\n",
