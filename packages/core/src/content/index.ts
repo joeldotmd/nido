@@ -91,6 +91,7 @@ export {
   type ItemSearchQuery,
 } from "./item-search.js";
 export { LinePastEndError, readLines, type LinesRead, type ReadLinesOptions } from "./line-read.js";
+export type { ExpressionProblem } from "./expression-match.js";
 export type { FoundLine, MatchRange } from "./matching-lines.js";
 export {
   searchText,

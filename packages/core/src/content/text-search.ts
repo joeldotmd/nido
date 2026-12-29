@@ -1,6 +1,8 @@
 import { posix } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { readInOrder } from "./entry-reads.js";
+import { expressionMatcher, type ExpressionProblem } from "./expression-match.js";
+import { ExpressionRunner } from "./expression-runner.js";
 import { openNestFile } from "./file-bytes.js";
 import { walkFiles, type WalkFilesOptions } from "./file-walk.js";
 import { pathAndAncestors } from "./hidden-rules.js";
@@ -16,6 +18,8 @@ import { readSearchedFile, type OpenSearchedFile, type SearchedFile } from "./te
 
 export type TextQuery = {
   text: string;
+  /** Interpret `text` as a regular expression. */
+  regex?: boolean;
   /** By default, both modes ignore case. Plain text also ignores accents, like name search. */
   caseSensitive?: boolean;
 };
@@ -41,10 +45,11 @@ export type TextSearchOptions = MatchingLinesOptions & {
 };
 
 /**
- * Results may be incomplete if the folder scan reached its entry limit (`entries`).
+ * Results may be incomplete if the folder scan reached its entry limit (`entries`)
+ * or the engine gave up on a line (`expression`).
  */
 export type TextSearchCut =
-  "signal" | "time" | "matches" | "matches-per-file" | "files" | "entries";
+  "signal" | "time" | "matches" | "matches-per-file" | "files" | "entries" | "expression";
 
 export type FoundFile = {
   kind: "file";
@@ -70,12 +75,13 @@ export type TextSearchSummary = {
   cutBy: TextSearchCut[];
 };
 
-export type TextQueryProblem = "empty" | "line-break";
+export type TextQueryProblem = "empty" | "line-break" | ExpressionProblem;
 
 export type TextSearch =
   /** Yields each matching file as soon as it's found, followed by a final summary. */
   | { status: "ready"; results: AsyncGenerator<FoundFile | TextSearchSummary, void> }
-  | { status: "invalid-text"; problem: TextQueryProblem }
+  /** Use the engine's original message in `detail` for logging. */
+  | { status: "invalid-text"; problem: TextQueryProblem; detail?: string }
   | { status: "invalid-pattern"; pattern: string; problem: PatternProblem };
 
 /** Limit how much we read ahead because each file can contain up to 2 MB. */
@@ -107,11 +113,14 @@ function checkLimits(options: TextSearchOptions): void {
   }
 }
 
-function queryProblem({ text }: TextQuery) {
+function queryProblem({ text, regex, caseSensitive = false }: TextQuery) {
   if (text === "") return { problem: "empty" as const };
   // Matches can't span lines.
   if (/[\r\n]/u.test(text)) return { problem: "line-break" as const };
-  return null;
+  if (!regex) return null;
+  const expression = expressionMatcher(text, caseSensitive);
+  if (expression.status === "ready") return null;
+  return { problem: expression.problem, detail: expression.detail };
 }
 
 function pathFilter({
@@ -142,9 +151,10 @@ function pathFilter({
 }
 
 function matcherFor(query: TextQuery, options: TextSearchOptions): Matcher {
-  const { text, caseSensitive = false } = query;
+  const { text, regex, caseSensitive = false } = query;
   const { before, after, maxMatches, maxMatchesPerFile, maxLineLength } = options;
   const lineOptions = { before, after, maxMatches, maxMatchesPerFile, maxLineLength };
+  if (regex) return new ExpressionRunner({ source: text, caseSensitive, options: lineOptions });
   const lines = new LineMatcher(plainTextMatcher(text, caseSensitive), lineOptions);
   let last: Promise<unknown> = Promise.resolve();
   const match = (content: string) => {
@@ -273,6 +283,7 @@ async function* search(
           break search;
         }
         summary.searchedFiles += 1;
+        if (found.gaveUp) cutBy.add("expression");
         const { lines, matches, limit } = found;
         if (matches > 0 && summary.matchedFiles === maxFiles) {
           cutBy.add("files");

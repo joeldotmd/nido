@@ -17,6 +17,9 @@ import { MAX_SEARCHED_BYTES } from "./text-search-read.js";
 
 const HIDING = { hideDotfiles: true, hideGitIgnored: true, patterns: [], showHidden: false };
 const FOLDER = { folder: ".", hidden: HIDING };
+/** The engine can take seconds to give up on this expression with `SLOW_LINE`. */
+const SLOW = { text: "^(a+)+$", regex: true };
+const SLOW_LINE = `${"a".repeat(40)}!`;
 
 let root = "";
 
@@ -185,6 +188,10 @@ describe("input validation", () => {
       searchText(root, FOLDER, query, options);
     expect(problem({ text: "" })).toEqual({ status: "invalid-text", problem: "empty" });
     expect(problem({ text: "a\nb" })).toEqual({ status: "invalid-text", problem: "line-break" });
+    expect(problem({ text: "total(", regex: true })).toMatchObject({
+      status: "invalid-text",
+      problem: "unclosed-parenthesis",
+    });
     expect(problem({ text: "a" }, { exclude: ["*.ts", "src/[ab"] })).toEqual({
       status: "invalid-pattern",
       pattern: "src/[ab",
@@ -194,56 +201,86 @@ describe("input validation", () => {
   });
 });
 
-describe("limits", () => {
-  const query = { text: "hit" };
+for (const regex of [false, true]) {
+  describe(`limits with ${regex ? "a regular expression" : "plain text"}`, () => {
+    const query = { text: "hit", regex };
 
-  beforeEach(async () => {
-    for (const path of ["a.txt", "b.txt", "c.txt"]) await write(path, "hit\nhit\nhit\n");
+    beforeEach(async () => {
+      for (const path of ["a.txt", "b.txt", "c.txt"]) await write(path, "hit\nhit\nhit\n");
+    });
+
+    test("reports which limit excluded results", async () => {
+      const all = await run(query, { maxMatches: 9, maxMatchesPerFile: 3, maxFiles: 3 });
+      expect(all.summary).toMatchObject({ matches: 9, cutBy: [] });
+
+      const matches = await run(query, { maxMatches: 4 });
+      expect(matches.summary).toMatchObject({ matches: 4, matchedFiles: 2, cutBy: ["matches"] });
+      expect(matches.files.map(({ cut }) => cut)).toEqual([false, true]);
+      const between = await run(query, { maxMatches: 3 });
+      expect(between.summary).toMatchObject({ matches: 3, matchedFiles: 1, cutBy: ["matches"] });
+
+      const perFile = await run(query, { maxMatchesPerFile: 1 });
+      expect(perFile.summary).toMatchObject({ matches: 3, cutBy: ["matches-per-file"] });
+
+      const files = await run(query, { maxFiles: 2 });
+      expect(files.paths).toEqual(["a.txt", "b.txt"]);
+      expect(files.summary).toMatchObject({ matches: 6, cutBy: ["files"] });
+
+      const entries = await run(query, {}, { ...FOLDER, maxEntries: 1 });
+      expect(entries.summary).toMatchObject({ matchedFiles: 1, cutBy: ["entries"] });
+    });
+
+    test("honors cancellation before and during a search but ignores it afterward", async () => {
+      const before = await run(query, { signal: AbortSignal.abort() });
+      expect(before.summary).toMatchObject({ searchedFiles: 0, cutBy: ["signal"] });
+
+      const during = new AbortController();
+      const results: (FoundFile | TextSearchSummary)[] = [];
+      for await (const result of start(query, { signal: during.signal })) {
+        results.push(result);
+        during.abort();
+      }
+      expect(results).toMatchObject([{ path: "a.txt" }, { matchedFiles: 1, cutBy: ["signal"] }]);
+
+      const after = new AbortController();
+      const complete = await run(query, { signal: after.signal });
+      after.abort();
+      expect(complete.summary.cutBy).toEqual([]);
+    });
   });
-
-  test("reports which limit excluded results", async () => {
-    const all = await run(query, { maxMatches: 9, maxMatchesPerFile: 3, maxFiles: 3 });
-    expect(all.summary).toMatchObject({ matches: 9, cutBy: [] });
-
-    const matches = await run(query, { maxMatches: 4 });
-    expect(matches.summary).toMatchObject({ matches: 4, matchedFiles: 2, cutBy: ["matches"] });
-    expect(matches.files.map(({ cut }) => cut)).toEqual([false, true]);
-    const between = await run(query, { maxMatches: 3 });
-    expect(between.summary).toMatchObject({ matches: 3, matchedFiles: 1, cutBy: ["matches"] });
-
-    const perFile = await run(query, { maxMatchesPerFile: 1 });
-    expect(perFile.summary).toMatchObject({ matches: 3, cutBy: ["matches-per-file"] });
-
-    const files = await run(query, { maxFiles: 2 });
-    expect(files.paths).toEqual(["a.txt", "b.txt"]);
-    expect(files.summary).toMatchObject({ matches: 6, cutBy: ["files"] });
-
-    const entries = await run(query, {}, { ...FOLDER, maxEntries: 1 });
-    expect(entries.summary).toMatchObject({ matchedFiles: 1, cutBy: ["entries"] });
-  });
-
-  test("honors cancellation before and during a search but ignores it afterward", async () => {
-    const before = await run(query, { signal: AbortSignal.abort() });
-    expect(before.summary).toMatchObject({ searchedFiles: 0, cutBy: ["signal"] });
-
-    const during = new AbortController();
-    const results: (FoundFile | TextSearchSummary)[] = [];
-    for await (const result of start(query, { signal: during.signal })) {
-      results.push(result);
-      during.abort();
-    }
-    expect(results).toMatchObject([{ path: "a.txt" }, { matchedFiles: 1, cutBy: ["signal"] }]);
-
-    const after = new AbortController();
-    const complete = await run(query, { signal: after.signal });
-    after.abort();
-    expect(complete.summary.cutBy).toEqual([]);
-  });
-});
+}
 
 test("returns on timeout even if the file never opens", async () => {
   await write("a.txt", "hit");
   const openFile = () => new Promise<never>(() => undefined);
   const { summary } = await run("hit", { openFile, maxTimeMs: 50 });
   expect(summary).toMatchObject({ searchedFiles: 0, cutBy: ["time"] });
+});
+
+describe("slow regular expressions", () => {
+  test("returns partial results by the deadline while timers keep running", async () => {
+    await write("a.txt", "aaa\n");
+    await write("b.txt", SLOW_LINE);
+    let ticks = 0;
+    const timer = setInterval(() => (ticks += 1), 10);
+    const { paths, summary } = await run(SLOW, { maxTimeMs: 1000 });
+    clearInterval(timer);
+    // On fast machines, the engine may give up before the search times out.
+    expect(["time", "expression"]).toContain(summary.cutBy[0]!);
+    expect(paths).toEqual(["a.txt"]);
+    expect(ticks).toBeGreaterThan(10);
+  }, 20_000);
+
+  test("warns when the engine may have given up on a line", async () => {
+    await write("b.txt", SLOW_LINE);
+    const { summary } = await run(SLOW);
+    expect(summary).toMatchObject({ searchedFiles: 1, matches: 0, cutBy: ["expression"] });
+  }, 60_000);
+
+  test("runs another search after repeated timeouts", async () => {
+    await write("b.txt", SLOW_LINE);
+    for (let search = 0; search < 3; search += 1) await run(SLOW, { maxTimeMs: 100 });
+    const { summary } = await run({ text: "a+!", regex: true });
+    expect(summary).toMatchObject({ matches: 1, cutBy: [] });
+  }, 60_000);
 });
