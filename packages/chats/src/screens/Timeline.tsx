@@ -3,8 +3,10 @@ import {
   type ComponentProps,
   type FocusEvent,
   Fragment,
+  memo,
   type ReactNode,
   type Ref,
+  useCallback,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -184,18 +186,7 @@ export function Timeline({
   const [target, setTarget] = useState<{ rowId: string } | null>(null);
   const [currentRow, setCurrentRow] = useState<string | null>(null);
   const [coloredRows, setColoredRows] = useState<readonly string[]>([]);
-  // Map each hidden item to its summary button so focus can follow it when the reply ends.
-  const foldRows = useRef(new Map<string, HTMLButtonElement>());
   const focused = useRef<{ itemId: string; element: Element } | null>(null);
-  // Move focus only if folding removed the focused element and nothing else took focus.
-  useLayoutEffect(() => {
-    const was = focused.current;
-    if (!was || was.element.isConnected) return;
-    focused.current = null;
-    const active = document.activeElement;
-    if (active !== null && active !== document.body) return;
-    foldRows.current.get(was.itemId)?.focus();
-  });
   useLayoutEffect(() => {
     if (target === null) return;
     column.current
@@ -227,6 +218,21 @@ export function Timeline({
   const newestId = shown.findLast(({ kind }) => kind !== "plan")?.id;
   const folds = turns ? replyFolds(shown, turns, finishedReplies) : [];
   const foldOf = new Map(folds.flatMap((fold) => fold.items.map((item) => [item.id, fold])));
+  const summaryId = (fold: ReplyFold) => `${ids}-${fold.summary.id}-row`;
+  /** Find the summary button to focus when this item folds away. */
+  const summaryOf = (itemId: string) => {
+    const fold = foldOf.get(itemId);
+    return fold ? document.getElementById(summaryId(fold)) : null;
+  };
+  // If focus moved elsewhere, leave it there.
+  useLayoutEffect(() => {
+    const was = focused.current;
+    if (!was || was.element.isConnected) return;
+    focused.current = null;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    summaryOf(was.itemId)?.focus();
+  });
   // Render each summary once, in place of its first item.
   const parts = shown.flatMap((item): Part[] => {
     const fold = foldOf.get(item.id);
@@ -258,34 +264,38 @@ export function Timeline({
   // The Summary sheet needs a loader for step details.
   const inSheet = phone && loadStep !== undefined;
 
+  const isUnfolded = (id: string) => revealedFolds.has(id) || (!inSheet && openFolds.has(id));
+  const toggleFold = (row: HTMLButtonElement) => {
+    const fold = folds.find((each) => summaryId(each) === row.id);
+    if (!fold) return;
+    const { id, turnId } = fold.summary;
+    const unfolded = isUnfolded(id);
+    if (inSheet && !unfolded) {
+      setSheet({ turnId, stepId: null, opener: row });
+      return;
+    }
+    setOpenFolds((was) => withMember(was, id, !unfolded));
+    setRevealedFolds((was) => withMember(was, id, false));
+  };
+  const latestToggle = useRef(toggleFold);
+  useLayoutEffect(() => {
+    latestToggle.current = toggleFold;
+  });
+  // Reuse the handler so unchanged summaries can skip rendering.
+  const onSummary = useCallback((row: HTMLButtonElement) => latestToggle.current(row), []);
+
   const drawFold = (fold: ReplyFold) => {
     const id = fold.summary.id;
-    const unfolded = revealedFolds.has(id) || (!inSheet && openFolds.has(id));
-    const opensSheet = inSheet && !unfolded;
+    const unfolded = isUnfolded(id);
     return (
       <div key={id} className="flex min-w-0 flex-col gap-1">
         <SummaryRow
-          ref={(row) => {
-            if (!row) return;
-            for (const item of fold.items) foldRows.current.set(item.id, row);
-            return () => {
-              for (const item of fold.items) {
-                if (foldRows.current.get(item.id) === row) foldRows.current.delete(item.id);
-              }
-            };
-          }}
-          words={summaryWords(fold)}
+          id={summaryId(fold)}
+          {...summaryWords(fold)}
           open={unfolded}
           controls={`${ids}-${id}`}
-          opens={opensSheet ? "dialog" : "below"}
-          onOpen={(row) => {
-            if (opensSheet) {
-              setSheet({ turnId: fold.summary.turnId, stepId: null, opener: row });
-              return;
-            }
-            setOpenFolds((was) => withMember(was, id, !unfolded));
-            setRevealedFolds((was) => withMember(was, id, false));
-          }}
+          opens={inSheet && !unfolded ? "dialog" : "below"}
+          onOpen={onSummary}
         />
         {unfolded ? (
           <div id={`${ids}-${id}`} className={`${runList} gap-4`}>
@@ -444,10 +454,8 @@ export function Timeline({
           returnFocus={() => {
             if (sheet.opener.isConnected) return sheet.opener;
             // The opener is gone. Use the first available summary for this reply.
-            const rows = replyWork(shown, sheet.turnId).map((item) =>
-              foldRows.current.get(item.id),
-            );
-            return rows.find((row) => row !== undefined) ?? null;
+            const rows = replyWork(shown, sheet.turnId).map((item) => summaryOf(item.id));
+            return rows.find((row) => row !== null) ?? null;
           }}
           load={loadStep}
           loadError={stepLoadError}
@@ -461,7 +469,7 @@ export function Timeline({
  * Your message in a soft gray bubble on the right. Other message rows can reuse
  * this bubble to keep the same appearance. The caller's `className` merges last.
  */
-export function MessageBubble({
+export const MessageBubble = memo(function MessageBubble({
   text,
   colored = false,
   className,
@@ -476,7 +484,7 @@ export function MessageBubble({
       {text}
     </p>
   );
-}
+});
 
 /**
  * `text` with each part in backticks as inline code, without its backticks. A backtick with no

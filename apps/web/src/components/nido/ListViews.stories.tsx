@@ -571,6 +571,33 @@ export const RowPlusMenu: Story = {
   },
 };
 
+/** All six icons in the plus menu have the same color and size. */
+export const RowPlusMenuIcons: Story = {
+  decorators: [withNewItems],
+  play: async ({ canvasElement }) => {
+    const plus = await within(canvasElement).findByRole("button", { name: "New page in inbox" });
+    plus.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    const menu = await within(document.body).findByRole("menu", { name: "New page in inbox" });
+    const icons = within(menu)
+      .getAllByRole("menuitem")
+      .map((row) => {
+        // Check the inline SVG in each row. An `<img>` can inherit the menu color while the image
+        // itself keeps its own colors.
+        const icon = row.querySelector("svg");
+        const style = icon && getComputedStyle(icon);
+        return [row.textContent, style?.color, style?.width, style?.height];
+      });
+    const [, ...look] = icons.at(-1)!;
+    await expect(icons).toEqual(
+      ["New page", "New folder", "New file", "New project", "Upload files", "Upload folder"].map(
+        (name) => [name, ...look],
+      ),
+    );
+    await expect(look.every(Boolean)).toBe(true);
+  },
+};
+
 /** From the keyboard, ↓ or Space on "+" opens that menu; Enter does what its click does. */
 export const RowPlusMenuFromKeyboard: Story = {
   decorators: [withNewItems],

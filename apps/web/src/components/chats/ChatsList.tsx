@@ -89,11 +89,11 @@ function ChatRows({ filter }: { filter: string }) {
     );
   }
   if (chats.length === 0) {
-    return <p className="text-ui-sm text-muted-foreground px-3.5">No chats yet</p>;
+    return <p className="text-navigation text-muted-foreground px-3.5">No chats yet</p>;
   }
   const shown = filteredChats(chats, filter);
   if (shown.length === 0) {
-    return <p className="text-ui-sm text-muted-foreground px-3.5 py-2">No matches</p>;
+    return <p className="text-navigation text-muted-foreground px-3.5 py-2">No matches</p>;
   }
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
@@ -118,7 +118,7 @@ function ChatRows({ filter }: { filter: string }) {
                   {...openButtonHandlers((gesture) => open({ gesture }))}
                   end={
                     <span
-                      className={cn("text-ui-xs tabular-nums", !active && "text-muted-foreground")}
+                      className={cn("text-sub tabular-nums", !active && "text-muted-foreground")}
                     >
                       <span aria-hidden="true">{time.text}</span>
                       <span className="sr-only">, {time.spoken}</span>
@@ -131,7 +131,7 @@ function ChatRows({ filter }: { filter: string }) {
         })}
       </ul>
       {shown.length < chats.length ? (
-        <p role="status" className="text-ui-xs text-muted-foreground px-2 pt-2">
+        <p role="status" className="text-sub text-muted-foreground px-2 pt-2">
           {shown.length} of {chats.length} chats
         </p>
       ) : null}

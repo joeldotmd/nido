@@ -286,3 +286,39 @@ test("downloads a saved file again if it fails verification", async () => {
   await writeFile(path.join(download, "tokens.txt"), "wrong");
   expect(endOf(await install(speechInstalls()))).toEqual({ kind: "installed" });
 });
+
+test("replaces unreadable state.json only when an install finishes", async () => {
+  const installs = speechInstalls();
+  await install(installs);
+  await install(installs, otherModel);
+  await writeFile(places().state, "{");
+  await installs.keepDecodes(testModel, [{ soundMs: 1_000, ms: 100 }]);
+  await installs.remove(otherModel);
+  expect(await readFile(places().state, "utf8")).toBe("{");
+  await install(installs, otherModel);
+  expect((await installs.inUse())?.id).toBe(otherModel);
+});
+
+test("keeps the last 20 timings per model, clears them on removal, and ignores late timings", async () => {
+  const installs = speechInstalls();
+  await install(installs);
+  await install(installs, otherModel);
+  const decodes = async () => JSON.parse(await readFile(places().state, "utf8")).decodes;
+  const timing = (ms: number) => ({ soundMs: 1_000, ms });
+  await installs.keepDecodes(
+    testModel,
+    Array.from({ length: 15 }, (_, at) => timing(at)),
+  );
+  await installs.keepDecodes(
+    testModel,
+    Array.from({ length: 10 }, (_, at) => timing(15 + at)),
+  );
+  await installs.keepDecodes(otherModel, [timing(1)]);
+  expect(await decodes()).toEqual({
+    [testModel]: Array.from({ length: 20 }, (_, at) => timing(5 + at)),
+    [otherModel]: [timing(1)],
+  });
+  await Promise.all([installs.remove(testModel), installs.keepDecodes(testModel, [timing(1)])]);
+  await installs.keepDecodes(testModel, [timing(1)]);
+  expect(await decodes()).toEqual({ [otherModel]: [timing(1)] });
+});

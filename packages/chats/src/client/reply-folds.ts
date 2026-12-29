@@ -29,14 +29,17 @@ export function replyFolds(
   turns: readonly TurnRecord[],
   keep: FinishedReplies,
 ): ReplyFold[] {
+  const byTurn = new Map<string | null, TimelineItem[]>();
+  for (const item of items) {
+    const own = byTurn.get(item.turnId);
+    if (own) own.push(item);
+    else byTurn.set(item.turnId, [item]);
+  }
   return turns.flatMap((turn) => {
     if (turn.endedAt === null) return [];
     // A denied step never ran. Keep the permission record and exclude the step.
-    const reply = items.filter(
-      (item) =>
-        item.turnId === turn.id &&
-        item.kind !== "message" &&
-        (item.kind !== "step" || item.status !== "denied"),
+    const reply = (byTurn.get(turn.id) ?? []).filter(
+      (item) => item.kind !== "message" && (item.kind !== "step" || item.status !== "denied"),
     );
     const lastStep = reply.findLastIndex((item) => item.kind === "step");
     if (lastStep === -1) return [];

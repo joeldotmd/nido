@@ -1,5 +1,5 @@
 import { UiIcon } from "@nido/ui";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
   TODO_LIST_SHOWN,
   type TodoEntry,
@@ -31,7 +31,7 @@ const shownState = ({ status }: TodoEntry, working: boolean): TodoEntry["status"
  * Above the message box, `foldable` lets the heading collapse the list and limits
  * the height of the steps to leave room for the message box and Stop.
  */
-export function TodoList({
+export const TodoList = memo(function TodoList({
   entries,
   length,
   working,
@@ -133,7 +133,7 @@ export function TodoList({
       )}
     </section>
   );
-}
+});
 
 /**
  * Above the message box, cap the steps at 40% of the viewport height and scroll the

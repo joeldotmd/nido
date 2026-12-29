@@ -26,11 +26,17 @@ describe("icon role registry", () => {
   });
 
   test("explains the folder fallback roles in a description", () => {
-    for (const id of ["nido.container.collapsed", "nido.container.expanded"] as const) {
-      expect(ICON_ROLES[id]).toMatchObject({
-        description: "Used when the file icon pack has no folder icon.",
-      });
-    }
+    expect(ICON_ROLES["nido.file"]).toMatchObject({
+      description:
+        "Only changes the icon for New file in menus. Files in lists use the file icon pack.",
+    });
+    expect(ICON_ROLES["nido.container.collapsed"]).toMatchObject({
+      description:
+        "Changes the icon for New folder in menus. Collapsed folders in lists also use this icon when the file icon pack has no folder icon.",
+    });
+    expect(ICON_ROLES["nido.container.expanded"]).toMatchObject({
+      description: "Used when the file icon pack has no folder icon.",
+    });
     expect(ICON_ROLES["nido.container.collapsed"].title).toBe("Folder, collapsed");
     expect(ICON_ROLES["nido.container.expanded"].title).toBe("Folder, expanded");
   });

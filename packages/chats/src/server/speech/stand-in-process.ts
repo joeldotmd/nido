@@ -1,19 +1,16 @@
-// Simulate the speech protocol without loading a runtime or model. The first sample selects the
-// response for each clip.
-import { DecodeRequestSchema, linesOf, type SpeechMessage } from "./process-messages";
+// Every nonzero sample counts as speech. The first one selects the response.
+import { answerRequests } from "./answer-requests";
 
-const send = (message: SpeechMessage) => process.stdout.write(`${JSON.stringify(message)}\n`);
-
-send({ type: "ready" });
-for await (const line of linesOf(Bun.stdin.stream())) {
-  const { id, sound } = DecodeRequestSchema.parse(JSON.parse(line));
-  const bytes = Buffer.from(sound, "base64");
-  const first = bytes.readInt16LE(0);
-  if (first === 1) process.exit(7);
-  if (first === 5) continue;
-  if (first === 2) send({ type: "failed", id });
-  else if (first === 3)
-    await Bun.sleep(300).then(() => send({ type: "text", id, text: "late", ms: 1 }));
-  else if (first === 4) send({ type: "text", id, text: JSON.stringify(process.env), ms: 1 });
-  else send({ type: "text", id, text: `${bytes.length / 2} samples`, ms: 1 });
-}
+await answerRequests(async () => ({
+  detector: () => (window) => window.some((sample) => sample !== 0),
+  decode: async (samples) => {
+    const spoken = samples.filter((sample) => sample !== 0);
+    const first = Math.round((spoken[0] ?? 0) * 32_768);
+    if (first === 1) process.exit(7);
+    if (first === 2) throw new Error("Failed on purpose.");
+    if (first === 3) return Bun.sleep(300).then(() => "late");
+    if (first === 4) return JSON.stringify(process.env);
+    if (first === 5) await new Promise(() => {});
+    return `${spoken.length} samples`;
+  },
+}));

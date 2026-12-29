@@ -20,6 +20,7 @@ import {
   type AgentInstalls,
   type ChatThreads,
   type Uploads,
+  type Dictations,
   type SpeechInstalls,
 } from "@nido/chats/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -38,6 +39,7 @@ type ChatsRoutesOptions = {
   installs: AgentInstalls;
   uploads: Uploads;
   speech: SpeechInstalls;
+  dictations: Dictations;
 };
 
 const NestParamsSchema = z.strictObject({ nestId: z.string().min(1).max(200) });
@@ -57,7 +59,7 @@ const heartbeatMs = 25_000;
  */
 export function registerChatsRoutes(
   app: FastifyInstance,
-  { threads, agents, installs, uploads, speech }: ChatsRoutesOptions,
+  { threads, agents, installs, uploads, speech, dictations }: ChatsRoutesOptions,
 ) {
   const nestPath = "/v1/nests/:nestId/chats";
 
@@ -100,7 +102,7 @@ export function registerChatsRoutes(
 
   registerSearchRoute(app, threads);
   registerAttachmentsRoute(app, uploads);
-  registerSpeechRoutes(app, speech);
+  registerSpeechRoutes(app, speech, dictations);
 
   app.get(`${nestPath}/threads/:id/steps/:stepId`, async (request) => {
     const { nestId, id, stepId } = checked(StepParamsSchema, request.params);

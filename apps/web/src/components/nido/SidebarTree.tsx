@@ -194,7 +194,7 @@ export function SidebarTree({
     );
   }
   if (pagesOnly && first?.type === "empty" && first.depth === 0) {
-    return <p className="text-ui-sm text-muted-foreground px-3.5">No pages yet</p>;
+    return <p className="text-navigation text-muted-foreground px-3.5">No pages yet</p>;
   }
 
   const tree = (
@@ -288,7 +288,7 @@ export function TreeStatusRow({ row }: { row: Exclude<SidebarRow, { type: "item"
     case "empty":
       return (
         <p
-          className="text-ui-sm text-muted-foreground flex h-full items-center"
+          className="text-navigation text-muted-foreground flex h-full items-center"
           style={indent(row.depth)}
         >
           Nothing inside

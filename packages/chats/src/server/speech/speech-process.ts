@@ -4,22 +4,20 @@ import path from "node:path";
 import {
   linesOf,
   SpeechMessageSchema,
-  type DecodeRequest,
+  type Decode,
+  type SpeechRequest,
   type SpeechStart,
 } from "./process-messages";
 import type { EngineLog } from "../engine/options";
 import type { InstalledSpeechModel } from "./speech-install";
-import { sampleRate } from "./runtime";
 import { speechRuntime } from "./speech-pins";
 
 /** Idle timeout before the process exits to free memory. */
 export const speechIdleMs = 5 * 60_000;
 /** Grace period between closing stdin and forcing the process to exit. */
 const stopWaitMs = 2_000;
-/** Time allowed for the model to load or for one clip to decode. */
+/** Time allowed for the model to load or for one request to be answered. */
 export const speechAnswerMs = 60_000;
-/** Maximum audio duration per request. */
-export const longestClipSeconds = 60;
 
 export type SpeechErrorKind = "not-installed" | "not-enough-memory" | "stopped" | "failed";
 
@@ -37,7 +35,7 @@ export class SpeechError extends Error {
   }
 }
 
-export type SpeechText = { text: string; /** Decoding time in milliseconds. */ ms: number };
+export type SpeechText = { text: string; decodes: Decode[]; modelId: string };
 
 export type SpeechProcessOptions = {
   /** The model in use, or null when none is installed. */
@@ -51,12 +49,16 @@ export type SpeechProcessOptions = {
   availableMemory?: () => Promise<number | null>;
 };
 
+type Asked =
+  { type: "sound"; session: string; sound: string } | { type: "finish" | "drop"; session: string };
 type Waiting = PromiseWithResolvers<SpeechText>;
 type Running = {
   modelId: string;
   child: Bun.Subprocess<"pipe", "pipe", "ignore">;
   ready: PromiseWithResolvers<void>;
   waiting: Map<number, Waiting>;
+  /** A crash, idle shutdown, or model switch invalidates every session in this process. */
+  sessions: Set<string>;
   stopped: boolean;
   loaded: boolean;
   /** Why Chats killed the child process, if it did. */
@@ -87,27 +89,48 @@ export class SpeechProcess {
     await this.#ready();
   }
 
-  /** Transcribes 16 kHz mono clips in request order. */
-  async decode(samples: Int16Array): Promise<SpeechText> {
-    if (samples.length > longestClipSeconds * sampleRate) {
-      throw new RangeError(`A clip can last up to ${longestClipSeconds} seconds.`);
+  async open(session: string): Promise<void> {
+    (await this.#ready()).sessions.add(session);
+  }
+
+  listen(session: string, samples: Uint8Array): Promise<SpeechText> {
+    const sound = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+    return this.#ask({ type: "sound", session, sound: sound.toString("base64") });
+  }
+
+  finish(session: string): Promise<SpeechText> {
+    return this.#ask({ type: "finish", session });
+  }
+
+  async drop(session: string): Promise<void> {
+    if (this.#running?.sessions.has(session)) await this.#ask({ type: "drop", session });
+  }
+
+  async #ask(asked: Asked): Promise<SpeechText> {
+    const running = this.#running;
+    if (!running || running.stopped || !running.sessions.has(asked.session)) {
+      throw new SpeechError("stopped");
     }
-    const running = await this.#ready();
+    if (asked.type !== "sound") running.sessions.delete(asked.session);
     const id = this.#nextId++;
     const waiting: Waiting = Promise.withResolvers();
     running.waiting.set(id, waiting);
-    // Queuing another clip must not extend the deadline for the current clip.
+    // Queuing another request must not extend the deadline for the current one.
     if (running.waiting.size === 1) this.#expect(running);
     this.#rest();
-    const sound = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
-    const request: DecodeRequest = { id, sound: sound.toString("base64") };
+    const request: SpeechRequest = { ...asked, id };
     try {
       running.child.stdin.write(`${JSON.stringify(request)}\n`);
       await running.child.stdin.flush();
     } catch {
       // The exit handler rejects all pending requests.
     }
-    return waiting.promise;
+    try {
+      return await waiting.promise;
+    } catch (error) {
+      running.sessions.delete(asked.session);
+      throw error;
+    }
   }
 
   /** Stops the process only if it has loaded `modelId`. */
@@ -165,6 +188,7 @@ export class SpeechProcess {
       runtimeFolder: model.runtimeFolder,
       main: speechRuntime.main,
       modelFolder: model.folder,
+      detector: model.detector,
       load: model.entry.load,
     };
     const program = this.options.program ?? [path.join(import.meta.dir, "process-main.ts")];
@@ -182,6 +206,7 @@ export class SpeechProcess {
       child,
       ready: Promise.withResolvers(),
       waiting: new Map(),
+      sessions: new Set(),
       stopped: false,
       loaded: false,
       killed: null,
@@ -209,8 +234,10 @@ export class SpeechProcess {
         const waiting = running.waiting.get(message.id);
         running.waiting.delete(message.id);
         this.#expect(running);
-        if (message.type === "text") waiting?.resolve({ text: message.text, ms: message.ms });
-        else waiting?.reject(new SpeechError("failed"));
+        if (message.type === "text") {
+          const { text, decodes } = message;
+          waiting?.resolve({ text, decodes, modelId: running.modelId });
+        } else waiting?.reject(new SpeechError("failed"));
         this.#rest();
       }
     } catch {

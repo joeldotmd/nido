@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SpeechAnswerSchema } from "@nido/chats/contract";
+import { ChatsLimits, SpeechAnswerSchema } from "@nido/chats/contract";
 import { buildSampleHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
 import { createSignedInApp } from "./testing/signed-in-app.js";
@@ -51,6 +51,29 @@ test("forwards speech requests and returns 503 when Chats is offline", async () 
   expect((await post(`${models}/${id}/install`)).statusCode).toBe(400);
   expect((await post(`${models}/${id}/install`, { extra: true })).statusCode).toBe(400);
 
+  const dictations = "/v1/chats/speech/dictations";
+  const refused = await post(dictations);
+  expect(refused.statusCode).toBe(409);
+  expect(refused.json()).toMatchObject({ error: { code: "speech-model-not-installed" } });
+  const dictation = `${dictations}/${crypto.randomUUID()}`;
+  const sound = (url: string, bytes: number, type = "application/octet-stream") =>
+    app.inject({
+      method: "POST",
+      url: `${url}/sound`,
+      payload: Buffer.alloc(bytes),
+      headers: { "content-type": type },
+    });
+  for (const answer of [await sound(dictation, 8_000), await post(`${dictation}/finish`)]) {
+    expect(answer.statusCode).toBe(409);
+    expect(answer.json()).toMatchObject({ error: { code: "dictation-stopped" } });
+  }
+  expect((await app.inject({ method: "DELETE", url: dictation })).json<unknown>()).toEqual({
+    text: "",
+  });
+  expect((await sound(dictation, ChatsLimits.speechSoundBytes + 2)).statusCode).toBe(413);
+  expect((await sound(`${dictations}/not-an-id`, 8_000)).statusCode).toBe(400);
+
   await service.stop();
   expect((await app.inject({ method: "GET", url: "/v1/chats/speech" })).statusCode).toBe(503);
+  expect((await post(dictations)).statusCode).toBe(503);
 });

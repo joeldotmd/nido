@@ -43,7 +43,7 @@ function CategoryEntry({
                 <SidebarEntry
                   label={section.label}
                   size="sm"
-                  className="text-ui-sm font-normal"
+                  className="text-sub font-normal"
                   onClick={() => onSelectSection(category.id, section.id)}
                 />
               </li>
@@ -63,7 +63,7 @@ function GroupLabel({ label, children }: { label: string; children: ReactNode })
       {/* A plain label naming its list, not a control. */}
       <p
         id={labelId}
-        className="text-ui-xs text-muted-foreground mb-(--nav-list-gap) flex min-h-(--nav-label-height) items-center px-(--nav-row-padding-x) py-(--nav-label-padding-y) font-semibold tracking-[0.08em] uppercase"
+        className="text-sub text-muted-foreground mb-(--nav-list-gap) flex min-h-(--nav-label-height) items-center px-(--nav-row-padding-x) py-(--nav-label-padding-y) font-semibold tracking-[0.08em] uppercase"
       >
         {label}
       </p>
