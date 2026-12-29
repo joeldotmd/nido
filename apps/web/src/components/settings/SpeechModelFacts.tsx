@@ -45,12 +45,7 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span
-          tabIndex={0}
-          role="img"
-          aria-label={name}
-          className="focus-visible:ring-ring rounded-control inline-flex items-center gap-1 outline-none focus-visible:ring-(length:--focus-ring-width)"
-        >
+        <span role="img" aria-label={name} className="inline-flex items-center gap-1">
           {children}
         </span>
       </TooltipTrigger>

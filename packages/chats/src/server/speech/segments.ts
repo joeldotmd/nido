@@ -6,8 +6,9 @@ export const windowSize = 512;
 const windows = (seconds: number) => Math.round((seconds * sampleRate) / windowSize);
 /** The detector can lag by 250ms. Keep the start of the first word. */
 const windowsBefore = windows(0.5);
-/** Force a cut after 10s even if the speaker never pauses. */
-const longestWindows = windows(10);
+/** A piece lasts at most 10s, even if the speaker never pauses. */
+export const longestPieceMs = 10_000;
+const longestWindows = windows(longestPieceMs / 1_000);
 /** Look for a quiet place to cut in the final 1s of audio. */
 const cutWindows = windows(1);
 

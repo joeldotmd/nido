@@ -287,6 +287,8 @@ test.each([
   ["One", "", "One"],
   ["你好。", "世界", "你好。世界"],
   ["今日は", "Nido", "今日は Nido"],
+  ["コーヒー", "を飲みます", "コーヒーを飲みます"],
+  ["テスト・", "です", "テスト・です"],
   ["안녕", "세계", "안녕 세계"],
 ])("joins %j and %j as %j", (before, words, joined) => {
   expect(joinWords(before, words)).toBe(joined);

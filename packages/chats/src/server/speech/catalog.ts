@@ -293,7 +293,7 @@ export const speechModels = {
     accuracy: {
       wordErrorRate: 7.83,
       test: "Open ASR Leaderboard, English average",
-      source: "https://huggingface.co/openai/whisper-large-v3-turbo",
+      source: "https://huggingface.co/spaces/hf-audio/open_asr_leaderboard",
     },
     files: [
       {

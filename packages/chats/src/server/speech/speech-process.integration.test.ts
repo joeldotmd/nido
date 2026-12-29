@@ -211,6 +211,17 @@ test("kills the process on timeout and starts a new one for the next clip", asyn
   expect(await say(process, 9)).toBe("1024 samples");
 });
 
+test("gives a slow model time for sound sent earlier at a pause and on stop", async () => {
+  const process = speech({ answerMs: 2_000 });
+  const twoSeconds = new Uint8Array(new Int16Array(32_000).fill(7).buffer);
+  await process.open("stopped");
+  await process.listen("stopped", twoSeconds);
+  expect((await process.finish("stopped")).text).toBe("slower");
+  await process.open("paused");
+  await process.listen("paused", twoSeconds);
+  expect((await process.listen("paused", new Uint8Array(16_000))).text).toBe("slower");
+});
+
 test("kills the process if loading the model times out", async () => {
   const process = speech({ program: ["-e", "setInterval(() => {}, 1000)"], answerMs: 300 });
   expect(await process.start().catch((error: unknown) => error)).toMatchObject({ kind: "failed" });

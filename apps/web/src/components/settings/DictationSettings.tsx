@@ -50,20 +50,17 @@ export function DictationSettings() {
   }
   const installed = models.filter(({ state }) => state === "installed").length;
   return (
-    <>
-      <p className="nido-settings-description pt-3">Turns speech into text.</p>
-      <ul aria-label="Speech models">
-        {models.map((model) => (
-          <ModelRow
-            key={model.id}
-            model={model}
-            progress={progress(model.id)}
-            inUse={model.id === inUse}
-            only={installed === 1}
-          />
-        ))}
-      </ul>
-    </>
+    <ul aria-label="Speech models">
+      {models.map((model) => (
+        <ModelRow
+          key={model.id}
+          model={model}
+          progress={progress(model.id)}
+          inUse={model.id === inUse}
+          only={installed === 1}
+        />
+      ))}
+    </ul>
   );
 }
 

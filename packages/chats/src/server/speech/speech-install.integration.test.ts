@@ -288,6 +288,23 @@ test("cleans up after cancellation so the same model can install again", async (
   expect(endOf(await install(installs))).toEqual({ kind: "installed" });
 });
 
+test("cancels a waiting install at once and lets it start again", async () => {
+  const installs = speechInstalls();
+  const gate = Promise.withResolvers<void>();
+  fake.gate = gate.promise;
+  const first = install(installs);
+  while ((await states(installs))[0] !== "installing") await Bun.sleep(5);
+  const second = install(installs, otherModel);
+  while ((await states(installs))[1] !== "installing") await Bun.sleep(5);
+  await installs.cancel(otherModel);
+  expect(endOf(await second)).toEqual({ kind: "canceled" });
+  expect(await states(installs)).toEqual(["installing", "not-installed"]);
+  const again = install(installs, otherModel);
+  gate.resolve();
+  expect(endOf(await first)).toEqual({ kind: "installed" });
+  expect(endOf(await again)).toEqual({ kind: "installed" });
+});
+
 test("removes temporary folders left by interrupted installs and removals", async () => {
   await mkdir(path.join(places().folder, ".install-a"), { recursive: true });
   await mkdir(path.join(places().folder, ".remove-b"), { recursive: true });

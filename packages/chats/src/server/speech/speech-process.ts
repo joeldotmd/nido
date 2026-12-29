@@ -9,7 +9,7 @@ import {
   type SpeechStart,
 } from "./process-messages";
 import type { EngineLog } from "../engine/options";
-import { sampleRate } from "./segments";
+import { longestPieceMs, sampleRate } from "./segments";
 import type { InstalledSpeechModel } from "./speech-install";
 import { speechRuntime } from "./speech-pins";
 
@@ -66,8 +66,11 @@ type Running = {
   child: Bun.Subprocess<"pipe", "pipe", "ignore">;
   ready: PromiseWithResolvers<void>;
   waiting: Map<number, Waiting>;
-  /** A crash, idle shutdown, or model switch invalidates every session in this process. */
-  sessions: Set<string>;
+  /**
+   * Each value tracks how many ms of sound count toward the session's deadline.
+   * A crash, idle shutdown, or model switch invalidates every session in this process.
+   */
+  sessions: Map<string, number>;
   stopped: boolean;
   loaded: boolean;
   /** Why Chats killed the child process, if it did. */
@@ -99,7 +102,7 @@ export class SpeechProcess {
   }
 
   async open(session: string): Promise<void> {
-    (await this.#ready()).sessions.add(session);
+    (await this.#ready()).sessions.set(session, 0);
   }
 
   listen(session: string, samples: Uint8Array): Promise<SpeechText> {
@@ -120,12 +123,15 @@ export class SpeechProcess {
     if (!running || running.stopped || !running.sessions.has(asked.session)) {
       throw new SpeechError("stopped");
     }
-    if (asked.type !== "sound") running.sessions.delete(asked.session);
+    // The model decodes the whole open piece, which can include sound from earlier requests.
+    // For the deadline, count what the dictation has sent so far, up to the longest piece.
+    // Then add this request's sound.
+    let soundMs = Math.min(running.sessions.get(asked.session) ?? 0, longestPieceMs);
+    if (asked.type === "sound") {
+      soundMs += (Buffer.byteLength(asked.sound, "base64") / 2 / sampleRate) * 1_000;
+      running.sessions.set(asked.session, soundMs);
+    } else running.sessions.delete(asked.session);
     const id = this.#nextId++;
-    const soundMs =
-      asked.type === "sound"
-        ? (Buffer.byteLength(asked.sound, "base64") / 2 / sampleRate) * 1_000
-        : 0;
     const waiting: Waiting = { ...Promise.withResolvers(), soundMs };
     running.waiting.set(id, waiting);
     // Queuing another request must not extend the deadline for the current one.
@@ -220,7 +226,7 @@ export class SpeechProcess {
       child,
       ready: Promise.withResolvers(),
       waiting: new Map(),
-      sessions: new Set(),
+      sessions: new Map(),
       stopped: false,
       loaded: false,
       killed: null,

@@ -12,7 +12,13 @@ import type {
 import { bunInstall, folderSize, type BunInstallFailure } from "../process/bun-install";
 import { inOrder, readJsonFile, writeTextFile } from "../thread-state/files";
 import { ChatsRequestError } from "../threads/request-error";
-import { speechModels, voiceDetector, type SpeechCatalog, type SpeechFile } from "./catalog";
+import {
+  defaultModel,
+  speechModels,
+  voiceDetector,
+  type SpeechCatalog,
+  type SpeechFile,
+} from "./catalog";
 import { downloadFile, sizeOf, type DownloadOptions } from "./download";
 import { speedOf } from "./live-words";
 import { DecodeSchema, type Decode } from "./process-messages";
@@ -145,8 +151,7 @@ export class SpeechInstalls {
   async inUse(): Promise<InstalledSpeechModel | null> {
     let id = (await this.#state())?.inUse ?? null;
     // An update can remove the saved model from the catalog. Looking it up would throw.
-    if (id !== null && !Object.hasOwn(this.#models, id))
-      id = (await this.#installedIds())[0] ?? null;
+    if (id !== null && !Object.hasOwn(this.#models, id)) id = await this.#nextInUse();
     return id === null ? null : this.installed(id);
   }
 
@@ -203,7 +208,17 @@ export class SpeechInstalls {
       this.#sizes.clear();
       this.#send({ ...base(), type: "install-ended", end: value });
     };
-    const ended = this.#inTurn(async () => {
+    let waiting = true;
+    // Installs run one at a time. Cancel a waiting install right away,
+    // without waiting for earlier downloads to finish.
+    const dropped = new Promise<SpeechInstallEnd>((resolve) => {
+      stop.signal.addEventListener("abort", () => {
+        if (waiting) resolve({ kind: "canceled" });
+      });
+    });
+    const done = this.#inTurn(async (): Promise<SpeechInstallEnd> => {
+      if (stop.signal.aborted) return { kind: "canceled" };
+      waiting = false;
       try {
         return await this.#run(id, stop.signal, totalBytes, (bytes) => {
           running.latest = step(bytes);
@@ -213,7 +228,10 @@ export class SpeechInstalls {
         // A failed or canceled download can leave the runtime behind after the last model is removed.
         if ((await this.#installedIds()).length === 0) await this.#removeRuntime();
       }
-    }).then(end, (error: unknown) => end(thrownEnd(error, stop.signal)));
+    });
+    const ended = Promise.race([done, dropped]).then(end, (error: unknown) =>
+      end(thrownEnd(error, stop.signal)),
+    );
     const running: Running = { stop, ended, latest: step(0) };
     this.#running.set(id, running);
     this.#send(running.latest);
@@ -258,10 +276,10 @@ export class SpeechInstalls {
       await this.options.release(id);
       await this.#removeFolder(this.#places.model(id));
       await removeAll(this.#downloadFolder(id));
-      const left = await this.#installedIds();
-      if (left.length === 0 && !busy) await this.#removeRuntime();
+      const next = await this.#nextInUse();
+      if (next === null && !busy) await this.#removeRuntime();
       await this.#changeState(({ inUse, decodes: { [id]: _, ...decodes } }) => ({
-        inUse: inUse === id ? (left[0] ?? null) : inUse,
+        inUse: inUse === id ? next : inUse,
         decodes,
       }));
       this.#sizes.clear();
@@ -326,7 +344,6 @@ export class SpeechInstalls {
     totalBytes: number,
     onBytes: (bytes: number) => void,
   ): Promise<SpeechInstallEnd> {
-    if (signal.aborted) return { kind: "canceled" };
     const failed = (reason: SpeechInstallFailureReason | "canceled"): SpeechInstallEnd =>
       signal.aborted || reason === "canceled" ? { kind: "canceled" } : { kind: "failed", reason };
     await mkdir(this.#places.folder, { recursive: true, mode: 0o700 });
@@ -462,15 +479,23 @@ export class SpeechInstalls {
     return ids.filter((_, at) => there[at]);
   }
 
+  /**
+   * If the model in use is gone, use the default if installed.
+   * Otherwise, use the first installed model in the catalog.
+   */
+  async #nextInUse(): Promise<string | null> {
+    const ids = await this.#installedIds();
+    return ids.find((id) => id === defaultModel) ?? ids[0] ?? null;
+  }
+
   #state(): Promise<State | null> {
     return readJsonFile(this.#places.state, StateSchema, stateVersion).catch(() => null);
   }
 
   /**
-   * Treating an unreadable state.json as empty could clear the model in use
-   * after a single failed read. Only a completed install can replace it.
-   * If state.json stays unreadable, remove the model and install it again.
-   * Requesting the same model again won’t repair the state file.
+   * A failed read alone shouldn't clear the model in use. Completing an install
+   * or choosing Use on an installed model replaces an unreadable state.json
+   * and loses the saved timings.
    */
   async #changeState(
     change: (state: SavedState) => SavedState | null | Promise<SavedState | null>,

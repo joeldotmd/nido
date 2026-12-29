@@ -2,7 +2,7 @@
  * These scripts use no spaces between words. Include their punctuation so we don't add
  * a space when both sides of a join use these scripts.
  */
-const unspaced = String.raw`[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Tibetan}\u3000-\u303f\uff01-\uff60]`;
+const unspaced = String.raw`[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Tibetan}\u3000-\u303f\uff01-\uff60]`;
 const unspacedEnd = new RegExp(`${unspaced}$`, "u");
 const unspacedStart = new RegExp(`^${unspaced}`, "u");
 
