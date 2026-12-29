@@ -107,6 +107,13 @@ export async function classifyCatalogEntries(
     resolve(nestRoot),
     catalog.repositories,
     options.git ?? nodeGitRepositoryService,
+    () =>
+      catalog.entries.some(
+        ({ kind, path }) =>
+          kind === "file" &&
+          (path === ".gitignore" || path.endsWith("/.gitignore")) &&
+          !catalog.repositories.some((repository) => path.startsWith(`${repository}/`)),
+      ),
   );
   const classified: ClassifiedEntry[] = [];
   for (const entry of entries) {
