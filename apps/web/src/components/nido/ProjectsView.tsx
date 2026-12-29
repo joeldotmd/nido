@@ -11,7 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 import { contentsPlaceholders } from "./contents-placeholders";
 import { ContentsTable, useContentsTableRowHeight } from "./ContentsTable";
-import { ItemIcon } from "./ItemIcon";
+import { NewItemIcon } from "./new-item/NewItemIcon";
 import { LoadError } from "./LoadError";
 import { NEW_PROJECT_LABEL, useNewProject } from "./new-item/use-new-project";
 import { rowsThatFit } from "./placeholder-shapes";
@@ -103,7 +103,7 @@ function ProjectsAddButton() {
     <>
       <AddButton buttonRef={setButton}>
         <DropdownMenuItem onSelect={() => start(NEST_TOP)}>
-          <ItemIcon kind="project" />
+          <NewItemIcon kind="project" />
           {NEW_PROJECT_LABEL}
         </DropdownMenuItem>
       </AddButton>

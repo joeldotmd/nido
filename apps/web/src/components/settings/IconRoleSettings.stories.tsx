@@ -72,10 +72,20 @@ export const Default: Story = {
     // Role IDs are for developers and agents; rows show titles only.
     await expect(canvas.queryByText("ui.home")).not.toBeInTheDocument();
     // A role whose title needs it gets a description line.
-    await expect(canvas.getByText("Folder, collapsed")).toBeVisible();
-    await expect(
-      canvas.getAllByText("Used when the file icon pack has no folder icon."),
-    ).toHaveLength(2);
+    const row = (title: string) => within(canvas.getByText(title).closest("li")!);
+    for (const [title, description] of [
+      [
+        "File",
+        "Only changes the icon for New file in menus. Files in lists use the file icon pack.",
+      ],
+      [
+        "Folder, collapsed",
+        "Changes the icon for New folder in menus. Collapsed folders in lists also use this icon when the file icon pack has no folder icon.",
+      ],
+      ["Folder, expanded", "Used when the file icon pack has no folder icon."],
+    ] as const) {
+      await expect(row(title).getByText(description)).toBeVisible();
+    }
   },
 };
 

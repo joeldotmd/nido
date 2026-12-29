@@ -199,7 +199,7 @@ Keep these shipping. Add a copy for any new icon library.
 - Use filesystem theme assets for local files/folders and provider-native brand artwork for provider objects. Don't swap those for icon roles.
 - The default filesystem provider is Modern File Icons: a pinned GitHub Release tarball, resolved through the shared VS Code icon-theme manifest resolver (`src/lib/vscode-icon-theme-manifest.ts`).
 - Vite copies its artwork and license notices to `icon-themes/modern-file-icons/<version>/` under the base URL. Never load filesystem artwork from a CDN or the network at runtime.
-- Unrecognized files and folders use the filesystem theme's default artwork. The semantic `nido.container.collapsed`/`nido.container.expanded` roles (Lucide `Folder`/`FolderOpen`) are the fallback only when a theme has no default folder.
+- Unrecognized files and folders use the filesystem theme's default artwork. In lists, use `nido.container.collapsed` (Lucide `Folder`) and `nido.container.expanded` (Lucide `FolderOpen`) when the theme has no default folder icon. In menus, always use `nido.container.collapsed` for **New folder** and `nido.file` for **New file**, regardless of the file icon pack.
 - Filesystem artwork follows the selected Nido theme's light/dark mode (`useAppearanceMode`), not the OS preference.
 - Image icons keep their logical layout size. Manifest bleed and fixed-size artwork draw around that box, and the SVGs are never recolored.
 - Pass `filesystemOptions` only from real Core/workspace data. Don't guess them:
