@@ -86,6 +86,7 @@ export function useChatStream(
     if (loads === 0 || !visible) return;
     // Events apply as they come, and React draws what they made at most once a frame.
     let frame: number | null = null;
+    let skipped = false;
     let downTimer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
       frame = null;
@@ -98,8 +99,10 @@ export function useChatStream(
       () => current.current?.seq ?? 0,
       (event) => {
         const before = current.current;
-        // Once stale, the window loading again brings what these events would have.
-        if (before === null || before.stale) return;
+        // This stream can still send events after the chat reloads. Applying one
+        // would make the next stream start past any events we skipped.
+        if (before === null || before.stale) skipped = true;
+        if (before === null || skipped) return;
         const timeline = applyChatsEvent(before, event);
         if (timeline === before) return;
         current.current = timeline;
