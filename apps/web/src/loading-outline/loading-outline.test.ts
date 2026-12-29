@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import indexHtml from "../../index.html?raw";
+import { withOutlineIcons } from "../../first-paint/outline-icons-plugin";
 import { stylesAfterOutline } from "../../first-paint/styles-after-outline-plugin";
 import {
   keepLoadingOutline,
@@ -9,16 +10,29 @@ import {
   removeOutlineOnceDrawn,
   saveLoadingOutline,
 } from "./loading-outline";
+import { OUTLINE_ICONS } from "./outline-icons";
 
 const KEY = "nido.loadingOutline";
 const STEP = "k3x9";
 const root = () => document.getElementById("root")!;
 const outline = () => document.getElementById("loading-outline");
+/** Add the clipping container’s offset to get the element’s position in the viewport. */
+function placeOf(element: HTMLElement | SVGElement) {
+  const { left, top, width, height } = element.style;
+  const holder = element.parentElement!;
+  const [x, y] = holder.id === "loading-outline" ? [0, 0] : [holder.style.left, holder.style.top];
+  return [
+    parseFloat(left) + parseFloat(String(x)),
+    parseFloat(top) + parseFloat(String(y)),
+    parseFloat(width),
+    parseFloat(height),
+  ];
+}
+const drawn = () => [...(outline()?.querySelectorAll<HTMLElement>("div") ?? [])];
 const boxes = (color: string) =>
-  [...(outline()?.children ?? [])]
-    .map((box) => (box as HTMLElement).style)
-    .filter((style) => style.backgroundColor === `var(--outline-${color})`)
-    .map(({ left, top, width, height }) => [left, top, width, height].map(parseFloat));
+  drawn()
+    .filter((box) => box.style.backgroundColor === `var(--outline-${color})`)
+    .map(placeOf);
 
 const screen = `
   <main>
@@ -27,11 +41,19 @@ const screen = `
         <h1>Secret plans</h1>
         <p>In folders/private/diary.md</p>
         <svg></svg>
+        <div class="card" style="background-color: rgb(1, 2, 3); border: 1px solid rgb(4, 5, 6); border-radius: 12px"></div>
+        <button style="color: rgb(7, 8, 9); opacity: 0.5"><svg data-ui-icon="ui.navigation.back"></svg></button>
+        <svg data-ui-icon="nido.folder"></svg>
+        <div class="block">
+          <p class="label" style="position: absolute; background-color: rgb(10, 11, 12)">HTML</p>
+          <pre class="code" style="background-color: rgb(20, 21, 22)"></pre>
+        </div>
+        <a class="new" style="background-color: rgb(30, 31, 32); border: 1px solid transparent; background-clip: padding-box"></a>
       </div>
     </section>
   </main>`;
 
-/** Runs index.html's outline script, as the browser does before the app loads. */
+/** Run the inline outline script from `index.html` before mounting the app. */
 function load(windowWidth = 1280, windowHeight = 800) {
   outline()?.remove();
   vi.stubGlobal("innerWidth", windowWidth);
@@ -39,14 +61,14 @@ function load(windowWidth = 1280, windowHeight = 800) {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query === "(min-width: 1024px)" && windowWidth >= 1024,
   }));
-  const script = new DOMParser()
-    .parseFromString(indexHtml, "text/html")
-    .body.querySelector("script:not([src])")?.textContent;
+  const page = new DOMParser().parseFromString(withOutlineIcons(indexHtml), "text/html");
+  const script = page.body.querySelector("script:not([src])")?.textContent;
   if (!script) throw new Error("index.html has no outline script.");
+  document.body.append(document.importNode(page.querySelector("#loading-outline-icons")!, true));
   new Function(script)();
 }
 
-/** What's saved, as the app saves it from `screen`. */
+/** Save the sample workspace and clear the page to simulate a reload. */
 function saveScreen() {
   outline()?.remove();
   root().innerHTML = screen;
@@ -54,17 +76,21 @@ function saveScreen() {
   root().innerHTML = "";
 }
 
-// TODO(codex): test names
-describe("the loading outline", () => {
+describe("Loading outline", () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="root"></div>';
     history.replaceState({ __TSR_key: STEP }, "");
     vi.stubGlobal("innerWidth", 1280);
     vi.stubGlobal("innerHeight", 800);
-    // happy-dom lays nothing out.
+    // Supply element and text bounds because happy-dom doesn’t calculate layout.
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
       this: Element,
     ) {
+      if (this.matches("button *, button")) return new DOMRect(340, 60, 18, 18);
+      if (this.matches(".block, .code")) return new DOMRect(320, 600, 200, 80);
+      if (this.matches(".label")) return new DOMRect(330, 610, 60, 20);
+      if (this.matches(".new")) return new DOMRect(700, 700, 48, 48);
+      if (this.matches(".card")) return new DOMRect(320, 400, 200, 80);
       return this.matches("svg") ? new DOMRect(300, 300, 20, 20) : new DOMRect(296, 40, 984, 760);
     });
     vi.spyOn(Range.prototype, "getClientRects").mockImplementation(
@@ -79,27 +105,96 @@ describe("the loading outline", () => {
     history.replaceState(null, "");
   });
 
-  it("saves shapes only, with no text, names or paths", () => {
+  it("saves layout data in session storage without text, names, or paths", () => {
     saveScreen();
     const saved = sessionStorage.getItem(KEY)!;
-    expect(saved).not.toMatch(/secret|plans|folders|private|diary/i);
-    expect(Object.keys(JSON.parse(saved) as object).sort()).toEqual(
-      ["height", "panels", "shapes", "step", "version", "width"].sort(),
-    );
+    expect(saved).not.toMatch(/secret|plans|folders|private|diary|svg|nido|card/i);
+    expect(Object.keys(JSON.parse(saved) as object).sort()).toEqual([
+      "groups",
+      "height",
+      "looks",
+      "panels",
+      "step",
+      "theme",
+      "version",
+      "width",
+    ]);
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
-  it("draws the last screen's shapes on the same page", () => {
+  it("shows gray placeholders on reload without exposing text or interactive controls", () => {
     saveScreen();
     load();
-    expect(boxes("page")).toEqual([[296, 40, 984, 760]]);
+    expect(boxes("page")).toEqual([]);
     expect(boxes("shape")).toContainEqual([300, 300, 20, 20]);
     expect(boxes("shape").some(([left, , width]) => left === 336 && width === 200)).toBe(true);
     expect(outline()?.getAttribute("aria-hidden")).toBe("true");
     expect(outline()?.textContent).toBe("");
+    expect(outline()?.querySelector("button, a, input, [tabindex]")).toBeNull();
+    expect(document.getElementById("loading-outline-icons")).toBeNull();
   });
 
-  it("draws only the panels on another page, and on the first visit", () => {
+  it("preserves the position, fill, border, and corners of a card", () => {
+    saveScreen();
+    load();
+    const card = drawn().find((box) => box.style.backgroundColor === "rgb(1, 2, 3)")!;
+    expect(placeOf(card)).toEqual([320, 400, 200, 80]);
+    expect(card.style.borderRadius).toBe("12px");
+    expect(card.style.borderTopWidth).toBe("1px");
+    expect(card.style.borderTopColor).toBe("rgb(4, 5, 6)");
+  });
+
+  it("paints the label over the code block", () => {
+    saveScreen();
+    load();
+    const fills = drawn().map((box) => box.style.backgroundColor);
+    const code = fills.indexOf("rgb(20, 21, 22)");
+    expect(code).toBeGreaterThan(-1);
+    expect(fills.indexOf("rgb(10, 11, 12)")).toBeGreaterThan(code);
+  });
+
+  it("keeps the button fill inside its transparent border", () => {
+    saveScreen();
+    load();
+    const button = drawn().find((box) => box.style.backgroundColor === "rgb(30, 31, 32)")!;
+    expect(placeOf(button)).toEqual([701, 701, 46, 46]);
+  });
+
+  it("draws the Back icon and uses a gray placeholder for the folder icon", () => {
+    saveScreen();
+    const saved = sessionStorage.getItem(KEY)!;
+    load();
+    const icons = [...outline()!.querySelectorAll("svg")];
+    expect(icons).toHaveLength(1);
+    expect(placeOf(icons[0]!)).toEqual([340, 60, 18, 18]);
+    expect(icons[0]!.style.opacity).toBe("0.5");
+    expect(icons[0]!.querySelector("path")).not.toBeNull();
+    const { groups } = JSON.parse(saved) as { groups: [unknown, number[][]][] };
+    const parts = groups.flatMap(([, list]) => list).filter(([kind]) => kind === 2);
+    expect(parts.map((part) => OUTLINE_ICONS[part[5]!])).toEqual(["ui.navigation.back"]);
+    expect(boxes("shape").filter(([left, top]) => left === 300 && top === 300)).toHaveLength(2);
+  });
+
+  it("shows only panels when the color mode, style template, or text size changes", () => {
+    const page = document.documentElement;
+    for (const [change, back] of [
+      [() => page.classList.add("dark"), () => page.classList.remove("dark")],
+      [
+        () => page.setAttribute("data-style-template", "lyra"),
+        () => page.removeAttribute("data-style-template"),
+      ],
+      [() => page.setAttribute("data-size", "large"), () => page.removeAttribute("data-size")],
+    ] as const) {
+      saveScreen();
+      change();
+      load();
+      expect(boxes("shape")).toEqual([]);
+      expect(boxes("page")).toEqual([[296, 40, 984, 760]]);
+      back();
+    }
+  });
+
+  it("shows only panels on a first visit or a different history entry", () => {
     load();
     expect(boxes("shape")).toEqual([]);
     expect(boxes("sidebar")).toEqual([[0, 0, 296, 800]]);
@@ -111,7 +206,7 @@ describe("the loading outline", () => {
     expect(boxes("shape")).toEqual([]);
   });
 
-  it("draws the plain panels in a window of another size", () => {
+  it("falls back to panels when the viewport width or height changes", () => {
     saveScreen();
     load(390, 844);
     expect(boxes("sidebar")).toEqual([]);
@@ -122,7 +217,7 @@ describe("the loading outline", () => {
     expect(boxes("shape")).toEqual([]);
   });
 
-  it("draws the side panels as this browser remembers them", () => {
+  it("uses the saved visibility and width of the side panels", () => {
     localStorage.setItem("nido.leftPanel.open", "false");
     localStorage.setItem("nido.rightPanel.open", "true");
     localStorage.setItem("nido.rightPanel.width", "400");
@@ -134,20 +229,27 @@ describe("the loading outline", () => {
     ]);
   });
 
-  it("draws the plain panels when what's saved is broken or from another version", () => {
+  it("ignores malformed outlines and unsupported versions", () => {
     saveScreen();
     const good = JSON.parse(sessionStorage.getItem(KEY)!) as Record<string, unknown>;
+    const clip = [0, 0, 1280, 800, 0];
     const broken = [
       "{not json",
       "null",
       "7",
       "[]",
       JSON.stringify({ ...good, version: 0 }),
-      JSON.stringify({ ...good, version: 2 }),
-      JSON.stringify({ ...good, shapes: undefined }),
-      JSON.stringify({ ...good, shapes: [[1, 2, 3]] }),
-      JSON.stringify({ ...good, shapes: [["1px;position:fixed", 2, 3, 4, 5]] }),
-      JSON.stringify({ ...good, shapes: Array.from({ length: 5000 }, () => [1, 2, 3, 4, 5]) }),
+      JSON.stringify({ ...good, version: 1 }),
+      JSON.stringify({ ...good, groups: undefined }),
+      JSON.stringify({ ...good, groups: [[1, 2, 3]] }),
+      JSON.stringify({ ...good, groups: [[clip, [[1, 2, 3]]]] }),
+      JSON.stringify({ ...good, groups: [[clip, [["1px;position:fixed", 2, 3, 4, 5, 6, 7]]]] }),
+      JSON.stringify({
+        ...good,
+        groups: [[clip, Array.from({ length: 5000 }, () => [1, 2, 3, 4, 5, 6, 7])]],
+      }),
+      JSON.stringify({ ...good, looks: [["red"]] }),
+      JSON.stringify({ ...good, looks: [["url(//example.com)", "", "", "", "", "", "", ""]] }),
       JSON.stringify({ ...good, panels: "none" }),
     ];
     for (const saved of broken) {
@@ -158,7 +260,7 @@ describe("the loading outline", () => {
     }
   });
 
-  it("draws the plain panels when the browser blocks storage", () => {
+  it("draws panels even when the browser blocks storage", () => {
     const blocked = {
       getItem() {
         throw new DOMException("Blocked", "SecurityError");
@@ -171,21 +273,21 @@ describe("the loading outline", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps the last outline while a page is still loading", () => {
+  it("keeps the previous outline while the page loads", () => {
     saveScreen();
     const before = sessionStorage.getItem(KEY);
     history.replaceState({ __TSR_key: "loading" }, "");
     root().innerHTML = screen.replace("<h1>", '<div aria-busy="true"></div><h1>');
     saveLoadingOutline(root());
     expect(sessionStorage.getItem(KEY)).toBe(before);
-    // Nor while the outline itself still shows.
+    // The initial outline can still be visible even after the busy indicator disappears.
     root().innerHTML = screen;
     load();
     saveLoadingOutline(root());
     expect(sessionStorage.getItem(KEY)).toBe(before);
   });
 
-  it("saves as the tab is hidden or left", () => {
+  it("saves the outline on pagehide and when the tab becomes hidden", () => {
     root().innerHTML = screen;
     keepLoadingOutline(root());
     expect(sessionStorage.getItem(KEY)).toBeNull();
@@ -197,7 +299,7 @@ describe("the loading outline", () => {
     expect(sessionStorage.getItem(KEY)).not.toBeNull();
   });
 
-  it("goes once the page has drawn, not while it's blank", async () => {
+  it("keeps the outline until the workspace can show the page", async () => {
     load();
     removeOutlineOnceDrawn(root());
     root().innerHTML = '<section aria-label="Notifications"></section>';
@@ -211,7 +313,7 @@ describe("the loading outline", () => {
     expect(outline()).toBeNull();
   });
 
-  it("stays while the page waits to show its placeholders, however slow the device is", async () => {
+  it("waits for placeholders even after the empty panel timeout would have expired", async () => {
     load();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     removeOutlineOnceDrawn(root());
@@ -227,7 +329,7 @@ describe("the loading outline", () => {
     expect(outline()).toBeNull();
   });
 
-  it("goes for a page without the workspace, and never stays long over an empty one", async () => {
+  it("removes the outline on pages outside the workspace and after 500ms over an empty panel", async () => {
     load();
     removeOutlineOnceDrawn(root());
     root().innerHTML = "<div><h1>Not found</h1></div>";
@@ -247,15 +349,15 @@ describe("the loading outline", () => {
   });
 });
 
-describe("index.html", () => {
-  it("paints the outline in the stylesheet's colors", () => {
+describe("First paint in index.html", () => {
+  it("matches the light and dark colors in the shared stylesheet", () => {
     const tokens = readFileSync(
       path.join(import.meta.dirname, "../../../../packages/ui/src/tokens.css"),
       "utf8",
     );
     const color = (block: string, name: string) =>
       new RegExp(`--${name}: (oklch\\([^)]*\\))`).exec(block)?.[1];
-    // Light's colors come first in the file, Dark's in the block that starts with its color-scheme.
+    // Read the light defaults first, then the overrides after `color-scheme: dark`.
     const light = tokens.slice(tokens.indexOf("--background:"));
     const dark = tokens.slice(tokens.indexOf("color-scheme: dark;"));
     const rule = (selector: string) => {
@@ -277,12 +379,12 @@ describe("index.html", () => {
     expect(rule("  .dark body")).toContain(`background-color: ${color(dark, "background")}`);
   });
 
-  it("loads the built stylesheet after the outline, so it doesn't hold up the first paint", () => {
+  it("places the built stylesheet after the outline script", () => {
     const link = '<link rel="stylesheet" crossorigin href="/assets/index-1.css">';
     const built = stylesAfterOutline(indexHtml.replace("</head>", `    ${link}\n  </head>`));
     expect(built.split(link)).toHaveLength(2);
     expect(built.indexOf(link)).toBeGreaterThan(built.indexOf("nido.loadingOutline"));
     expect(built.indexOf(link)).toBeGreaterThan(built.indexOf("</head>"));
-    expect(() => stylesAfterOutline("<html></html>")).toThrow("index.html needs");
+    expect(() => stylesAfterOutline("<html></html>")).toThrow("Unable to position the stylesheet.");
   });
 });

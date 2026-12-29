@@ -66,8 +66,8 @@
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <title>Nido</title>
     <style>
-      /* TODO(codex): the page until the stylesheet arrives, in its colors (`tokens.css`). The first
-         layer is the weakest, so the stylesheet's own rules win. */
+      /* Use the light and dark backgrounds from `tokens.css` before the stylesheet loads. Put these
+         defaults in the first cascade layer so the stylesheet can override them. */
       @layer first-paint {
         html {
           color-scheme: light;
@@ -102,41 +102,72 @@
         --outline-shape: oklch(0.79837 0 0 / 15%);
         background-color: oklch(0.21779 0 0);
       }
-      #loading-outline > div {
+      #loading-outline div,
+      #loading-outline svg {
         position: absolute;
+        box-sizing: border-box;
       }
     </style>
   </head>
   <body>
     <div id="root"></div>
+    <!-- loading outline icons -->
     <script>
-      // TODO(codex): draws gray shapes where the last screen's title, text and lists were, until
-      // the app draws. Reloading the same page in a window of the same size shows its shapes.
-      // Another page shows only the panels, and with nothing usable saved, the panels are drawn as
-      // the workspace first lays them out. `src/loading-outline/loading-outline.ts` saves the
-      // shapes and takes the outline away; keep the two in step.
+      // If the history entry, viewport size, color mode, style template, and text size match, draw
+      // the previous layout with gray placeholders for content. Otherwise, draw just the panels.
+      // Keep the saved format in sync with `src/loading-outline/loading-outline.ts`.
       (function () {
         var FILLS = ["--outline-sidebar", "--outline-page", "--outline-line"];
+        // Read the CSS properties in the order `outline-shapes.ts` saves them.
+        var LOOK_STYLES = [
+          "backgroundColor",
+          "borderRadius",
+          "borderWidth",
+          "borderStyle",
+          "borderColor",
+          "boxShadow",
+          "color",
+          "opacity",
+        ];
         var width = window.innerWidth;
         var height = window.innerHeight;
         function read(area, key) {
           try {
             return JSON.parse(window[area].getItem(key));
           } catch {
-            // Blocked storage or an unreadable value: as if nothing was saved.
+            // Treat blocked storage and invalid JSON as missing data.
             return null;
           }
         }
-        function isList(list) {
+        function isList(list, most, isEntry) {
+          return Array.isArray(list) && list.length <= most && list.every(isEntry);
+        }
+        function isNumbers(length) {
+          return function (entry) {
+            return Array.isArray(entry) && entry.length === length && entry.every(Number.isFinite);
+          };
+        }
+        // Restrict saved CSS values to simple styles. Reject URLs, images, and CSS variable
+        // references.
+        function isStyle(value) {
           return (
-            Array.isArray(list) &&
-            list.length <= 1000 &&
-            list.every(function (entry) {
-              return Array.isArray(entry) && entry.length === 5 && entry.every(Number.isFinite);
-            })
+            typeof value === "string" &&
+            value.length <= 500 &&
+            !/[^\w\s.,()%/+-]|url|image|var/i.test(value)
           );
         }
-        // A side panel's width beside the page, as `use-side-panels.ts` keeps it.
+        function isLook(look) {
+          return Array.isArray(look) && look.length === LOOK_STYLES.length && look.every(isStyle);
+        }
+        function isGroup(group) {
+          return (
+            Array.isArray(group) &&
+            group.length === 2 &&
+            isNumbers(5)(group[0]) &&
+            isList(group[1], 1000, isNumbers(7))
+          );
+        }
+        // Match the panel widths and minimum size in `use-side-panels.ts`.
         function panelWidth(side, first) {
           var stored = read("localStorage", "nido." + side + "Panel.width");
           return Math.round(Math.max(240, Number.isFinite(stored) ? stored : first));
@@ -169,33 +200,73 @@
         var fits =
           saved !== null &&
           typeof saved === "object" &&
-          saved.version === 1 &&
+          saved.version === 2 &&
           saved.width === width &&
           saved.height === height &&
-          isList(saved.panels) &&
-          isList(saved.shapes);
+          isList(saved.panels, 1000, isNumbers(5)) &&
+          isList(saved.looks, 1000, isLook) &&
+          isList(saved.groups, 1000, isGroup);
         var step = window.history.state && window.history.state.__TSR_key;
-        var samePage = fits && typeof step === "string" && saved.step === step;
+        var page = document.documentElement;
+        var theme = [
+          page.classList.contains("dark") ? "dark" : "light",
+          page.getAttribute("data-style-template") || "",
+          page.getAttribute("data-size") || "",
+        ].join(" ");
+        var samePage =
+          fits && typeof step === "string" && saved.step === step && saved.theme === theme;
 
         var outline = document.createElement("div");
         outline.id = "loading-outline";
         outline.setAttribute("aria-hidden", "true");
-        function add(color, x, y, w, h, radius) {
-          var box = document.createElement("div");
-          box.style.cssText =
-            "left:" + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px";
-          box.style.borderRadius = radius + "px";
-          box.style.backgroundColor = "var(" + color + ")";
-          outline.appendChild(box);
+        function place(element, parent, x, y, w, h) {
+          element.style.left = x + "px";
+          element.style.top = y + "px";
+          element.style.width = w + "px";
+          element.style.height = h + "px";
+          parent.appendChild(element);
+          return element;
         }
-        (fits ? saved.panels : firstPanels()).forEach(function (panel) {
-          if (FILLS[panel[0]]) add(FILLS[panel[0]], panel[1], panel[2], panel[3], panel[4], 0);
-        });
-        if (samePage) {
-          saved.shapes.forEach(function (shape) {
-            add("--outline-shape", shape[0], shape[1], shape[2], shape[3], shape[4]);
+        function box(parent, x, y, w, h) {
+          return place(document.createElement("div"), parent, x, y, w, h);
+        }
+        function dress(element, look) {
+          LOOK_STYLES.forEach(function (name, index) {
+            if (look && look[index]) element.style[name] = look[index];
           });
         }
+        var icons = document.getElementById("loading-outline-icons");
+        if (samePage) {
+          saved.groups.forEach(function (group) {
+            var clip = group[0];
+            var holder = box(outline, clip[0], clip[1], clip[2], clip[3]);
+            holder.style.overflow = "hidden";
+            holder.style.borderRadius = clip[4] + "px";
+            group[1].forEach(function (part) {
+              var x = part[1] - clip[0];
+              var y = part[2] - clip[1];
+              if (part[0] === 0) {
+                dress(box(holder, x, y, part[3], part[4]), saved.looks[part[5]]);
+              } else if (part[0] === 1) {
+                var bar = box(holder, x, y, part[3], part[4]);
+                bar.style.borderRadius = part[5] + "px";
+                bar.style.backgroundColor = "var(--outline-shape)";
+              } else {
+                var drawing = icons && icons.content.children[part[5]];
+                if (!drawing) return;
+                var icon = document.importNode(drawing, true);
+                dress(place(icon, holder, x, y, part[3], part[4]), saved.looks[part[6]]);
+              }
+            });
+          });
+        } else {
+          (fits ? saved.panels : firstPanels()).forEach(function (panel) {
+            if (!FILLS[panel[0]]) return;
+            var area = box(outline, panel[1], panel[2], panel[3], panel[4]);
+            area.style.backgroundColor = "var(" + FILLS[panel[0]] + ")";
+          });
+        }
+        if (icons) icons.remove();
         document.body.appendChild(outline);
       })();
     </script>

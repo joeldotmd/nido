@@ -210,7 +210,7 @@ export function ItemPage({
           <p
             role="status"
             className="sr-only"
-            // TODO(codex): the page is still blank, so the loading outline stays over it.
+            // Keep the outline visible during the 200ms wait for the page placeholders.
             data-placeholders-wait={(loading && !shown) || undefined}
           >
             {shown && loading ? loadingStatus(shownTitle, address.kind) : null}

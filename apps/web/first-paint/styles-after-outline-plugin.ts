@@ -4,14 +4,15 @@ const STYLESHEET = /\s*<link rel="stylesheet"[^>]*>/g;
 const OUTLINE_END = "<!-- loading outline ends -->";
 
 /**
- * TODO(codex): moves the built page's stylesheet from the head to right after the loading outline.
- * In the head, the browser paints nothing until it has arrived. Where it's moved to, the outline
- * paints first, and the app's script still waits for the stylesheet, so nothing shows unstyled.
+ * Move the stylesheet links after the outline in the built HTML. The browser can then paint the
+ * outline while the CSS loads, and the app still waits for its styles.
  */
 export function stylesAfterOutline(html: string): string {
   const [before, after, ...more] = html.split(OUTLINE_END);
   if (before === undefined || after === undefined || more.length > 0) {
-    throw new Error(`index.html needs "${OUTLINE_END}" once.`);
+    throw new Error(
+      `Unable to position the stylesheet. Expected exactly one "${OUTLINE_END}" marker in index.html.`,
+    );
   }
   const links = before.match(STYLESHEET) ?? [];
   return `${before.replace(STYLESHEET, "")}${OUTLINE_END}${links.join("")}${after}`;
@@ -21,7 +22,7 @@ export function stylesAfterOutlinePlugin(): Plugin {
   return {
     name: "nido-styles-after-outline",
     apply: "build",
-    // After Vite has added its links.
+    // Run after Vite inserts the stylesheet links.
     transformIndexHtml: { order: "post", handler: stylesAfterOutline },
   };
 }

@@ -1,23 +1,22 @@
 import { writeStored } from "@/lib/browser-storage";
-import { outlineOf, type Panel, type Shape } from "./outline-shapes";
+import { outlineOf, type Outline } from "./outline-shapes";
 
-// The inline script in `index.html` reads this key and draws the outline, before the stylesheet and
-// the app arrive. Keep the two in step: a change to the shape of what's saved needs a new version.
+// The inline script in `index.html` reads this key before the app loads. Bump the version in both
+// places when the stored format changes.
 const STORAGE_KEY = "nido.loadingOutline";
-const VERSION = 1;
+const VERSION = 2;
 
 /**
- * TODO(codex): what's saved of the last screen: shapes only, never any text, names or paths.
- * `step` is the browser history step it showed at, a random key the router gives each one, so the
- * outline only shows on the same page without saving which page that is.
+ * Save the viewport and layout without text, names, or paths. The router’s random history key
+ * identifies the entry without storing its URL. The `theme` field combines the color mode, style
+ * template, and text size so a reload can skip an outdated layout.
  */
-type SavedOutline = {
+type SavedOutline = Outline & {
   version: typeof VERSION;
   step: string;
   width: number;
   height: number;
-  panels: Panel[];
-  shapes: Shape[];
+  theme: string;
 };
 
 const LOADING = [
@@ -26,7 +25,7 @@ const LOADING = [
   '[data-slot="text-skeleton"]',
 ].join(", ");
 
-/** TODO(codex): saves the screen's outline, unless the app or its page is still loading. */
+/** Keep the previous outline until the workspace has finished loading and the initial outline is gone. */
 export function saveLoadingOutline(root: HTMLElement): void {
   const state: unknown = window.history.state;
   const step = (state as { __TSR_key?: unknown } | null)?.__TSR_key;
@@ -38,18 +37,29 @@ export function saveLoadingOutline(root: HTMLElement): void {
     step,
     width: window.innerWidth,
     height: window.innerHeight,
+    theme: themeOf(document.documentElement),
     ...outlineOf(screen),
   };
-  // In this tab's own storage, so it goes when the tab closes and tabs don't share one.
+  // Use session storage so each tab keeps its own outline.
   writeStored(STORAGE_KEY, saved, "sessionStorage");
 }
 
-/** TODO(codex): the longest the outline stays over a workspace whose page is empty. */
+/**
+ * Keep these values, their order, and the separator in sync with the inline script in `index.html`.
+ */
+const themeOf = (page: HTMLElement) =>
+  [
+    page.classList.contains("dark") ? "dark" : "light",
+    page.getAttribute("data-style-template") ?? "",
+    page.getAttribute("data-size") ?? "",
+  ].join(" ");
+
+/** Maximum time to cover an empty workspace panel, in milliseconds. */
 export const LONGEST_OVER_EMPTY_MS = 500;
 
 /**
- * TODO(codex): takes the outline away once the app has drawn a page: its content or its own
- * placeholders. Until then the page is still blank, so the outline stays over it.
+ * Remove the outline when the page shows content or placeholders. Only an empty workspace panel
+ * needs a timeout.
  */
 export function removeOutlineOnceDrawn(root: HTMLElement): void {
   const outline = document.getElementById("loading-outline");
@@ -63,7 +73,7 @@ export function removeOutlineOnceDrawn(root: HTMLElement): void {
   const check = () => {
     const workspace = root.querySelector('main [data-panel="main"] > [role="tabpanel"]');
     if (!workspace) {
-      // A page without the workspace, such as "Not found" or an error.
+      // A page outside the workspace can show a heading or an error instead of a tab panel.
       if (root.querySelector('main, h1, [role="alert"]')) remove();
       return;
     }
@@ -73,11 +83,12 @@ export function removeOutlineOnceDrawn(root: HTMLElement): void {
     }
     window.clearTimeout(timer);
     timer = 0;
-    // TODO(codex): no limit here: the page soon shows its placeholders by itself, and on a busy
-    // device a limit could run out just before that and leave the page blank.
+    // Wait for the page to reveal its placeholders. On a busy device, a timeout here could expose a
+    // blank page just before they appear.
     if (!workspace.querySelector("[data-placeholders-wait]")) remove();
   };
-  // It runs before the browser paints the change, so the screen never shows neither or both.
+  // Remove the outline before the browser paints the updated page so both changes appear in the same
+  // frame.
   const observer = new MutationObserver(check);
   observer.observe(root, {
     childList: true,
@@ -88,18 +99,19 @@ export function removeOutlineOnceDrawn(root: HTMLElement): void {
   check();
 }
 
-/** TODO(codex): saves the outline whenever the tab is hidden, reloaded or left. */
+/** Save the outline when the tab becomes hidden or the browser leaves or reloads the page. */
 export function keepLoadingOutline(root: HTMLElement): void {
   const save = () => {
     try {
       saveLoadingOutline(root);
     } catch {
-      // Without an outline, the next load shows the plain frame.
+      // A failed save shouldn’t interrupt navigation. The next load can still draw the panels.
     }
   };
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") save();
   });
-  // A reload hides the page only after this, when some browsers no longer lay it out.
+  // Also save on `pagehide`. During a reload, some browsers stop reporting layout by the time the
+  // tab becomes hidden.
   window.addEventListener("pagehide", save);
 }
