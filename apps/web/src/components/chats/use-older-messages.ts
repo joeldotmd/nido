@@ -1,10 +1,20 @@
 import { oldestRowId, type ChatsHost } from "@nido/chats/client";
 import { useChatStream } from "@nido/chats/screens";
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { flushSync } from "react-dom";
 import { tabPart, useTabPart } from "../nido/tab-places";
 import { FOLLOW_MS, scrollPlaces } from "../nido/use-tab-scroll";
 import { useWorkspace } from "../nido/workspace-context";
+import { turnsThatFill } from "./first-frame";
 import { keepChat, keptChat, newestRows } from "./kept-chats";
 import { readingPlace } from "./reading-place";
 
@@ -12,7 +22,7 @@ const oldestRows = tabPart<string>();
 
 /**
  * Follow the live chat and load 50 older items at a time within one view height of the top.
- * `returning` means the tab has a saved scroll position.
+ * `returning` means the tab has a saved scroll position. `inFrame` is the part of the chat to draw.
  */
 export function useOlderMessages(
   host: ChatsHost,
@@ -26,10 +36,8 @@ export function useOlderMessages(
   const [returning] = useState(() => scrollPlace.kept() !== null);
   const [backTo] = useState(() => (returning ? oldestPlace.kept() : null));
   const { nest, tabFor } = useWorkspace();
-  const [kept] = useState(() => {
-    const left = keptChat(nest.id, chatId);
-    return left && !returning ? newestRows(left) : left;
-  });
+  const [left] = useState(() => keptChat(nest.id, chatId));
+  const [kept] = useState(() => left && (returning ? left.timeline : newestRows(left.timeline)));
   const drawOlder = useCallback(
     (draw: () => void) => keepPlace(scrollRef.current, () => flushSync(draw)),
     [scrollRef],
@@ -46,17 +54,34 @@ export function useOlderMessages(
   useEffect(() => {
     drawn.current = timeline;
   }, [timeline]);
-  // Save rows when leaving because the tab may not exist on the first load.
-  useEffect(
+  // The tab may not exist on first load. Save its rows on the way out, while layout effect
+  // cleanup can still read the scroll position before the chat leaves the DOM.
+  useLayoutEffect(
     () => () => {
       const tab = tabFor(tabKey);
-      if (tab && drawn.current !== null) keepChat(nest.id, chatId, tab, drawn.current);
+      if (!tab || drawn.current === null) return;
+      const scroller = scrollRef.current;
+      // scrollTop can be fractional even at the end. Allow 1px for rounding.
+      const atEnd =
+        scroller !== null &&
+        scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1;
+      keepChat(nest.id, chatId, tab, { timeline: drawn.current, atEnd });
     },
-    [nest.id, chatId, tabFor, tabKey],
+    [nest.id, chatId, scrollRef, tabFor, tabKey],
+  );
+
+  // At the end, we can draw older rows after the first frame. Restoring any other scroll
+  // position requires the heights of all the rows above it.
+  const opensAtEnd = !returning || left?.atEnd === true;
+  const whole = useDeferredValue(timeline !== null, false) || !opensAtEnd;
+  const [height] = useState(() => window.innerHeight);
+  const inFrame = useMemo(
+    () => (whole || timeline === null ? timeline : turnsThatFill(timeline, height)),
+    [whole, timeline, height],
   );
 
   const readyAt = useRef<number | null>(null);
-  const canLoad = oldest !== null && timeline?.hasMore === true && older.error === null;
+  const canLoad = whole && oldest !== null && timeline?.hasMore === true && older.error === null;
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!canLoad || !scroller) return;
@@ -84,7 +109,7 @@ export function useOlderMessages(
     };
   }, [canLoad, oldest, loadOlder, returning, scrollRef]);
 
-  return { ...chat, returning };
+  return { ...chat, inFrame, returning };
 }
 
 /**

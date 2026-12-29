@@ -19,6 +19,35 @@ const scrollTo = (row: Locator) =>
     element.scrollIntoView();
   });
 
+/**
+ * Record the newest message’s position after layout. Reading it directly in the animation
+ * callback could miss a scroll adjustment later in the same frame.
+ */
+const watchNewest = (page: Page) =>
+  page.addInitScript(() => {
+    const painted: number[] = [];
+    Object.assign(window, { painted });
+    const eachFrame = () => {
+      requestAnimationFrame(eachFrame);
+      const newest = [...document.querySelectorAll("p[data-row-id]")].at(-1);
+      if (!newest) return;
+      new IntersectionObserver(([entry], observer) => {
+        observer.disconnect();
+        if (entry && entry.boundingClientRect.height > 0) painted.push(entry.boundingClientRect.y);
+      }).observe(newest);
+    };
+    requestAnimationFrame(eachFrame);
+  });
+const forgetPainted = (page: Page) =>
+  page.evaluate(() => void (window as unknown as { painted: number[] }).painted.splice(0));
+/** The vertical range in pixels since we last cleared the samples. */
+const newestMoved = (page: Page) =>
+  page.evaluate(() => {
+    const places = (window as unknown as { painted: number[] }).painted.splice(0);
+    if (places.length === 0) throw new Error("No frame showed a message.");
+    return Math.max(...places) - Math.min(...places);
+  });
+
 test(
   "opens a long chat at its end and loads older messages while the line you read stays put",
   layout,
@@ -55,10 +84,25 @@ test(
       )
       .toBe("idle reply-text");
 
+    await watchNewest(page);
     await page.goto(`${nido.nestPath}/chats/${thread.id}`);
     const last = bubble(page, `Message ${TURNS}`);
     await expect(last).toBeInViewport();
     await expect(bubble(page, "Message 1")).toHaveCount(0);
+    const early = bubble(page, `Message ${TURNS - 14}`);
+    await expect(early).toBeAttached();
+    expect(await newestMoved(page)).toBeLessThan(2);
+
+    if ((page.viewportSize()?.width ?? 1280) >= 1024) {
+      await openSidebar(page);
+      await explorerItem(page, "resources").click({ modifiers: ["ControlOrMeta"] });
+      await expect(last).toHaveCount(0);
+      await forgetPainted(page);
+      await page.getByRole("tab", { name: "Message 1", exact: true }).click();
+      await expect(last).toBeInViewport();
+      await expect(early).toBeAttached();
+      expect(await newestMoved(page)).toBeLessThan(2);
+    }
 
     // This message is in the first batch, close enough to the top to load the next one.
     const reading = `Message ${TURNS - 14}`;

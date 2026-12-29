@@ -82,12 +82,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
   const tabKey = chatTabKey(chatId);
-  const { timeline, error, retry, streamDown, older, loadOlder, returning } = useOlderMessages(
-    host,
-    chatId,
-    scrollRef,
-    tabKey,
-  );
+  const { timeline, inFrame, error, retry, streamDown, older, loadOlder, returning } =
+    useOlderMessages(host, chatId, scrollRef, tabKey);
   const head = timeline?.head ?? null;
   const title = head?.title ?? null;
   const working = head?.state === "running" || head?.state === "waiting";
@@ -355,8 +351,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
           <div ref={find.layerRef} aria-hidden className="pointer-events-none relative h-0" />
           <ChatView
             ref={timelineRef}
-            items={timeline?.items ?? null}
-            hasMore={timeline?.hasMore}
+            items={inFrame?.items ?? null}
+            hasMore={inFrame?.hasMore}
             agentName={turnAgentName}
             working={working}
             status={status}
@@ -367,7 +363,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
             stepLoadError={(stepError, retryStep) => (
               <LoadError subject="Step" error={stepError} onRetry={retryStep} />
             )}
-            turns={timeline?.turns}
+            turns={inFrame?.turns}
             turnFooter={({ turn, text, last }) => (
               <TurnFooter
                 text={startsLoaded(turn.id) ? text : null}
