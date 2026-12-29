@@ -32,6 +32,8 @@ CLI/API/MCP/Web call Core/application capabilities for durable changes.
 
 Do not let transport/UI code write internal metadata/database/files directly merely because it can access them.
 
+Only the background monitor writes saved versions, through `@nido/core/versioning-write`. Everything else reads them through `@nido/core/versioning`.
+
 ## Reads
 
 Read the minimum data required.
