@@ -72,8 +72,9 @@ export type MonitorOptions = DaemonRuntimeOptions & {
   /** The copy it runs from: this one by default. */
   copy?: NidoCopy;
   /**
-   * Asked every 100ms, with its stop request: a reason makes it stop monitoring, as a stop
-   * request does, and return that reason.
+   * Asked every 100ms, with its stop request: a reason makes it stop monitoring and return that
+   * reason. For `paused` and `taken-over`, a dev build takes over, so it leaves waiting changes to
+   * that monitor's startup refresh.
    */
   yieldWhen?: () => Promise<Exclude<MonitorEnd, "stop-requested" | "signal"> | null>;
   /**
@@ -112,7 +113,8 @@ export async function runDaemon(options: DaemonRuntimeOptions): Promise<void> {
  * `finishChangesMs` (10s) in total and while the Chats service stops. What it can't finish is marked
  * in `unfinished-changes.json`, and the next startup catches up and removes the mark. The monitor
  * clears its status and releases the lock before returning. A second SIGINT or SIGTERM ends the
- * process without waiting.
+ * process without waiting. When a dev build takes over, it does none of this waiting for changes and
+ * leaves no mark: that monitor refreshes every Nest at its start.
  */
 export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> {
   const debounceMs = options.debounceMs ?? 250;
@@ -399,6 +401,9 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
    * recorded, so it's also there when the process is ended meanwhile.
    */
   const finishChangesInTime = async () => {
+    // The dev build waits only 5s for the lock, and refreshes every Nest at its start. So does the
+    // paused monitor when the dev build doesn't start.
+    if (end === "paused" || end === "taken-over") return;
     if (queues.size === 0 && lastSignal.size === 0) return;
     await markRemoved;
     await writeUnfinishedChanges(stateFolder, now()).catch(() => undefined);

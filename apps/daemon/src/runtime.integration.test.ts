@@ -980,21 +980,41 @@ describe("a change that waits when the monitor stops", () => {
     };
   }
 
-  for (const end of ["stop-requested", "paused"] as const) {
+  for (const end of ["stop-requested", "record-gone"] as const) {
     test(`is recorded before it stops (${end})`, async () => {
       const running = await oneNest();
-      let pause = false;
+      let recordGone = false;
       try {
-        await running.start({ yieldWhen: async () => (pause ? "paused" : null) });
+        await running.start({ yieldWhen: async () => (recordGone ? "record-gone" : null) });
         await running.change("last.txt");
         expect(await running.recorded("last.txt")).toBe(false);
 
-        if (end === "paused") pause = true;
+        if (end === "record-gone") recordGone = true;
         else await running.requestStop();
         expect(await running.ended()).toBe(end);
         expect(await running.recorded("last.txt")).toBe(true);
         expect(await running.marked()).toBe(false);
         expect((await running.status()).health).toBeNull();
+      } finally {
+        await running.cleanup();
+      }
+    }, 60_000);
+  }
+
+  for (const end of ["paused", "taken-over"] as const) {
+    test(`is left to the monitor that takes over (${end})`, async () => {
+      const running = await oneNest();
+      let yields = false;
+      try {
+        await running.start({ yieldWhen: async () => (yields ? end : null) });
+        await running.change("last.txt");
+        yields = true;
+        expect(await running.ended()).toBe(end);
+        expect(await running.recorded("last.txt")).toBe(false);
+        expect(await running.marked()).toBe(false);
+
+        await running.start();
+        expect(await running.recorded("last.txt")).toBe(true);
       } finally {
         await running.cleanup();
       }
