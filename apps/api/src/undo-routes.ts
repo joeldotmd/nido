@@ -18,7 +18,6 @@ import { sendError, thrownAnswer } from "./move-routes.js";
 import type { NestQueue } from "./nest-queue.js";
 import { MOVE_COUNT_HEADER, type PathChange, type PathLog } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
-import { routeAction } from "./route-actions.js";
 
 type UndoRoutesOptions = {
   homePath: string;
@@ -87,7 +86,7 @@ export async function registerUndoRoutes(
 
   app.post<{ Params: NestParams; Body: UndoBody }>(
     "/v1/nests/:nestId/undos",
-    { ...routeAction("content.undo"), schema: { params: nestParamsSchema, body: undoBodySchema } },
+    { schema: { params: nestParamsSchema, body: undoBodySchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { changeId } = request.body;
@@ -136,7 +135,7 @@ export async function registerUndoRoutes(
 
   app.get<{ Params: UndoParams }>(
     "/v1/nests/:nestId/undos/:id",
-    { ...routeAction("content.read"), schema: { params: undoParamsSchema } },
+    { schema: { params: undoParamsSchema } },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
         const { id } = request.params;

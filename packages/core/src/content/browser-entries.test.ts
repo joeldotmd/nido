@@ -53,4 +53,10 @@ describe("Core's entries for the browser", () => {
     ]);
     expect([...packages].filter((name) => !allowed.has(name))).toEqual([]);
   });
+
+  test("the list of actions imports no package", () => {
+    const { files, packages } = reachedModules(new URL("../actions/index.ts", import.meta.url));
+    expect(files.some((file) => file.endsWith("/actions/reading.ts"))).toBe(true);
+    expect([...packages]).toEqual([]);
+  });
 });

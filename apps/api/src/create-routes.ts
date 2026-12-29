@@ -8,7 +8,6 @@ import { MOVE_COUNT_HEADER, PathLog } from "./path-log.js";
 
 /** `folderSeen` is the optional reading for the destination folder. */
 type NewItemBody = NewItem & { folderSeen?: string };
-import { routeAction } from "./route-actions.js";
 
 const newItemSchema = {
   type: "object",
@@ -45,7 +44,7 @@ export async function registerCreateRoutes(
   const counts = options.counts ?? new PathLog();
   app.post<{ Params: NestParams; Body: NewItemBody }>(
     "/v1/nests/:nestId/items/create",
-    { ...routeAction("content.create"), schema: { params: nestParamsSchema, body: newItemSchema } },
+    { schema: { params: nestParamsSchema, body: newItemSchema } },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
         const naming = await readPageNaming(options.homePath);

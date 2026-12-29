@@ -9,7 +9,6 @@ import {
 } from "@nido/core";
 import type { FastifyInstance } from "fastify";
 import { thisCopy } from "./copy.js";
-import { routeAction } from "./route-actions.js";
 
 export type HomeRoutesOptions = {
   homePath: string;
@@ -54,7 +53,7 @@ export async function registerHomeRoutes(
   const devBuild = apiCopy.installed
     ? null
     : { checkout: apiCopy.folder, homePath: options.homePath };
-  app.get("/v1/home", routeAction("home.read"), async (): Promise<HomeAnswer> => {
+  app.get("/v1/home", async (): Promise<HomeAnswer> => {
     const state = await readDaemonState(options.homePath, options.monitor);
     return { devBuild, monitor: monitorAnswer(state) };
   });
