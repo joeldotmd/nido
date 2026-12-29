@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,7 +20,7 @@ import type {
   PageSaveAnswer,
   PageTitleAnswer,
 } from "@nido/core/content-contract";
-import { buildSampleHome, type SampleNest } from "@nido/core/testing";
+import { buildSampleHome, nodeFileSystem, type SampleNest } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { registerCreateRoutes } from "./create-routes.js";
@@ -643,5 +643,52 @@ describe("Title saves and moves in the same Nest", () => {
     expect(await readFile(join(nest.path, "trip-plan/photo.bin"), "utf8")).toBe(
       "first half second half",
     );
+  });
+
+  test("delays uploads into the new page folder until the title is saved", async () => {
+    const { path, id } = await pageWithText();
+    await heldApp({});
+    const gate = held();
+    const reached = held();
+    const removeFile = nodeFileSystem.removeFile!;
+    // Pause the rename after copying the page into the new folder and before removing the original
+    // file.
+    const spy = spyOn(nodeFileSystem, "removeFile").mockImplementation(async (file) => {
+      if (String(file).startsWith(join(nest.path, path))) {
+        reached.release();
+        await gate.promise;
+      }
+      return removeFile(file);
+    });
+    try {
+      const title = retitle(path, "Trip plan");
+      await reached.promise;
+      const upload = heldUpload("trip-plan", "photo.bin", Promise.resolve());
+      expect(await answered(upload)).toBe(false);
+      const during = await readdir(join(nest.path, "trip-plan"));
+      gate.release();
+      expect((await title).json<unknown>()).toMatchObject({ path: "trip-plan", moved: true });
+      expect(during).toEqual(["page.md"]);
+      expect((await upload).statusCode).toBe(200);
+      expect(await foldersWith(id)).toEqual(["trip-plan"]);
+    } finally {
+      gate.release();
+      spy.mockRestore();
+    }
+  });
+
+  test("returns name-taken while an upload into the existing folder is still running", async () => {
+    const { path } = await pageWithText();
+    await mkdir(join(nest.path, "trip-plan"));
+    await heldApp({});
+    const gate = held();
+    const upload = heldUpload("trip-plan", "slow.bin", gate.promise);
+    await arriving("trip-plan");
+    expect((await retitle(path, "Trip plan")).json<unknown>()).toMatchObject({
+      error: { code: "name-taken" },
+    });
+    expect(await answered(upload)).toBe(false);
+    gate.release();
+    expect((await upload).statusCode).toBe(200);
   });
 });

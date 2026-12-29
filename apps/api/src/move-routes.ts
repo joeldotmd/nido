@@ -415,7 +415,10 @@ export async function registerMoveRoutes(
                 },
               );
             },
-            [source],
+            // Wait for uploads into the source and destination and block new ones during the move.
+            // The destination appears in listings before the move finishes, so an upload there
+            // could interrupt it.
+            [source, target],
           )
           .then(
             ({ value, label }) => {
