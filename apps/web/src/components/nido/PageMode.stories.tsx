@@ -203,8 +203,8 @@ export const EditableTitle: Story = {
   },
 };
 
-/** If the folder name is taken, keep the typed title and show the reason below it. */
-export const TitleNameTaken: Story = {
+/** Leave CON in the title field and explain below it that Windows reserves this name. */
+export const TitleNameReserved: Story = {
   args: EditableTitle.args,
   decorators: EditableTitle.decorators,
   parameters: {
@@ -213,12 +213,12 @@ export const TitleNameTaken: Story = {
         HttpResponse.json(
           {
             error: {
-              code: "name-taken",
+              code: "reserved-name",
               message:
-                "Unable to rename `resources/manual-page`: an item named `samples` already exists in this folder",
+                "Unable to rename `resources/manual-page`: `con` is a reserved name on Windows",
             },
           },
-          { status: 409 },
+          { status: 400 },
         ),
       ),
     ],
@@ -227,11 +227,11 @@ export const TitleNameTaken: Story = {
     const canvas = within(canvasElement);
     const title = await canvas.findByRole("textbox", { name: "Title" });
     await userEvent.clear(title);
-    await userEvent.type(title, "Samples{Enter}");
+    await userEvent.type(title, "CON{Enter}");
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "An item with this name already exists in this folder.",
+      "This name is reserved on Windows. Try a different title.",
     );
-    await expect(title).toHaveValue("Samples");
+    await expect(title).toHaveValue("CON");
   },
 };
 

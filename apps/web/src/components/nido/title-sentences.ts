@@ -5,7 +5,7 @@ import { ApiError } from "@/api/api-client";
 
 /** Messages for errors the title field can explain. */
 const TITLE_ERRORS: Readonly<Record<string, string>> = {
-  "name-taken": "An item with this name already exists in this folder.",
+  "name-taken": "All the numbered folder names for this title are taken. Try a different title.",
   "reserved-name": "This name is reserved on Windows. Try a different title.",
   "no-name": "This title would leave the folder name empty. Try adding a letter or number.",
   "cant-edit": "The page title couldn't be updated.",

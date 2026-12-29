@@ -90,12 +90,12 @@ describe("Move counts on API responses", () => {
       url: `${base}/items/create`,
       payload: { kind: "page", folder: "." },
     });
-    const taken = await app.inject({
+    const refused = await app.inject({
       method: "POST",
       url: `${base}/items/title`,
-      payload: { path: other.json<{ path: string }>().path, title: "Keep me" },
+      payload: { path: other.json<{ path: string }>().path, title: "CON" },
     });
-    expect(taken.statusCode).toBe(409);
+    expect(refused.statusCode).toBe(400);
     expect(label(await app.inject({ method: "GET", url: `${base}/items` }))).toBe(`${start}.1`);
   });
 

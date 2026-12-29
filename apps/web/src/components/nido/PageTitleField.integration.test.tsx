@@ -140,8 +140,8 @@ describe("A page's title", () => {
     async () => {
       const sent = answerTitles(() =>
         HttpResponse.json(
-          { error: { code: "name-taken", message: "An item named `samples` already exists" } },
-          { status: 409 },
+          { error: { code: "reserved-name", message: "`con` is a reserved name on Windows" } },
+          { status: 400 },
         ),
       );
       let release = () => {};
@@ -156,7 +156,7 @@ describe("A page's title", () => {
       renderNido(manualPage);
       const field = await titleField();
       field.focus();
-      fireEvent.change(field, { target: { value: "Samples" } });
+      fireEvent.change(field, { target: { value: "CON" } });
       fireEvent.keyDown(field, { key: "Enter" });
       const alert = await screen.findByRole("alert");
       release();
@@ -213,27 +213,27 @@ describe("A page's title", () => {
   });
 
   it(
-    "shows why a taken name is refused by the title, keeping what was typed",
+    "keeps the typed title and shows the reserved name error below the field",
     firstPageTest,
     async () => {
       const message =
-        "Unable to rename `resources/manual-page`: an item named `samples` already exists in this folder";
+        "Unable to rename `resources/manual-page`: `con` is a reserved name on Windows";
       const sent = answerTitles(() =>
-        HttpResponse.json({ error: { code: "name-taken", message } }, { status: 409 }),
+        HttpResponse.json({ error: { code: "reserved-name", message } }, { status: 400 }),
       );
       renderNido(manualPage);
       const field = await titleField();
       field.focus();
-      fireEvent.change(field, { target: { value: "Samples" } });
+      fireEvent.change(field, { target: { value: "CON" } });
       fireEvent.keyDown(field, { key: "Enter" });
       const alert = await screen.findByRole("alert");
-      expect(alert).toHaveTextContent("An item with this name already exists in this folder.");
+      expect(alert).toHaveTextContent("This name is reserved on Windows. Try a different title.");
       expect(field.closest("h1")).toContainElement(alert);
       expect(field).toHaveAttribute("aria-invalid", "true");
-      expect(field.value).toBe("Samples");
+      expect(field.value).toBe("CON");
       expect(sent).toHaveLength(1);
       // Typing again clears it.
-      fireEvent.change(field, { target: { value: "Samples 2" } });
+      fireEvent.change(field, { target: { value: "Contacts" } });
       expect(screen.queryByRole("alert")).toBeNull();
     },
   );
@@ -543,15 +543,15 @@ describe("Saving titles in sequence and leaving a page", () => {
         http.post("/v1/nests/:nestId/items/title", async () => {
           await answer.promise;
           return HttpResponse.json(
-            { error: { code: "name-taken", message: "An item named `samples` already exists" } },
-            { status: 409 },
+            { error: { code: "reserved-name", message: "`con` is a reserved name on Windows" } },
+            { status: 400 },
           );
         }),
       );
       const router = renderNido(manualPage);
       const field = await titleField();
       field.focus();
-      fireEvent.change(field, { target: { value: "Samples" } });
+      fireEvent.change(field, { target: { value: "CON" } });
       fireEvent.blur(field);
       await act(() => router.navigate({ href: syntaxTour }));
       answer.release();
@@ -559,7 +559,7 @@ describe("Saving titles in sequence and leaving a page", () => {
         await screen.findByText("There was a problem saving the title for “Manual Page”."),
       ).toBeVisible();
       expect(
-        screen.getByText("An item with this name already exists in this folder."),
+        screen.getByText("This name is reserved on Windows. Try a different title."),
       ).toBeVisible();
     },
   );
@@ -639,10 +639,10 @@ describe("Retrying title saves and using a page while its title changes", () => 
 
   const serverError = () =>
     HttpResponse.json({ error: { code: "internal", message: "Disk error" } }, { status: 500 });
-  const nameTaken = () =>
+  const nameReserved = () =>
     HttpResponse.json(
-      { error: { code: "name-taken", message: "An item named `samples` already exists" } },
-      { status: 409 },
+      { error: { code: "reserved-name", message: "`con` is a reserved name on Windows" } },
+      { status: 400 },
     );
   const waitALittle = () => new Promise((done) => setTimeout(done, 100));
 
@@ -681,11 +681,11 @@ describe("Retrying title saves and using a page while its title changes", () => 
     "retries a rejected title on Enter but skips it on blur and navigation",
     firstPageTest,
     async () => {
-      const sent = answerWith(nameTaken, nameTaken);
+      const sent = answerWith(nameReserved, nameReserved);
       const router = renderNido(manualPage);
       const field = await titleField();
       field.focus();
-      fireEvent.change(field, { target: { value: "Samples" } });
+      fireEvent.change(field, { target: { value: "CON" } });
       fireEvent.keyDown(field, { key: "Enter" });
       await screen.findByRole("alert");
       field.focus();
@@ -741,9 +741,9 @@ describe("Retrying title saves and using a page while its title changes", () => 
       http.post("/v1/nests/:nestId/items/title", async ({ request }) => {
         const { title } = (await request.json()) as { title: string };
         sent.push(title);
-        if (title === "Samples") {
+        if (title === "CON") {
           await first.promise;
-          return nameTaken();
+          return nameReserved();
         }
         return HttpResponse.json(
           { path: "resources/trip-plan", moved: true, changeId: "c" },
@@ -754,13 +754,13 @@ describe("Retrying title saves and using a page while its title changes", () => 
     renderNido(manualPage);
     const field = await titleField();
     field.focus();
-    fireEvent.change(field, { target: { value: "Samples" } });
+    fireEvent.change(field, { target: { value: "CON" } });
     fireEvent.keyDown(field, { key: "Enter" });
     field.focus();
     fireEvent.change(field, { target: { value: "Trip plan" } });
     fireEvent.blur(field);
     first.release();
-    await waitFor(() => expect(sent).toEqual(["Samples", "Trip plan"]));
+    await waitFor(() => expect(sent).toEqual(["CON", "Trip plan"]));
     await titleSavesSettled();
     await waitALittle();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -844,7 +844,7 @@ describe("Retrying title saves and using a page while its title changes", () => 
     "creates the child page in the original folder when the parent title is rejected",
     firstPageTest,
     async () => {
-      server.use(http.post("/v1/nests/:nestId/items/title", () => nameTaken()));
+      server.use(http.post("/v1/nests/:nestId/items/title", () => nameReserved()));
       const asked: { folder: string }[] = [];
       server.use(
         http.post("/v1/nests/:nestId/items/create", async ({ request }) => {
@@ -855,7 +855,7 @@ describe("Retrying title saves and using a page while its title changes", () => 
       renderNido(manualPage);
       const field = await titleField();
       field.focus();
-      fireEvent.change(field, { target: { value: "Samples" } });
+      fireEvent.change(field, { target: { value: "CON" } });
       fireEvent.blur(field);
       const explorer = await pageRow();
       fireEvent.click(explorer.getByRole("button", { name: "New page in manual-page" }));

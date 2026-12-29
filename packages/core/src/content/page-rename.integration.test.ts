@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { createItem } from "./create-item.js";
 import { readNidoPageMetadata } from "./page-metadata.js";
@@ -66,21 +67,6 @@ describe("renaming a page by its title", () => {
     expect(await head("notes")).toEqual({ title: "Notes", name: "notes" });
   });
 
-  test("a taken name is refused with its reason, never numbered, and nothing changes", async () => {
-    await createItem(nest, { kind: "page", folder: ".", name: "Notes" });
-    const { path } = await createItem(nest, { kind: "page", folder: "." });
-    const before = await page(path);
-    expect(await refused(renamePage(nest, path, "Notes", byCli))).toEqual({
-      code: "name-taken",
-      message: "Unable to rename `untitled`: an item named `notes` already exists in this folder",
-    });
-    expect(await page(path)).toBe(before);
-    expect((await readdir(nest)).filter((name) => !name.startsWith(".")).sort()).toEqual([
-      "notes",
-      "untitled",
-    ]);
-  });
-
   test("keeps the numbered folder when only the title's capitalization changes", async () => {
     await createItem(nest, { kind: "page", folder: ".", name: "Garden Plan" });
     const { path } = await createItem(nest, { kind: "page", folder: ".", name: "Garden Plan" });
@@ -96,16 +82,6 @@ describe("renaming a page by its title", () => {
       moved: false,
     });
     expect((await head("con-2"))?.title).toBe("Con");
-  });
-
-  test("rejects renaming “Trip plan 2” to “Trip Plan” when `trip-plan` is taken", async () => {
-    await createItem(nest, { kind: "page", folder: ".", name: "Trip plan" });
-    const { path } = await createItem(nest, { kind: "page", folder: ".", name: "Trip plan" });
-    await renamePage(nest, path, "Trip plan 2", byCli);
-    expect(await head("trip-plan-2")).toMatchObject({ title: "Trip plan 2" });
-    expect((await refused(renamePage(nest, "trip-plan-2", "Trip Plan", byCli))).code).toBe(
-      "name-taken",
-    );
   });
 
   test("a title that makes the same name, or the name in another case, changes only the title", async () => {
@@ -162,6 +138,167 @@ describe("renaming a page by its title", () => {
     expect(await renamePage(nest, "untitled", "Trip Plan", { ...byCli, naming })).toMatchObject({
       path: "Trip_Plan",
     });
+  });
+});
+
+const items = async () => (await readdir(nest)).filter((name) => !name.startsWith(".")).sort();
+const newPage = async (name = "Untitled") =>
+  (await createItem(nest, { kind: "page", folder: ".", name })).path;
+
+describe("a title whose folder name is taken", () => {
+  test("is saved as typed, and the folder gets the next number", async () => {
+    await newPage("Kanban board");
+    const other = await page("kanban-board");
+    for (const path of ["kanban-board-2", "kanban-board-3"]) {
+      const made = await newPage();
+      const id = await idOf(made);
+      expect(await renamePage(nest, made, "Kanban board", byCli)).toMatchObject({
+        path,
+        moved: true,
+      });
+      expect(await head(path)).toEqual({ title: "Kanban board", name: path });
+      expect(await idOf(path)).toBe(id);
+    }
+    expect(await page("kanban-board")).toBe(other);
+    expect(await items()).toEqual(["kanban-board", "kanban-board-2", "kanban-board-3"]);
+  });
+
+  test("is numbered beside a file and a folder too, and leaves them alone", async () => {
+    await writeFile(join(nest, "notes"), "A file\n");
+    await mkdir(join(nest, "notes-2"));
+    await writeFile(join(nest, "notes-2/inside.txt"), "Text\n");
+    expect(await renamePage(nest, await newPage(), "Notes", byCli)).toMatchObject({
+      path: "notes-3",
+    });
+    expect(await readFile(join(nest, "notes"), "utf8")).toBe("A file\n");
+    expect(await readdir(join(nest, "notes-2"))).toEqual(["inside.txt"]);
+  });
+
+  test("counts a name in another case as taken, on every disk", async () => {
+    await mkdir(join(nest, "Notes"));
+    await mkdir(join(nest, "NOTES-2"));
+    expect(await renamePage(nest, await newPage(), "Notes", byCli)).toMatchObject({
+      path: "notes-3",
+    });
+  });
+
+  test("numbers inside a folder, with the separator and case it's given", async () => {
+    await mkdir(join(nest, "work/Trip_Plan"), { recursive: true });
+    const { path } = await createItem(nest, { kind: "page", folder: "work" });
+    const naming = { separator: "_", lowercase: false } as const;
+    expect(await renamePage(nest, path, "Trip Plan", { ...byCli, naming })).toMatchObject({
+      path: "work/Trip_Plan_2",
+    });
+  });
+
+  test("keeps a numbered name within the length limit", async () => {
+    const long = "a".repeat(300);
+    const taken = await newPage(long);
+    const renamed = await renamePage(nest, await newPage(), long, byCli);
+    expect(renamed.path).toBe(`${"a".repeat(253)}-2`);
+    expect(taken).toBe("a".repeat(255));
+    expect((await head(renamed.path))?.title).toBe(long);
+  });
+
+  test("a page whose folder already has the number stays where it is", async () => {
+    await newPage("Trip plan");
+    const path = await newPage("Trip plan");
+    await renamePage(nest, path, "Trip plan 2", byCli);
+    expect(await renamePage(nest, "trip-plan-2", "Trip Plan", byCli)).toMatchObject({
+      path: "trip-plan-2",
+      moved: false,
+    });
+    expect((await head("trip-plan-2"))?.title).toBe("Trip Plan");
+    expect(await renamePage(nest, "trip-plan-2", "Trip plan", byCli)).toMatchObject({
+      path: "trip-plan-2",
+      moved: false,
+    });
+  });
+
+  test("a numbered page can get another title and its old one back", async () => {
+    await newPage("Notes");
+    const path = await newPage("Notes");
+    expect(path).toBe("notes-2");
+    expect(await renamePage(nest, path, "Garden", byCli)).toMatchObject({ path: "garden" });
+    expect(await renamePage(nest, "garden", "Notes", byCli)).toMatchObject({ path: "notes-2" });
+    expect(await head("notes-2")).toEqual({ title: "Notes", name: "notes-2" });
+  });
+
+  test("one undo puts the title and folder back, and undoing that numbers it again", async () => {
+    await newPage("Notes");
+    const path = await newPage();
+    const renamed = await renamePage(nest, path, "Notes", byCli);
+    const undone = await undoChange(nest, renamed.changeId, byCli);
+    expect(await items()).toEqual(["notes", "untitled"]);
+    expect(await head("untitled")).toEqual({ title: "Untitled", name: "untitled" });
+    await undoChange(nest, undone.id, byCli);
+    expect(await items()).toEqual(["notes", "notes-2"]);
+    expect(await head("notes-2")).toEqual({ title: "Notes", name: "notes-2" });
+  });
+});
+
+describe("a folder name taken while the page is being renamed", () => {
+  const taken = () => join(nest, "notes");
+
+  async function renameWhileTaken() {
+    const path = await newPage();
+    const id = await idOf(path);
+    const renamed = await renamePage(nest, path, "Notes", byCli);
+    expect(renamed).toMatchObject({ path: "notes-2", moved: true });
+    expect(await head("notes-2")).toEqual({ title: "Notes", name: "notes-2" });
+    expect(await idOf("notes-2")).toBe(id);
+    expect(await readFile(taken(), "utf8")).toBe("Someone else's\n");
+    expect(await items()).toEqual(["notes", "notes-2"]);
+    expect(await readdir(join(nest, ".nido/transfers")).catch(() => [])).toEqual([]);
+    // Undo goes back to the title before the first try.
+    await undoChange(nest, renamed.changeId, byCli);
+    expect(await head("untitled")).toEqual({ title: "Untitled", name: "untitled" });
+  }
+
+  test("as the move is planned: takes the next number", async () => {
+    const stat = nodeFileSystem.stat;
+    let looks = 0;
+    const spy = spyOn(nodeFileSystem, "stat").mockImplementation(async (path) => {
+      if (path === taken() && (looks += 1) === 1) await writeFile(path, "Someone else's\n");
+      return stat(path);
+    });
+    try {
+      await renameWhileTaken();
+      expect(looks).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("after the plan: takes the next number", async () => {
+    const stat = nodeFileSystem.stat;
+    let looks = 0;
+    const spy = spyOn(nodeFileSystem, "stat").mockImplementation(async (path) => {
+      const found = await stat(path);
+      if (path === taken() && (looks += 1) === 1) await writeFile(path, "Someone else's\n");
+      return found;
+    });
+    try {
+      await renameWhileTaken();
+      expect(looks).toBeGreaterThan(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("as the folder is made: takes the next number", async () => {
+    const mkdirExclusive = nodeFileSystem.mkdirExclusive;
+    let made = 0;
+    const spy = spyOn(nodeFileSystem, "mkdirExclusive").mockImplementation(async (path) => {
+      if (path === taken() && (made += 1) === 1) await writeFile(path, "Someone else's\n");
+      return mkdirExclusive(path);
+    });
+    try {
+      await renameWhileTaken();
+      expect(made).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

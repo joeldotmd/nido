@@ -66,15 +66,16 @@ describe("nido rename", () => {
     );
   });
 
-  test("refuses a taken name and a Markdown file, and says why", async () => {
+  test("numbers the folder when its name is taken, and prints the new path", async () => {
     await createItem(nest.path, { kind: "page", folder: ".", name: "Notes" });
     await createItem(nest.path, { kind: "page", folder: "." });
-    const taken = output();
-    expect(await runRenameCommand("untitled", "Notes", { cwd: nest.path, ...taken })).toBe(false);
-    expect(taken.err).toEqual([
-      "Unable to rename `untitled`: an item named `notes` already exists in this folder",
-    ]);
+    const io = output();
+    expect(await runRenameCommand("untitled", "Notes", { cwd: nest.path, ...io })).toBe(true);
+    expect(io.out[0]).toBe("Renamed `untitled` to `notes-2` and set the title to “Notes”");
+    expect(io.err).toEqual([]);
+  });
 
+  test("refuses a Markdown file, and says why", async () => {
     await writeFile(join(nest.path, "loose.md"), "# Loose\n");
     const file = output();
     expect(await runRenameCommand("loose.md", "Loose", { cwd: nest.path, ...file })).toBe(false);
