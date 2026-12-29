@@ -24,18 +24,22 @@ type RecoverCommandDeps = TransferResultDeps & {
   recoverUndo?: typeof recoverUndo;
 };
 
-/** The undos that stopped partway, after the transfers, each with how to finish it. */
+/** The unfinished undos, after the transfers, each marked as running or with how to finish it. */
 function printUnfinishedUndos(undos: UnfinishedUndo[], deps: RecoverCommandDeps): void {
   if (undos.length === 0) return;
   deps.print("");
   deps.print(heading(`Unfinished undos: ${undos.length}`));
   for (const undo of undos) {
     deps.print("");
-    deps.print(`${heading("Undo")}  ${secondary(`of ${undo.undoes}`)}`);
+    deps.print(
+      `${heading("Undo")}  ${secondary(`of ${undo.undoes}`)}${
+        undo.running ? `  ${secondary("running")}` : ""
+      }`,
+    );
     deps.print(`  ${field("Undo ID", secondary(undo.id))}`);
     deps.print(`  ${field("Started", formatHistoryTimestamp(undo.startedAt, deps.timeZone))}`);
     deps.print(`  ${field("Done", `${undo.done} of ${undo.total} steps`)}`);
-    deps.print(`  ${recoverLine(undo.id)}`);
+    if (!undo.running) deps.print(`  ${recoverLine(undo.id)}`);
   }
 }
 

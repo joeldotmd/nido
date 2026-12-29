@@ -1188,7 +1188,7 @@ describe("nido recover", () => {
     ]);
   });
 
-  test("lists the undos that stopped partway after the transfers", async () => {
+  test("lists the unfinished undos after the transfers, and marks one that is still running", async () => {
     const output: string[] = [];
     await runRecoverCommand(
       undefined,
@@ -1201,6 +1201,15 @@ describe("nido recover", () => {
             startedAt: "2026-11-21T22:53:00.000Z",
             done: 1,
             total: 2,
+            running: false,
+          },
+          {
+            id: "undo-2",
+            undoes: "move-2",
+            startedAt: "2026-11-21T22:54:00.000Z",
+            done: 0,
+            total: 1,
+            running: true,
           },
         ],
       }),
@@ -1208,13 +1217,18 @@ describe("nido recover", () => {
     expect(output).toEqual([
       "No unfinished transfers in this Nest.",
       "",
-      "Unfinished undos: 1",
+      "Unfinished undos: 2",
       "",
       "Undo  of move-1",
       "  Undo ID:      undo-1",
       "  Started:      Nov 21, 2026, 10:53:00 PM UTC",
       "  Done:         1 of 2 steps",
       "  Run `nido recover undo-1` to finish it.",
+      "",
+      "Undo  of move-2  running",
+      "  Undo ID:      undo-2",
+      "  Started:      Nov 21, 2026, 10:54:00 PM UTC",
+      "  Done:         0 of 1 steps",
     ]);
   });
 

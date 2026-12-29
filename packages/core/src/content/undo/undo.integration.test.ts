@@ -546,13 +546,26 @@ describe("undoChange", () => {
       JSON.stringify(journal),
     );
     expect(await listUnfinishedUndos(nest)).toEqual([
-      { id: journal.id, undoes: moved.id, startedAt: journal.startedAt, done: 1, total: 2 },
+      {
+        id: journal.id,
+        undoes: moved.id,
+        startedAt: journal.startedAt,
+        done: 1,
+        total: 2,
+        running: false,
+      },
     ]);
     expect((await refusal(undoChange(nest, journal.id, byCli))).code).toBe("unfinished");
 
-    const recovered = await recoverUndo(nest, journal.id, byCli);
+    // Only one of two recoveries started together runs.
+    const ended = await Promise.allSettled([
+      recoverUndo(nest, journal.id, byCli),
+      recoverUndo(nest, journal.id, byCli),
+    ]);
 
-    expect(recovered?.steps.map((step) => step.action)).toEqual(["move", "restore"]);
+    const results = ended.flatMap((end) => (end.status === "fulfilled" ? (end.value ?? []) : []));
+    expect(results).toHaveLength(1);
+    expect(results[0]?.steps.map((step) => step.action)).toEqual(["move", "restore"]);
     expect(await text("archive/notes.md")).toBe("old notes\n");
     expect(await listUnfinishedUndos(nest)).toEqual([]);
     expect(await recoverUndo(nest, journal.id, byCli)).toBeNull();

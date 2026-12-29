@@ -8,6 +8,7 @@ import { createId, isValidUuidv7 } from "../../utils/id.js";
 import { ensureManagedDirectory } from "../catalog-state.js";
 import { claimChange, isChangeRunning, releaseChange } from "../change-runner.js";
 import { recoverContentTransfer } from "../transfer-recovery.js";
+import { lockRecovery } from "../transfer-runner.js";
 import { findChange, UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import {
   checkChange,
@@ -218,15 +219,32 @@ export async function readPathsUndoChanges(nestRoot: string, id: string): Promis
 
 /**
  * Resume an interrupted undo, finishing any pending move before the remaining steps.
- * Return null if no unfinished undo has this ID. Refuse recovery while the undo is running.
+ * Return null if no unfinished undo has this ID. Refuse recovery while the undo is running or
+ * another recovery of it is.
  */
 export async function recoverUndo(
   nestRoot: string,
   id: string,
   options: UndoChangeOptions,
 ): Promise<UndoResult | null> {
-  const journal = await readJournal(nestRoot, id);
-  if (!journal) return null;
+  if (!(await readJournal(nestRoot, id))) return null;
+  const lockPath = posix.join(UNDO_TRANSACTIONS_RELATIVE_DIR, `${id}.recovering`);
+  const unlock = await lockRecovery(nodeFileSystem, nestRoot, id, lockPath);
+  try {
+    // Read again under the lock: a recovery that held it before may have finished the undo.
+    const journal = await readJournal(nestRoot, id);
+    return journal && (await recoverJournal(nestRoot, journal, options));
+  } finally {
+    await unlock();
+  }
+}
+
+async function recoverJournal(
+  nestRoot: string,
+  journal: UndoJournal,
+  options: UndoChangeOptions,
+): Promise<UndoResult> {
+  const { id } = journal;
   // Keep this error consistent with `recoverContentTransfer`.
   if (await isChangeRunning(journal)) {
     throw new Error(`Unable to recover "${id}": it's still running.`);
@@ -275,7 +293,10 @@ async function finishMove(nestRoot: string, transferId: string, journal: UndoJou
   throw new UndoError("incomplete", undoText.incomplete(message), partial);
 }
 
-/** The Nest's undos that stopped partway, oldest first. A journal that can't be read is left out. */
+/**
+ * The Nest's undos that run or stopped partway, oldest first. A journal that can't be read is left
+ * out.
+ */
 export async function listUnfinishedUndos(nestRoot: string): Promise<UnfinishedUndo[]> {
   const folder = join(nestRoot, ...UNDO_TRANSACTIONS_RELATIVE_DIR.split("/"));
   const names = await readdir(folder).catch(() => []);
@@ -283,12 +304,16 @@ export async function listUnfinishedUndos(nestRoot: string): Promise<UnfinishedU
   for (const name of names.filter((entry) => entry.endsWith(".json")).sort()) {
     const journal = await readJournal(nestRoot, name.slice(0, -".json".length)).catch(() => null);
     if (!journal) continue;
+    const running = await isChangeRunning(journal);
+    // It can finish between reading its journal and checking who's running it.
+    if (!running && !(await readJournal(nestRoot, journal.id).catch(() => null))) continue;
     undos.push({
       id: journal.id,
       undoes: journal.undoes,
       startedAt: journal.startedAt,
       done: journal.done.length,
       total: journal.actions.length,
+      running,
     });
   }
   return undos;

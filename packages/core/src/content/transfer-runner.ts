@@ -49,14 +49,15 @@ function stillRunning(id: string): Error {
 }
 
 /**
- * Only one recovery may proceed. Reclaim locks from dead processes and return a release callback.
+ * Only one recovery may proceed, of a transfer or, with its own lock's path, of an undo. Reclaim locks from dead processes and return a release callback.
  */
 export async function lockRecovery(
   fs: ExecutableTransferFileSystem,
   nestRootPath: string,
   id: string,
+  lockRelativePath = recoveryLockRelativePath(id),
 ): Promise<() => Promise<void>> {
-  const path = await assertManagedFileSafe(fs, nestRootPath, recoveryLockRelativePath(id));
+  const path = await assertManagedFileSafe(fs, nestRootPath, lockRelativePath);
   const self = JSON.stringify(await currentProcessIdentity());
   // Twice: once more after taking over a lock left by a process that's gone.
   for (let attempt = 0; attempt < 2; attempt++) {

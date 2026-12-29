@@ -84,7 +84,7 @@ export const UndoRecordSchema = z.object({
 });
 export type UndoRecord = z.infer<typeof UndoRecordSchema>;
 
-/** An undo that stopped partway, as `listUnfinishedUndos` gives it. */
+/** An undo that runs or stopped partway, as `listUnfinishedUndos` gives it. */
 export type UnfinishedUndo = {
   id: string;
   /** The change it undoes. */
@@ -93,6 +93,8 @@ export type UnfinishedUndo = {
   /** How many of its actions are done, of how many. */
   done: number;
   total: number;
+  /** A process still runs it, so it can't be recovered yet. */
+  running: boolean;
 };
 
 export type UndoChangeOptions = {
