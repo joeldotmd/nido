@@ -977,8 +977,12 @@ export type BlockRun = {
   to: number;
 };
 
+/** Use `each` for one page per block or `one` for a single page containing all the blocks. */
+export type NewPagesChoice = "each" | "one";
+
 /**
- * `POST /v1/nests/:nestId/items/document/move-blocks`: move blocks to the end of another page.
+ * `POST /v1/nests/:nestId/items/document/move-blocks`: move blocks to the end of another page, or
+ * into a folder as new pages.
  */
 export type MoveBlocksBody = {
   /** Source page path. Pass the reading that came with it as `seen`. */
@@ -990,6 +994,11 @@ export type MoveBlocksBody = {
   /** Destination path in the same Nest. Pass its reading as `targetSeen` if available. */
   target: string;
   targetSeen?: string;
+  /**
+   * Set this to create pages in the target folder. Omit it to append the blocks to an existing
+   * page.
+   */
+  newPages?: NewPagesChoice;
 };
 
 /** Why Core couldn't save the page. */
@@ -1014,7 +1023,7 @@ export type MoveBlocksAnswer =
        */
       changeId: string | null;
       source: WrittenPage;
-      /** The destination page. */
+      /** The existing destination page or the new pages in block order. */
       targets: WrittenPage[];
       /** Number of links updated in other pages and the pages skipped. */
       links: { updated: number; skipped: SkippedLinkPage[] };

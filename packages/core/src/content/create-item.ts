@@ -177,6 +177,8 @@ export type CreateItemOptions = {
   warn?: (message: string) => void;
   /** Settings for naming page and project folders from their titles. */
   naming?: PageNaming;
+  /** Initial Markdown body of the new page. */
+  body?: string;
   /** Allow any file, folder, or project name the file system accepts, such as `a\\b` on Linux. */
   anyName?: boolean;
 };
@@ -254,6 +256,7 @@ export async function createPageItem(
       createTitledPage(rootPath, folder.relativePath, title, {
         ...naming,
         metadata: item.kind === "collection" ? NEW_COLLECTION : undefined,
+        body: options.body,
       }),
     );
   }

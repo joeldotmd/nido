@@ -84,8 +84,12 @@ async function staysAt(nestRoot: string, path: string, id: string, item: Deleted
   return false;
 }
 
-/** A page a move changed, without its text. */
-type MovedPage = Pick<ChangedPage, "path" | "role"> & { id: string | null };
+/** A page a move changed or created, without its text. */
+export type MovedPage = {
+  path: string;
+  role: ChangedPage["role"] | "created";
+  id: string | null;
+};
 
 /**
  * The pages each saved undo file has text of, by move ID. Pass the same map when deleting several
@@ -108,15 +112,13 @@ async function readMoves(nestRoot: string, known: KnownMoves): Promise<string[]>
     if (known.has(move)) continue;
     const texts = await readBlockMoveTexts(nestRoot, move);
     if (texts === null) await deleteBlockMoveTexts(nestRoot, move);
-    const pages = texts?.pages ?? [];
-    known.set(
-      move,
-      pages.map(({ path, role, before, after }) => ({
-        path,
-        role,
-        id: idIn(after) ?? idIn(before),
-      })),
-    );
+    const changed = (texts?.pages ?? []).map(({ path, role, before, after }) => ({
+      path,
+      role,
+      id: idIn(after) ?? idIn(before),
+    }));
+    const created = (texts?.created ?? []).map((page): MovedPage => ({ ...page, role: "created" }));
+    known.set(move, [...changed, ...created]);
   }
   return moves;
 }
