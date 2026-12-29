@@ -64,6 +64,7 @@ export {
   daemonHealthPath,
   isDaemonHealth,
   readDaemonHealth,
+  unfinishedChangesPath,
   type DaemonHealth,
   type DaemonNestHealth,
   type DaemonRole,

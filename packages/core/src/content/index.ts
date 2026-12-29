@@ -45,7 +45,11 @@ export {
   type EnsureItemIdFileSystem,
   type EnsureItemIdOptions,
 } from "./item-identity.js";
-export { identityRecordsStamp, loadIdentityRecords } from "./item-identity-records.js";
+export {
+  identityRecordsStamp,
+  isOldIdRecordsError,
+  loadIdentityRecords,
+} from "./item-identity-records.js";
 export { buildIdMap, type BuildIdMapOptions, type IdMap } from "./id-map.js";
 export {
   findItemById,
@@ -473,6 +477,7 @@ export {
   type PageRenameResult,
 } from "./page-rename.js";
 export {
+  freeRenameName,
   DEFAULT_PAGE_NAMING,
   nameFromTitle,
   pageNamingFromSettings,

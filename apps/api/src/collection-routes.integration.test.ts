@@ -55,11 +55,14 @@ nido:
       - {name: Month, layout: calendar, date: due}
       - {name: Time, layout: timeline, dates: [start, due]}
       - {name: All, layout: table}
+      - {name: Gallery, layout: gallery}
+      - {name: Plain, layout: gallery, picture: false}
 ---
 `,
   "Plans/launch.md": "---\nstart: 2027-01-30\ndue: 2027-02-02\n---\n",
-  "Plans/review.md": "---\ndue: 2027-01-14\n---\n",
-  "Plans/someday.md": "---\n---\n",
+  "Plans/review.md": "---\ndue: 2027-01-14\n---\nText.\n\n![Sketch](sketch.png)\n",
+  "Plans/someday.md": "---\n---\nOne *day*.\n\n![From the web](https://example.com/a.png)\n",
+  "Plans/sketch.png": "png",
   // A folder that isn't a page.
   "Plain/a.md": "Text.\n",
 };
@@ -178,6 +181,22 @@ describe("GET /v1/nests/:nestId/items/collection", () => {
     expect((await plans({ view: "Month" })).items).toHaveLength(3);
     const all = await plans({ view: "All", ...january });
     expect([all.items.length, all.dates]).toEqual([3, null]);
+  });
+
+  test("answers each item's picture or first words in a gallery, unless its pictures are off", async () => {
+    const cards = async (view: string) => {
+      const response = await collection({ path: "Plans", today: "2027-01-14", view });
+      const { items } = response.json<CollectionAnswer>().run;
+      return Object.fromEntries(items.map((item) => [item.name, item.card]));
+    };
+    expect(await cards("Gallery")).toEqual({
+      "launch.md": { picture: null, text: null },
+      "review.md": { picture: "Plans/sketch.png", text: null },
+      "someday.md": { picture: null, text: "One day." },
+    });
+    for (const view of ["Plain", "All"]) {
+      expect(Object.values(await cards(view))).toEqual([undefined, undefined, undefined]);
+    }
   });
 
   test("answers 400 for one day without the other, or days it can't use", async () => {

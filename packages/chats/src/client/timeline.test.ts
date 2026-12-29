@@ -182,6 +182,7 @@ function headOf(id: string) {
     id,
     title: "Say pong, please",
     folder: "~/projects/software-project",
+    path: null,
     createdAt: "2026-01-01T09:00:01.000Z",
     lastActivityAt: "2026-01-01T09:00:02.000Z",
     archived: false,

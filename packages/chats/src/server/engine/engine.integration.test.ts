@@ -478,6 +478,17 @@ test("the events arrive numbered from 1, with no gaps, across turns", async () =
   expect(chat.events.since(3)).toEqual([{ thread: head.id, seq: last, type: "resync" }]);
 });
 
+test("live chat updates report the same transcript path across turns", async () => {
+  const { chat, events } = await openChat("reply");
+  await within((await send(chat, "Ping")).ended);
+  await within((await send(chat, "Ping again")).ended);
+  const heads = events.flatMap((event) => (event.type === "thread" ? [event.head] : []));
+  expect(new Set(heads.map(({ turns }) => turns))).toEqual(new Set([1, 2]));
+  const file = transcriptPath(head.id, head.createdAt);
+  expect(new Set(heads.map((each) => each.path))).toEqual(new Set([file]));
+  expect(await readFile(path.join(nest, file), "utf8")).toContain("Ping again");
+});
+
 test("an agent that dies mid-turn leaves the turn interrupted, and the next turn starts it again", async () => {
   const { chat, events } = await openChat("crash", "reply");
   const crashed = await within((await send(chat, "Start")).ended);

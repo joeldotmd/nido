@@ -77,8 +77,9 @@ function filterGroup(depth: number): object {
 }
 
 /**
- * Omit a setting to leave it unchanged. To clear a setting, use `null` for `filter`, `group` or
- * `date`. Use `[]` for `sort`, `hiddenGroups`, `show` or `dates`, and `false` for `checkbox`.
+ * Omit a setting to leave it unchanged. Use `null` to clear `filter`, `group` or `date`, and `[]`
+ * to clear `sort`, `hiddenGroups`, `show` or `dates`. To restore defaults, set `checkbox` to false
+ * or `picture` to true.
  */
 const settings = {
   layout: { enum: [...VIEW_LAYOUTS] },
@@ -98,6 +99,7 @@ const settings = {
   checkbox: { type: "boolean" },
   date: { type: ["string", "null"] },
   dates: texts,
+  picture: { type: "boolean" },
 };
 
 const changeSchema = {

@@ -56,6 +56,27 @@ export const NestNotFound: Story = {
   },
 };
 
+/** The message explains how to update the records. There’s no Try again button. */
+export const OldIdRecords: Story = {
+  args: {
+    error: new ApiError(
+      "conflict",
+      409,
+      {
+        code: "old-id-records",
+        message:
+          "The item ID records in “Personal” use an old format. Run `nido catalog refresh` in that Nest with an older version of Nido.",
+      },
+      "Request refused.",
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("nido catalog refresh").tagName).toBe("CODE");
+    await expect(canvas.queryByRole("button")).toBeNull();
+  },
+};
+
 export const UnexpectedError: Story = {
   args: { subject: "Page", error: new Error("boom") },
   play: async ({ canvasElement }) => {

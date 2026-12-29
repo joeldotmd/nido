@@ -4,6 +4,7 @@ import { Dialog } from "@nido/ui";
 import { parentPath } from "@/lib/nest-path";
 import { NAME_HAS_SLASH } from "./move-sentences";
 import { MoveDialogContent } from "./MoveDialogContent";
+import { usePlaceSearch } from "./use-place-search";
 import { seenWith } from "@/api/readings";
 import type { MoveTo } from "@/api/move-queries";
 
@@ -33,7 +34,14 @@ export function MoveDialog({
 }) {
   const [name, setName] = useState(item.name);
   const [folder, setFolder] = useState(() => seenWith(item, parentPath(item.path)));
-  const to = folder.path === "." ? name : `${folder.path}/${name}`;
+  // A folder can't move into itself or any of its subfolders.
+  const canPick = (path: string) => path !== item.path && !path.startsWith(`${item.path}/`);
+  const { search, picked } = usePlaceSearch({
+    moving: item.path,
+    chosen: folder,
+    onChoose: setFolder,
+  });
+  const to = picked === null || picked.path === "." ? name : `${picked.path}/${name}`;
   // A `/` would put it in another folder than the one picked, so the name can't have one.
   const hasSlash = name.includes("/");
 
@@ -44,10 +52,13 @@ export function MoveDialog({
         onNameChange={setName}
         folder={folder.path}
         onFolderChange={setFolder}
+        search={search}
+        canPick={canPick}
         fieldError={hasSlash ? NAME_HAS_SLASH : null}
-        canMove={open && name !== "" && to !== item.path && !hasSlash}
+        canMove={open && picked !== null && name !== "" && to !== item.path && !hasSlash}
         onMove={() => {
-          onMove({ folder, name });
+          if (picked === null) return;
+          onMove({ folder: picked, name });
           onOpenChange(false);
         }}
         returnFocus={returnFocus}

@@ -15,7 +15,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The Move dialog, drawn from its state. It opens from an item's menu with the item's folder picked under Destination, and a new name is optional. Pressing Move closes it; the move's toast says how it goes. These stories also cover FolderPicker.",
+          "The Move dialog, drawn from its state. It opens from an item's menu with the item's folder picked under Destination, and a new name is optional. Pressing Move closes it; the move's toast says how it goes. These stories also cover PlacePicker and FolderPicker; typing in the search field is in MoveDialog's stories.",
       },
     },
   },
@@ -32,6 +32,17 @@ const meta = {
     onNameChange: fn(),
     folder: "resources/samples",
     onFolderChange: fn(),
+    search: {
+      query: "",
+      onQuery: fn(),
+      searching: false,
+      found: null,
+      error: null,
+      retry: fn(),
+      row: -1,
+      choose: fn(),
+    },
+    canPick: () => true,
     fieldError: null,
     canMove: false,
     onMove: fn(),

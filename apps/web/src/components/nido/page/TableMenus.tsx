@@ -55,10 +55,8 @@ import {
   type ColumnAction,
   type ColumnPlace,
 } from "./table-columns";
+import { showsHandles } from "./block-handle";
 import { around, clearCells, rowActions, rowAt, runRowAction, type RowPlace } from "./table-rows";
-
-/** A screen used by touch, where neither the handles nor the right-click menu shows. */
-const TOUCH_SCREEN = "(pointer: coarse)";
 
 /** A handle's long and short sides, and the gap between it and the table, which still counts as on it. */
 const HANDLE_LONG = 26;
@@ -222,8 +220,6 @@ function cellOf(editor: Editor, element: Element) {
   }
 }
 
-const mayShow = (editor: Editor) => editor.isEditable && !window.matchMedia(TOUCH_SCREEN).matches;
-
 /** What a handle is for: a row, at the table's left, or a column, above the table. */
 type HandleKind<Place> = {
   label: string;
@@ -329,7 +325,7 @@ function Handle<Place extends { table: number }>({
       const { target } = event;
       if (!(target instanceof Element) || target.closest(KEEPS_HOVER)) return;
       const found =
-        event.pointerType === "mouse" && mayShow(editor) ? kind.find(editor, target) : null;
+        event.pointerType === "mouse" && showsHandles(editor) ? kind.find(editor, target) : null;
       setHovered((now) =>
         now?.shown === found?.shown && samePlace(now?.place, found?.place) ? now : found,
       );
@@ -491,7 +487,7 @@ function CellMenu({ editor }: { editor: Editor }) {
       pointer.current = "keyboard";
     };
     const onContextMenu = (event: MouseEvent) => {
-      if (pointer.current === "touch" || pointer.current === "pen" || !mayShow(editor)) return;
+      if (pointer.current === "touch" || pointer.current === "pen" || !showsHandles(editor)) return;
       const { target } = event;
       // A link Nido opens shows its own popup (`PageEditor`), for the Menu key as for a
       // right-click, which go to the link under the cursor or the button.

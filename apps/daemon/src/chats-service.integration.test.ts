@@ -12,7 +12,7 @@ import {
   isProcessAlive,
   readChatsServiceHealth,
 } from "@nido/core";
-import { hostileFolder } from "@nido/core/testing";
+import { acquireCatalogLock, hostileFolder } from "@nido/core/testing";
 import {
   chatsServiceCommand,
   superviseChatsService,
@@ -346,6 +346,52 @@ describe("the monitor and the Chats service", () => {
     expect(await ended).toBe("stop-requested");
     expect(isProcessAlive(pid)).toBe(false);
   });
+
+  // The two 10s waits must overlap to fit within the 15s allowed by `stopLockHolder`.
+  test.skipIf(process.platform === "win32")(
+    "finishes waiting changes while the service's turns end",
+    async () => {
+      const base = await tempFolder();
+      const home = join(base, "home");
+      const nest = join(home, "nests", "notes");
+      const stateFolder = join(base, "monitor");
+      const nestId = createId();
+      await mkdir(join(home, ".nido"), { recursive: true });
+      await mkdir(join(nest, ".nido"), { recursive: true });
+      await writeFile(
+        join(home, ".nido", "home.json"),
+        JSON.stringify({ version: 1, nests: [{ id: nestId, slug: "notes", path: "nests/notes" }] }),
+      );
+      await writeFile(
+        join(nest, ".nido", "nest.json"),
+        JSON.stringify({ version: 1, id: nestId, displayName: "notes", purpose: "personal" }),
+      );
+      // Block the startup refresh so it is still running when shutdown starts.
+      const releaseCatalog = await acquireCatalogLock(nest);
+      try {
+        let released = 0;
+        const ended = monitorHome({
+          homePath: home,
+          stateFolder,
+          releaseLock: async () => {
+            released = Date.now();
+          },
+          chatsService: launchWithTurn(base, 60_000, { stopTimeoutMs: 2000 }),
+          finishChangesMs: 2000,
+        });
+        await runningService(base, undefined, 20_000);
+        const started = Date.now();
+        await requestDaemonStop(daemonStopRequestPath(stateFolder));
+        expect(await ended).toBe("stop-requested");
+        // Measure lock release. Returning from `monitorHome` also requires the startup refresh to finish.
+        expect(released - started).toBeGreaterThanOrEqual(1900);
+        expect(released - started).toBeLessThan(3900);
+      } finally {
+        await releaseCatalog();
+      }
+    },
+    30_000,
+  );
 
   test("starts the service and keeps it running when every Nest fails", async () => {
     const base = await tempFolder();

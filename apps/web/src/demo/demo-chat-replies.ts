@@ -124,6 +124,7 @@ export function startDemoChat(
     // As the service titles it: the first line with words on it, cut to fit.
     title: (text.split(/\r?\n/).find((line) => line.trim()) ?? text).trim().slice(0, 500),
     folder,
+    path: null,
     createdAt: now,
     lastActivityAt: now,
     archived: false,
@@ -222,9 +223,13 @@ function placed(
     if (event.type === "thread") {
       // The chat's own head, with the recording's state and time; the turn starting counts.
       started ||= event.head.state === "running";
-      const { state, lastActivityAt } = event.head;
+      const { id, path: recordedPath, state, lastActivityAt } = event.head;
       const turns = turnsBefore + (started ? 1 : 0);
-      return { ...event, thread, head: { ...chat.head, state, lastActivityAt, turns } };
+      // On the first turn, replace the recorded chat ID in the transcript path with the new demo
+      // chat ID.
+      const path =
+        chat.head.path ?? (turns > 0 ? (recordedPath?.replace(id, thread) ?? null) : null);
+      return { ...event, thread, head: { ...chat.head, path, state, lastActivityAt, turns } };
     }
     return { ...event, thread };
   });

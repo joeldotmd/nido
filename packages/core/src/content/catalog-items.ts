@@ -121,13 +121,17 @@ export async function classifyCatalogEntries(
 }
 
 /**
- * Each entry's summary, in order. Entries that have gone since the catalog was written are left
- * out.
+ * Return summaries in entry order. Skip items that have disappeared since the catalog was written.
+ * Stop once `most` summaries pass `matches`.
  */
 export async function summarizeCatalogEntries(
   nestRoot: string,
   entries: ClassifiedEntry[],
   options: Pick<CatalogItemsOptions, "headCache" | "fs">,
+  {
+    matches = () => true,
+    most = Infinity,
+  }: { matches?: (item: ItemSummary) => boolean; most?: number } = {},
 ): Promise<ItemSummary[]> {
   const fs = options.fs ?? nodeFileSystem;
   const root = resolve(nestRoot);
@@ -136,6 +140,7 @@ export async function summarizeCatalogEntries(
   const collectionFolders: CollectionFolders = new Map();
   const summaries: ItemSummary[] = [];
   for (const { entry, hidden } of entries) {
+    if (summaries.length >= most) break;
     let item;
     try {
       const discovered = await inspectContent(root, entry.path, {
@@ -156,7 +161,7 @@ export async function summarizeCatalogEntries(
       if (error instanceof ContentInspectError || isPermissionError(error)) continue;
       throw error;
     }
-    if (item) summaries.push(item.summary);
+    if (item && matches(item.summary)) summaries.push(item.summary);
   }
   return summaries;
 }

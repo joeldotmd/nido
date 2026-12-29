@@ -509,6 +509,7 @@ export class ChatThreads {
     const waiting = chat?.waiting() ?? (saved ? waitingMessages(saved) : []);
     return {
       ...head,
+      path: entry.turns > 0 ? transcriptPath(entry.id, entry.createdAt) : null,
       state: live?.head.state ?? stateOf(lastStatus),
       next: saved?.next ?? {
         agent: entry.agents.at(-1) ?? "claude-code",

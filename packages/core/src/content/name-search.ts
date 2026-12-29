@@ -13,6 +13,7 @@ import type { CatalogEntry, CatalogEntryKind } from "./catalog-types.js";
 import type { NameSearchResult, SortOrder } from "./content-contract.js";
 import { compareNames, DEFAULT_SORT_ORDER, sortItems } from "./item-sort.js";
 import { matchesItemTypes, type ItemType } from "./item-types.js";
+import { isWithin } from "./link-rewrite.js";
 import type { PageFolders } from "./page-folders.js";
 import { readPageHead } from "./page-head-cache.js";
 import { titleFromName } from "./page-title.js";
@@ -24,6 +25,10 @@ export type NameSearchOptions = CatalogItemsOptions & {
   limit?: number;
   /** Only items of these types, as `--type` asks; every item when empty. */
   types?: readonly ItemType[];
+  /** Return only folders and pages stored as folders. */
+  canContain?: boolean;
+  /** Leave out the item at this path and everything in it. */
+  outside?: string;
   /**
    * Finds only Pages and the folders that lead to one. Pass `pageFolders()` for the same catalog.
    * A Page is found by its title as well as its name.
@@ -33,8 +38,11 @@ export type NameSearchOptions = CatalogItemsOptions & {
 
 export const DEFAULT_LIMIT = 200;
 
-/** The most Page heads a Pages search reads at once. */
-const TITLE_READS = 64;
+/**
+ * Maximum number of pages to check in parallel when identifying single-file pages or reading page
+ * headers.
+ */
+const PAGE_READS = 64;
 
 /** The catalog kind each type's items have, so a search by type reads only those. */
 export const CATALOG_KINDS: Record<ItemType, CatalogEntryKind> = {
@@ -81,7 +89,7 @@ async function pageTitles(
 ): Promise<Map<string, string>> {
   const fs = options.fs ?? nodeFileSystem;
   const root = resolve(nestRoot);
-  const run = limiter(TITLE_READS);
+  const run = limiter(PAGE_READS);
   const titles = await Promise.all(
     entries
       .filter((entry) => entry.kind === "page")
@@ -110,10 +118,39 @@ async function pageTitles(
 }
 
 /**
- * Matches names ignoring case and accents, sorted by `sortOrder` within each rank. Hidden-file
- * rules apply, and nothing inside `.nido` or `.git` is returned. Only the returned items are read,
- * but `types` reads every match of those kinds, and `pagesOnly` reads every Page's head to rank a
- * Page by the better of its title and name. Never writes.
+ * Exclude single-file pages because they can't hold items. Check the file type without reading the
+ * contents.
+ */
+async function withoutFilePages(
+  nestRoot: string,
+  entries: ClassifiedEntry[],
+  options: NameSearchOptions,
+): Promise<ClassifiedEntry[]> {
+  const fs = options.fs ?? nodeFileSystem;
+  const root = resolve(nestRoot);
+  const run = limiter(PAGE_READS);
+  const kept = await Promise.all(
+    entries.map(({ entry }) =>
+      run(async () => {
+        if (entry.kind !== "page") return true;
+        try {
+          return (await fs.describe(join(root, entry.path)))?.kind !== "file";
+        } catch (error) {
+          if (isPermissionError(error)) return true;
+          throw error;
+        }
+      }),
+    ),
+  );
+  return entries.filter((_, index) => kept[index]);
+}
+
+/**
+ * Match names regardless of case or accents. Apply hidden-file rules, exclude the contents of
+ * `.nido` and `.git`, and sort each rank by `sortOrder`. By default, read only the returned items.
+ * With `types` or `canContain`, read candidates in rank order. Stop after one extra match so the
+ * caller knows whether more results are available. With `pagesOnly`, use the better of the title
+ * and name matches to rank each page. Never write to disk.
  */
 export async function findItemsByName(
   nestRoot: string,
@@ -128,10 +165,11 @@ export async function findItemsByName(
   if (wanted === "") return { items: [], truncated: false };
   const catalog = options.catalog ?? (await readNestCatalog(nestRoot, options.fs));
   const ranks = new Map<string, number>();
-  const { pagesOnly } = options;
-  const candidates = pagesOnly
-    ? catalog.entries.filter((entry) => pagesOnly.has(entry.path))
-    : catalog.entries;
+  const { pagesOnly, outside } = options;
+  const candidates = catalog.entries.filter(
+    ({ path }) =>
+      (!pagesOnly || pagesOnly.has(path)) && (outside === undefined || !isWithin(outside, path)),
+  );
   const titles = pagesOnly
     ? await pageTitles(nestRoot, candidates, options)
     : new Map<string, string>();
@@ -155,14 +193,20 @@ export async function findItemsByName(
     compareNames(posix.basename(a.entry.path), posix.basename(b.entry.path));
   const ranked = shown.sort(byQuality);
   const types = options.types ?? [];
-  // Only a Page's head tells a Project, so with types every match of their kinds is read before
-  // the limit.
+  const { canContain = false } = options;
+  const narrowed = types.length > 0 || canContain;
+  // The catalog alone can't distinguish projects from other pages. Check the page header before
+  // counting a match toward the limit.
   const kinds = new Set(types.map((type) => CATALOG_KINDS[type]));
-  const read =
-    types.length > 0 ? ranked.filter(({ entry }) => kinds.has(entry.kind)) : ranked.slice(0, limit);
-  const matching = (await summarizeCatalogEntries(nestRoot, read, options)).filter((item) =>
-    matchesItemTypes(item, types),
-  );
+  const mayMatch = ({ kind }: CatalogEntry) =>
+    (types.length === 0 || kinds.has(kind)) &&
+    (!canContain || kind === "container" || kind === "page");
+  let read = narrowed ? ranked.filter(({ entry }) => mayMatch(entry)) : ranked.slice(0, limit);
+  if (canContain) read = await withoutFilePages(nestRoot, read, options);
+  const matching = await summarizeCatalogEntries(nestRoot, read, options, {
+    matches: (item) => matchesItemTypes(item, types) && (!canContain || item.canContain),
+    most: limit + 1,
+  });
   const summaries = matching.slice(0, limit);
   const sortOrder = options.sortOrder ?? DEFAULT_SORT_ORDER;
   return {
@@ -172,6 +216,6 @@ export async function findItemsByName(
         sortOrder,
       ),
     ),
-    truncated: (types.length > 0 ? matching.length : shown.length) > limit,
+    truncated: (narrowed ? matching.length : shown.length) > limit,
   };
 }
