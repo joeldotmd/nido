@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import * as reading from "./index.js";
 import * as writing from "./versioning-write.js";
@@ -20,7 +20,22 @@ const writingModules = new Set([
 // A match inside a comment or string counts too, which only makes the test stricter.
 const importPattern =
   /(?:\b(?:import|export)\s+(?:type\s+)?(?:[^;"'`]*?\bfrom\s*)?|\bimport\s*\(\s*|\brequire\s*\(\s*)["'`]([^"'`]+)["'`]/g;
-const moduleFiles = "{apps,packages}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
+const moduleFile = /\.[cm]?[jt]sx?$/;
+
+/** Every module under `folder`, as repository paths. Installed packages would take seconds to walk. */
+async function modulesUnder(folder: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(path.join(repoRoot, folder), { withFileTypes: true })) {
+    const name = `${folder}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (entry.name === "node_modules" || entry.name === "dist") continue;
+      found.push(...(await modulesUnder(name)));
+    } else if (moduleFile.test(entry.name)) {
+      found.push(name);
+    }
+  }
+  return found;
+}
 
 /** Whether `specifier`, imported from `file` (a repository path with "/"), can write versions. */
 function importsWriting(file: string, specifier: string): boolean {
@@ -29,7 +44,7 @@ function importsWriting(file: string, specifier: string): boolean {
     ? path.posix.join(path.posix.dirname(file), specifier)
     : specifier.replace(/^@nido\/core\//, "packages/core/");
   if (!target.startsWith(versioning)) return false;
-  return writingModules.has(target.slice(versioning.length).replace(/\.[cm]?[jt]sx?$/, ""));
+  return writingModules.has(target.slice(versioning.length).replace(moduleFile, ""));
 }
 
 function violations(file: string, source: string): string[] {
@@ -60,9 +75,7 @@ test.each([
 });
 
 test("only the monitor imports what writes versions", async () => {
-  const files = [...new Bun.Glob(moduleFiles).scanSync({ cwd: repoRoot })]
-    .map((file) => file.split(path.sep).join("/"))
-    .filter((file) => !/(?:^|\/)(?:node_modules|dist)\//.test(file));
+  const files = [...(await modulesUnder("apps")), ...(await modulesUnder("packages"))];
   expect(files).toContain("apps/daemon/src/index.ts");
   expect(files).toContain("packages/core/src/index.ts");
   const found: string[] = [];
