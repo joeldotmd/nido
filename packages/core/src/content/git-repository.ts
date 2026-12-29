@@ -226,7 +226,10 @@ export function gitRelativePath(repositoryRoot: string, absolutePath: string): s
   return normalizeGitPath(relative(resolve(repositoryRoot), resolve(absolutePath)));
 }
 
-export function isGitIgnored(snapshot: Set<string>, repositoryRelativePath: string): boolean {
+export function isGitIgnored(
+  snapshot: ReadonlySet<string>,
+  repositoryRelativePath: string,
+): boolean {
   const path = normalizeGitPath(repositoryRelativePath);
   if (snapshot.has(path) || snapshot.has(`${path}/`)) return true;
 

@@ -31,13 +31,13 @@ export type NameSearchOptions = CatalogItemsOptions & {
   pagesOnly?: PageFolders;
 };
 
-const DEFAULT_LIMIT = 200;
+export const DEFAULT_LIMIT = 200;
 
 /** The most Page heads a Pages search reads at once. */
 const TITLE_READS = 64;
 
 /** The catalog kind each type's items have, so a search by type reads only those. */
-const CATALOG_KINDS: Record<ItemType, CatalogEntryKind> = {
+export const CATALOG_KINDS: Record<ItemType, CatalogEntryKind> = {
   page: "page",
   project: "page",
   markdown: "page",

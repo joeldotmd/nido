@@ -55,5 +55,10 @@ export function withUnreadable(
       if (path === folder && mode !== 0o444) refuse("scandir", path);
       return nodeFileSystem.readdir(path);
     },
+    async readEntries(path) {
+      checkInside("scandir", path);
+      if (path === folder && mode !== 0o444) refuse("scandir", path);
+      return nodeFileSystem.readEntries(path);
+    },
   };
 }

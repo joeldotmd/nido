@@ -1119,6 +1119,23 @@ export type AnswerSettingKey = (typeof ANSWER_SETTING_KEYS)[number];
 
 export const DEFAULT_HIDDEN_PATTERNS = ["**/Thumbs.db", "**/desktop.ini", "**/~$*"];
 
+/**
+ * Keep this check here so path patterns and `files.hide` can share it.
+ * The Web app bundles this module, so it must have no imports.
+ */
+export function unclosedBracket(pattern: string): "[" | "{" | null {
+  let brackets = 0;
+  let braces = 0;
+  for (const character of pattern) {
+    if (character === "[") brackets += 1;
+    if (character === "]" && brackets > 0) brackets -= 1;
+    if (character === "{") braces += 1;
+    if (character === "}" && braces > 0) braces -= 1;
+  }
+  if (brackets > 0) return "[";
+  return braces > 0 ? "{" : null;
+}
+
 /** Why a `files.hide` pattern can't be used, or null when it can. */
 export function hidePatternProblem(pattern: string): string | null {
   if (pattern === "") return "is empty";
@@ -1128,15 +1145,8 @@ export function hidePatternProblem(pattern: string): string | null {
   if (pattern.endsWith("/"))
     return 'ends with "/"; leave it off, a folder pattern hides what\'s inside';
   if (pattern.includes("\\")) return 'has a "\\"; use "/" between folders';
-  let brackets = 0;
-  let braces = 0;
-  for (const character of pattern) {
-    if (character === "[") brackets += 1;
-    if (character === "]" && brackets > 0) brackets -= 1;
-    if (character === "{") braces += 1;
-    if (character === "}" && braces > 0) braces -= 1;
-  }
-  if (brackets > 0) return 'has a "[" without its "]"';
-  if (braces > 0) return 'has a "{" without its "}"';
+  const unclosed = unclosedBracket(pattern);
+  if (unclosed === "[") return 'has a "[" without its "]"';
+  if (unclosed === "{") return 'has a "{" without its "}"';
   return null;
 }
