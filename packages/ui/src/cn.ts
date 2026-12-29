@@ -5,19 +5,42 @@ import { extendTailwindMerge } from "tailwind-merge";
 // color and drops `text-primary-foreground`, so a button loses its white label.
 const mergeClasses = extendTailwindMerge({
   extend: {
-    // The named shapes, so a caller's corner still replaces a component's (`rounded-small` over
-    // `rounded-placeholder`).
+    // List every shape from `tokens.css` so a caller can override a component’s radius, for example
+    // with `rounded-small` after `rounded-placeholder`. Otherwise both classes remain and CSS order
+    // decides which wins. The radius test checks this list.
     theme: {
       radius: [
-        "placeholder",
-        "small",
-        "checkbox",
-        "chip",
-        "inset",
-        "sheet",
+        "control",
+        "control-sm",
+        "field",
+        "field-sm",
+        "message-box",
+        "tab",
+        "icon-button",
+        "icon-button-sm",
+        "viewer",
+        "surface",
+        "nested",
+        "navigation",
+        "menu",
+        "menu-item",
+        "tooltip",
+        "toast",
         "dialog",
         "card",
         "notice",
+        "multiline",
+        "placeholder",
+        "small",
+        "checkbox",
+        "radio",
+        "switch",
+        "chip",
+        "inset",
+        "sheet",
+        "choice-card",
+        "choice-preview",
+        "round",
       ],
     },
     classGroups: {

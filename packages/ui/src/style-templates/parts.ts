@@ -1,3 +1,5 @@
+import type { ShadcnStyle } from "./shadcn-values";
+
 /**
  * Each part of Nido's basic components (`../components/`) and the shadcn part it matches. A key is
  * the part's `data-slot`, then a variant where shadcn styles that variant as a part of its own
@@ -147,6 +149,31 @@ export const followedParts = {
 >;
 
 export type FollowedPart = keyof typeof followedParts;
+
+/**
+ * Expected values for intentional differences from shadcn, grouped by style, part, and property. In
+ * Sharp, radio buttons and switches have square corners like checkboxes.
+ */
+export const agreedValues: Partial<
+  Record<ShadcnStyle, Partial<Record<NidoPart, Partial<Record<MeasuredProperty, string>>>>>
+> = {
+  lyra: {
+    "radio-group-item": { "border-radius": "0" },
+    switch: { "border-radius": "0" },
+    "switch-thumb": { "border-radius": "0" },
+  },
+};
+
+/**
+ * These differences from shadcn apply to every style. The radio indicator fills the space inside
+ * the border. This test skips percentage dimensions, so `CenteredMarks.stories.tsx` checks the
+ * dot’s position directly.
+ */
+export const agreedInEveryStyle: Partial<
+  Record<NidoPart, Partial<Record<MeasuredProperty, string>>>
+> = {
+  "radio-group-indicator": { width: "100%", height: "100%" },
+};
 
 /** Every shadcn part in both lists, once each. */
 export const mappedShadcnParts: readonly string[] = [

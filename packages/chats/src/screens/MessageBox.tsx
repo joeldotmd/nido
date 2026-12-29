@@ -295,7 +295,6 @@ export function MessageBox({
                   size="icon"
                   // Give Stop a soft gray fill so Send stands out.
                   className={cn(
-                    "rounded-full",
                     !empty &&
                       "bg-foreground/8 text-foreground hover:bg-foreground/12 active:bg-foreground/12",
                   )}
@@ -322,7 +321,7 @@ export function MessageBox({
               size="icon"
               // Off, it keeps Stop's filled circle, dimmed, rather than the muted fill that matches
               // the field and leaves only the arrow.
-              className="disabled:bg-primary disabled:text-primary-foreground rounded-full disabled:opacity-50"
+              className="disabled:bg-primary disabled:text-primary-foreground disabled:opacity-50"
               aria-label="Send"
               disabled={sendOff}
               onClick={() => {

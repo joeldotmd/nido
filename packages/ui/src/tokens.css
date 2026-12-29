@@ -169,6 +169,7 @@
   --radius-sheet: var(--shape-sheet);
   --radius-choice-card: var(--shape-choice-card);
   --radius-choice-preview: var(--shape-choice-preview);
+  --radius-round: var(--shape-round);
   --shadow-nido-card: var(--elevation-card);
   --shadow-nido-floating: var(--elevation-floating);
   /* shadcn's radius scale, multiples of `--radius`. Nido's components use the named shapes above;
@@ -190,23 +191,6 @@
    * The corners and sizes that differ between style templates are in the template blocks below
    * (Luma, the default, and Rhea). The values here are the same in every template.
    */
-  /* Opened tabs follow the small button. */
-  --shape-tab: var(--shape-control-sm);
-  --shape-viewer: 26px;
-  --shape-surface: 28px;
-  --shape-nested: 21px;
-  /* A small placeholder, such as an icon's, which inline code shares. A loading placeholder's
-     corners are in the style templates (below). */
-  --shape-small: 17px;
-  /* A small floating label, such as the time over a media player's seek bar. */
-  --shape-chip: 19px;
-  /* A bordered box inside a panel, such as the folder list in the move dialog. */
-  --shape-inset: 19px;
-  /* The top corners of a sheet that rises from the bottom of the screen. */
-  --shape-sheet: 25px;
-  /* A choice drawn as a card, such as a Style template card, and the picture inside it. */
-  --shape-choice-card: calc(var(--radius) * 1.4);
-  --shape-choice-preview: var(--radius);
   /* The corner unit shadcn's radius scale multiplies (`rounded-sm` to `rounded-4xl`). */
   --radius: 0.625rem;
   --elevation-card: 0 2px 8px rgb(0 0 0 / 6%);
@@ -251,6 +235,34 @@
   --outline-fill-soft-hover: var(--accent);
   /* A clear outline button's fill: none in Light, faint in Dark. */
   --outline-fill-clear: transparent;
+}
+
+/*
+ * Define these shapes wherever a template starts. That way, a preview inside a style card uses the
+ * card’s corners even when the surrounding page uses another style.
+ */
+:root,
+[data-style-template] {
+  /* Opened tabs follow the small button. */
+  --shape-tab: var(--shape-control-sm);
+  /* Large panels such as file previews. */
+  --shape-viewer: var(--shape-card);
+  /* Panels that float above the page. */
+  --shape-surface: var(--shape-dialog);
+  /* The top corners of a sheet that rises from the bottom of the screen. */
+  --shape-sheet: var(--shape-dialog);
+  /* Boxes inside pages or panels, including code blocks. */
+  --shape-nested: var(--shape-notice);
+  /* A bordered box inside a panel, such as the folder list in the move dialog. */
+  --shape-inset: var(--shape-notice);
+  /* A small floating label, such as the time over a media player's seek bar. */
+  --shape-chip: var(--shape-control-sm);
+  /* A small placeholder, such as an icon's, which inline code shares. A loading placeholder's
+     corners are in the style templates (below). */
+  --shape-small: var(--shape-menu-item);
+  /* A choice drawn as a card, such as a Style template card, and the picture inside it. */
+  --shape-choice-card: var(--shape-navigation);
+  --shape-choice-preview: calc(var(--shape-choice-card) * 0.7);
 }
 
 /*
@@ -665,8 +677,9 @@
  * them, as sets of shared values. One attribute on the page picks a template,
  * `<html data-style-template="rhea">`; with none, the page is in Luma. The same attribute on any
  * element draws what's inside it in that template, as a Style template card in Settings does.
- * Each template's values are shadcn's for its style (`style-templates/README.md`), and
- * StyleTemplates.stories.tsx measures them.
+ * Each template's values are shadcn's for its style (`style-templates/README.md`), except for the
+ * overrides in `agreedValues` in `style-templates/parts.ts`. `StyleTemplates.stories.tsx` checks
+ * the rendered values.
  */
 :root,
 [data-style-template="luma"] {
@@ -691,6 +704,8 @@
   --shape-checkbox: 5px;
   --shape-radio: calc(infinity * 1px);
   --shape-switch: calc(infinity * 1px);
+  /* Progress bars, slider handles, and similar controls. */
+  --shape-round: calc(infinity * 1px);
   /* Heights shared by buttons, select fields and text fields. */
   --control-height-sm: calc(var(--size-unit) * 8);
   --control-height: calc(var(--size-unit) * 9);
@@ -897,6 +912,8 @@
   --shape-checkbox: 5px;
   --shape-radio: calc(var(--radius) * 1.8);
   --shape-switch: calc(var(--radius) * 1.8);
+  /* Progress bars, slider handles, and similar controls. */
+  --shape-round: calc(infinity * 1px);
   /* Heights shared by buttons, select fields and text fields. */
   --control-height-sm: calc(var(--size-unit) * 7);
   --control-height: calc(var(--size-unit) * 8);
@@ -1103,6 +1120,8 @@
   --shape-checkbox: 6px;
   --shape-radio: calc(infinity * 1px);
   --shape-switch: calc(infinity * 1px);
+  /* Progress bars, slider handles, and similar controls. */
+  --shape-round: calc(infinity * 1px);
   /* Heights shared by buttons, select fields and text fields. */
   --control-height-sm: calc(var(--size-unit) * 8);
   --control-height: calc(var(--size-unit) * 9);
@@ -1304,6 +1323,8 @@
   --shape-checkbox: 4px;
   --shape-radio: calc(infinity * 1px);
   --shape-switch: calc(infinity * 1px);
+  /* Progress bars, slider handles, and similar controls. */
+  --shape-round: calc(infinity * 1px);
   /* Heights shared by buttons, select fields and text fields. */
   --control-height-sm: calc(var(--size-unit) * 8);
   --control-height: calc(var(--size-unit) * 9);
@@ -1506,6 +1527,8 @@
   --shape-checkbox: 4px;
   --shape-radio: calc(infinity * 1px);
   --shape-switch: calc(infinity * 1px);
+  /* Progress bars, slider handles, and similar controls. */
+  --shape-round: calc(infinity * 1px);
   /* Heights shared by buttons, select fields and text fields. */
   --control-height-sm: calc(var(--size-unit) * 7);
   --control-height: calc(var(--size-unit) * 8);
@@ -1708,6 +1731,8 @@
   --shape-checkbox: 4px;
   --shape-radio: calc(infinity * 1px);
   --shape-switch: calc(infinity * 1px);
+  /* Progress bars, slider handles, and similar controls. */
+  --shape-round: calc(infinity * 1px);
   /* Heights shared by buttons, select fields and text fields. */
   --control-height-sm: calc(var(--size-unit) * 6);
   --control-height: calc(var(--size-unit) * 7);
@@ -1895,7 +1920,8 @@
   --shape-field: 0;
   --shape-message-box: var(--shape-field);
   /* Sidebar rows, menu rows and multi-line fields. */
-  --shape-navigation: 0;
+  /* Keep the unit so the calculation for `--shape-choice-preview` produces a length. */
+  --shape-navigation: 0px;
   --shape-menu-item: 0;
   --shape-multiline: 0;
   /* Floating lists (menus and select lists), tooltips and toasts. */
@@ -1908,8 +1934,12 @@
   --shape-notice: 0;
   /* Checkboxes, radios, and a switch and its thumb. */
   --shape-checkbox: 0;
-  --shape-radio: calc(infinity * 1px);
-  --shape-switch: calc(infinity * 1px);
+  /* Sharp uses square radio buttons and switches. See `agreedValues` in `style-templates/parts.ts`
+     for the overrides to shadcn. */
+  --shape-radio: 0;
+  --shape-switch: 0;
+  /* Progress bars, slider handles, and similar controls. */
+  --shape-round: 0;
   /* Heights shared by buttons, select fields and text fields. */
   --control-height-sm: calc(var(--size-unit) * 7);
   --control-height: calc(var(--size-unit) * 8);

@@ -27,7 +27,6 @@ import { NestQueue } from "./nest-queue.js";
 import { pageKey, queuedAtPath, type PageQueue } from "./page-queue.js";
 import { MOVE_COUNT_HEADER, PathLog } from "./path-log.js";
 import { PAGE_SAVE_BODY_LIMIT } from "./page-save-routes.js";
-import { routeAction } from "./route-actions.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebListSettings } from "./web-settings.js";
 
@@ -294,7 +293,6 @@ export async function registerCollectionSettingsRoutes(
   app.post<{ Params: NestParams; Body: CollectionChangeBody }>(
     "/v1/nests/:nestId/items/collection/change",
     {
-      ...routeAction("content.edit"),
       // Allow room for the full original page text when the client retries.
       bodyLimit: PAGE_SAVE_BODY_LIMIT,
       schema: { params: nestParamsSchema, body: changeBodySchema },

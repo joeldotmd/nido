@@ -36,10 +36,7 @@ export function LayoutToggle<T extends string>({
               aria-label={option.label}
               aria-pressed={selected}
               onClick={() => onChange(option.value)}
-              className={cn(
-                "rounded-icon-button focus-visible:ring-1",
-                selected && "bg-accent text-accent-foreground",
-              )}
+              className={cn("focus-visible:ring-1", selected && "bg-accent text-accent-foreground")}
             >
               <UiIcon icon={option.icon} active={selected} />
             </Button>

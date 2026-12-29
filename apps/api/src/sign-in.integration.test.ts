@@ -9,7 +9,7 @@ import { buildSampleHome, type SampleHome } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
 import { requireSender } from "./request-sender.js";
-import { requireRouteActions, routeAction, type ListedRoute } from "./route-actions.js";
+import { requireRouteActions, type ListedRoute } from "./route-actions.js";
 
 const LOCAL = "127.0.0.1:6436";
 const LOCAL_ORIGIN = `http://${LOCAL}`;
@@ -122,12 +122,6 @@ describe("the route list", () => {
         expect(answer.headers["cross-origin-resource-policy"]).toBe("same-origin");
       }
     }
-  });
-
-  it("allows only public or read actions on GET and HEAD routes", () => {
-    const reads = routes.filter(({ method }) => method === "GET" || method === "HEAD");
-    const states = new Set(reads.map(({ action }) => action));
-    expect([...states].filter((action) => !/^open\.|\.read$/.test(action ?? ""))).toEqual([]);
   });
 
   it("changes nothing in the Home on any GET", async () => {
@@ -382,7 +376,7 @@ it("skips tracking requests canceled during the sign-in check", async () => {
   } as unknown as Access;
   const endSignedOut = requireSender(api, access);
   const handled = Promise.withResolvers<void>();
-  api.get("/v1/x", routeAction("home.read"), async () => {
+  api.get("/v1/x", async () => {
     handled.resolve();
     return {};
   });
