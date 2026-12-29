@@ -37,7 +37,7 @@ import {
 } from "../agents/agent-options";
 import type { Chat } from "../engine/chat";
 import type { ChatsEngine } from "../engine/engine";
-import { ModeRefusedError, type EngineAgent } from "../engine/options";
+import { ModeRefusedError, type EngineAgent, type EngineLog } from "../engine/options";
 import { waitingMessages } from "../engine/queue";
 import { isOpenTurn, stateOf } from "../engine/recover";
 import type { ChatsHost } from "../host";
@@ -45,7 +45,7 @@ import type { ChatIndex } from "../index/chat-index";
 import { openChatIndex } from "../index/open";
 import type { ChatListEntry, IndexedTranscript } from "../index/records";
 import { readThreadState, writeThreadState } from "../thread-state/state";
-import { readSteps } from "../thread-state/steps";
+import { StepsFile, type StepRecord } from "../thread-state/steps";
 import type { Transcript } from "../transcript/format";
 import { oneLine } from "../transcript/markers";
 import { expandHome, transcriptFolder, transcriptPath } from "../transcript/place";
@@ -63,6 +63,7 @@ import {
 export type ChatThreadsOptions = {
   engine: ChatsEngine;
   host: Pick<ChatsHost, "nestFolder" | "stateFolder">;
+  log: EngineLog;
   /** Returns undefined for an unknown agent. */
   agent(agentId: string): Pick<EngineAgent, "startMode" | "riskyModes" | "modeWords"> | undefined;
 };
@@ -156,6 +157,8 @@ export class ChatThreads {
   readonly #places: ChatsStatePlaces;
   #indexes = new Map<string, Promise<ChatIndex>>();
   #chats = new Map<string, Promise<Chat>>();
+  /** Timeline and step requests share one index of step locations per chat. */
+  #stepsFiles = new Map<string, StepsFile>();
   /** Requests for the same chat ID wait for each other so only one creates the chat. */
   #making = new Map<string, Promise<NewThreadAnswer>>();
 
@@ -265,17 +268,14 @@ export class ChatThreads {
     chat.wake();
     const moment = chat.live();
     const { turns } = windowTurns(moment, query);
-    const steps = await readSteps(
-      this.#places.thread(nestId, id),
-      new Set(turns.map(({ record }) => record.id)),
-    );
+    const steps = await this.#steps(nestId, id, new Set(turns.map(({ record }) => record.id)));
     return { ...timelineWindow(moment, steps, query), start: this.#start };
   }
 
   /** Returns the request and response for a step without starting the chat. */
   async step(nestId: string, id: string, stepId: string): Promise<StepAnswer> {
     this.#entry(await this.#index(nestId), id);
-    const steps = await readSteps(this.#places.thread(nestId, id), new Set([turnIdOf(stepId)]));
+    const steps = await this.#steps(nestId, id, new Set([turnIdOf(stepId)]));
     const step = steps.find((saved) => saved.id === stepId);
     if (!step) throw new ChatsRequestError("step-not-found", "Step not found.");
     return { step };
@@ -452,11 +452,24 @@ export class ChatThreads {
     const indexes = await Promise.allSettled(this.#indexes.values());
     this.#indexes.clear();
     this.#chats.clear();
+    this.#stepsFiles.clear();
     for (const index of indexes) if (index.status === "fulfilled") index.value.close();
   }
 
   #key(nestId: string, id: string): string {
     return `${nestId}/${id}`;
+  }
+
+  #steps(nestId: string, id: string, turnIds: ReadonlySet<string>): Promise<StepRecord[]> {
+    const key = this.#key(nestId, id);
+    let file = this.#stepsFiles.get(key);
+    if (!file) {
+      file = new StepsFile(this.#places.thread(nestId, id), (line) =>
+        this.options.log({ event: "chats.steps.line_skipped", thread: id, line }),
+      );
+      this.#stepsFiles.set(key, file);
+    }
+    return file.read(turnIds);
   }
 
   /** The Nest's chat index, opened on first use and rebuilt from its transcripts when needed. */

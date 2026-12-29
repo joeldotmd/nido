@@ -1,12 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chatsStatePlaces, type ChatsThreadPlaces } from "@nido/core";
 import type { ChatsEvent } from "../../contract";
 import { appendEvents, clearEvents, readEvents } from "./events";
 import { readThreadState, writeThreadState, type ThreadStateFile } from "./state";
-import { readSteps, saveStep, stepResponseMaxBytes, type StepInput } from "./steps";
+import { readSteps, saveStep, stepResponseMaxBytes, StepsFile, type StepInput } from "./steps";
 
 const conversationId = "CONV-0123456789abcdef01234567";
 const turnId = "0193a3f0-7c4e-7a10-8000-000000000001";
@@ -156,19 +165,115 @@ describe("steps.jsonl", () => {
     expect(await readSteps(places)).toEqual([saved]);
   });
 
-  test("a crash half-way leaves the old file", async () => {
+  test("skips an incomplete line and saves the next step on a new line", async () => {
     await saveStep(places, step(`${turnId}:1`));
-    const before = await readFile(places.steps, "utf8");
-    await expect(saveStep(places, step(`${turnId}:2`), crash)).rejects.toThrow("crashed");
-    expect(await readFile(places.steps, "utf8")).toBe(before);
-    expect(await readdir(places.folder)).toEqual(["steps.jsonl"]);
+    const [line = ""] = (await readFile(places.steps, "utf8")).split("\n");
+    // Interrupt the write in the version field, a step ID, or the response.
+    for (const cut of [5, 40, line.indexOf('"response"') + 14]) {
+      await rm(places.steps);
+      await saveStep(places, step(`${turnId}:1`));
+      const kept = new StepsFile(places);
+      await appendFile(places.steps, line.slice(0, cut));
+      expect((await kept.read()).map(({ id }) => id)).toEqual([`${turnId}:1`]);
+      await saveStep(places, step(`${turnId}:2`));
+      for (const file of [kept, new StepsFile(places)]) {
+        const ids = (await file.read(new Set([turnId]))).map(({ id }) => id);
+        expect(ids).toEqual([`${turnId}:1`, `${turnId}:2`]);
+      }
+    }
+  });
+
+  test("appends one line without replacing the file or changing earlier lines", async () => {
+    // Validating earlier steps during a save would reject this newer version.
+    const before = `${JSON.stringify({ version: 2, step: {} })}\n`;
+    await mkdir(places.folder, { recursive: true });
+    await writeFile(places.steps, before);
+    const { ino } = await stat(places.steps);
+    await saveStep(places, step(`${turnId}:1`));
+    const text = await readFile(places.steps, "utf8");
+    expect(text.startsWith(before)).toBe(true);
+    expect(text.trimEnd().split("\n")).toHaveLength(2);
+    expect((await stat(places.steps)).ino).toBe(ino);
+  });
+
+  test("reads new and updated steps from interleaved turns", async () => {
+    const other = "0193a3f0-7c4e-7a10-8000-00000000abcd";
+    const file = new StepsFile(places);
+    const seen = async (...turns: string[]) =>
+      (await file.read(new Set(turns))).map(({ id, response }) => [id, response]);
+    expect(await seen(turnId)).toEqual([]);
+    await saveStep(places, step(`${turnId}:1`, null));
+    expect(await seen(turnId)).toEqual([[`${turnId}:1`, null]]);
+    await saveStep(places, { ...step(`${other}:1`, "é"), turnId: other });
+    await saveStep(places, step(`${turnId}:2`));
+    await saveStep(places, step(`${turnId}:1`, "all passed"));
+    // Concurrent reads share the index but request different turns.
+    const [one, two, both] = await Promise.all([seen(turnId), seen(other), seen(turnId, other)]);
+    expect(one).toEqual([
+      [`${turnId}:1`, "all passed"],
+      [`${turnId}:2`, "done"],
+    ]);
+    expect(two).toEqual([[`${other}:1`, "é"]]);
+    expect(both).toEqual([
+      [`${turnId}:1`, "all passed"],
+      [`${other}:1`, "é"],
+      [`${turnId}:2`, "done"],
+    ]);
+  });
+
+  test("discards old steps when the file is deleted and recreated", async () => {
+    const file = new StepsFile(places);
+    await saveStep(places, step(`${turnId}:1`));
+    await saveStep(places, step(`${turnId}:2`));
+    expect(await file.read()).toHaveLength(2);
+    await rm(places.steps);
+    expect(await file.read()).toEqual([]);
+    await saveStep(places, step(`${turnId}:3`));
+    expect((await file.read()).map(({ id }) => id)).toEqual([`${turnId}:3`]);
+  });
+
+  test("discards old steps when the file is replaced or overwritten with more data", async () => {
+    const other = "0193a3f0-7c4e-7a10-8000-00000000abcd";
+    const larger = (count: number) => ({
+      ...step(`${other}:${count}`, "x".repeat(500)),
+      turnId: other,
+    });
+    const file = new StepsFile(places);
+    const read = async (turn: string) => (await file.read(new Set([turn]))).map(({ id }) => id);
+    await saveStep(places, step(`${turnId}:1`));
+    expect(await read(turnId)).toEqual([`${turnId}:1`]);
+
+    await rm(places.steps);
+    for (const count of [1, 2, 3]) await saveStep(places, larger(count));
+    expect(await read(turnId)).toEqual([]);
+    expect(await read(other)).toEqual([1, 2, 3].map((count) => `${other}:${count}`));
+
+    // Writing over a file keeps its inode.
+    const text = await readFile(places.steps, "utf8");
+    const lines = text.replaceAll(other, turnId).replaceAll("xx", "yy");
+    await writeFile(places.steps, lines + lines);
+    expect(await read(other)).toEqual([]);
+    expect(await read(turnId)).toHaveLength(3);
+  });
+
+  test("reports each line of invalid JSON only once across repeated reads", async () => {
+    const skipped: number[] = [];
+    const file = new StepsFile(places, (line) => skipped.push(line));
+    await saveStep(places, step(`${turnId}:1`));
+    const line = await readFile(places.steps, "utf8");
+    await appendFile(places.steps, `${line.slice(0, -10)}\nnot a step\n`);
+    for (let read = 0; read < 2; read++) expect(await file.read()).toHaveLength(1);
+    expect(skipped.toSorted()).toEqual([2, 3]);
   });
 
   test("refuses a line from a newer version, naming the line", async () => {
     await saveStep(places, step(`${turnId}:1`));
     const line = JSON.stringify({ version: 2, step: {} });
     await writeFile(places.steps, `${await readFile(places.steps, "utf8")}${line}\n`);
-    await expect(readSteps(places)).rejects.toThrow("line 2 has version 2, from a newer Nido");
+    const file = new StepsFile(places);
+    for (let read = 0; read < 2; read++) {
+      await expect(file.read()).rejects.toThrow("line 2 has version 2, from a newer Nido");
+    }
   });
 });
 
