@@ -13,6 +13,7 @@ export {
 export { followChat, loadChat, loadOlderWindow } from "./chat-stream";
 export type { ByteOptions, ChatsHost } from "./host";
 export { uploadAttachment } from "./attachments";
+export { createOutbox, isUnsentMessages, type Outbox, type UnsentMessage } from "./outbox";
 export {
   changeChat,
   changeChatMode,

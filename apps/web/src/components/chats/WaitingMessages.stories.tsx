@@ -73,6 +73,26 @@ export const Default: Story = {
 /** On a phone, each bubble has its own clock and Waiting label. */
 export const OnPhone: Story = { globals: { viewport: { value: "phone" } } };
 
+/** The second message will go out when the connection returns. */
+export const NoConnection: Story = {
+  args: { unsent: new Set([messages[1]!.key]) },
+  play: async ({ canvasElement }) => {
+    await expect(bubble(canvasElement)).toHaveTextContent(/requestsWaiting$/);
+    await expect(bubble(canvasElement, 1)).toHaveTextContent(/Waiting to send: no connection$/);
+  },
+};
+
+/** After reconnecting, the second bubble shows only why the server refused the message. */
+export const Refused: Story = {
+  args: {
+    unsent: new Set([messages[1]!.key]),
+    undos: new Map([[messages[1]!.key, { failure: "Chat not found." }]]),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(bubble(canvasElement, 1)).toHaveTextContent(/notesChat not found\.$/);
+  },
+};
+
 /** Right-click the second message and choose Undo send to take it back. */
 export const UndoSend: Story = {
   play: async ({ canvasElement, args }) => {

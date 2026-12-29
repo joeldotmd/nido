@@ -11,7 +11,9 @@ import { server } from "@/test/msw-server";
 import { firstPage, renderNido } from "@/test/render-nido";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import type { SettingsStreamState } from "@/settings/settings-stream";
+import { apiConnection } from "@/api/api-connection";
 import { resetDrafts } from "./use-draft";
+import { resetOutboxes } from "./use-outbox";
 import { resetUndos } from "./use-waiting";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
@@ -80,6 +82,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "clipboard");
   resetInstallProgress();
   resetDrafts();
+  resetOutboxes();
   resetUndos();
   localStorage.clear();
   sessionStorage.clear();
@@ -1083,6 +1086,157 @@ describe("writing in a chat", () => {
     expect(await findBox()).toHaveValue("Hello");
     await act(async () => answer());
     await waitFor(async () => expect(await findBox()).toHaveValue(""));
+  });
+
+  /** Requests fail until `line.answer` changes. `tried` records all attempts and `sent` only successes. */
+  function droppedConnection() {
+    const line = { answer: "none" as "none" | "ok" | "refused" };
+    const tried: unknown[] = [];
+    const sent: unknown[] = [];
+    server.use(
+      http.post("/v1/nests/:nestId/chats/threads/:id/messages", async ({ request }) => {
+        const body: unknown = await request.json();
+        tried.push(body);
+        if (line.answer === "none") return HttpResponse.error();
+        if (line.answer === "refused") {
+          const error = { code: "chat-not-found", message: "Chat not found." };
+          return HttpResponse.json({ error }, { status: 404 });
+        }
+        sent.push(body);
+        const turnId = "01900000-0000-7000-8000-000000000001";
+        return HttpResponse.json({ key: keyOf(body), turnId, queued: false });
+      }),
+    );
+    return { line, tried, sent };
+  }
+  const unsent = () =>
+    screen
+      .queryAllByRole("group", { name: /^Waiting message, / })
+      .map((group) => group.textContent);
+  const backOnline = () => act(() => void window.dispatchEvent(new Event("online")));
+
+  it("keeps offline messages across reloads and sends each once in order", async () => {
+    const { line, tried, sent } = droppedConnection();
+    const { box } = await openChat();
+    for (const text of ["First", "Second"]) {
+      fireEvent.change(box, { target: { value: text } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(box).toHaveValue(""));
+    }
+    const waiting = ["First", "Second"].map((text) => `${text}Waiting to send: no connection`);
+    await waitFor(() => expect(unsent()).toEqual(waiting));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(tried.every((body) => keyOf(body) === keyOf(tried[0]))).toBe(true);
+
+    cleanup();
+    resetDrafts();
+    resetOutboxes();
+    await openChat();
+    expect(unsent()).toEqual(waiting);
+    line.answer = "ok";
+    backOnline();
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[0]).toEqual({ key: keyOf(tried[0]), text: "First" });
+    expect(sent[1]).toMatchObject({ text: "Second" });
+    await waitFor(() => expect(unsent()).toEqual([]));
+    expect(Object.keys(localStorage).filter((key) => key.startsWith("nido.chatOutbox"))).toEqual(
+      [],
+    );
+  });
+
+  it("sends a waiting message after you leave the chat", async () => {
+    const { line, sent } = droppedConnection();
+    const router = renderNido(`${nest}/chats/${chatId}`);
+    const box = await screen.findByRole("textbox", { name: "Message Fake agent" }, firstPage);
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(unsent()).toHaveLength(1));
+    await act(() => router.navigate({ to: `${nest}/open?path=resources` }));
+    await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
+    line.answer = "ok";
+    backOnline();
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("appends the offline message to the draft on Undo send", async () => {
+    const { line, sent } = droppedConnection();
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(unsent()).toHaveLength(1));
+    fireEvent.change(box, { target: { value: "Draft" } });
+    await waitFor(async () => {
+      fireEvent.contextMenu(screen.getByRole("group", { name: "Waiting message, Hello" }));
+      const undo = await screen.findByRole("menuitem", { name: "Undo send" });
+      expect(undo).not.toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(undo);
+    });
+    await waitFor(() => expect(box).toHaveValue("Draft\n\nHello"));
+    expect(unsent()).toEqual([]);
+    line.answer = "ok";
+    backOnline();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toEqual([]);
+  });
+
+  it("shows why the server refused a waiting message and stops retrying", async () => {
+    const { line, tried } = droppedConnection();
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(unsent()).toHaveLength(1));
+    line.answer = "refused";
+    backOnline();
+    expect((await screen.findByRole("alert")).textContent).toBe("Chat not found.");
+    expect(unsent()).toEqual(["HelloChat not found."]);
+    const before = tried.length;
+    backOnline();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(tried).toHaveLength(before);
+  });
+
+  it("waits between retries when other requests succeed", async () => {
+    const { tried } = droppedConnection();
+    const { box } = await openChat();
+    // Simulate a response to another request after each failed send.
+    const unsubscribe = apiConnection.subscribe(() => {
+      if (apiConnection.getState() !== "live") setTimeout(() => apiConnection.report("live"), 0);
+    });
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(unsent()).toHaveLength(1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2500)));
+    unsubscribe();
+    // The outbox tries immediately, then at 1s and 3s. Allow for timing differences.
+    expect(tried.length).toBeGreaterThanOrEqual(2);
+    expect(tried.length).toBeLessThanOrEqual(4);
+  });
+
+  it("retries immediately when the server comes back online", async () => {
+    const { line, tried, sent } = droppedConnection();
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(tried.length).toBeGreaterThanOrEqual(3), { timeout: 4000 });
+    await waitFor(() => expect(apiConnection.getState()).toBe("unreachable"));
+    line.answer = "ok";
+    act(() => apiConnection.report("live"));
+    // The next scheduled retry is 2s away.
+    await waitFor(() => expect(sent).toHaveLength(1), { timeout: 900 });
+  });
+
+  it("keeps the message in the box when the browser can't store it", async () => {
+    droppedConnection();
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    const storage = vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new Error("Blocked");
+    });
+    fireEvent.keyDown(box, { key: "Enter" });
+    const alert = await screen.findByRole("alert").finally(() => storage.mockRestore());
+    expect(alert.textContent).toBe("Unable to connect to the server.");
+    expect(box).toHaveValue("Hello");
+    expect(unsent()).toEqual([]);
   });
 
   it("restores drafts after a reload and clears only the one you send", async () => {
