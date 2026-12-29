@@ -212,15 +212,20 @@ test("kills the process on timeout and starts a new one for the next clip", asyn
 });
 
 test("gives a slow model time for sound sent earlier at a pause and on stop", async () => {
-  const process = speech({ answerMs: 2_000 });
   const twoSeconds = new Uint8Array(new Int16Array(32_000).fill(7).buffer);
-  await process.open("stopped");
-  await process.listen("stopped", twoSeconds);
-  expect((await process.finish("stopped")).text).toBe("slower");
-  await process.open("paused");
-  await process.listen("paused", twoSeconds);
-  expect((await process.listen("paused", new Uint8Array(16_000))).text).toBe("slower");
-});
+  const heard = async (last: (process: SpeechProcess) => Promise<{ text: string }>) => {
+    const process = speech({ answerMs: 2_000 });
+    await process.open("sample");
+    await process.listen("sample", twoSeconds);
+    return (await last(process)).text;
+  };
+  // Separate processes let both cases run at once instead of waiting 2.5s per reply.
+  const answers = await Promise.all([
+    heard((process) => process.finish("sample")),
+    heard((process) => process.listen("sample", new Uint8Array(16_000))),
+  ]);
+  expect(answers).toEqual(["slower", "slower"]);
+}, 15_000);
 
 test("kills the process if loading the model times out", async () => {
   const process = speech({ program: ["-e", "setInterval(() => {}, 1000)"], answerMs: 300 });

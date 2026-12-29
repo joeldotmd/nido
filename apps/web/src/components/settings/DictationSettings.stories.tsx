@@ -247,7 +247,10 @@ export const RemoveAsks: Story = {
       return within(await screen.findByRole("dialog", { name: "Remove Whisper small?" }));
     };
     let asking = await ask();
-    await expect(asking.getByText("This will delete the speech model.")).toBeVisible();
+    // The dialog fades in, so its text may not be visible yet.
+    await waitFor(() =>
+      expect(asking.getByText("This will delete the speech model.")).toBeVisible(),
+    );
     // A simulated keydown never clicks Remove, so check that the dialog prevents the repeat.
     const remove = asking.getByRole("button", { name: "Remove" });
     await expect(fireEvent.keyDown(remove, { key: "Enter", repeat: true })).toBe(false);
