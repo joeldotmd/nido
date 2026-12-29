@@ -8,6 +8,7 @@ import {
   createPageHeadCache,
   moveToTrash,
   refreshNestCatalog,
+  type ApiErrorBody,
   type EnsuredItemId,
   type ItemDetails,
   type ItemsById,
@@ -525,7 +526,11 @@ describe("Item lookups with old ID records in one Nest", () => {
     expect((await byId(one)).json()).toMatchObject({ nestId: other!.id });
     const both = await app.inject({ method: "GET", url: `/v1/items?ids=${one},${two}` });
     expect(both.statusCode).toBe(200);
-    expect((await byId(createId())).json()).toMatchObject({ error: { code: "old-id-records" } });
+    // The Nest that needs updating may differ from the one the reader has open.
+    const refused = (await byId(createId())).json<ApiErrorBody>().error;
+    expect(refused.code).toBe("old-id-records");
+    expect(refused.message).toContain(`“${old!.displayName}”`);
+    expect(refused.message).not.toMatch(/this nest/i);
 
     // Return the known item and flag only the ID that might belong to the Nest with old records.
     const unknown = createId();

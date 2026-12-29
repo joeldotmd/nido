@@ -20,11 +20,18 @@ import { ItemIdentityError } from "./types.js";
 /** Used only to detect records that older versions stored in `.nido/content/items/`. */
 const OLD_ITEM_RECORDS_RELATIVE_DIR = posix.join(CONTENT_IDENTITY_RELATIVE_DIR, "items");
 
-const oldRecordsError = () =>
-  new ItemIdentityError(
+/**
+ * Pass the Nest’s display name when a lookup spans multiple Nests. The reader may have a different
+ * Nest open.
+ */
+export function oldIdRecordsError(nestName?: string): ItemIdentityError {
+  return new ItemIdentityError(
     "old-id-records",
-    "Unable to read this Nest's item IDs. The records in `.nido/content/` use an old format. This action made no changes to the Nest. To update the records, run `nido catalog refresh` in this Nest with an older version of Nido that supports the old format.",
+    nestName === undefined
+      ? "This Nest’s item ID records use an old format. Run `nido catalog refresh` in this Nest with an older version of Nido."
+      : `The item ID records in “${nestName}” use an old format. Run \`nido catalog refresh\` in that Nest with an older version of Nido.`,
   );
+}
 
 /** Checks whether Core rejected the Nest’s item ID records because they use the old layout. */
 export function isOldIdRecordsError(error: unknown): error is ItemIdentityError {
@@ -33,7 +40,7 @@ export function isOldIdRecordsError(error: unknown): error is ItemIdentityError 
 
 const RecordFileSchema = z.unknown().transform((value) => {
   if (z.object({ schema: z.literal("nido.content.v1") }).safeParse(value).success) {
-    throw oldRecordsError();
+    throw oldIdRecordsError();
   }
   return ItemIdentityRecordSchema.parse(value);
 });
@@ -59,7 +66,7 @@ export async function loadIdentityRecords(
     (await fs.stat(oldItems))?.kind === "directory" &&
     (await fs.readdir(oldItems)).some((name) => name.endsWith(".json"))
   ) {
-    throw oldRecordsError();
+    throw oldIdRecordsError();
   }
   return loadIdentityRecordFiles(nestRoot, CONTENT_IDENTITY_RELATIVE_DIR, RecordFileSchema, fs);
 }

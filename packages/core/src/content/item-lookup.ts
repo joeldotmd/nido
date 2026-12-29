@@ -1,6 +1,7 @@
 import { join, relative, resolve, sep } from "node:path";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { nestDisplayName } from "../nests/nest-details.js";
 import { isInternal, type CatalogItemsFileSystem } from "./catalog-items.js";
 import { loadRegisteredNests, type RegisteredNest } from "./catalog-home.js";
 import { readContentHistory } from "./catalog-state.js";
@@ -8,11 +9,15 @@ import type { ItemDetails, ItemLastSeen, ItemSummary } from "./content-contract.
 import { hasGitMarker } from "./git-repository.js";
 import { buildIdMap, type IdMap } from "./id-map.js";
 import { inspectContent } from "./inspect.js";
-import { isOldIdRecordsError, loadIdentityRecords } from "./item-identity-records.js";
+import {
+  isOldIdRecordsError,
+  loadIdentityRecords,
+  oldIdRecordsError,
+} from "./item-identity-records.js";
 import { listedItem, recordIds } from "./listing.js";
 import { ancestorPaths } from "./pages.js";
 import type { PageHeadCache } from "./page-head-cache.js";
-import { ContentInspectError, type ItemIdentityError } from "./types.js";
+import { ContentInspectError } from "./types.js";
 import { requireTransferFs, type ExecutableTransferFileSystem } from "./transfer-filesystem.js";
 import { isPathInside } from "./transfer-path.js";
 import { listTransferTransactionIds, peekTransferTransaction } from "./transfer-state.js";
@@ -146,7 +151,7 @@ export async function findItemById(
     options.freshIdMap ??
     ((nest: RegisteredNest) => buildIdMap(nest.rootPath, { fresh: true, fs }));
   let nests = await loadRegisteredNests(homePath, fs);
-  let refused: ItemIdentityError | null = null;
+  let refused: RegisteredNest | null = null;
   // Track the maps this call checked because another lookup can replace shared maps between
   // passes.
   const asked = new Map<string, IdMap>();
@@ -177,7 +182,7 @@ export async function findItemById(
       } catch (error) {
         if (!isOldIdRecordsError(error)) throw error;
         // Skip this Nest on subsequent passes and keep looking in the others.
-        refused = error;
+        refused ??= nest;
         nests = nests.filter((other) => other !== nest);
       }
     }
@@ -194,7 +199,7 @@ export async function findItemById(
     }
   }
   // The skipped Nest may have the ID. Report the record error if no other Nest recognizes it.
-  if (refused) throw refused;
+  if (refused) throw oldIdRecordsError(await nestDisplayName(refused, fs));
   return { missing: true, nestId: null, lastKnownPath: null, nearestExistingParent: null };
 }
 

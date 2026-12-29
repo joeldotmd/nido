@@ -65,7 +65,7 @@ export const OldIdRecords: Story = {
       {
         code: "old-id-records",
         message:
-          "Unable to read this Nest's item IDs. The records in `.nido/content/` use an old format. This action made no changes to the Nest. To update the records, run `nido catalog refresh` in this Nest with an older version of Nido that supports the old format.",
+          "The item ID records in “Personal” use an old format. Run `nido catalog refresh` in that Nest with an older version of Nido.",
       },
       "Request refused.",
     ),
