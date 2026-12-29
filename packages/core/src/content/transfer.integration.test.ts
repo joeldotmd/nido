@@ -17,6 +17,7 @@ import { currentPlanConflicts } from "./transfer-plan.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { writeGitRepository } from "../testing/git-repository.js";
 import { createId } from "../utils/id.js";
+import { refreshNestCatalog } from "./catalog.js";
 import { isChangeRunning } from "./change-runner.js";
 import { identifyNonPageContent } from "./content-identity.js";
 import { createNidoPageDocument } from "./page-metadata.js";
@@ -692,6 +693,32 @@ describe("safe content transfer", () => {
     confirmed: true as const,
     planId: plan.id,
     authority: "local-scripted" as const,
+  });
+
+  test("an item moved to another Nest and back keeps its ID", async () => {
+    const firstNest = await tempNest("nido-transfer-back-first-");
+    const otherNest = await tempNest("nido-transfer-back-other-");
+    try {
+      await writeFile(join(firstNest, "asset.bin"), Buffer.from([9, 8, 7]));
+      const { record } = await identifyNonPageContent(firstNest, "asset.bin");
+      await refreshNestCatalog(firstNest);
+      for (const [from, to] of [
+        [firstNest, otherNest],
+        [otherNest, firstNest],
+      ] as const) {
+        const plan = await planContentTransfer("move", from, "asset.bin", to, "asset.bin");
+        expect(await executeContentTransfer(plan, approve(plan))).toMatchObject({
+          status: "complete",
+        });
+        expect(await loadIdentityRecords(from)).toEqual([]);
+        expect(await loadIdentityRecords(to)).toEqual([
+          expect.objectContaining({ id: record.id, path: "asset.bin", status: "active" }),
+        ]);
+      }
+    } finally {
+      await rm(firstNest, { recursive: true, force: true });
+      await rm(otherNest, { recursive: true, force: true });
+    }
   });
 
   describe("the source Nest's record of a move between Nests", () => {
