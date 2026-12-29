@@ -21,7 +21,7 @@ export const RecordRow = memo(function RecordRow({
 }) {
   return (
     <p
-      className={`text-ui-sm text-muted-foreground flex min-h-7.5 min-w-0 items-center gap-2 max-sm:min-h-9 ${stopped ? "max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1" : ""}`}
+      className={`text-ui-sm text-muted-foreground flex min-h-(--chat-row-height) min-w-0 items-center gap-2 max-sm:min-h-(--control-height) ${stopped ? "max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1" : ""}`}
     >
       <UiIcon icon={icons[record.answer]} size={16} />
       <span className="text-foreground font-medium whitespace-nowrap">{labels[record.answer]}</span>

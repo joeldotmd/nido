@@ -61,7 +61,7 @@ function MenuRow({
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
-      className="text-menu rounded-menu-item hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex min-h-9 w-full items-center gap-2 px-2 py-1 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset max-sm:min-h-11"
+      className="text-menu rounded-menu-item hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex min-h-(--control-height) w-full items-center gap-2 px-2 py-1 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset max-sm:min-h-(--touch-target-size)"
     >
       {children}
       {selected ? <UiIcon icon="ui.menu.checked" className="ml-auto size-4 shrink-0" /> : null}
@@ -261,7 +261,7 @@ export function AgentMenu({
         <Button
           {...buttonProps}
           variant="ghost"
-          className="bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12 aria-expanded:bg-foreground/12 max-w-56 min-w-0 shrink rounded-full"
+          className="bg-foreground/8 hover:bg-foreground/12 dark:hover:bg-foreground/12 aria-expanded:bg-foreground/12 max-w-56 min-w-0 shrink"
           aria-label={model ? `Model: ${model.name}` : "Model"}
         >
           <span className="truncate">{model ? shortModelName(model.name) : "Model"}</span>

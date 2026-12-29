@@ -145,41 +145,6 @@ const notFixedYet: Allowed[] = [
     why: "Rings for focused and selected agent tiles.",
   },
   {
-    file: `${chats}/AgentMenu.tsx`,
-    found: "rounded-full",
-    why: "Model button in the message box.",
-  },
-  {
-    file: `${chats}/MenuSheet.tsx`,
-    found: "rounded-full",
-    why: "Drag handle on the menu sheet.",
-  },
-  {
-    file: `${chats}/ModeMenu.tsx`,
-    found: "rounded-full",
-    why: "Mode button in the message box.",
-  },
-  {
-    file: `${chats}/PermissionCard.tsx`,
-    found: "rounded-full",
-    why: "Allow once and Deny buttons on a permission request.",
-  },
-  {
-    file: `${chats}/StepDetail.tsx`,
-    found: "rounded-full",
-    why: "Drag handle on the step details sheet.",
-  },
-  {
-    file: `${chats}/TodoList.tsx`,
-    found: "rounded-full",
-    why: "Check mark for a completed task.",
-  },
-  {
-    file: `${chats}/JumpToLatest.tsx`,
-    found: "rounded-full",
-    why: "Pill shape of the Latest message button in a chat.",
-  },
-  {
     file: `${chats}/WaitingMessages.tsx`,
     found: "ring-2",
     why: "Focus ring around a waiting message in Chats.",

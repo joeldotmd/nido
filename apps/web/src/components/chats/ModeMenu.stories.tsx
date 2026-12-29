@@ -49,7 +49,7 @@ function BoxWithMode({
       working={false}
       picker={
         <>
-          <Button variant="ghost" className="bg-foreground/8 rounded-full">
+          <Button variant="ghost" className="bg-foreground/8">
             Opus 5.6
           </Button>
           <ModeMenu
