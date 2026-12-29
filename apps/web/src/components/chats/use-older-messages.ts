@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { flushSync } from "react-dom";
 import { tabPart, useTabPart } from "../nido/tab-places";
 import { FOLLOW_MS, scrollPlaces } from "../nido/use-tab-scroll";
+import { useWorkspace } from "../nido/workspace-context";
+import { keepChat, keptChat, newestRows } from "./kept-chats";
 import { readingPlace } from "./reading-place";
 
 const oldestRows = tabPart<string>();
@@ -23,17 +25,35 @@ export function useOlderMessages(
   const oldestPlace = useTabPart(oldestRows, tabKey);
   const [returning] = useState(() => scrollPlace.kept() !== null);
   const [backTo] = useState(() => (returning ? oldestPlace.kept() : null));
+  const { nest, tabFor, openTabs } = useWorkspace();
+  const [kept] = useState(() => {
+    const left = keptChat(nest.id, chatId, openTabs());
+    return left && !returning ? newestRows(left) : left;
+  });
   const drawOlder = useCallback(
     (draw: () => void) => keepPlace(scrollRef.current, () => flushSync(draw)),
     [scrollRef],
   );
-  const chat = useChatStream(host, chatId, { backTo, drawOlder });
+  const chat = useChatStream(host, chatId, { kept, backTo, drawOlder });
   const { timeline, older, loadOlder } = chat;
 
   const oldest = timeline && oldestRowId(timeline);
   useEffect(() => {
     if (oldest !== null) oldestPlace.keep(oldest);
   }, [oldest, oldestPlace]);
+
+  const drawn = useRef(timeline);
+  useEffect(() => {
+    drawn.current = timeline;
+  }, [timeline]);
+  // Save rows when leaving because the tab may not exist on the first load.
+  useEffect(
+    () => () => {
+      const tab = tabFor(tabKey);
+      if (tab && drawn.current !== null) keepChat(nest.id, chatId, tab, drawn.current);
+    },
+    [nest.id, chatId, tabFor, tabKey],
+  );
 
   const readyAt = useRef<number | null>(null);
   const canLoad = oldest !== null && timeline?.hasMore === true && older.error === null;

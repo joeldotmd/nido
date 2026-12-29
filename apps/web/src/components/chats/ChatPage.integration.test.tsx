@@ -8,10 +8,12 @@ import chatsAnswers from "@/demo/chats-answers.json";
 import { demoAnswers } from "@/demo/demo-answers";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
+import { stubElementSize } from "@/test/element-size";
 import { firstPage, renderNido } from "@/test/render-nido";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { apiConnection } from "@/api/api-connection";
+import { resetKeptChats } from "./kept-chats";
 import { resetDrafts } from "./use-draft";
 import { resetOutboxes } from "./use-outbox";
 import { resetUndos } from "./use-waiting";
@@ -83,6 +85,7 @@ afterEach(() => {
   resetInstallProgress();
   resetDrafts();
   resetOutboxes();
+  resetKeptChats();
   resetUndos();
   localStorage.clear();
   sessionStorage.clear();
@@ -100,6 +103,103 @@ describe("a chat in its tab", () => {
     renderNido(`${nest}/chats/${chatId}`);
     expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
     await streamsAfter(recorded.timeline.seq);
+  });
+
+  /** Counts timeline requests and leaves them unanswered while `held` is true. */
+  const countLoads = (answer: () => object = () => recorded.timeline) => {
+    stubElementSize();
+    const loads = { count: 0, held: false };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", async () => {
+        loads.count += 1;
+        if (loads.held) await new Promise(() => {});
+        return HttpResponse.json(answer());
+      }),
+    );
+    return loads;
+  };
+  /** Opens a folder in a second tab, then shows the chat's tab again. */
+  const leaveAndReturn = async () => {
+    const tabs = () =>
+      within(screen.getByRole("tablist", { name: "Open tabs" })).queryAllByRole("tab");
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    const explorer = screen.getByRole("navigation", { name: "Explorer" });
+    fireEvent.click(await within(explorer).findByRole("button", { name: "resources" }), {
+      ctrlKey: true,
+    });
+    await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
+    expect(screen.queryByText("pong")).toBeNull();
+    await waitFor(() => expect(tabs()).toHaveLength(2));
+    fireEvent.click(tabs()[0]!);
+  };
+
+  it("shows messages when you switch back, then adds missed updates", async () => {
+    const loads = countLoads();
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const before = loads.count;
+    loads.held = true;
+
+    await leaveAndReturn();
+    expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
+    await streamsAfter(recorded.timeline.seq);
+    const stream = await chatStream();
+    const reply = recorded.timeline.items.find(({ kind }) => kind === "reply-text");
+    act(() =>
+      stream.emit("chats", {
+        thread: chatId,
+        seq: recorded.timeline.seq + 1,
+        type: "item",
+        item: { ...reply, id: "while-away", text: "Sent while away" },
+      }),
+    );
+    expect(await screen.findByText("Sent while away")).toBeInTheDocument();
+    expect(screen.getByText("pong")).toBeInTheDocument();
+    expect(loads.count).toBe(before);
+  });
+
+  it("shows messages without reloading when you use Back in the same tab", async () => {
+    const loads = countLoads();
+    const router = renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const before = loads.count;
+    loads.held = true;
+
+    act(() => void router.navigate({ to: `${nest}/open?path=resources` }));
+    await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
+    expect(screen.queryByText("pong")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
+    await streamsAfter(recorded.timeline.seq);
+    expect(loads.count).toBe(before);
+  });
+
+  it("reloads when the server can no longer replay missed updates", async () => {
+    let text = "pong";
+    const loads = countLoads(() => ({
+      ...recorded.timeline,
+      seq: text === "pong" ? recorded.timeline.seq : 40,
+      items: recorded.timeline.items.map((item) =>
+        item.kind === "reply-text" ? { ...item, text } : item,
+      ),
+    }));
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const before = loads.count;
+
+    text = "The finished reply";
+    await leaveAndReturn();
+    await screen.findByText("pong", {}, firstPage);
+    const stream = await chatStream();
+    act(() => stream.emit("chats", { thread: chatId, seq: 40, type: "resync" }));
+    expect(await screen.findByText("The finished reply")).toBeInTheDocument();
+    expect(loads.count).toBe(before + 1);
+    await streamsAfter(40);
+    // The finished reply should include the Copy button.
+    expect(screen.getByRole("button", { name: /^Copy/ })).toBeInTheDocument();
   });
 
   it("closes its stream while hidden and opens it again after the last event it holds", async () => {
@@ -196,6 +296,7 @@ describe("a chat in its tab", () => {
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
 
     cleanup();
+    resetKeptChats();
     items = items.filter(({ kind }) => kind !== "message");
     renderNido(`${nest}/chats/${chatId}`);
     expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
