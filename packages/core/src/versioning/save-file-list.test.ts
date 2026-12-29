@@ -1,5 +1,5 @@
-// What the walk adds to the rules: which folders it opens, files it can't read, a repository Git
-// can't answer for, and private records. The Nest is in memory, so each failure can be forced.
+// Use an in-memory Nest to control which reads and Git queries fail. Check which folders the scan
+// opens and how it handles unreadable files, unknown tracking status, and private records.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { FileSystemDetails } from "../filesystem/filesystem.js";
@@ -22,7 +22,7 @@ type Entry = {
   kind: "file" | "symlink" | "other" | "directory";
   size?: number;
   text?: string;
-  /** What fails: listing the folder or reading the file, or looking at it at all. */
+  /** `read` blocks folder listings or file reads. `describe` also blocks metadata reads. */
   denied?: "read" | "describe";
   /** Listed by its folder, then not found. */
   gone?: boolean;
@@ -88,7 +88,7 @@ type Options = {
   settings?: Partial<VersionHistorySettings>;
   /** What each folder's `.gitignore` files list, by Nest path. */
   ignored?: Record<string, string[]>;
-  /** The listed files that the Nest's own repository tracks, or how asking it fails. */
+  /** Ignored files tracked by the Nest's repository, or the error from the tracking check. */
   tracked?: string[] | Error;
   lastVersion?: ReadonlyMap<string, FileFacts | null>;
   paths?: string[];
@@ -396,7 +396,7 @@ describe("device-only folders", () => {
       ],
       deviceOnly: [
         ".nido/audit/content/events.jsonl",
-        // Nobody knows what a broken record names.
+        // A broken record might name a private item.
         ".nido/content/broken.json",
         ".nido/content/folder.json",
         ".nido/content/inside.json",

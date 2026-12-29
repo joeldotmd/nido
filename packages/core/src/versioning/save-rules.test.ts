@@ -1,5 +1,5 @@
-// Every rule that leaves a path out of a version, their order, and which history a path goes to.
-// A mistake here shares a private file or stops saving one, without anyone noticing.
+// Check every exclusion, the order of the rules, and which history gets each file. A mistake
+// could silently expose a private file or stop saving a file.
 import { describe, expect, test } from "bun:test";
 import {
   classifyPath,

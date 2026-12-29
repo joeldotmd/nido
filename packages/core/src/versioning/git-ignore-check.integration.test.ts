@@ -1,5 +1,5 @@
-// Asks a real Git which files `.gitignore` lists. Only Git knows its own matching rules, and only a
-// real repository shows whether a program planted in it would run.
+// Use Git's own matching rules and a real repository to check which paths match `.gitignore`
+// and whether Git runs any programs configured in the repository.
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
@@ -81,7 +81,7 @@ describe("trackedIgnoredFiles", () => {
 
   beforeEach(async () => {
     const own = createGitRunner({ program });
-    // Every command sees the repository as another account's.
+    // Make Git treat the repository as owned by another account for every command.
     const env = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" };
     git = { program, run: (args, options) => own.run(args, { ...options, env }) };
     gitDir = join(nest, ".git");
@@ -102,7 +102,7 @@ describe("trackedIgnoredFiles", () => {
 
   test("lists tracked files that a .gitignore lists, in another account's repository", async () => {
     expect([...(await trackedIgnoredFiles(git, nest, ".git"))].sort()).toEqual(tracked);
-    // Without the repository's name, Git does refuse this one.
+    // Git rejects the same repository when it has to find the Git directory itself.
     const refused = await git
       .run(["ls-files"], { workTree: nest })
       .catch((error: unknown) => error);
@@ -141,13 +141,13 @@ describe("trackedIgnoredFiles", () => {
         "",
       ].join("\n"),
     );
-    // A changed file is what makes Git run a filter to compare it.
+    // Change the file so a content comparison would run the filter.
     await writeFile(join(nest, "build", "kept.js"), "two\n");
 
     expect([...(await trackedIgnoredFiles(git, nest, ".git"))].sort()).toEqual(tracked);
     expect(existsSync(marker)).toBe(false);
 
-    // A command that reads the files does start the filter, so the check above means something.
+    // `git add` should trigger the filter. The shared marker only proves that some program ran.
     await git.run(["add", "-f", "--", "build/kept.js"], { gitDir, workTree: nest });
     expect(existsSync(marker)).toBe(true);
   });

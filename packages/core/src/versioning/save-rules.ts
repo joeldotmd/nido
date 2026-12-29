@@ -27,7 +27,7 @@ export type PathFacts = {
   size?: number;
   /** A `.gitignore` in the Nest lists the path, and the Nest's own repository doesn't track it. */
   gitIgnored?: boolean;
-  /** A `.gitignore` of the repository that holds the path lists it. */
+  /** The containing repository's `.gitignore` rules match this path. */
   repositoryIgnored?: boolean;
 };
 
@@ -66,8 +66,8 @@ function isSavedNidoPath(path: string, settings: VersionHistorySettings): boolea
 }
 
 /**
- * The history a saved path goes to. The activity log and the ID records hold file names, so with a
- * device-only folder the whole log and the records of the items in it stay on this device too.
+ * Choose a history for each saved path. The activity log and ID records contain file names.
+ * If any folder is device-only, keep the entire log and that folder's ID records on this device.
  */
 export function historyOf(
   path: string,
@@ -82,7 +82,7 @@ export function historyOf(
   return deviceOnly ? "device-only" : "main";
 }
 
-/** Decides what a save does with one Nest path. The first rule that matches decides. */
+/** Apply the first matching save rule to a Nest path. */
 export function classifyPath(
   path: string,
   facts: PathFacts,

@@ -33,7 +33,7 @@ export type RepositoryChoice = z.infer<typeof RepositoryChoiceSchema>;
 
 /** A Nest's `versionHistory` settings with the defaults filled in. */
 export type VersionHistorySettings = {
-  /** Null when nobody has chosen yet. Nothing is saved then. */
+  /** Nothing is saved while the mode is unset (null). */
   mode: VersionHistoryMode | null;
   saveDelayMinutes: number;
   /** Never shorter than `saveDelayMinutes`. */
@@ -43,8 +43,8 @@ export type VersionHistorySettings = {
   excludePatterns: readonly string[];
   excludeGitIgnored: boolean;
   /**
-   * Folders the user keeps on this device. Each one matches by its exact Nest path, letter case
-   * included. Saved AI memory always stays on this device, whatever this list holds.
+   * Device-only folders must match their Nest paths exactly, including case.
+   * Saved AI memory stays on this device even when the list is empty.
    */
   deviceOnlyFolders: readonly string[];
   brainFolders: readonly BrainFolder[];
@@ -91,11 +91,11 @@ const NestFolderSchema = z
 const PatternSchema = z.string().refine((pattern) => hidePatternProblem(pattern) === null);
 
 /**
- * Reads the `versionHistory` value of a `nest.json`. A wrong value falls back to its default, and a
- * wrong list entry is left out without losing the rest of its list. Both give a warning.
+ * Read `versionHistory` from `nest.json`. Use the default for an invalid setting. Within a list,
+ * skip only the invalid entries. Both cases produce warnings.
  *
- * Callers must not save anything while a warning is about `deviceOnlyFolders`: the folder that was
- * left out would go to the main history.
+ * Callers must resolve every `deviceOnlyFolders` warning before saving anything. Otherwise,
+ * files in an omitted folder would go to the main history.
  */
 export function parseVersionHistorySettings(value: unknown): {
   settings: VersionHistorySettings;

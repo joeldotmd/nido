@@ -22,7 +22,7 @@ import {
 } from "./save-rules.js";
 import type { RepositoryChoice, VersionHistorySettings } from "./version-history-settings.js";
 
-/** What shows that a file changed since it was last looked at. */
+/** Metadata used to detect changes since the last scan. */
 export type FileFacts = { kind: "file" | "symlink"; size: number; mtimeNs: string; mode: number };
 
 export type SaveWarning = {
@@ -38,8 +38,8 @@ export type SaveWarning = {
     /** Nothing in the Nest has exactly this name, letter case included. */
     | "device-only-folder-missing"
     /**
-     * The Nest's own repository couldn't say which files it tracks. Those that a `.gitignore` lists
-     * keep their last saved copies. One that was never saved is left out.
+     * Git couldn't list the files tracked by the Nest's repository. For otherwise eligible files
+     * matched by `.gitignore`, keep the last saved copy or skip the file if it has none.
      */
     | "tracked-files-unknown";
 };
@@ -66,13 +66,13 @@ export type SaveFileList = {
   /** The files to save, by Nest path and in path order. */
   main: Map<string, FileFacts>;
   deviceOnly: Map<string, FileFacts>;
-  /** Files that keep what the last version has. Ask `isKept`. */
+  /** Files that keep their last saved copy. Use `isKept` to include files in unreadable folders. */
   keepPaths: Set<string>;
   /** Folders that couldn't be listed. "" is the Nest itself. */
   keepFolders: string[];
   /** What was left out, and by which rule. A folder counts once, without what's inside. */
   skipped: Map<string, SkipRule>;
-  /** Records that name a device-only item. `historyOf` needs them for a kept path. */
+  /** Pass these private ID records to `historyOf` when keeping a path's last saved copy. */
   privateRecords: Set<string>;
   repositories: { path: string; choice: RepositoryChoice }[];
   warnings: SaveWarning[];
@@ -94,7 +94,7 @@ export function sameFileFacts(a: FileFacts | null, b: FileFacts | null): boolean
   return a.kind === b.kind && a.size === b.size && a.mtimeNs === b.mtimeNs && a.mode === b.mode;
 }
 
-/** Whether the new version keeps what the last one has for this path. */
+/** Whether to keep the last saved copy of this path. */
 export function isKept(
   list: Pick<SaveFileList, "keepPaths" | "keepFolders">,
   path: string,
@@ -105,7 +105,7 @@ export function isKept(
   );
 }
 
-/** The most file system calls open at once, so a wide folder can't open thousands. */
+/** Limit concurrent file system calls so a large folder can't start thousands at once. */
 const FILE_CONCURRENCY = 64;
 
 const RecordPathSchema = z.object({ path: z.string() });
@@ -115,7 +115,7 @@ const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 type Found = {
   kind: PathFacts["kind"];
-  /** Null when it couldn't be looked at, or is a socket, a pipe or a device. */
+  /** Null if the metadata was unreadable or the entry is a socket, pipe, or device. */
   facts: FileFacts | null;
   problem?: "unreadable" | "unsupported-kind";
   /** The innermost repository that holds the path. */
@@ -123,11 +123,11 @@ type Found = {
 };
 
 /**
- * Lists the files a version contains. It never follows a link, and reads no file except, with a
- * device-only folder, the ID records.
+ * List links as links without descending into linked folders. The scan reads file contents only
+ * for ID records when a device-only folder is configured. Reading a record can follow a symlink.
  *
- * A record is read after its facts are taken. If those facts differ when the file is saved, list
- * the files again, because the record may now name a private item.
+ * The scan captures each record's metadata before reading it. If the metadata changes by save
+ * time, rebuild the list because the record may now name a private item.
  */
 export async function buildSaveFileList(input: {
   nestRoot: string;
@@ -245,7 +245,7 @@ export async function buildSaveFileList(input: {
     found.set(path, { kind: facts.kind, facts, repository });
   }
 
-  /** Whether an ID record names an item in a device-only folder. One that can't be read may. */
+  /** Treat unreadable ID records as private because they might name a device-only item. */
   async function isPrivateRecord(path: string): Promise<boolean> {
     if (!isInside(path, RECORDS_FOLDER) || !path.endsWith(".json")) return false;
     try {
@@ -284,7 +284,7 @@ export async function buildSaveFileList(input: {
         ),
       )
     : new Set<string>();
-  /** Null when the Nest's own repository can't say. */
+  /** Null if Git couldn't list tracked files in the Nest's repository. */
   let tracked: Set<string> | null = new Set<string>();
   if (gitIgnored.size > 0 && ownGitName !== undefined) {
     try {
@@ -356,8 +356,8 @@ function foldersAbove(path: string): string[] {
 }
 
 /**
- * Whether nothing has exactly this path. A file system that ignores letter case would find
- * "Journal" for "journal", while the rules don't, so its files would go to the main history.
+ * Check each name exactly. A case-insensitive file system can find "Journal" for "journal",
+ * but the device-only rule would miss it and send its files to the main history.
  */
 async function isMissingExactly(
   fs: SaveFileSystem,

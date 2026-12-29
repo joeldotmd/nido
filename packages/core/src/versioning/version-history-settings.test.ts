@@ -1,5 +1,5 @@
-// What a save uses when a setting is missing or wrong. A wrong default decides which private files
-// end up in a history.
+// Check the defaults for missing or invalid settings. A bad default can put private files
+// in the wrong history.
 import { describe, expect, test } from "bun:test";
 import { NestMetadataSchema } from "../setup/execution/metadata.js";
 import { createId } from "../utils/id.js";
@@ -177,7 +177,7 @@ describe("parseVersionHistorySettings", () => {
     });
   });
 
-  // Left out, a private folder would go to the main history.
+  // Rejecting a trailing slash would send the folder's files to the main history.
   test("a device-only folder may end with slashes", () => {
     expect(parsed({ deviceOnlyFolders: ["private/", "work/letters//"] })).toEqual({
       changed: { deviceOnlyFolders: ["private", "work/letters"] },

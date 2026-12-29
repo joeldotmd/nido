@@ -12,7 +12,7 @@ export const NestMetadataSchema = z.object({
   layout: z.enum(["shared", "grouped"]).optional(),
   /** The Nest's own icon, in the icon override format. Nothing writes it yet. */
   icon: IconSourceSchema.optional(),
-  /** Read with `parseVersionHistorySettings`. Unchecked here, so a wrong one can't break the Nest. */
+  /** Let `parseVersionHistorySettings` validate this so a bad setting can't invalidate the Nest. */
   versionHistory: z.unknown().optional(),
 });
 

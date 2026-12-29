@@ -1,5 +1,5 @@
-// The rules, the walk and the Git questions together, on real files and with a real Git. A file
-// saved by mistake can't be taken back, and one left out by mistake can't be restored.
+// Check the save rules and folder scan together using real files and Git. Once a version exposes
+// a private file, the disclosure can't be undone. A missing file can't be restored from that version.
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   chmod,
@@ -102,7 +102,7 @@ describe("buildSaveFileList on a real Nest", () => {
     );
     await writeText(".nido/content/diary.json", JSON.stringify({ path: "private/diary.md" }));
     await writeText(".nido/content/public.json", JSON.stringify({ path: "public.md" }));
-    // Nido's own folder is often listed here, which must not leave out the Nest's own settings.
+    // Ignoring `.nido/` is common and must never exclude the Nest's settings.
     await writeText(".gitignore", ".nido/\n*.log\n");
     await writeGitRepository(join(nest, "code", "site"));
     for (const [name, size] of [
