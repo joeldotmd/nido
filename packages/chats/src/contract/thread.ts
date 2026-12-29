@@ -36,6 +36,11 @@ export const ThreadHeadSchema = z.strictObject({
    * Nest, else the path with `~` for the home folder.
    */
   folder: PathSchema,
+  /**
+   * Path to the chat transcript relative to the Nest root. Null before the first turn. The path
+   * can be available before the file is written.
+   */
+  path: PathSchema.nullable(),
   createdAt: TimeSchema,
   lastActivityAt: TimeSchema,
   archived: z.boolean(),
