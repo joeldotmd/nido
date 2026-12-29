@@ -19,7 +19,8 @@ const NAMED_SIZES = {
   default: "1.125rem",
   text: "1.4em",
   "activity-bar": "var(--activity-bar-icon-size)",
-  "top-row": "var(--top-row-icon-size)",
+  // Leave at least 1 px on each side of the icon, even in the smallest panel buttons.
+  "top-row": "min(var(--top-row-icon-size), calc(var(--control-height-sm) - 2px))",
   file: "var(--file-icon-size)",
   "tree-arrow": "var(--tree-arrow-size)",
 } as const;

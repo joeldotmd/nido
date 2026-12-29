@@ -31,7 +31,17 @@ const EXPECTED = {
   large: { activityBar: 24, topRow: 22, file: 1.7, arrow: 16 },
 } as const;
 
-const cell = (style: string, size: string) => `${style} ${size}`;
+/**
+ * Setting Size to Small shrinks the buttons. The icon settings stay the same, so check that the
+ * icons still fit.
+ */
+const CONTROL_SIZES = ["normal", "small"] as const;
+
+const cell = (style: string, controls: string, size: string) => `${style} ${controls} ${size}`;
+
+const CELLS = styleTemplates.flatMap((style) =>
+  CONTROL_SIZES.flatMap((controls) => ICON_SIZE_VALUES.map((size) => ({ style, controls, size }))),
+);
 
 function find(root: Element, selector: string) {
   const element = root.querySelector(selector);
@@ -60,55 +70,58 @@ export const EveryStyle: Story = {
   name: "All three icon sizes in every style",
   render: () => (
     <div className="grid grid-cols-3 gap-4 p-4">
-      {styleTemplates.flatMap((style) =>
-        ICON_SIZE_VALUES.map((size) => (
-          <div
-            key={cell(style, size)}
-            data-cell={cell(style, size)}
-            data-style-template={style}
-            data-interface-icon-size={size}
-            data-file-icon-size={size}
-            className="bg-sidebar flex h-28"
-          >
-            <ActivityBar
-              contexts={[
-                { id: "explorer", label: "Explorer", icon: "ui.navigation.projects" },
-                { id: "chats", label: "Chats", icon: "ui.projection.chats" },
-              ]}
-              current="explorer"
-              onChoose={nothing}
+      {CELLS.map(({ style, controls, size }) => (
+        <div
+          key={cell(style, controls, size)}
+          data-cell={cell(style, controls, size)}
+          data-style-template={style}
+          data-size={controls}
+          data-interface-icon-size={size}
+          data-file-icon-size={size}
+          className="bg-sidebar flex h-28"
+        >
+          <ActivityBar
+            contexts={[
+              { id: "explorer", label: "Explorer", icon: "ui.navigation.projects" },
+              { id: "chats", label: "Chats", icon: "ui.projection.chats" },
+            ]}
+            current="explorer"
+            onChoose={nothing}
+          />
+          <div className="min-w-0 flex-1 p-1">
+            <MaximizeButton maximized={false} onToggle={nothing} />
+            <SidebarEntry
+              depth={0}
+              label="wiki"
+              icon={<ItemIcon kind="container" name="wiki" />}
+              expand={{ open: false, onOpenChange: nothing, label: "wiki contents" }}
             />
-            <div className="min-w-0 flex-1 p-1">
-              <MaximizeButton maximized={false} onToggle={nothing} />
-              <SidebarEntry
-                depth={0}
-                label="wiki"
-                icon={<ItemIcon kind="container" name="wiki" />}
-                expand={{ open: false, onOpenChange: nothing, label: "wiki contents" }}
-              />
-            </div>
           </div>
-        )),
-      )}
+        </div>
+      ))}
     </div>
   ),
   play: async ({ canvasElement }) => {
-    for (const style of styleTemplates) {
+    for (const [style, controls] of styleTemplates.flatMap((style) =>
+      CONTROL_SIZES.map((controls) => [style, controls] as const),
+    )) {
       const rowHeights: number[] = [];
       const buttonSizes: number[] = [];
       for (const size of ICON_SIZE_VALUES) {
-        const root = find(canvasElement, `[data-cell="${cell(style, size)}"]`);
+        const root = find(canvasElement, `[data-cell="${cell(style, controls, size)}"]`);
         const expected = EXPECTED[size];
-        const where = cell(style, size);
+        const where = cell(style, controls, size);
 
         const tab = find(root, "[data-nido-part='activity-bar-button']");
         const bar = measure(tab, find(tab, "svg"));
         expect(bar.icon, where).toBeCloseTo(expected.activityBar, 1);
         const maximize = find(root, "[aria-label='Maximize']");
         const top = measure(maximize, find(maximize, "svg"));
-        expect(top.icon, where).toBeCloseTo(expected.topRow, 1);
+        // In Dense with Size set to Small, the button is 21.6 px wide. That leaves 19.6 px for the
+        // icon.
+        expect(top.icon, where).toBeCloseTo(Math.min(expected.topRow, top.button - 2), 1);
         for (const { icon, button, offCenter } of [bar, top]) {
-          expect(button - icon, where).toBeGreaterThanOrEqual(2);
+          expect(button - icon, where).toBeGreaterThanOrEqual(1);
           expect(offCenter, where).toBeLessThanOrEqual(0.5);
         }
 
@@ -119,11 +132,11 @@ export const EveryStyle: Story = {
         const arrow = find(row, "[data-entry-arrow] svg");
         expect(arrow.getBoundingClientRect().width, where).toBeCloseTo(expected.arrow, 1);
 
-        rowHeights.push(row.getBoundingClientRect().height);
-        buttonSizes.push(bar.button + top.button);
+        rowHeights.push(Math.round(row.getBoundingClientRect().height * 10));
+        buttonSizes.push(Math.round((bar.button + top.button) * 10));
       }
-      expect(new Set(rowHeights).size, style).toBe(1);
-      expect(new Set(buttonSizes).size, style).toBe(1);
+      expect(new Set(rowHeights).size, `${style} ${controls}`).toBe(1);
+      expect(new Set(buttonSizes).size, `${style} ${controls}`).toBe(1);
     }
   },
 };

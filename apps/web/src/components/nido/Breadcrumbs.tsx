@@ -280,6 +280,7 @@ function PathMenu({ folders }: { folders: { label: string; path: string }[] }) {
                 path={folder.path}
                 name={folder.label}
                 ownIcon={folder.path === "." ? nest.icon : undefined}
+                size="text"
               />
               {folder.label}
             </FolderLink>
