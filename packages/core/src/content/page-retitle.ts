@@ -7,9 +7,14 @@ import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { replaceFileText, ReplaceFileError } from "../filesystem/replace-file.js";
 import { createId, isValidUuidv7 } from "../utils/id.js";
 import { ensureManagedDirectory } from "./catalog-state.js";
+import { claimChange, releaseChange } from "./change-runner.js";
 import { resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { readTitleAndName, withTitleAndName, type TitleAndName } from "./page-title-write.js";
-import { TransferAuthoritySchema, type TransferAuthority } from "./transfer-types.js";
+import {
+  ChangeRunnerSchema,
+  TransferAuthoritySchema,
+  type TransferAuthority,
+} from "./transfer-types.js";
 
 export const RETITLE_RECORDS_RELATIVE_DIR = posix.join(".nido", "audit", "retitles");
 
@@ -30,6 +35,8 @@ export const RetitleRecordSchema = z.object({
   before: TitleAndNameSchema,
   after: TitleAndNameSchema,
   completedAt: z.string().datetime(),
+  /** Set while the rename is still running: this record is only one step of it. */
+  runner: ChangeRunnerSchema,
 });
 export type RetitleRecord = z.infer<typeof RetitleRecordSchema>;
 
@@ -56,15 +63,36 @@ export async function readPageTitleAndName(
   return text === null ? null : readTitleAndName(text);
 }
 
+async function writeRetitleRecord(nestRoot: string, record: RetitleRecord): Promise<void> {
+  const folder = await ensureManagedDirectory(
+    nodeFileSystem,
+    nestRoot,
+    RETITLE_RECORDS_RELATIVE_DIR,
+  );
+  await writeTextAtomic(
+    nodeFileSystem,
+    join(folder, `${record.id}.json`),
+    `${JSON.stringify(record, null, 2)}\n`,
+  );
+}
+
+/** Ends the rename that `retitlePage` was asked for with `partOfChange`, on its record. */
+export async function releaseRetitle(nestRoot: string, record: RetitleRecord): Promise<void> {
+  // If the write fails, the record names this process until it exits. The rename itself ended.
+  await writeRetitleRecord(nestRoot, { ...record, runner: null }).catch(() => undefined);
+  releaseChange(record.id);
+}
+
 /**
  * Update only the saved title and folder name, then return the audit record. Throw `RetitleError`
- * if the edit is unsafe or the file changed during the save.
+ * if the edit is unsafe or the file changed during the save. With `partOfChange`, the record names
+ * this process until the caller ends the whole rename with `releaseRetitle`.
  */
 export async function retitlePage(
   nestRoot: string,
   path: string,
   next: TitleAndName,
-  options: { authority: TransferAuthority; now?: () => Date },
+  options: { authority: TransferAuthority; now?: () => Date; partOfChange?: boolean },
 ): Promise<RetitleRecord> {
   const fs = nodeFileSystem;
   const target = await resolveSafeContentMutationTarget(fs, nestRoot, path);
@@ -93,21 +121,23 @@ export async function retitlePage(
     if (error instanceof ReplaceFileError) throw cantEdit();
     throw error;
   }
+  const id = createId();
   const record: RetitleRecord = {
     schema: "nido.retitle-audit.v1",
-    id: createId(),
+    id,
     principal: "local-owner",
     authority: options.authority,
     path: target.relativePath,
     before,
     after: next,
     completedAt: (options.now?.() ?? new Date()).toISOString(),
+    runner: options.partOfChange ? await claimChange(id) : null,
   };
-  const folder = await ensureManagedDirectory(fs, nestRoot, RETITLE_RECORDS_RELATIVE_DIR);
-  await writeTextAtomic(
-    fs,
-    join(folder, `${record.id}.json`),
-    `${JSON.stringify(record, null, 2)}\n`,
-  );
+  try {
+    await writeRetitleRecord(nestRoot, record);
+  } catch (error) {
+    releaseChange(id);
+    throw error;
+  }
   return record;
 }

@@ -1,16 +1,19 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isProcessRunning } from "../filesystem/process-liveness.js";
 import { createId } from "../utils/id.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { isChangeRunning } from "./change-runner.js";
+import { createItem } from "./create-item.js";
+import { renamePage } from "./page-rename.js";
 import { executeContentTransfer, planContentTransfer } from "./transfer.js";
 import { deleteItem } from "./trash-delete.js";
 import { moveToTrash } from "./trash.js";
+import { restoreFromTrash } from "./trash-restore.js";
 import { DeleteRecordSchema } from "./trash-types.js";
 import { recoverUndo, undoChange } from "./undo/undo.js";
 import { UndoJournalSchema } from "./undo/undo-types.js";
@@ -58,6 +61,92 @@ async function running(): Promise<Seen[]> {
   }
   return seen;
 }
+const folders = (seen: Seen[] | undefined) => seen?.map(({ folder }) => folder);
+
+/**
+ * Looks twice during a move: when it's about to save its transaction, so before anything marks the
+ * move itself as running, and when it removes the original.
+ */
+function lookDuringMove() {
+  const looks: { before?: Seen[]; during?: Seen[] } = {};
+  const { writeTextExclusive, removeFile } = nodeFileSystem;
+  const transactions = join(".nido", "transactions", "transfers") + sep;
+  const spies = [
+    spyOn(nodeFileSystem, "writeTextExclusive").mockImplementation(async (path, ...rest) => {
+      if (path.includes(transactions)) looks.before ??= await running();
+      await writeTextExclusive(path, ...rest);
+    }),
+    spyOn(nodeFileSystem, "removeFile").mockImplementation(async (path) => {
+      if (!String(path).includes(`${sep}.nido${sep}`)) looks.during ??= await running();
+      await removeFile(path);
+    }),
+  ];
+  return { looks, restore: () => spies.forEach((spy) => spy.mockRestore()) };
+}
+
+describe("a change with more than one step", () => {
+  test("a rename counts as running from its title change until the folder moved", async () => {
+    const { path } = await createItem(nest, { kind: "page", folder: "." });
+    const { looks, restore } = lookDuringMove();
+    try {
+      await renamePage(nest, path, "Trip plan", byCli);
+    } finally {
+      restore();
+    }
+    expect(folders(looks.before)).toEqual(["audit/retitles"]);
+    // The move names the title change, so the two are one change.
+    expect(folders(looks.during)).toEqual(["audit/retitles", "transactions/transfers"]);
+    expect(looks.during?.[1]?.retitleId).toBe(looks.before?.[0]?.id);
+    expect(await running()).toEqual([]);
+  });
+
+  test("a rename that fails doesn't count as running, nor does the title it put back", async () => {
+    const { path } = await createItem(nest, { kind: "page", folder: "." });
+    const copy = spyOn(nodeFileSystem, "copyFileExclusive").mockImplementation(async () => {
+      throw new Error("simulated stop");
+    });
+    try {
+      await expect(renamePage(nest, path, "Trip plan", byCli)).rejects.toThrow("simulated stop");
+    } finally {
+      copy.mockRestore();
+    }
+    expect(await readdir(join(nest, ".nido/audit/retitles"))).toHaveLength(2);
+    expect(await running()).toEqual([]);
+  });
+
+  test("a move's Replace counts as running from the trash until the move is done", async () => {
+    const plan = await planContentTransfer("move", nest, "inbox/plan.md", nest, "archive/plan.md", {
+      ifTaken: "replace",
+    });
+    const { looks, restore } = lookDuringMove();
+    try {
+      await executeContentTransfer(plan, { confirmed: true, planId: plan.id, ...byCli });
+    } finally {
+      restore();
+    }
+    expect(folders(looks.before)).toEqual(["audit/trash"]);
+    expect(folders(looks.during)).toEqual(["audit/trash", "transactions/transfers"]);
+    expect(await running()).toEqual([]);
+  });
+
+  test("a restore's Replace counts as running until the item is back", async () => {
+    const entry = await moveToTrash(nest, "inbox/plan.md", byCli);
+    expect(await running()).toEqual([]);
+    await writeFile(join(nest, "inbox/plan.md"), "# Another plan\n");
+    let during: Seen[] | undefined;
+    const fs = {
+      ...nodeFileSystem,
+      async rename(from: string, to: string) {
+        if (from.includes(`${sep}${entry.id}${sep}item${sep}`)) during = await running();
+        await nodeFileSystem.rename(from, to);
+      },
+    };
+    await restoreFromTrash(nest, entry.id, { ...byCli, ifTaken: "replace", fs });
+    expect(folders(during)).toEqual(["audit/trash"]);
+    expect(await running()).toEqual([]);
+  });
+});
+
 describe("a permanent delete", () => {
   const ID = "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f70";
   const yes = { ...byCli, confirmed: true, idFactory: () => ID };

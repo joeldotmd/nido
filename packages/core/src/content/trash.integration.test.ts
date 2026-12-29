@@ -238,6 +238,7 @@ describe("moveToTrash", () => {
       endedAt: null,
       restoredTo: null,
       endedAuthority: null,
+      runner: null,
     });
   });
 

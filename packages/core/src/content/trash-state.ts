@@ -16,6 +16,7 @@ import {
   ensureUntrackedDirectory,
   type CatalogStateFileSystem,
 } from "./catalog-state.js";
+import { releaseChange } from "./change-runner.js";
 import type { TrashListItem } from "./content-contract.js";
 import {
   TrashAuditRecordSchema,
@@ -504,8 +505,25 @@ export async function endTrashAudit(
     size: entry.size,
     items: entry.items,
     trashedAt: entry.trashedAt,
+    runner: null,
     ...end,
   });
+}
+
+/** Ends the Replace that `moveToTrash` was asked for with `partOfChange`, on its trash record. */
+export async function releaseTrashAudit(
+  fs: TrashFileSystem,
+  nestRoot: string,
+  id: string,
+): Promise<void> {
+  try {
+    const record = await readTrashAudit(fs, join(nestRoot, TRASH_AUDIT_RELATIVE_DIR), id);
+    if (record?.runner) await writeTrashAudit(fs, nestRoot, { ...record, runner: null });
+  } catch {
+    // The change itself ended. Only its trash record still names the process, until it exits.
+  } finally {
+    releaseChange(id);
+  }
 }
 
 /** The entry's audit record, or null when it's missing or can't be read. */

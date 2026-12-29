@@ -32,6 +32,7 @@ import {
 import { transferLinkResult, updateTransferLinks } from "./transfer-links.js";
 import { moveToTrash } from "./trash.js";
 import { putBackFromTrash } from "./trash-restore.js";
+import { releaseTrashAudit } from "./trash-state.js";
 import type { TrashEntry } from "./trash-types.js";
 import { releaseChange } from "./change-runner.js";
 import { claimTransfer, releaseTransfer } from "./transfer-runner.js";
@@ -451,11 +452,27 @@ export async function executeContentTransfer(
       replaced = await moveToTrash(nestRoot, target, {
         authority: approval.authority,
         now: () => new Date(now()),
+        partOfChange: true,
       });
     }
   }
   if (!replaced || !nestRoot) return runPlannedTransfer(fs, plan, approval, now);
+  try {
+    return await runReplacingTransfer(fs, plan, approval, now, nestRoot, replaced);
+  } finally {
+    await releaseTrashAudit(nodeFileSystem, nestRoot, replaced.id);
+  }
+}
 
+/** Runs a transfer whose Replace already moved `replaced` out of the target. */
+async function runReplacingTransfer(
+  fs: ExecutableTransferFileSystem,
+  plan: ContentTransferPlan,
+  approval: ContentTransferApproval,
+  now: () => string,
+  nestRoot: string,
+  replaced: TrashEntry,
+): Promise<ContentTransferExecutionResult> {
   /** Brings back what Replace moved to trash. False when it can't, such as when its place is taken. */
   const putBack = (entry: TrashEntry) =>
     putBackFromTrash(nestRoot, entry.id, {

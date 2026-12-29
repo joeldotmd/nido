@@ -346,6 +346,7 @@ describe("restoreFromTrash", () => {
       endedAt: LATER.toISOString(),
       restoredTo: "inbox/budget.xlsx",
       endedAuthority: "local-cli",
+      runner: null,
     });
   });
 
