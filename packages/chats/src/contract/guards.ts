@@ -117,6 +117,7 @@ export function isThreadHead(value: unknown): value is ThreadHead {
     isString(value.id) &&
     isString(value.title) &&
     isString(value.folder) &&
+    isStringOrNull(value.path) &&
     isString(value.createdAt) &&
     isString(value.lastActivityAt) &&
     isBoolean(value.archived) &&
