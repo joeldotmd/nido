@@ -217,6 +217,27 @@ it.each(["Enter", "Try again"])(
   },
 );
 
+it.each([
+  ["mouse", true],
+  ["touch", false],
+])("After Try again with %s, is the search field focused? %s", async (pointerType, focused) => {
+  await openChat();
+  const field = await openFind();
+  server.use(
+    http.get("/v1/nests/:nestId/chats/threads/:id/search", () => HttpResponse.error(), {
+      once: true,
+    }),
+  );
+  fireEvent.change(field, { target: { value: "pier" } });
+  const again = await screen.findByRole("button", { name: "Try again" });
+  field.blur();
+  fireEvent.pointerDown(again, { pointerType });
+  // In WebKit, click reports "mouse" even when pointerdown reports "touch".
+  fireEvent(again, new PointerEvent("click", { pointerType: "mouse", bubbles: true }));
+  expect(document.activeElement === field).toBe(focused);
+  expect(await screen.findByText("Match 1 of 1")).toBeInTheDocument();
+});
+
 it("moves focus from Find previous to Try again when the search fails", async () => {
   await openChat();
   server.use(

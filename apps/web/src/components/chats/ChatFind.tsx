@@ -64,6 +64,9 @@ function FindNote({
   retryRef: RefObject<HTMLButtonElement | null>;
   className?: string;
 }) {
+  // Use pointerdown to detect taps because WebKit reports them as mouse clicks.
+  // Keyboard activation fires click without pointerdown.
+  const pointerType = useRef<string | null>(null);
   if (find.state === "none") {
     return (
       <span className="text-muted-foreground px-(--viewer-text-padding-x) text-sm whitespace-nowrap">
@@ -81,11 +84,14 @@ function FindNote({
         variant="outline"
         size="sm"
         className={className}
-        onClick={(event) => {
+        onPointerDown={(event) => {
+          pointerType.current = event.pointerType;
+        }}
+        onClick={() => {
           // Return keyboard focus to the field before the button disappears.
           // Skip this on taps to avoid opening the on-screen keyboard.
-          const { nativeEvent } = event;
-          const tapped = nativeEvent instanceof PointerEvent && nativeEvent.pointerType === "touch";
+          const tapped = pointerType.current === "touch";
+          pointerType.current = null;
           if (!tapped) find.fieldRef.current?.focus();
           find.retry();
         }}
