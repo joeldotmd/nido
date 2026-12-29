@@ -209,15 +209,43 @@ describe("showing one row", () => {
     const row = container.querySelector('[data-row-id="A:1"]');
     expect(row).toContainElement(await screen.findByText("notes"));
     expect(row?.className).toContain("--status-warning");
+    expect(row).toHaveAttribute("aria-current", "true");
     expect(scrolled.mock.contexts).toEqual([row]);
     expect(screen.queryByRole("dialog")).toBeNull();
 
     act(() => ref.current?.clearColor());
     expect(row?.className).not.toContain("--status-warning");
+    expect(row).not.toHaveAttribute("aria-current");
 
     // The reader can still close the fold.
     await user.click(screen.getByRole("button", { name: /^Worked for/ }));
     expect(screen.queryByText("notes")).toBeNull();
+  });
+
+  it("opens the fold and leaves the scrolling to the caller", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const ref = createRef<TimelineHandle>();
+    draw({ ref });
+    act(() => ref.current?.showRow("A:1", { scroll: false }));
+    expect(await screen.findByText("notes")).toBeInTheDocument();
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it("colors several rows and marks only the one shown", () => {
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const ref = createRef<TimelineHandle>();
+    const { container } = draw({ ref });
+    act(() => ref.current?.colorRows(["A:0", "B:0", "B:1"]));
+    act(() => ref.current?.showRow("B:0", { colored: true }));
+    const colored = () =>
+      [...container.querySelectorAll("[data-row-id]")]
+        .filter((row) => row.className.includes("--status-warning"))
+        .map((row) => row.getAttribute("data-row-id"));
+    expect(colored()).toEqual(["A:0", "B:0", "B:1"]);
+    expect(container.querySelectorAll("[aria-current]")).toHaveLength(1);
+    expect(screen.getByText("Thanks")).toHaveAttribute("aria-current", "true");
+    act(() => ref.current?.clearColor());
+    expect(colored()).toEqual([]);
   });
 
   it("scrolls to a message again without coloring it", () => {

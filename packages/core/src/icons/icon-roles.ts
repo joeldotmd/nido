@@ -715,6 +715,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.chats.latest": {
+    title: "Go to latest message",
+    keywords: ["latest", "newest", "message", "bottom", "down", "chevron"],
+    default: { library: "hugeicons", name: "ChevronDownIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.chats.request": {
     title: "Permission request",
     keywords: ["permission", "request", "ask", "shield", "allow"],
