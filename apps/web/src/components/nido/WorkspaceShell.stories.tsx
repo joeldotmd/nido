@@ -27,7 +27,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The demo Nest in the whole app, at `address`: the sidebar, tabs, Back and Forward, breadcrumbs and the page the address names. Links and the sidebar move between addresses as in the app. The item addresses also cover ItemPage and WorkspacePage, the page frame around an open item. Maximize, in the page's own row just before More actions, hides the sidebar, and the rows the Maximize setting names, until Restore. A tab's menu comes from the tab: a right-click, a long press, or the Menu key. Closing the last tab shows the empty panel and restores the layout. Closed tabs reopen from the tab menus and the empty panel, a group closed together all at once. Alt+W (Option+W on a Mac) closes the tab shown, and Alt+Shift+T reopens, from anywhere but a dialog. Alt+. and Alt+, switch to the next and previous tab, from the one used last back while Alt stays held, or along the tabs row with Tab switching order at Row order. In an app window, Ctrl+W (⌘+W on a Mac) and Ctrl+Shift+T close and reopen too, and Ctrl+Tab and Ctrl+Shift+Tab switch, Control on a Mac too, while Ctrl stays held. Past the Open tab limit, a new tab or a reopen closes the tabs used longest ago, and screen readers hear which. Close left panel is at the top of the sidebar's activity bar, at its top left; once it's closed, Open left panel sits in the same spot, before Back and Forward. The right panel's toggle does the same at the top right. Narrower than 1,024 px, the sidebar starts closed and opens over the page (on a phone it fills the screen), from its button or a swipe from left to right across the page; a swipe back, or opening anything from it, closes it. Item details open in the right panel: beside the page at the width this browser remembers, or, where the sidebar opens over the page, over it from the right edge. Where the API can change files, files dragged in from the system upload where they're dropped: a folder in the Explorer, a file's folder, or below the rows the Nest's top; a folder's card in Contents, or the folder shown; or an open page's folder. The target is highlighted, a closed folder opens once held over, and over Contents and an open page a label says where. What lands shows tinted in the Explorer a moment, not opened.",
+          "The demo Nest in the whole app, at `address`: the sidebar, tabs, Back and Forward, breadcrumbs and the page the address names. Links and the sidebar move between addresses as in the app. The item addresses also cover ItemPage and WorkspacePage, the page frame around an open item. Maximize, in the page's own row just before More actions, hides the sidebar, and the rows the Maximize setting names, until Restore. A tab's menu comes from the tab: a right-click, a long press, or the Menu key. Closing the last tab shows the empty panel and restores the layout. Closed tabs reopen from the tab menus and the empty panel, a group closed together all at once. Alt+W (Option+W on a Mac) closes the tab shown, and Alt+Shift+T reopens, from anywhere but a dialog. Alt+. and Alt+, switch to the next and previous tab, from the one used last back while Alt stays held, or along the tabs row with Tab switching order at Row order. In an app window, Ctrl+W (⌘+W on a Mac) and Ctrl+Shift+T close and reopen too, and Ctrl+Tab and Ctrl+Shift+Tab switch, Control on a Mac too, while Ctrl stays held. Past the Open tab limit, a new tab or a reopen closes the tabs used longest ago, and screen readers hear which. Close left panel is at the top of the sidebar's activity bar, at its top left. When you close either side panel, its activity bar stays visible and the open button takes the place of the close button. Choose a view or tab on the bar to reopen the panel without changing the main page. On phones, closing a panel hides its bar and puts the open button in the main tab row. Narrower than 1,024 px, the sidebar starts closed and opens over the page (on a phone it fills the screen), from its button or a swipe from left to right across the page; a swipe back, or opening anything from it, closes it. Item details open in the right panel: beside the page at the width this browser remembers, or, where the sidebar opens over the page, over it from the right edge. Where the API can change files, files dragged in from the system upload where they're dropped: a folder in the Explorer, a file's folder, or below the rows the Nest's top; a folder's card in Contents, or the folder shown; or an open page's folder. The target is highlighted, a closed folder opens once held over, and over Contents and an open page a label says where. What lands shows tinted in the Explorer a moment, not opened.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -55,6 +55,11 @@ const slidesAway = { timeout: 5_000 };
 const mainMaximize = (root: HTMLElement) =>
   within(root.querySelector<HTMLElement>('[data-panel="main"]')!).getByRole("button", {
     name: "Maximize",
+  });
+const mainMaximizePressed = (root: HTMLElement) =>
+  within(root.querySelector<HTMLElement>('[data-panel="main"]')!).getByRole("button", {
+    name: "Maximize",
+    pressed: true,
   });
 const findMainMaximize = (root: HTMLElement) => waitFor(() => mainMaximize(root), loaded);
 
@@ -284,8 +289,8 @@ async function openQuickNoteDetails(canvasElement: HTMLElement) {
 }
 
 /**
- * Details open in the right panel, beside the page, at the width this browser remembers. Closing
- * it sends focus to the page, and it opens again at the same width.
+ * The right panel shows Details beside the page at the width saved in this browser. The toggle
+ * keeps focus when you close the right panel. Reopening it restores the same width.
  */
 export const ItemDetails: Story = {
   beforeEach: () => localStorage.removeItem("nido.rightPanel.width"),
@@ -320,7 +325,7 @@ export const ItemDetails: Story = {
 
     await userEvent.click(within(details).getByRole("button", { name: "Close right panel" }));
     await expect(canvas.queryByRole("complementary", { name: "Right panel" })).toBeNull();
-    await expect(mainPanel(canvasElement)).toHaveFocus();
+    await expect(canvas.getByRole("button", { name: "Open right panel" })).toHaveFocus();
 
     // Another item's details open at the same width, as they do after a reload.
     await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
@@ -454,8 +459,8 @@ export const ItemDetailsOnPhone: Story = {
 };
 
 /**
- * Close is the left panel's first control, at its top left above the activity bar. Once the panel
- * is closed, Open sits in the same spot on the page bar, before Back and Forward.
+ * The left panel starts with “Close left panel” above the activity bar. When you close the panel,
+ * the button becomes “Open left panel” and keeps its position and focus. The bar stays visible.
  */
 export const SidebarCollapsed: Story = {
   play: async ({ canvasElement }) => {
@@ -472,6 +477,8 @@ export const SidebarCollapsed: Story = {
     const open = canvas.getByRole("button", { name: "Open left panel" });
     await expect(open).toBeVisible();
     await expect(corner(open)).toEqual(closeAt);
+    await expect(open).toHaveFocus();
+    await expect(canvas.getByRole("tablist", { name: "Left panel views" })).toBeVisible();
     const back = canvas.getByRole("button", { name: "Go back" });
     await expect(open.compareDocumentPosition(back)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
@@ -488,6 +495,145 @@ const corner = (element: Element) => {
   return { left: Math.round(box.left), top: Math.round(box.top) };
 };
 
+/** Both panels are closed. Their activity bars stay visible with no icon selected. */
+export const ClosedPanelsKeepTheirBars: Story = {
+  beforeEach: () => {
+    forgetTabs();
+    localStorage.setItem("nido.leftPanel.open", "false");
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = await canvas.findByRole("heading", { name: "Personal" }, loaded);
+    const left = canvas.getByRole("tablist", { name: "Left panel views" });
+    const right = canvas.getByRole("tablist", { name: "Right panel views" });
+    await expect(canvas.queryByRole("complementary")).toBeNull();
+    await expect(within(left).queryByRole("tab", { selected: true })).toBeNull();
+    await expect(within(right).queryByRole("tab", { selected: true })).toBeNull();
+
+    // An icon opens the panel on its list. The page and focus stay where they are.
+    const pages = within(left).getByRole("tab", { name: "Pages" });
+    await userEvent.click(pages);
+    const panel = await canvas.findByRole("complementary", { name: "Left panel" });
+    await expect(within(panel).getByRole("tab", { name: "Pages" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(within(panel).getByRole("tab", { name: "Pages" })).toHaveFocus();
+    await expect(page).toBeVisible();
+    await expect(openTabs(canvasElement).map((tab) => tab.textContent)).toEqual(["Personal"]);
+    // Another icon only changes the list.
+    await userEvent.click(within(panel).getByRole("tab", { name: "Projects" }));
+    await expect(await within(panel).findByRole("navigation", { name: "Projects" })).toBeVisible();
+    await expect(page).toBeVisible();
+
+    // The icon of the list that's showing closes the panel, and the next click opens it again.
+    await userEvent.click(within(panel).getByRole("tab", { name: "Projects" }));
+    await waitFor(() => expect(canvas.queryByRole("complementary")).toBeNull());
+    const projects = within(canvas.getByRole("tablist", { name: "Left panel views" })).getByRole(
+      "tab",
+      { name: "Projects" },
+    );
+    await expect(projects).toHaveAttribute("aria-selected", "false");
+    await expect(projects).toHaveFocus();
+    await userEvent.click(projects);
+    await expect(await canvas.findByRole("navigation", { name: "Projects" })).toBeVisible();
+    await expect(page).toBeVisible();
+    await expect(openTabs(canvasElement).map((tab) => tab.textContent)).toEqual(["Personal"]);
+  },
+};
+
+/** Maximizing the main panel hides both activity bars. Restore brings them back. */
+export const MaximizeHidesClosedBars: Story = {
+  beforeEach: () => {
+    forgetTabs();
+    localStorage.setItem("nido.leftPanel.open", "false");
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await findMainMaximize(canvasElement);
+    const right = canvas.getByRole("tablist", { name: "Right panel views" });
+    // The right panel opens from its icon too, and Maximize takes both bars away.
+    await userEvent.click(await within(right).findByRole("tab", { name: "Details" }, loaded));
+    await canvas.findByRole("complementary", { name: "Right panel" });
+    await userEvent.click(canvas.getByRole("button", { name: "Close right panel" }));
+    await userEvent.click(await findMainMaximize(canvasElement));
+    await expect(canvas.queryByRole("tablist", { name: "Left panel views" })).toBeNull();
+    await expect(canvas.queryByRole("tablist", { name: "Right panel views" })).toBeNull();
+    await userEvent.click(mainMaximizePressed(canvasElement));
+    await expect(canvas.getByRole("tablist", { name: "Left panel views" })).toBeVisible();
+    await expect(canvas.getByRole("tablist", { name: "Right panel views" })).toBeVisible();
+  },
+};
+
+/**
+ * On tablets, both bars stay beside the page. Each panel opens over its own bar with the icons in
+ * the same positions. Press Escape or choose the current view again to close it.
+ */
+export const BarsOnTablet: Story = {
+  globals: { viewport: { value: "tablet" } },
+  beforeEach: forgetTabs,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await canvas.findByRole("heading", { name: "Personal" }, loaded);
+    for (const [side, icon] of [
+      ["left", "Pages"],
+      ["right", "Details"],
+    ] as const) {
+      const bar = canvas.getByRole("tablist", {
+        name: side === "left" ? "Left panel views" : "Right panel views",
+      });
+      const closedIcon = await within(bar).findByRole("tab", { name: icon }, loaded);
+      const at = corner(closedIcon);
+      const toggleAt = corner(canvas.getByRole("button", { name: `Open ${side} panel` }));
+      await userEvent.click(closedIcon);
+      const panel = await body.findByRole("dialog", {
+        name: side === "left" ? "Left panel" : "Right panel",
+      });
+      const openIcon = within(panel).getByRole("tab", { name: icon });
+      await expect(openIcon).toHaveAttribute("aria-selected", "true");
+      await waitFor(() => expect(corner(openIcon)).toEqual(at), slidesAway);
+      await expect(
+        corner(within(panel).getByRole("button", { name: `Close ${side} panel` })),
+      ).toEqual(toggleAt);
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(body.queryByRole("dialog")).toBeNull(), slidesAway);
+      // The icon of the view that's showing closes it too.
+      await userEvent.click(closedIcon);
+      const again = await body.findByRole("dialog", {
+        name: side === "left" ? "Left panel" : "Right panel",
+      });
+      await userEvent.click(within(again).getByRole("tab", { name: icon }));
+      await waitFor(() => expect(body.queryByRole("dialog")).toBeNull(), slidesAway);
+      await expect(openTabs(canvasElement).map((tab) => tab.textContent)).toEqual(["Personal"]);
+    }
+  },
+};
+
+/** Widening one panel as far as possible preserves the saved width of the closed panel. */
+export const ClosedPanelKeepsItsWidth: Story = {
+  beforeEach: () => {
+    localStorage.setItem("nido.rightPanel.width", "500");
+    return () => {
+      localStorage.removeItem("nido.leftPanel.width");
+      localStorage.removeItem("nido.rightPanel.width");
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const panel = await canvas.findByRole("complementary", { name: "Left panel" }, loaded);
+    within(panel).getByRole("separator", { name: "Left panel width" }).focus();
+    const main = mainPanel(canvasElement).parentElement!;
+    await userEvent.keyboard("{End}");
+    await waitFor(() =>
+      expect(Math.round(main.getBoundingClientRect().width)).toBe(PANEL_MIN_WIDTH),
+    );
+    // Now the main panel has no room to spare.
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(localStorage.getItem("nido.rightPanel.width")).toBe("500");
+  },
+};
+
 /** On a phone the sidebar starts closed, and opens over the page until something is chosen. */
 export const SidebarOverlay: Story = {
   globals: { viewport: { value: "phone" } },
@@ -496,6 +642,9 @@ export const SidebarOverlay: Story = {
     const body = within(canvasElement.ownerDocument.body);
     const opener = await canvas.findByRole("button", { name: "Open left panel" }, loaded);
     await expect(canvas.queryByRole("complementary")).toBeNull();
+    // A closed panel has no bar here.
+    await expect(canvas.queryByRole("tablist", { name: "Left panel views" })).toBeNull();
+    await expect(canvas.queryByRole("tablist", { name: "Right panel views" })).toBeNull();
 
     // It fills the screen, with Close first, where the opener is.
     const openerAt = corner(opener);
@@ -1068,13 +1217,14 @@ export const CloseLastTab: Story = {
     const canvas = within(canvasElement);
     const personal = await canvas.findByRole("tab", { name: "Personal" }, loaded);
     const maximize = await findMainMaximize(canvasElement);
-    // The tabs row ends with the right panel's opener: a tab's menu comes from the tab, and
-    // Maximize is in the page's own row, just before More actions, which is last.
-    const rowButtons = [...personal.closest("header")!.querySelectorAll("button")];
-    await expect(rowButtons.at(-1)).toHaveAttribute("aria-label", "Open right panel");
-    await expect(rowButtons.map((button) => button.getAttribute("aria-label"))).not.toContain(
-      "Maximize",
+    // Back and Forward come before the tabs. Each tab has its own menu. The panel toggles sit above
+    // the activity bars, and Maximize comes just before More actions in the page header.
+    const rowButtons = [...personal.closest("header")!.querySelectorAll("button")].map((button) =>
+      button.getAttribute("aria-label"),
     );
+    await expect(rowButtons.slice(0, 2)).toEqual(["Go back", "Go forward"]);
+    await expect(rowButtons).not.toContain("Open right panel");
+    await expect(rowButtons).not.toContain("Maximize");
     const pageButtons = [...maximize.parentElement!.closest(".px-5")!.querySelectorAll("button")];
     await expect(pageButtons.slice(-2).map((button) => button.getAttribute("aria-label"))).toEqual([
       "Maximize",
@@ -1754,9 +1904,9 @@ export const TrashLongLocationDark: Story = {
 };
 
 /**
- * The right panel opens from its toggle at the end of the tabs row, on Details for the shown tab,
- * and follows the tab shown. Its top row is one row, ending with Maximize and its toggle at the far
- * right; its activity bar sits at its right edge. The browser remembers whether it's open.
+ * Choose “Open right panel” to see Details for the current tab. Details follows you when you switch
+ * tabs. The toggle sits above the activity bar, to the right of Maximize. The browser remembers
+ * whether the panel is open.
  */
 export const RightPanelFollowsTheTab: Story = {
   beforeEach: forgetTabs,
@@ -1807,12 +1957,12 @@ export const RightPanelFollowsTheTab: Story = {
     await userEvent.click(toggle);
     await expect(canvas.queryByRole("complementary", { name: "Right panel" })).toBeNull();
     await expect(localStorage.getItem("nido.rightPanel.open")).toBe("false");
-    await expect(mainPanel(canvasElement)).toHaveFocus();
+    await expect(canvas.getByRole("button", { name: "Open right panel" })).toHaveFocus();
   },
 };
 
 /**
- * A tab with nothing for Details, such as Projects: the right panel closes and its toggle dims,
+ * A tab with nothing for Details, such as the Trash: the right panel closes and its toggle dims,
  * until a tab with details shows and the panel comes back.
  */
 export const NothingForDetails: Story = {
@@ -1823,18 +1973,20 @@ export const NothingForDetails: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole("complementary", { name: "Right panel" }, loaded);
-    const views = canvas.getByRole("tablist", { name: "Left panel views" });
-    await userEvent.click(within(views).getByRole("tab", { name: "Projects" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Trash" }, loaded));
     await waitFor(
       () => expect(canvas.queryByRole("complementary", { name: "Right panel" })).toBeNull(),
       loaded,
     );
     await expect(canvas.getByRole("button", { name: "Open right panel" })).toBeDisabled();
+    // Its bar stays, without the Details icon, which would open nothing.
+    const bar = canvas.getByRole("tablist", { name: "Right panel views" });
+    await expect(within(bar).queryByRole("tab", { name: "Details" })).toBeNull();
 
-    await userEvent.click(within(views).getByRole("tab", { name: "Explorer" }));
+    await userEvent.click(canvas.getByRole("button", { name: "inbox" }));
     const panel = await canvas.findByRole("complementary", { name: "Right panel" }, loaded);
     await expect(
-      await within(panel).findByRole("heading", { name: "Personal" }, loaded),
+      await within(panel).findByRole("heading", { name: "inbox" }, loaded),
     ).toBeVisible();
   },
 };

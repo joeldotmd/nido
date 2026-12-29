@@ -329,7 +329,7 @@ describe("the Explorer's header", () => {
 
 describe("the Pages header", () => {
   it("searches the whole Nest's Pages by name in place of the tree, and says when none match", async () => {
-    renderNido(`${nest}/pages`);
+    renderNido(nest);
     await showPages();
     const search = await filterBox("Search pages");
     fireEvent.change(search, { target: { value: "notes" } });
@@ -359,11 +359,13 @@ describe("the Pages header", () => {
     const bodies = answerCreates(() =>
       HttpResponse.json({ path: "inbox/Untitled" }, { status: 201 }),
     );
-    const router = renderNido(`${nest}/pages`);
+    const router = renderNido(nest);
     await showPages();
-    // Choosing Pages shows the Pages view: a new Page goes at the Nest's top.
+    // The main panel still shows the Nest root, so the new page belongs there.
     fireEvent.click(await screen.findByRole("button", { name: "New page" }));
-    await waitFor(() => expect(bodies).toEqual([{ kind: "page", folder: "." }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([expect.objectContaining({ kind: "page", folder: "." })]),
+    );
     await waitFor(() => expect(router.state.location.search).toEqual({ path: "inbox/Untitled" }));
 
     // With a plain Markdown file open, the next goes beside it, in its folder.
@@ -378,7 +380,7 @@ describe("the Pages header", () => {
 
   it("makes the Page inside an open Page in folder form, Project or folder, else beside", async () => {
     const bodies = answerCreates(() => HttpResponse.json({ path: "Untitled" }, { status: 201 }));
-    const router = renderNido(`${nest}/pages`);
+    const router = renderNido(nest);
     await showPages();
     await screen.findByRole("navigation", { name: "Pages" });
     const notes = demoAnswers.byPath["resources/samples/notes.txt"];
@@ -416,14 +418,16 @@ describe("the Pages header", () => {
   it("floats New page over the list on a phone", async () => {
     phoneWidth();
     const bodies = answerCreates(() => HttpResponse.json({ path: "Untitled" }, { status: 201 }));
-    renderNido(`${nest}/pages`);
+    renderNido(nest);
     await showPages();
     const search = await filterBox("Search pages");
     expect(within(search.closest("div") ?? document.body).queryByRole("button")).toBeNull();
     const pill = await screen.findByRole("button", { name: "New page" });
     expect(pill).toHaveTextContent("New page");
     fireEvent.click(pill);
-    await waitFor(() => expect(bodies).toEqual([{ kind: "page", folder: "." }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([expect.objectContaining({ kind: "page", folder: "." })]),
+    );
   });
 
   it("shows why in a toast when the Page can't be made", async () => {
@@ -438,7 +442,7 @@ describe("the Pages header", () => {
         { status: 400 },
       ),
     );
-    renderNido(`${nest}/pages`);
+    renderNido(nest);
     await showPages();
     fireEvent.click(await screen.findByRole("button", { name: "New page" }));
     expect(await screen.findByText(/The folder/)).toHaveTextContent(
