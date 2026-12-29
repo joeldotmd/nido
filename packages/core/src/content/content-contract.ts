@@ -118,10 +118,18 @@ export type ItemDetails = {
   ancestorPaths: string[];
 };
 
-/** Several items found by ID at once: each ID asked for, with its item or null when none has it. */
+/**
+ * Each requested ID maps to its item or null. Check `unreadable` before treating a null result as
+ * missing.
+ */
 export type ItemsById = {
   /** Each item carries the reading for its own Nest because a batch can span Nests. */
   items: Record<string, (ItemDetails & { seen: string }) | null>;
+  /**
+   * IDs with a null result that may belong to a Nest with old ID records. Omit this field when
+   * there are none.
+   */
+  unreadable?: string[];
 };
 
 /** An item's stable ID, given or found. */

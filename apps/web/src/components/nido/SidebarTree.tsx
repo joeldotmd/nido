@@ -6,7 +6,7 @@ import { parentPath } from "@/lib/nest-path";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./ItemIcon";
 import { ancestorPaths, contentKind, hiddenReason, itemTitle } from "./item-labels";
-import { LoadError } from "./LoadError";
+import { isOldRecordsError, LoadError } from "./LoadError";
 import { NewItemFieldContext } from "./new-item/new-item-field";
 import { ItemSidebarEntry } from "./ItemSidebarEntry";
 import { RowButtons, useRowButtonsShown } from "./row-buttons/RowButtons";
@@ -185,6 +185,12 @@ export function SidebarTree({
         label={pagesOnly ? "Loading pages" : "Loading folders"}
         className="px-1.5"
       />
+    );
+  }
+  // Show the full instructions in place of the tree. A single row would clip them.
+  if (first?.type === "error" && first.depth === 0 && isOldRecordsError(first.error)) {
+    return (
+      <LoadError subject="Folder" error={first.error} onRetry={first.retry} className="px-3.5" />
     );
   }
   if (pagesOnly && first?.type === "empty" && first.depth === 0) {

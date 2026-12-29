@@ -229,8 +229,9 @@ export function useItemById(id: string, { enabled = true } = {}) {
 }
 
 /**
- * Many items by ID, in requests of up to `MAX_IDS_PER_LOOKUP` IDs: each ID's item, or null when
- * nothing has it. `pending` until every request has answered; `error` is the first failed
+ * Look up at most `MAX_IDS_PER_LOOKUP` IDs per request. Each result is an item or null. `unreadable`
+ * identifies unresolved IDs that might belong to a Nest with old records.
+ * `pending` until every request has answered; `error` is the first failed
  * request's, and `retry` sends the failed requests again.
  */
 export function useItemsByIds(ids: readonly string[]) {
@@ -256,6 +257,7 @@ export function useItemsByIds(ids: readonly string[]) {
       const failed = results.filter((result) => result.isError);
       return {
         items,
+        unreadable: new Set(results.flatMap((result) => result.data?.unreadable ?? [])),
         pending: results.some((result) => result.isPending),
         error: failed[0]?.error ?? null,
         retry: () => {

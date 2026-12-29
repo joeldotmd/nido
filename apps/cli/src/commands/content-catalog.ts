@@ -22,7 +22,6 @@ import {
   uninstallDaemonForHome,
 } from "@nido/daemon";
 import { posix, relative, resolve, sep } from "node:path";
-import pkg from "../../package.json";
 import { getCliIcons, type CliIconMode } from "../ui/icons.js";
 import { daemonErrorLine, daemonStatusLines, type DaemonCliAction } from "./daemon-status.js";
 import { requireNamedNest } from "./nest-target.js";
@@ -257,9 +256,6 @@ async function refreshTarget(
   return { nestRoot: (await requireNamedNest(deps.nest, deps.env)).rootPath };
 }
 
-/** Recorded in the audit file of a migration that a refresh runs. */
-const nidoVersion = pkg.version;
-
 /** `count` of `noun`: "no changes", "1 change", "3 changes". */
 function countOf(count: number, noun: string): string {
   if (count === 0) return `no ${noun}s`;
@@ -280,8 +276,8 @@ function repairLine({
 }
 
 /**
- * Print the refresh summary, any migration of old ID records, any repairs to records that lost
- * their item, then the changes. Report each problem in Core's words without its code.
+ * Print the refresh summary, any repairs to item ID records, and the changes, in that order. Report
+ * each problem in Core's words without its code.
  */
 function printRefreshResult(result: CatalogRefreshResult, print: (line: string) => void): void {
   print(
@@ -289,13 +285,6 @@ function printRefreshResult(result: CatalogRefreshResult, print: (line: string) 
       ? successStrong("Catalog created")
       : successStrong(`Catalog refreshed: ${countOf(result.events.length, "change")}`),
   );
-  if (result.migration) {
-    const { records, auditPath, archivePath } = result.migration;
-    const count = records === 1 ? "1 ID record" : `${records} ID records`;
-    print(
-      `Moved ${count} to the new format. Details: ${secondary(auditPath)}. The old files are backed up in ${secondary(archivePath)}`,
-    );
-  }
   if (result.repair) print(repairLine(result.repair));
   for (const event of result.events) print(formatEvent(event));
   for (const finding of result.findings) print(danger(finding.message));
@@ -306,14 +295,12 @@ export async function runCatalogRefresh(deps: CatalogRefreshDeps): Promise<boole
     const target = await refreshTarget(deps);
     if ("nestRoot" in target) {
       printRefreshResult(
-        await refreshNestCatalog(target.nestRoot, { source: "on-demand", nidoVersion }),
+        await refreshNestCatalog(target.nestRoot, { source: "on-demand" }),
         deps.print,
       );
       return true;
     }
-    const refreshed = await refreshRegisteredNestCatalogs(target.homePath, "on-demand", {
-      nidoVersion,
-    });
+    const refreshed = await refreshRegisteredNestCatalogs(target.homePath, "on-demand");
     if (refreshed.length === 0) deps.print(secondary("No Nests to refresh."));
     for (const [index, { nest, result }] of refreshed.entries()) {
       if (index > 0) deps.print("");

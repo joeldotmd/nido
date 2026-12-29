@@ -3,7 +3,11 @@ import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { refreshNestCatalog, type CatalogIntent } from "./catalog.js";
-import { loadIdentityRecords, saveItemIdentityRecord } from "./item-identity-records.js";
+import {
+  isOldIdRecordsError,
+  loadIdentityRecords,
+  saveItemIdentityRecord,
+} from "./item-identity-records.js";
 import { ProtectedContentPathError, resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { restoredName } from "./page-edit/page-file-restore.js";
 import {
@@ -212,6 +216,11 @@ export async function restoreTrashEntry(
   if (state === "missing") throw notInTrash(null);
   if (state === "damaged") throw damagedTrash(null);
   const trashFolder = join(nestRoot, TRASH_RELATIVE_DIR);
+  // Check for old records before moving anything. A later error saving IDs wouldn’t reach the
+  // caller, so restored items could lose their IDs.
+  await loadIdentityRecords(nestRoot, fs).catch((error: unknown) => {
+    if (isOldIdRecordsError(error)) throw error;
+  });
 
   // 2. The entry.
   const { record, item } = await readTrashEntry(fs, trashFolder, entryId);

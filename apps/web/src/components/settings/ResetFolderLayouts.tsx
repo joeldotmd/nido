@@ -160,7 +160,11 @@ function FolderLayoutRows({ entries }: { entries: [string, Layout][] }) {
     const top = nestName(id);
     const item = found.items.get(id);
     let nest: string | undefined;
-    let folder: ReactNode = <span className="text-muted-foreground">Missing</span>;
+    let folder: ReactNode = (
+      <span className="text-muted-foreground">
+        {found.unreadable.has(id) ? "Path unavailable" : "Missing"}
+      </span>
+    );
     if (top !== undefined) {
       nest = top;
       folder = "Top folder";
