@@ -5,6 +5,7 @@
  * between them goes too.
  */
 
+import { textWithoutContainers } from "../container-text.js";
 import type { BlockData, EditBlock, EditBlockData, PageBlock } from "../content-contract.js";
 import { continuationOf, fitToPlace, frontAt, isContainerText } from "./block-place.js";
 import {
@@ -462,8 +463,8 @@ function fenceOptionsRunIn(text: string, parent: PageBlock | null): boolean {
  * - `quote`: a quote or callout, which a line of text or a `>` line continues.
  * - `list-only`: a link definition. Under one, Core's parser reads a list that couldn't interrupt
  *   a paragraph as text.
- * - `first-line`: a quoted callout's first line, which only a line of `-` continues, as a heading's
- *   underline.
+ * - `first-line`: the opening line of a quoted callout. `joinsFirstLine` checks whether the next
+ *   block would merge with it or turn it into a heading or table header.
  * - `fence-line`: a fence's first line or an option line, under which lines that read as options
  *   join the options.
  */
@@ -616,8 +617,14 @@ function deleteRegion(
   const first = siblings[from]!;
   if (to < siblings.length) {
     const next = siblings[to]!;
-    const nextText = text.slice(next.range.start);
-    if (joins(textAbove(text, parent, siblings, from), nextText, next.data.type === "list")) {
+    const above = textAbove(text, parent, siblings, from);
+    // Strip the quote markers so `joinsFirstLine` can recognize heading underlines and link labels
+    // that span lines.
+    const nextText =
+      above === "first-line"
+        ? textWithoutContainers(text, next.range)
+        : text.slice(next.range.start);
+    if (joins(above, nextText, next.data.type === "list")) {
       return {
         start: lineStart(text, first.range.start),
         end: lineStart(text, next.range.start),
