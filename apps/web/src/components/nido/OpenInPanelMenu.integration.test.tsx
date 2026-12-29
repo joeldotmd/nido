@@ -69,6 +69,19 @@ describe("Open in…", firstPageTest, () => {
     expect(tabsIn("Open tabs in the right panel")).toEqual([]);
   });
 
+  it("still lists the Nests when the Nest picker is clicked", async () => {
+    renderNido(samples);
+    const picker = await screen.findByRole(
+      "button",
+      { name: "Choose Nest, Personal open" },
+      firstPage,
+    );
+    fireEvent.click(picker);
+    const open = await screen.findByRole("menuitem", { name: "Personal" });
+    expect(open).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("menuitem", { name: "Open in…" })).toBeNull();
+  });
+
   it("opens the Nest in the right panel when the app runs under /demo", async () => {
     renderNido(`/demo${samples}`, undefined, "/demo");
     const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" }, firstPage);
