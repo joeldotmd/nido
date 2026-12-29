@@ -4,10 +4,16 @@ import { realpath } from "node:fs/promises";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { SAFE_GIT_CONFIG_ARGS, safeGitVariables } from "../git/git-environment.js";
+import { emptyGitFolder } from "./empty-git-folder.js";
 
 export interface GitRepositoryService {
   findRepositoryRoot(path: string): Promise<string | null>;
   ignoredPathSnapshot(repositoryRoot: string): Promise<Set<string>>;
+  /**
+   * The paths the `.gitignore` files in `folder` ignore when no repository holds it. Empty if Git
+   * is missing or fails, so lists still work.
+   */
+  ignoredPathsWithoutRepository(folder: string): Promise<Set<string>>;
   canonicalPath(path: string): Promise<string>;
 }
 
@@ -169,9 +175,14 @@ export async function findGitRepositoryRoot(
   });
 }
 
-async function readIgnoredPathSnapshot(repositoryRoot: string): Promise<Set<string>> {
+/** `gitArgs` come before the Git command. */
+async function readIgnoredPathSnapshot(
+  folder: string,
+  gitArgs: readonly string[] = [],
+): Promise<Set<string>> {
   return new Promise((resolvePromise, reject) => {
-    const command = isolatedGitCommand(repositoryRoot, [
+    const command = isolatedGitCommand(folder, [
+      ...gitArgs,
       "ls-files",
       "--others",
       "--ignored",
@@ -210,9 +221,25 @@ async function readIgnoredPathSnapshot(repositoryRoot: string): Promise<Set<stri
   });
 }
 
+async function readIgnoredPathsWithoutRepository(folder: string): Promise<Set<string>> {
+  try {
+    // `git init` sets this on macOS and Windows, where file names usually ignore case.
+    const ignoreCase = process.platform === "darwin" || process.platform === "win32";
+    return await readIgnoredPathSnapshot(folder, [
+      "-c",
+      `core.ignoreCase=${ignoreCase}`,
+      `--git-dir=${await emptyGitFolder()}`,
+      `--work-tree=${folder}`,
+    ]);
+  } catch {
+    return new Set();
+  }
+}
+
 export const nodeGitRepositoryService: GitRepositoryService = {
   findRepositoryRoot: (path) => findGitRepositoryRoot(path),
   ignoredPathSnapshot: (repositoryRoot) => readIgnoredPathSnapshot(resolve(repositoryRoot)),
+  ignoredPathsWithoutRepository: (folder) => readIgnoredPathsWithoutRepository(resolve(folder)),
   canonicalPath: canonicalGitPath,
 };
 

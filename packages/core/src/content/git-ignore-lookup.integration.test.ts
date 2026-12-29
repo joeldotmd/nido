@@ -33,7 +33,7 @@ afterAll(async () => {
 
 describe("Git-ignored paths across a Nest", () => {
   test("asks the innermost repository, else the one around the Nest", async () => {
-    const isIgnored = gitIgnoreLookup(nest, ["code/app"], nodeGitRepositoryService);
+    const isIgnored = gitIgnoreLookup(nest, ["code/app"], nodeGitRepositoryService, () => false);
     expect(await isIgnored("code/app/build/out.js")).toBe(true);
     expect(await isIgnored("build/out.js")).toBe(false);
     expect(await isIgnored("notes.log")).toBe(true);
@@ -48,13 +48,18 @@ describe("Git-ignored paths across a Nest", () => {
       // An extra Git lookup at the Nest root can still be running during cleanup.
       // Windows then refuses to remove the folder with EBUSY.
       const asked: string[] = [];
-      const isIgnored = gitIgnoreLookup(alone, ["drafts"], {
-        ...nodeGitRepositoryService,
-        findRepositoryRoot: (path) => {
-          asked.push(path);
-          return nodeGitRepositoryService.findRepositoryRoot(path);
+      const isIgnored = gitIgnoreLookup(
+        alone,
+        ["drafts"],
+        {
+          ...nodeGitRepositoryService,
+          findRepositoryRoot: (path) => {
+            asked.push(path);
+            return nodeGitRepositoryService.findRepositoryRoot(path);
+          },
         },
-      });
+        () => true,
+      );
       expect(await isIgnored("drafts/trip.md")).toBe(false);
       expect(asked).toEqual([join(await nodeGitRepositoryService.canonicalPath(alone), "drafts")]);
     } finally {

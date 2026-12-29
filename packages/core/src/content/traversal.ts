@@ -15,6 +15,7 @@ import {
   rememberRepositoryRoots,
   type GitRepositoryService,
 } from "./git-repository.js";
+import { gitignoreFiles } from "./gitignore-files.js";
 import {
   classifyHidden,
   DEFAULT_HIDDEN_RULES,
@@ -34,7 +35,7 @@ import {
 } from "./types.js";
 
 export type ListContentOptions = Omit<InspectContentOptions, "fs" | "unreadableAsFolder"> & {
-  fs?: Pick<FileSystem, "stat" | "readText" | "readdir" | "describe">;
+  fs?: Pick<FileSystem, "stat" | "readText" | "readdir" | "describe" | "readEntries">;
   /** Which items to hide. Defaults to `DEFAULT_HIDDEN_RULES`. */
   hidden?: HiddenRules;
   /** Sorts each folder's items, as `listItems` does. Without it, by name. */
@@ -125,18 +126,54 @@ function isImplementationChild(
   return inRepository && !options.includeRepositoryInternal && name === ".git";
 }
 
-/** Whether a folder's children are Git-ignored: one `git ls-files` inside a repository, none outside. */
+type FolderNames = { names: string[]; subfolders: string[] };
+
+/**
+ * Reads a folder's names, leaving out Nido's temp files, and which of them are folders. Reads both
+ * together where possible, to save a `stat` per file.
+ */
+async function readNames(
+  rootPath: string,
+  folder: string,
+  fs: Pick<FileSystem, "stat" | "readdir" | "readEntries">,
+): Promise<FolderNames> {
+  const entries = fs.readEntries
+    ? await fs.readEntries(folder)
+    : await readInOrder(rootPath, await fs.readdir(folder), async (name) => ({
+        name,
+        // The listing reports an entry we can't look at when it reads that entry.
+        kind: (await fs.stat(join(folder, name)).catch(() => null))?.kind,
+      }));
+  const kept = entries.filter(({ name }) => !isNidoTempName(name));
+  return {
+    names: kept.map(({ name }) => name).sort((a, b) => a.localeCompare(b)),
+    subfolders: kept.filter(({ kind }) => kind === "directory").map(({ name }) => name),
+  };
+}
+
+/**
+ * Whether a folder's children are Git-ignored. Outside a repository, the `.gitignore` files under
+ * `rootPath` decide.
+ */
 async function gitIgnoredChildren(
-  folderAbsolutePath: string,
+  rootPath: string,
+  folder: string,
+  subfolders: readonly string[],
   git: GitRepositoryService,
+  fs: Pick<FileSystem, "stat">,
 ): Promise<(name: string) => boolean> {
+  const folderAbsolutePath = join(rootPath, folder);
   const repositoryRoot = await git.findRepositoryRoot(folderAbsolutePath);
-  if (!repositoryRoot) return () => false;
-  const [snapshot, folder] = await Promise.all([
+  if (!repositoryRoot) {
+    const ignored = await gitignoreFiles(rootPath, git, fs).ignoredIn(folder, subfolders);
+    return (name) => isGitIgnored(ignored, posix.join(folder, name));
+  }
+  const [snapshot, canonicalFolder] = await Promise.all([
     git.ignoredPathSnapshot(repositoryRoot),
     git.canonicalPath(folderAbsolutePath),
   ]);
-  return (name) => isGitIgnored(snapshot, gitRelativePath(repositoryRoot, join(folder, name)));
+  return (name) =>
+    isGitIgnored(snapshot, gitRelativePath(repositoryRoot, join(canonicalFolder, name)));
 }
 
 function isInsideGitInternal(repositoryRoot: string, absolutePath: string): boolean {
@@ -226,7 +263,14 @@ export async function readFolder<T, F extends NonNullable<ListContentOptions["fs
   });
   if (!options.includeSystem && parentEntry.system) return { entries: [], hiddenCount: 0 };
 
-  const isIgnored = await gitIgnoredChildren(resolved.absolutePath, git);
+  const { names, subfolders } = await readNames(resolved.rootPath, resolved.absolutePath, fs);
+  const isIgnored = await gitIgnoredChildren(
+    resolved.rootPath,
+    resolved.relativePath,
+    subfolders,
+    git,
+    fs,
+  );
   const rules = rulesInside(
     resolved.relativePath,
     rulesFor(resolved.relativePath, options.hidden ?? DEFAULT_HIDDEN_RULES, options),
@@ -234,9 +278,6 @@ export async function readFolder<T, F extends NonNullable<ListContentOptions["fs
   );
   const inRepository = "kind" in parentEntry && parentEntry.repository?.kind === "git";
 
-  const names = (await fs.readdir(resolved.absolutePath))
-    .filter((name) => !isNidoTempName(name))
-    .sort((a, b) => a.localeCompare(b));
   const shown: { name: string; relativePath: string; hidden: ListedContent["hidden"] }[] = [];
   let hiddenCount = 0;
   for (const name of names) {
@@ -346,6 +387,7 @@ async function* walkContentTree(
   const maxDepth = options.maxDepth ?? (repositoryAware ? 6 : 3);
   const maxEntries = options.maxEntries ?? (repositoryAware ? 1_000 : 200);
   validateTraversalLimits(maxDepth, maxEntries);
+  const gitignores = gitignoreFiles(resolvedRoot.rootPath, git, fs);
   const ignoredSnapshots = new Map<string, Set<string>>();
 
   async function ignoredSnapshot(repositoryRoot: string): Promise<Set<string>> {
@@ -368,14 +410,17 @@ async function* walkContentTree(
     );
   }
 
-  const explicitIgnoredRoot =
-    Boolean(containingRepository) &&
-    resolve(containingRepository ?? "") !== resolve(canonicalResolvedRoot) &&
-    !isInsideGitInternal(containingRepository ?? canonicalResolvedRoot, canonicalResolvedRoot) &&
-    isGitIgnored(
-      await ignoredSnapshot(containingRepository ?? canonicalResolvedRoot),
-      gitRelativePath(containingRepository ?? canonicalResolvedRoot, canonicalResolvedRoot),
-    );
+  const explicitIgnoredRoot = containingRepository
+    ? resolve(containingRepository) !== resolve(canonicalResolvedRoot) &&
+      !isInsideGitInternal(containingRepository, canonicalResolvedRoot) &&
+      isGitIgnored(
+        await ignoredSnapshot(containingRepository),
+        gitRelativePath(containingRepository, canonicalResolvedRoot),
+      )
+    : isGitIgnored(
+        await gitignores.ignoredIn(resolvedRoot.relativePath, []),
+        resolvedRoot.relativePath,
+      );
 
   // A root the rules hide was asked for by path, so everything under it shows.
   const rules = rulesInside(
@@ -403,22 +448,20 @@ async function* walkContentTree(
     name: string,
     childAbsolutePath: string,
     repositoryRoot: string | null,
-    ignoredRelativePaths: Set<string>,
+    ignoredRelativePaths: ReadonlySet<string>,
   ) {
+    const relativePath = entryPath(parent.path, name);
     const requestedSystemEntry = options.includeSystem && (parent.system || name === ".nido");
     const gitIgnored =
-      Boolean(repositoryRoot) &&
       !explicitIgnoredRoot &&
       !requestedSystemEntry &&
       isGitIgnored(
         ignoredRelativePaths,
-        gitRelativePath(
-          repositoryRoot ?? canonicalTraversalPath(childAbsolutePath),
-          canonicalTraversalPath(childAbsolutePath),
-        ),
+        repositoryRoot
+          ? gitRelativePath(repositoryRoot, canonicalTraversalPath(childAbsolutePath))
+          : relativePath,
       );
     const implementation = isImplementationChild(parent, name, Boolean(repositoryRoot), options);
-    const relativePath = entryPath(parent.path, name);
     return {
       gitIgnored,
       ...classifyHidden(relativePath, rulesFor(relativePath, rules, options), {
@@ -477,13 +520,19 @@ async function* walkContentTree(
       if (depth === 0 || !isPermissionError(error)) throw error;
       return null;
     };
-    const found = await fs.readdir(absolutePath).catch(skipUnreadable);
+    const found = await readNames(resolvedRoot.rootPath, absolutePath, fs).catch(skipUnreadable);
     if (!found) return;
-    const names = found.filter((name) => !isNidoTempName(name)).sort((a, b) => a.localeCompare(b));
-    const ignoredRelativePaths =
-      currentRepositoryRoot && !explicitIgnoredRoot && names.length > 0
+    const { names, subfolders } = found;
+    let ignoredRelativePaths: ReadonlySet<string> = new Set();
+    if (!explicitIgnoredRoot && names.length > 0) {
+      ignoredRelativePaths = currentRepositoryRoot
         ? await ignoredSnapshot(currentRepositoryRoot)
-        : new Set<string>();
+        : await gitignores.ignoredIn(
+            entry.path,
+            // Children past the depth limit don't show, so skip looking inside them.
+            depth >= maxDepth ? [] : subfolders,
+          );
+    }
     const classified = names.map((name) => {
       const childAbsolutePath = join(absolutePath, name);
       return {

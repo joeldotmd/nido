@@ -6,8 +6,9 @@ import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { writeGitRepository } from "../testing/git-repository.js";
+import { emptyGitFolder } from "./empty-git-folder.js";
 import { walkFiles } from "./file-walk.js";
-import type { GitRepositoryService } from "./git-repository.js";
+import { nodeGitRepositoryService, type GitRepositoryService } from "./git-repository.js";
 import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
 import { findItems } from "./item-search.js";
 import { listItems } from "./listing.js";
@@ -189,6 +190,108 @@ describe("a Nest without a repository", () => {
     };
   }
 
+  const ignoredNames = async () =>
+    (await listItems(nest, ".")).items
+      .filter((item) => item.hidden.gitIgnored)
+      .map((item) => item.name);
+
+  test("ignores the same files as a Nest with one", async () => {
+    await inNest(".gitignore", "build/\n*.log\n!keep.log\n/docs/private.md\n");
+    await inNest("build/out.md", "# Out\n");
+    await inNest("debug.log");
+    await inNest("keep.log");
+    await inNest("plan.md", "# Plan\n");
+    await inNest("docs/.gitignore", "drafts/\n");
+    await inNest("docs/drafts/idea.md", "# Idea\n");
+    await inNest("docs/guide.md", "# Guide\n");
+    await inNest("docs/private.md", "# Private\n");
+    await inNest("docs/swap.tilde");
+    // Tools write a `.gitignore` like this one to ignore their whole folder.
+    await inNest("docs/cache/.gitignore", "*\n");
+    await inNest("docs/cache/data.md", "# Data\n");
+    await write(join(dir, "home", ".config", "git", "ignore"), "*.tilde\n");
+
+    const without = await ignoredPaths();
+    expect(existsSync(join(nest, ".git"))).toBe(false);
+    await writeGitRepository(nest);
+    expect(without).toEqual(await ignoredPaths());
+
+    expect(without.top).toEqual(["build", "debug.log"]);
+    const docs = ["docs/cache", "docs/drafts", "docs/private.md", "docs/swap.tilde"];
+    expect(without.docs).toEqual(docs);
+    expect(without.tree).toEqual(["build", "debug.log", ...docs]);
+    expect(without.pages).toEqual([
+      "build/out.md",
+      "docs/cache/data.md",
+      "docs/drafts/idea.md",
+      "docs/private.md",
+    ]);
+  });
+
+  test("follows a `.gitignore` that only a folder further down has", async () => {
+    await inNest("a.md", "# A\n");
+    await inNest("docs/a.md", "# A\n");
+    await inNest("docs/python/cache/.gitignore", "*\n");
+    await inNest("docs/python/cache/data.md", "# Data\n");
+    await inNest("docs/python/main.py");
+    await inNest("docs/z.md", "# Z\n");
+    const without = await ignoredPaths();
+    await writeGitRepository(nest);
+    expect(without).toEqual(await ignoredPaths());
+    expect(without.tree).toEqual(["docs/python/cache"]);
+    const walk = await walkFiles(nest, ".", { hidden: DEFAULT_HIDDEN_RULES });
+    await rm(join(nest, ".git"), { recursive: true });
+    expect(await walkFiles(nest, ".", { hidden: DEFAULT_HIDDEN_RULES })).toEqual(walk);
+  });
+
+  test("lists what's inside an ignored folder opened by its path", async () => {
+    await inNest(".gitignore", "build/\n");
+    await inNest("build/out.md", "# Out\n");
+    const hidden = { ...DEFAULT_HIDDEN_RULES, hideGitIgnored: true };
+    expect((await listItems(nest, ".", { hidden })).items).toEqual([]);
+    expect((await listItems(nest, "build", { hidden })).items.map((item) => item.path)).toEqual([
+      "build/out.md",
+    ]);
+    const tree: string[] = [];
+    for await (const event of streamContentTree(nest, "build", { hidden })) {
+      if (event.kind === "entry") tree.push(event.entry.path);
+    }
+    expect(tree).toEqual(["build", "build/out.md"]);
+    expect((await walkFiles(nest, "build", { hidden })).entries.map(({ path }) => path)).toEqual([
+      "out.md",
+    ]);
+  });
+
+  test("follows a changed `.gitignore` in the next list", async () => {
+    await inNest(".gitignore", "*.log\n");
+    await inNest("debug.log");
+    await inNest("notes.txt");
+    expect(await ignoredNames()).toEqual(["debug.log"]);
+    await inNest(".gitignore", "*.txt\n");
+    expect(await ignoredNames()).toEqual(["notes.txt"]);
+  });
+
+  test("doesn't ask Git for ignored files when only a repository inside has a `.gitignore`", async () => {
+    await inNest("docs/guide.md", "# Guide\n");
+    await inNest("app/.gitignore", "build/\n");
+    await inNest("app/build/out.js");
+    await writeGitRepository(join(nest, "app"));
+    const asked: string[] = [];
+    const git: GitRepositoryService = {
+      ...nodeGitRepositoryService,
+      ignoredPathsWithoutRepository: async (folder) => {
+        asked.push(folder);
+        return new Set();
+      },
+    };
+    expect((await ignoredPaths(git)).walk).toEqual(["app/build", "app/build/out.js"]);
+    expect(asked).toEqual([]);
+
+    await inNest("docs/.gitignore", "*.log\n");
+    await listItems(nest, "docs", { git });
+    expect(asked).toEqual([nest]);
+  });
+
   test("lists everything as not ignored when Git isn't installed", async () => {
     await inNest(".gitignore", "*.log\n*.md\n");
     await inNest("debug.log");
@@ -200,5 +303,13 @@ describe("a Nest without a repository", () => {
       "docs",
       "debug.log",
     ]);
+  });
+
+  test("makes its empty Git folder again after the system clears temporary files", async () => {
+    await inNest(".gitignore", "*.log\n");
+    await inNest("debug.log");
+    expect(await ignoredNames()).toEqual(["debug.log"]);
+    await rm(await emptyGitFolder(), { recursive: true });
+    expect(await ignoredNames()).toEqual(["debug.log"]);
   });
 });
