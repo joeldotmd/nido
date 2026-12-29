@@ -54,6 +54,7 @@ export function useChatStream(
   const [streamDown, setStreamDown] = useState(false);
   // The stream reads where to continue from here, and events apply to it before React renders.
   const current = useRef<ChatTimeline | null>(null);
+  const following = useRef<{ close(): void } | null>(null);
   const visible = useSyncExternalStore(
     subscribeToVisibility,
     () => document.visibilityState !== "hidden",
@@ -70,6 +71,8 @@ export function useChatStream(
     const held = current.current && oldestRowId(current.current);
     loadChat(host, threadId, controller.signal, held ?? latest.current.backTo).then(
       (timeline) => {
+        // The stream may be past events this window lacks. The next one asks for them.
+        following.current?.close();
         current.current = timeline;
         setLoaded(({ loads }) => ({ timeline, error: null, loads: loads + 1 }));
       },
@@ -118,6 +121,7 @@ export function useChatStream(
         }
       },
     );
+    following.current = stream;
     return () => {
       stream.close();
       clearTimeout(downTimer);
