@@ -78,8 +78,14 @@ export {
   type PageFoldersOptions,
 } from "./page-folders.js";
 export { findItemsByName, type NameSearchOptions } from "./name-search.js";
-export { pathPattern, type PathPattern, type PatternProblem } from "./path-pattern.js";
 export {
+  PathPatternError,
+  pathPattern,
+  type PathPattern,
+  type PatternProblem,
+} from "./path-pattern.js";
+export {
+  DEFAULT_MAX_ENTRIES,
   walkFiles,
   type FileWalk,
   type FileWalkFileSystem,

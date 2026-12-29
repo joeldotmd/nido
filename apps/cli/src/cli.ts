@@ -678,11 +678,12 @@ export function createCli(deps: CliDeps) {
     addHiddenOptions(
       addIconOption(
         cli
-          .command("find <name>", "Find items by name across the current Nest", {
+          .command("find <name>", "Find by name or pattern", {
             ignoreOptionDefaultValue: true,
           })
           .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
           .example("nido find roadmap")
+          .example('nido find "*.pdf"')
           .example("nido find notes --nest work")
           .example("nido find notes -t page -t folder"),
       ),

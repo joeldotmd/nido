@@ -659,12 +659,12 @@ describe("@nido/cli", () => {
     expect(errors).toEqual([
       "Unable to run `nido list`: it has no -z option. Run `nido list --help` to see how to use it.",
       "Unable to run `nido create page`: --in needs a value. Run `nido create page --help` to see how to use it.",
-      'Unable to run `nido find`: it doesn\'t take "extra". Run `nido find --help` to see how to use it.',
+      'Enter one name. Put patterns in quotes: `nido find "*.md"`.',
       "Unable to run `nido list`: it has no --no-bogus option. Run `nido list --help` to see how to use it.",
       "Unable to run `nido list`: it has no --showIgnored option. Run `nido list --help` to see how to use it.",
       "Unable to run `nido list`: it has no -z option. Run `nido list --help` to see how to use it.",
       "Unable to run `nido list`: -n needs a value. Run `nido list --help` to see how to use it.",
-      'Unable to run `nido find`: it doesn\'t take "a" or "b". Run `nido find --help` to see how to use it.',
+      'Enter one name. Put patterns in quotes: `nido find "*.md"`.',
     ]);
     expect(exitCodes).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
     expect(nests).toEqual([]);

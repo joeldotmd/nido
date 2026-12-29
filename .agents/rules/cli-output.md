@@ -503,10 +503,18 @@ projects
 
 ## Find output
 
-`nido find <name>` searches the whole current Nest by name, like the sidebar's name filter,
-ignoring case and accents: exact names first, then names starting with it, then the rest, each
-by `explorer.sortOrder`. Rows show the title for pages in folder form and Markdown files directly
-inside a Collection. For everything else, they show the name. The Nest path and type follow.
+`nido find <name>` searches the whole Nest. Outside a Nest, it searches the current folder
+and its subfolders, skipping Git-ignored items unless you pass `--no-hide-git-ignored`.
+
+- Only `*` makes the argument a pattern. Quote patterns so the shell passes them as one argument.
+  `"*.md"` matches names at any depth. A pattern containing `/` matches the whole path from
+  the Nest's top or, outside a Nest, from the current folder. Leave off the leading `/`.
+- Both searches ignore case. Name searches also ignore accents and show exact matches first,
+  then names starting with the search text, then other matches. `explorer.sortOrder` orders each
+  group and the full list of pattern matches.
+
+Rows show the title for pages in folder form and Markdown files directly inside a Collection.
+For everything else, they show the name. The relative path and type follow.
 
 ```text
 [P]  Notes      areas/notes                     (Page)
@@ -518,8 +526,10 @@ inside a Collection. For everything else, they show the name. The Nest path and 
 - `--type <kind>` keeps only matches of those kinds, before the limit.
 - It shows the first 200 matches and then says "Showing the first 200 matches" in secondary
   text. With none it prints "No matches."
-- Outside a Nest, it stops with "Find failed: Current path is not inside a registered Nido
-  Nest".
+- Below the list or "No matches.", say how many folders couldn't be read, if any. If the search
+  stopped after checking 100,000 files and folders, warn that some matches may be missing.
+- For extra words, print "Enter one name." followed by the example with a quoted pattern.
+  Print pattern errors without "Find failed:".
 
 ## Tree output
 
