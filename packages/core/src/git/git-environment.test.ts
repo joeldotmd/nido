@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { devNull } from "node:os";
 import { GIT_NULL_PATH, isolatedGitConfigArgs, isolatedGitEnv } from "./git-environment.js";
 
 describe("isolatedGitEnv", () => {
@@ -72,7 +73,7 @@ describe("isolatedGitConfigArgs", () => {
     const args = isolatedGitConfigArgs([]);
     const settings = args.filter((arg) => arg !== "-c");
     expect(args.length).toBe(settings.length * 2);
-    expect(settings).toContain(`core.hooksPath=${GIT_NULL_PATH}`);
+    expect(settings).toContain(`core.hooksPath=${devNull}`);
     expect(settings).toContain("core.fsmonitor=false");
     expect(settings).toContain(`core.attributesFile=${GIT_NULL_PATH}`);
     expect(settings).toContain(`core.excludesFile=${GIT_NULL_PATH}`);

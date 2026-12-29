@@ -143,6 +143,7 @@ describe("the isolated Git runner", () => {
       .run(["rev-parse", "--git-dir"], { gitDir: join(root, "missing.git") })
       .catch((reason: unknown) => reason);
     expect(error).toMatchObject({ name: "GitCommandError", command: "rev-parse", exitCode: 128 });
+    expect(error).toHaveProperty("stderr", expect.stringContaining("not a git repository"));
   });
 
   test("never runs a hook or fsmonitor program planted in the history", async () => {
@@ -183,6 +184,7 @@ describe("the isolated Git runner", () => {
 
     const refused = await git.run(copy, { gitDir: target }).catch((reason: unknown) => reason);
     expect(refused).toMatchObject({ name: "GitCommandError", command: "fetch", exitCode: 128 });
+    expect(refused).toHaveProperty("stderr", expect.stringContaining("'file' not allowed"));
 
     await git.run(copy, { gitDir: target, allowProtocol: "file" });
     expect(gitText(await git.run(["rev-parse", "refs/heads/copied"], { gitDir: target }))).toBe(

@@ -41,12 +41,11 @@ const WINDOWS_KEEP = [
 ];
 
 /**
- * Point Git's home folder, hooks, global config and external attribute and ignore files at
- * the system's null device (`/dev/null` or `\\.\nul` on Windows). Git documents this use of
- * `/dev/null` for `GIT_CONFIG_GLOBAL`. Even an account with write access to the Home can't
- * plant hooks or config there that would run commands as whoever runs Nido.
+ * Point Git's home folder, global and system config, and external attribute and ignore files at
+ * `/dev/null` to skip the user's and the system's settings. Git for Windows accepts `/dev/null`
+ * too, but refuses Node's `devNull` there (`\\.\nul`) as a config file.
  */
-export const GIT_NULL_PATH = devNull;
+export const GIT_NULL_PATH = "/dev/null";
 
 /**
  * History commands accept extra variables for the index file, author and other settings.
