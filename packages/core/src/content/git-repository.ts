@@ -104,6 +104,19 @@ export async function hasGitMarker(
 }
 
 /**
+ * The nearest folder with a `.git`, from `folder` up to the top of the disk, or null. Never runs
+ * Git. Pass a path without symlinks, because Git also looks above the real folder.
+ */
+export async function nearestGitMarker(
+  folder: string,
+  fs: Pick<FileSystem, "stat"> = nodeFileSystem,
+): Promise<string | null> {
+  if (await hasGitMarker(folder, fs).catch(() => false)) return folder;
+  const parent = dirname(folder);
+  return parent === folder ? null : nearestGitMarker(parent, fs);
+}
+
+/**
  * The nearest folder above `path` and below the Nest top that holds a `.git`, or null. A `.git` at
  * the Nest top doesn't count. Checks the marker only and never runs Git.
  */
@@ -161,7 +174,7 @@ export function rememberRepositoryRoots(git: GitRepositoryService): GitRepositor
   };
 }
 
-/** Returns `null` when Git isn't installed. */
+/** When Git isn't installed, the nearest folder with a `.git` counts as the repository. */
 export async function findGitRepositoryRoot(
   path: string,
   fs: Pick<FileSystem, "stat"> = nodeFileSystem,
@@ -169,9 +182,9 @@ export async function findGitRepositoryRoot(
   let current = resolve(path);
   const target = await fs.stat(current);
   if (target && target.kind !== "directory") current = dirname(current);
-  return resolveGitTopLevel(current).catch((error: unknown) => {
-    if (fileErrorCode(error) === "ENOENT") return null;
-    throw error;
+  return resolveGitTopLevel(current).catch(async (error: unknown) => {
+    if (fileErrorCode(error) !== "ENOENT") throw error;
+    return nearestGitMarker(await canonicalGitPath(current), fs);
   });
 }
 
@@ -221,6 +234,14 @@ async function readIgnoredPathSnapshot(
   });
 }
 
+/** Returns an empty set when Git isn't installed. */
+async function readIgnoredPathsInRepository(repositoryRoot: string): Promise<Set<string>> {
+  return readIgnoredPathSnapshot(repositoryRoot).catch((error: unknown) => {
+    if (fileErrorCode(error) === "ENOENT") return new Set<string>();
+    throw error;
+  });
+}
+
 async function readIgnoredPathsWithoutRepository(folder: string): Promise<Set<string>> {
   try {
     // `git init` sets this on macOS and Windows, where file names usually ignore case.
@@ -240,7 +261,7 @@ async function readIgnoredPathsWithoutRepository(folder: string): Promise<Set<st
 
 export const nodeGitRepositoryService: GitRepositoryService = {
   findRepositoryRoot: (path) => findGitRepositoryRoot(path),
-  ignoredPathSnapshot: (repositoryRoot) => readIgnoredPathSnapshot(resolve(repositoryRoot)),
+  ignoredPathSnapshot: (repositoryRoot) => readIgnoredPathsInRepository(resolve(repositoryRoot)),
   ignoredPathsWithoutRepository: (folder) => readIgnoredPathsWithoutRepository(resolve(folder)),
   canonicalPath: canonicalGitPath,
 };

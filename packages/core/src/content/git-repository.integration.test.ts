@@ -305,6 +305,34 @@ describe("a Nest without a repository", () => {
     ]);
   });
 
+  test("hides a repository's own `.git` when Git isn't installed", async () => {
+    await writeGitRepository(nest);
+    await inNest(".gitignore", "*.log\n");
+    await inNest("debug.log");
+    await inNest("docs/guide.md", "# Guide\n");
+    await inNest("app/main.js");
+    await writeGitRepository(join(nest, "app"));
+    const hidden = { ...DEFAULT_HIDDEN_RULES, hideDotfiles: false };
+    const lists = async () => {
+      const tree: string[] = [];
+      let internals = 0;
+      for await (const event of streamContentTree(nest, ".", { hidden })) {
+        if (event.kind === "entry") tree.push(event.entry.path);
+        else internals = event.summary.hiddenRepositoryInternals;
+      }
+      const names = async (path: string) =>
+        (await listItems(nest, path, { hidden })).items.map((item) => item.name);
+      return { tree, internals, top: await names("."), app: await names("app") };
+    };
+    const withGit = await lists();
+    process.env.PATH = join(dir, "empty");
+    expect(await lists()).toEqual(withGit);
+    expect(withGit.internals).toBe(1);
+    expect(withGit.top).not.toContain(".git");
+    expect(withGit.app).toEqual(["main.js"]);
+    expect(Object.values(await ignoredPaths()).flat()).toEqual([]);
+  });
+
   test("removes the empty Git folder after each call, even a failed one", async () => {
     const used: string[] = [];
     const use = async (folder: string) => {
