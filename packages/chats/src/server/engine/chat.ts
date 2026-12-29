@@ -1249,6 +1249,7 @@ export class Chat {
       type: "thread",
       head: {
         ...entry,
+        path: entry.turns > 0 ? this.parts.file.path : null,
         state,
         next: this.#state.next,
         riskyModesAllowed: this.#state.riskyModesAllowed,

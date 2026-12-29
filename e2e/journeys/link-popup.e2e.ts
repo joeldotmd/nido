@@ -452,7 +452,7 @@ test(
     await writeFile(
       file,
       "# Trip\n\nWe land in Lisbon at 15:40 and take the metro to the flat. Saturday is for the " +
-        `old town. The day before, book the [tram tickets](${href}).\n`,
+        `old town. On Friday, buy the [tram tickets](${href}).\n`,
     );
     await page.goto(nido.nestPath);
     await openInExplorer(page, "inbox", "popup-edge", "notes.md");

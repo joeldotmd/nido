@@ -15,10 +15,10 @@ import {
   useId,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { aboveKeyboard } from "../above-keyboard";
 import { readLinkBox, REFUSAL_PAUSE_MS, refusalShown, type LinkBoxRefusal } from "./link-box-rules";
 import { PageSearchRows } from "./PageSearchRows";
 import { useMarkedPage, type PagesFound } from "./use-marked-page";
@@ -68,12 +68,6 @@ function useShownRefusal(refused: LinkBoxRefusal | null, value: string): LinkBox
     return () => clearTimeout(timer);
   }, [refused, showing, value]);
   return refused === null ? null : shown;
-}
-
-/** The box's distance from the window's bottom on a phone: right above the keyboard. */
-function aboveKeyboard(height: number): CSSProperties {
-  const variables: Record<`--${string}`, string> = { "--keyboard-height": `${height}px` };
-  return variables;
 }
 
 /** A field as a chip and the typing after it: the look `Input` has, around both. */

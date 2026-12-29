@@ -190,12 +190,11 @@ test(
     await expect(page.locator("#workspace-tabpanel")).toBeVisible();
 
     // A tab with nothing for Details closes it and dims its button, until one with details shows.
-    const views = page.getByRole("tablist", { name: "Left panel views" });
-    await views.getByRole("tab", { name: "Projects" }).click();
+    await page.getByRole("button", { name: "Trash", exact: true }).click();
     await expect(panel).toBeHidden();
     await expect(open).toBeDisabled();
-    await views.getByRole("tab", { name: "Explorer" }).click();
-    await expect(panel.getByRole("heading", { name: "Personal" })).toBeVisible();
+    await page.getByRole("button", { name: "Go back" }).click();
+    await expect(panel.getByRole("heading", { name: "syntax-tour" })).toBeVisible();
   },
 );
 
@@ -303,6 +302,72 @@ test(
   },
 );
 
+test(
+  "keeps the activity bar available to reopen a panel except on phones",
+  layout,
+  async ({ page, nido }) => {
+    await page.goto(nido.nestPath);
+    await expect(editorTitle(page)).toHaveText("Personal");
+    if (!sidebarOverlays(page))
+      await page.getByRole("button", { name: "Close left panel" }).click();
+    const bar = page.getByRole("tablist", { name: "Left panel views" });
+    const main = page.locator('section[data-panel="main"]');
+    const { width } = page.viewportSize()!;
+    if (width < 640) {
+      // A phone has no room for it.
+      await expect(page.getByRole("button", { name: "Open left panel" })).toBeVisible();
+      await expect(bar).toHaveCount(0);
+      expect((await main.boundingBox())!.width).toBe(width);
+      return;
+    }
+    await expect(bar).toBeVisible();
+    expect((await main.boundingBox())!.width).toBe(width - 96);
+    // Still there after a reload.
+    await page.reload();
+    await expect(editorTitle(page)).toHaveText("Personal");
+    await expect(page.getByRole("button", { name: "Open left panel" })).toBeVisible();
+
+    // Settings opens, and the panel stays closed.
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Open left panel" })).toBeVisible();
+
+    const address = page.url();
+    await bar.getByRole("tab", { name: "Pages" }).click();
+    const panel = page.getByRole(sidebarOverlays(page) ? "dialog" : "complementary", {
+      name: "Left panel",
+    });
+    await expect(panel.getByRole("tab", { name: "Pages" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    // The icon of the list that's showing closes the panel, and opens it again.
+    await panel.getByRole("tab", { name: "Pages" }).click();
+    await expect(panel).toHaveCount(0);
+    await bar.getByRole("tab", { name: "Pages" }).click();
+    await panel.getByRole("button", { name: "Close left panel" }).click();
+    await expect(panel).toHaveCount(0);
+    expect(page.url()).toBe(address);
+    await expect(page.getByRole("button", { name: "Open left panel" })).toBeFocused();
+
+    // A tab kept in the panel opens it too.
+    await page
+      .getByRole("tablist", { name: "Open tabs", exact: true })
+      .getByRole("tab", { name: "Personal" })
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Move to…" }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Left panel" }).click();
+    const kept = panel.getByRole("tablist", { name: "Open tabs in the left panel" });
+    await expect(kept).toBeVisible();
+    await panel.getByRole("button", { name: "Close left panel" }).click();
+    await expect(panel).toHaveCount(0);
+    await bar.getByRole("tab", { name: "Personal" }).click();
+    await expect(kept).toBeVisible();
+  },
+);
+
 test("resizes the left panel from its edge and keeps its width after a reload", async ({
   page,
   nido,
@@ -350,7 +415,7 @@ test("lets the left panel expand until the main panel reaches its minimum width"
 });
 
 test(
-  "switches contexts on the activity bar, the list and the main panel with them",
+  "switches lists from the activity bar without navigating away from the current page",
   layout,
   async ({ page, nido }) => {
     await page.goto(nido.nestPath);
@@ -370,16 +435,15 @@ test(
         .toEqual({ x: 0, width });
     }
 
-    // Choosing a context shows its list and its home view, and leaves the list open.
+    // Choosing a context only shows its list: the main panel stays.
     await contexts.getByRole("tab", { name: "Pages" }).click();
     const pages = page.getByRole("navigation", { name: "Pages" });
     await expect(pages).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/pages$`));
-    await expect(editorTitle(page)).toHaveText("Pages");
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/?$`));
 
     await contexts.getByRole("tab", { name: "Projects" }).click();
     await expect(page.getByRole("navigation", { name: "Projects" })).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/projects$`));
+    await expect(page).toHaveURL(new RegExp(`${nido.nestPath}/?$`));
 
     await contexts.getByRole("tab", { name: "Explorer" }).click();
     await expect(explorerItem(page, "resources")).toBeVisible();

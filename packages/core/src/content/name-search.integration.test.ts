@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { buildSampleHome, type SampleNest } from "../testing/sample-home.js";
 import { createId } from "../utils/id.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { readNestCatalog } from "./catalog-items.js";
 import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
-import { findItemsByName } from "./name-search.js";
+import { findItemsByName, type NameSearchOptions } from "./name-search.js";
 import { pageFolders } from "./page-folders.js";
 
 let dir = "";
@@ -93,6 +93,83 @@ describe("finding items by name", () => {
     const limited = await findItemsByName(nest.path, "notes", { types: ["file"], limit: 1 });
     expect(paths(limited.items)).toEqual(["inbox/notes.log"]);
     expect(limited.truncated).toBe(true);
+  });
+
+  test("excludes files and single-file pages before applying the result limit", async () => {
+    await writeFile(join(nest.path, "inbox", "projects.md"), "# Projects\n");
+    try {
+      // A page in folder form can hold items; a page that is one file can't.
+      const holders = await findItemsByName(nest.path, "projects", { canContain: true });
+      expect(paths(holders.items)).toEqual(["projects"]);
+      const found = await findItemsByName(nest.path, "notes", { canContain: true });
+      expect(paths(found.items)).toEqual([
+        "areas/notes",
+        "projects/general-project/notes",
+        "resources/notes",
+      ]);
+      expect(found.truncated).toBe(false);
+      const pages = await findItemsByName(nest.path, "projects", {
+        canContain: true,
+        types: ["page"],
+      });
+      expect(paths(pages.items)).toEqual([]);
+      // Both names match. Without filtering first, the file could take the only result slot.
+      const limited = await findItemsByName(nest.path, "projects", { canContain: true, limit: 1 });
+      expect(paths(limited.items)).toEqual(["projects"]);
+      expect(limited.truncated).toBe(false);
+    } finally {
+      await rm(join(nest.path, "inbox", "projects.md"));
+    }
+  });
+
+  test("leaves out an item and its contents before applying the result limit", async () => {
+    const found = await findItemsByName(nest.path, "notes", {
+      canContain: true,
+      outside: "areas",
+      limit: 1,
+    });
+    // `areas/notes` ranks first. Applying the limit before excluding `areas` would leave no results.
+    expect(paths(found.items)).toEqual(["projects/general-project/notes"]);
+    expect(found.truncated).toBe(true);
+    const itself = { canContain: true, outside: "areas/notes" };
+    expect(paths((await findItemsByName(nest.path, "notes", itself)).items)).toEqual([
+      "projects/general-project/notes",
+      "resources/notes",
+    ]);
+    // Excluding `area` must still allow `areas/notes` because `areas` is a different folder.
+    const beside = { canContain: true, outside: "area" };
+    expect(paths((await findItemsByName(nest.path, "notes", beside)).items)).toContain(
+      "areas/notes",
+    );
+  });
+
+  test("canContain skips single-file pages and stops after one match beyond the limit", async () => {
+    const folder = join(nest.path, "inbox", "reads");
+    await mkdir(folder);
+    try {
+      for (const n of [1, 2, 3, 4, 5]) {
+        await mkdir(join(folder, `trove-${n}`));
+        await writeFile(join(folder, `trove-${n}.md`), `# Trove ${n}\n`);
+      }
+      const catalog = await readNestCatalog(nest.path, undefined, { fresh: true });
+      const read = new Set<string>();
+      const fs: NameSearchOptions["fs"] = {
+        ...nodeFileSystem,
+        stat: (path) => (read.add(path), nodeFileSystem.stat(path)),
+        readText: (path) => (read.add(path), nodeFileSystem.readText(path)),
+        readdir: (path) => (read.add(path), nodeFileSystem.readdir(path)),
+      };
+      const options = { catalog, fs, limit: 2 };
+      const holders = await findItemsByName(nest.path, "trove", { ...options, canContain: true });
+      expect(paths(holders.items)).toEqual(["inbox/reads/trove-1", "inbox/reads/trove-2"]);
+      expect(holders.truncated).toBe(true);
+      const touched = [...read].map((path) => relative(folder, path));
+      expect(touched.filter((path) => /^trove-\d\.md$/.test(path))).toEqual([]);
+      expect(touched.some((path) => path.startsWith("trove-3"))).toBe(true);
+      expect(touched.filter((path) => /^trove-[45]/.test(path))).toEqual([]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   test("an empty query finds nothing", async () => {

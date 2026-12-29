@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join, posix } from "node:path";
-import { nameFromTitle, renamePage } from "@nido/core";
+import { freeRenameName, nameFromTitle, renamePage } from "@nido/core";
 import type { PageTitleAnswer, PageTitleBody } from "@nido/core/content-contract";
 import type { FastifyInstance } from "fastify";
 import type { KeptIdMaps } from "./kept-id-maps.js";
@@ -20,6 +20,15 @@ const pageTitleSchema = {
     title: { type: "string" },
   },
 } as const;
+
+/** If the parent folder can’t be read, return an empty list and let the rename report the error. */
+function namesIn(folder: string): string[] {
+  try {
+    return readdirSync(folder);
+  } catch {
+    return [];
+  }
+}
 
 /**
  * `POST /v1/nests/:nestId/items/title` calls `renamePage` and returns the current path, whether the
@@ -47,15 +56,21 @@ export async function registerPageTitleRoutes(
         const naming = await readPageNaming(options.homePath);
         const name = nameFromTitle(request.body.title.trim(), naming);
         const followed = hintFor(counts, nest.id, request.body.path, request.body.seen);
-        // Always include the current page folder. Include the folder named after the new title only
-        // if it doesn’t exist yet. An upload there could interrupt the rename. If the name is
-        // taken, reject it without waiting for uploads into that folder.
+        // An upload into the current folder or the destination can interrupt the rename.
+        // If the name is taken, use the same numbered destination as Core so uploads into
+        // the existing folder can continue.
         const affected = (): readonly string[] => {
           const [path] = followed();
           if (path === undefined) return [];
           if (name === null) return [path];
-          const target = posix.join(posix.dirname(path), name);
-          return existsSync(join(nest.rootPath, target)) ? [path] : [path, target];
+          const parent = posix.dirname(path);
+          const free = freeRenameName(
+            name,
+            posix.basename(path),
+            namesIn(join(nest.rootPath, parent)),
+            naming,
+          );
+          return free === null ? [path] : [path, posix.join(parent, free)];
         };
         // Keep the paths from the start of the save. Once the rename creates the new folder,
         // checking again would let uploads in.

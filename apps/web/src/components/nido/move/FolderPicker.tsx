@@ -1,4 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { cn } from "@nido/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { ItemIcon } from "../ItemIcon";
 import { ancestorPaths, contentKind, hiddenReason } from "../item-labels";
@@ -36,12 +37,19 @@ const openAndEmpty = (rows: PickerRow[], index: number) => {
 export function FolderPicker({
   selected,
   onSelect,
+  canPick = () => true,
   labelledBy,
+  className,
 }: {
   selected: string;
   /** Pass the selected folder and the reading from its list. */
   onSelect(folder: SeenPath): void;
+  /**
+   * Whether the folder at `path` can be selected. Disabled folders appear dimmed and stay closed.
+   */
+  canPick?(path: string): boolean;
   labelledBy: string;
+  className?: string;
 }) {
   const { nest } = useWorkspace();
   const [openPaths, setOpenPaths] = useState(() => openToShow(selected));
@@ -95,7 +103,10 @@ export function FolderPicker({
   return (
     <div
       ref={scrollRef}
-      className="border-divider rounded-inset h-64 overflow-y-auto border-(length:--inset-border-width) p-(--inset-padding)"
+      className={cn(
+        "border-divider rounded-inset h-64 overflow-y-auto border-(length:--inset-border-width) p-(--inset-padding)",
+        className,
+      )}
     >
       {loading ? (
         <SidebarRowsSkeleton label="Loading folders" />
@@ -144,10 +155,14 @@ export function FolderPicker({
                     }
                     active={row.item.path === selected}
                     aria-pressed={row.item.path === selected}
+                    disabled={!canPick(row.item.path)}
+                    rowClassName={
+                      canPick(row.item.path) ? undefined : "opacity-50 hover:bg-transparent"
+                    }
                     onClick={() => onSelect(seenPath(row.item))}
                     expand={
                       // Opened, a folder with no folders inside has nothing to show or hide.
-                      openAndEmpty(rows, virtualRow.index)
+                      openAndEmpty(rows, virtualRow.index) || !canPick(row.item.path)
                         ? undefined
                         : {
                             open: row.open,
