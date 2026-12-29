@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 
 /**
- * Ends the process `pid` and everything it started, on Windows only. `pid` must still be running:
- * Windows can't find the tree once its root is gone. Resolves when `taskkill` has finished, even if
- * it failed, so callers need their own fallback.
+ * On Windows, asks `taskkill` to end process `pid` and all its descendants. Call this while
+ * the root process is still running. Once it exits, Windows can't find the tree.
+ * The promise resolves even if `taskkill` fails, so callers need their own fallback.
  */
 export function endWindowsProcessTree(pid: number): Promise<void> {
   return new Promise((resolve) => {

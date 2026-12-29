@@ -41,12 +41,12 @@ const WINDOWS_KEEP = [
 ];
 
 /**
- * Point Git's home folder, global and system config, and external attribute and ignore files at
- * `/dev/null` to skip the user's and the system's settings. Git for Windows accepts `/dev/null`
- * too, but refuses Node's `devNull` there (`\\.\nul`) as a config file.
+ * To skip user and system settings, point Git's home folder, global and system config,
+ * and external attribute and ignore files at `/dev/null` on every platform.
+ * Git for Windows accepts this path but rejects Node's `devNull` (`\\.\nul`) as a config file.
  *
- * The history's own `config` and attributes still apply, and a `filter` or `diff.external` there
- * runs a program. The caller must make sure no other account can write the history.
+ * Git still reads the history's own `config` and attributes. A `filter` or `diff.external`
+ * can run a program. The caller must make sure no other account can write the history.
  */
 export const GIT_NULL_PATH = "/dev/null";
 
@@ -83,7 +83,7 @@ export function isolatedGitEnv(
 }
 
 /**
- * For every history command, `-c` overrides the repository's own `config` file.
+ * For each history command, these `-c` settings take precedence over the repository's `config`.
  * Git skips its ownership check for the history in `gitDir`.
  */
 export function isolatedGitConfigArgs(gitDir?: string): string[] {

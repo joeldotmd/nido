@@ -206,8 +206,8 @@ describe("the isolated Git runner", () => {
   });
 
   /**
-   * Starts a real command that holds the index lock while it waits for a slow helper. `gitId` is
-   * the PID Git reports for itself. On Windows that isn't the PID of the launcher on the `PATH`.
+   * A real Git command holds the index lock while it waits for a slow filter. Git's trace
+   * gives us its own PID (`gitId`), which differs from the Windows launcher's PID.
    */
   async function startSlowCommand(signal: AbortSignal) {
     const git = createGitRunner({ program });
@@ -253,7 +253,7 @@ describe("the isolated Git runner", () => {
     await waitFor("Git to end", () => !isRunning(gitId));
   });
 
-  // Windows ends Git without a signal it can handle, so its lock file stays.
+  // On Windows, `taskkill /F` gives Git no chance to remove its lock file.
   test.skipIf(process.platform === "win32")(
     "ends a cancelled command's helpers, and leaves no lock file",
     async () => {

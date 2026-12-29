@@ -75,7 +75,10 @@ export const DEFAULT_GIT_TIMEOUT_MS = 2 * 60_000;
 const STDERR_LIMIT = 64 * 1024;
 const KILL_GRACE_MS = 2_000;
 
-/** Signals Git's whole process group on Linux and macOS, and only the started program on Windows. */
+/**
+ * Signals Git's process group on Linux and macOS. On Windows this reaches only the
+ * process we started, so we use it as a fallback after `taskkill`.
+ */
 function stop(child: GitChild, signal: "SIGTERM" | "SIGKILL", platform: NodeJS.Platform): void {
   if (platform !== "win32" && child.pid !== undefined) {
     try {
@@ -91,11 +94,11 @@ function stop(child: GitChild, signal: "SIGTERM" | "SIGKILL", platform: NodeJS.P
 /**
  * Run all version history commands here to isolate them from the user's Git setup.
  * The runner ignores user, global and system config and inherited `GIT_*` variables.
- * It disables hooks, fsmonitor and signing, and turns `core.autocrlf` off. A `.gitattributes` file
- * in the work tree can still convert line endings.
+ * It disables hooks, fsmonitor, signing, and `core.autocrlf`. Rules in the work tree's
+ * `.gitattributes` can still convert line endings.
  *
- * This doesn't make a history that others can write safe: its own `config` can still run programs,
- * and Git's ownership check is off for it. The caller must make sure no other account can write it.
+ * The caller must make sure no other account can write the history. Git skips its ownership
+ * check for the history and can still run programs specified in the history's own `config`.
  */
 export function createGitRunner(options: {
   program: GitProgram;
@@ -140,7 +143,7 @@ export function createGitRunner(options: {
         let stderr = "";
         /** The first cancellation or timeout determines why the call rejects. */
         let stopReason: (() => unknown) | undefined;
-        /** On Windows, resolves once the process tree has been ended. */
+        /** On Windows, wait for `taskkill` to finish even if the launcher closes its pipes first. */
         let treeEnded: Promise<void> | undefined;
         let settled = false;
         let limitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -159,8 +162,8 @@ export function createGitRunner(options: {
           stopReason = reason;
           clearTimeout(limitTimer);
           if (platform === "win32") {
-            // `git.exe` on the `PATH` is usually a launcher that starts the real Git. Ending only
-            // the launcher would leave Git writing, so end the whole tree while its root runs.
+            // The `git.exe` on `PATH` usually launches Git as a child. Killing just the launcher
+            // can leave Git writing to the history. Stop the tree while the launcher still runs.
             const { pid, exitCode = null } = child;
             treeEnded =
               pid !== undefined && exitCode === null ? endWindowsTree(pid) : Promise.resolve();
