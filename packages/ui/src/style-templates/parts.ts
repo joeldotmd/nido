@@ -127,7 +127,8 @@ export const followedParts = {
     follows: ["cn-sidebar-menu-button", "cn-sidebar-menu-button-size-default"],
     properties: ["border-radius", "height", "font-size"],
   },
-  // A Settings section's row: the small row's height, with the text of every other sidebar row.
+  // Compare the height and corners of a Settings section with the small row in shadcn. The section
+  // uses `--sub-text` so its label stays smaller than the category name.
   "sidebar-row size=sm": {
     follows: ["cn-sidebar-menu-button", "cn-sidebar-menu-button-size-sm"],
     properties: ["border-radius", "height"],

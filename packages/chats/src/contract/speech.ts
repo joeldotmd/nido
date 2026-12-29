@@ -37,6 +37,16 @@ export const SpeechAnswerSchema = z.strictObject({
 });
 export type SpeechAnswer = z.infer<typeof SpeechAnswerSchema>;
 
+export const DictationIdSchema = z.uuid();
+
+/** The server returns the ID once the active model is ready. */
+export const DictationStartedSchema = z.strictObject({ id: DictationIdSchema });
+export type DictationStarted = z.infer<typeof DictationStartedSchema>;
+
+/** Only newly finalized text. An empty string means there's nothing new yet. */
+export const DictatedTextSchema = z.strictObject({ text: z.string().max(ChatsLimits.textChars) });
+export type DictatedText = z.infer<typeof DictatedTextSchema>;
+
 export const SpeechInstallStepSchema = z.strictObject({
   kind: z.literal("downloading"),
   bytes: CountSchema,

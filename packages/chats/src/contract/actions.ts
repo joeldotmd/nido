@@ -52,6 +52,7 @@ export const CHAT_ACTIONS = [
   { name: "speech install", ...AGENTS, reach: "computer", changes: true },
   { name: "speech install cancel", ...AGENTS, reach: "computer", changes: true },
   { name: "speech remove", ...AGENTS, reach: "computer", changes: true },
+  { name: "speech dictate", ...AGENTS },
 ] as const satisfies readonly ActionFacts[];
 
 export type ChatActionName = (typeof CHAT_ACTIONS)[number]["name"];

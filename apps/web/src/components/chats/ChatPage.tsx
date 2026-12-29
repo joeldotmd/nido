@@ -110,8 +110,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
   };
   // Loading only the newest rows can cut off the start of the oldest visible reply.
   // Hide Copy until row 0 is loaded. On a retry, that row belongs to the reply itself.
-  const startsLoaded = (turnId: string) =>
-    timeline?.items.some(({ id }) => id === `${turnId}:0`) ?? false;
+  const loadedIds = new Set(timeline?.items.map(({ id }) => id));
+  const startsLoaded = (turnId: string) => loadedIds.has(`${turnId}:0`);
   /** When a denied request ends the reply, its row names the agent that stopped it. */
   const denyStopped = (turnId: string) =>
     timeline?.items.some(
@@ -314,7 +314,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 text={startsLoaded(turn.id) ? text : null}
                 status={turn.status}
                 stopReason={turn.stopReason}
-                agentName={turnAgentName(turn.id)}
+                agentName={nameOf(turn.agent)}
                 explained={turn.status === "stopped" && denyStopped(turn.id)}
                 onRetry={
                   missing === null && last && canRetry(turn) ? () => retryReply(turn.id) : undefined

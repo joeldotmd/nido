@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { flushSync } from "react-dom";
 import { tabPart, useTabPart } from "../nido/tab-places";
 import { FOLLOW_MS, scrollPlaces } from "../nido/use-tab-scroll";
+import { readingPlace } from "./reading-place";
 
 const oldestRows = tabPart<string>();
 
@@ -67,26 +68,22 @@ export function useOlderMessages(
 }
 
 /**
- * Measure the first visible message or reply on both sides of a synchronous draw (`flushSync`)
- * so it stays at the same height on screen. If it disappears, keep the distance from the end.
+ * Draw synchronously (`flushSync`) so we can restore the anchor right away.
+ * If it's gone, keep the distance from the end.
  */
 export function keepPlace(scroller: HTMLElement | null, draw: () => void): void {
   if (!scroller) return draw();
-  const edge = scroller.getBoundingClientRect().top;
-  const topOf = (row: Element) => row.getBoundingClientRect().top;
-  const row = [...scroller.querySelectorAll("[data-row-id]")].find(
-    (each) => each.getBoundingClientRect().bottom > edge,
-  );
-  const before = row ? topOf(row) : 0;
-  const { scrollTop } = scroller;
-  const fromEnd = scroller.scrollHeight - scrollTop;
-  // Safari lacks scroll anchoring. Disable it elsewhere for this draw to avoid correcting twice.
+  const place = readingPlace(scroller);
+  const fromEnd = scroller.scrollHeight - scroller.scrollTop;
+  // Disable browser anchoring to avoid scrolling twice.
   scroller.style.overflowAnchor = "none";
+  place.hold();
   draw();
-  scroller.scrollTop = row?.isConnected
-    ? scrollTop + topOf(row) - before
-    : scroller.scrollHeight - fromEnd;
+  if (!place.keep()) {
+    scroller.scrollTop = scroller.scrollHeight - fromEnd;
+    place.hold();
+  }
   requestAnimationFrame(() => {
-    scroller.style.overflowAnchor = "";
+    if (!place.correcting) scroller.style.overflowAnchor = "";
   });
 }

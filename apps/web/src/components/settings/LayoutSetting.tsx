@@ -198,7 +198,7 @@ function PanelViewList({
         <ol
           ref={hold.column}
           aria-labelledby={labelId}
-          className="rounded-surface divide-y border-(length:--inset-border-width)"
+          className="rounded-card divide-y border-(length:--inset-border-width)"
         >
           {drawn.map((contextId) => {
             const context = contexts.find((each) => each.id === contextId);

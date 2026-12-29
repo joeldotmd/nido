@@ -20,6 +20,7 @@ const model = (id = "sample-model"): InstalledSpeechModel => ({
   id,
   entry: speechModels["parakeet-tdt-0.6b-v3"],
   folder: tmpdir(),
+  detector: "detector.onnx",
   runtimeFolder: tmpdir(),
   platformPackage: "sample-platform",
 });
@@ -38,6 +39,16 @@ function speech(options: Partial<SpeechProcessOptions> = {}): SpeechProcess {
 afterEach(async () => {
   await Promise.all(running.splice(0).map((each) => each.close()));
 });
+
+/** The first nonzero sample selects the response from the stand-in. */
+const clip = (kind: number) => new Uint8Array(new Int16Array(1_024).fill(kind).buffer);
+
+async function say(process: SpeechProcess, kind: number): Promise<string> {
+  const session = crypto.randomUUID();
+  await process.open(session);
+  await process.listen(session, clip(kind));
+  return (await process.finish(session)).text;
+}
 
 function alive(pid: number): boolean {
   try {
@@ -60,35 +71,35 @@ test("shares one process across concurrent starts and decodes clips in order", a
   const process = speech();
   await Promise.all([process.start(), process.start()]);
   const { pid } = process;
-  const texts = await Promise.all([
-    process.decode(Int16Array.of(3)),
-    process.decode(Int16Array.of(0, 0)),
-  ]);
-  expect(texts.map(({ text }) => text)).toEqual(["late", "2 samples"]);
+  expect(await Promise.all([say(process, 3), say(process, 9)])).toEqual(["late", "1024 samples"]);
   expect(process.pid).toBe(pid);
 });
 
 test("continues decoding after one clip fails", async () => {
   const process = speech();
-  const failed = await process.decode(Int16Array.of(2)).catch((error: unknown) => error);
+  const failed = await say(process, 2).catch((error: unknown) => error);
   expect(failed).toMatchObject({ kind: "failed" });
-  expect((await process.decode(Int16Array.of(0))).text).toBe("1 samples");
+  expect(await say(process, 9)).toBe("1024 samples");
 });
 
 test("rejects pending work after a crash and restarts for the next clip", async () => {
   const process = speech();
   await process.start();
   const { pid } = process;
-  const crashed = await process.decode(Int16Array.of(1)).catch((error: unknown) => error);
+  const other = crypto.randomUUID();
+  await process.open(other);
+  const crashed = await say(process, 1).catch((error: unknown) => error);
   expect(crashed).toMatchObject({ kind: "failed" });
-  expect((await process.decode(Int16Array.of(0))).text).toBe("1 samples");
+  const lost = await process.listen(other, clip(9)).catch((error: unknown) => error);
+  expect(lost).toMatchObject({ kind: "stopped" });
+  expect(await say(process, 9)).toBe("1024 samples");
   expect(process.pid).not.toBe(pid);
 });
 
 test("waits for decoding to finish before starting the idle timeout", async () => {
   const process = speech({ idleMs: 100 });
   // The simulated decode takes 300ms, longer than the 100ms idle timeout.
-  expect((await process.decode(Int16Array.of(3))).text).toBe("late");
+  expect(await say(process, 3)).toBe("late");
   const pid = process.pid!;
   await until(() => process.pid === null);
   expect(alive(pid)).toBe(false);
@@ -159,7 +170,7 @@ test("passes library paths to the child and excludes service tokens", async () =
   });
   process.env.SAMPLE_TOKEN = "secret";
   try {
-    const { text } = await speech().decode(Int16Array.of(4));
+    const text = await say(speech(), 4);
     expect(text).toContain("LD_LIBRARY_PATH");
     expect(text).not.toContain("SAMPLE_TOKEN");
   } finally {
@@ -180,10 +191,7 @@ test("kills the process on timeout and starts a new one for the next clip", asyn
   const process = speech({ answerMs: 2_000, log: (event) => events.push(event) });
   await process.start();
   const pid = process.pid!;
-  const stuck = await Promise.allSettled([
-    process.decode(Int16Array.of(5)),
-    process.decode(Int16Array.of(5)),
-  ]);
+  const stuck = await Promise.allSettled([say(process, 5), say(process, 5)]);
   expect(stuck).toMatchObject([
     { status: "rejected", reason: { kind: "failed" } },
     { status: "rejected", reason: { kind: "failed" } },
@@ -199,7 +207,7 @@ test("kills the process on timeout and starts a new one for the next clip", asyn
       signal: "SIGKILL",
     },
   ]);
-  expect((await process.decode(Int16Array.of(0))).text).toBe("1 samples");
+  expect(await say(process, 9)).toBe("1024 samples");
 });
 
 test("kills the process if loading the model times out", async () => {
@@ -214,15 +222,27 @@ test("logs the exit code on a crash and stays silent on a normal stop", async ()
   await process.start();
   await process.stop();
   expect(events).toEqual([]);
-  await process.decode(Int16Array.of(1)).catch(() => {});
+  await say(process, 1).catch(() => {});
   expect(events).toMatchObject([{ reason: "exited", code: 7, signal: null }]);
 });
 
-test("rejects clips longer than 60s before starting the process", async () => {
+test("returns text and timings at a pause and rejects a dropped session", async () => {
   const process = speech();
-  const refused = await process.decode(new Int16Array(960_001)).catch((error: unknown) => error);
-  expect(refused).toBeInstanceOf(RangeError);
-  expect(process.pid).toBeNull();
+  const session = "sample";
+  await process.open(session);
+  const quiet = new Uint8Array(32_000);
+  expect((await process.listen(session, clip(9))).text).toBe("");
+  const paused = await process.listen(session, quiet);
+  expect(paused).toMatchObject({ text: "1024 samples", modelId: "sample-model" });
+  expect(paused.decodes).toEqual([{ soundMs: 96, ms: expect.any(Number) }]);
+  expect(await process.finish(session)).toMatchObject({ text: "", decodes: [] });
+
+  await process.open("dropped");
+  await process.listen("dropped", clip(1));
+  await process.drop("dropped");
+  await process.drop("dropped");
+  const refused = await process.finish("dropped").catch((error: unknown) => error);
+  expect(refused).toMatchObject({ kind: "stopped" });
 });
 
 test.skipIf(process.platform === "win32")("sets the core file size limit to zero", async () => {
