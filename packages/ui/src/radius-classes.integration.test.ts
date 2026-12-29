@@ -313,11 +313,6 @@ const notFixedYet: Allowed[] = [
   },
   {
     file: globals,
-    found: "border-radius: 24px",
-    why: "Highlight around a block that already has rounded corners.",
-  },
-  {
-    file: globals,
     found: "border-radius: 9999px",
     times: 2,
     why: "Conflict tag, code language button, and callout type button.",

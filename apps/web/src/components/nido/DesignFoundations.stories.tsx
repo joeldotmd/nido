@@ -137,7 +137,7 @@ const roundnessPresets = [
   },
   {
     label: "Hybrid Soft (default)",
-    values: ["9999px", "9999px", "50%", "26px", "28px", "21px"],
+    values: ["9999px", "9999px", "50%", "26px", "26px", "18px"],
     description:
       "Approved default: pill controls and opened tabs, circle icon buttons, very soft surfaces.",
   },
