@@ -287,9 +287,11 @@ test("ends the child process even if the caller stops at the summary", async () 
 
 test("returns on timeout even if the file never opens", async () => {
   await write("a.txt", "hit");
-  const openFile = () => new Promise<never>(() => undefined);
-  const { summary } = await run("hit", { openFile, maxTimeMs: 50 });
+  const drive = Promise.withResolvers<never>();
+  const { summary } = await run("hit", { openFile: () => drive.promise, maxTimeMs: 50 });
   expect(summary).toMatchObject({ searchedFiles: 0, cutBy: ["time"] });
+  // Leaving this read pending would tie up a shared read slot and could hang other tests.
+  drive.reject(Object.assign(new Error("The drive is gone."), { code: "EIO" }));
 });
 
 describe("slow regular expressions", () => {
