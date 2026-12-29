@@ -7,4 +7,5 @@ export {
 } from "./define-action.js";
 export { inspectAction } from "./inspect-action.js";
 export { listAction } from "./list-action.js";
+export { readAction } from "./read-action.js";
 export { treeAction } from "./tree-action.js";

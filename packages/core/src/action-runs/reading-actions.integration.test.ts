@@ -3,12 +3,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { z } from "zod";
-import type { ContentTreeEvent } from "../content/types.js";
+import { moveToTrash } from "../content/trash.js";
+import { ContentInspectError, type ContentTreeEvent } from "../content/types.js";
 import { buildSampleHome } from "../testing/sample-home.js";
 import type { NestActionContext } from "./context.js";
 import { ActionInputError, runAction, type Action } from "./define-action.js";
 import { inspectAction } from "./inspect-action.js";
 import { listAction } from "./list-action.js";
+import { readAction } from "./read-action.js";
 import { treeAction } from "./tree-action.js";
 
 let dir = "";
@@ -19,7 +21,11 @@ beforeAll(async () => {
   const home = await buildSampleHome(dir, { variant: "demo" });
   const nestRoot = home.nests[0]!.path;
   await writeFile(join(nestRoot, "resources/broken.nido-ref"), "schema: nido.reference.v1\n");
-  context = { folder: nestRoot, nestRoot };
+  for (const text of ["first\n", "second\n"]) {
+    await writeFile(join(nestRoot, "inbox/draft.txt"), text);
+    await moveToTrash(nestRoot, "inbox/draft.txt", { authority: "local-cli" });
+  }
+  context = { folder: nestRoot, nestRoot, trashRetention: "30-days" };
 }, 30_000);
 
 afterAll(async () => {
@@ -57,6 +63,33 @@ describe("action answers match their schemas", () => {
     "code/app",
   ])("inspect %s", async (path) => {
     expect((await answer(inspectAction, { path })).path).toBe(path);
+  });
+
+  test.each([
+    ["resources/samples", "container"],
+    ["areas/health", "page"],
+    ["resources/broken-metadata", "page"],
+    ["inbox/quick-note.md", "page"],
+    ["resources/samples/notes.txt", "file"],
+    ["resources/samples/sample.png", "file"],
+    ["resources/health.nido-ref", "reference"],
+  ])("read %s", async (path, kind) => {
+    expect<string>((await answer(readAction, { path })).kind).toBe(kind);
+  });
+});
+
+describe("read", () => {
+  test("looks in the trash only with the Nest's top folder", async () => {
+    const input = { path: "inbox/draft.txt" };
+    const trashed = await answer(readAction, input);
+    expect(trashed).toMatchObject({ kind: "file", content: { text: "second\n" } });
+    expect(trashed.trash?.path).toBe("inbox/draft.txt");
+    expect(trashed.trashedAtPath).toHaveLength(1);
+
+    const outsideNest = runAction(readAction, input, { folder: context.folder });
+    const error = await outsideNest.catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ContentInspectError);
+    expect(error).toMatchObject({ code: "not-found" });
   });
 });
 

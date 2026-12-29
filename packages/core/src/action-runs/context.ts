@@ -4,6 +4,7 @@ import type { HiddenRules } from "../content/hidden-rules.js";
 import type { PageFolders } from "../content/page-folders.js";
 import type { PageHeadCache } from "../content/page-head-cache.js";
 import type { ContentTreeEvent } from "../content/types.js";
+import type { TrashRetention } from "../settings/setting-choices.js";
 
 export type KeptLists = {
   catalog: () => Promise<NestCatalog>;
@@ -22,6 +23,7 @@ export type ActionContext = {
   nestRoot?: string;
   hidden?: HiddenRules;
   sortOrder?: SortOrder;
+  trashRetention?: TrashRetention;
   /** Pass the lists the client keeps so the action doesn't read them again. */
   keptLists?: KeptLists;
   /** Receives each entry as `tree` finds it, then the summary. */

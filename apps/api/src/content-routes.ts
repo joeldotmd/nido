@@ -2,7 +2,7 @@ import {
   DEFAULT_HIDDEN_RULES,
   inspectAction,
   listAction,
-  readContentOrTrashed,
+  readAction,
   runAction,
   treeAction,
   type ActionContext,
@@ -113,10 +113,15 @@ export async function registerContentRoutes(
     },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) =>
-        readContentOrTrashed(nest.rootPath, contentPath(request.query), {
-          nestRoot: nest.rootPath,
-          retention: await readTrashRetention(options.homePath),
-        }),
+        runAction(
+          readAction,
+          { path: contentPath(request.query) },
+          {
+            folder: nest.rootPath,
+            nestRoot: nest.rootPath,
+            trashRetention: await readTrashRetention(options.homePath),
+          },
+        ),
       ),
   );
 }
