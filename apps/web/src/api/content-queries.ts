@@ -19,6 +19,7 @@ import type {
   PageSaveAnswer,
   PageSaveBody,
 } from "@nido/core/content-contract";
+import { keepPosition, markPosition, positionOf } from "./answer-positions";
 import { ApiError, apiGet, apiGetLabelled, apiSend, type Labelled } from "./api-client";
 import { isPathRefusal, markRead, readingOf } from "./readings";
 import {
@@ -154,12 +155,13 @@ function markEach(answer: ItemsById): ItemsById {
  * copy the outer object so previews render again and see the new reading. Reuse the items inside.
  */
 export const keepReadings = (old: unknown, next: unknown) => {
-  const shared = replaceEqualDeep(old, next);
+  const shared = keepPosition(old, next);
   const seen = readingOf(next as object);
   const renewed =
     shared === old && typeof old === "object" && old !== null && readingOf(old) !== seen;
   if (!renewed) return markRead(shared, seen);
-  return markRead(Array.isArray(shared) ? [...shared] : { ...(shared as object) }, seen);
+  const copy = Array.isArray(shared) ? [...shared] : { ...(shared as object) };
+  return markPosition(markRead(copy, seen), positionOf(next));
 };
 
 /** A folder's listing, for `useFolder` and for the sidebar's `useQueries` over its open folders. */
@@ -464,7 +466,7 @@ export function pageDocumentQuery(
     // A changed read is kept as the document before with its changed parts: that's the document
     // the read was for.
     structuralSharing: (before: unknown, read: unknown) => {
-      const kept = replaceEqualDeep(before, read);
+      const kept = keepPosition(before, read);
       if (isPageDocument(read) && isPageDocument(kept) && readFor.has(read)) {
         readFor.set(kept, readFor.get(read)!);
       }
@@ -474,7 +476,8 @@ export function pageDocumentQuery(
       // Moved to another folder, its links go from there: it's read in full.
       const before = readBeforeMove();
       const renamed = before && parentPath(before.path) === parentPath(path) ? before : undefined;
-      const held = queryClient.getQueryData<PageDocument>(queryKey) ?? renamed?.document;
+      const own = queryClient.getQueryData<PageDocument>(queryKey);
+      const held = own ?? renamed?.document;
       if (!held) {
         return answer(
           await apiGet(
@@ -488,9 +491,13 @@ export function pageDocumentQuery(
       const read = await apiGet(nestPath(nestId, "/items/document", query), isPageDocumentRead, {
         signal,
       });
-      if (isPageDocumentUnchanged(read)) return answer(held);
-      const own = id !== null && held.pageId === id;
-      if (own && read.pageId !== null && read.pageId !== id) throw new AnotherPageAtPath();
+      if (isPageDocumentUnchanged(read)) {
+        // Only update the position for this path. The read tells us nothing about the document now
+        // at the old path.
+        return answer(own ? markPosition(own, positionOf(read)) : held);
+      }
+      const sameId = id !== null && held.pageId === id;
+      if (sameId && read.pageId !== null && read.pageId !== id) throw new AnotherPageAtPath();
       return answer(read);
     },
   });

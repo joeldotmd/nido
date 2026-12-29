@@ -139,6 +139,32 @@ export const Appearance: Story = {
   },
 };
 
+/** Choosing a section scrolls the page and leaves the Settings title in place. */
+export const SectionChosen: Story = {
+  play: async () => {
+    const dialog = within(document.body).getByRole("dialog", { name: "Settings" });
+    const nav = within(dialog).getByRole("navigation", { name: "Settings categories" });
+    await userEvent.click(within(nav).getByRole("button", { name: "Appearance" }));
+    const title = await within(dialog).findByRole("heading", { name: "Appearance" });
+    for (const name of ["Theme", "Icons"]) {
+      await userEvent.click(await within(nav).findByRole("button", { name }));
+      const heading = within(dialog).getByRole("heading", { name });
+      await expect(heading).toContainElement(document.activeElement as HTMLElement);
+      // Wait for smooth scrolling to bring the heading near the top of the page.
+      await waitFor(() => {
+        const page = heading.closest(".overflow-y-auto")!;
+        const below = heading.getBoundingClientRect().top - page.getBoundingClientRect().top;
+        expect(below).toBeGreaterThan(-8);
+        expect(below).toBeLessThan(32);
+      });
+      await expect(dialog.scrollTop).toBe(0);
+      await expect(title.getBoundingClientRect().top).toBeGreaterThan(
+        dialog.getBoundingClientRect().top,
+      );
+    }
+  },
+};
+
 /**
  * Appearance → Style, scrolled to Size under the style template cards. Size is set to the size the
  * page is drawn at (Storybook's Size switch).

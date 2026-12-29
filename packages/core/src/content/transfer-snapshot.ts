@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { join, posix, sep } from "node:path";
+import { fileLockPath, fileLockTakeoverPath } from "../filesystem/file-lock.js";
 import { hashFile } from "./transfer-filesystem.js";
 import type {
   ContentTransferSnapshot,
@@ -136,6 +137,9 @@ export function snapshotsEqual(a: ContentTransferSnapshot, b: ContentTransferSna
 /**
  * Whether what's at `absolutePath` is the snapshot. The files named in `edited`, by their snapshot
  * paths, may hold other bytes: a move's link step edits them.
+ *
+ * Ignore lock and takeover files for edited paths in both snapshots. Editing a file can remove a
+ * stale lock that came with the folder.
  */
 export async function verifySnapshotAt(
   fs: TransferFileSystem,
@@ -148,7 +152,12 @@ export async function verifySnapshotAt(
     if (edited.size === 0) return snapshotsEqual(found, expected);
     const shape = (entry: TransferSnapshotEntry) =>
       entry.kind === "file" && edited.has(entry.path) ? { path: entry.path, kind: "file" } : entry;
-    return JSON.stringify(found.entries.map(shape)) === JSON.stringify(expected.entries.map(shape));
+    const locks = new Set(
+      [...edited].flatMap((path) => [fileLockPath(path), fileLockTakeoverPath(path)]),
+    );
+    const comparable = (entries: TransferSnapshotEntry[]) =>
+      JSON.stringify(entries.filter((entry) => !locks.has(entry.path)).map(shape));
+    return comparable(found.entries) === comparable(expected.entries);
   } catch {
     return false;
   }

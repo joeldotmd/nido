@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { keepPosition } from "./answer-positions";
 import { ApiError, NOT_SIGNED_IN } from "./api-client";
 
 const MAX_RETRIES = 2;
@@ -17,7 +18,12 @@ export function retryQuietly(failureCount: number, error: unknown): boolean {
 export function createNidoQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
-      queries: { staleTime: Infinity, refetchOnWindowFocus: false, retry: retryQuietly },
+      queries: {
+        staleTime: Infinity,
+        refetchOnWindowFocus: false,
+        retry: retryQuietly,
+        structuralSharing: keepPosition,
+      },
     },
   });
 }

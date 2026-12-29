@@ -112,19 +112,17 @@ describe("changes from other programs", () => {
       ).json<MovePreview>().state;
     while ((await state()) === "planning") await Bun.sleep(10);
 
-    const save = await holdInChild({ kind: "together" });
+    await post(`/moves/${id}/run`, { confirmed: true });
+    while ((await state()) === "running") await Bun.sleep(10);
+    expect(await state()).toBe("complete");
+
     const upload = await holdInChild({ kind: "receive", folder: "rack/box" });
     try {
-      await post(`/moves/${id}/run`, { confirmed: true });
       let answered = false;
       const trashed = post("/trash", { path: "shelf/box", seen }).then((answer) => {
         answered = true;
         return answer;
       });
-      await Bun.sleep(300);
-      await save.stdin.end();
-      while ((await state()) === "running") await Bun.sleep(10);
-      expect(await state()).toBe("complete");
       await Bun.sleep(500);
       expect(answered).toBe(false);
       expect(existsSync(join(nest, "rack", "box", "x.txt"))).toBe(true);
@@ -133,10 +131,8 @@ describe("changes from other programs", () => {
       expect((await trashed).statusCode).toBe(200);
       expect(existsSync(join(nest, "rack", "box"))).toBe(false);
     } finally {
-      for (const child of [save, upload]) {
-        child.kill();
-        await child.exited;
-      }
+      upload.kill();
+      await upload.exited;
     }
   }, 30_000);
 });

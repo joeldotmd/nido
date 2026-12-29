@@ -55,6 +55,23 @@ describe("GET /v1/nests/:nestId/events", () => {
     await stream.readToEnd();
   });
 
+  test("advances the position when the watcher starts and returns at least that position on the next read", async () => {
+    const read = async () =>
+      (await app.inject({ method: "GET", url: `/v1/nests/${nest.id}/items?path=.` })).headers[
+        "nido-change-position"
+      ];
+    const before = await read();
+    const base = await listenLocally(app);
+    const stream = await openEventStream(`${base}/v1/nests/${nest.id}/events`);
+    const started = await stream.readUntil("event: start");
+    const position = /"position":"([^"]+)"/.exec(started)?.[1];
+    const count = (at: unknown) => Number(String(at).split(":")[1]);
+    expect(position).toBeString();
+    expect(count(before)).toBeLessThan(count(position));
+    expect(count(await read())).toBeGreaterThanOrEqual(count(position));
+    expect(String(before).split(":")[0]).toBe(position!.split(":")[0]!);
+  });
+
   test("is 404 for an unknown Nest and refuses a host that isn't local", async () => {
     const unknown = await app.inject({ method: "GET", url: "/v1/nests/no-such-nest/events" });
     expect(unknown.statusCode).toBe(404);

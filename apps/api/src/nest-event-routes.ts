@@ -10,6 +10,7 @@ type NestEventRoutesOptions = {
 /**
  * `GET /v1/nests/:nestId/events`: the Nest's changes on disk as `change` events. A browser that
  * reconnects resumes after its `Last-Event-ID`, or gets a `reset` when changes may have been missed.
+ * Without `Last-Event-ID`, the stream sends `start` with the latest position for this Nest.
  */
 export async function registerNestEventRoutes(
   app: FastifyInstance,

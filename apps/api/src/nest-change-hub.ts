@@ -37,6 +37,8 @@ export type NestChangeHub = {
    * that started before the watcher was ready.
    */
   position(): number;
+  /** Returns the current counter as an event ID that identifies the API process. */
+  label(): string;
   /** Ends every stream and closes every watcher, including those still starting. */
   close(): void;
 };
@@ -59,6 +61,8 @@ const DEFAULT_BUFFER_SIZE = 500;
 /**
  * One change watcher per Nest, shared by its streams and closed with the last. Event IDs are
  * `<process>:<sequence>`, so an ID from before a restart, or older than the buffer, gets `reset`.
+ * Once the watcher is ready, a new stream sends the latest position for this Nest in `start`. Reads
+ * that began at or after that position already cover the gap before live updates began.
  */
 export function createNestChangeHub(options: NestChangeHubOptions = {}): NestChangeHub {
   const bufferSize = options.bufferSize ?? DEFAULT_BUFFER_SIZE;
@@ -138,17 +142,23 @@ export function createNestChangeHub(options: NestChangeHubOptions = {}): NestCha
         // Its last stream may have ended while this one waited.
       } while (channel.closed);
 
-      const stream = openServerSentEvents(reply, { id: eventId(channel.state.generation) });
+      const position = eventId(channel.state.generation);
+      // Send the first event ID with `start`. If the connection drops sooner, the browser
+      // reconnects without an ID and still receives `start`.
+      const stream = openServerSentEvents(reply, lastEventId === undefined ? {} : { id: position });
       channel.streams.add(stream);
       stream.onClose(() => {
         channel.streams.delete(stream);
         if (channel.streams.size === 0) closeChannel(nest.id, channel);
       });
 
-      if (lastEventId === undefined) return;
+      if (lastEventId === undefined) {
+        stream.send("start", { position }, position);
+        return;
+      }
       const from = resumableFrom(channel, lastEventId);
       if (from === null) {
-        stream.send("change", { type: "reset" }, eventId(channel.state.generation));
+        stream.send("change", { type: "reset" }, position);
         return;
       }
       for (const { sequence: at, event } of channel.buffer) {
@@ -161,6 +171,9 @@ export function createNestChangeHub(options: NestChangeHubOptions = {}): NestCha
     },
     position() {
       return sequence;
+    },
+    label() {
+      return eventId(sequence);
     },
     close() {
       hubClosed = true;
