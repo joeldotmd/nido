@@ -56,13 +56,13 @@ export function registerChatsSpeechRoutes(
 
   const dictations = "/v1/chats/speech/dictations";
 
-  app.post(dictations, routeAction("chats.change"), async (_request, reply) =>
+  app.post(dictations, async (_request, reply) =>
     pass(reply, () => chats.send("POST", dictations), DictationStartedSchema),
   );
 
   app.post(
     `${dictations}/:id/sound`,
-    { ...routeAction("chats.change"), bodyLimit: ChatsLimits.speechSoundBytes },
+    { bodyLimit: ChatsLimits.speechSoundBytes },
     async (request, reply) => {
       const params = checked(DictationParamsSchema, request.params, reply);
       const body = params && byteBody(request, reply, ChatsLimits.speechSoundBytes);
@@ -72,14 +72,14 @@ export function registerChatsSpeechRoutes(
     },
   );
 
-  app.post(`${dictations}/:id/finish`, routeAction("chats.change"), async (request, reply) => {
+  app.post(`${dictations}/:id/finish`, async (request, reply) => {
     const params = checked(DictationParamsSchema, request.params, reply);
     if (!params) return reply;
     const path = `${dictations}/${params.id}/finish`;
     return pass(reply, () => chats.send("POST", path), DictatedTextSchema);
   });
 
-  app.delete(`${dictations}/:id`, routeAction("chats.change"), async (request, reply) => {
+  app.delete(`${dictations}/:id`, async (request, reply) => {
     const params = checked(DictationParamsSchema, request.params, reply);
     if (!params) return reply;
     return pass(
