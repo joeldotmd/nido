@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import {
   daemonHealthPath,
   fileErrorCode,
+  unfinishedChangesPath,
   writeTextFileAtomic,
   type DaemonHealth,
 } from "@nido/core";
@@ -55,6 +56,16 @@ export async function removeStaleDaemonHealthTemps(
 
 export async function clearDaemonHealth(stateFolder: string): Promise<void> {
   await rm(daemonHealthPath(stateFolder), { force: true });
+}
+
+/** Marks that a stop left changes unrecorded. */
+export async function writeUnfinishedChanges(stateFolder: string, at: Date): Promise<void> {
+  const mark = { schema: "nido.daemon-unfinished-changes.v1", at: at.toISOString() };
+  await writeTextFileAtomic(unfinishedChangesPath(stateFolder), `${JSON.stringify(mark)}\n`);
+}
+
+export async function clearUnfinishedChanges(stateFolder: string): Promise<void> {
+  await rm(unfinishedChangesPath(stateFolder), { force: true });
 }
 
 /** Asks a monitor to stop: the one using `stateFolder`, or an older one at its old stop request path. */

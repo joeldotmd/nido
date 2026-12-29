@@ -20,6 +20,12 @@ import { startedAfter } from "./process-start.js";
 export const CHATS_TURNS_WAIT_MS = 10_000;
 
 /**
+ * How long a stopping monitor works on changes it hasn't recorded, for all Nests together. It runs
+ * alongside the wait for the Chats service, so `stopLockHolder` has time for both.
+ */
+export const FINISH_CHANGES_MS = 10_000;
+
+/**
  * The monitor didn't start or stop in time. Its message is complete ("Unable to start the
  * background monitor within 5 seconds."), so callers show it as is.
  */
@@ -55,8 +61,8 @@ export function stateIn(homePath: string, folder: string): Promise<DaemonState> 
  * that doesn't answer its stop request within `timeoutMs` (5s) gets SIGTERM, then SIGKILL, each
  * with the same wait, once its process is confirmed to be that monitor. One whose status says it's
  * stopping gets `CHATS_TURNS_WAIT_MS` more, since it first gives the Chats service's running turns
- * that long. When the process ID went to another program after the monitor crashed, its status and
- * lock are only cleared.
+ * that long, and meanwhile finishes its waiting changes (`FINISH_CHANGES_MS`). When the process ID
+ * went to another program after the monitor crashed, its status and lock are only cleared.
  */
 export async function stopLockHolder(
   homePath: string,

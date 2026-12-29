@@ -1,9 +1,11 @@
-import { watch, type FSWatcher } from "node:fs";
+import { existsSync, watch, type FSWatcher } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
   createChangeStamps,
   DAEMON_HEARTBEAT_MS,
   daemonStateFolder,
+  fileErrorCode,
   loadRegisteredNests,
   noDaemonStateFolderMessage,
   purgeExpiredTrash,
@@ -15,6 +17,7 @@ import {
   type DirectoryWatchSet,
   type NidoCopy,
   type RegisteredNest,
+  unfinishedChangesPath,
 } from "@nido/core";
 import pkg from "../package.json";
 import {
@@ -27,10 +30,13 @@ import { acquireDaemonLock } from "./lock.js";
 import {
   clearDaemonHealth,
   clearDaemonStopRequest,
+  clearUnfinishedChanges,
   consumeDaemonStopRequest,
   removeStaleDaemonHealthTemps,
   writeDaemonHealth,
+  writeUnfinishedChanges,
 } from "./health.js";
+import { FINISH_CHANGES_MS } from "./stop.js";
 
 export type DaemonRuntimeOptions = {
   homePath: string;
@@ -42,6 +48,8 @@ export type DaemonRuntimeOptions = {
   trashPurgeIntervalMs?: number;
   /** How often it rewrites its status while it runs (5s). */
   heartbeatMs?: number;
+  /** How long a stop works on waiting changes, for all Nests together (10s). */
+  finishChangesMs?: number;
   now?: () => Date;
   onReady?: () => void;
   /** Sets up a Nest's watcher: Core's `watchDirectoryTree`. Tests wrap it. */
@@ -99,10 +107,12 @@ export async function runDaemon(options: DaemonRuntimeOptions): Promise<void> {
  * stop request, signal or `yieldWhen`, hand it to the next monitor if `handsOverChatsService`
  * allows it. Otherwise stop it.
  *
- * Once shutdown starts, the monitor opens no new watchers, starts no new refreshes and stops
- * writing "running". The stop handler drops changes still waiting for the debounce timer and
- * doesn't wait for active refreshes. The next startup catches up. The monitor clears its status and
- * releases the lock before returning.
+ * Once shutdown starts, the monitor opens no new watchers and stops writing "running". It waits for
+ * active refreshes and refreshes each Nest with a waiting change once more, for up to
+ * `finishChangesMs` (10s) in total and while the Chats service stops. What it can't finish is marked
+ * in `unfinished-changes.json`, and the next startup catches up and removes the mark. The monitor
+ * clears its status and releases the lock before returning. A second SIGINT or SIGTERM ends the
+ * process without waiting.
  */
 export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> {
   const debounceMs = options.debounceMs ?? 250;
@@ -117,8 +127,15 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   // Best effort: a temp file it can't remove shouldn't stop the monitor.
   await removeStaleDaemonHealthTemps(stateFolder).catch(() => undefined);
   const startedAt = now().toISOString();
+  /** An earlier stop left changes, and this monitor's startup refresh hasn't covered them yet. */
+  let leftOver = existsSync(unfinishedChangesPath(stateFolder));
+  /** The removal of that mark. A stop waits for it, so it can't remove the stop's own mark. */
+  let markRemoved = Promise.resolve();
   const nestHealth = new Map<string, DaemonHealth["nests"][number]>();
-  /** When each Nest's watcher last signalled, so a refresh knows whether it covered the change. */
+  /**
+   * When each Nest's watcher last signalled, so a refresh knows whether it covered the change. A
+   * refresh that did removes the entry, so a Nest listed here has a change waiting.
+   */
   const lastSignal = new Map<string, number>();
   const watchSets = new Map<string, DirectoryWatchSet>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -187,7 +204,9 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     };
     // A signal that came after this refresh started may not be in it, and a Nest that isn't
     // watched yet can still miss a change: either way it stays pending.
-    if ((lastSignal.get(nest.id) ?? 0) < started && watchSets.has(nest.id)) settle(entry, written);
+    const covered = (lastSignal.get(nest.id) ?? 0) < started;
+    if (covered) lastSignal.delete(nest.id);
+    if (covered && watchSets.has(nest.id)) settle(entry, written);
     nestHealth.set(nest.id, entry);
     // The catalog is already saved, so a watcher failure doesn't invalidate this refresh.
     // The next refresh tries again.
@@ -247,6 +266,8 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     // The first signal marks the Nest pending; a burst keeps the first time.
     const entry = nestHealth.get(nest.id);
     if (entry && entry.pendingSince === undefined) entry.pendingSince = signalled.toISOString();
+    // The stop refreshes the Nest itself.
+    if (stopping) return;
     const existing = timers.get(nest.id);
     if (existing) clearTimeout(existing);
     timers.set(
@@ -349,6 +370,66 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     }, debounceMs);
   };
 
+  /**
+   * Waits for active refreshes, then refreshes each Nest that still has a change waiting. False when
+   * one of them failed. A Nest that left `home.json`, or whose folder is gone, has nothing to record.
+   */
+  const finishChanges = async (timeUp: () => boolean): Promise<boolean> => {
+    const nests = await loadRegisteredNests(options.homePath);
+    const finished = await Promise.all(
+      nests.map(async (nest) => {
+        await queues.get(nest.id)?.catch(() => undefined);
+        if (!lastSignal.has(nest.id)) return true;
+        if (timeUp()) return false;
+        try {
+          await stat(nest.rootPath);
+          // Not through the queue, which starts nothing once stopping.
+          await refreshOne(nest, "daemon");
+          return true;
+        } catch (error) {
+          return fileErrorCode(error) === "ENOENT" && !existsSync(nest.rootPath);
+        }
+      }),
+    );
+    return finished.every(Boolean);
+  };
+
+  /**
+   * Gives `finishChanges` its time. The mark is written first and removed once everything is
+   * recorded, so it's also there when the process is ended meanwhile.
+   */
+  const finishChangesInTime = async () => {
+    if (queues.size === 0 && lastSignal.size === 0) return;
+    await markRemoved;
+    await writeUnfinishedChanges(stateFolder, now()).catch(() => undefined);
+    let timeUp = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finished = await Promise.race([
+      finishChanges(() => timeUp).catch(() => false),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => {
+          timeUp = true;
+          resolve(false);
+        }, options.finishChangesMs ?? FINISH_CHANGES_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (finished && !leftOver) await clearUnfinishedChanges(stateFolder).catch(() => undefined);
+  };
+
+  const stopChats = async () => {
+    if (!chats) return;
+    const handOver =
+      end !== undefined && (await options.handsOverChatsService?.(end).catch(() => false));
+    await (handOver ? chats.handOver() : chats.stop()).catch(() => undefined);
+  };
+
+  const letGo = async () => {
+    await healthWrites;
+    await clearDaemonHealth(stateFolder).catch(() => undefined);
+    await releaseLock().catch(() => undefined);
+  };
+
   // Every caller gets the first stop's promise: a signal starts it without waiting, and the
   // `finally` below must still wait for it to clear the status before the process exits.
   let stopDone: Promise<void> | undefined;
@@ -363,25 +444,26 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     registryTimer = undefined;
     registryWatcher?.close();
     registryWatcher = undefined;
+    // Before any waiting: `stopLockHolder` gives a monitor more time only once it says "stopping".
+    await writeHealth("stopping").catch(() => undefined);
+    // Closed only now, so a change made just before the stop can still signal during that write.
     for (const watcher of watchSets.values()) watcher.close();
     watchSets.clear();
-    await writeHealth("stopping").catch(() => undefined);
-    if (chats) {
-      const handOver =
-        end !== undefined && (await options.handsOverChatsService?.(end).catch(() => false));
-      await (handOver ? chats.handOver() : chats.stop()).catch(() => undefined);
-    }
-    await clearDaemonHealth(stateFolder).catch(() => undefined);
-    await releaseLock().catch(() => undefined);
+    await Promise.all([finishChangesInTime(), stopChats()]);
+    await letGo();
   };
 
   let end: MonitorEnd | undefined;
   const onSignal = () => {
+    if (stopping) {
+      void letGo().finally(() => process.exit(0));
+      return;
+    }
     end ??= "signal";
     void stop();
   };
-  process.once("SIGINT", onSignal);
-  process.once("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
 
   let poll: ReturnType<typeof setInterval> | undefined;
   let interval: ReturnType<typeof setInterval> | undefined;
@@ -435,6 +517,8 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     await registryStamps.seed(nidoPath);
     await refreshRegistry("startup");
     if (!stopping) {
+      leftOver = false;
+      markRemoved = clearUnfinishedChanges(stateFolder).catch(() => undefined);
       void purgeTrash().catch(() => undefined);
       options.onReady?.();
       interval = setInterval(() => {

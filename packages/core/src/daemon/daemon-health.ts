@@ -105,6 +105,14 @@ export function daemonHealthPath(stateFolder: string): string {
   return join(stateFolder, "status.json");
 }
 
+/**
+ * Its presence in the monitor's state folder means the last stop left changes unrecorded. The status
+ * can't say so: it goes at the stop, since a missing status means "stopped".
+ */
+export function unfinishedChangesPath(stateFolder: string): string {
+  return join(stateFolder, "unfinished-changes.json");
+}
+
 // Windows answers EPERM, not ENOENT, while a stopping monitor deletes its status. The delete takes
 // milliseconds, so retry up to four times over 150ms. An EPERM that lasts longer, or comes from
 // another system, is a real permission problem.
