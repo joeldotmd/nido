@@ -10,10 +10,10 @@ import {
   type BrowserSession,
 } from "./access-state.js";
 import { createCodeTries, TRIES_PAUSE_MS } from "./code-tries.js";
-import { usePairing, type PairingProof } from "./pairing.js";
+import { createPairingFrom, usePairing, type NewPairing, type PairingProof } from "./pairing.js";
 import { isProgramKey, proveProgramKey, readProgramKey } from "./program-key.js";
 
-export const SESSION_UNUSED_LIMIT_MS = 30 * 24 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
 const SAVE_USE_AFTER_MS = 60_000;
 const RENEW_COOKIE_AFTER_MS = 24 * 60 * 60_000;
 const RECORDED_TRIES_PER_HOUR = 10;
@@ -43,11 +43,25 @@ export type Access = {
   signedInIds(): Promise<ReadonlySet<string>>;
   isProgramKey(given: string): Promise<boolean>;
   proveProgramKey(challenge: string): Promise<string>;
+  devices(): Promise<SignedInDevice[]>;
+  signOut(id: string): Promise<boolean>;
+  setUnusedLimit(days: number | null): Promise<void>;
+  /** Returns null if sign-out removed the requesting session first. */
+  pair(madeBy: string): Promise<NewPairing | null>;
+  pairingStatus(id: string): Promise<PairingStatus>;
+  endPairing(id: string): Promise<void>;
   saveUses(): Promise<void>;
 };
 
-const usedRecently = (lastUsedAt: number, now: number) =>
-  now - lastUsedAt < SESSION_UNUSED_LIMIT_MS;
+export type SignedInDevice = { id: string; browser: string; lastUsedAt: number };
+
+export type PairingStatus =
+  | { status: "waiting"; codeWorks: boolean }
+  | { status: "ended" }
+  | { status: "used"; browser: string };
+
+const usedRecently = (lastUsedAt: number, now: number, limitMs: number | null) =>
+  limitMs === null || now - lastUsedAt < limitMs;
 
 /** Checks for an unexpired session on disk without extending its lifetime. */
 export async function hasSignedInBrowser(
@@ -55,7 +69,9 @@ export async function hasSignedInBrowser(
   now: number = Date.now(),
 ): Promise<boolean> {
   const { state } = await readAccessState(folder);
-  return state.sessions.some((session) => usedRecently(session.lastUsedAt, now));
+  return state.sessions.some((session) =>
+    usedRecently(session.lastUsedAt, now, state.unusedLimitMs),
+  );
 }
 
 /** The most recently used origin whose hostname the owner still trusts, if any. */
@@ -80,6 +96,9 @@ export async function openAccess(
   const uses = new Map<string, number>();
   let kept: { stamp: string; state: AccessState } | null = null;
   let recorded = { since: 0, count: 0 };
+
+  let chosenLimit: { ms: number | null } | null = null;
+  const limitIn = (state: AccessState) => (chosenLimit ? chosenLimit.ms : state.unusedLimitMs);
 
   const lastUse = (session: BrowserSession) =>
     Math.max(session.lastUsedAt, uses.get(session.id) ?? 0);
@@ -117,7 +136,10 @@ export async function openAccess(
         session.lastUsedAt = lastUse(session);
         if (renewed.delete(session.id)) session.cookieSentAt = now();
       }
-      state.sessions = state.sessions.filter(({ lastUsedAt }) => usedRecently(lastUsedAt, now()));
+      state.unusedLimitMs = limitIn(state);
+      state.sessions = state.sessions.filter(({ lastUsedAt }) =>
+        usedRecently(lastUsedAt, now(), state.unusedLimitMs),
+      );
     });
   }
 
@@ -127,6 +149,13 @@ export async function openAccess(
       .finally(() => {
         saving = null;
       });
+  }
+
+  async function signedIn(): Promise<BrowserSession[]> {
+    const state = await currentState();
+    return state.sessions.filter((session) =>
+      usedRecently(lastUse(session), now(), limitIn(state)),
+    );
   }
 
   async function couldMatch(proof: PairingProof): Promise<boolean> {
@@ -156,10 +185,10 @@ export async function openAccess(
       const { used, codesEnded } = (await couldMatch(proof))
         ? await updateAccessState(folder, (state) => {
             const result = usePairing(state, proof, now());
-            if (result.used) state.sessions.push(session);
+            if (result.used) state.sessions.push({ ...session, pairing: result.used });
             return result;
           })
-        : { used: false, codesEnded: 0 };
+        : { used: null, codesEnded: 0 };
       const kind = "link" in proof ? "link" : "code";
       if (used) {
         if (kind === "code") tries.clear(visitor);
@@ -183,10 +212,10 @@ export async function openAccess(
     },
 
     async sessionFor(token, host) {
-      const { sessions } = await currentState();
-      const session = sessions.filter(({ tokenHash }) => secretMatches(token, tokenHash))[0];
+      const state = await currentState();
+      const session = state.sessions.filter(({ tokenHash }) => secretMatches(token, tokenHash))[0];
       if (!session || session.host !== host) return null;
-      return usedRecently(lastUse(session), now()) ? session : null;
+      return usedRecently(lastUse(session), now(), limitIn(state)) ? session : null;
     },
 
     use(session) {
@@ -200,13 +229,78 @@ export async function openAccess(
     },
 
     async signedInIds() {
-      const { sessions } = await currentState();
-      const signedIn = sessions.filter((session) => usedRecently(lastUse(session), now()));
-      return new Set(signedIn.map(({ id }) => id));
+      return new Set((await signedIn()).map(({ id }) => id));
     },
 
     isProgramKey: (given) => isProgramKey(folder, given),
     proveProgramKey: (challenge) => proveProgramKey(folder, challenge),
+
+    async devices() {
+      return (await signedIn())
+        .map((session) => ({
+          id: session.id,
+          browser: session.browser,
+          lastUsedAt: lastUse(session),
+        }))
+        .sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+    },
+
+    async signOut(id) {
+      const ended = await updateAccessState(folder, (state) => {
+        const session = state.sessions.find((candidate) => candidate.id === id);
+        state.sessions = state.sessions.filter((candidate) => candidate !== session);
+        state.pairings = state.pairings.filter(({ madeBy }) => madeBy !== id);
+        return session;
+      });
+      uses.delete(id);
+      if (!ended) return false;
+      await recordAccess(
+        folder,
+        { event: "signed-out", session: id, browser: ended.browser },
+        now(),
+      );
+      return true;
+    },
+
+    async setUnusedLimit(days) {
+      const ms = days === null ? null : days * DAY_MS;
+      const ended =
+        (await currentState()).unusedLimitMs === ms
+          ? null
+          : await updateAccessState(folder, (state) => {
+              if (state.unusedLimitMs === ms) return null;
+              const before = state.sessions.length;
+              // A longer limit must never restore an expired session.
+              for (const limit of [state.unusedLimitMs, ms]) {
+                state.sessions = state.sessions.filter((session) =>
+                  usedRecently(lastUse(session), now(), limit),
+                );
+              }
+              state.unusedLimitMs = ms;
+              return before - state.sessions.length;
+            });
+      chosenLimit = { ms };
+      if (ended === null) return;
+      await recordAccess(folder, { event: "sign-out-time-changed", days, ended }, now());
+    },
+
+    pair: (madeBy) => createPairingFrom(folder, madeBy, now()),
+
+    async pairingStatus(id) {
+      const { sessions, pairings } = await currentState();
+      const session = sessions.find(({ pairing }) => pairing === id);
+      if (session) return { status: "used", browser: session.browser };
+      const waiting = pairings.find((pairing) => pairing.id === id && pairing.expiresAt > now());
+      return waiting
+        ? { status: "waiting", codeWorks: waiting.codeHash !== null }
+        : { status: "ended" };
+    },
+
+    async endPairing(id) {
+      await updateAccessState(folder, (state) => {
+        state.pairings = state.pairings.filter((pairing) => pairing.id !== id);
+      });
+    },
     async saveUses() {
       await saving;
       await saveUses();

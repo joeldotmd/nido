@@ -12,6 +12,8 @@ import { routeAction } from "./route-actions.js";
 
 type SettingsRoutesOptions = {
   homePath: string;
+  /** Saves wait for shared settings to take effect before returning. */
+  applySettings?: (snapshot: SettingsSnapshot) => Promise<void>;
 };
 
 type SettingsQuery = {
@@ -50,6 +52,8 @@ export async function registerSettingsRoutes(
       for (const stream of streams) {
         stream.send("snapshot", snapshot, snapshot.revision ?? undefined);
       }
+      // The next change or restart retries failed updates.
+      if (client === undefined) void options.applySettings?.(snapshot).catch(() => undefined);
     };
     return { watcher: await watchSettings(options.homePath, broadcast, { client }), streams };
   };
@@ -59,6 +63,8 @@ export async function registerSettingsRoutes(
     web: await openChannel("web"),
     cli: await openChannel("cli"),
   };
+  // The saved inactivity limit still applies if startup cannot refresh it.
+  await options.applySettings?.(channels.shared.watcher.current()).catch(() => undefined);
   const channelFor = (client: SettingClient | null | undefined) => channels[client ?? "shared"];
 
   // Open streams would keep `app.close()` waiting, so end them first.
@@ -85,6 +91,7 @@ export async function registerSettingsRoutes(
       own.watcher.refresh(),
       ...others.map(({ watcher }) => watcher.refresh()),
     ]);
+    await options.applySettings?.(channels.shared.watcher.current());
     return snapshot;
   });
 

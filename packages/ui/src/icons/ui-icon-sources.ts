@@ -125,6 +125,7 @@ import {
   Folders,
   Maximize,
   Minimize,
+  MonitorSmartphone,
   Plus,
 } from "lucide-react";
 
@@ -249,6 +250,7 @@ export const bundledLucideIcons = {
   Folders,
   Maximize,
   Minimize,
+  MonitorSmartphone,
   Plus,
 };
 

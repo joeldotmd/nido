@@ -109,6 +109,8 @@ A user workflow isn't done until:
 
 ## Intentional Exceptions
 
+Leave adding a browser to a person. A browser signed in with a leaked API key could stay signed in after the key is replaced. Agents may still use the key to list browsers, sign them out, and cancel codes. See [Checking the sender](authentication-authorization.md#checking-the-sender).
+
 If an agent is deliberately barred from an action (e.g. destructive credential export):
 
 - Document why.

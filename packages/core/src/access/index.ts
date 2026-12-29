@@ -4,6 +4,8 @@ export {
   lastSignInAddress,
   openAccess,
   type Access,
+  type PairingStatus,
+  type SignedInDevice,
   type SignInRequest,
   type SignInResult,
 } from "./access.js";

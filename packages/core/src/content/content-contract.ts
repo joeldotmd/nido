@@ -860,3 +860,33 @@ export type NewItem = {
   /** A Project's template; `general` when none is given. Only with `kind: "project"`. */
   template?: NewProjectTemplate;
 };
+
+/** Each device represents one browser session. */
+export type Device = {
+  id: string;
+  /** Display name derived from the user agent. */
+  browser: string;
+  /** Milliseconds since the Unix epoch. */
+  lastUsedAt: number;
+  /** True only for the session that requested the list. */
+  current: boolean;
+};
+export type DeviceList = { devices: Device[] };
+
+/** Using either the code or the link invalidates both. */
+export type NewDeviceCode = {
+  id: string;
+  code: string;
+  /** Null on loopback because the QR code would point to the phone itself. */
+  link: string | null;
+  expiresInMs: number;
+};
+
+export type DeviceCodeStatus =
+  | {
+      status: "waiting";
+      /** False after 20 wrong guesses. Any link already shown still works. */
+      codeWorks: boolean;
+    }
+  | { status: "ended" }
+  | { status: "used"; browser: string };

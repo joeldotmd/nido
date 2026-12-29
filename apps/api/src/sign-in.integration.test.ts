@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPairing, proveProgramKey, readProgramKey, type Access } from "@nido/core";
+import type { Device, NewDeviceCode } from "@nido/core/content-contract";
 import { buildSampleHome, type SampleHome } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
@@ -13,6 +14,7 @@ import { requireRouteActions, routeAction, type ListedRoute } from "./route-acti
 const LOCAL = "127.0.0.1:6436";
 const LOCAL_ORIGIN = `http://${LOCAL}`;
 const TUNNEL = "nido.example.com";
+const TUNNEL_ORIGIN = `https://${TUNNEL}`;
 const PLAIN = "nido.tail.example:6436";
 
 let base: string;
@@ -70,6 +72,10 @@ const settings = (headers: Record<string, string>, method: "GET" | "PATCH" = "GE
 
 const addressOf = (url: string) =>
   url.replace(":nestId", home.nests[0]!.id).replace(/:\w+/g, home.nests[0]!.id).replace("*", "x");
+
+/** Its real address, for streams. The app can listen only once. */
+let address: Promise<string> | undefined;
+const listening = () => (address ??= app.listen({ host: "127.0.0.1", port: 0 }));
 
 describe("the route list", () => {
   it("stops the API from starting when a route states no action", async () => {
@@ -330,7 +336,7 @@ describe("the key for Nido's own programs", () => {
 });
 
 it("stops live updates when their session ends or their API key changes", async () => {
-  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  const address = await listening();
   const open = async (path: string, cookie: string) => openWith(path, { cookie });
   const openWith = async (path: string, headers: Record<string, string>) => {
     const answer = await fetch(`${address}${path}`, { headers });
@@ -395,4 +401,141 @@ it("skips tracking requests canceled during the sign-in check", async () => {
   await endSignedOut();
   expect(signedInIds).not.toHaveBeenCalled();
   await api.close();
+});
+
+describe("Devices", () => {
+  const own = (cookie: string) => ({ host: LOCAL, cookie, origin: LOCAL_ORIGIN });
+  const ask = (cookie: string, method: "GET" | "POST" | "DELETE", url: string) =>
+    app.inject({ method, url, headers: own(cookie) });
+  const devices = async (cookie: string): Promise<Device[]> =>
+    (await ask(cookie, "GET", "/v1/devices")).json().devices;
+  const setSignOutAfter = (cookie: string, value: string) =>
+    app.inject({
+      method: "PATCH",
+      url: "/v1/settings",
+      headers: own(cookie),
+      payload: { set: { "devices.signOutAfter": value } },
+    });
+
+  it("lists the browser that asks first, with no secret in the answer", async () => {
+    await cookieAt(LOCAL_ORIGIN);
+    const cookie = await cookieAt(LOCAL_ORIGIN);
+    const answer = await ask(cookie, "GET", "/v1/devices");
+    const list: Device[] = answer.json().devices;
+    expect(list.map(({ current }) => current).indexOf(true)).toBe(0);
+    expect(list.filter(({ current }) => current)).toHaveLength(1);
+    expect(Object.keys(list[0]!).sort()).toEqual(["browser", "current", "id", "lastUsedAt"]);
+  });
+
+  it("signs another browser out, and it's refused at its next request", async () => {
+    const other = await cookieAt(LOCAL_ORIGIN);
+    const [{ id }] = (await devices(other)) as [Device];
+    const cookie = await cookieAt(LOCAL_ORIGIN);
+    const answer = await ask(cookie, "DELETE", `/v1/devices/${id}`);
+    expect(answer.statusCode).toBe(200);
+    expect(answer.headers["set-cookie"]).toBe(undefined);
+    expect((await ask(other, "GET", "/v1/devices")).statusCode).toBe(401);
+    expect((await ask(cookie, "GET", "/v1/devices")).statusCode).toBe(200);
+  });
+
+  it("clears the cookie of a browser that signs itself out", async () => {
+    const cookie = await cookieAt(LOCAL_ORIGIN);
+    const [{ id }] = (await devices(cookie)) as [Device];
+    const answer = await ask(cookie, "DELETE", `/v1/devices/${id}`);
+    expect(answer.statusCode).toBe(200);
+    expect(String(answer.headers["set-cookie"])).toStartWith(`${cookie.split("=")[0]}=;`);
+    expect(String(answer.headers["set-cookie"])).toContain("Max-Age=0");
+    expect((await ask(cookie, "GET", "/v1/devices")).statusCode).toBe(401);
+  });
+
+  it("cuts off the open streams of a browser that was signed out, and no others", async () => {
+    const address = await listening();
+    const host = new URL(address).host;
+    const open = async () => {
+      const cookie = await cookieAt(address);
+      const answer = await fetch(`${address}/v1/settings/events`, { headers: { cookie } });
+      const reader = answer.body!.getReader();
+      await reader.read();
+      return { cookie, reader };
+    };
+    const first = await open();
+    const second = await open();
+    const headers = { host, cookie: first.cookie, origin: address };
+    const list = (await app.inject({ url: "/v1/devices", headers })).json().devices as Device[];
+    await app.inject({
+      method: "DELETE",
+      url: `/v1/devices/${list.find(({ current }) => current)!.id}`,
+      headers: { ...headers, cookie: second.cookie },
+    });
+    const ended = async () => {
+      while (!(await first.reader.read()).done);
+    };
+    await ended().catch(() => undefined);
+    const still = await Promise.race([
+      second.reader.read().then(({ done }) => (done ? "ended" : "open")),
+      Bun.sleep(200).then(() => "open"),
+    ]);
+    expect(still).toBe("open");
+    await second.reader.cancel();
+  });
+
+  it("returns a sign-in link and code and identifies the browser that used the code", async () => {
+    const cookie = await cookieAt(TUNNEL_ORIGIN);
+    const headers = { host: new URL(TUNNEL_ORIGIN).host, cookie, origin: TUNNEL_ORIGIN };
+    const made = await app.inject({ method: "POST", url: "/v1/devices/codes", headers });
+    expect(made.headers["cache-control"]).toBe("no-store");
+    const { id, code, link, expiresInMs } = made.json() as NewDeviceCode;
+    expect(link).toStartWith(`${TUNNEL_ORIGIN}/signin#`);
+    expect(expiresInMs).toBeGreaterThan(9 * 60_000);
+    const status = async () =>
+      (await app.inject({ url: `/v1/devices/codes/${id}`, headers })).json();
+    expect(await status()).toEqual({ status: "waiting", codeWorks: true });
+    expect((await signIn({ code })).statusCode).toBe(200);
+    expect(await status()).toMatchObject({ status: "used", browser: expect.any(String) });
+    expect((await signIn({ link: link!.split("#")[1]! })).statusCode).toBe(401);
+  });
+
+  it("returns a working code without a link on loopback", async () => {
+    const cookie = await cookieAt(LOCAL_ORIGIN);
+    const { code, link } = (await ask(cookie, "POST", "/v1/devices/codes")).json() as NewDeviceCode;
+    expect(link).toBe(null);
+    expect((await signIn({ code })).statusCode).toBe(200);
+  });
+
+  it("rejects code requests made with the API key without changing access data", async () => {
+    const authorization = `Bearer ${await readProgramKey(accessFolder)}`;
+    const read = () => readFile(join(accessFolder, "access.json"), "utf8");
+    const before = await read();
+    const answer = await app.inject({
+      method: "POST",
+      url: "/v1/devices/codes",
+      headers: { host: LOCAL, authorization },
+    });
+    expect(answer.statusCode).toBe(403);
+    expect(answer.json<unknown>()).toEqual({
+      error: { code: "other-sender", message: "Request refused." },
+    });
+    expect(await read()).toBe(before);
+  });
+
+  it("ends a code that was canceled", async () => {
+    const cookie = await cookieAt(LOCAL_ORIGIN);
+    const { id, code } = (await ask(cookie, "POST", "/v1/devices/codes")).json() as NewDeviceCode;
+    await ask(cookie, "DELETE", `/v1/devices/codes/${id}`);
+    expect((await signIn({ code }, { "x-forwarded-for": "203.0.113.90" })).statusCode).toBe(401);
+  });
+
+  it("applies Automatic sign-out before the save is answered", async () => {
+    const cookie = await cookieAt(LOCAL_ORIGIN);
+    const old = await cookieAt(LOCAL_ORIGIN);
+    const oldId = (await devices(old))[0]!.id;
+    expect((await setSignOutAfter(cookie, "never")).statusCode).toBe(200);
+    const read = async () => JSON.parse(await readFile(join(accessFolder, "access.json"), "utf8"));
+    expect((await read()).unusedLimitMs).toBe(null);
+    expect((await setSignOutAfter(cookie, "7-days")).statusCode).toBe(200);
+    const state = await read();
+    expect(state.unusedLimitMs).toBe(7 * 24 * 60 * 60_000);
+    expect(state.sessions.map(({ id }: Device) => id)).toContain(oldId);
+    expect((await ask(cookie, "GET", "/v1/devices")).statusCode).toBe(200);
+  });
 });
