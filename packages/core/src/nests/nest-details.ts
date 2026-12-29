@@ -36,7 +36,10 @@ export async function nestDisplayName(
   return shownName(await readNestMetadata(nest.rootPath, fs), nest.slug ?? basename(nest.rootPath));
 }
 
-/** Reads the Nest's ID and shown name from `nest.json` once, or returns null if unavailable. */
+/**
+ * Reads the ID and name together. A blank display name falls back to the folder name.
+ * Returns null if `nest.json` is unreadable or invalid.
+ */
 export async function readNestIdAndName(
   rootPath: string,
   fs: NestDetailsFileSystem = nodeFileSystem,

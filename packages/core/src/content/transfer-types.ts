@@ -341,8 +341,8 @@ export const TransferTransactionSchema = z.object({
   nestRootPath: z.string(),
   sourceNestRootPath: z.string().nullable().default(null),
   /**
-   * For moves between Nests, each Nest's ID and the name it showed when the move started. Both are
-   * null if its `nest.json` couldn't be read.
+   * Save both Nests' IDs and names when the move starts so recovery can reuse them.
+   * If a Nest's `nest.json` can't be read, its ID and name are both null.
    */
   sourceNestId: z.string().nullable().default(null),
   sourceNestName: z.string().nullable().default(null),
@@ -411,7 +411,7 @@ export const TransferAuditRecordSchema = z.object({
       scope: z.literal("nest"),
       relation: z.enum(["same", "other"]),
       path: z.string(),
-      /** Source Nest ID and its name at the time, for a move from another Nest, if known. */
+      /** For moves between Nests, the source Nest's ID and name at the start of the move. */
       nestId: z.string().nullable().default(null),
       nestName: z.string().nullable().default(null),
     }),
@@ -446,7 +446,10 @@ export const TransferSourceRecordSchema = z.object({
   authority: TransferAuthoritySchema,
   /** Original path relative to the source Nest root. */
   sourcePath: z.string(),
-  /** Destination Nest ID and its name at the time (null if unknown), and path relative to its root. */
+  /**
+   * The path is relative to the destination Nest's root. The ID and name are those of
+   * the destination Nest when the move started, or null if unknown.
+   */
   target: z.object({
     nestId: z.string().nullable(),
     nestName: z.string().nullable().default(null),

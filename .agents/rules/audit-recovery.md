@@ -62,7 +62,7 @@ Current State: Core's `undoChange` undoes one change by its ID, the ID of its re
 
 Current State: Moves, copies, permanent deletes, and undos save the process identity in `runner` when they start. Clear `runner` when the change finishes or fails. For a rename, keep it on each title record (`.nido/audit/retitles/`) until the entire rename ends. When a move, copy, or restore replaces an item, keep it on the trash record until the operation ends. Check `isChangeRunning` before recovery. Records without `runner` count as stopped. `recoverUndo` refuses to resume an undo that's still running.
 
-For a move between Nests, write `.nido/audit/transfers/<id>.json` in the source Nest before moving any files. If the write fails, stop the move. Use the same move ID in both Nests. Each record stores both Nest-relative paths and the other Nest's ID and the name it showed when the move started, both null if its `nest.json` can't be read. The source record uses `nido.transfer-source-audit.v1` so `undoChange` ignores it.
+For a move between Nests, write `.nido/audit/transfers/<id>.json` in the source Nest before moving any files. If the write fails, stop the move. Use the same move ID in both Nests. In each record, save both Nest-relative paths and the other Nest's ID and name as they were when the move started. If you can't read the other Nest's `nest.json`, set its ID and name to null. The source record uses `nido.transfer-source-audit.v1` so `undoChange` ignores it.
 
 Recovery uses current real state plus durable operation metadata, not stale assumptions.
 

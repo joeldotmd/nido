@@ -819,7 +819,7 @@ describe("safe content transfer", () => {
       expect(await sourceRecord(move.id)).toMatchObject({ outcome: "interrupted", runner: null });
       expect(await read(targetNest, move.id)).toMatchObject({ outcome: "interrupted" });
 
-      // Recovery keeps the names from when the move started.
+      // Remove both files to verify that recovery uses the names saved when the move started.
       for (const nest of [sourceNest, targetNest]) await rm(join(nest, ".nido", "nest.json"));
       await recoverContentTransfer(targetNest, move.id);
 
