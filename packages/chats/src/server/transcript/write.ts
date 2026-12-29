@@ -120,11 +120,25 @@ function planBlock(entries: readonly PlanRowEntry[]): string {
   return [markerLine("plan", { doing: doing.length > 0 ? doing : null }), ...lines].join("\n");
 }
 
+const isSpace = (char: string | undefined) => char === " " || char === "\t";
+
 /**
  * `text` without blank lines at its start and end, and empty when it's only spaces. Spaces at the
  * end of its last line stay.
  */
 export function trimBlankLines(text: string): string {
   if (text.trim() === "") return "";
-  return text.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/(?:\r?\n[ \t]*)+$/, "");
+  let start = 0;
+  for (let at = 0; ; start = at) {
+    while (isSpace(text[at])) at++;
+    if (text[at] === "\r") at++;
+    if (text[at++] !== "\n") break;
+  }
+  let end = text.length;
+  for (let at = end; ; end = at) {
+    while (isSpace(text[at - 1])) at--;
+    if (text[--at] !== "\n") break;
+    if (text[at - 1] === "\r") at--;
+  }
+  return text.slice(start, end);
 }

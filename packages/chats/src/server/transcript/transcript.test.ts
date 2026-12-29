@@ -1,10 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { turn, turnId } from "../index/test-transcripts";
 import type { Transcript, TranscriptTurn } from "./format";
 import { expandHome, transcriptFolder, transcriptPath } from "./place";
-import { indexedTranscript, readTranscript, transcriptRows, TranscriptReadError } from "./read";
+import {
+  indexedTranscript,
+  readTranscript,
+  readTranscriptInPieces,
+  transcriptRows,
+  TranscriptReadError,
+} from "./read";
 import { TranscriptFile } from "./transcript-file";
+import { longChat } from "../../testing/long-chat";
 import { transcriptText } from "./write";
 import { IndexedTranscriptSchema } from "../index/records";
 
@@ -286,6 +293,28 @@ describe("the transcript's format", () => {
       ),
     ).toThrow("names another turn");
   });
+});
+
+test("other work runs between the pieces of a long transcript", async () => {
+  const { transcript } = longChat({ turns: 40, image: "/photo.png" });
+  // Each look at the clock is 10 ms later, so every turn is a piece on any machine.
+  let time = 0;
+  const clock = spyOn(performance, "now").mockImplementation(() => (time += 10));
+  let reading = true;
+  let otherWork = 0;
+  const work = () => {
+    if (!reading) return;
+    otherWork += 1;
+    setImmediate(work);
+  };
+  setImmediate(work);
+  try {
+    expect(await readTranscriptInPieces(transcriptText(transcript))).toEqual(transcript);
+  } finally {
+    reading = false;
+    clock.mockRestore();
+  }
+  expect(otherWork).toBeGreaterThanOrEqual(39);
 });
 
 describe("where the transcript goes", () => {

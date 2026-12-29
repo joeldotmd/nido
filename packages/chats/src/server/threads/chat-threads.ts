@@ -44,12 +44,13 @@ import type { ChatsHost } from "../host";
 import type { ChatIndex } from "../index/chat-index";
 import { openChatIndex } from "../index/open";
 import type { ChatListEntry, IndexedTranscript } from "../index/records";
+import { readEvents } from "../thread-state/events";
 import { readThreadState, writeThreadState } from "../thread-state/state";
 import { StepsFile, type StepRecord } from "../thread-state/steps";
 import type { Transcript } from "../transcript/format";
 import { oneLine } from "../transcript/markers";
 import { expandHome, transcriptFolder, transcriptPath } from "../transcript/place";
-import { indexedTranscript, readTranscript } from "../transcript/read";
+import { indexedTranscript, readTranscriptEnd, readTranscriptInPieces } from "../transcript/read";
 import { searchChat } from "./chat-search";
 import { ChatsRequestError } from "./request-error";
 import {
@@ -159,6 +160,9 @@ export class ChatThreads {
   #chats = new Map<string, Promise<Chat>>();
   /** Timeline and step requests share one index of step locations per chat. */
   #stepsFiles = new Map<string, StepsFile>();
+  /** Chats we've already opened or shown since startup. */
+  #shown = new Set<string>();
+  #closed = false;
   /** Requests for the same chat ID wait for each other so only one creates the chat. */
   #making = new Map<string, Promise<NewThreadAnswer>>();
 
@@ -262,11 +266,57 @@ export class ChatThreads {
     return this.#head(nestId, this.#entry(index, id), await this.#opened(nestId, id));
   }
 
-  /** Opens the chat and returns timeline rows, newest first. */
+  /**
+   * Returns timeline rows newest first and schedules the agent to wake after the response.
+   * After a restart, the first window can return before we parse earlier turns.
+   */
   async timeline(nestId: string, id: string, query: TimelineQuery): Promise<TimelineWindow> {
-    const chat = await this.#open(nestId, id);
-    chat.wake();
-    const moment = chat.live();
+    const moment =
+      (await this.#newestTurns(nestId, id, query)) ?? (await this.#open(nestId, id)).live();
+    const window = await this.#window(nestId, id, moment, query);
+    setImmediate(() => {
+      if (this.#closed) return;
+      void this.#open(nestId, id).then(
+        (chat) => chat.wake(),
+        () => undefined,
+      );
+    });
+    return window;
+  }
+
+  /**
+   * Parses the newest turns for the first window after a restart. Returns null for requests
+   * with `before` or chats we've already shown. We also need to open the chat if there's
+   * no transcript, there are saved live events, or the last turn has no end marker.
+   */
+  async #newestTurns(
+    nestId: string,
+    id: string,
+    { before, limit }: TimelineQuery,
+  ): Promise<ChatMoment | null> {
+    const key = this.#key(nestId, id);
+    if (before !== undefined || this.#shown.has(key)) return null;
+    const text = await this.#transcriptText(nestId, this.#entry(await this.#index(nestId), id));
+    if (!text || (await readEvents(this.#places.thread(nestId, id))).length > 0) return null;
+    let transcript: Transcript;
+    try {
+      transcript = readTranscriptEnd(text, limit);
+    } catch {
+      // The full parse decides whether the transcript is readable.
+      return null;
+    }
+    if (transcript.turns.at(-1)?.record.endedAt === null) return null;
+    // Later requests wait for the full parse, which can reveal damage in earlier turns.
+    this.#shown.add(key);
+    return { transcript, events: [], seq: 0 };
+  }
+
+  async #window(
+    nestId: string,
+    id: string,
+    moment: ChatMoment,
+    query: TimelineQuery,
+  ): Promise<TimelineWindow> {
     const { turns } = windowTurns(moment, query);
     const steps = await this.#steps(nestId, id, new Set(turns.map(({ record }) => record.id)));
     return { ...timelineWindow(moment, steps, query), start: this.#start };
@@ -449,6 +499,7 @@ export class ChatThreads {
 
   /** Closes every Nest's index. The engine closes its chats itself. */
   async close(): Promise<void> {
+    this.#closed = true;
     const indexes = await Promise.allSettled(this.#indexes.values());
     this.#indexes.clear();
     this.#chats.clear();
@@ -516,18 +567,29 @@ export class ChatThreads {
 
   async #openChat(nestId: string, id: string): Promise<Chat> {
     const index = await this.#index(nestId);
-    const { title, folder, createdAt, archived } = this.#entry(index, id);
+    const entry = this.#entry(index, id);
+    const { title, folder, createdAt, archived } = entry;
+    const text = await this.#transcriptText(nestId, entry);
+    const transcript = text
+      ? await readTranscriptInPieces(text)
+      : { head: { id, title, folder, createdAt, archived }, turns: [] };
+    if (this.#closed) throw new Error("Chats is closed.");
+    const chat = await this.options.engine.open({ nestId, transcript, index });
+    this.#shown.add(this.#key(nestId, id));
+    return chat;
+  }
+
+  /** Returns null if the file is missing, as it is before the first turn writes it. */
+  async #transcriptText(
+    nestId: string,
+    { id, createdAt }: Pick<ChatListEntry, "id" | "createdAt">,
+  ): Promise<string | null> {
     const root = await this.options.host.nestFolder(nestId);
     const file = path.join(root, ...transcriptPath(id, createdAt).split("/"));
-    // A chat whose first turn hasn't written its transcript yet has only its head.
-    const text = await readFile(file, "utf8").catch((error: unknown) => {
+    return readFile(file, "utf8").catch((error: unknown) => {
       if (Reflect.get(Object(error), "code") === "ENOENT") return null;
       throw error;
     });
-    const transcript = text
-      ? readTranscript(text)
-      : { head: { id, title, folder, createdAt, archived }, turns: [] };
-    return this.options.engine.open({ nestId, transcript, index });
   }
 
   async #head(nestId: string, entry: ChatListEntry, chat?: Chat): Promise<ThreadHead> {
@@ -558,7 +620,9 @@ async function readTranscripts(root: string): Promise<IndexedTranscript[]> {
   for await (const file of transcriptPattern.scan({ cwd: root, onlyFiles: true })) {
     try {
       transcripts.push(
-        indexedTranscript(readTranscript(await readFile(path.join(root, file), "utf8"))),
+        indexedTranscript(
+          await readTranscriptInPieces(await readFile(path.join(root, file), "utf8")),
+        ),
       );
     } catch {
       // A transcript that doesn't read stays out of the list, as the index leaves out a bad one.

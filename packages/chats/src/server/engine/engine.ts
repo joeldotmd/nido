@@ -32,8 +32,7 @@ export class ChatsEngine {
   /**
    * The caller must save the chat's thread state first. On first use, `Chat.recover` marks an
    * unfinished turn interrupted unless the agent is still working on it. Requeue saved messages
-   * that never started. Every open calls `Chat.wake` to restart a stopped agent and resume its
-   * session.
+   * that never started. The agent stays stopped until `Chat.wake` or a message starts it.
    */
   open(chat: OpenChat): Promise<Chat> {
     const id = chat.transcript.head.id;
@@ -43,10 +42,6 @@ export class ChatsEngine {
       this.#chats.set(id, opened);
       opened.catch(() => this.#chats.delete(id));
     }
-    void opened.then(
-      (chat) => chat.wake(),
-      () => undefined,
-    );
     return opened;
   }
 
