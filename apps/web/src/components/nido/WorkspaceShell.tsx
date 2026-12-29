@@ -3,7 +3,7 @@ import { defaultPanelLayout, movePanelView } from "@nido/core/setting-choices";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useMatch, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { contentKeys } from "@/api/content-queries";
+import { contentKeys, itemByPathQuery } from "@/api/content-queries";
 import { NewChatShortcut } from "@/components/chats/use-new-chat";
 import { useDataSource } from "@/api/data-source";
 import { PANEL_MIN_WIDTH, SidePanel, sidePanelWidth, type SidePanelPosition } from "@nido/ui";
@@ -384,7 +384,11 @@ export function WorkspaceShell({
     sideRouters.current.right = router;
   }, []);
   type OpenInPanel = NonNullable<WorkspaceContextValue["openInPanel"]>;
-  const openInPanelRef = useRef<OpenInPanel>(() => undefined);
+  // Leave `found` undefined until the first lookup. Pass `null` if it fails so the next call skips
+  // the lookup.
+  const openInPanelRef = useRef<
+    (...args: [...Parameters<OpenInPanel>, found?: ItemSummary | null]) => void
+  >(() => undefined);
   const openInPanel = useCallback<OpenInPanel>((...args) => openInPanelRef.current(...args), []);
   const closeTabsWhere = useCallback<WorkspaceContextValue["closeTabsWhere"]>(
     (match) => closeMatchingRef.current(match),
@@ -641,7 +645,7 @@ export function WorkspaceShell({
       if (next) {
         void router.navigate({ href: next.href, replace: true });
       } else {
-        if (maximized !== null) toggleMaximize();
+        if (maximized !== null) restore();
         void router.navigate({ ...noTabsLink(nestParam), replace: true });
       }
       return;
@@ -666,10 +670,12 @@ export function WorkspaceShell({
     (panel === "left" ? setLeftOpen : setRightOpen)(true);
     setMovedFocus({ view });
   };
-  openInPanelRef.current = (target, address, panel, newTab, given) => {
+  openInPanelRef.current = (target, address, panel, newTab, given, found) => {
     const href = withoutBase(router.basepath, address);
     // When side panels cover the page, close any that would hide the chosen panel.
+    // Restore the layout if another maximized panel hides the chosen one.
     const uncover = (to: PanelPosition) => {
+      if (maximized !== null && maximized !== to) restore();
       if (sidebarBeside) return;
       if (to !== "left") closeLeft();
       if (to !== "right") closeRight();
@@ -683,6 +689,7 @@ export function WorkspaceShell({
       at === undefined ? null : queryClient.getQueryData(contentKeys.itemByPath(nest.id, at));
     const item =
       given ??
+      found ??
       (isItemSummary(cached)
         ? cached
         : cachedSummary(
@@ -690,6 +697,14 @@ export function WorkspaceShell({
             { path: at },
           ));
     const known = { id: target.id ?? item?.id, path: target.path };
+    // With Explorer closed, a breadcrumb may give us only a path. Look up the item’s ID to find its
+    // tab. The tab’s saved path can be stale after a rename.
+    if (known.id === undefined && at !== undefined && found === undefined) {
+      const open = (item: ItemSummary | null) =>
+        openInPanelRef.current(target, address, panel, newTab, undefined, item);
+      queryClient.fetchQuery(itemByPathQuery(nest.id, at)).then(open, () => open(null));
+      return;
+    }
     const existing = tabs.find((tab) => showsTarget(tab, known));
     if (existing) {
       // At the place in it the link asks for, if any, as an open keeps it (`useOpenInWorkspace`).

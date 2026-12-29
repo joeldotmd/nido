@@ -69,7 +69,7 @@ describe("Open in…", firstPageTest, () => {
     expect(tabsIn("Open tabs in the right panel")).toEqual([]);
   });
 
-  it("still lists the Nests when the Nest picker is clicked", async () => {
+  it("lists the Nests and marks the current one when you click the Nest picker", async () => {
     renderNido(samples);
     const picker = await screen.findByRole(
       "button",
@@ -99,6 +99,46 @@ describe("Open in…", firstPageTest, () => {
     await openIn(await within(crumbs).findByRole("link", { name: "resources" }), "Right panel");
     await waitFor(() => expect(tabsIn("Open tabs in the right panel")).toEqual(["resources"]));
     expect(mainTabs()).toEqual(["samples"]);
+  });
+
+  /**
+   * Save tabs for “resources” and “samples”, then reload “samples” with the left panel closed so
+   * Explorer won’t load the folder list.
+   */
+  async function reloadWithoutExplorer() {
+    const router = renderNido(addressOf("resources", "d"));
+    await screen.findByRole("tab", { name: "resources" }, firstPage);
+    fireEvent.click(await screen.findByRole("link", { name: "samples" }), { ctrlKey: true });
+    await waitFor(() => expect(router.state.location.pathname).toBe(samples));
+    await waitFor(() => expect(mainTabs()).toEqual(["resources", "samples"]));
+    fireEvent.click(screen.getByRole("button", { name: "Close left panel" }));
+    await screen.findByRole("button", { name: "Open left panel" });
+    cleanup();
+    renderNido(samples);
+    const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" }, firstPage);
+    expect(screen.queryByRole("navigation", { name: "Explorer" })).toBeNull();
+    return within(crumbs).findByRole("link", { name: "resources" });
+  }
+
+  it("moves the parent folder tab from the breadcrumbs after a reload with Explorer closed", async () => {
+    await openIn(await reloadWithoutExplorer(), "Right panel");
+    await waitFor(() => expect(tabsIn("Open tabs in the right panel")).toEqual(["resources"]));
+    expect(await rightHeading("resources")).toBeVisible();
+    expect(mainTabs()).toEqual(["samples"]);
+  });
+
+  it("restores the layout to show the right panel when the main panel is maximized", async () => {
+    renderNido(samples);
+    const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" }, firstPage);
+    fireEvent.keyDown(window, { code: "Backslash", ctrlKey: true });
+    const isMaximized = () =>
+      screen
+        .getAllByRole("button", { name: "Maximize" })
+        .some((button) => button.getAttribute("aria-pressed") === "true");
+    await waitFor(() => expect(isMaximized()).toBe(true));
+    await openIn(await within(crumbs).findByRole("link", { name: "Personal" }), "Right panel");
+    expect(await rightHeading("Personal")).toBeVisible();
+    expect(isMaximized()).toBe(false);
   });
 });
 

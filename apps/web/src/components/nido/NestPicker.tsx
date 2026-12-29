@@ -38,9 +38,9 @@ export function NestPicker({ fill = true }: { fill?: boolean }) {
 }
 
 /**
- * The button and its list of Nests, inside the right-click menu. A menu's button opens the nearest
- * menu around it, so nothing may come between this list and its button. The right-click menu's
- * props go to the button.
+ * The button opens the nearest menu. Keep the button and the list of Nests together inside the
+ * context menu so a click opens the list. Forward the context menu props to the button for
+ * right-clicks.
  */
 function NestList(props: ComponentProps<typeof Button>) {
   const { nest } = useWorkspace();
