@@ -8,13 +8,14 @@ import {
 } from "./git-repository.js";
 
 /**
- * Tells whether a Nest-relative path is Git-ignored by the repository it's in: the one Git finds
- * from the innermost of `repositories` (Nest-relative folders with a `.git`) that holds it, else
- * the one around the Nest. A `.git` Git doesn't take for a repository, such as an empty one, has
- * no rules of its own. Asks Git once per repository, and only for repositories a path is asked about.
+ * Checks whether Git ignores a Nest-relative path. Each entry in `repositories` is a folder
+ * relative to the Nest that contains a `.git`. Git looks for a repository from the innermost
+ * such folder containing the path, or from the Nest root if none contains it. An empty or
+ * unrecognized `.git` has no rules of its own.
  *
- * With no repository around the Nest, its own `.gitignore` files decide. `hasGitignore` tells
- * whether it has any outside `repositories`, so a Nest with none never asks Git for ignored files.
+ * Requests ignored paths once per repository, only when a lookup needs them. If no repository
+ * surrounds the Nest, `hasGitignore` checks for a `.gitignore` outside the listed repositories.
+ * Only then do we ask Git to apply the Nest's ignore rules.
  */
 export function gitIgnoreLookup(
   nestRoot: string,

@@ -129,8 +129,8 @@ function isImplementationChild(
 type FolderNames = { names: string[]; subfolders: string[] };
 
 /**
- * Reads a folder's names, leaving out Nido's temp files, and which of them are folders. Reads both
- * together where possible, to save a `stat` per file.
+ * Lists entry names and identifies subfolders, skipping Nido's temporary files.
+ * Read names and types together when possible to avoid a separate `stat` for each file.
  */
 async function readNames(
   rootPath: string,
@@ -141,7 +141,7 @@ async function readNames(
     ? await fs.readEntries(folder)
     : await readInOrder(rootPath, await fs.readdir(folder), async (name) => ({
         name,
-        // The listing reports an entry we can't look at when it reads that entry.
+        // Keep the name so the listing can report the error when it reads the entry.
         kind: (await fs.stat(join(folder, name)).catch(() => null))?.kind,
       }));
   const kept = entries.filter(({ name }) => !isNidoTempName(name));
@@ -529,7 +529,7 @@ async function* walkContentTree(
         ? await ignoredSnapshot(currentRepositoryRoot)
         : await gitignores.ignoredIn(
             entry.path,
-            // Children past the depth limit don't show, so skip looking inside them.
+            // Skip subfolders beyond the depth limit because their contents won't appear.
             depth >= maxDepth ? [] : subfolders,
           );
     }

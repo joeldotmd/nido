@@ -10,8 +10,8 @@ export interface GitRepositoryService {
   findRepositoryRoot(path: string): Promise<string | null>;
   ignoredPathSnapshot(repositoryRoot: string): Promise<Set<string>>;
   /**
-   * The paths the `.gitignore` files in `folder` ignore when no repository holds it. Empty if Git
-   * is missing or fails, so lists still work.
+   * Applies the `.gitignore` files under `folder` when it's outside a repository.
+   * Returns an empty set if Git is missing or fails so lists still work.
    */
   ignoredPathsWithoutRepository(folder: string): Promise<Set<string>>;
   canonicalPath(path: string): Promise<string>;
@@ -161,7 +161,7 @@ export function rememberRepositoryRoots(git: GitRepositoryService): GitRepositor
   };
 }
 
-/** Finds no repository when Git isn't installed. */
+/** Returns `null` when Git isn't installed. */
 export async function findGitRepositoryRoot(
   path: string,
   fs: Pick<FileSystem, "stat"> = nodeFileSystem,
@@ -175,7 +175,7 @@ export async function findGitRepositoryRoot(
   });
 }
 
-/** `gitArgs` come before the Git command. */
+/** Pass `gitArgs` to Git before the `ls-files` subcommand. */
 async function readIgnoredPathSnapshot(
   folder: string,
   gitArgs: readonly string[] = [],

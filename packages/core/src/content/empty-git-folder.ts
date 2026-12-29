@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * Runs `use` with a repository that has nothing in it, for asking Git about a folder that has none.
- * Makes it outside the Nest and removes it afterwards, even if `use` fails.
+ * Gives `use` an empty Git directory so Git can check ignore rules outside a repository.
+ * Creates it outside the Nest and removes it even if `use` fails.
  */
 export async function withEmptyGitFolder<T>(use: (gitFolder: string) => Promise<T>): Promise<T> {
   const folder = await mkdtemp(join(tmpdir(), "nido-empty-git-"));

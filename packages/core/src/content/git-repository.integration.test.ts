@@ -142,7 +142,7 @@ describe("a Nest without a repository", () => {
     environment = { ...process.env };
     dir = await mkdtemp(join(tmpdir(), "nido-no-repository-"));
     nest = join(dir, "nest");
-    // Git reads the user's ignore file from here, not from the computer running the test.
+    // Give Git a temporary home so the machine's global ignore rules can't affect the test.
     process.env.HOME = join(dir, "home");
     process.env.XDG_CONFIG_HOME = join(dir, "home", ".config");
     await write(join(nest, ".nido", "nest.json"), "{}");
@@ -160,7 +160,7 @@ describe("a Nest without a repository", () => {
 
   const inNest = (path: string, text = "") => write(join(nest, path), text);
 
-  /** The paths each kind of list calls Git-ignored. */
+  /** Paths marked as Git-ignored by each kind of list. */
   async function ignoredPaths(git?: GitRepositoryService) {
     const ignored = (items: { path: string; hidden: { gitIgnored: boolean } }[]) =>
       items

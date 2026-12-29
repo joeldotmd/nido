@@ -7,7 +7,7 @@ import { hasGitMarker, type GitRepositoryService } from "./git-repository.js";
 export type GitignoreFiles = {
   /** Whether `folder` has no `.git` in it or above it, up to the top folder. */
   applyIn(folder: string): Promise<boolean>;
-  /** Whether there's a `.gitignore` in `folder`, above it or in one of the named `subfolders`. */
+  /** Whether there's a `.gitignore` in `folder`, above it, or in one of the named `subfolders`. */
   foundFor(folder: string, subfolders: readonly string[]): Promise<boolean>;
   /** Asks Git, once, which paths under the top folder are ignored. Folder names end with `/`. */
   ignored(): Promise<ReadonlySet<string>>;
@@ -23,11 +23,11 @@ function folderAndParents(folder: string): string[] {
 }
 
 /**
- * Follows the `.gitignore` files under `top` when no repository holds it. Folders are relative to
- * `top`. Create one per listing or traversal, since it keeps what it finds.
+ * Applies `.gitignore` files under `top` when `top` is outside a repository. Folder paths are
+ * relative to `top`. Create a new instance for each listing or traversal because it caches results.
  *
- * Starts Git only after finding a `.gitignore`, so lists without one stay fast. Subfolders count
- * because a subfolder's own `.gitignore` can ignore that whole subfolder.
+ * Wait until we find a `.gitignore` to avoid starting Git for lists without one. Check direct
+ * subfolders too, since a `.gitignore` can make Git report its entire folder as ignored.
  */
 export function gitignoreFiles(
   top: string,
@@ -45,7 +45,7 @@ export function gitignoreFiles(
   ): Promise<boolean> {
     let answer = answers.get(folder);
     if (!answer) {
-      // Git can't read rules in a folder we can't read either.
+      // If we can't read a folder, Git can't read its rules either.
       answer = check().catch(() => false);
       answers.set(folder, answer);
     }
@@ -60,8 +60,8 @@ export function gitignoreFiles(
       return file?.kind === "file" && !(await hasMarker(folder));
     });
 
-  // Git refused this `.git`, perhaps because another account owns it. We can't tell which files it
-  // tracks, so nothing in there counts as ignored.
+  // If Git rejects a `.git` (for example, because another account owns it), we can't tell which
+  // files Git tracks. Mark nothing inside as Git-ignored.
   const applyIn = async (folder: string) =>
     !isInternalPath(folder) &&
     !(await Promise.all(folderAndParents(folder).map(hasMarker))).includes(true);

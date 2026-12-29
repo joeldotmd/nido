@@ -225,8 +225,8 @@ export async function walkFiles(
       foundGitignore = await gitignores.foundFor(start.relativePath, []);
       if (!foundGitignore) await visitTop({ ...inside, repository: OUTSIDE });
       if (foundGitignore) {
-        // A `.gitignore` further down can also ignore the folders above it. Start over with Git's
-        // answer, so lists without a `.gitignore` never pay for looking ahead.
+        // A nested `.gitignore` can make Git report a parent folder as ignored. Restart with
+        // Git's results so searches that never find a `.gitignore` need no preliminary scan.
         const ignored = await gitignores.ignored();
         if (signal?.aborted) {
           // Keep the entries we have instead of starting over.
