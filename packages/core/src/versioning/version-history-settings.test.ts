@@ -177,8 +177,30 @@ describe("parseVersionHistorySettings", () => {
     });
   });
 
+  // Left out, a private folder would go to the main history.
+  test("a device-only folder may end with slashes", () => {
+    expect(parsed({ deviceOnlyFolders: ["private/", "work/letters//"] })).toEqual({
+      changed: { deviceOnlyFolders: ["private", "work/letters"] },
+      warnings: [],
+    });
+  });
+
+  test("a repository's path may end with slashes", () => {
+    expect(
+      parsed({ repositories: { "code/site/": "save-files", "code/tool//": "own-git" } }),
+    ).toEqual({
+      changed: {
+        repositories: new Map([
+          ["code/site", "save-files"],
+          ["code/tool", "own-git"],
+        ]),
+      },
+      warnings: [],
+    });
+  });
+
   test("takes only folders inside the Nest", () => {
-    const wrong = ["", "/a", "a/", "a//b", "a\\b", ".", "a/./b", "a/../b", "a/.GIT/b"];
+    const wrong = ["", "/", "/a", "a//b", "a\\b", ".", "a/./b", "a/../b", "a/.GIT/b"];
     expect(parsed({ deviceOnlyFolders: [...wrong, "a b/ç", ".hidden"] })).toEqual({
       changed: { deviceOnlyFolders: ["a b/ç", ".hidden"] },
       warnings: wrong.map((value) => ({ key: "deviceOnlyFolders", value })),

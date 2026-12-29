@@ -83,14 +83,19 @@ function isNestFolder(path: string): boolean {
   return path.split("/").every((name) => name !== "" && name !== "." && name !== "..");
 }
 
-const NestFolderSchema = z.string().refine(isNestFolder);
+/** `private/` means `private`. Refusing it would send a private folder to the main history. */
+const NestFolderSchema = z
+  .string()
+  .transform((path) => path.replace(/\/+$/u, ""))
+  .refine(isNestFolder);
 const PatternSchema = z.string().refine((pattern) => hidePatternProblem(pattern) === null);
 
 /**
  * Reads the `versionHistory` value of a `nest.json`. A wrong value falls back to its default, and a
  * wrong list entry is left out without losing the rest of its list. Both give a warning.
  *
- * Check the warnings before saving: a device-only folder that was left out isn't private anymore.
+ * Callers must not save anything while a warning is about `deviceOnlyFolders`: the folder that was
+ * left out would go to the main history.
  */
 export function parseVersionHistorySettings(value: unknown): {
   settings: VersionHistorySettings;
@@ -124,10 +129,11 @@ export function parseVersionHistorySettings(value: unknown): {
   function readRepositories(): Map<string, RepositoryChoice> {
     const key = "repositories";
     const repositories = new Map<string, RepositoryChoice>();
-    for (const [path, item] of Object.entries(read(key, z.record(z.string(), z.unknown()), {}))) {
+    for (const [name, item] of Object.entries(read(key, z.record(z.string(), z.unknown()), {}))) {
+      const path = NestFolderSchema.safeParse(name);
       const choice = RepositoryChoiceSchema.safeParse(item);
-      if (choice.success && isNestFolder(path)) repositories.set(path, choice.data);
-      else warnings.push({ key, value: path });
+      if (path.success && choice.success) repositories.set(path.data, choice.data);
+      else warnings.push({ key, value: name });
     }
     return repositories;
   }
