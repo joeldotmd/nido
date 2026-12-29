@@ -1,14 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { devNull, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { writeGitRepository } from "../testing/git-repository.js";
+import { walkFiles } from "./file-walk.js";
+import type { GitRepositoryService } from "./git-repository.js";
 import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
+import { findItems } from "./item-search.js";
 import { listItems } from "./listing.js";
 import { listPagesByFolder } from "./pages.js";
+import { streamContentTree } from "./traversal.js";
 
 // A repository other accounts can write could make Git run a program from its `config` as whoever
 // lists the Nest. Only this file runs Core's Git calls against a repository that sets one.
@@ -126,4 +130,75 @@ describe("running Git in a Nest", () => {
       }
     },
   );
+});
+
+describe("a Nest without a repository", () => {
+  let dir = "";
+  let nest = "";
+  let environment: NodeJS.ProcessEnv;
+
+  beforeEach(async () => {
+    environment = { ...process.env };
+    dir = await mkdtemp(join(tmpdir(), "nido-no-repository-"));
+    nest = join(dir, "nest");
+    // Git reads the user's ignore file from here, not from the computer running the test.
+    process.env.HOME = join(dir, "home");
+    process.env.XDG_CONFIG_HOME = join(dir, "home", ".config");
+    await write(join(nest, ".nido", "nest.json"), "{}");
+  });
+
+  afterEach(async () => {
+    process.env = environment;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function write(path: string, text = ""): Promise<void> {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, text);
+  }
+
+  const inNest = (path: string, text = "") => write(join(nest, path), text);
+
+  /** The paths each kind of list calls Git-ignored. */
+  async function ignoredPaths(git?: GitRepositoryService) {
+    const ignored = (items: { path: string; hidden: { gitIgnored: boolean } }[]) =>
+      items
+        .filter((item) => item.hidden.gitIgnored)
+        .map((item) => item.path)
+        .sort();
+    const hidden = { ...DEFAULT_HIDDEN_RULES, hideDotfiles: false };
+    const tree: string[] = [];
+    for await (const event of streamContentTree(nest, ".", { git, hidden, maxDepth: 6 })) {
+      if (event.kind === "entry" && event.ignored) tree.push(event.entry.path);
+    }
+    const found = await findItems(
+      { nest },
+      { pattern: "**", caseSensitive: true },
+      { git, hidden },
+    );
+    if (found.status !== "found") throw new Error("The pattern should be valid.");
+    const pages = await listPagesByFolder(nest, { git, hidden });
+    return {
+      top: ignored((await listItems(nest, ".", { git, hidden })).items),
+      docs: ignored((await listItems(nest, "docs", { git, hidden })).items),
+      tree: tree.sort(),
+      walk: ignored((await walkFiles(nest, ".", { git, hidden })).entries),
+      walkDocs: ignored((await walkFiles(nest, "docs", { git, hidden })).entries),
+      find: ignored(found.items),
+      pages: ignored(pages.flatMap((group) => group.pages)),
+    };
+  }
+
+  test("lists everything as not ignored when Git isn't installed", async () => {
+    await inNest(".gitignore", "*.log\n*.md\n");
+    await inNest("debug.log");
+    await inNest("docs/guide.md", "# Guide\n");
+    process.env.PATH = join(dir, "empty");
+    const found = await ignoredPaths();
+    expect(Object.values(found).flat()).toEqual([]);
+    expect((await listItems(nest, ".")).items.map((item) => item.name)).toEqual([
+      "docs",
+      "debug.log",
+    ]);
+  });
 });

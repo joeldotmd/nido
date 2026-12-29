@@ -1,6 +1,7 @@
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { realpath } from "node:fs/promises";
+import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { SAFE_GIT_CONFIG_ARGS, safeGitVariables } from "../git/git-environment.js";
 
@@ -154,6 +155,7 @@ export function rememberRepositoryRoots(git: GitRepositoryService): GitRepositor
   };
 }
 
+/** Finds no repository when Git isn't installed. */
 export async function findGitRepositoryRoot(
   path: string,
   fs: Pick<FileSystem, "stat"> = nodeFileSystem,
@@ -161,7 +163,10 @@ export async function findGitRepositoryRoot(
   let current = resolve(path);
   const target = await fs.stat(current);
   if (target && target.kind !== "directory") current = dirname(current);
-  return resolveGitTopLevel(current);
+  return resolveGitTopLevel(current).catch((error: unknown) => {
+    if (fileErrorCode(error) === "ENOENT") return null;
+    throw error;
+  });
 }
 
 async function readIgnoredPathSnapshot(repositoryRoot: string): Promise<Set<string>> {
