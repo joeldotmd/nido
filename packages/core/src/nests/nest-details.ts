@@ -18,14 +18,6 @@ async function readNestMetadata(rootPath: string, fs: NestDetailsFileSystem) {
   }
 }
 
-/** Reads the Nest ID from `nest.json` or returns null if unavailable. */
-export async function readNestId(
-  rootPath: string,
-  fs: NestDetailsFileSystem = nodeFileSystem,
-): Promise<string | null> {
-  return (await readNestMetadata(rootPath, fs))?.id ?? null;
-}
-
 /** The name a Nest shows: its `nest.json`'s display name, or its slug when that's missing or blank. */
 function shownName(metadata: { displayName: string } | null, slug: string): string {
   const name = metadata?.displayName.trim();
@@ -42,6 +34,15 @@ export async function nestDisplayName(
   fs: NestDetailsFileSystem = nodeFileSystem,
 ): Promise<string> {
   return shownName(await readNestMetadata(nest.rootPath, fs), nest.slug ?? basename(nest.rootPath));
+}
+
+/** Reads the Nest's ID and shown name from `nest.json` once, or returns null if unavailable. */
+export async function readNestIdAndName(
+  rootPath: string,
+  fs: NestDetailsFileSystem = nodeFileSystem,
+): Promise<{ id: string; name: string } | null> {
+  const metadata = await readNestMetadata(rootPath, fs);
+  return metadata && { id: metadata.id, name: shownName(metadata, basename(rootPath)) };
 }
 
 /**

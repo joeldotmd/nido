@@ -375,18 +375,28 @@ export function transferCanBeUndone(
 }
 
 /** Where a transfer's source was: a path in a Nest, or only the name of something outside them. */
-export function auditSource(
-  tx: TransferTransaction,
-):
+export function auditSource(tx: TransferTransaction):
   | { scope: "nest"; relation: "same"; path: string }
-  | { scope: "nest"; relation: "other"; nestId: string | null; path: string }
+  | {
+      scope: "nest";
+      relation: "other";
+      nestId: string | null;
+      nestName: string | null;
+      path: string;
+    }
   | { scope: "external"; name: string } {
   const sourceAbsolute = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
   if (tx.sourceNestRootPath) {
     const path = toDomainPath(relative(tx.sourceNestRootPath, sourceAbsolute)) || ".";
     return resolve(tx.sourceNestRootPath) === resolve(tx.nestRootPath)
       ? { scope: "nest", relation: "same", path }
-      : { scope: "nest", relation: "other", nestId: tx.sourceNestId, path };
+      : {
+          scope: "nest",
+          relation: "other",
+          nestId: tx.sourceNestId,
+          nestName: tx.sourceNestName,
+          path,
+        };
   }
   if (isPathInside(tx.nestRootPath, sourceAbsolute)) {
     return {
@@ -483,6 +493,7 @@ export async function writeTransferSourceRecord(
     sourcePath: toDomainPath(relative(nestRoot, sourceAbsolute)) || ".",
     target: {
       nestId: tx.targetNestId,
+      nestName: tx.targetNestName,
       path: toDomainPath(relative(tx.nestRootPath, targetAbsolute)) || ".",
     },
     startedAt: tx.startedAt,

@@ -35,7 +35,7 @@ import { putBackFromTrash } from "./trash-restore.js";
 import { releaseTrashAudit } from "./trash-state.js";
 import type { TrashEntry } from "./trash-types.js";
 import { releaseChange } from "./change-runner.js";
-import { readNestId } from "../nests/nest-details.js";
+import { readNestIdAndName } from "../nests/nest-details.js";
 import { claimTransfer, releaseTransfer } from "./transfer-runner.js";
 import {
   auditSource,
@@ -531,6 +531,8 @@ async function runPlannedTransfer(
     sourceNestRootPath: plan.sourceNestRootPath ?? null,
     nestRootPath: plan.nestRootPath,
   });
+  const sourceNest = otherNest === null ? null : await readNestIdAndName(otherNest);
+  const targetNest = otherNest === null ? null : await readNestIdAndName(plan.nestRootPath);
   const tx: TransferTransaction = {
     schema: "nido.transfer-transaction.v5",
     id: plan.id,
@@ -546,8 +548,10 @@ async function runPlannedTransfer(
     targetPath: plan.targetPath,
     nestRootPath: plan.nestRootPath,
     sourceNestRootPath: plan.sourceNestRootPath ?? null,
-    sourceNestId: otherNest && (await readNestId(otherNest)),
-    targetNestId: otherNest && (await readNestId(plan.nestRootPath)),
+    sourceNestId: sourceNest?.id ?? null,
+    sourceNestName: sourceNest?.name ?? null,
+    targetNestId: targetNest?.id ?? null,
+    targetNestName: targetNest?.name ?? null,
     identityMigrations: plan.identityMigrations ?? [],
     copiedPages: plan.copiedPages ?? [],
     snapshot: plan.snapshot,

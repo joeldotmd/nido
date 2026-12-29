@@ -340,9 +340,14 @@ export const TransferTransactionSchema = z.object({
   targetPath: z.string(),
   nestRootPath: z.string(),
   sourceNestRootPath: z.string().nullable().default(null),
-  /** For moves between Nests, each ID is null if its `nest.json` couldn't be read. */
+  /**
+   * For moves between Nests, each Nest's ID and the name it showed when the move started. Both are
+   * null if its `nest.json` couldn't be read.
+   */
   sourceNestId: z.string().nullable().default(null),
+  sourceNestName: z.string().nullable().default(null),
   targetNestId: z.string().nullable().default(null),
+  targetNestName: z.string().nullable().default(null),
   identityMigrations: z.array(ContentIdentityMigrationSchema).default([]),
   // Transitional read support for transactions written during early reconciliation dogfood.
   identityMigration: ContentIdentityMigrationSchema.nullable().optional(),
@@ -406,8 +411,9 @@ export const TransferAuditRecordSchema = z.object({
       scope: z.literal("nest"),
       relation: z.enum(["same", "other"]),
       path: z.string(),
-      /** Source Nest ID for a move from another Nest, if known. */
+      /** Source Nest ID and its name at the time, for a move from another Nest, if known. */
       nestId: z.string().nullable().default(null),
+      nestName: z.string().nullable().default(null),
     }),
     z.object({ scope: z.literal("external"), name: z.string() }),
   ]),
@@ -440,8 +446,12 @@ export const TransferSourceRecordSchema = z.object({
   authority: TransferAuthoritySchema,
   /** Original path relative to the source Nest root. */
   sourcePath: z.string(),
-  /** Destination Nest ID (null if unknown) and path relative to its root. */
-  target: z.object({ nestId: z.string().nullable(), path: z.string() }),
+  /** Destination Nest ID and its name at the time (null if unknown), and path relative to its root. */
+  target: z.object({
+    nestId: z.string().nullable(),
+    nestName: z.string().nullable().default(null),
+    path: z.string(),
+  }),
   startedAt: z.string(),
   completedAt: z.string().nullable(),
   /** Stays `interrupted` until the move records its final outcome. */

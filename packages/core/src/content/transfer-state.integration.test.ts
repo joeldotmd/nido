@@ -34,7 +34,9 @@ function transaction(nestRootPath: string): TransferTransaction {
     nestRootPath,
     sourceNestRootPath: null,
     sourceNestId: null,
+    sourceNestName: null,
     targetNestId: null,
+    targetNestName: null,
     identityMigrations: [],
     copiedPages: [],
     snapshot: {
