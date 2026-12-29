@@ -344,7 +344,7 @@ describe("a Nest without a repository", () => {
     expect(accepted.top).toEqual(["debug.log"]);
     expect(accepted.pages).toEqual(["docs/private.md"]);
 
-    // Git refuses a repository format it doesn't know, as it does another account's repository.
+    // Use an unsupported format to make Git reject the repository without changing its owner.
     await write(join(dir, ".git", "config"), "[core]\n\trepositoryformatversion = 99\n");
     expect(Object.values(await ignoredPaths()).flat()).toEqual([]);
   });

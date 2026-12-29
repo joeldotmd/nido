@@ -104,8 +104,8 @@ export async function hasGitMarker(
 }
 
 /**
- * The nearest folder with a `.git`, from `folder` up to the top of the disk, or null. Never runs
- * Git. Pass a path without symlinks, because Git also looks above the real folder.
+ * Looks for a `.git` in `folder` and its parents without running Git. Returns the nearest
+ * folder that contains one, or `null`. Resolve symlinks first so we check the same parents as Git.
  */
 export async function nearestGitMarker(
   folder: string,
@@ -174,7 +174,7 @@ export function rememberRepositoryRoots(git: GitRepositoryService): GitRepositor
   };
 }
 
-/** When Git isn't installed, the nearest folder with a `.git` counts as the repository. */
+/** Without Git, use the nearest folder containing a `.git`, even if it's empty or invalid. */
 export async function findGitRepositoryRoot(
   path: string,
   fs: Pick<FileSystem, "stat"> = nodeFileSystem,
@@ -234,7 +234,7 @@ async function readIgnoredPathSnapshot(
   });
 }
 
-/** Returns an empty set when Git isn't installed. */
+/** Without Git, mark nothing as ignored. Let other errors reach the caller. */
 async function readIgnoredPathsInRepository(repositoryRoot: string): Promise<Set<string>> {
   return readIgnoredPathSnapshot(repositoryRoot).catch((error: unknown) => {
     if (fileErrorCode(error) === "ENOENT") return new Set<string>();

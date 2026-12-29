@@ -5,7 +5,7 @@ import { readInOrder } from "./entry-reads.js";
 import { hasGitMarker, nearestGitMarker, type GitRepositoryService } from "./git-repository.js";
 
 export type GitignoreFiles = {
-  /** Whether `folder` has no `.git` in it or anywhere above it, even above the top folder. */
+  /** Skip internal paths. Check for `.git` in `folder` and all its parents, even above `top`. */
   applyIn(folder: string): Promise<boolean>;
   /** Whether there's a `.gitignore` in `folder`, above it, or in one of the named `subfolders`. */
   foundFor(folder: string, subfolders: readonly string[]): Promise<boolean>;

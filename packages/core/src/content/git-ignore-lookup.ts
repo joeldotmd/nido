@@ -31,7 +31,7 @@ export function gitIgnoreLookup(
   const innermostFirst = [...repositories].sort((a, b) => b.length - a.length);
 
   const readOwnRules = async (root: string): Promise<Set<string>> => {
-    // Git found no repository here, so it rejects any `.git` in or above the Nest.
+    // If Git rejected a repository in or above the Nest, we can't tell which files it tracks.
     if (!hasGitignore() || (await nearestGitMarker(root)) !== null) return new Set();
     return git.ignoredPathsWithoutRepository(root);
   };
