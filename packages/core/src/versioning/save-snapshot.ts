@@ -1,0 +1,282 @@
+import { copyFile, readdir, rm, stat, utimes } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { renameReplacing } from "../filesystem/atomic-write.js";
+import { isMissingPathError } from "../filesystem/file-errors.js";
+import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { GitCommandError } from "../git/git-errors.js";
+import { DEFAULT_GIT_TIMEOUT_MS, type GitRunner } from "../git/git-runner.js";
+import { createId } from "../utils/id.js";
+import { HISTORY_BRANCH } from "./history-store.js";
+import { VersioningError, versioningFailure } from "./versioning-errors.js";
+import type { HistoryPaths } from "./versioning-paths.js";
+
+/** What tells whether a file changed since it was listed. */
+export type SnapshotFile = {
+  kind: "file" | "symlink";
+  size: number;
+  mtimeNs: string;
+  mode: number;
+};
+
+export type SnapshotWarning = {
+  path: string;
+  reason: "unreadable" | "changing" | "unstorable-name";
+};
+
+export type SnapshotResult =
+  | { status: "saved"; version: string; warnings: SnapshotWarning[] }
+  | { status: "unchanged"; warnings: SnapshotWarning[] };
+
+export type SnapshotInput = {
+  git: GitRunner;
+  history: HistoryPaths;
+  /** The folder the paths are in: the Nest, or the Home for the Home settings history. */
+  workTree: string;
+  /** The files this version holds, each as it was when the list was made. */
+  wanted: ReadonlyMap<string, SnapshotFile>;
+  /** Paths that aren't read: the version keeps what the last one had for them. */
+  keep: (path: string) => boolean;
+  /** A file as it is now, or null when it's gone or is no longer a file or a symlink. */
+  describe: (path: string) => Promise<SnapshotFile | null>;
+  message: string;
+  now: Date;
+  /** Writes a version even when no file differs from the last one. */
+  evenIfUnchanged?: boolean;
+  onProgress?: (hashedFiles: number) => void;
+};
+
+const ZERO_ID = "0".repeat(40);
+/** The tree of a version with no files, which every Git knows. */
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+// One Git process per batch. A batch is small enough for its timeout to mean something and
+// large enough that a save starts few processes, which matters on Windows.
+const BATCH_FILES = 10_000;
+const BATCH_BYTES = 1024 ** 3;
+const HASH_TIMEOUT_MS = 10 * 60_000;
+/** How often a file that changed during the save is read again. */
+const SETTLE_ROUNDS = 3;
+const IDENTITY = { name: "Nido", email: "nido@nido.invalid" };
+
+function sameFile(a: SnapshotFile | null, b: SnapshotFile | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.kind === b.kind && a.size === b.size && a.mtimeNs === b.mtimeNs && a.mode === b.mode;
+}
+
+const nulList = (paths: string[]) => (paths.length > 0 ? `${paths.join("\0")}\0` : "");
+const splitNul = (output: Buffer) => output.toString("utf8").split("\0").filter(Boolean);
+const text = (output: Buffer) => output.toString("utf8").trim();
+
+type GitTarget = { gitDir: string; workTree: string; indexFile: string };
+
+/**
+ * Hashes the paths into the history's index, in batches. Returns the paths Git couldn't read.
+ * Git writes nothing to the index for a batch it stops in, so the paths before the failing one
+ * are hashed again as their own batch, never mixed with later ones, and the rest carries on after
+ * it. So a path is sent again only for a failure in its own batch.
+ */
+async function hashPaths(
+  git: GitRunner,
+  at: GitTarget,
+  entries: [string, SnapshotFile | null][],
+  onProgress: ((hashedFiles: number) => void) | undefined,
+): Promise<string[]> {
+  const failed: string[] = [];
+  // Runs of paths, each batched on its own.
+  const runs = [entries.map(([path, facts]) => ({ path, size: facts?.size ?? 0 }))];
+  let done = 0;
+  for (let run = runs.shift(); run !== undefined; run = runs.shift()) {
+    if (run.length === 0) continue;
+    let count = 0;
+    let bytes = 0;
+    for (const entry of run) {
+      if (count === BATCH_FILES || (count > 0 && bytes + entry.size > BATCH_BYTES)) break;
+      bytes += entry.size;
+      count += 1;
+    }
+    const batch = run.slice(0, count);
+    const rest = run.slice(count);
+    const result = await git.run(
+      ["update-index", "--add", "--remove", "--replace", "-z", "--stdin"],
+      {
+        ...at,
+        input: nulList(batch.map((entry) => entry.path)),
+        timeoutMs: HASH_TIMEOUT_MS,
+        okExitCodes: [0, 128],
+      },
+    );
+    if (result.exitCode === 0) {
+      done += batch.length;
+      onProgress?.(done);
+      runs.unshift(rest);
+      continue;
+    }
+    const marker = "fatal: Unable to process path ";
+    const start = result.stderr.lastIndexOf(marker);
+    const path = start < 0 ? null : result.stderr.slice(start + marker.length).replace(/\n$/, "");
+    const index = batch.findIndex((entry) => entry.path === path);
+    // These say the history can't be written. That stops the save; it isn't an unreadable file.
+    const storage = /failed to insert into database|No space left on device|Disk quota exceeded/;
+    if (index < 0 || storage.test(result.stderr)) {
+      throw new GitCommandError("update-index", result.exitCode, result.stderr, HASH_TIMEOUT_MS);
+    }
+    failed.push(batch[index]?.path ?? "");
+    runs.unshift(batch.slice(0, index), [...batch.slice(index + 1), ...rest]);
+  }
+  return failed;
+}
+
+/**
+ * Copies the index and keeps its modification time, or returns false when there is none. Git reads
+ * a file again when it's as new as the index. With a newer time on the copy, it would miss a change
+ * made right after the last save that left the size the same.
+ */
+async function copyIndex(from: string, to: string): Promise<boolean> {
+  try {
+    const { atimeMs, mtimeMs } = await stat(from);
+    await copyFile(from, to);
+    // Whole seconds: rounding down only makes Git read more files again.
+    await utimes(to, Math.floor(atimeMs / 1000), Math.floor(mtimeMs / 1000));
+    return true;
+  } catch (error) {
+    if (isMissingPathError(error)) return false;
+    throw error;
+  }
+}
+
+/** Removes every index file but `keep`. They can all be rebuilt, so a failure doesn't matter. */
+async function removeOtherIndexes(indexBase: string, keep: string): Promise<void> {
+  const folder = dirname(indexBase);
+  const names = await readdir(folder).catch(() => []);
+  for (const name of names) {
+    if (!name.startsWith(`${basename(indexBase)}.`) || name === basename(keep)) continue;
+    await rm(join(folder, name), { force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * Saves one version of `wanted` to a history, or nothing when the files are the same as in the
+ * last version. Call it while holding the history's lock.
+ */
+export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult> {
+  const { git, history } = input;
+  // A save that stops halfway leaves only its own copy behind, so the next version never gets
+  // files that no version was written for.
+  const indexFile = `${history.indexBase}.save-${createId()}`;
+  const indexOf = (version: string) => `${history.indexBase}.${version}`;
+  const bare = { gitDir: history.gitDir, indexFile };
+  const at = { ...bare, workTree: input.workTree };
+  const warnings: SnapshotWarning[] = [];
+  const keepIndexFor = async (version: string) => {
+    await renameReplacing(nodeFileSystem, indexFile, indexOf(version)).catch(() => undefined);
+    await removeOtherIndexes(history.indexBase, indexOf(version));
+  };
+
+  try {
+    const last = text(
+      (await git.run(["for-each-ref", "--format=%(objectname)", HISTORY_BRANCH], bare)).stdout,
+    );
+    await removeOtherIndexes(history.indexBase, indexOf(last));
+    if (last !== "" && !(await copyIndex(indexOf(last), indexFile))) {
+      await git.run(["read-tree", last], bare);
+    }
+
+    // Hash, then look at every file again. One that changed meanwhile is hashed again.
+    const kept = new Set<string>();
+    const gone = new Set<string>();
+    let pending: [string, SnapshotFile | null][] = [...input.wanted];
+    for (let round = 0; round < SETTLE_ROUNDS && pending.length > 0; round += 1) {
+      const failed = new Set(await hashPaths(git, at, pending, input.onProgress));
+      const next: [string, SnapshotFile | null][] = [];
+      for (const [path, facts] of pending) {
+        const current = await input.describe(path);
+        if (failed.has(path)) {
+          if (current === null) {
+            gone.add(path);
+          } else {
+            kept.add(path);
+            warnings.push({ path, reason: "unreadable" });
+          }
+        } else if (!sameFile(current, facts)) {
+          next.push([path, current]);
+        }
+      }
+      pending = next;
+    }
+    for (const [path] of pending) warnings.push({ path, reason: "changing" });
+
+    // Make the index match the list: drop what's no longer wanted, unless it's kept.
+    const inIndex = new Set(splitNul((await git.run(["ls-files", "-z"], bare)).stdout));
+    const stale = [...inIndex].filter(
+      (path) => (!input.wanted.has(path) || gone.has(path)) && !kept.has(path) && !input.keep(path),
+    );
+    if (stale.length > 0) {
+      await git.run(["update-index", "--force-remove", "-z", "--stdin"], {
+        ...at,
+        input: nulList(stale),
+      });
+    }
+    // A file that's there but didn't reach the index has a name Git refuses to store.
+    for (const path of input.wanted.keys()) {
+      if (inIndex.has(path) || kept.has(path) || gone.has(path)) continue;
+      if ((await input.describe(path)) !== null) warnings.push({ path, reason: "unstorable-name" });
+    }
+
+    const tree = text((await git.run(["write-tree"], bare)).stdout);
+    const seconds = Math.floor(input.now.getTime() / 1000);
+    const identity = {
+      GIT_AUTHOR_NAME: IDENTITY.name,
+      GIT_AUTHOR_EMAIL: IDENTITY.email,
+      GIT_AUTHOR_DATE: `${seconds} +0000`,
+      GIT_COMMITTER_NAME: IDENTITY.name,
+      GIT_COMMITTER_EMAIL: IDENTITY.email,
+      GIT_COMMITTER_DATE: `${seconds} +0000`,
+    };
+    const readTip = async () =>
+      text(
+        (await git.run(["for-each-ref", "--format=%(objectname) %(tree)", HISTORY_BRANCH], bare))
+          .stdout,
+      );
+    // Compare-and-swap. If the branch moved since it was read, read it again and try once more.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const tip = await readTip();
+      const [parent, parentTree = EMPTY_TREE] = tip === "" ? [] : tip.split(" ");
+      // A history with no version yet and no files gets none either.
+      if (tree === parentTree && !input.evenIfUnchanged) {
+        if (parent) await keepIndexFor(parent);
+        return { status: "unchanged", warnings };
+      }
+      const version = text(
+        (
+          await git.run(["commit-tree", tree, ...(parent ? ["-p", parent] : [])], {
+            gitDir: history.gitDir,
+            input: input.message,
+            env: identity,
+          })
+        ).stdout,
+      );
+      const moved = await git.run(["update-ref", HISTORY_BRANCH, version, parent ?? ZERO_ID], {
+        gitDir: history.gitDir,
+        okExitCodes: [0, 128],
+      });
+      if (moved.exitCode === 0) {
+        await keepIndexFor(version);
+        return { status: "saved", version, warnings };
+      }
+      // Whether another saver moved the branch is read from the branch itself, not from Git's
+      // words: a lock file a killed Git left behind gets the same words, and nothing moved.
+      if ((await readTip()) === tip) {
+        throw new GitCommandError(
+          "update-ref",
+          moved.exitCode,
+          moved.stderr,
+          DEFAULT_GIT_TIMEOUT_MS,
+        );
+      }
+    }
+    throw new VersioningError("history-moved", { path: history.gitDir });
+  } catch (error) {
+    throw versioningFailure(error, dirname(history.gitDir));
+  } finally {
+    await rm(indexFile, { force: true }).catch(() => undefined);
+  }
+}

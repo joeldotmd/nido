@@ -1,0 +1,397 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chmod, mkdir, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { GitRunner } from "../git/git-runner.js";
+import { canLockFolders } from "../testing/unreadable-folder.js";
+import { HISTORY_BRANCH, openHistory } from "./history-store.js";
+import { saveSnapshot, type SnapshotFile, type SnapshotInput } from "./save-snapshot.js";
+import {
+  checkHistory,
+  describeTestFile,
+  gitText,
+  listTestFiles,
+  rejection,
+  removeFolder,
+  tempFolder,
+  testGitRunner,
+  writeTestFile,
+} from "./test-helpers.js";
+import type { HistoryPaths } from "./versioning-paths.js";
+
+describe("saveSnapshot", () => {
+  let root: string;
+  let workTree: string;
+  let git: GitRunner;
+  let history: HistoryPaths;
+
+  const describeFile = (path: string) => describeTestFile(workTree, path);
+  const wanted = (...paths: string[]) => listTestFiles(workTree, ...paths);
+  const indexFiles = async () => (await readdir(join(root, "histories", "a"))).sort();
+
+  function input(
+    list: Map<string, SnapshotFile>,
+    extra: Partial<SnapshotInput> = {},
+  ): SnapshotInput {
+    return {
+      git,
+      history,
+      workTree,
+      wanted: list,
+      keep: () => false,
+      describe: describeFile,
+      message: "Save changes\n\nNido-Reason: manual\n",
+      now: new Date("2026-11-10T09:30:00.000Z"),
+      ...extra,
+    };
+  }
+
+  const tip = async () =>
+    gitText(await git.run(["rev-parse", HISTORY_BRANCH], { gitDir: history.gitDir }));
+  const show = async (path: string) =>
+    (
+      await git.run(["cat-file", "blob", `${HISTORY_BRANCH}:${path}`], { gitDir: history.gitDir })
+    ).stdout.toString();
+
+  /** A runner that lets `before` run just before the given Git command starts. */
+  function interrupting(command: string, before: () => Promise<void>): GitRunner {
+    return {
+      program: git.program,
+      run: async (args, options) => {
+        if (args[0] === command) await before();
+        return git.run(args, options);
+      },
+    };
+  }
+
+  /** Another writer: moves the branch to a new version with the same files. */
+  async function otherWriterSaves(note: string): Promise<string> {
+    const parent = await tip();
+    const tree = gitText(
+      await git.run(["rev-parse", `${parent}^{tree}`], { gitDir: history.gitDir }),
+    );
+    const version = gitText(
+      await git.run(["commit-tree", tree, "-p", parent], {
+        gitDir: history.gitDir,
+        input: note,
+        env: {
+          GIT_AUTHOR_NAME: "Other",
+          GIT_AUTHOR_EMAIL: "other@nido.invalid",
+          GIT_COMMITTER_NAME: "Other",
+          GIT_COMMITTER_EMAIL: "other@nido.invalid",
+        },
+      }),
+    );
+    await git.run(["update-ref", HISTORY_BRANCH, version, parent], { gitDir: history.gitDir });
+    return version;
+  }
+
+  beforeEach(async () => {
+    root = await tempFolder("save-snapshot");
+    workTree = join(root, "nest");
+    git = await testGitRunner();
+    history = {
+      gitDir: join(root, "histories", "a.git"),
+      indexBase: join(root, "histories", "a", "main.index"),
+    };
+    await mkdir(join(root, "histories", "a"), { recursive: true });
+    await openHistory(git, history.gitDir);
+  });
+
+  afterEach(async () => {
+    try {
+      await checkHistory(git, history.gitDir);
+    } finally {
+      await removeFolder(root);
+    }
+  });
+
+  test("gives a new history with no files no version", async () => {
+    expect(await saveSnapshot(input(new Map()))).toEqual({ status: "unchanged", warnings: [] });
+    const refs = await git.run(["for-each-ref"], { gitDir: history.gitDir });
+    expect(gitText(refs)).toBe("");
+  });
+
+  test("saves a version, and none when the files are the same", async () => {
+    await writeTestFile(workTree, "notes/today.md", "one\n");
+    const first = await saveSnapshot(input(await wanted("notes/today.md")));
+    expect(first.status).toBe("saved");
+    expect(await show("notes/today.md")).toBe("one\n");
+    const second = await saveSnapshot(input(await wanted("notes/today.md")));
+    expect(second).toEqual({ status: "unchanged", warnings: [] });
+    expect(
+      gitText(await git.run(["rev-list", "--count", HISTORY_BRANCH], { gitDir: history.gitDir })),
+    ).toBe("1");
+  });
+
+  test("records a file that's gone, and one that's no longer wanted, as removed", async () => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await writeTestFile(workTree, "b.md", "b\n");
+    await saveSnapshot(input(await wanted("a.md", "b.md")));
+    await saveSnapshot(input(await wanted("a.md")));
+    const names = await git.run(["ls-tree", "-r", "--name-only", HISTORY_BRANCH], {
+      gitDir: history.gitDir,
+    });
+    expect(gitText(names)).toBe("a.md");
+  });
+
+  test("keeps the last saved content of a path it's told to keep", async () => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await writeTestFile(workTree, "locked/b.md", "b\n");
+    await saveSnapshot(input(await wanted("a.md", "locked/b.md")));
+    await writeTestFile(workTree, "a.md", "a2\n");
+    const result = await saveSnapshot(
+      input(await wanted("a.md"), { keep: (path) => path.startsWith("locked/") }),
+    );
+    expect(result.status).toBe("saved");
+    expect(await show("locked/b.md")).toBe("b\n");
+    expect(await show("a.md")).toBe("a2\n");
+  });
+
+  test("starts from the last version when its index is gone, so a kept path stays", async () => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await writeTestFile(workTree, "locked/b.md", "b\n");
+    await writeTestFile(workTree, "old.md", "old\n");
+    await saveSnapshot(input(await wanted("a.md", "locked/b.md", "old.md")));
+    await rm(`${history.indexBase}.${await tip()}`);
+    await writeTestFile(workTree, "a.md", "a2\n");
+
+    const result = await saveSnapshot(
+      input(await wanted("a.md"), { keep: (path) => path.startsWith("locked/") }),
+    );
+    expect(result.status).toBe("saved");
+    const names = await git.run(["ls-tree", "-r", "--name-only", HISTORY_BRANCH], {
+      gitDir: history.gitDir,
+    });
+    expect(gitText(names)).toBe("a.md\nlocked/b.md");
+    expect(await show("locked/b.md")).toBe("b\n");
+    expect(await show("a.md")).toBe("a2\n");
+
+    // With the index gone and nothing changed, there's still no new version.
+    await rm(`${history.indexBase}.${await tip()}`);
+    const again = await saveSnapshot(
+      input(await wanted("a.md"), { keep: (path) => path.startsWith("locked/") }),
+    );
+    expect(again).toEqual({ status: "unchanged", warnings: [] });
+  });
+
+  test("reads a file again when it changed while the save was running", async () => {
+    await writeTestFile(workTree, "draft.md", "first\n");
+    const list = await wanted("draft.md");
+    let changed = false;
+    const result = await saveSnapshot(
+      input(list, {
+        describe: async (path) => {
+          if (!changed) {
+            changed = true;
+            await writeTestFile(workTree, "draft.md", "second, and longer\n");
+          }
+          return describeFile(path);
+        },
+      }),
+    );
+    expect(result).toMatchObject({ status: "saved", warnings: [] });
+    expect(await show("draft.md")).toBe("second, and longer\n");
+  });
+
+  test("warns about a file that never stops changing, and still saves", async () => {
+    await writeTestFile(workTree, "log.txt", "0");
+    let writes = 0;
+    const result = await saveSnapshot(
+      input(await wanted("log.txt"), {
+        describe: async (path) => {
+          writes += 1;
+          await writeTestFile(workTree, "log.txt", "x".repeat(writes + 1));
+          return describeFile(path);
+        },
+      }),
+    );
+    expect(result.status).toBe("saved");
+    expect(result.warnings).toEqual([{ path: "log.txt", reason: "changing" }]);
+  });
+
+  test("saves on top of another writer's version when the branch moved meanwhile", async () => {
+    await writeTestFile(workTree, "a.md", "one\n");
+    await saveSnapshot(input(await wanted("a.md")));
+    await writeTestFile(workTree, "a.md", "two\n");
+
+    let others: string[] = [];
+    const racing = interrupting("update-ref", async () => {
+      if (others.length === 0) others = [await otherWriterSaves("other writer\n")];
+    });
+    const result = await saveSnapshot(input(await wanted("a.md"), { git: racing }));
+
+    if (result.status !== "saved") throw new Error("expected a saved version");
+    expect(await tip()).toBe(result.version);
+    const parent = gitText(
+      await git.run(["rev-parse", `${result.version}^`], { gitDir: history.gitDir }),
+    );
+    expect(parent).toBe(others[0] ?? "");
+    expect(await show("a.md")).toBe("two\n");
+  });
+
+  test("stops with a clear message when the branch keeps moving", async () => {
+    await writeTestFile(workTree, "a.md", "one\n");
+    await saveSnapshot(input(await wanted("a.md")));
+    await writeTestFile(workTree, "a.md", "two\n");
+
+    let count = 0;
+    const racing = interrupting("update-ref", async () => {
+      count += 1;
+      await otherWriterSaves(`other writer ${count}\n`);
+    });
+    const error = await rejection(saveSnapshot(input(await wanted("a.md"), { git: racing })));
+    expect(error).toMatchObject({ code: "history-moved", path: history.gitDir });
+    expect(await show("a.md")).toBe("one\n");
+  });
+
+  test("calls a failure to move the branch a Git failure when the branch didn't move", async () => {
+    // A Git that was killed can leave the branch's lock file behind. Git then says "cannot lock
+    // ref", the same words as for a branch another saver moved, but nothing moved.
+    await writeTestFile(workTree, "a.md", "one\n");
+    await saveSnapshot(input(await wanted("a.md")));
+    await writeTestFile(workTree, "a.md", "two\n");
+    const leftover = join(history.gitDir, "refs", "heads", "main.lock");
+    const locked = interrupting("update-ref", () => writeFile(leftover, ""));
+    const error = await rejection(saveSnapshot(input(await wanted("a.md"), { git: locked })));
+    expect(error).toMatchObject({ code: "git-failed" });
+    expect(error).toHaveProperty("detail", expect.stringContaining("git update-ref failed (128)"));
+    await rm(leftover);
+    expect(await show("a.md")).toBe("one\n");
+  });
+
+  test.skipIf(!canLockFolders)(
+    "hashes the files before an unreadable one again on their own, not after every later one",
+    async () => {
+      const names = Array.from(
+        { length: 12 },
+        (_, index) => `f${String(index).padStart(2, "0")}.md`,
+      );
+      for (const name of names) await writeTestFile(workTree, name, `${name}\n`);
+      const list = await wanted(...names);
+      const unreadable = ["f03.md", "f06.md", "f09.md"];
+      for (const name of unreadable) await chmod(join(workTree, name), 0o000);
+      const sent: string[][] = [];
+      const counting: GitRunner = {
+        program: git.program,
+        run: (args, options) => {
+          if (args[0] === "update-index" && args.includes("--add")) {
+            sent.push(
+              String(options?.input ?? "")
+                .split("\0")
+                .filter(Boolean),
+            );
+          }
+          return git.run(args, options);
+        },
+      };
+      try {
+        const result = await saveSnapshot(input(list, { git: counting }));
+        expect(result.status).toBe("saved");
+        expect(result.warnings).toEqual(
+          unreadable.map((path) => ({ path, reason: "unreadable" as const })),
+        );
+      } finally {
+        for (const name of unreadable) await chmod(join(workTree, name), 0o644);
+      }
+      // f00 was in the batch that stopped at f03, then hashed once more on its own; never again.
+      expect(sent.filter((batch) => batch.includes("f00.md"))).toHaveLength(2);
+      expect(sent.flat().filter((path) => path === "f04.md")).toHaveLength(3);
+    },
+  );
+
+  test.skipIf(!canLockFolders)(
+    "stops when the history can't be written, instead of calling every file unreadable",
+    async () => {
+      await writeTestFile(workTree, "a.md", "one\n");
+      await writeFile(join(workTree, "b.md"), "two\n");
+      const objects = join(history.gitDir, "objects");
+      await chmod(objects, 0o555);
+      try {
+        const error = await rejection(saveSnapshot(input(await wanted("a.md", "b.md"))));
+        expect(error).toMatchObject({ code: "write-denied", path: join(root, "histories") });
+      } finally {
+        await chmod(objects, 0o755);
+      }
+    },
+  );
+
+  test("gives the next version nothing from a save that stopped before it wrote one", async () => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await writeTestFile(workTree, "b.md", "b\n");
+    await saveSnapshot(input(await wanted("a.md", "b.md")));
+
+    await writeTestFile(workTree, "b.md", "changed\n");
+    await writeTestFile(workTree, "c.md", "new\n");
+    const stopping = interrupting("write-tree", () => Promise.reject(new Error("stopped")));
+    const all = await wanted("a.md", "b.md", "c.md");
+    const stopped = await rejection(saveSnapshot(input(all, { git: stopping })));
+    expect(stopped).toMatchObject({ message: "stopped" });
+    // A killed process leaves its copy behind too.
+    await writeFile(`${history.indexBase}.save-left`, "a copy");
+
+    await writeTestFile(workTree, "a.md", "a2\n");
+    const others = { keep: (path: string) => path !== "a.md" };
+    const saved = await saveSnapshot(input(await wanted("a.md"), others));
+    expect(saved.status).toBe("saved");
+    const names = await git.run(["ls-tree", "-r", "--name-only", HISTORY_BRANCH], {
+      gitDir: history.gitDir,
+    });
+    expect(gitText(names)).toBe("a.md\nb.md");
+    expect(await show("a.md")).toBe("a2\n");
+    expect(await show("b.md")).toBe("b\n");
+    expect(await indexFiles()).toEqual([`main.index.${await tip()}`]);
+  });
+
+  test("keeps one index, named after the newest version", async () => {
+    await writeTestFile(workTree, "a.md", "one\n");
+    await saveSnapshot(input(await wanted("a.md")));
+    const first = await tip();
+    expect(await indexFiles()).toEqual([`main.index.${first}`]);
+    await saveSnapshot(input(await wanted("a.md")));
+    expect(await indexFiles()).toEqual([`main.index.${first}`]);
+    await writeTestFile(workTree, "a.md", "two\n");
+    await saveSnapshot(input(await wanted("a.md")));
+    expect(await indexFiles()).toEqual([`main.index.${await tip()}`]);
+  });
+
+  test("ignores an index that isn't the newest version's", async () => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await writeTestFile(workTree, "b.md", "b\n");
+    await saveSnapshot(input(await wanted("a.md", "b.md")));
+    const other = await otherWriterSaves("other writer\n");
+    const result = await saveSnapshot(input(await wanted("a.md"), { keep: () => true }));
+    expect(result.status).toBe("unchanged");
+    expect(await indexFiles()).toEqual([`main.index.${other}`]);
+  });
+
+  test("copies the index with the time Git needs to notice a change right after a save", async () => {
+    await writeTestFile(workTree, "a.md", "one\n");
+    await saveSnapshot(input(await wanted("a.md")));
+    const old = new Date("2026-11-10T09:30:00.000Z");
+    await utimes(`${history.indexBase}.${await tip()}`, old, old);
+    const times: Date[] = [];
+    const looking: GitRunner = {
+      program: git.program,
+      run: async (args, options) => {
+        if (args.includes("--add")) times.push((await stat(options?.indexFile ?? "")).mtime);
+        return git.run(args, options);
+      },
+    };
+    await saveSnapshot(input(await wanted("a.md"), { git: looking }));
+    expect(times).toEqual([old]);
+  });
+
+  test("writes a version without changes when the caller asks for one", async () => {
+    await writeTestFile(workTree, "a.md", "one\n");
+    await saveSnapshot(input(await wanted("a.md")));
+    const first = await tip();
+    const again = input(await wanted("a.md"), { evenIfUnchanged: true });
+    expect(await saveSnapshot(again)).toEqual({
+      status: "saved",
+      version: await tip(),
+      warnings: [],
+    });
+    const parent = await git.run(["rev-parse", `${HISTORY_BRANCH}^`], { gitDir: history.gitDir });
+    expect(gitText(parent)).toBe(first);
+  });
+});
