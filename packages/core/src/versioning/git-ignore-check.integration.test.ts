@@ -2,11 +2,22 @@
 // and whether Git runs any programs configured in the repository.
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  chmod,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findGitProgram, type GitProgram } from "../git/git-program.js";
 import { createGitRunner, type GitRunner } from "../git/git-runner.js";
+import { canLockFolders } from "../testing/unreadable-folder.js";
 import { gitIgnoreCheck, trackedIgnoredFiles, type IgnoreCheck } from "./git-ignore-check.js";
 
 const slash = (path: string) => path.replaceAll("\\", "/");
@@ -67,6 +78,23 @@ describe("gitIgnoreCheck", () => {
   test("counts only the .gitignore files at or below the folder it's given", async () => {
     const ignored = await isIgnored(join(nest, "code", "site"), ["dist/app.js", "debug.log"]);
     expect([...ignored]).toEqual(["dist/app.js"]);
+  });
+
+  // Git only prints a warning then, and answers as if the file had no rules.
+  test.skipIf(!canLockFolders)("fails when Git can't read a .gitignore", async () => {
+    await chmod(join(nest, "code", "site", ".gitignore"), 0o000);
+    const failure = await isIgnored(nest, ["code/site/dist/app.js", "debug.log"]).catch(
+      (error: unknown) => error,
+    );
+    expect(failure).toMatchObject({ name: "GitCommandError", command: "check-ignore" });
+  });
+
+  test.skipIf(process.platform === "win32")("takes no rules from a linked .gitignore", async () => {
+    await writeFile(join(root, "rules"), "*.md\n");
+    await mkdir(join(nest, "symbolic link"));
+    await symlink(join(root, "rules"), join(nest, "symbolic link", ".gitignore"));
+    const ignored = await isIgnored(nest, ["symbolic link/a.md", "symbolic link/b.log"]);
+    expect([...ignored]).toEqual(["symbolic link/b.log"]);
   });
 
   test("ignores nothing when no path is listed, and starts no Git for an empty list", async () => {
