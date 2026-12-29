@@ -68,7 +68,7 @@ Inside a `withNestTurn` or `withNestTurns` callback, requesting another turn thr
 
 Take the turn first, then the transfer or trash entry lock, the item ID lock, the catalog lock, and the file lock. Never ask for a turn while holding any of those locks.
 
-Only the background monitor takes a version history's lock (`withHistoryLock`). Never take it while holding a turn or another lock.
+Only the background monitor may call `withHistoryLock`. Never take a history lock while holding a Nest turn or another lock.
 
 Never take a turn away from a live process, even if it hangs. Once the process exits, the next change waiting on its ticket removes it. Core sets no time limit and prints no waiting message. Pass an `AbortSignal` to cancel the wait. Cancellation rejects the request with the signal's reason.
 

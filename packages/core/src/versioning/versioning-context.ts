@@ -24,8 +24,8 @@ export type OpenVersioningForReadingOptions = {
 
 export type HistoryAccess = {
   /**
-   * Lets other system accounts read every saved version, also of files they can't open themselves.
-   * They can never write.
+   * Grants other system accounts read-only access to every saved version, including
+   * copies of files they can't open in the Nest.
    */
   readableByOtherAccounts?: boolean;
 };

@@ -49,9 +49,9 @@ async function setHistoryAside(gitDir: string, now: Date): Promise<string> {
 }
 
 /**
- * Whether the folder plainly isn't a history: a part is missing, or `HEAD` doesn't name a branch.
- * A part that's there and can't be read throws, so we never take a history we aren't allowed to
- * read for a folder that isn't one. Git itself says "not a git repository" for both.
+ * Git reports "not a git repository" both for missing parts and for access errors.
+ * Check for missing parts or a `HEAD` that names no branch. Let read errors propagate
+ * so we never move a history aside just because we lack permission to read it.
  */
 async function lacksHistoryParts(gitDir: string): Promise<boolean> {
   for (const file of ["HEAD", "config"]) {
@@ -76,8 +76,8 @@ async function writeAttributes(gitDir: string): Promise<void> {
 }
 
 /**
- * Prepares the history in a closed folder and moves it into place when it's complete. A crash
- * leaves no half-made history, and no other account can write `config` before Git closes it.
+ * Build the history in a private folder so no other account can edit `config` during setup.
+ * Move it into place only when complete so a crash leaves no partial history at `gitDir`.
  */
 async function createHistory(git: GitRunner, gitDir: string): Promise<void> {
   const staging = `${gitDir}.new`;
@@ -91,10 +91,10 @@ async function createHistory(git: GitRunner, gitDir: string): Promise<void> {
       "--bare",
       "--template=",
       "--initial-branch=main",
-      // Git 3.0 may change its default, and histories must stay joinable.
+      // Keep histories compatible even if Git 3.0 changes the default object format.
       "--object-format=sha1",
-      // Others may read, never write, whatever the umask or an inherited access list says. Git
-      // only applies this to what it creates afterwards, so it can't be set later.
+      // Set this at initialization. Git applies it only to files it creates afterward.
+      // Other accounts should have read access only, regardless of umask or inherited access lists.
       "--shared=0644",
     ];
     await git.run(init, { gitDir: staged });
@@ -119,8 +119,8 @@ async function clearGitLocks(gitDir: string, staleBefore: number): Promise<void>
 }
 
 /**
- * Removes the lock files a killed Git left in a history, however young. Only for the monitor's
- * start, when none of its Git processes can still be running.
+ * Remove all Git locks left by interrupted processes, regardless of age. Call only at
+ * monitor startup, when none of its Git processes can still be running.
  */
 export async function removeGitLocks(gitDir: string): Promise<void> {
   try {
@@ -131,9 +131,9 @@ export async function removeGitLocks(gitDir: string): Promise<void> {
 }
 
 /**
- * Opens a history for saving, creating it when there is none. Call it while holding the history's
- * lock. Anything that plainly isn't a history is moved aside, and a new one takes its place. A
- * history that Git can't open for another reason stays where it is and is reported as damaged.
+ * Call with the history lock held. Create the history if missing. If the path isn't a folder,
+ * required parts are missing, or `HEAD` names no branch, move the original aside and start fresh.
+ * If Git can't open the history for another reason, report the damage and leave it in place.
  */
 export async function openHistory(
   git: GitRunner,
@@ -148,7 +148,7 @@ export async function openHistory(
       await clearGitLocks(gitDir, now.getTime() - STALE_GIT_LOCK_MS);
       damaged = await lacksHistoryParts(gitDir);
       if (!damaged) {
-        // Before Git runs, because `config` can name programs.
+        // Check ownership before running Git because `config` can tell Git to run programs.
         await ensureOwnFile(join(gitDir, "config"));
         await assertGitOpens(git, gitDir);
         await writeAttributes(gitDir);

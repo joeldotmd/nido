@@ -51,11 +51,11 @@ export function defaultDeviceName(hostname: string): string | null {
   return name === "" ? null : name;
 }
 
-// The file exists before it has content while another process creates it.
+// Another process may have created the file but not yet written the ID.
 const EMPTY_FILE_RETRIES = 10;
 const EMPTY_FILE_WAIT_MS = 25;
 
-/** A file that stays empty was left by a crash. No one ever read an ID from it. */
+/** If the file stays empty, assume the writer crashed before any process could read an ID. */
 async function readIdentity(
   path: string,
   fs: Pick<FileSystem, "stat" | "readText">,
@@ -120,7 +120,7 @@ export async function ensureDeviceIdentity(
       }
     }
     if (typeof found !== "string") return found;
-    // Two processes may both fill an empty file. What's there afterwards counts for both.
+    // Two processes may fill the same empty file. Read it back to use the ID on disk.
     await fs.writeText(path, content);
     const written = await readIdentity(path, fs);
     return typeof written === "string" ? identity : written;

@@ -22,7 +22,7 @@ const importPattern =
   /(?:\b(?:import|export)\s+(?:type\s+)?(?:[^;"'`]*?\bfrom\s*)?|\bimport\s*\(\s*|\brequire\s*\(\s*)["'`]([^"'`]+)["'`]/g;
 const moduleFile = /\.[cm]?[jt]sx?$/;
 
-/** Every module under `folder`, as repository paths. Installed packages would take seconds to walk. */
+/** List modules under `folder` by repository path. Scanning installed packages would add seconds. */
 async function modulesUnder(folder: string): Promise<string[]> {
   const found: string[] = [];
   for (const entry of await readdir(path.join(repoRoot, folder), { withFileTypes: true })) {

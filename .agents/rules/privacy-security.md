@@ -69,7 +69,7 @@ Retrieval and context bundles must respect permission scope before ranking/summa
 
 Do not retrieve broad private context and merely hide it after generation.
 
-A version history can hold files that other system accounts can't open in the Nest. Keep `nests/` and `home/` in `.nido/versioning/` closed to them (`0700`) unless the person lets them read saved versions. Never let another account write anywhere in a history, because Git runs programs named in its `config`. Pass the mode when creating a file or folder there: an inherited access list can give others write access until a later `chmod`.
+Saved versions can expose files that other system accounts can't read in the Nest. Keep `nests/` and `home/` under `.nido/versioning/` private (`0700`) unless the owner allows other accounts to read saved versions. Never grant them write access anywhere in a history. Git can run programs named in its `config`. Set permissions when creating each file or folder. Otherwise, an inherited access list can allow writes before `chmod` runs.
 
 ## Input Validation
 

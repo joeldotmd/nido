@@ -4,11 +4,11 @@ import { VersioningError } from "./versioning-errors.js";
 
 export type HistoryPaths = {
   gitDir: string;
-  /** The start of each index file's name. The ID of the version it belongs to follows. */
+  /** Index filename prefix. The suffix identifies the saved version. */
   indexBase: string;
 };
 
-/** `stateDir` is left out for the Home, whose lock is in a folder that must stay private. */
+/** Omit `stateDir` for the Home so locking preserves the privacy settings on `home/`. */
 export type HistoryLockPaths = { lockFile: string; stateDir?: string };
 
 export type NestHistoryPaths = {

@@ -247,8 +247,8 @@ describe("saveSnapshot", () => {
   });
 
   test("calls a failure to move the branch a Git failure when the branch didn't move", async () => {
-    // A Git that was killed can leave the branch's lock file behind. Git then says "cannot lock
-    // ref", the same words as for a branch another saver moved, but nothing moved.
+    // Git reports "cannot lock ref" both when another writer moves the branch and when
+    // a killed Git process leaves a lock behind. Here the branch stays put.
     await writeTestFile(workTree, "a.md", "one\n");
     await saveSnapshot(input(await wanted("a.md")));
     await writeTestFile(workTree, "a.md", "two\n");
@@ -295,7 +295,7 @@ describe("saveSnapshot", () => {
       } finally {
         for (const name of unreadable) await chmod(join(workTree, name), 0o644);
       }
-      // f00 was in the batch that stopped at f03, then hashed once more on its own; never again.
+      // The batch stopped at f03. We retry f00 once with f01 and f02, even if later batches fail.
       expect(sent.filter((batch) => batch.includes("f00.md"))).toHaveLength(2);
       expect(sent.flat().filter((path) => path === "f04.md")).toHaveLength(3);
     },

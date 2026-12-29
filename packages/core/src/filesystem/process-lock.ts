@@ -40,8 +40,8 @@ export type ProcessLockOptions = {
   signal?: AbortSignal;
   platform?: NodeJS.Platform;
   /**
-   * An unreadable lock is taken over as broken by default. Use "held" when another account or
-   * computer may have written it, because then we can't tell a broken lock from one in use.
+   * By default, we allow time for a writer to finish, then take over an unreadable lock.
+   * Use "held" if another account or computer might own it. We can't tell whether it's still in use.
    */
   unreadable?: "broken" | "held";
   /** Permission bits for the lock file. Without them, the folder may let other accounts write it. */

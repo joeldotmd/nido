@@ -11,9 +11,9 @@ export const READABLE_FOLDER = 0o755;
 export const READABLE_FILE = 0o644;
 
 /**
- * Sets the permissions, and refuses anything another account owns: the owner can change its content
- * and permissions at any time, and a history's `config` can run programs. Windows folders keep
- * what they inherit from the Home.
+ * Reject files and folders owned by another account before setting permissions. The owner
+ * can change both content and permissions at any time, and Git can run programs named in
+ * `config`. On Windows, files and folders keep the permissions they inherit from the Home.
  */
 async function setOwnAccess(path: string, found: Stats, mode: number): Promise<void> {
   const account = process.getuid?.();
@@ -57,7 +57,7 @@ export async function ensureOwnText(path: string, text: string): Promise<void> {
   }
   await writeTextAtomic(nodeFileSystem, path, text, {
     tempMode: READABLE_FILE,
-    // The umask can take more away than we want.
+    // Restore read permissions the umask may have removed.
     prepareTemp: (temp) => chmod(temp, READABLE_FILE),
   });
 }

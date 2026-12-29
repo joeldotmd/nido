@@ -7,7 +7,7 @@ export type VersioningErrorCode =
   | "home-invalid"
   | "nest-invalid"
   | "device-invalid"
-  /** Something other than a folder is where Nido keeps one. */
+  /** Something else occupies the path where Nido needs a folder. */
   | "folder-invalid"
   | "git-failed"
   | "git-timeout"
@@ -20,7 +20,7 @@ export type VersioningErrorCode =
   | "write-denied";
 
 export type VersioningErrorFacts = {
-  /** The file or folder it's about. */
+  /** The file or folder where the operation failed. */
   path?: string;
   /** Diagnostics, such as Git's own text. Never show it to users. */
   detail?: string;

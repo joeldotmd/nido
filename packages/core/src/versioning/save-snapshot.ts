@@ -11,7 +11,7 @@ import { HISTORY_BRANCH } from "./history-store.js";
 import { VersioningError, versioningFailure } from "./versioning-errors.js";
 import type { HistoryPaths } from "./versioning-paths.js";
 
-/** What tells whether a file changed since it was listed. */
+/** File metadata used to detect changes since the initial listing. */
 export type SnapshotFile = {
   kind: "file" | "symlink";
   size: number;
@@ -31,11 +31,11 @@ export type SnapshotResult =
 export type SnapshotInput = {
   git: GitRunner;
   history: HistoryPaths;
-  /** The folder the paths are in: the Nest, or the Home for the Home settings history. */
+  /** Paths are relative to the Nest, or to the Home for its settings history. */
   workTree: string;
   /** The files this version holds, each as it was when the list was made. */
   wanted: ReadonlyMap<string, SnapshotFile>;
-  /** Paths that aren't read: the version keeps what the last one had for them. */
+  /** Reuse the last saved contents of these paths without reading them again. */
   keep: (path: string) => boolean;
   /** A file as it is now, or null when it's gone or is no longer a file or a symlink. */
   describe: (path: string) => Promise<SnapshotFile | null>;
@@ -49,8 +49,8 @@ export type SnapshotInput = {
 const ZERO_ID = "0".repeat(40);
 /** The tree of a version with no files, which every Git knows. */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-// One Git process per batch. A batch is small enough for its timeout to mean something and
-// large enough that a save starts few processes, which matters on Windows.
+// Each batch runs in one Git process. Limit the work per process so the timeout is useful,
+// but keep batches large enough to avoid frequent process starts on Windows.
 const BATCH_FILES = 10_000;
 const BATCH_BYTES = 1024 ** 3;
 const HASH_TIMEOUT_MS = 10 * 60_000;
@@ -70,10 +70,9 @@ const text = (output: Buffer) => output.toString("utf8").trim();
 type GitTarget = { gitDir: string; workTree: string; indexFile: string };
 
 /**
- * Hashes the paths into the history's index, in batches. Returns the paths Git couldn't read.
- * Git writes nothing to the index for a batch it stops in, so the paths before the failing one
- * are hashed again as their own batch, never mixed with later ones, and the rest carries on after
- * it. So a path is sent again only for a failure in its own batch.
+ * Hash paths into the index in batches and return the paths Git couldn't read.
+ * Git discards the whole batch on failure. Retry the paths before the unreadable one
+ * separately so later failures won't make Git hash them again. Resume after the bad path.
  */
 async function hashPaths(
   git: GitRunner,
@@ -115,7 +114,7 @@ async function hashPaths(
     const start = result.stderr.lastIndexOf(marker);
     const path = start < 0 ? null : result.stderr.slice(start + marker.length).replace(/\n$/, "");
     const index = batch.findIndex((entry) => entry.path === path);
-    // These say the history can't be written. That stops the save; it isn't an unreadable file.
+    // Stop the save if Git can't write the history. The source file may be readable.
     const storage = /failed to insert into database|No space left on device|Disk quota exceeded/;
     if (index < 0 || storage.test(result.stderr)) {
       throw new GitCommandError("update-index", result.exitCode, result.stderr, HASH_TIMEOUT_MS);
@@ -127,9 +126,9 @@ async function hashPaths(
 }
 
 /**
- * Copies the index and keeps its modification time, or returns false when there is none. Git reads
- * a file again when it's as new as the index. With a newer time on the copy, it would miss a change
- * made right after the last save that left the size the same.
+ * Return false if the index is missing. Preserve its modification time when copying it.
+ * Git rechecks files as new as the index. A newer timestamp on the copy could hide a
+ * same-size edit made just after the last save.
  */
 async function copyIndex(from: string, to: string): Promise<boolean> {
   try {
@@ -145,8 +144,8 @@ async function copyIndex(from: string, to: string): Promise<boolean> {
 }
 
 /**
- * Whether Git can use the index. Git doesn't compare the checksum at its end, so a damaged index
- * can pass as a good one. Git only reads here, so a full disk never counts as damage.
+ * Check the trailing checksum ourselves because Git can read an index without verifying it.
+ * Then ask Git to read the index without writing, so a full disk can't look like corruption.
  */
 async function indexIsSound(git: GitRunner, gitDir: string, indexFile: string): Promise<boolean> {
   const index = await readFile(indexFile);
@@ -172,13 +171,13 @@ async function removeOtherIndexes(indexBase: string, keep: string): Promise<void
 }
 
 /**
- * Saves one version of `wanted` to a history, or nothing when the files are the same as in the
- * last version. Call it while holding the history's lock.
+ * Hold the history lock while saving `wanted`. Skip unchanged versions unless
+ * `evenIfUnchanged` is set.
  */
 export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult> {
   const { git, history } = input;
-  // A save that stops halfway leaves only its own copy behind, so the next version never gets
-  // files that no version was written for.
+  // Work on a separate index so an interrupted save can leave only its own copy behind.
+  // The next save starts from the last saved version and ignores those unfinished changes.
   const indexFile = `${history.indexBase}.save-${createId()}`;
   const indexOf = (version: string) => `${history.indexBase}.${version}`;
   const bare = { gitDir: history.gitDir, indexFile };
@@ -264,7 +263,7 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const tip = await readTip();
       const [parent, parentTree = EMPTY_TREE] = tip === "" ? [] : tip.split(" ");
-      // A history with no version yet and no files gets none either.
+      // By default, skip the first version too if there are no files.
       if (tree === parentTree && !input.evenIfUnchanged) {
         if (parent) await keepIndexFor(parent);
         return { status: "unchanged", warnings };
@@ -286,8 +285,8 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
         await keepIndexFor(version);
         return { status: "saved", version, warnings };
       }
-      // Whether another saver moved the branch is read from the branch itself, not from Git's
-      // words: a lock file a killed Git left behind gets the same words, and nothing moved.
+      // Check the branch itself. Git reports the same error when another writer moves the
+      // branch and when a killed Git process leaves a lock behind without moving it.
       if ((await readTip()) === tip) {
         throw new GitCommandError(
           "update-ref",

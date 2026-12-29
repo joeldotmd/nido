@@ -77,8 +77,8 @@ async function saveSecret(options: Partial<OpenVersioningOptions> = {}) {
 }
 
 /**
- * No group and no others may write anywhere. With an access list, the group bits are the most that
- * any named account gets, so this covers inherited lists too.
+ * Check that neither group nor other permissions allow writes anywhere. On Linux,
+ * the group bits also cap permissions for named users in inherited access lists.
  */
 async function expectNoOthersWrite(): Promise<void> {
   const open = [...(await permissionsUnder(versioning))].filter(([, bits]) => (bits & 0o022) !== 0);
@@ -169,7 +169,7 @@ describe.skipIf(!hasPermissions)("who can open the histories", () => {
   });
 });
 
-/** Gives another account full access to everything made in the folder from now on. */
+/** Request full access for another account on the folder and on new entries through inheritance. */
 function shareWithOtherAccount(folder: string): boolean {
   if (process.platform !== "linux" || Bun.which("setfacl") === null) return false;
   const rules = "d:u:nobody:rwx,d:m::rwx,u:nobody:rwx,m::rwx";
