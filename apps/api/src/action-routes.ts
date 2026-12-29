@@ -59,6 +59,10 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   "GET /v1/nests/:nestId/moves/:id": "move status",
   "GET /v1/nests/:nestId/moves/:id/edits": "move edits",
   "POST /v1/nests/:nestId/moves/:id/run": ["move", "trash add"],
+  "POST /v1/nests/:nestId/copies": "copy preview",
+  "GET /v1/nests/:nestId/copies/:id": "copy status",
+  "GET /v1/nests/:nestId/copies/:id/edits": "copy edits",
+  "POST /v1/nests/:nestId/copies/:id/run": ["copy", "trash add"],
   "GET /v1/nests/:nestId/transfers": "recover list",
   "POST /v1/nests/:nestId/transfers/:id/recover": "recover",
 
