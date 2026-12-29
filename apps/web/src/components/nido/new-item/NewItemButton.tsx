@@ -73,7 +73,7 @@ export function NewItemButton({
       }
       className={cn(
         phone &&
-          "shadow-nido-floating pointer-events-auto h-(--touch-target-size) rounded-full px-(--button-padding-x) has-[>svg]:px-(--button-padding-x)",
+          "shadow-nido-floating pointer-events-auto h-(--touch-target-size) px-(--button-padding-x) has-[>svg]:px-(--button-padding-x)",
         busy && "opacity-60",
       )}
     >

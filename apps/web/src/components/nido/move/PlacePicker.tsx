@@ -103,7 +103,7 @@ export function PlacePicker({
             </div>
           )}
           {found?.truncated && !error ? (
-            <p className="text-ui-xs text-muted-foreground px-2 py-2">
+            <p className="text-sub text-muted-foreground px-2 py-2">
               Showing the first 200 matches
             </p>
           ) : null}
