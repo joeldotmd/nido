@@ -18,6 +18,7 @@
     "./trash-text": "./src/content/trash-text.ts",
     "./durations": "./src/durations.ts",
     "./trash-shows": "./src/content/trash-shows.ts",
+    "./windows-process-tree": "./src/filesystem/windows-process-tree.ts",
     "./testing": "./src/testing/index.ts"
   },
   "type": "module",

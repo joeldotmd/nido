@@ -219,4 +219,42 @@ describe("createGitRunner", () => {
     expect(await running).toBe(reason);
     expect(fake.signals).toEqual(["SIGTERM"]);
   });
+
+  test("on Windows, a cancelled command waits until its whole process tree has ended", async () => {
+    const fake = fakeSpawn(() => undefined);
+    const ended: number[] = [];
+    let treeEnded: () => void = () => undefined;
+    let close: () => void = () => undefined;
+    const git = createGitRunner({
+      program,
+      env: {},
+      platform: "win32",
+      spawn: (file, args, options) => {
+        const child = fake.spawn(file, args, options);
+        close = () => child.kill("SIGKILL");
+        return { ...child, pid: 42, exitCode: null };
+      },
+      endWindowsTree: (pid) => {
+        ended.push(pid);
+        return new Promise((resolve) => (treeEnded = resolve));
+      },
+    });
+    const cancel = new AbortController();
+    const reason = new Error("cancelled");
+    let settled = false;
+    const running = git
+      .run(["write-tree"], { signal: cancel.signal })
+      .catch((caught: unknown) => caught)
+      .finally(() => (settled = true));
+
+    cancel.abort(reason);
+    // The launcher's pipes can close before the rest of the tree has ended.
+    close();
+    await Bun.sleep(0);
+    expect(ended).toEqual([42]);
+    expect(settled).toBe(false);
+
+    treeEnded();
+    expect(await running).toBe(reason);
+  });
 });

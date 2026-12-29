@@ -36,6 +36,19 @@ async function waitFor(what: string, done: () => boolean): Promise<void> {
   }
 }
 
+/** Windows can keep a folder locked briefly after a process in it has ended. */
+async function removeFolder(folder: string): Promise<void> {
+  const deadline = Date.now() + 4_000;
+  for (;;) {
+    try {
+      return await rm(folder, { recursive: true, force: true });
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      await Bun.sleep(50);
+    }
+  }
+}
+
 describe("the isolated Git runner", () => {
   let root: string;
   let hostileEnv: Record<string, string | undefined>;
@@ -90,7 +103,7 @@ describe("the isolated Git runner", () => {
     await writeFile(join(root, "work", "notes.txt"), MIXED_LINE_ENDINGS);
   });
 
-  afterEach(() => rm(root, { recursive: true, force: true }));
+  afterEach(() => removeFolder(root));
 
   test("the hostile setup does change what a plain Git stores", async () => {
     const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, GIT_INDEX_FILE: _index, ...env } = hostileEnv;
@@ -192,41 +205,66 @@ describe("the isolated Git runner", () => {
     );
   });
 
-  // On Windows, SIGTERM ends Git immediately, before it can remove its lock file.
+  /**
+   * Starts a real command that holds the index lock while it waits for a slow helper. `gitId` is
+   * the PID Git reports for itself. On Windows that isn't the PID of the launcher on the `PATH`.
+   */
+  async function startSlowCommand(signal: AbortSignal) {
+    const git = createGitRunner({ program });
+    const history = join(root, "history.git");
+    const indexFile = join(root, "index");
+    const helper = join(root, "helper-pid");
+    const trace = join(root, "trace");
+    await git.run(["init", "-q", "--bare", "--template="], { gitDir: history });
+    await mkdir(join(history, "info"));
+    await writeFile(join(history, "info", "attributes"), "* filter=slow\n");
+    const marker = slash(helper);
+    await appendFile(
+      join(history, "config"),
+      `[filter "slow"]\n\tclean = "echo $$ > '${marker}.new' && mv '${marker}.new' '${marker}' && sleep 60"\n`,
+    );
+    const running = git
+      .run(["update-index", "--add", "notes.txt"], {
+        gitDir: history,
+        workTree: join(root, "work"),
+        indexFile,
+        env: { GIT_TRACE2_EVENT: slash(trace) },
+        signal,
+      })
+      .catch((caught: unknown) => caught);
+    await waitFor("the helper to start", () => existsSync(helper));
+    // Git's session ID ends in its PID, in hexadecimal.
+    const session = /"sid":"[^"/]*-P([0-9a-f]+)"/.exec(await readFile(trace, "utf8"));
+    const gitId = Number.parseInt(session?.[1] ?? "", 16);
+    const helperId = Number(await readFile(helper, "utf8"));
+    return { running, gitId, helperId, lockFile: `${indexFile}.lock` };
+  }
+
+  test("ends Git itself when a command is cancelled, not only the program it started", async () => {
+    const cancel = new AbortController();
+    const reason = new Error("cancelled");
+    const { running, gitId } = await startSlowCommand(cancel.signal);
+    expect(isRunning(gitId)).toBe(true);
+
+    cancel.abort(reason);
+
+    expect(await running).toBe(reason);
+    // The system may still report a PID briefly after its process has ended.
+    await waitFor("Git to end", () => !isRunning(gitId));
+  });
+
+  // Windows ends Git without a signal it can handle, so its lock file stays.
   test.skipIf(process.platform === "win32")(
-    "ends a cancelled command and its helpers, and leaves no lock file",
+    "ends a cancelled command's helpers, and leaves no lock file",
     async () => {
-      const git = createGitRunner({ program });
-      const history = join(root, "history.git");
-      const indexFile = join(root, "index");
-      const helper = join(root, "helper-pid");
-      await git.run(["init", "-q", "--bare", "--template="], { gitDir: history });
-      await mkdir(join(history, "info"));
-      await writeFile(join(history, "info", "attributes"), "* filter=slow\n");
-      // Git holds the index lock while it waits for this helper.
-      await appendFile(
-        join(history, "config"),
-        `[filter "slow"]\n\tclean = "echo $$ > '${helper}.new' && mv '${helper}.new' '${helper}' && exec sleep 60"\n`,
-      );
       const cancel = new AbortController();
-      const reason = new Error("cancelled");
-      const running = git
-        .run(["update-index", "--add", "notes.txt"], {
-          gitDir: history,
-          workTree: join(root, "work"),
-          indexFile,
-          signal: cancel.signal,
-        })
-        .catch((caught: unknown) => caught);
-      await waitFor("the helper to start", () => existsSync(helper));
-      const helperId = Number(await readFile(helper, "utf8"));
-      expect(existsSync(`${indexFile}.lock`)).toBe(true);
+      const { running, helperId, lockFile } = await startSlowCommand(cancel.signal);
+      expect(existsSync(lockFile)).toBe(true);
 
-      cancel.abort(reason);
+      cancel.abort();
+      await running;
 
-      expect(await running).toBe(reason);
-      expect(existsSync(`${indexFile}.lock`)).toBe(false);
-      // The system may still report the helper's PID briefly after it exits.
+      expect(existsSync(lockFile)).toBe(false);
       await waitFor("the helper to end", () => !isRunning(helperId));
     },
   );

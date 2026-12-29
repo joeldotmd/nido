@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
+import { endWindowsProcessTree } from "../filesystem/windows-process-tree.js";
 import { isolatedGitConfigArgs, isolatedGitEnv, type GitProtocol } from "./git-environment.js";
 import type { GitProgram } from "./git-program.js";
 import { GitCommandError } from "./git-errors.js";
@@ -42,6 +43,8 @@ export type GitRunner = {
 export type GitChild = {
   /** Set when the process started. On Linux and macOS it's also the ID of its process group. */
   pid?: number | undefined;
+  /** Null while the process runs. */
+  exitCode?: number | null;
   stdout: { on(event: "data", listener: (chunk: Buffer) => void): unknown; destroy?(): unknown };
   stderr: { on(event: "data", listener: (chunk: Buffer) => void): unknown; destroy?(): unknown };
   stdin: {
@@ -74,7 +77,7 @@ export const DEFAULT_GIT_TIMEOUT_MS = 2 * 60_000;
 const STDERR_LIMIT = 64 * 1024;
 const KILL_GRACE_MS = 2_000;
 
-/** Signals Git's whole process group where there is one, otherwise Git alone. */
+/** Signals Git's whole process group on Linux and macOS, and only the started program on Windows. */
 function stop(child: GitChild, signal: "SIGTERM" | "SIGKILL", platform: NodeJS.Platform): void {
   if (platform !== "win32" && child.pid !== undefined) {
     try {
@@ -101,6 +104,7 @@ export function createGitRunner(options: {
   env?: Record<string, string | undefined>;
   platform?: NodeJS.Platform;
   spawn?: SpawnGit;
+  endWindowsTree?: (pid: number) => Promise<void>;
   /** How long a stopped command gets to end before it's killed. Tests shorten it. */
   killGraceMs?: number;
 }): GitRunner {
@@ -108,6 +112,7 @@ export function createGitRunner(options: {
   const killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
   const baseEnv = options.env ?? process.env;
   const start = options.spawn ?? spawnGit;
+  const endWindowsTree = options.endWindowsTree ?? endWindowsProcessTree;
   return {
     program: options.program,
     run(args, run = {}) {
@@ -140,6 +145,8 @@ export function createGitRunner(options: {
         let stderr = "";
         /** The first cancellation or timeout determines why the call rejects. */
         let stopReason: (() => unknown) | undefined;
+        /** On Windows, resolves once the process tree has been ended. */
+        let treeEnded: Promise<void> | undefined;
         let settled = false;
         let limitTimer: ReturnType<typeof setTimeout> | undefined;
         let killTimer: ReturnType<typeof setTimeout> | undefined;
@@ -156,18 +163,31 @@ export function createGitRunner(options: {
           if (settled || stopReason) return;
           stopReason = reason;
           clearTimeout(limitTimer);
+          if (platform === "win32") {
+            // `git.exe` on the `PATH` is usually a launcher that starts the real Git. Ending only
+            // the launcher would leave Git writing, so end the whole tree while its root runs.
+            const { pid, exitCode = null } = child;
+            treeEnded =
+              pid !== undefined && exitCode === null ? endWindowsTree(pid) : Promise.resolve();
+            void treeEnded.then(killAfterGrace);
+            return;
+          }
+          killAfterGrace();
+          // SIGTERM first, so Git can remove its own lock files.
+          stop(child, "SIGTERM", platform);
+        };
+        const killAfterGrace = () => {
+          if (settled) return;
           killTimer = setTimeout(() => {
             stop(child, "SIGKILL", platform);
             // Git's "close" event waits for all helpers to close their pipes. A helper stuck on
             // a drive can outlive SIGKILL and hold the save lock indefinitely. Reject now and
             // release the pipes so the caller can release the lock.
-            settle(() => reject(reason()));
+            settle(() => reject(stopReason?.()));
             child.stdin.destroy?.();
             child.stdout.destroy?.();
             child.stderr.destroy?.();
           }, killGraceMs);
-          // SIGTERM first, so Git can remove its own lock files.
-          stop(child, "SIGTERM", platform);
         };
         const cancel = () => stopFor(() => signal?.reason);
         const startLimit = () => {
@@ -196,7 +216,8 @@ export function createGitRunner(options: {
         child.on("error", (error) => {
           settle(() => reject(new GitCommandError(command, "spawn", String(error), limitMs)));
         });
-        child.on("close", (code) => {
+        child.on("close", async (code) => {
+          if (treeEnded) await treeEnded;
           settle(() => {
             if (stopReason) return reject(stopReason());
             const exitCode = code ?? -1;
