@@ -6,7 +6,8 @@ import { isOpenAction } from "./route-actions.js";
 import { sessionCookie, sessionTokens } from "./session-cookie.js";
 
 export type RequestSender =
-  { kind: "browser"; session: string; browser: string } | { kind: "nido-program" };
+  | { kind: "browser"; session: string; browser: string; host: string; origin: string }
+  | { kind: "nido-program" };
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -44,9 +45,10 @@ async function findSender(
     if (access.use(session).renewCookie) {
       reply.raw.setHeader("set-cookie", sessionCookie(token, session));
     }
+    const { id, browser, origin } = session;
     return {
-      sender: { kind: "browser", session: session.id, browser: session.browser },
-      pass: { session: session.id },
+      sender: { kind: "browser", session: id, browser, host, origin },
+      pass: { session: id },
     };
   }
   return "not-signed-in";
@@ -56,6 +58,8 @@ async function findSender(
 export type EndSignedOut = (asker?: FastifyReply) => Promise<void>;
 
 const CHECK_OPEN_ANSWERS_MS = 30_000;
+
+export const NOT_SIGNED_IN = { error: { code: "not-signed-in", message: "Not signed in." } };
 
 export function requireSender(
   app: FastifyInstance,
@@ -105,12 +109,7 @@ export function requireSender(
         },
       });
     }
-    return reply.code(401).send({
-      error: {
-        code: "not-signed-in",
-        message: "Not signed in.",
-      },
-    });
+    return reply.code(401).send(NOT_SIGNED_IN);
   });
   return endSignedOut;
 }

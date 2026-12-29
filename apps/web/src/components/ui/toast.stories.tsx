@@ -31,7 +31,7 @@ const meta = {
       story: { inline: false, iframeHeight: 240 },
       description: {
         component:
-          "shadcn's Toast on Base UI: a short notice that needs no answer, such as where the open item moved. It shows where the Notification position setting says (`position`, bottom right by default), full width on phones. While an on-screen keyboard is open, toasts show at the top of the screen, on the same side, and go back when it closes. It uses the popover colors, panel corners and floating shadow of the selected theme. Screen readers hear it politely. It goes after about 4 s, and stays while the pointer is over it or it has keyboard focus (F6 jumps to it). Its motion stops under reduced motion. Adding a toast with the same `id` updates it in place. `App` renders the one `Toaster`; show a toast with `toast.add({ title })`.",
+          "shadcn's Toast on Base UI: a short notice that can also offer a choice. Use `done` for a checkmark, `error` for an error icon, and `choice` for a set of buttons. It shows where the Notification position setting says (`position`, bottom right by default), full width on phones. While an on-screen keyboard is open, toasts show at the top of the screen, on the same side, and go back when it closes. It uses the popover colors, panel corners and floating shadow of the selected theme. Screen readers hear it politely. It goes after about 4s, and stays while the pointer is over it or it has keyboard focus (F6 jumps to it). Its motion stops under reduced motion. Adding a toast with the same `id` updates it in place. `App` renders the one `Toaster`; show a toast with `toast.add({ title })`.",
       },
     },
   },
@@ -359,4 +359,14 @@ export const ErrorToastDark: Story = { ...ErrorToast, globals: { theme: "dark" }
 export const ErrorToastPhone: Story = {
   ...ErrorToast,
   globals: { viewport: { value: "phone" } },
+};
+
+/** Use a checkmark to confirm that an action succeeded. */
+export const DoneToast: Story = {
+  play: async () => {
+    toast.add({ id: "done", title: "iPhone added", type: "done", timeout: 0 });
+    const shown = await within(document.body).findByRole("dialog");
+    await expect(within(shown).getByText("iPhone added")).toBeVisible();
+    await expect(shown.querySelector("svg")).not.toBeNull();
+  },
 };

@@ -58,8 +58,8 @@ export type TrashRestoreResult = {
 };
 
 /**
- * A restore with its own ID, to undo it by: null when its record couldn't be written. The CLI and
- * undo use it; `restoreFromTrash`, which the API answers with, leaves the ID out.
+ * A restore with its own ID, to undo it by: null when its record couldn't be written.
+ * `restoreFromTrash` omits the change ID from its result.
  */
 export type RecordedTrashRestore = TrashRestoreResult & { changeId: string | null };
 

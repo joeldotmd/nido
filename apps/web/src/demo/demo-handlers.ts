@@ -1,3 +1,4 @@
+import { demoDevicesHandlers } from "./demo-devices";
 import type { ApiErrorBody, PageSaveAnswer } from "@nido/core/content-contract";
 import {
   ChangeThreadBodySchema,
@@ -228,6 +229,7 @@ function demoWaiting(read: (thread: string, key: string) => string | null): Http
  */
 export const demoHandlers = [
   http.all("/v1/settings*", () => passthrough()),
+  ...demoDevicesHandlers,
   http.get("/v1/nests", () => HttpResponse.json(demoAnswers.nests)),
   http.get(
     "/v1/nests/:nestId",

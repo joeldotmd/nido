@@ -12,9 +12,9 @@ import { useOnScreenKeyboard, useOnScreenKeyboardTop } from "../on-screen-keyboa
  *
  * Show a toast with `toast.add({ title })`. Adding again with the same `id` updates that toast in
  * place and starts its time again. With `timeout: 0` it stays until it's acted on or closed, so it
- * gets a close button. `type: "error"` leads with an error icon. `type: "choice"` reads
- * `data: { choices, onPoint }`: each choice is an outlined button, so none looks like the default,
- * and `onPoint` hears when the pointer or the focus comes to the toast and leaves it.
+ * gets a close button. Use `type: "error"` for an error icon or `type: "done"` for a checkmark.
+ * For `type: "choice"`, pass `data: { choices, onPoint }`. Each button has an outline so no choice
+ * looks like the default. `onPoint` runs when the pointer or focus enters or leaves the toast.
  */
 const toast = ToastPrimitive.createToastManager();
 
@@ -265,6 +265,7 @@ function ToastList({ edge, side }: { edge: Edge; side: Side }) {
           </ToastContent>
         ) : (
           <ToastContent>
+            {shown.type === "done" ? <UiIcon icon="ui.status.done" size={16} /> : null}
             <ToastText />
             <ToastAction />
             {shown.timeout === 0 ? <ToastClose /> : null}

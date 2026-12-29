@@ -164,3 +164,75 @@ test("blocks shortcuts even without focus until another tab signs in", async ({
   await expect(tabs).toHaveCount(openTabs);
   await context.close();
 });
+
+test("rejects the old code after reload, adds a device, then signs it out remotely", async ({
+  browser,
+  page,
+  nido,
+}) => {
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const adding = page.getByRole("dialog", { name: "Add a device" });
+  const newCode = async () => {
+    await page.goto(nido.nestPath);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await settings.getByRole("button", { name: "Devices", exact: true }).click();
+    await expect(settings.getByText("Current device")).toBeVisible();
+    await settings.getByRole("button", { name: "Add a device" }).click();
+    return adding.getByText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/).textContent();
+  };
+  // The second call reloads the page while the first dialog is still open.
+  const canceled = await newCode();
+  const code = await newCode();
+  await expect(adding.getByRole("img", { name: "QR code" })).toHaveCount(0);
+  await expect(adding.getByText(/^Expires in 9m \d+s$/)).toBeVisible();
+
+  const phone = await browser.newContext({
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1",
+  });
+  const phonePage = await phone.newPage();
+  await phonePage.goto(`${nido.webUrl}${nido.nestPath}`);
+  await phonePage.getByLabel("8-character code").fill(canceled!);
+  await phonePage.keyboard.press("Enter");
+  await expect(phonePage.getByRole("alert")).toHaveText("That code didn't work. Please try again.");
+  await phonePage.getByLabel("8-character code").fill(code!);
+  await phonePage.keyboard.press("Enter");
+  await expect(phonePage.getByRole("heading", { name: "Personal" }).first()).toBeVisible();
+
+  await expect(page.getByText("iPhone added")).toBeVisible();
+  await expect(adding).toBeHidden();
+  await settings.getByRole("button", { name: "Sign out of Safari on iPhone" }).click();
+  const asking = page.getByRole("dialog", { name: "Sign out" });
+  await expect(asking).toContainText(
+    "Sign out of Safari on iPhone? You'll need a new code to sign in again.",
+  );
+  await asking.getByRole("button", { name: "Sign out" }).click();
+  await expect(settings.getByText("Safari on iPhone")).toHaveCount(0);
+  // Leave the second browser idle. Closing its streams should trigger sign-in.
+  await expect(phonePage.getByRole("heading", { name: heading })).toBeVisible();
+  await phone.close();
+});
+
+test("signs the browser in use out, back to the sign-in page", async ({ browser, nido }) => {
+  const { link } = await nido.pair();
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Personal" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Devices", exact: true }).click();
+  await settings
+    .getByRole("button", { name: /^Sign out of/ })
+    .first()
+    .click();
+  await page
+    .getByRole("dialog", { name: "Sign out" })
+    .getByRole("button", { name: "Sign out" })
+    .click();
+  await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+  expect(await context.cookies()).toEqual([]);
+  await context.close();
+});

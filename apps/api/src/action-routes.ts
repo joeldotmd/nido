@@ -72,6 +72,15 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   "GET /v1/nests/:nestId/items/delete-preview": "delete preview",
   "POST /v1/nests/:nestId/items/delete": "delete",
 
+  "POST /v1/nests/:nestId/undos": "undo",
+  "GET /v1/nests/:nestId/undos/:id": "undo status",
+
+  "GET /v1/devices": "devices",
+  "DELETE /v1/devices/:id": "device sign out",
+  "POST /v1/devices/codes": "device add",
+  "GET /v1/devices/codes/:id": "device add status",
+  "DELETE /v1/devices/codes/:id": "device add cancel",
+
   "GET /v1/settings": "settings list",
   "PATCH /v1/settings": ["settings set own", "settings set home", "settings set computer"],
   "GET /v1/settings/events": "settings watch",

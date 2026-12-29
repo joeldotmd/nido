@@ -724,6 +724,56 @@ export type PageTitleAnswer = {
   changeId: string;
 };
 
+/**
+ * Each move, move to trash, restore, or title change has its own change ID. Paths are relative to
+ * the Nest root.
+ */
+export type UndoStep =
+  | { action: "move"; id: string; from: string; to: string }
+  | { action: "trash"; id: string; path: string }
+  | { action: "restore"; id: string; path: string }
+  | { action: "retitle"; id: string; path: string };
+
+/** What an undo did: the undo's own ID, to undo it by, and each action it ran, in order. */
+export type UndoResult = {
+  id: string;
+  /** ID of the original change. */
+  undid: string;
+  steps: UndoStep[];
+};
+
+/** Send the original change ID to `POST /v1/nests/:nestId/undos`. */
+export type UndoBody = { changeId: string };
+
+/** The API returns a new ID for the undo in the 202 response. */
+export type UndoStarted = { id: string };
+
+/** The status and result of `GET /v1/nests/:nestId/undos/:id`. */
+export type UndoAnswer =
+  /**
+   * `moveId` matches the ID in the unfinished moves list. It's `null` while the undo waits, runs
+   * checks, or performs another action.
+   */
+  | { id: string; state: "running"; moveId: string | null }
+  /**
+   * The `nido-move-count` header gives the count at completion. Responses read from disk omit it
+   * because the record doesn't store that count.
+   */
+  | ({ state: "complete" } & UndoResult)
+  | {
+      id: string;
+      state: "failed";
+      /**
+       * The error code and message from Core. An unexpected error returns only `internal-error`.
+       */
+      error: { code: string; message?: string };
+      /**
+       * Only `incomplete` includes completed steps. The list is empty if the first move stopped
+       * partway.
+       */
+      steps?: UndoStep[];
+    };
+
 /** `POST /v1/nests/:nestId/items/document/edits`: a save of a Page's edits. */
 export type PageSaveBody = {
   /** Where the Page was. A Page that isn't there any more is found by `id`. */
@@ -860,3 +910,33 @@ export type NewItem = {
   /** A Project's template; `general` when none is given. Only with `kind: "project"`. */
   template?: NewProjectTemplate;
 };
+
+/** Each device represents one browser session. */
+export type Device = {
+  id: string;
+  /** Display name derived from the user agent. */
+  browser: string;
+  /** Milliseconds since the Unix epoch. */
+  lastUsedAt: number;
+  /** True only for the session that requested the list. */
+  current: boolean;
+};
+export type DeviceList = { devices: Device[] };
+
+/** Using either the code or the link invalidates both. */
+export type NewDeviceCode = {
+  id: string;
+  code: string;
+  /** Null on loopback because the QR code would point to the phone itself. */
+  link: string | null;
+  expiresInMs: number;
+};
+
+export type DeviceCodeStatus =
+  | {
+      status: "waiting";
+      /** False after 20 wrong guesses. Any link already shown still works. */
+      codeWorks: boolean;
+    }
+  | { status: "ended" }
+  | { status: "used"; browser: string };

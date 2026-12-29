@@ -58,6 +58,7 @@ import {
   TRANSPARENT_IMAGES_VALUES,
   TRASH_RETENTION_AMOUNT_LIMITS,
   TRASH_RETENTION_UNITS,
+  SIGN_OUT_AFTER_VALUES,
   TRASH_RETENTION_VALUES,
   VIDEO_CONTROL_IDS,
   VIDEO_CONTROLS_DEFAULT,
@@ -217,6 +218,12 @@ const settingsShape = {
     .enum(BUNDLED_INTERFACE_ICON_THEME_IDS)
     .default("nido-default")
     .describe("Interface icon theme ID."),
+  "devices.signOutAfter": z
+    .enum(SIGN_OUT_AFTER_VALUES)
+    .default("30-days")
+    .describe(
+      "How long a browser can stay signed in without being used: 7-days, 30-days, 90-days, or never.",
+    ),
   "appearance.toastPosition": z
     .enum(TOAST_POSITIONS)
     .default("bottom-right")

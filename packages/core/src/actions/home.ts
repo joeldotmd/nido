@@ -24,6 +24,14 @@ const RUNS_NIDO = {
   changes: true,
 } as const;
 
+const OWN_DEVICES = {
+  feature: "own-devices",
+  rights: [],
+  runsIn: "main",
+  reach: "folder",
+  changes: false,
+} as const;
+
 export const HOME_ACTIONS = [
   { name: "home", ...SHOWS },
   { name: "nests", ...SHOWS },
@@ -45,6 +53,18 @@ export const HOME_ACTIONS = [
     feature: "own-devices",
     personOnly: "The link signs a browser in as the owner, with access to everything.",
   },
+  { name: "devices", ...OWN_DEVICES },
+  { name: "device sign out", ...OWN_DEVICES, changes: true },
+  {
+    name: "device add",
+    ...OWN_DEVICES,
+    changes: true,
+    personOnly:
+      "The one-time code signs a browser in as the owner. Replacing a leaked API key doesn't sign that browser out.",
+  },
+  { name: "device add status", ...OWN_DEVICES },
+  // Agents may cancel a code. That only blocks sign-in with that code.
+  { name: "device add cancel", ...OWN_DEVICES, changes: true },
   { name: "daemon", ...RUNS_NIDO },
   { name: "daemon install", ...RUNS_NIDO },
   { name: "daemon status", ...READS_STATUS },

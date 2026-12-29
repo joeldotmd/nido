@@ -20,4 +20,13 @@ export const MOVE_ACTIONS = [
   { name: "recover list", ...MOVES, runsIn: "main", changes: false },
   // Undo needs only the rights required to reverse the original change.
   { name: "undo", ...MOVES, feature: "undo", rights: ["create", "edit", "move", "delete"] },
+  // Undo status lists the paths of items the undo moved, trashed, or restored.
+  {
+    name: "undo status",
+    ...MOVES,
+    feature: "undo",
+    rights: ["read"],
+    runsIn: "main",
+    changes: false,
+  },
 ] as const satisfies readonly ActionFacts[];

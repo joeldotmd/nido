@@ -4,6 +4,7 @@ import {
   createPageHeadCache,
   loadRegisteredNests,
   openAccess,
+  signOutAfterDays,
 } from "@nido/core";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerCatalogRoutes } from "./catalog-routes.js";
@@ -39,10 +40,12 @@ import { registerMoveRoutes } from "./move-routes.js";
 import { nestRootOf } from "./registered-nest.js";
 import { requireSender } from "./request-sender.js";
 import { requireRouteActions, type ListedRoute } from "./route-actions.js";
+import { registerDevicesRoutes } from "./devices-routes.js";
 import { registerSettingsRoutes } from "./settings-routes.js";
 import { registerSignInRoutes } from "./sign-in-routes.js";
 import { registerTransferRoutes } from "./transfer-routes.js";
 import { registerTrashRoutes } from "./trash-routes.js";
+import { registerUndoRoutes } from "./undo-routes.js";
 import { registerUploadRoutes } from "./upload-routes.js";
 import { registerWebAppRoutes } from "./web-app-routes.js";
 
@@ -78,7 +81,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   requireRouteActions(app, options.onRoutes);
   app.addHook("onRequest", keepAnswersOwn);
   app.addHook("onRequest", createLoopbackGuard(options.trustedHosts));
-  requireSender(app, access, options.checkSignInsEveryMs);
+  const endSignedOut = requireSender(app, access, options.checkSignInsEveryMs);
   app.addHook("onClose", () => access.saveUses().catch(() => undefined));
   app.setErrorHandler((error, _request, reply) => {
     const { status, body } = errorReply(error);
@@ -152,6 +155,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   });
   await registerUploadRoutes(app, { homePath: options.homePath, moves, counts });
   await registerTrashRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
+  await registerUndoRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
   await registerCreateRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
   await registerPageTitleRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
   await registerPageSaveRoutes(app, {
@@ -180,7 +184,19 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
     moves,
     counts,
   });
-  await registerSettingsRoutes(app, options);
+  await registerDevicesRoutes(app, access, endSignedOut);
+  await registerSettingsRoutes(app, {
+    homePath: options.homePath,
+    async applySettings({ status, values }) {
+      // An invalid file returns defaults. Keep the last known inactivity limit.
+      if (status === "invalid") return;
+      try {
+        await access.setUnusedLimit(signOutAfterDays(values["devices.signOutAfter"]));
+      } finally {
+        await endSignedOut();
+      }
+    },
+  });
   await registerChatsRoutes(app, {
     homePath: options.homePath,
     chats: createChatsServiceClient(options.chatsSocket ?? chatsServiceSocket(options.homePath)),

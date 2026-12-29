@@ -9,17 +9,24 @@ function cookieName(host: string, secure: boolean): string {
   return `${secure ? "__Host-" : ""}nido-${place}`;
 }
 
-export function sessionCookie(token: string, session: { host: string; origin: string }): string {
+export function sessionCookie(
+  token: string,
+  session: { host: string; origin: string },
+  maxAgeSeconds = MAX_AGE_SECONDS,
+): string {
   const secure = session.origin.startsWith("https://");
   return [
     `${cookieName(session.host, secure)}=${token}`,
     "Path=/",
     "HttpOnly",
     "SameSite=Strict",
-    `Max-Age=${MAX_AGE_SECONDS}`,
+    `Max-Age=${maxAgeSeconds}`,
     ...(secure ? ["Secure"] : []),
   ].join("; ");
 }
+
+export const clearedSessionCookie = (session: { host: string; origin: string }) =>
+  sessionCookie("", session, 0);
 
 export function sessionTokens(cookies: string | undefined, host: string): string[] {
   const names = [cookieName(host, true), cookieName(host, false)];

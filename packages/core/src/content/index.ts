@@ -74,6 +74,23 @@ export {
   type PageFoldersOptions,
 } from "./page-folders.js";
 export { findItemsByName, type NameSearchOptions } from "./name-search.js";
+export { pathPattern, type PathPattern, type PatternProblem } from "./path-pattern.js";
+export {
+  walkFiles,
+  type FileWalk,
+  type FileWalkFileSystem,
+  type WalkedEntry,
+  type WalkFilesOptions,
+  type WalkStop,
+} from "./file-walk.js";
+export {
+  findItems,
+  type ItemSearch,
+  type ItemSearchOptions,
+  type ItemSearchPlace,
+  type ItemSearchQuery,
+} from "./item-search.js";
+export { LinePastEndError, readLines, type LinesRead, type ReadLinesOptions } from "./line-read.js";
 export {
   ITEM_TYPES,
   itemTypeNamed,
@@ -100,10 +117,17 @@ export {
 export { openFolderArchive, type FolderArchive } from "./folder-archive.js";
 export { ifNameTaken, transferIfNameTaken, type DuplicateNames } from "./duplicate-names.js";
 export { findUploadClashes } from "./upload-clashes.js";
-export { listUnfinishedUndos, recoverUndo, undoChange } from "./undo/undo.js";
+export {
+  listUnfinishedUndos,
+  readPathsUndoChanges,
+  readUndoResult,
+  recoverUndo,
+  undoChange,
+} from "./undo/undo.js";
 export { undoText } from "./undo/undo-text.js";
 export {
   UndoError,
+  type UndoAction,
   type UndoChangeOptions,
   type UndoErrorCode,
   type UndoResult,
@@ -300,6 +324,9 @@ export type {
   TextLimits,
   TextRead,
   TrashListItem,
+  UndoAnswer,
+  UndoBody,
+  UndoStarted,
   UploadChoice,
   UploadClash,
   UploadedItem,

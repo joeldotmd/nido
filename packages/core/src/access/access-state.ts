@@ -12,6 +12,8 @@ import {
 } from "./access-places.js";
 import { recordAccess } from "./access-record.js";
 
+export const DEFAULT_UNUSED_LIMIT_MS = 30 * 24 * 60 * 60_000;
+
 const HashSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 const BrowserSessionSchema = z.object({
@@ -23,6 +25,7 @@ const BrowserSessionSchema = z.object({
   createdAt: z.number(),
   lastUsedAt: z.number(),
   cookieSentAt: z.number(),
+  pairing: z.string().optional(),
 });
 /** The session ID can go in the access record. Only the browser keeps the token. */
 export type BrowserSession = z.infer<typeof BrowserSessionSchema>;
@@ -33,12 +36,14 @@ const PairingSchema = z.object({
   codeHash: HashSchema.nullable(),
   expiresAt: z.number(),
   wrongCodes: z.number(),
+  madeBy: z.string().optional(),
 });
 /** A null code hash disables code entry while the link still works. */
 export type Pairing = z.infer<typeof PairingSchema>;
 
 const AccessStateSchema = z.object({
   version: z.literal(1),
+  unusedLimitMs: z.number().nullable().default(DEFAULT_UNUSED_LIMIT_MS),
   sessions: z.array(BrowserSessionSchema),
   pairings: z.array(PairingSchema),
 });
@@ -51,7 +56,12 @@ export type AccessStateRead = {
   problem: "loosened" | "unreadable" | null;
 };
 
-const emptyState = (): AccessState => ({ version: 1, sessions: [], pairings: [] });
+const emptyState = (): AccessState => ({
+  version: 1,
+  unusedLimitMs: DEFAULT_UNUSED_LIMIT_MS,
+  sessions: [],
+  pairings: [],
+});
 
 const WRITABLE_BY_OTHERS = 0o022;
 

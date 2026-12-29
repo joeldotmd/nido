@@ -9,6 +9,7 @@ import {
   ProtectedContentPathError,
   SettingsError,
   TrashError,
+  UndoError,
   UploadError,
   UploadIncompleteError,
   type ApiErrorBody,
@@ -16,6 +17,7 @@ import {
   type CreateItemErrorCode,
   type PageRenameErrorCode,
   type TrashErrorCode,
+  type UndoErrorCode,
 } from "@nido/core";
 import { MovePathsChangedError } from "./path-changes.js";
 import { PathLogError } from "./path-log.js";
@@ -47,6 +49,18 @@ const trashStatus = {
   failed: 500,
   "inside-trashed-folder": 409,
 } satisfies Record<TrashErrorCode, number>;
+
+const undoStatus = {
+  "not-found": 404,
+  deleted: 409,
+  changed: 409,
+  "not-in-trash": 409,
+  "other-nest": 409,
+  unfinished: 409,
+  "too-old": 409,
+  refused: 409,
+  incomplete: 500,
+} satisfies Record<UndoErrorCode, number>;
 
 const createStatus = {
   "invalid-name": 400,
@@ -124,6 +138,7 @@ export function errorReply(error: unknown): ErrorReply {
     };
   }
   if (error instanceof TrashError) return reply(trashStatus[error.code], error.code, error.message);
+  if (error instanceof UndoError) return reply(undoStatus[error.code], error.code, error.message);
   if (error instanceof CollectionRunError) {
     return reply(collectionRunStatus[error.code], error.code, error.message);
   }

@@ -109,6 +109,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "navigation",
   },
+  "ui.settings.devices": {
+    title: "Devices settings",
+    keywords: ["devices", "browsers", "sign in", "sign out", "phone"],
+    default: { library: "lucide", name: "MonitorSmartphone" },
+    hasActiveState: false,
+    group: "navigation",
+  },
   "ui.settings.appearance": {
     title: "Appearance settings",
     keywords: ["appearance", "theme", "palette", "colors", "icons"],
@@ -440,6 +447,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.status.done": {
+    title: "Successful action",
+    keywords: ["done", "check", "checkmark", "success", "added"],
+    default: "ui.state.checked",
+    hasActiveState: false,
+    group: "viewer",
+  },
   "ui.status.error": {
     title: "An error, such as a save that failed",
     keywords: ["error", "failed", "alert", "danger", "problem"],
@@ -712,6 +726,13 @@ export const ICON_ROLES = defineIconRoles({
     title: "Message waiting",
     keywords: ["waiting", "message", "queue", "clock", "time"],
     default: { library: "hugeicons", name: "Clock01Icon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.chats.latest": {
+    title: "Go to latest message",
+    keywords: ["latest", "newest", "message", "bottom", "down", "chevron"],
+    default: { library: "hugeicons", name: "ChevronDownIcon" },
     hasActiveState: false,
     group: "controls",
   },

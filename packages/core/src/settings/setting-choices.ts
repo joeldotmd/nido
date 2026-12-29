@@ -14,7 +14,13 @@ export const COLOR_THEME_CHOICES = [...BUNDLED_THEME_IDS, "system"] as const;
 export const BUNDLED_FILE_ICON_THEME_IDS = ["modern-file-icons"] as const;
 export const BUNDLED_INTERFACE_ICON_THEME_IDS = ["nido-default"] as const;
 
-// Where toasts show. The default comes first.
+export const SIGN_OUT_AFTER_VALUES = ["7-days", "30-days", "90-days", "never"] as const;
+
+export function signOutAfterDays(value: (typeof SIGN_OUT_AFTER_VALUES)[number]): number | null {
+  return value === "never" ? null : Number.parseInt(value, 10);
+}
+
+// The first toast position is the default.
 export const TOAST_POSITIONS = [
   "bottom-right",
   "bottom-center",
@@ -242,6 +248,12 @@ export const SETTING_CHOICES = {
   }),
   "appearance.interfaceIconTheme": choices(BUNDLED_INTERFACE_ICON_THEME_IDS, {
     "nido-default": "Nido default",
+  }),
+  "devices.signOutAfter": choices(SIGN_OUT_AFTER_VALUES, {
+    "7-days": "7 days",
+    "30-days": "30 days",
+    "90-days": "90 days",
+    never: "Never",
   }),
   "appearance.toastPosition": choices(TOAST_POSITIONS, {
     "bottom-right": "Bottom right",
@@ -621,6 +633,10 @@ export const SETTING_TEXT = {
   "appearance.interfaceIconTheme": {
     title: "Interface icon pack",
     description: "Icons for Nido's buttons, menus, and navigation.",
+  },
+  "devices.signOutAfter": {
+    title: "Sign out inactive devices",
+    description: "Signs out devices you haven't used for the selected time.",
   },
   "appearance.toastPosition": {
     title: "Notification position",
@@ -1119,6 +1135,23 @@ export type AnswerSettingKey = (typeof ANSWER_SETTING_KEYS)[number];
 
 export const DEFAULT_HIDDEN_PATTERNS = ["**/Thumbs.db", "**/desktop.ini", "**/~$*"];
 
+/**
+ * Keep this check here so path patterns and `files.hide` can share it.
+ * The Web app bundles this module, so it must have no imports.
+ */
+export function unclosedBracket(pattern: string): "[" | "{" | null {
+  let brackets = 0;
+  let braces = 0;
+  for (const character of pattern) {
+    if (character === "[") brackets += 1;
+    if (character === "]" && brackets > 0) brackets -= 1;
+    if (character === "{") braces += 1;
+    if (character === "}" && braces > 0) braces -= 1;
+  }
+  if (brackets > 0) return "[";
+  return braces > 0 ? "{" : null;
+}
+
 /** Why a `files.hide` pattern can't be used, or null when it can. */
 export function hidePatternProblem(pattern: string): string | null {
   if (pattern === "") return "is empty";
@@ -1128,15 +1161,8 @@ export function hidePatternProblem(pattern: string): string | null {
   if (pattern.endsWith("/"))
     return 'ends with "/"; leave it off, a folder pattern hides what\'s inside';
   if (pattern.includes("\\")) return 'has a "\\"; use "/" between folders';
-  let brackets = 0;
-  let braces = 0;
-  for (const character of pattern) {
-    if (character === "[") brackets += 1;
-    if (character === "]" && brackets > 0) brackets -= 1;
-    if (character === "{") braces += 1;
-    if (character === "}" && braces > 0) braces -= 1;
-  }
-  if (brackets > 0) return 'has a "[" without its "]"';
-  if (braces > 0) return 'has a "{" without its "}"';
+  const unclosed = unclosedBracket(pattern);
+  if (unclosed === "[") return 'has a "[" without its "]"';
+  if (unclosed === "{") return 'has a "{" without its "}"';
   return null;
 }
