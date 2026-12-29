@@ -298,9 +298,10 @@ describe("openHistoryForReading", () => {
     expect(await readdir(nests)).toEqual([]);
     await openHistory(git, gitDir);
     await rm(join(gitDir, "info"), { recursive: true });
-    const before = await readdir(gitDir, { recursive: true });
+    const list = async () => (await readdir(gitDir, { recursive: true })).sort();
+    const before = await list();
     expect(await openHistoryForReading(git, gitDir)).toBe("opened");
-    expect(await readdir(gitDir, { recursive: true })).toEqual(before);
+    expect(await list()).toEqual(before);
   });
 
   test("reports a damaged history and leaves it there", async () => {
