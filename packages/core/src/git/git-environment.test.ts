@@ -70,7 +70,7 @@ describe("isolatedGitEnv", () => {
 
 describe("isolatedGitConfigArgs", () => {
   test("switches off hooks, fsmonitor, signing, line-ending changes and outside attributes", () => {
-    const args = isolatedGitConfigArgs([]);
+    const args = isolatedGitConfigArgs();
     const settings = args.filter((arg) => arg !== "-c");
     expect(args.length).toBe(settings.length * 2);
     expect(settings).toContain(`core.hooksPath=${devNull}`);
@@ -86,15 +86,15 @@ describe("isolatedGitConfigArgs", () => {
   });
 
   test("points nothing at a file in the Home that another account could write", () => {
-    const settings = isolatedGitConfigArgs([]).filter((arg) => arg !== "-c");
+    const settings = isolatedGitConfigArgs().filter((arg) => arg !== "-c");
     const env = isolatedGitEnv({}, "linux");
     for (const value of [...settings, ...Object.values(env)]) {
       expect(value).not.toContain(".nido");
     }
   });
 
-  test("trusts each repository in use, with forward slashes", () => {
-    const settings = isolatedGitConfigArgs(["C:\\Home\\.nido\\versioning\\home.git"]);
+  test("trusts the history, with forward slashes", () => {
+    const settings = isolatedGitConfigArgs("C:\\Home\\.nido\\versioning\\home.git");
     expect(settings).toContain("safe.directory=C:/Home/.nido/versioning/home.git");
   });
 });

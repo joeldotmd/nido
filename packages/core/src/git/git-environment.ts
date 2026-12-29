@@ -84,9 +84,9 @@ export function isolatedGitEnv(
 
 /**
  * For every history command, `-c` overrides the repository's own `config` file.
- * List the repositories the command uses in `trusted` for Git's ownership check.
+ * Git skips its ownership check for the history in `gitDir`.
  */
-export function isolatedGitConfigArgs(trusted: string[]): string[] {
+export function isolatedGitConfigArgs(gitDir?: string): string[] {
   const settings = [
     `core.attributesFile=${GIT_NULL_PATH}`,
     `core.excludesFile=${GIT_NULL_PATH}`,
@@ -104,7 +104,7 @@ export function isolatedGitConfigArgs(trusted: string[]): string[] {
     "core.protectNTFS=true",
     "commit.gpgSign=false",
     "gc.auto=0",
-    ...trusted.map((path) => `safe.directory=${path.replaceAll("\\", "/")}`),
   ];
+  if (gitDir) settings.push(`safe.directory=${gitDir.replaceAll("\\", "/")}`);
   return [...SAFE_GIT_CONFIG_ARGS, ...settings.flatMap((setting) => ["-c", setting])];
 }

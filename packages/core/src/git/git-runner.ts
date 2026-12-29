@@ -26,8 +26,6 @@ export type GitRunOptions = {
   signal?: AbortSignal;
   /** Lets Git copy from another folder on this device. Every protocol is off when left out. */
   allowProtocol?: GitProtocol;
-  /** Other repositories the command reads, for Git's ownership check. */
-  alsoTrust?: string[];
   /** Exit codes that aren't a failure. Only 0 by default. */
   okExitCodes?: number[];
 };
@@ -116,11 +114,8 @@ export function createGitRunner(options: {
   return {
     program: options.program,
     run(args, run = {}) {
-      const trusted = [run.gitDir, ...(run.alsoTrust ?? [])].filter(
-        (path): path is string => path !== undefined,
-      );
       const argv = [
-        ...isolatedGitConfigArgs(trusted),
+        ...isolatedGitConfigArgs(run.gitDir),
         ...(run.gitDir ? [`--git-dir=${run.gitDir}`] : []),
         ...(run.workTree ? [`--work-tree=${run.workTree}`] : []),
         ...args,
