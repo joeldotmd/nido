@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { GitCommandError } from "../git/git-errors.js";
 import type { GitRunner } from "../git/git-runner.js";
 import { canLockFolders } from "../testing/unreadable-folder.js";
 import { HISTORY_BRANCH, openHistory } from "./history-store.js";
@@ -393,5 +395,70 @@ describe("saveSnapshot", () => {
     });
     const parent = await git.run(["rev-parse", `${HISTORY_BRANCH}^`], { gitDir: history.gitDir });
     expect(gitText(parent)).toBe(first);
+  });
+
+  test.each<[string, (index: Buffer) => Buffer]>([
+    ["is empty", () => Buffer.alloc(0)],
+    ["was cut short", (index) => index.subarray(0, 40)],
+    ["isn't an index", () => Buffer.from("not an index")],
+    // The first file's object ID starts 40 bytes after the 12-byte header.
+    ["names a wrong object", (index) => Buffer.from(index).fill(0xab, 52, 72)],
+    [
+      "has a format Git doesn't know",
+      (index) => {
+        const body = Buffer.from(index.subarray(0, -20));
+        body.writeUInt32BE(99, 4);
+        return Buffer.concat([body, createHash("sha1").update(body).digest()]);
+      },
+    ],
+  ])("builds the kept index again when it %s", async (_, damage) => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await writeTestFile(workTree, "b.md", "b\n");
+    await saveSnapshot(input(await wanted("a.md", "b.md")));
+    const kept = `${history.indexBase}.${await tip()}`;
+    await writeFile(kept, damage(await readFile(kept)));
+
+    await writeTestFile(workTree, "b.md", "b2\n");
+    const others = { keep: (path: string) => path !== "b.md" };
+    const saved = await saveSnapshot(input(await wanted("b.md"), others));
+    expect(saved).toMatchObject({ status: "saved", warnings: [] });
+    expect(await show("a.md")).toBe("a\n");
+    expect(await show("b.md")).toBe("b2\n");
+    expect(await indexFiles()).toEqual([`main.index.${await tip()}`]);
+  });
+
+  test("stops, and builds the index only once, when the disk is full", async () => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await saveSnapshot(input(await wanted("a.md")));
+    await writeFile(`${history.indexBase}.${await tip()}`, "not an index");
+    let builds = 0;
+    const full = interrupting("read-tree", () => {
+      builds += 1;
+      const text = "fatal: unable to write new index file: No space left on device";
+      return Promise.reject(new GitCommandError("read-tree", 128, text, 1000));
+    });
+    const error = await rejection(saveSnapshot(input(await wanted("a.md"), { git: full })));
+    expect(error).toMatchObject({ code: "storage-full" });
+    expect(builds).toBe(1);
+  });
+
+  test.each([
+    { command: "ls-files", exit: "timeout" as const, stderr: "", code: "git-timeout" },
+    {
+      command: "update-index",
+      exit: 128,
+      stderr: "fatal: Unable to write new index file: No space left on device",
+      code: "storage-full",
+    },
+  ])("keeps a good index when $command stops with $code", async (failure) => {
+    await writeTestFile(workTree, "a.md", "a\n");
+    await saveSnapshot(input(await wanted("a.md")));
+    const before = await indexFiles();
+    const failing = interrupting(failure.command, () =>
+      Promise.reject(new GitCommandError(failure.command, failure.exit, failure.stderr, 1000)),
+    );
+    const error = await rejection(saveSnapshot(input(await wanted("a.md"), { git: failing })));
+    expect(error).toMatchObject({ code: failure.code });
+    expect(await indexFiles()).toEqual(before);
   });
 });

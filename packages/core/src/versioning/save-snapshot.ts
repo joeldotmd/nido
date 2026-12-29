@@ -1,4 +1,5 @@
-import { copyFile, readdir, rm, stat, utimes } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { copyFile, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { renameReplacing } from "../filesystem/atomic-write.js";
 import { isMissingPathError } from "../filesystem/file-errors.js";
@@ -143,6 +144,23 @@ async function copyIndex(from: string, to: string): Promise<boolean> {
   }
 }
 
+/**
+ * Whether Git can use the index. Git doesn't compare the checksum at its end, so a damaged index
+ * can pass as a good one. Git only reads here, so a full disk never counts as damage.
+ */
+async function indexIsSound(git: GitRunner, gitDir: string, indexFile: string): Promise<boolean> {
+  const index = await readFile(indexFile);
+  const checksum = createHash("sha1").update(index.subarray(0, -20)).digest();
+  if (!checksum.equals(index.subarray(-20))) return false;
+  try {
+    await git.run(["ls-files", "-z"], { gitDir, indexFile });
+    return true;
+  } catch (error) {
+    if (error instanceof GitCommandError && typeof error.exitCode === "number") return false;
+    throw error;
+  }
+}
+
 /** Removes every index file but `keep`. They can all be rebuilt, so a failure doesn't matter. */
 async function removeOtherIndexes(indexBase: string, keep: string): Promise<void> {
   const folder = dirname(indexBase);
@@ -176,8 +194,14 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
       (await git.run(["for-each-ref", "--format=%(objectname)", HISTORY_BRANCH], bare)).stdout,
     );
     await removeOtherIndexes(history.indexBase, indexOf(last));
-    if (last !== "" && !(await copyIndex(indexOf(last), indexFile))) {
-      await git.run(["read-tree", last], bare);
+    if (last !== "") {
+      let ready = await copyIndex(indexOf(last), indexFile);
+      if (ready && !(await indexIsSound(git, history.gitDir, indexFile))) {
+        await rm(indexFile, { force: true });
+        await rm(indexOf(last), { force: true });
+        ready = false;
+      }
+      if (!ready) await git.run(["read-tree", last], bare);
     }
 
     // Hash, then look at every file again. One that changed meanwhile is hashed again.
