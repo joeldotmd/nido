@@ -76,9 +76,11 @@ describe("versioningErrorText", () => {
 
   test("has no text without an account, or for another code", () => {
     const nameless = new VersioningError("write-denied", { path: "/path" });
-    const read = new VersioningError("read-denied", { path: "/path", account: "sample" });
     expect(versioningErrorText(nameless, "Personal")).toBeNull();
-    expect(versioningErrorText(read, "Personal")).toBeNull();
+    for (const code of ["read-denied", "wrong-owner"] as const) {
+      const other = new VersioningError(code, { path: "/path", account: "sample" });
+      expect(versioningErrorText(other, "Personal")).toBeNull();
+    }
   });
 });
 

@@ -17,7 +17,9 @@ export type VersioningErrorCode =
   | "storage-full"
   | "read-only"
   | "read-denied"
-  | "write-denied";
+  | "write-denied"
+  /** It belongs to another account. Access isn't enough: this account has to own it. */
+  | "wrong-owner";
 
 export type VersioningErrorFacts = {
   /** The file or folder where the operation failed. */

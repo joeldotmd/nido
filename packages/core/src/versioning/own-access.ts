@@ -19,7 +19,7 @@ async function setOwnAccess(path: string, found: Stats, mode: number): Promise<v
   const account = process.getuid?.();
   if (process.platform === "win32" || account === undefined) return;
   if (found.uid !== account) {
-    throw new VersioningError("write-denied", {
+    throw new VersioningError("wrong-owner", {
       path,
       detail: `it belongs to account ${found.uid}`,
       account: systemAccountName(),
