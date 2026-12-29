@@ -1275,6 +1275,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.block.turn-into": {
+    title: "Change block type",
+    keywords: ["block", "turn into", "change", "type"],
+    default: { library: "hugeicons", name: "RepeatIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.block.move-up": {
     title: "Move block up",
     keywords: ["block", "move", "up"],

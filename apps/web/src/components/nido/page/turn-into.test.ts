@@ -1,0 +1,341 @@
+import { undo } from "@tiptap/pm/history";
+import { TextSelection } from "@tiptap/pm/state";
+import { Editor, type JSONContent } from "@tiptap/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { blocksAt } from "./block-actions";
+import { keptPairs, markPairs } from "./kept-pairs";
+import { blockCopies } from "./page-copy";
+import { pageExtensions } from "./page-schema";
+import { FROM_CORE, PageTyping } from "./page-typing";
+import { HEADING_ROWS, SLASH_ROWS, type SlashBlockRow } from "./slash-menu-items";
+import { blockTypeOf, canTurnInto, turnInto } from "./turn-into";
+
+const ID = "01900000-0000-7000-8000-00000000000a";
+const node = (type: string, attrs: JSONContent["attrs"], ...content: JSONContent[]) => ({
+  type,
+  attrs,
+  content,
+});
+const text = (words: string): JSONContent[] =>
+  words === "" ? [] : [{ type: "text", text: words }];
+const p = (words: string, attrs = {}) => node("paragraph", attrs, ...text(words));
+const li = (words: string, ...under: JSONContent[]) => node("listItem", {}, p(words), ...under);
+const task = (words: string, checked = false) => node("taskItem", { checked }, p(words));
+const ul = (...items: JSONContent[]) => node("bulletList", { key: "list", blockId: ID }, ...items);
+const ol = (...items: JSONContent[]) => node("orderedList", {}, ...items);
+const tasks = (...items: JSONContent[]) => node("taskList", {}, ...items);
+
+const row = (name: string): SlashBlockRow => {
+  const found = [...SLASH_ROWS.flat(), ...HEADING_ROWS].find((each) => each.name === name);
+  if (found === undefined || !("command" in found)) throw new Error(`No type ${name}`);
+  return found;
+};
+
+let editor: Editor | undefined;
+afterEach(() => {
+  editor?.destroy();
+  editor = undefined;
+});
+
+/** Turn the block that holds `words` into `name`, with the cursor in `cursor` at `offset`. */
+function turned(content: JSONContent[], words: string, name: string, cursor = words, offset = 0) {
+  const shown = new Editor({
+    element: document.createElement("div"),
+    extensions: [...pageExtensions(), PageTyping],
+    content: { type: "doc", content },
+  });
+  editor = shown;
+  const placeOf = (wanted: string) => {
+    let place = -1;
+    shown.state.doc.descendants((each, position) => {
+      if (place < 0 && each.isTextblock && each.textContent === wanted) place = position;
+    });
+    return place;
+  };
+  const at = TextSelection.create(shown.state.doc, placeOf(cursor) + 1 + offset);
+  shown.view.dispatch(shown.state.tr.setSelection(at));
+  const start = shown.state.doc;
+  const done = turnInto(shown, blocksAt(shown.state, placeOf(words))!, row(name));
+  const { doc, selection } = shown.state;
+  return {
+    done,
+    start,
+    shown,
+    markdown: blockCopies(doc, { from: 0, to: doc.content.size }, () => undefined).markdown,
+    cursor: `${selection.$from.parent.textContent}@${selection.$from.parentOffset}`,
+    ids: doc.children.map((child) => child.attrs.blockId === ID),
+  };
+}
+
+describe("turnInto", () => {
+  it("leaves both blocks of an unresolved edit pair as they are", () => {
+    const { shown, start } = turned([p("theirs"), p("mine")], "mine", "Text");
+    const mine = blocksAt(shown.state, start.child(0).nodeSize)!;
+    shown.registerPlugin(keptPairs({ bringIntoView: () => {} }));
+    const pair = markPairs(shown.state.tr, [{ theirs: [0], mine: [mine.from] }]);
+    shown.view.dispatch(pair.setMeta(FROM_CORE, true));
+    expect(turnInto(shown, mine, row("Quote"))).toBe(false);
+    expect(shown.state.doc.eq(start)).toBe(true);
+  });
+
+  it.each([
+    ["Bulleted list", "- Pack"],
+    ["Numbered list", "1. Pack"],
+    ["To-do", "- [ ] Pack"],
+    ["Quote", "> Pack"],
+    ["Code block", "```\nPack\n```"],
+    ["Heading 3", "### Pack"],
+    ["Callout", "> [!NOTE]\n> Pack"],
+    ["Divider", "Pack\n\n---"],
+  ])("makes text a %s, with the cursor still in it", (name, markdown) => {
+    const made = turned([p("Pack"), p("After")], "Pack", name, "Pack", 2);
+    expect(made.markdown).toBe(`${markdown}\n\nAfter`);
+    expect(made.cursor).toBe("Pack@2");
+  });
+
+  it("puts the cursor in the block when it was elsewhere", () => {
+    expect(turned([p("Pack"), p("After")], "Pack", "Quote", "After", 3).cursor).toBe("Pack@0");
+  });
+
+  const list = [ul(li("One"), li("Two", ol(li("Under"))), li("Three"))];
+  it.each([
+    ["Text", "- One\n\nTwo\n\n1. Under\n\n- Three"],
+    ["Heading 2", "- One\n\n## Two\n\n1. Under\n\n- Three"],
+    ["Code block", "- One\n\n```\nTwo\n```\n\n1. Under\n\n- Three"],
+    ["Quote", "- One\n\n> Two\n>\n> 1. Under\n\n- Three"],
+    ["Numbered list", "- One\n\n1. Two\n   1. Under\n\n- Three"],
+    ["Divider", "- One\n- Two\n  1. Under\n\n  ---\n- Three"],
+  ])("makes one list item a %s, and keeps what's under it", (name, markdown) => {
+    const made = turned(list, "Two", name, "Under", 3);
+    expect(made.markdown).toBe(markdown);
+    expect(made.cursor).toBe("Under@3");
+    // The list's ID stays on its first part.
+    expect(made.ids.filter(Boolean)).toHaveLength(1);
+    expect(made.ids[0]).toBe(true);
+  });
+
+  it("changes an item inside another without moving those around it", () => {
+    const nested = [ul(li("One", ol(li("a"), li("b"), li("c"))), li("Two"))];
+    expect(turned(nested, "b", "Text").markdown).toBe("- One\n  1. a\n\n  b\n\n  1. c\n- Two");
+  });
+
+  it("changes the whole list between bullets and to-dos, which can't be side by side", () => {
+    expect(turned([ul(li("One"), li("Two"))], "Two", "To-do").markdown).toBe(
+      "- [ ] One\n- [ ] Two",
+    );
+    const done = [tasks(task("One", true), task("Two"))];
+    expect(turned(done, "Two", "Bulleted list").markdown).toBe("- One\n- Two");
+  });
+
+  it("joins the lists of the new type above and below", () => {
+    const page = [ol(li("One")), ul(li("Two")), ol(li("Three"))];
+    const made = turned(page, "Two", "Numbered list", "Two", 1);
+    expect(made.markdown).toBe("1. One\n2. Two\n3. Three");
+    expect(made.cursor).toBe("Two@1");
+  });
+
+  it.each([
+    ["Text", "First.\n\nSecond."],
+    ["Bulleted list", "- First.\n\n  Second."],
+    ["Heading 1", "# First.\n\nSecond."],
+    ["Code block", "```\nFirst.\n```\n\nSecond."],
+    ["Callout", "> [!NOTE]\n> First.\n>\n> Second."],
+    ["Divider", "> First.\n>\n> Second.\n\n---"],
+  ])("makes a whole quote a %s, and keeps its ID", (name, markdown) => {
+    const quote = node("blockquote", { key: "b0", blockId: ID }, p("First."), p("Second."));
+    const made = turned([quote], "First.", name, "Second.", 4);
+    expect(made.markdown).toBe(markdown);
+    expect(made.cursor).toBe("Second.@4");
+    expect(made.ids[0]).toBe(true);
+  });
+
+  const code = node("nidoCode", { language: "ts" }, ...text("let a;\nlet b;"));
+  const heading = node("heading", { level: 2 }, ...text("Plan"));
+  const cells = (type: string, ...words: string[]) =>
+    node("tableRow", {}, ...words.map((word) => node(type, {}, p(word))));
+  const table = node("table", {}, cells("tableHeader", "A", "B"), cells("tableCell", "1", "2"));
+
+  it.each([
+    ["Bulleted list", "- Plan\n\n  ```ts\n  let a;\n  let b;\n  ```"],
+    ["Numbered list", "1. Plan\n\n   ```ts\n   let a;\n   let b;\n   ```"],
+    ["To-do", "- [ ] Plan\n\n  ```ts\n  let a;\n  let b;\n  ```"],
+    ["Text", "Plan\n\n```ts\nlet a;\nlet b;\n```"],
+    ["Heading 1", "# Plan\n\n```ts\nlet a;\nlet b;\n```"],
+    ["Code block", "```\nPlan\n```\n\n```ts\nlet a;\nlet b;\n```"],
+  ])("changes only a quote's first block when it becomes a %s", (name, markdown) => {
+    const made = turned([node("blockquote", {}, heading, code)], "Plan", name, "Plan", 2);
+    expect(made.markdown).toBe(markdown);
+    expect(made.cursor).toBe("Plan@2");
+  });
+
+  it.each([
+    ["Bulleted list", "- One\n- Two"],
+    ["Numbered list", "1. One\n2. Two"],
+    ["To-do", "- [ ] One\n- [ ] Two"],
+    ["Text", "- One\n- Two"],
+  ])("makes a quote that holds only a list a %s of its items", (name, markdown) => {
+    const list = node("bulletList", { key: "b0.0" }, li("One"), li("Two"));
+    const quote = node("blockquote", { key: "b0", blockId: ID }, list);
+    const made = turned([quote], "One", name, "Two", 1);
+    expect(made.markdown).toBe(markdown);
+    expect(made.cursor).toBe("Two@1");
+    expect(made.ids[0]).toBe(true);
+  });
+
+  it("gives a list the ID of the quote's first block, which can't stay on its first item", () => {
+    const quote = node(
+      "blockquote",
+      { key: "b0" },
+      p("One", { key: "b0.0", blockId: ID }),
+      p("Two"),
+    );
+    const list = turned([quote], "One", "To-do").shown.state.doc.child(0);
+    expect(list.attrs).toMatchObject({ key: "b0.0", blockId: ID });
+    expect(list.child(0).attrs).toMatchObject({ key: null, blockId: null });
+  });
+
+  const inCallout = (block: JSONContent) =>
+    node(
+      "callout",
+      { kind: "tip" },
+      node("calloutTitle", {}, ...text("Packing")),
+      p("First."),
+      block,
+      p("Last."),
+    );
+  it.each([
+    ["a heading", heading, "Plan"],
+    ["code", node("nidoCode", { language: "ts" }, ...text("Plan")), "Plan"],
+    ["text", p("Plan"), "Plan"],
+  ])("makes %s in a callout a list without splitting the callout", (_, block, words) => {
+    for (const [name, line] of [
+      ["Bulleted list", "- Plan"],
+      ["Numbered list", "1. Plan"],
+      ["To-do", "- [ ] Plan"],
+    ] as const) {
+      const made = turned([inCallout(block)], words, name, words, 2);
+      expect(made.markdown).toBe(`> [!TIP] Packing\n> First.\n>\n> ${line}\n>\n> Last.`);
+      expect(made.cursor).toBe("Plan@2");
+      expect(undo(made.shown.state, made.shown.view.dispatch)).toBe(true);
+      expect(made.shown.state.doc.eq(made.start)).toBe(true);
+      made.shown.destroy();
+    }
+  });
+
+  it.each([
+    ["a quote", node("blockquote", {}, p("Quoted"))],
+    ["a heading", node("heading", { level: 2 }, ...text("Quoted"))],
+  ])("puts an item's whole list in a callout with the cursor in %s inside it", (_, block) => {
+    const inner = li("Inner", block);
+    for (const cursor of ["Quoted", "Inner", "Two"]) {
+      const made = turned([ul(li("One", ul(inner)), li("Two"))], "Inner", "Callout", cursor);
+      expect(made.shown.state.doc.childCount).toBe(1);
+      const callout = made.shown.state.doc.child(0);
+      expect(callout.type.name).toBe("callout");
+      expect(callout.child(1).content.eq(made.start.child(0).content)).toBe(true);
+      expect(made.cursor).toBe(cursor === "Two" ? "Inner@0" : `${cursor}@0`);
+      made.shown.destroy();
+    }
+  });
+
+  it("keeps a block's ID on its item when it joins the list above", () => {
+    const page = [node("bulletList", {}, li("One")), p("Two", { key: "b1", blockId: ID })];
+    const list = turned(page, "Two", "Bulleted list").shown.state.doc.child(0);
+    expect(list.children.map((item) => item.attrs.blockId)).toEqual([null, ID]);
+    editor?.destroy();
+    const quote = node("blockquote", { key: "b1", blockId: ID }, p("Two", { key: "b1.0" }));
+    const joined = turned([page[0]!, quote], "Two", "Bulleted list").shown.state.doc.child(0);
+    expect(joined.children.map((item) => item.attrs.blockId)).toEqual([null, ID]);
+  });
+
+  it("keeps a block's ID on the list when it joins one below without an ID", () => {
+    const page = [p("One", { key: "b0", blockId: ID }), node("bulletList", {}, li("Two"))];
+    expect(turned(page, "One", "Bulleted list").ids).toEqual([true]);
+  });
+
+  it("joins a quote made a list with the lists it touches", () => {
+    const page = [ul(li("One")), node("blockquote", {}, p("Two")), ul(li("Three"))];
+    expect(turned(page, "Two", "Bulleted list").markdown).toBe("- One\n- Two\n- Three");
+  });
+
+  it.each([
+    ["a table", [table, p("After")], "A"],
+    ["code", [code, p("After")], "After"],
+    ["a list before other blocks", [node("bulletList", {}, li("One")), p("After")], "One"],
+    ["a quote", [node("blockquote", {}, p("Inner")), p("After")], "Inner"],
+  ])("leaves out types a quote that starts with %s can't become", (_, content, words) => {
+    const quote = node("blockquote", {}, ...content);
+    for (const name of ["Bulleted list", "Numbered list", "To-do", "Heading 2", "Code block"]) {
+      const { done, start, shown } = turned([quote], words, name);
+      expect(canTurnInto(start.child(0), row(name))).toBe(false);
+      expect(done).toBe(false);
+      expect(shown.state.doc.eq(start)).toBe(true);
+      shown.destroy();
+    }
+    const made = turned([quote], words, "Text");
+    expect(made.done).toBe(true);
+    expect(made.shown.state.doc.childCount).toBe(2);
+    expect(made.shown.state.doc.child(0).eq(made.start.child(0).child(0))).toBe(true);
+  });
+
+  it("takes a lone divider out of its quote", () => {
+    const { shown } = turned(
+      [node("blockquote", {}, { type: "horizontalRule" }), p("x")],
+      "x",
+      "Quote",
+    );
+    undo(shown.state, shown.view.dispatch);
+    const divider = { from: 0, to: shown.state.doc.child(0).nodeSize };
+    expect(turnInto(shown, divider, row("Heading 2"))).toBe(false);
+    expect(turnInto(shown, divider, row("Text"))).toBe(true);
+    expect(shown.state.doc.child(0).type.name).toBe("horizontalRule");
+  });
+
+  it("numbers the items after one taken out from 1, and keeps the ID of a list it joins", () => {
+    const numbered = node("orderedList", { start: 4 }, li("One"), li("Two"), li("Three"));
+    expect(turned([numbered], "Two", "Text").markdown).toBe("4. One\n\nTwo\n\n1. Three");
+    editor?.destroy();
+    const joined = turned([p("Pack"), ol(li("Two")), ul(li("Three"))], "Two", "Bulleted list");
+    expect(joined.ids).toEqual([false, true]);
+  });
+
+  it("makes a quote that starts with a list a callout with all of it", () => {
+    const quote = node("blockquote", {}, ul(li("One")), p("Last."));
+    expect(turned([quote], "One", "Callout").markdown).toBe("> [!NOTE]\n> - One\n>\n> Last.");
+  });
+
+  it("is one undo step, and does nothing for the type it already is", () => {
+    const made = turned(list, "Two", "Heading 2");
+    expect(undo(made.shown.state, made.shown.view.dispatch)).toBe(true);
+    expect(made.shown.state.doc.eq(made.start)).toBe(true);
+    editor?.destroy();
+    expect(turned(list, "Two", "Bulleted list").done).toBe(false);
+  });
+
+  it.each(["Heading 2", "Bulleted list", "Callout"])(
+    "undoes %s apart from what was typed right before and after it",
+    (name) => {
+      const { shown } = turned([p("Pack"), p("After")], "Pack", "Quote", "Pack", 4);
+      shown.commands.undo();
+      const steps = [shown.state.doc];
+      shown.view.dispatch(shown.state.tr.insertText("ed"));
+      steps.push(shown.state.doc);
+      expect(turnInto(shown, blocksAt(shown.state, 0)!, row(name))).toBe(true);
+      steps.push(shown.state.doc);
+      shown.view.dispatch(shown.state.tr.insertText(" up"));
+      expect(shown.state.doc.textContent).toBe("Packed upAfter");
+      for (const step of steps.reverse()) {
+        shown.commands.undo();
+        expect(shown.state.doc.eq(step)).toBe(true);
+      }
+    },
+  );
+
+  it("has no type for a table, a callout, a divider or several blocks", () => {
+    const { shown } = turned([p("One"), p("Two"), { type: "horizontalRule" }], "One", "Text");
+    const { state } = shown;
+    expect(blockTypeOf(state, { from: 0, to: 5 })?.name).toBe("Text");
+    expect(blockTypeOf(state, { from: 0, to: 10 })).toBeNull();
+    expect(blockTypeOf(state, { from: 10, to: 11 })).toBeNull();
+  });
+});
