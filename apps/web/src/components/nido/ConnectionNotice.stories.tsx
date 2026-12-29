@@ -101,7 +101,9 @@ export const OverADialog: Story = {
   ),
   play: async () => {
     const body = within(document.body);
-    await body.findByRole("dialog", { name: "Settings" });
+    const dialog = await body.findByRole("dialog", { name: "Settings" });
+    // The dialog can be fully transparent in its first frame, even with reduced motion.
+    await waitFor(() => expect(dialog).toBeVisible());
     await pressesLeaveOpen(() => body.getByRole("dialog", { name: "Settings" }));
   },
 };
