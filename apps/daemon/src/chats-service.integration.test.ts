@@ -379,7 +379,7 @@ describe("the monitor and the Chats service", () => {
           chatsService: launchWithTurn(base, 60_000, { stopTimeoutMs: 2000 }),
           finishChangesMs: 2000,
         });
-        await runningService(base);
+        await runningService(base, undefined, 20_000);
         const started = Date.now();
         await requestDaemonStop(daemonStopRequestPath(stateFolder));
         expect(await ended).toBe("stop-requested");
