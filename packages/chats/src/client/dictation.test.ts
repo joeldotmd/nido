@@ -122,7 +122,7 @@ test("transcribes buffered speech even when stopped while the model loads", asyn
   expect(await text).toBe("Early the end.");
 });
 
-test("replaces the tail and keeps only final words on disconnect", async () => {
+test("replaces the tail with each reply and keeps it as text on disconnect", async () => {
   const { dictation, sent, speak, ended } = await listening();
   const answer = async (text: string, tail: string) => {
     speak();
@@ -136,7 +136,7 @@ test("replaces the tail and keeps only final words on disconnect", async () => {
   speak();
   sent.at(-1)!.answer.reject(new Error("offline"));
   await settle();
-  expect(ended).toEqual(["Read my"]);
+  expect(ended).toEqual(["Read my notes from this"]);
   expect(dictation.state.tail).toBe("");
 });
 

@@ -40,7 +40,8 @@ export type DictationOptions = {
   openMicrophone(handlers: MicrophoneHandlers): Promise<Microphone>;
   onChange(state: DictationState): void;
   /**
-   * Pass only final words to the draft once, even on failure. Discard skips this callback.
+   * Pass the visible words to the draft once, including any still dimmed when dictation ends.
+   * Skip this callback if there are no words or the user discards the dictation.
    */
   onEnd(text: string): void;
 };
@@ -231,7 +232,8 @@ export class Dictation {
     this.#run = null;
     void run.mic?.stop();
     if (run.session !== null) void this.#forget(run.session);
-    const { text } = this.#state;
+    // The last reply normally clears the tail. If dictation ends early, keep what the user saw.
+    const text = joinWords(this.#state.text, this.#state.tail);
     if (text) this.options.onEnd(text);
     this.#set({ ...idle, problem });
     return text;
