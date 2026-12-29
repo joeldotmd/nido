@@ -90,7 +90,11 @@ function stop(child: GitChild, signal: "SIGTERM" | "SIGKILL", platform: NodeJS.P
 /**
  * Run all version history commands here to isolate them from the user's Git setup.
  * The runner ignores user, global and system config and inherited `GIT_*` variables.
- * It disables hooks, signing and automatic line-ending conversion.
+ * It disables hooks, fsmonitor and signing, and turns `core.autocrlf` off. A `.gitattributes` file
+ * in the work tree can still convert line endings.
+ *
+ * This doesn't make a history that others can write safe: its own `config` can still run programs,
+ * and Git's ownership check is off for it. The caller must make sure no other account can write it.
  */
 export function createGitRunner(options: {
   program: GitProgram;

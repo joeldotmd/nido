@@ -44,6 +44,9 @@ const WINDOWS_KEEP = [
  * Point Git's home folder, global and system config, and external attribute and ignore files at
  * `/dev/null` to skip the user's and the system's settings. Git for Windows accepts `/dev/null`
  * too, but refuses Node's `devNull` there (`\\.\nul`) as a config file.
+ *
+ * The history's own `config` and attributes still apply, and a `filter` or `diff.external` there
+ * runs a program. The caller must make sure no other account can write the history.
  */
 export const GIT_NULL_PATH = "/dev/null";
 
