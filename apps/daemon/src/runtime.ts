@@ -17,7 +17,6 @@ import {
   type DirectoryWatchSet,
   type NidoCopy,
   type RegisteredNest,
-  unfinishedChangesPath,
 } from "@nido/core";
 import pkg from "../package.json";
 import {
@@ -130,8 +129,6 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   // Best effort: a temp file it can't remove shouldn't stop the monitor.
   await removeStaleDaemonHealthTemps(stateFolder).catch(() => undefined);
   const startedAt = now().toISOString();
-  /** An earlier stop left changes, and this monitor's startup refresh hasn't covered them yet. */
-  let leftOver = existsSync(unfinishedChangesPath(stateFolder));
   /** Wait for startup to remove the old marker so it can't delete the new one during shutdown. */
   let markRemoved = Promise.resolve();
   const nestHealth = new Map<string, DaemonHealth["nests"][number]>();
@@ -206,10 +203,11 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
       findings: result.findings.length,
     };
     // A signal that came after this refresh started may not be in it, and a Nest that isn't
-    // watched yet can still miss a change: either way it stays pending.
+    // watched yet can still miss a change: either way it stays pending. A stop closes the
+    // watchers, so then only the signal counts.
     const covered = (lastSignal.get(nest.id) ?? 0) < started;
     if (covered) lastSignal.delete(nest.id);
-    if (covered && watchSets.has(nest.id)) settle(entry, written);
+    if (covered && (stopping || watchSets.has(nest.id))) settle(entry, written);
     nestHealth.set(nest.id, entry);
     // The catalog is already saved, so a watcher failure doesn't invalidate this refresh.
     // The next refresh tries again.
@@ -302,13 +300,15 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     if (entry) entry.pendingSince ??= now().toISOString();
   };
 
+  const isPending = (id: string) => nestHealth.get(id)?.pendingSince !== undefined;
+
   /** Start watching the Nest unless it already has a watcher. */
   const watchOnce = async (nest: RegisteredNest) => {
     const watching = watchSets.get(nest.id);
     if (watching) {
       // The Nest's folder may have been missing or unreadable at the last check. Look for
       // folders to watch again before the refresh reads them.
-      if (nestHealth.get(nest.id)?.pendingSince !== undefined) await watching.refresh();
+      if (isPending(nest.id)) await watching.refresh();
       return;
     }
     const watchSet = await watchNest(nest.rootPath, () => schedule(nest));
@@ -374,15 +374,17 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   };
 
   /**
-   * For each Nest, wait for any active refresh and refresh again if changes remain. Return false
-   * if a final refresh fails or time runs out. Skip Nests removed from `home.json` or disk.
+   * For each pending Nest, wait for any active refresh and refresh again if changes remain. Return
+   * false if a final refresh fails or time runs out. Skip Nests removed from `home.json` or disk.
    */
   const finishChanges = async (timeUp: () => boolean): Promise<boolean> => {
     const nests = await loadRegisteredNests(options.homePath);
     const finished = await Promise.all(
       nests.map(async (nest) => {
+        if (!isPending(nest.id)) return true;
         await queues.get(nest.id)?.catch(() => undefined);
-        if (!lastSignal.has(nest.id)) return true;
+        // The refresh it waited for may have covered the changes.
+        if (!isPending(nest.id)) return true;
         if (timeUp()) return false;
         try {
           await stat(nest.rootPath);
@@ -399,28 +401,34 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
 
   /**
    * Write the marker before starting the timed refresh so it survives a forced exit.
-   * Remove it only after both startup and shutdown have finished recording changes.
+   * Remove it once every pending Nest is recorded, also when that happens after the time limit but
+   * before the process ends. By then the next monitor may have written its own marker, so remove
+   * only this stop's.
    */
   const finishChangesInTime = async () => {
     // The dev build waits only 5s for the lock. It refreshes every Nest on startup, as does
     // the paused monitor if the dev build fails to start.
     if (end === "paused" || end === "taken-over") return;
-    if (queues.size === 0 && lastSignal.size === 0) return;
+    // A periodic refresh or a trash purge can run with no change behind it.
+    if (![...nestHealth.keys()].some(isPending)) return;
     await markRemoved;
-    await writeUnfinishedChanges(stateFolder, now()).catch(() => undefined);
+    const markedAt = now();
+    await writeUnfinishedChanges(stateFolder, markedAt).catch(() => undefined);
     let timeUp = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const finished = await Promise.race([
-      finishChanges(() => timeUp).catch(() => false),
-      new Promise<false>((resolve) => {
+    const finishing = finishChanges(() => timeUp)
+      .then((finished) => (finished ? clearUnfinishedChanges(stateFolder, markedAt) : undefined))
+      .catch(() => undefined);
+    await Promise.race([
+      finishing,
+      new Promise<void>((resolve) => {
         timer = setTimeout(() => {
           timeUp = true;
-          resolve(false);
+          resolve();
         }, options.finishChangesMs ?? FINISH_CHANGES_MS);
       }),
     ]);
     clearTimeout(timer);
-    if (finished && !leftOver) await clearUnfinishedChanges(stateFolder).catch(() => undefined);
   };
 
   const stopChats = async () => {
@@ -523,7 +531,6 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     await registryStamps.seed(nidoPath);
     await refreshRegistry("startup");
     if (!stopping) {
-      leftOver = false;
       markRemoved = clearUnfinishedChanges(stateFolder).catch(() => undefined);
       void purgeTrash().catch(() => undefined);
       options.onReady?.();
