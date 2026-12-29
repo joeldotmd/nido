@@ -172,14 +172,19 @@ function stopAfter({ signal, maxTimeMs }: TextSearchOptions) {
   const timeUp = new AbortController();
   const timer = maxTimeMs === undefined ? undefined : setTimeout(() => timeUp.abort(), maxTimeMs);
   const stop = signal ? AbortSignal.any([signal, timeUp.signal]) : timeUp.signal;
-  const stopped = new Promise<null>((resolve) => {
-    if (stop.aborted) resolve(null);
-    else stop.addEventListener("abort", () => resolve(null), { once: true });
-  });
   return {
     signal: stop,
-    /** Resolves to null when the search stops, even if `work` never settles. */
-    orStop: <T>(work: Promise<T>): Promise<T | null> => Promise.race([stopped, work]),
+    /**
+     * Resolves to null when the search stops, even if `work` never settles. Without cleanup
+     * after each call, the signal would keep every file's text in memory until the search ends.
+     */
+    orStop: <T>(work: Promise<T>): Promise<T | null> =>
+      new Promise((resolve, reject) => {
+        const onStop = () => resolve(null);
+        if (stop.aborted) onStop();
+        else stop.addEventListener("abort", onStop, { once: true });
+        work.then(resolve, reject).finally(() => stop.removeEventListener("abort", onStop));
+      }),
     reason: (): TextSearchCut => (signal?.aborted ? "signal" : "time"),
     clear: () => clearTimeout(timer),
   };
