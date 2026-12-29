@@ -45,6 +45,7 @@ import { registerSettingsRoutes } from "./settings-routes.js";
 import { registerSignInRoutes } from "./sign-in-routes.js";
 import { registerTransferRoutes } from "./transfer-routes.js";
 import { registerTrashRoutes } from "./trash-routes.js";
+import { registerUndoRoutes } from "./undo-routes.js";
 import { registerUploadRoutes } from "./upload-routes.js";
 import { registerWebAppRoutes } from "./web-app-routes.js";
 
@@ -154,6 +155,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
   });
   await registerUploadRoutes(app, { homePath: options.homePath, moves, counts });
   await registerTrashRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
+  await registerUndoRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
   await registerCreateRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
   await registerPageTitleRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
   await registerPageSaveRoutes(app, {

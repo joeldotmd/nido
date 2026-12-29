@@ -724,6 +724,56 @@ export type PageTitleAnswer = {
   changeId: string;
 };
 
+/**
+ * Each move, move to trash, restore, or title change has its own change ID. Paths are relative to
+ * the Nest root.
+ */
+export type UndoStep =
+  | { action: "move"; id: string; from: string; to: string }
+  | { action: "trash"; id: string; path: string }
+  | { action: "restore"; id: string; path: string }
+  | { action: "retitle"; id: string; path: string };
+
+/** What an undo did: the undo's own ID, to undo it by, and each action it ran, in order. */
+export type UndoResult = {
+  id: string;
+  /** ID of the original change. */
+  undid: string;
+  steps: UndoStep[];
+};
+
+/** Send the original change ID to `POST /v1/nests/:nestId/undos`. */
+export type UndoBody = { changeId: string };
+
+/** The API returns a new ID for the undo in the 202 response. */
+export type UndoStarted = { id: string };
+
+/** The status and result of `GET /v1/nests/:nestId/undos/:id`. */
+export type UndoAnswer =
+  /**
+   * `moveId` matches the ID in the unfinished moves list. It's `null` while the undo waits, runs
+   * checks, or performs another action.
+   */
+  | { id: string; state: "running"; moveId: string | null }
+  /**
+   * The `nido-move-count` header gives the count at completion. Responses read from disk omit it
+   * because the record doesn't store that count.
+   */
+  | ({ state: "complete" } & UndoResult)
+  | {
+      id: string;
+      state: "failed";
+      /**
+       * The error code and message from Core. An unexpected error returns only `internal-error`.
+       */
+      error: { code: string; message?: string };
+      /**
+       * Only `incomplete` includes completed steps. The list is empty if the first move stopped
+       * partway.
+       */
+      steps?: UndoStep[];
+    };
+
 /** `POST /v1/nests/:nestId/items/document/edits`: a save of a Page's edits. */
 export type PageSaveBody = {
   /** Where the Page was. A Page that isn't there any more is found by `id`. */
