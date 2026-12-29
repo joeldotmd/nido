@@ -41,7 +41,7 @@ function Place({ place, id }: { place: LinkPlace; id: string }) {
     return (
       <div
         id={id}
-        className="text-ui-sm text-destructive-text flex w-max max-w-[280px] items-start gap-2 px-2 py-1.5"
+        className="text-menu text-destructive-text flex w-max max-w-[280px] items-start gap-2 px-2 py-1.5"
       >
         <UiIcon icon="nido.link.broken" className="mt-0.5" />
         <span className="whitespace-normal">{place.reason}</span>
@@ -53,7 +53,7 @@ function Place({ place, id }: { place: LinkPlace; id: string }) {
   return (
     <div
       id={id}
-      className="text-ui-sm text-muted-foreground flex max-w-[280px] items-center gap-2 px-2 py-1.5"
+      className="text-menu text-muted-foreground flex max-w-[280px] items-center gap-2 px-2 py-1.5"
     >
       {place.kind === "web" ? <UiIcon icon="nido.link.web" /> : null}
       {place.kind === "heading" ? <UiIcon icon="nido.link.heading" /> : null}

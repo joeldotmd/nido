@@ -115,8 +115,8 @@ export function NameTakenContent<Id extends string>({
 
   const text = (
     <div className="flex flex-col gap-1">
-      <DialogTitle className="text-ui-base">{title}</DialogTitle>
-      <DialogDescription className="text-ui-sm break-words">{line}</DialogDescription>
+      <DialogTitle>{title}</DialogTitle>
+      <DialogDescription className="break-words">{line}</DialogDescription>
     </div>
   );
   const buttons = (
@@ -154,7 +154,7 @@ export function NameTakenContent<Id extends string>({
         onCloseAutoFocus={focusBack}
         className="rounded-t-sheet gap-4 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
-        <div aria-hidden className="bg-muted-foreground/30 mx-auto h-1 w-9 rounded-full" />
+        <div aria-hidden className="bg-muted-foreground/30 rounded-round mx-auto h-1 w-9" />
         {text}
         {option}
         <div className="grid grid-cols-2 gap-2">{buttons}</div>

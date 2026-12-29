@@ -1,12 +1,22 @@
 import { timelineFromWindow } from "@nido/chats/client";
 import { isTimelineWindow } from "@nido/chats/contract/guards";
 import { ChatView } from "@nido/chats/screens";
-import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, within } from "storybook/test";
+import { Slider } from "@nido/ui";
+import { composeStories, type Meta, type StoryObj } from "@storybook/react-vite";
+import { expect, fn, screen, waitFor, within } from "storybook/test";
 import answers from "@/demo/chats-answers.json";
 import { demoItem } from "../../../.storybook/demo-items";
+import { drawnInStyle } from "../../../.storybook/drawn-in-style";
 import { withWorkspace } from "../../../.storybook/story-router";
+import { MoveProgress } from "./move/MoveProgress";
+import * as projectDialogs from "./new-item/NewProjectDialog.stories";
+import * as pickers from "./page/SourcePicker.stories";
+import * as toolbars from "./page/SelectionToolbar.stories";
 import { PageMode } from "./PageMode";
+import { FileCard } from "./preview/FileCard";
+import * as previews from "./preview/PreviewMode.stories";
+import { TrashBar, TrashBarDelete, TrashBarRestore } from "./trash/TrashBar";
+import * as clashes from "./upload/UploadClashDialog.stories";
 
 const meta = {
   title: "Nido/Sharp corners",
@@ -20,7 +30,7 @@ const meta = {
       story: { inline: false, height: "40rem" },
     },
   },
-  globals: { viewport: { value: "desktop" }, styleTemplate: "lyra" },
+  globals: { viewport: { value: "desktop" } },
 } satisfies Meta;
 
 export default meta;
@@ -46,20 +56,22 @@ function drawsEdge(style: CSSStyleDeclaration) {
 }
 
 /**
- * List the four corner radii for each descendant with a visible rounded corner. Report `::before` and
- * `::after` on separate lines.
+ * Check `root` and its descendants in Sharp. List all four radii once per element with a visible
+ * rounded corner. Report `::before` and `::after` on separate lines.
  */
 function roundCorners(root: Element): string[] {
-  return [...root.querySelectorAll("*")].flatMap((element) =>
-    [undefined, "::before", "::after"].flatMap((layer) => {
-      const style = getComputedStyle(element, layer);
-      const drawn =
-        layer === undefined ? element.getClientRects().length > 0 : style.content !== "none";
-      const radius = corners.map((corner) => style[`border${corner}Radius`]);
-      if (!drawn || !drawsEdge(style) || radius.every((value) => value === "0px")) return [];
-      const name = `${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`;
-      return [`${name}${layer ?? ""}: ${radius.join(" ")}`];
-    }),
+  return drawnInStyle("lyra", () =>
+    [root, ...root.querySelectorAll("*")].flatMap((element) =>
+      [undefined, "::before", "::after"].flatMap((layer) => {
+        const style = getComputedStyle(element, layer);
+        const drawn =
+          layer === undefined ? element.getClientRects().length > 0 : style.content !== "none";
+        const radius = corners.map((corner) => style[`border${corner}Radius`]);
+        if (!drawn || !drawsEdge(style) || radius.every((value) => value === "0px")) return [];
+        const name = `${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`;
+        return [`${name}${layer ?? ""}: ${radius.join(" ")}`];
+      }),
+    ),
   );
 }
 
@@ -146,10 +158,88 @@ export const ScrollBar: Story = {
     </div>
   ),
   play: async ({ canvasElement }) => {
-    const thumb = getComputedStyle(
-      within(canvasElement).getByTestId("scrolls"),
-      "::-webkit-scrollbar-thumb",
+    const box = within(canvasElement).getByTestId("scrolls");
+    const corner = drawnInStyle(
+      "lyra",
+      () => getComputedStyle(box, "::-webkit-scrollbar-thumb").borderTopLeftRadius,
     );
-    await expect(thumb.borderTopLeftRadius).toBe("0px");
+    await expect(corner).toBe("0px");
+  },
+};
+
+const { Selected } = composeStories(toolbars);
+const { OnACodeBlock } = composeStories(pickers);
+const { Default: NewProject } = composeStories(projectDialogs);
+const { WithOthers } = composeStories(clashes);
+const { Audio } = composeStories(previews);
+
+export const TextToolbar: Story = {
+  name: "Toolbar for selected text",
+  render: () => <Selected />,
+  play: async () => {
+    const toolbar = await screen.findByRole("toolbar", { name: "Text styles" }, loaded);
+    await expect(roundCorners(toolbar)).toEqual([]);
+  },
+};
+
+export const LanguagePicker: Story = {
+  name: "Code language picker",
+  render: () => <OnACodeBlock />,
+  play: async () => {
+    const picker = await screen.findByRole("dialog", { name: "Kind and language" }, loaded);
+    await expect(roundCorners(picker)).toEqual([]);
+  },
+};
+
+export const ProjectDialog: Story = {
+  name: "New project dialog",
+  render: () => <NewProject />,
+  play: async () => {
+    const dialog = await screen.findByRole("dialog", { name: "New project" }, loaded);
+    await expect(roundCorners(dialog)).toEqual([]);
+  },
+};
+
+export const SheetOnAPhone: Story = {
+  name: "File already exists, on a phone",
+  globals: { viewport: { value: "phone" } },
+  render: () => <WithOthers />,
+  play: async () => {
+    const sheet = await screen.findByRole("dialog", undefined, loaded);
+    await expect(sheet).toHaveAttribute("data-slot", "sheet-content");
+    await expect(roundCorners(sheet)).toEqual([]);
+  },
+};
+
+export const BarsAndCards: Story = {
+  name: "Move progress, slider, trash bar, and file placeholder",
+  decorators: [withWorkspace],
+  render: () => (
+    <div className="space-y-8 p-8">
+      <MoveProgress label="Moving" progress={null} />
+      <Slider max={4} value={2} aria-label="Effort" valueText={String} />
+      <TrashBar line="This page is in the trash.">
+        <TrashBarRestore onRestore={fn()} />
+        <TrashBarDelete onDelete={fn()} />
+      </TrashBar>
+      <FileCard item={null} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole("progressbar")).toBeVisible();
+    await expect(roundCorners(canvasElement)).toEqual([]);
+  },
+};
+
+export const AudioControls: Story = {
+  name: "Audio controls",
+  render: () => <Audio />,
+  play: async ({ canvasElement }) => {
+    await waitFor(
+      () => expect(canvasElement.querySelector("[data-preview-controls]")).not.toBeNull(),
+      loaded,
+    );
+    await within(canvasElement).findAllByRole("slider", undefined, loaded);
+    await expect(roundCorners(canvasElement)).toEqual([]);
   },
 };

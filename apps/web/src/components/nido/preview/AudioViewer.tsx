@@ -321,7 +321,7 @@ function WaveformTrack({ peaks }: { peaks: readonly number[] | null }) {
               y={(size.height - height) / 2}
               width={BAR_WIDTH}
               height={height}
-              rx={BAR_WIDTH / 2}
+              style={{ rx: "var(--shape-round)" }}
               fill="currentColor"
             />
           );

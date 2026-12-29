@@ -116,7 +116,7 @@ export function MoveDialogContent({
             aria-describedby={fieldError === null ? undefined : fieldErrorId}
           />
           {fieldError === null ? null : (
-            <p id={fieldErrorId} role="alert" className="text-destructive-text text-ui-sm">
+            <p id={fieldErrorId} role="alert" className="text-destructive-text text-dialog">
               <InlineCodeText message={fieldError} />
             </p>
           )}

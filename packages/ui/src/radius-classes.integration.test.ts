@@ -123,29 +123,6 @@ const staysRound: Allowed[] = [
 /** Remove each exception when the component starts using the selected style. */
 const notFixedYet: Allowed[] = [
   {
-    file: `${nido}/move/MoveProgress.tsx`,
-    found: "rounded-full",
-    times: 2,
-    why: "Move progress bar and track.",
-  },
-  {
-    file: `${nido}/preview/media-controls.tsx`,
-    found: "rounded-full",
-    times: 7,
-    why: "Playback and volume slider tracks, fills, and handles.",
-  },
-  {
-    file: "packages/ui/src/components/slider.tsx",
-    found: "rounded-full",
-    times: 5,
-    why: "Stepped slider focus outline, track, stops, and handle.",
-  },
-  {
-    file: "packages/ui/src/components/slider.tsx",
-    found: "rounded-l-full",
-    why: "Fill of the stepped slider.",
-  },
-  {
     file: `${settings}/SwitchSetting.tsx`,
     found: "rounded-full",
     why: "Placeholder for a switch.",
@@ -185,47 +162,6 @@ const notFixedYet: Allowed[] = [
     found: "ring-2",
     times: 2,
     why: "Focus rings on the title and Open button in a row.",
-  },
-  {
-    file: `${nido}/NameTakenDialog.tsx`,
-    found: "rounded-full",
-    why: "Drag handle on the name conflict sheet.",
-  },
-  {
-    file: `${nido}/new-item/NewItemButton.tsx`,
-    found: "rounded-full",
-    why: "New button on phones.",
-  },
-  {
-    file: `${nido}/page/PhoneBar.tsx`,
-    found: "rounded-full",
-    times: 2,
-    why: "Table and Block type buttons on the phone toolbar.",
-  },
-  {
-    file: `${nido}/page/SelectionToolbar.tsx`,
-    found: "rounded-full",
-    why: "Toolbar for the current text selection.",
-  },
-  {
-    file: `${nido}/page/SourcePicker.tsx`,
-    found: "rounded-full",
-    why: "Search field in the language picker.",
-  },
-  {
-    file: `${nido}/preview/FileCard.tsx`,
-    found: "rounded-full",
-    why: "Placeholder for the Download button.",
-  },
-  {
-    file: `${nido}/trash/TrashBar.tsx`,
-    found: "rounded-full",
-    why: "Restore and Delete buttons in the trash.",
-  },
-  {
-    file: `${nido}/upload/UploadDropOverlay.tsx`,
-    found: "rounded-full",
-    why: "Label on the folder under the dragged files.",
   },
   {
     file: `${chats}/AgentInstall.tsx`,
