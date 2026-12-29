@@ -46,14 +46,14 @@ export function SidebarProjects({
     );
   }
   if (projects.data.items.length === 0) {
-    return <p className="text-ui-sm text-muted-foreground px-3.5">No projects yet</p>;
+    return <p className="text-navigation text-muted-foreground px-3.5">No projects yet</p>;
   }
   const wanted = filter.trim().toLocaleLowerCase();
   const shown = projects.data.items.filter((project) =>
     itemTitle(project).toLocaleLowerCase().includes(wanted),
   );
   if (shown.length === 0) {
-    return <p className="text-ui-sm text-muted-foreground px-3.5 py-2">No matches</p>;
+    return <p className="text-navigation text-muted-foreground px-3.5 py-2">No matches</p>;
   }
   return (
     <nav

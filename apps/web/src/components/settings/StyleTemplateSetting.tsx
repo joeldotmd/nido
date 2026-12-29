@@ -79,7 +79,7 @@ export function StyleTemplateSetting() {
             <label
               key={choice.value}
               htmlFor={itemId}
-              className="rounded-choice-card has-data-checked:border-ring has-data-checked:ring-ring/30 flex flex-col items-stretch gap-2 border p-2 has-disabled:cursor-not-allowed has-disabled:opacity-50 has-data-checked:ring-3"
+              className="rounded-choice-card has-data-checked:border-ring has-data-checked:ring-ring/30 flex flex-col items-stretch gap-2 border p-2 has-disabled:cursor-not-allowed has-disabled:opacity-50 has-data-checked:ring-(length:--focus-ring-width)"
             >
               <TemplatePicture template={choice.value} chosen={choice.value === shown} />
               <span className="flex items-center gap-2 px-1 pb-1">
@@ -89,11 +89,11 @@ export function StyleTemplateSetting() {
                   aria-labelledby={`${itemId}-name`}
                   aria-describedby={`${itemId}-based-on`}
                 />
-                <span id={`${itemId}-name`} className="text-ui-base">
+                <span id={`${itemId}-name`} className="text-ui-sm">
                   {choice.label}
                 </span>
               </span>
-              <span id={`${itemId}-based-on`} className="nido-settings-description px-1 pb-1">
+              <span id={`${itemId}-based-on`} className="nido-settings-note px-1 pb-1">
                 {STYLE_TEMPLATE_BASED_ON[choice.value]}
               </span>
             </label>

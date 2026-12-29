@@ -102,7 +102,7 @@ export function PatternListSetting({ settingKey }: { settingKey: PatternListSett
           <ul
             ref={listRef}
             aria-labelledby={titleId}
-            className="rounded-surface divide-y border-(length:--inset-border-width)"
+            className="rounded-card divide-y border-(length:--inset-border-width)"
           >
             {shown.map((pattern, index) => (
               // A hand-edited file may list a pattern twice.
