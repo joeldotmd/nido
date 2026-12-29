@@ -3,6 +3,7 @@ import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Extension, type ChainedCommands, type CommandProps, type Editor } from "@tiptap/react";
 import { isCommandShortcut, type ShortcutCommand } from "../keyboard-shortcuts";
 import { isMacPlatform } from "../use-show-hidden";
+import { changeBlocks, duplicateBlocks, moveBlocks } from "./block-actions";
 import { keepAsMarkdown } from "./inline-markdown";
 import { keyOf } from "./tiptap-to-page-blocks";
 
@@ -177,9 +178,8 @@ const setType =
 const heading = (level: number) => setType("heading", { level });
 
 /**
- * What each of a Page's formatting and block keys does. The marks and the
- * lists go on and off again; a heading key makes that heading, and Text makes a paragraph again.
- * Blocks keep their keys and IDs (`keepKeys`).
+ * Formatting shortcuts toggle marks and lists or change the block type. Formatting and moving
+ * preserve block keys and IDs. Duplicating creates independent copies.
  */
 const PAGE_KEYS = {
   "page.bold": (editor) => editor.chain().focus().toggleBold().run(),
@@ -201,6 +201,11 @@ const PAGE_KEYS = {
   "page.codeBlock": (editor) =>
     setType(editor.isActive("nidoCode") ? "paragraph" : "nidoCode")(editor),
   "page.link": (editor) => editor.view.dom.dispatchEvent(new CustomEvent(LINK_BOX_EVENT)),
+  "page.moveUp": (editor) =>
+    changeBlocks(editor, (state, blocks) => moveBlocks(state, blocks, "up")),
+  "page.moveDown": (editor) =>
+    changeBlocks(editor, (state, blocks) => moveBlocks(state, blocks, "down")),
+  "page.duplicate": (editor) => changeBlocks(editor, duplicateBlocks),
 } satisfies Partial<Record<ShortcutCommand, (editor: Editor) => boolean>>;
 
 /**

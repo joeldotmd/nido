@@ -15,6 +15,7 @@ import { ReplaceAroundStep, ReplaceStep, type Step } from "@tiptap/pm/transform"
 import { addRowAfter, CellSelection, TableMap } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 import { Extension } from "@tiptap/react";
+import { WHOLE_BLOCKS } from "./block-actions";
 import { turnIntoBlocks } from "./callout-kinds";
 import { boxedListsAsTasks, joinTouchingLists } from "./list-joins";
 import { LIST_TYPES, LOCKED_TYPES } from "./page-schema";
@@ -894,6 +895,7 @@ export const PageTyping = Extension.create({
         filterTransaction: (transaction) =>
           !transaction.docChanged ||
           transaction.getMeta(FROM_CORE) === true ||
+          transaction.getMeta(WHOLE_BLOCKS) === true ||
           allowedSteps(transaction),
         // In the same undo step as the change that made them touch.
         appendTransaction: (transactions, before, after) => {

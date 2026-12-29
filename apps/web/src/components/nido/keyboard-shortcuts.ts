@@ -87,6 +87,10 @@ export const COMMAND_SHORTCUTS = {
   "page.codeBlock": [{ code: "KeyC", modifiers: ["primary", "alt"] }],
   // Opens the Link box on the selection (`page/LinkBox.tsx`).
   "page.link": [{ code: "KeyK", modifiers: ["primary"] }],
+  // Move or duplicate the current block or selected blocks (`page/block-actions.ts`).
+  "page.moveUp": [{ code: "ArrowUp", modifiers: ["alt", "shift"] }],
+  "page.moveDown": [{ code: "ArrowDown", modifiers: ["alt", "shift"] }],
+  "page.duplicate": [{ code: "KeyD", modifiers: ["primary"] }],
   // Opens a new chat from anywhere in Nido (`NewChatShortcut`); a browser tab keeps Ctrl+N for a
   // new window, so only an app window has it.
   "chats.new": [{ code: "KeyN", modifiers: ["primary"], appWindow: true }],
