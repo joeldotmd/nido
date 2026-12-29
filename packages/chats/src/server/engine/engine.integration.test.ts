@@ -1282,12 +1282,28 @@ describe("messages that wait", () => {
   });
 
   test("Send now stops a turn before the agent receives its prompt", async () => {
-    const { chat } = await openChat("reply");
+    const agent = fakeAgent(["reply"]);
+    const starting = Promise.withResolvers<void>();
+    const mayStart = Promise.withResolvers<void>();
+    await writeNewThreadState();
+    const { chat } = await startEngine(
+      {
+        ...agent,
+        start: async (cwd) => {
+          starting.resolve();
+          await mayStart.promise;
+          return agent.start(cwd);
+        },
+      },
+      { head, turns: [] },
+    );
     const running = await send(chat, "Never mind");
     const queued = await send(chat, "Ping");
-    await within(nextEvent(chat, (event) => event.type === "turn" || event.type === "thread"));
-    // The agent is still starting up for the first turn.
-    expect(await chat.sendNow(queued.key, running.turnId)).toEqual({ turnId: running.turnId });
+    await within(starting.promise);
+    // Without this pause, a fast agent could receive the first prompt before we call Send now.
+    const answer = await chat.sendNow(queued.key, running.turnId);
+    mayStart.resolve();
+    expect(answer).toEqual({ turnId: running.turnId });
     expect(await within(running.ended)).toMatchObject({ status: "stopped" });
     expect(await within(queued.ended)).toMatchObject({ status: "finished" });
     const { turns } = await readNestTranscript();
