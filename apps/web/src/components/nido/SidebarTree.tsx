@@ -186,7 +186,8 @@ export function SidebarTree({
   useRememberRows(
     nest.id,
     list,
-    listed.some((row) => row.type === "loading")
+    // Keep the last saved layout while folders load or if any folder fails to load.
+    listed.some((row) => row.type === "loading" || row.type === "error")
       ? null
       : listed.slice(0, MOST_ROWS).map((row) => rowShape(row, pagesOnly)),
     activePath === null || activeIndex < 0 ? null : { key: activePath, index: activeIndex },

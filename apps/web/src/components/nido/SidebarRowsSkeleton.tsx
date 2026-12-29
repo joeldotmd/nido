@@ -3,6 +3,7 @@ import type { RowShape } from "./list-shapes";
 import { rowsThatFit } from "./placeholder-shapes";
 import { SidebarEntry } from "./SidebarEntry";
 import { TextSkeleton } from "./TextSkeleton";
+import { cn } from "@/lib/utils";
 import { useNavRowHeight } from "./use-nav-row-height";
 
 const LABEL_LENGTHS = [14, 18, 12, 16, 10, 14] as const;
@@ -41,7 +42,13 @@ export function SidebarRowsSkeleton({
 }) {
   const fit = rowsThatFit(useNavRowHeight());
   return (
-    <div role="status" aria-label={label} aria-busy="true" className={className}>
+    // Clip the placeholders where the list would scroll so they don’t cover Trash.
+    <div
+      role="status"
+      aria-label={label}
+      aria-busy="true"
+      className={cn("overflow-hidden", className)}
+    >
       <div inert aria-hidden="true">
         {rows.slice(0, fit).map((row, index) => (
           <SidebarEntry
