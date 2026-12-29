@@ -466,7 +466,7 @@ describe("saveSnapshot", () => {
   });
 
   test("puts the objects and the branch on the disk before it says saved", async () => {
-    // Older Git doesn't report its syncs this way.
+    // Git before 2.40 doesn't include this hardware flush count in the trace.
     if (!isGitVersionAtLeast(git.program.version, "2.40.0")) return;
     await writeTestFile(workTree, "notes/a.md", "a\n");
     const steps: string[] = [];
@@ -497,7 +497,7 @@ describe("saveSnapshot", () => {
       file.mockRestore();
       folder.mockRestore();
     }
-    // The file, two folders and the version make four objects, each in a folder of its own.
+    // For this fixture, the blob, both trees, and the commit land in four distinct object folders.
     expect(steps).toEqual([
       "update-index",
       "write-tree",
@@ -510,13 +510,13 @@ describe("saveSnapshot", () => {
     ]);
   });
 
-  // Files Linux opens but fails to read: `speed` like a bad sector, `mtu` with fewer bytes than
-  // its size, like a file cut short during the read.
+  // Both Linux sysfs files open successfully. Reading `speed` fails, while `mtu` returns
+  // fewer bytes than its reported size, as if the file shrank during the read.
   const network = "sys/devices/virtual/net/lo";
   test.skipIf(!existsSync(`/${network}/speed`)).each([
     ["speed", "512m"],
     ["mtu", "512m"],
-    // From this size, Git reads a file in another way and fails with other words.
+    // Lower Git's 512 MB threshold to 1 byte to trigger its large file errors with the same files.
     ["speed", "1"],
     ["mtu", "1"],
   ])(

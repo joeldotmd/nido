@@ -79,8 +79,8 @@ export interface FileSystem {
   /** Waits until what was written to the file is on the disk, not only in the system's cache. */
   syncFile?(path: string): Promise<void>;
   /**
-   * Waits until the names in a folder are on the disk. Does nothing on Windows, or where the file
-   * system can't sync a folder.
+   * Syncs directory entries to disk. Skips Windows and file systems that don't support
+   * syncing directories.
    */
   syncFolder?(path: string): Promise<void>;
 }

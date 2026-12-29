@@ -31,7 +31,7 @@ export type GitRunOptions = {
   signal?: AbortSignal;
   /** Lets Git copy from another folder on this device. Every protocol is off when left out. */
   allowProtocol?: GitProtocol;
-  /** Waits until the objects and branches the command writes are on the disk. */
+  /** Ask Git to sync new objects and, on Git 2.36 or later, branch updates to disk. */
   syncWrites?: boolean;
   /** Exit codes that aren't a failure. Only 0 by default. */
   okExitCodes?: number[];

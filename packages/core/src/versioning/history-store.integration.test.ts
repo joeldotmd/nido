@@ -176,7 +176,7 @@ describe("openHistory", () => {
 describe("the newest version", () => {
   let ids: Record<"commit" | "tree" | "folder", string>;
 
-  // One version, with a file in a folder.
+  // Nest the file so the tests can damage the root tree and a subtree independently.
   beforeEach(async () => {
     await openHistory(git, gitDir);
     const make = async (args: string[], input: string) =>

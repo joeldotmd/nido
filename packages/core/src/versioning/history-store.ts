@@ -66,21 +66,21 @@ async function lacksHistoryParts(gitDir: string): Promise<boolean> {
 }
 
 /**
- * Checks that Git opens the history and can read the newest version with all its folders. File
- * contents aren't read, which keeps this quick.
+ * Checks the newest commit and every tree it references. Damage to file contents goes
+ * undetected because this check skips blobs.
  */
 async function assertNewestVersionOpens(git: GitRunner, gitDir: string): Promise<void> {
   const run = { gitDir, okExitCodes: [0, 1, 128] };
   const newest = await git.run(["ls-tree", "-r", "-d", HISTORY_BRANCH], run);
   if (newest.exitCode === 0) return;
-  // A history without versions has no branch. Git only warns about a branch it can't read.
+  // An empty history has no branch. An unreadable branch can produce a warning even on exit 0.
   const branch = await git.run(["for-each-ref", HISTORY_BRANCH], run);
   if (branch.exitCode === 0 && branch.stdout.length === 0 && branch.stderr === "") return;
   const failure = versioningFailure(
     new GitCommandError("ls-tree", newest.exitCode, newest.stderr, DEFAULT_GIT_TIMEOUT_MS),
     dirname(gitDir),
   );
-  // Without access, we can't tell whether it's damaged.
+  // Preserve specific errors such as denied access, which tells us nothing about damage.
   if (failure instanceof VersioningError && failure.code !== "git-failed") throw failure;
   throw new VersioningError("history-damaged", { path: gitDir, detail: newest.stderr });
 }
@@ -112,10 +112,10 @@ async function createHistory(git: GitRunner, gitDir: string): Promise<void> {
       // Other accounts should have read access only, regardless of umask or inherited access lists.
       "--shared=0644",
     ];
-    // Git ignores this until 2.45. A later default could keep branches outside `refs/`.
+    // syncBranch needs a file under `refs/heads/`. Git before 2.45 ignores this setting.
     await git.run(init, { gitDir: staged, env: { GIT_DEFAULT_REF_FORMAT: "files" } });
     await writeAttributes(staged);
-    // Git doesn't sync these. A history whose `HEAD` a power cut emptied would be set aside.
+    // Git leaves these files unsynced. An empty `HEAD` would cause Core to set the history aside.
     for (const name of ["HEAD", "config"]) await fs.syncFile(join(staged, name));
     await fs.syncFolder(join(staged, "refs"));
     await fs.syncFolder(staged);
@@ -127,8 +127,8 @@ async function createHistory(git: GitRunner, gitDir: string): Promise<void> {
 }
 
 /**
- * Git syncs the objects it writes, but not the folders it moves them into. Call before moving the
- * branch. Every object folder is synced, since a stopped save may have left objects this one uses.
+ * Sync every object folder before moving the branch. Git leaves directory entries unsynced,
+ * and this save may reuse objects from an interrupted save.
  */
 export async function syncObjectFolders(gitDir: string): Promise<void> {
   const objects = join(gitDir, "objects");
@@ -138,7 +138,7 @@ export async function syncObjectFolders(gitDir: string): Promise<void> {
   await fs.syncFolder(objects);
 }
 
-/** Call after moving the branch. Git before 2.36 doesn't sync the branch at all. */
+/** Sync the folder after updating the branch. Git before 2.36 also needs the file synced. */
 export async function syncBranch(gitDir: string): Promise<void> {
   const branch = join(gitDir, HISTORY_BRANCH);
   await fs.syncFile(branch);
@@ -173,7 +173,8 @@ export async function removeGitLocks(gitDir: string): Promise<void> {
 /**
  * Call with the history lock held. Create the history if missing. If the path isn't a folder,
  * required parts are missing, or `HEAD` names no branch, move the original aside and start fresh.
- * If Git can't open the history for another reason, report the damage and leave it in place.
+ * Leave the history in place if Git rejects its config or can't read the newest commit or
+ * any of its trees. Report damage unless a specific error, such as denied access, explains it.
  */
 export async function openHistory(
   git: GitRunner,

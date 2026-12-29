@@ -42,7 +42,8 @@ export type ProcessLockOptions = {
   /**
    * By default, we allow time for a writer to finish, then take over an unreadable lock.
    * Use "held" if another account or computer might own it. We can't tell whether it's still in use.
-   * Such a lock is synced to the disk, so a power cut can't leave an empty one that's held for good.
+   * With "held", we sync the lock before linking it into place. Without hard links, a power cut
+   * between creation and sync can leave an empty lock that blocks all future attempts.
    */
   unreadable?: "broken" | "held";
   /** Permission bits for the lock file. Without them, the folder may let other accounts write it. */

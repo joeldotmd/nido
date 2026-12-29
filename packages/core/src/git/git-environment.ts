@@ -111,8 +111,8 @@ export function isolatedGitConfigArgs(gitDir?: string): string[] {
 }
 
 /**
- * Settings for a command whose objects or branch must survive a power cut. By default, Git moves a
- * branch without waiting until its objects are on the disk. `batch` syncs many objects at once.
+ * By default, Git can move a branch before its objects reach disk. Git 2.36 and later can
+ * sync loose objects in batches and sync branch updates. Older versions only sync objects.
  */
 export function syncedGitConfigArgs(version: string): string[] {
   if (!isGitVersionAtLeast(version, "2.36.0")) return ["-c", "core.fsyncObjectFiles=true"];

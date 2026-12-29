@@ -18,7 +18,7 @@ export type VersioningErrorCode =
   | "read-only"
   | "read-denied"
   | "write-denied"
-  /** It belongs to another account. Access isn't enough: this account has to own it. */
+  /** The account saving versions must own the file or folder, even if it has write access. */
   | "wrong-owner";
 
 export type VersioningErrorFacts = {
