@@ -35,7 +35,7 @@ export const RetitleRecordSchema = z.object({
   before: TitleAndNameSchema,
   after: TitleAndNameSchema,
   completedAt: z.string().datetime(),
-  /** Set while the rename is still running: this record is only one step of it. */
+  /** The rename can still be running after the title has changed. */
   runner: ChangeRunnerSchema,
 });
 export type RetitleRecord = z.infer<typeof RetitleRecordSchema>;
@@ -76,17 +76,17 @@ async function writeRetitleRecord(nestRoot: string, record: RetitleRecord): Prom
   );
 }
 
-/** Ends the rename that `retitlePage` was asked for with `partOfChange`, on its record. */
+/** Clears the title record's runner once the entire rename ends. */
 export async function releaseRetitle(nestRoot: string, record: RetitleRecord): Promise<void> {
-  // If the write fails, the record names this process until it exits. The rename itself ended.
+  // If this write fails, other processes may see the rename as running until this process exits.
   await writeRetitleRecord(nestRoot, { ...record, runner: null }).catch(() => undefined);
   releaseChange(record.id);
 }
 
 /**
  * Update only the saved title and folder name, then return the audit record. Throw `RetitleError`
- * if the edit is unsafe or the file changed during the save. With `partOfChange`, the record names
- * this process until the caller ends the whole rename with `releaseRetitle`.
+ * if the edit is unsafe or the file changed during the save. When `partOfChange` is set, call
+ * `releaseRetitle` after the entire rename finishes or fails.
  */
 export async function retitlePage(
   nestRoot: string,

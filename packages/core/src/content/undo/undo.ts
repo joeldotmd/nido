@@ -56,7 +56,7 @@ async function readJournal(nestRoot: string, id: string): Promise<UndoJournal | 
   return journal.id === id ? journal : null;
 }
 
-/** Clears the runner of an undo that ended. One that finished has no journal left to change. */
+/** Clear the runner after an interruption. A completed undo has already removed its journal. */
 async function releaseUndo(nestRoot: string, id: string): Promise<void> {
   try {
     const journal = await readJournal(nestRoot, id);
@@ -64,7 +64,7 @@ async function releaseUndo(nestRoot: string, id: string): Promise<void> {
       await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, id, { ...journal, runner: null });
     }
   } catch {
-    // The journal names this process until it exits. Don't hide how the undo itself ended.
+    // Preserve the undo result even if the journal still names this process until it exits.
   } finally {
     releaseChange(id);
   }
@@ -217,9 +217,8 @@ export async function readPathsUndoChanges(nestRoot: string, id: string): Promis
 }
 
 /**
- * Finishes the undo with this ID that stopped partway, as `nido recover` finishes a move: a move
- * it ran that stopped is finished first, then the actions left run. Null when no unfinished undo
- * has this ID. Refuses an undo that a process is still running.
+ * Resume an interrupted undo, finishing any pending move before the remaining steps.
+ * Return null if no unfinished undo has this ID. Refuse recovery while the undo is running.
  */
 export async function recoverUndo(
   nestRoot: string,
@@ -228,7 +227,7 @@ export async function recoverUndo(
 ): Promise<UndoResult | null> {
   const journal = await readJournal(nestRoot, id);
   if (!journal) return null;
-  // The sentence `recoverContentTransfer` uses for a move that's still running.
+  // Keep this error consistent with `recoverContentTransfer`.
   if (await isChangeRunning(journal)) {
     throw new Error(`Unable to recover "${id}": it's still running.`);
   }

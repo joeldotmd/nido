@@ -56,8 +56,8 @@ export type MoveToTrashOptions = {
   /** Defaults to true. Batch callers can disable this and refresh once after all moves. */
   refreshCatalog?: boolean;
   /**
-   * True when this is one step of a Replace. The trash record names this process until the caller
-   * ends the whole change with `releaseTrashAudit`.
+   * Set for a trash operation within Replace. Call `releaseTrashAudit` when the whole change
+   * finishes or fails.
    */
   partOfChange?: boolean;
 };

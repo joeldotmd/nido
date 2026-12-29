@@ -84,7 +84,7 @@ export const TrashAuditRecordSchema = z.object({
   restoredTo: z.string().min(1).nullable(),
   /** How the entry's end was asked; null while it's in the trash, and in a record written before. */
   endedAuthority: TransferAuthoritySchema.nullable().default(null),
-  /** Set while the item's Replace is still running: this record is only one step of it. */
+  /** The replacement can still be running after the old item moves to the trash. */
   runner: ChangeRunnerSchema,
 });
 export type TrashAuditRecord = z.infer<typeof TrashAuditRecordSchema>;

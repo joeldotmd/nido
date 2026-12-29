@@ -448,7 +448,7 @@ async function editedFilesOutside(
   return files;
 }
 
-/** The source Nest's top, when the transfer changes that Nest too: a move between two Nests. */
+/** Returns the source Nest root only for moves between Nests. */
 export function otherSourceNest(
   tx: Pick<TransferTransaction, "operation" | "sourceNestRootPath" | "nestRootPath">,
 ): string | null {
@@ -458,8 +458,8 @@ export function otherSourceNest(
 }
 
 /**
- * Writes the source Nest's record of a move between Nests; other transfers have none. Skips a
- * source Nest whose `.nido` is gone, so finishing a move never brings a removed Nest's folder back.
+ * Only moves between Nests need a source record. If the source Nest is gone, skip the
+ * write so finishing the move won't recreate its `.nido` folder.
  */
 export async function writeTransferSourceRecord(
   fs: ExecutableTransferFileSystem,
@@ -494,7 +494,7 @@ export async function writeTransferSourceRecord(
   await writeJsonAtomic(fs, nestRoot, auditRelativePath(tx.id), record);
 }
 
-/** Clears the runner in the source Nest's record, if the move left one there. */
+/** Clears the source record's runner if the record still exists. */
 export async function releaseTransferSourceRecord(
   fs: ExecutableTransferFileSystem,
   tx: TransferTransaction,
@@ -509,8 +509,8 @@ export async function releaseTransferSourceRecord(
 }
 
 /**
- * Writes the transfer's record, and the source Nest's after it for a move between Nests. The source
- * Nest may be gone by now, so a failure there doesn't stop the transfer from ending.
+ * Save the destination record first. If the source Nest is no longer writable, the move
+ * can still finish without updating its source record.
  */
 export async function writeTransferAudit(
   fs: ExecutableTransferFileSystem,

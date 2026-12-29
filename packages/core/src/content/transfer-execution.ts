@@ -467,7 +467,7 @@ export async function executeContentTransfer(
   }
 }
 
-/** Runs a transfer whose Replace already moved `replaced` out of the target. */
+/** Runs the transfer after Replace has moved the previous target to the trash. */
 async function runReplacingTransfer(
   fs: ExecutableTransferFileSystem,
   plan: ContentTransferPlan,
@@ -572,9 +572,9 @@ async function runPlannedTransfer(
   }
 
   try {
-    // Written after the transaction, so a crash in between leaves a move that recovery finds.
+    // Save the transaction first so recovery can find the move if the process stops here.
     await writeTransferSourceRecord(fs, tx, "interrupted", false, now).catch(async (error) => {
-      // Nothing was copied yet. A transaction that can't be removed stays for recovery.
+      // No files have been copied yet. Recovery can handle any transaction left behind.
       await removeTransferTransaction(fs, tx.nestRootPath, tx.id).catch(() => undefined);
       throw error;
     });

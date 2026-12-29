@@ -163,7 +163,7 @@ async function recoverClaimed(
   await claimTransfer(tx);
   try {
     await checkpointTransfer(fs, tx, now);
-    // The source Nest may be gone by now. Recovery doesn't need its record.
+    // Recovery can finish without updating the source record if the Nest is gone.
     await writeTransferSourceRecord(fs, tx, "interrupted", true, now).catch(() => undefined);
     return await recoverTransfer(fs, tx, transactionPath, targetAbsolute, sourceAbsolute, now);
   } finally {

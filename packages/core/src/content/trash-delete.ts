@@ -291,7 +291,7 @@ export async function deleteItem(
     runner: await claimChange(id),
   };
   try {
-    // The records are best effort: one that can't be written never stops the delete.
+    // Continue the delete even if the audit write fails.
     await writeDeleteRecord(fs, nestRoot, record).catch(() => undefined);
     try {
       await fs.remove(absolutePath);

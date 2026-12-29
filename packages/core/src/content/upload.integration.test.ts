@@ -271,7 +271,7 @@ describe("merging an uploaded folder into a folder", () => {
     expect(await records()).toMatchObject([
       {
         outcome: "failed",
-        // `photos/notes` stayed out.
+        // Exclude `photos/notes` because a folder already occupies that path.
         files: 2,
         replaced: [],
         added: [{ path: "docs/photos/new.png" }, { path: "docs/other.txt" }],

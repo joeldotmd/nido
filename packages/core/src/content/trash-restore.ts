@@ -219,7 +219,7 @@ export async function restoreTrashEntry(
   }
 }
 
-/** Adds the entry of an item its Replace trashed to `replacedIds`, still marked as running. */
+/** Track replaced items in `replacedIds` so their runners stay set until the restore ends. */
 async function restoreEntry(
   replacedIds: string[],
   nestRoot: string,

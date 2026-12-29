@@ -106,7 +106,9 @@ Prefer reversible/archive/trash behavior when product semantics allow it.
 
 Permanent deletion needs explicit authority and should not be smuggled into cleanup.
 
-What an upload's Replace replaces, and the files Merge replaces, move to the Nest's trash with Core's `moveToTrash`, where they can be restored; the user's choice for that name is the authority. When one can't move to trash, it stays where it is and that uploaded item doesn't land; the failed item carries the trash's sentence. Each upload that puts anything in place writes a record in `.nido/audit/uploads/<id>.json`: how many files landed, what was added, what was replaced (path, kind, size or item count, trash entry), when, and who asked. If the record of an upload that replaced nothing and merged nothing can't be written, the upload still succeeds.
+What an upload's Replace replaces, and the files Merge replaces, move to the Nest's trash with Core's `moveToTrash`, where they can be restored; the user's choice for that name is the authority. When one can't move to trash, it stays where it is and that uploaded item doesn't land; the failed item carries the trash's sentence.
+
+When an upload adds or replaces at least one item, write `.nido/audit/uploads/<id>.json`. Record who requested the upload, when it ran, how many files it saved, and what it added. For each replaced item, include its path, kind, size or item count, and trash entry. If the record write fails, a plain upload still succeeds without undo. Fail the upload if it replaced an item or added one through Merge.
 
 Items past their time in the trash are deleted for good by retention. The authority is the "Time in trash" setting the person chose; with "Never" nothing is deleted. Core's `purgeExpiredTrash` decides what has expired from each entry's `trashedAt`, and ends each one's audit record with `expired`, never keeping the content.
 

@@ -18,7 +18,7 @@ import { DeleteRecordSchema } from "./trash-types.js";
 import { recoverUndo, undoChange } from "./undo/undo.js";
 import { UndoJournalSchema } from "./undo/undo-types.js";
 
-// A monitor in another process has only the files to go by, so these tests look at the files too.
+// Read the files directly, as a monitor in another process would.
 
 let nest = "";
 
@@ -40,7 +40,7 @@ const byCli = { authority: "local-cli" as const };
 
 type Seen = { folder: string; id: string; retitleId?: string | null };
 
-/** The records that name a living process, as another process would see them. */
+/** Returns records whose runner is still alive. */
 async function running(): Promise<Seen[]> {
   const seen: Seen[] = [];
   for (const folder of [
@@ -64,8 +64,8 @@ async function running(): Promise<Seen[]> {
 const folders = (seen: Seen[] | undefined) => seen?.map(({ folder }) => folder);
 
 /**
- * Looks twice during a move: when it's about to save its transaction, so before anything marks the
- * move itself as running, and when it removes the original.
+ * Check for a gap before the move writes its transaction, then check again just before
+ * it removes the original.
  */
 function lookDuringMove() {
   const looks: { before?: Seen[]; during?: Seen[] } = {};
@@ -94,7 +94,7 @@ describe("a change with more than one step", () => {
       restore();
     }
     expect(folders(looks.before)).toEqual(["audit/retitles"]);
-    // The move names the title change, so the two are one change.
+    // The move links both steps of the rename through `retitleId`.
     expect(folders(looks.during)).toEqual(["audit/retitles", "transactions/transfers"]);
     expect(looks.during?.[1]?.retitleId).toBe(looks.before?.[0]?.id);
     expect(await running()).toEqual([]);

@@ -510,7 +510,7 @@ export async function endTrashAudit(
   });
 }
 
-/** Ends the Replace that `moveToTrash` was asked for with `partOfChange`, on its trash record. */
+/** Clears the trash record's runner once the entire Replace operation ends. */
 export async function releaseTrashAudit(
   fs: TrashFileSystem,
   nestRoot: string,
@@ -520,7 +520,7 @@ export async function releaseTrashAudit(
     const record = await readTrashAudit(fs, join(nestRoot, TRASH_AUDIT_RELATIVE_DIR), id);
     if (record?.runner) await writeTrashAudit(fs, nestRoot, { ...record, runner: null });
   } catch {
-    // The change itself ended. Only its trash record still names the process, until it exits.
+    // Other processes may see the change as running until this process exits.
   } finally {
     releaseChange(id);
   }

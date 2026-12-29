@@ -78,7 +78,7 @@ type Staged = {
   name: string;
   kind: "file" | "folder";
   temp: string;
-  /** How many files arrived in it. */
+  /** Number of files staged for this item, including nested files. */
   files: number;
 };
 
@@ -181,7 +181,7 @@ async function stageUpload(
   }
 }
 
-/** How many files are at `path`, itself or at any depth. */
+/** Counts a single file or all files under a directory. A missing path counts as zero. */
 async function countFiles(path: string): Promise<number> {
   const found = await nodeFileSystem.stat(path);
   if (found?.kind !== "directory") return found ? 1 : 0;
@@ -247,8 +247,8 @@ async function replaceWith(
 }
 
 /**
- * What an upload changed, for its record: what it replaced, everything it added (by Merge, as a
- * new name or under a free name), how many of those a Merge added, and how many files landed.
+ * Track additions and replacements for undo, along with the total file count.
+ * Count Merge additions separately because a merge can add files without replacing any.
  */
 type UploadChanges = {
   replaced: ReplacedItem[];
@@ -329,7 +329,7 @@ async function mergeItem(
     // Stopped partway or not, what it added is in the record.
     changes.added.push(...progress.added);
     changes.mergeAdded += progress.added.length;
-    // What didn't land is still in the temp folder.
+    // Subtract files left in staging so a partial merge counts only files saved.
     changes.files += item.files - (await countFiles(item.temp));
   }
   if (progress.leftOut.length === 0) return { name: item.name, path, outcome: "merged" };
@@ -385,7 +385,7 @@ async function placeItem(
 }
 
 export type ReceiveUploadOptions = {
-  /** Who asked, for the upload's record. */
+  /** Identifies the caller in the upload record. */
   authority: TransferAuthority;
   /**
    * The Duplicate names setting, for a taken name the plan has no choice for: under `keep-both`
@@ -414,10 +414,10 @@ export type ReceiveUploadOptions = {
  * Merge puts a folder's contents into the folder with its name, never replacing a folder with a
  * file (that file is left out and listed as not landed), Replace swaps it for what has its
  * name, Keep both saves it under a free name such as `report (2).pdf`, and Cancel leaves it out.
- * What Replace or Merge replaces moves to the Nest's trash, where it can be restored; when it
- * can't, the item isn't placed and goes in `failed` with the trash's sentence. A record in
- * `.nido/audit/uploads/` lists what landed, and what was replaced with its trash entry. Paths in
- * `.nido` or a `.git` are refused; Replace on a folder moves it whole to trash, a `.git` inside too.
+ * Replace and Merge move displaced items to the Nest's trash. If that fails, skip the
+ * replacement and include the trash error in `failed`. The record in `.nido/audit/uploads/`
+ * lists additions and links each replacement to its trash entry. Reject paths inside
+ * `.nido` or `.git`. Replacing a folder moves it to the trash with any `.git` inside it.
  */
 export async function receiveUpload(
   nestRoot: string,
@@ -429,9 +429,9 @@ export async function receiveUpload(
 }
 
 /**
- * Receives an upload as `receiveUpload` does, with its record's ID, to undo it by: null when it
- * left no record, because nothing landed or the record couldn't be written. Kept inside Core until
- * the API can undo an upload.
+ * Like `receiveUpload`, but also returns the record ID for undo. The ID is null if nothing
+ * was saved or a plain upload succeeded without a record. Keep this internal to Core until
+ * the API supports undoing uploads.
  */
 export async function receiveRecordedUpload(
   nestRoot: string,
@@ -543,7 +543,7 @@ export async function receiveRecordedUpload(
             () => undefined,
           );
         }
-        // An upload that was cancelled, or of which nothing landed, changed nothing.
+        // Skip the record if every item was canceled or failed before placement.
         if (replaced.length > 0 || changes.added.length > 0) {
           const id = createId();
           await writeUploadRecord(folder.rootPath, {
@@ -561,7 +561,7 @@ export async function receiveRecordedUpload(
           }).then(
             () => (changeId = id),
             (error: unknown) => {
-              // A plain upload replaced nothing, so it stays a success without its record.
+              // A plain upload can succeed without undo. Replace and Merge require a record.
               if (changedExisting()) throw error;
             },
           );

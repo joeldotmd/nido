@@ -4,13 +4,12 @@ import {
   type ProcessIdentity,
 } from "../filesystem/process-liveness.js";
 
-// A change can stop while its process stays alive, so for this process's own changes only this set
-// says which are still running.
+// This process can outlive its changes, so check local IDs even if the record still names us.
 const runningHere = new Set<string>();
 
 /**
- * Names this process as the change's runner, to save in its record. Clear the saved runner when the
- * change ends, also after an error, and then call `releaseChange`.
+ * Track the change locally and save the returned process identity in its record.
+ * On success or failure, clear the saved runner before calling `releaseChange`.
  */
 export async function claimChange(id: string): Promise<ProcessIdentity> {
   const runner = await currentProcessIdentity();
@@ -18,12 +17,12 @@ export async function claimChange(id: string): Promise<ProcessIdentity> {
   return runner;
 }
 
-/** Forgets the claim in this process only. The record on disk stays as it is. */
+/** Releases only the local claim. The caller updates the record on disk. */
 export function releaseChange(id: string): void {
   runningHere.delete(id);
 }
 
-/** Whether a process is running the change right now, this one or another. */
+/** Checks the local claim for this process or the saved process identity for another. */
 export async function isChangeRunning(change: {
   id: string;
   runner: ProcessIdentity | null;

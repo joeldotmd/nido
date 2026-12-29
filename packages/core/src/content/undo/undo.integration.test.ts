@@ -332,7 +332,7 @@ describe("undoChange", () => {
 
     expect((await readdir(join(nest, "inbox"))).sort()).toEqual(["notes.md", "plan.md"]);
     expect(await text("inbox/plan.md")).toBe("# Plan\n");
-    // In the trash, not deleted: the redo brings the same files back.
+    // Redo restores the original files from the trash.
     expect((await listTrash(nest)).map((row) => row.path).sort()).toEqual([
       "inbox/photos",
       "inbox/plan (2).md",

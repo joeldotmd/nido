@@ -124,8 +124,8 @@ export const TransferAuthoritySchema = z.enum([
 export type TransferAuthority = z.infer<typeof TransferAuthoritySchema>;
 
 /**
- * The process running a change, saved in the change's record so other processes can tell whether it
- * still runs. Null once the change ends or stops, and in a record from before Nido named it.
+ * Other processes use this identity to check whether the change is still running.
+ * Older records and records with a cleared runner both read as null.
  */
 export const ChangeRunnerSchema = z
   .object({ pid: z.number().int().positive(), startedAt: z.string().nullable() })
@@ -332,7 +332,7 @@ export const TransferTransactionSchema = z.object({
   authority: TransferAuthoritySchema,
   startedAt: z.string(),
   updatedAt: z.string(),
-  /** Also keeps another process from recovering the transfer while it runs. */
+  /** Recovery checks this process before resuming the transfer. */
   runner: ChangeRunnerSchema,
   sourceRootPath: z.string(),
   sourcePath: z.string(),
@@ -340,7 +340,7 @@ export const TransferTransactionSchema = z.object({
   targetPath: z.string(),
   nestRootPath: z.string(),
   sourceNestRootPath: z.string().nullable().default(null),
-  /** For a move between Nests: both Nests' IDs, when their `nest.json` could be read. */
+  /** For moves between Nests, each ID is null if its `nest.json` couldn't be read. */
   sourceNestId: z.string().nullable().default(null),
   targetNestId: z.string().nullable().default(null),
   identityMigrations: z.array(ContentIdentityMigrationSchema).default([]),
@@ -406,7 +406,7 @@ export const TransferAuditRecordSchema = z.object({
       scope: z.literal("nest"),
       relation: z.enum(["same", "other"]),
       path: z.string(),
-      /** The other Nest's ID, for a move between Nests. */
+      /** Source Nest ID for a move from another Nest, if known. */
       nestId: z.string().nullable().default(null),
     }),
     z.object({ scope: z.literal("external"), name: z.string() }),
@@ -428,9 +428,9 @@ export const TransferAuditRecordSchema = z.object({
 export type TransferAuditRecord = z.infer<typeof TransferAuditRecordSchema>;
 
 /**
- * The source Nest's record of a move to another Nest, `.nido/audit/transfers/<id>.json`, with the
- * same ID as the target Nest's record. Its own schema keeps `undoChange` from taking it for a move
- * within this Nest. It lists no edited files: a move to another Nest edits none that stay here.
+ * Both Nests use the same move ID in `.nido/audit/transfers/<id>.json`. The source record has
+ * a separate schema so `undoChange` can't mistake it for a local move. It omits edited files
+ * because the move leaves files remaining in the source Nest unchanged.
  */
 export const TransferSourceRecordSchema = z.object({
   schema: z.literal("nido.transfer-source-audit.v1"),
@@ -438,13 +438,13 @@ export const TransferSourceRecordSchema = z.object({
   operation: z.literal("move"),
   principal: z.literal("local-owner"),
   authority: TransferAuthoritySchema,
-  /** Where the item was, from the top of this Nest. */
+  /** Original path relative to the source Nest root. */
   sourcePath: z.string(),
-  /** Where it went: the other Nest's ID, null when unknown, and the path from that Nest's top. */
+  /** Destination Nest ID (null if unknown) and path relative to its root. */
   target: z.object({ nestId: z.string().nullable(), path: z.string() }),
   startedAt: z.string(),
   completedAt: z.string().nullable(),
-  /** `interrupted` from the start of the move until it ends. */
+  /** Stays `interrupted` until the move records its final outcome. */
   outcome: z.enum(["complete", "interrupted", "rolled-back"]),
   recovered: z.boolean(),
   runner: ChangeRunnerSchema,

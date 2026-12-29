@@ -86,7 +86,7 @@ export async function renamePage(
   }
 }
 
-/** Adds every title change that's one step of the rename to `retitles`, still marked as running. */
+/** Keep all title changes in `retitles` until the rename ends, including any rollback. */
 async function renameKeeping(
   retitles: RetitleRecord[],
   nestRoot: string,

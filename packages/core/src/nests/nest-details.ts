@@ -18,7 +18,7 @@ async function readNestMetadata(rootPath: string, fs: NestDetailsFileSystem) {
   }
 }
 
-/** The Nest's ID from its `nest.json`, or null when that can't be read. */
+/** Reads the Nest ID from `nest.json` or returns null if unavailable. */
 export async function readNestId(
   rootPath: string,
   fs: NestDetailsFileSystem = nodeFileSystem,

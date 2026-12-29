@@ -723,7 +723,7 @@ describe("safe content transfer", () => {
     const sourceRecord = async (id: string) =>
       TransferSourceRecordSchema.parse(await read(sourceNest, id));
 
-    /** Throws once when the move removes the original, then lets everything through. */
+    /** Fail the first attempt to remove the original so recovery can retry. */
     function stopsAtRemoval() {
       let stopped = false;
       return {
@@ -775,7 +775,7 @@ describe("safe content transfer", () => {
         targetPath: "plan.md",
         outcome: "complete",
       });
-      // Neither record holds a path from this computer.
+      // Both records must use Nest-relative paths.
       const texts = [sourceNest, targetNest].map((nest) =>
         readFile(recordPath(nest, move.id), "utf8"),
       );
