@@ -56,7 +56,6 @@ export const tabPanel = (tab: Pick<WorkspaceTab, "panel">): PanelPosition => tab
  */
 export const FIXED_TAB_KEYS = {
   projects: "/projects",
-  pages: "/pages",
   trash: "/trash",
 } as const;
 
@@ -98,8 +97,15 @@ export type WorkspaceContextValue = {
    * where it is. "Open in…" moves it to the chosen panel. For a new item, the main panel
    * follows the usual tab settings unless `newTab` requests a new tab. The right panel adds
    * a tab at the end of its row. This action is unavailable on phones.
+   * Pass `item` when available so a new tab can show its name and icon before the page loads.
    */
-  openInPanel?(target: TabTarget, href: string, panel: PanelPosition, newTab: boolean): void;
+  openInPanel?(
+    target: TabTarget,
+    href: string,
+    panel: PanelPosition,
+    newTab: boolean,
+    item?: ItemSummary,
+  ): void;
   /** The open tab keyed `key`, an item's ID or, while it has none, its path; else null. */
   tabFor(key: string): WorkspaceTab | null;
   /** Whether a closed tab can be reopened. */

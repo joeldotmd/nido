@@ -64,20 +64,20 @@ describe("the New group in the menus", () => {
     renderNido(nest);
     for (const name of ["inbox", "projects"]) {
       const rows = rowsOf(await rightClick(await listRow(name)));
-      expect(rows.slice(0, 7)).toEqual(["Open in new tab", "—", ...NEW_GROUP, "—"]);
-      expect(rows[7]).toBe("Favorite");
+      expect(rows.slice(0, 8)).toEqual(["Open in new tab", "Open in…", "—", ...NEW_GROUP, "—"]);
+      expect(rows[8]).toBe("Favorite");
       await closeMenu();
     }
     fireEvent.click(await listRow("projects contents"));
     for (const name of ["general-project", "resources"]) {
       if (name === "resources") fireEvent.click(await listRow("resources contents"));
       const rows = rowsOf(await rightClick(await listRow(name)));
-      expect(rows.slice(0, 7)).toEqual(["Open in new tab", "—", ...NEW_GROUP, "—"]);
+      expect(rows.slice(0, 8)).toEqual(["Open in new tab", "Open in…", "—", ...NEW_GROUP, "—"]);
       await closeMenu();
     }
     // A Page in folder form.
     const rows = rowsOf(await rightClick(await listRow("notes")));
-    expect(rows.slice(0, 7)).toEqual(["Open in new tab", "—", ...NEW_GROUP, "—"]);
+    expect(rows.slice(0, 8)).toEqual(["Open in new tab", "Open in…", "—", ...NEW_GROUP, "—"]);
   });
 
   it("comes after Open in new tab in a row's long-press menu on a touch screen", async () => {
@@ -85,7 +85,13 @@ describe("the New group in the menus", () => {
     const inbox = await listRow("inbox");
     inbox.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }));
     const menu = await screen.findByRole("menu", {}, { timeout: 3000 });
-    expect(rowsOf(menu).slice(0, 7)).toEqual(["Open in new tab", "—", ...NEW_GROUP, "—"]);
+    expect(rowsOf(menu).slice(0, 8)).toEqual([
+      "Open in new tab",
+      "Open in…",
+      "—",
+      ...NEW_GROUP,
+      "—",
+    ]);
   });
 
   it("is left out of a file's and a plain Markdown file's menus", async () => {
@@ -93,7 +99,7 @@ describe("the New group in the menus", () => {
     fireEvent.click(await listRow("inbox contents"));
     for (const name of ["notes.log", "quick-note.md"]) {
       const rows = rowsOf(await rightClick(await listRow(name)));
-      expect(rows.slice(0, 3)).toEqual(["Open in new tab", "—", "Favorite"]);
+      expect(rows.slice(0, 4)).toEqual(["Open in new tab", "Open in…", "—", "Favorite"]);
       for (const label of NEW_GROUP) expect(rows).not.toContain(label);
       await closeMenu();
     }

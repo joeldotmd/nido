@@ -59,6 +59,15 @@ function stepBefore(router: NidoRouter): string | null {
 /** `href`, an address as the router reads it, with the app's base in front, as history keeps it. */
 const withBase = (basepath: string, href: string) => `${basepath.replace(/\/$/, "")}${href}`;
 
+/**
+ * The router includes the base path in the address it builds. Strip it before saving the tab because
+ * the panel router adds it back.
+ */
+export function withoutBase(basepath: string, href: string): string {
+  const base = basepath.replace(/\/$/, "");
+  return base !== "" && href.startsWith(`${base}/`) ? href.slice(base.length) : href;
+}
+
 /** A panel router, the tab it was made for, and its history as `usePanelRouterFor` keeps it. */
 type MadeRouter = { id: string; router: NidoRouter; kept: { current: PanelHistory } };
 

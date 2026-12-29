@@ -12,6 +12,7 @@ import {
 } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import { NO_TABS_ROUTE } from "@/routes/no-tabs-address";
+import { FolderPathMenu } from "./FolderLink";
 import { ItemIcon } from "./ItemIcon";
 import { useCloseSidebarOverlay } from "./sidebar-overlay";
 import { useWorkspace } from "./workspace-context";
@@ -19,26 +20,29 @@ import { useWorkspace } from "./workspace-context";
 /**
  * The open Nest's name and icon, choosing another of the Home's Nests. It fills the room it's given
  * unless `fill` is off: then it keeps its own width, as in a maximized panel's wide top row.
+ * A click lists the Nests. A right-click opens the menu for the current Nest.
  */
 export function NestPicker({ fill = true }: { fill?: boolean }) {
   const { nest } = useWorkspace();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn(
-            "hover:bg-sidebar-accent dark:hover:bg-sidebar-accent rounded-navigation h-auto min-w-0 shrink justify-start gap-2 px-1.5 py-1 text-left hover:text-current has-[>svg]:px-1.5",
-            fill ? "flex-1" : "mr-auto",
-          )}
-          aria-label={`Choose Nest, ${nest.displayName} open`}
-        >
-          <ItemIcon kind="container" path="." ownIcon={nest.icon} />
-          <span className="min-w-0 flex-1 truncate font-semibold">{nest.displayName}</span>
-          <UiIcon icon="ui.dropdown.indicator" size={12} className="text-muted-foreground" />
-        </Button>
-      </DropdownMenuTrigger>
+      <FolderPathMenu path="." name={nest.displayName}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              "hover:bg-sidebar-accent dark:hover:bg-sidebar-accent rounded-navigation h-auto min-w-0 shrink justify-start gap-2 px-1.5 py-1 text-left hover:text-current has-[>svg]:px-1.5",
+              fill ? "flex-1" : "mr-auto",
+            )}
+            aria-label={`Choose Nest, ${nest.displayName} open`}
+          >
+            <ItemIcon kind="container" path="." ownIcon={nest.icon} />
+            <span className="min-w-0 flex-1 truncate font-semibold">{nest.displayName}</span>
+            <UiIcon icon="ui.dropdown.indicator" size={12} className="text-muted-foreground" />
+          </Button>
+        </DropdownMenuTrigger>
+      </FolderPathMenu>
       <NestMenuContent align="start" />
     </DropdownMenu>
   );

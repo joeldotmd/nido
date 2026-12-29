@@ -13,7 +13,8 @@ import { useItemByPath } from "@/api/content-queries";
 import { baseName } from "@/lib/nest-path";
 import { ItemIcon } from "../ItemIcon";
 import { ItemIconSkeleton } from "../ItemIconSkeleton";
-import { MOVE_TO_PANELS } from "../TabMenus";
+import { OpenInPanelMenu } from "../OpenInPanelMenu";
+import type { PanelPosition } from "../workspace-context";
 import { contentKind } from "../item-labels";
 import { useWorkspace } from "../workspace-context";
 
@@ -90,7 +91,7 @@ export function LinkPopup({
   anchor: LinkAnchor;
   onOpen: () => void;
   onOpenNewTab?: () => void;
-  onOpenIn?: (panel: (typeof MOVE_TO_PANELS)[number]["position"]) => void;
+  onOpenIn?: (panel: PanelPosition) => void;
   onEdit?: () => void;
   onRemove?: () => void;
   onClose: () => void;
@@ -149,19 +150,13 @@ export function LinkPopup({
           </DropdownMenuItem>
         ) : null}
         {onOpenIn ? (
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <UiIcon icon="ui.panel.right-toggle" />
-              Open in…
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              {MOVE_TO_PANELS.map(({ position, label }) => (
-                <DropdownMenuItem key={position} onSelect={() => onOpenIn(position)}>
-                  {label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+          <OpenInPanelMenu
+            Sub={DropdownMenuSub}
+            SubTrigger={DropdownMenuSubTrigger}
+            SubContent={DropdownMenuSubContent}
+            Item={DropdownMenuItem}
+            onOpenIn={onOpenIn}
+          />
         ) : null}
         {onOpenNewTab && (onEdit || onRemove) ? <DropdownMenuSeparator /> : null}
         {onEdit ? (

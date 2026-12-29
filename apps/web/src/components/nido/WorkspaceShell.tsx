@@ -12,7 +12,8 @@ import { useNestChanges, useSettingsChanges } from "@/api/nest-changes";
 import { cn } from "@/lib/utils";
 import { isItemSummary } from "@/api/api-guards";
 import { baseName } from "@/lib/nest-path";
-import { ancestorPaths, contentKind } from "./item-labels";
+import { ancestorPaths, contentKind, itemTitle } from "./item-labels";
+import { cachedSummary } from "./known-item";
 import { opensNewTab } from "./open-item";
 import { NO_TABS_ROUTE, noTabsLink, showsNoTabs } from "@/routes/no-tabs-address";
 import { useSettings } from "@/settings/settings-context";
@@ -32,7 +33,7 @@ import { PanelViewsBar } from "./PanelViewsBar";
 import { PanelTabs } from "./PanelTabs";
 import { heldTabIcons, SidePanelRouter, useShownHeldTab } from "./held-tabs";
 import { openInPanel as openThroughRouter } from "./open-item";
-import { PanelPage } from "./PanelPage";
+import { PanelPage, withoutBase } from "./PanelPage";
 import { PanelMaximizeContext } from "./panel-maximize";
 import { PanelToggle } from "./PanelToggle";
 import { TabHoldTip } from "./TabHoldTip";
@@ -384,10 +385,7 @@ export function WorkspaceShell({
   }, []);
   type OpenInPanel = NonNullable<WorkspaceContextValue["openInPanel"]>;
   const openInPanelRef = useRef<OpenInPanel>(() => undefined);
-  const openInPanel = useCallback<OpenInPanel>(
-    (target, href, panel, newTab) => openInPanelRef.current(target, href, panel, newTab),
-    [],
-  );
+  const openInPanel = useCallback<OpenInPanel>((...args) => openInPanelRef.current(...args), []);
   const closeTabsWhere = useCallback<WorkspaceContextValue["closeTabsWhere"]>(
     (match) => closeMatchingRef.current(match),
     [],
@@ -668,14 +666,29 @@ export function WorkspaceShell({
     (panel === "left" ? setLeftOpen : setRightOpen)(true);
     setMovedFocus({ view });
   };
-  openInPanelRef.current = (target, href, panel, newTab) => {
+  openInPanelRef.current = (target, address, panel, newTab, given) => {
+    const href = withoutBase(router.basepath, address);
+    // When side panels cover the page, close any that would hide the chosen panel.
+    const uncover = (to: PanelPosition) => {
+      if (sidebarBeside) return;
+      if (to !== "left") closeLeft();
+      if (to !== "right") closeRight();
+    };
     // The item as the Nest last said, if it has: a link may name it only by its path, while its
     // tab is keyed by its ID. A new tab's page corrects the name as it shows.
+    // A breadcrumb may give only a path. Check the parent folder’s cached listing for the ID so the
+    // app can move the existing tab instead of opening a duplicate.
+    const { path: at } = target;
     const cached =
-      target.path === undefined
-        ? undefined
-        : queryClient.getQueryData(contentKeys.itemByPath(nest.id, target.path));
-    const item = isItemSummary(cached) ? cached : null;
+      at === undefined ? null : queryClient.getQueryData(contentKeys.itemByPath(nest.id, at));
+    const item =
+      given ??
+      (isItemSummary(cached)
+        ? cached
+        : cachedSummary(
+            queryClient.getQueriesData({ queryKey: [...contentKeys.nest(nest.id), "folder"] }),
+            { path: at },
+          ));
     const known = { id: target.id ?? item?.id, path: target.path };
     const existing = tabs.find((tab) => showsTarget(tab, known));
     if (existing) {
@@ -688,6 +701,7 @@ export function WorkspaceShell({
       // A new tab is never a second one for the item: its tab shows where it is, as a Ctrl+click
       // shows it. "Open in…" moves it, as "Move to…" does.
       const to = newTab ? tabPanel(existing) : panel;
+      uncover(to);
       if (tabPanel(existing) !== to) moveTabTo(shown, to);
       else if (to !== "main" && (to === "left" ? leftTabId : rightTabId) === existing.id) {
         const sideRouter = sideRouters.current[to];
@@ -696,9 +710,8 @@ export function WorkspaceShell({
       } else showTabWhereItIs(shown);
       return;
     }
+    uncover(panel);
     if (panel === "main") {
-      // Over the page, the right panel gets out of the way, as after a move to the main panel.
-      if (!sidebarBeside) closeRight();
       beginOpen(target, opensNewTab({ newTab }, snapshot?.values["editor.openInNewTab"] ?? false));
       void router.navigate({ href, replace: showsNoTabs(router) });
       return;
@@ -707,8 +720,15 @@ export function WorkspaceShell({
     const held = holdTab(
       {
         key: known.id ?? path ?? href,
-        label: item?.name ?? (path === null ? href : baseName(path)),
-        kind: item ? contentKind(item) : "page",
+        label:
+          path === "."
+            ? nest.displayName
+            : item
+              ? itemTitle(item)
+              : path === null
+                ? href
+                : baseName(path),
+        kind: item ? contentKind(item) : path === "." ? "container" : "page",
         path,
         href,
       },
@@ -1092,7 +1112,6 @@ export function WorkspaceShell({
  */
 function contextAt({ pathname, search }: { pathname: string; search: object }): ActivityContext {
   if (pathname.endsWith("/projects")) return "projects";
-  if (pathname.endsWith("/pages")) return "pages";
   if (pathname.endsWith("/trash") && "show" in search) {
     if (search.show === "projects") return "projects";
     if (search.show === "pages") return "pages";

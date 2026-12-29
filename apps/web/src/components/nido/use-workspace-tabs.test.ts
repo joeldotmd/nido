@@ -196,10 +196,7 @@ describe("fixed tabs", () => {
       "nido.closedTabs.n",
       JSON.stringify([
         {
-          tabs: [
-            { ...old("pages"), place: 0 },
-            { ...old("trash"), place: 1 },
-          ],
+          tabs: [{ ...old("trash"), place: 1 }],
           current: "trash",
           closedAt: 1,
         },
@@ -211,8 +208,21 @@ describe("fixed tabs", () => {
     act(() => {
       reopened = hook.result.current.reopenTabs();
     });
-    expect(keys(reopened!.tabs)).toEqual([FIXED_TAB_KEYS.pages, FIXED_TAB_KEYS.trash]);
+    expect(keys(reopened!.tabs)).toEqual([FIXED_TAB_KEYS.trash]);
     expect(reopened!.show.key).toBe(FIXED_TAB_KEYS.trash);
+  });
+
+  it("drops open and closed tabs for the old pages list but keeps the tab for an item named “pages”", () => {
+    const pages = { ...fixedTab("pages"), key: "/pages" };
+    sessionStorage.setItem("nido.tabs.n", JSON.stringify([pages, fixedTab("pages"), tab("pages")]));
+    sessionStorage.setItem(
+      "nido.closedTabs.n",
+      JSON.stringify([{ tabs: [{ ...pages, place: 0 }], current: "/pages", closedAt: 1 }]),
+    );
+    const hook = renderHook(() => useWorkspaceTabs("n"));
+    // An item at the path "pages" keeps its tab.
+    expect(hook.result.current.tabs.map((open) => open.path)).toEqual([tab("pages").path]);
+    expect(hook.result.current.canReopen).toBe(false);
   });
 });
 

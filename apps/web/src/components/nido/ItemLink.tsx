@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { itemLink } from "@/routes/item-address";
 import { useFocusAfterRename, useRenameGestures, useRenaming } from "./move/move-actions";
 import { RenameField } from "./move/RenameField";
-import { useItemPublicLink, useNewTabLink } from "./open-item";
+import { useItemPublicLink, useNewTabLink, useOpenInPanel } from "./open-item";
 import { ItemContextMenu } from "./ItemContextMenu";
 import { useItemTrashKeys } from "./trash/use-item-trash-keys";
 import { useWorkspace } from "./workspace-context";
@@ -28,11 +28,9 @@ export function ItemLink({
 }) {
   const { nestParam } = useWorkspace();
   const destination = itemLink(nestParam, item);
-  const { openInNewTab, handlers } = useNewTabLink(
-    { id: item.id, path: item.path },
-    destination,
-    item,
-  );
+  const target = { id: item.id, path: item.path };
+  const { openInNewTab, handlers } = useNewTabLink(target, destination, item);
+  const openIn = useOpenInPanel(target, destination, item);
   const publicLink = useItemPublicLink();
   const renaming = useRenaming(item, "contents");
   const key = useItemTrashKeys(item, "contents", useRenameGestures(item, "contents").key);
@@ -42,6 +40,7 @@ export function ItemLink({
       <ItemContextMenu
         label={`Actions for ${item.name}`}
         onOpenInNewTab={openInNewTab}
+        onOpenIn={openIn}
         link={() => publicLink(item)}
         item={item}
         place="contents"
