@@ -87,16 +87,6 @@ export type CatalogRefreshResult = {
   events: CatalogEvent[];
   findings: CatalogFinding[];
   index: CatalogIndex;
-  /** Set when this refresh moved the Nest's old ID records into one store. */
-  migration?: {
-    id: string;
-    /** Nest-relative path of the migration's audit file. */
-    auditPath: string;
-    /** Nest-relative path of the folder that holds a copy of every old file, ending in `/`. */
-    archivePath: string;
-    /** How many old records it moved. */
-    records: number;
-  };
   /** Set when this refresh repaired ID records that had lost their item. */
   repair?: {
     /** Records that followed their item's earlier moves to it. */

@@ -6,8 +6,8 @@ import { ItemIcon } from "../ItemIcon";
 import { contentKind } from "../item-labels";
 
 /**
- * Listbox rows that never take the focus from the field or the Page. A pointer over a row marks it
- * and a click picks it. A Page at the Nest's top shows the Nest's name.
+ * Keep focus in the field or on the page. Clicking selects a row. If supplied, `onPoint` highlights
+ * the row under the pointer. A page at the Nest root shows the Nest name.
  */
 export function PageSearchRows({
   pages,
@@ -23,7 +23,7 @@ export function PageSearchRows({
   active: number;
   rowId(index: number): string;
   phone: boolean;
-  onPoint(index: number): void;
+  onPoint?(index: number): void;
   onPick(page: ItemSummary): void;
 }) {
   return pages.map((page, index) => (
@@ -37,10 +37,12 @@ export function PageSearchRows({
       className={cn(
         "text-menu rounded-menu-item flex items-center gap-2 select-none",
         phone ? "px-3 py-1.5 text-[16px]" : "px-2 py-1",
-        index === active && "bg-accent text-accent-foreground",
+        index === active
+          ? "bg-accent text-accent-foreground"
+          : onPoint === undefined && "hover:bg-accent/50",
       )}
       onMouseDown={(event) => event.preventDefault()}
-      onPointerMove={() => onPoint(index)}
+      onPointerMove={onPoint && (() => onPoint(index))}
       onClick={() => onPick(page)}
     >
       <ItemIcon kind={contentKind(page)} name={page.name} className="text-muted-foreground" />

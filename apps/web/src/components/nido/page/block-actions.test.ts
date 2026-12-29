@@ -2,6 +2,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  blocksAt,
   blocksAtCursor,
   changeBlocks,
   deleteBlocks,
@@ -227,6 +228,7 @@ describe("moving blocks", () => {
     view.dispatch(markPairs(state.tr, places).setMeta(FROM_CORE, true));
     page.cursor("mine");
     expect([page.up(), page.down(), page.duplicate()]).toEqual([false, false, false]);
+    expect(changeBlocks(page.editor, deleteBlocks)).toBe(false);
     page.cursor("z");
     page.up();
     expect(page.page()).toEqual(["a", "z", "theirs", "mine"]);
@@ -290,7 +292,7 @@ describe("deleting blocks", () => {
   it("removes the quote left empty", () => {
     const page = editing(p("a"), quote(p("q")));
     const inQuote: Blocks = { from: 4, to: 7 };
-    page.editor.view.dispatch(deleteBlocks(page.editor.state, inQuote));
+    changeBlocks(page.editor, deleteBlocks, inQuote);
     expect(page.page()).toEqual(["a"]);
   });
 
@@ -306,5 +308,65 @@ describe("deleting blocks", () => {
     page.cursor("one");
     page.remove();
     expect(page.page()).toEqual([{ callout: ["title"] }]);
+  });
+});
+
+describe("the block at a place", () => {
+  it("is the item for its text, the whole quote, the block in a callout, and the table", () => {
+    const { editor: shown } = editing(
+      ul(li("item", ul(li("nested")))),
+      quote(p("quoted")),
+      callout("title", p("inside")),
+      table("cell"),
+    );
+    const { doc } = shown.state;
+    const read: string[] = [];
+    doc.descendants((node, position) => {
+      const blocks = node.isBlock ? blocksAt(shown.state, position) : null;
+      if (blocks === null) return;
+      const found = doc.nodeAt(blocks.from);
+      expect(blocks.to).toBe(blocks.from + (found?.nodeSize ?? 0));
+      read.push(`${node.type.name}: ${found?.type.name} ${found?.textContent}`);
+    });
+    expect(read).toEqual([
+      "bulletList: bulletList itemnested",
+      "listItem: listItem itemnested",
+      "paragraph: listItem itemnested",
+      "bulletList: listItem itemnested",
+      "listItem: listItem nested",
+      "paragraph: listItem nested",
+      "blockquote: blockquote quoted",
+      "paragraph: blockquote quoted",
+      "callout: callout titleinside",
+      "calloutTitle: callout titleinside",
+      "paragraph: paragraph inside",
+      "table: table cell",
+      "tableRow: table cell",
+      "tableHeader: table cell",
+      "paragraph: table cell",
+    ]);
+  });
+
+  it("changes with the cursor anywhere, which then goes into it, and undoes in one step", () => {
+    const actions = [
+      { act: moveBlocks, page: ["two", "one", "three"], place: 0 },
+      { act: duplicateBlocks, page: ["one", "one", "two", "three"], place: 0 },
+    ];
+    for (const { act, page: expected, place } of actions) {
+      for (const from of ["one", "three"]) {
+        const page = editing(p("one"), p("two"), p("three"));
+        page.cursor(from);
+        page.editor.commands.setTextSelection(page.editor.state.selection.from + 3);
+        const blocks = blocksAt(page.editor.state, place);
+        changeBlocks(page.editor, (state, at) => act(state, at, "down"), blocks);
+        expect(page.page()).toEqual(expected);
+        const { $head } = page.editor.state.selection;
+        expect($head.parent.textContent).toBe("one");
+        expect($head.index(0)).toBe(1);
+        page.editor.commands.undo();
+        expect(page.page()).toEqual(["one", "two", "three"]);
+        editor?.destroy();
+      }
+    }
   });
 });

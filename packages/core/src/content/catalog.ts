@@ -17,7 +17,6 @@ import {
   recordEntryKind,
   saveItemIdentityRecord,
 } from "./item-identity-records.js";
-import { migrateItemIdentityRecords } from "./item-identity-migration.js";
 import type {
   CatalogEntry,
   CatalogEvent,
@@ -34,8 +33,6 @@ export type RefreshNestCatalogOptions = {
   now?: () => Date;
   idFactory?: () => string;
   intents?: CatalogIntent[];
-  /** The running Nido app's version, for the audit file of a migration this refresh runs. */
-  nidoVersion?: string;
 };
 
 /**
@@ -131,15 +128,6 @@ export async function refreshNestCatalog(
 
   try {
     await recoverPendingCatalogState(nestRoot, fs);
-    // Before the first-run return below, so a Nest with no catalog yet migrates too.
-    const migrated = await migrateItemIdentityRecords(nestRoot, {
-      fs,
-      now,
-      idFactory,
-      nidoVersion: options.nidoVersion,
-    });
-    const migration = migrated.status === "migrated" ? migrated.summary : undefined;
-    const migrationFindings = migrated.status === "clash" ? migrated.findings : [];
     const previous = withoutGitInternals(await loadCatalogIndex(nestRoot, fs));
     const scan = await scanNestForCatalog(nestRoot, fs);
     const timestamp = now().toISOString();
@@ -154,14 +142,13 @@ export async function refreshNestCatalog(
       return {
         initialized: true,
         events: [],
-        findings: [...migrationFindings, ...scan.findings],
+        findings: scan.findings,
         index,
-        ...(migration && { migration }),
       };
     }
 
     const events: CatalogEvent[] = [];
-    const findings = [...migrationFindings, ...scan.findings];
+    const findings = [...scan.findings];
     // Every record of a kind the catalog lists follows deletes and moves.
     const identities = (await loadIdentityRecords(nestRoot, fs)).filter(
       (record) => recordEntryKind(record.kind) !== null,
@@ -466,7 +453,6 @@ export async function refreshNestCatalog(
       events,
       findings,
       index,
-      ...(migration && { migration }),
       ...((repair.reconnected > 0 || repair.markedMissing > 0) && { repair }),
     };
   } finally {

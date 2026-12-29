@@ -54,6 +54,42 @@ test("moves a Page to another folder from its menu, and a link to it still opens
   }
 });
 
+test("finds a folder by name in the Move dialog and moves the file there with Enter", async ({
+  page,
+  nido,
+}) => {
+  const folder = "move-search-journey";
+  await mkdir(nido.at(folder, "deep/quarterly-reports"), { recursive: true });
+  await writeFile(nido.at(folder, "quarterly-reports.md"), "# One file\n");
+  await writeFile(nido.at(folder, "budget.txt"), "budget\n");
+  try {
+    await page.goto(nido.nestPath);
+    await openInExplorer(page, folder, "budget.txt");
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Move", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Move", exact: true });
+    const search = dialog.getByRole("textbox", { name: "Search pages and folders" });
+    await search.fill("quarterly");
+    // The page with the same name is a single file, so it can't contain the moved item.
+    const found = dialog.getByRole("listbox", { name: "Destination" }).getByRole("option");
+    await expect(found).toHaveCount(1);
+    await expect(found).toContainText(`${folder}/deep`);
+    await expect(dialog.getByRole("button", { name: "Move", exact: true })).toBeEnabled();
+    await search.press("Enter");
+
+    await expect(
+      page.getByRole("dialog", {
+        name: `Moved ${folder}/budget.txt to ${folder}/deep/quarterly-reports/budget.txt`,
+      }),
+    ).toBeVisible();
+    expect(await readFile(nido.at(folder, "deep/quarterly-reports/budget.txt"), "utf8")).toBe(
+      "budget\n",
+    );
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
 test("asks when the moved item's name exists, and Replace sends the other item to trash", async ({
   page,
   nido,

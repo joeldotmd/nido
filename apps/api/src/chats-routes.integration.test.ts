@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type {
@@ -25,7 +25,14 @@ function startService(homePath: string, stateFolder: string): Promise<FakeChatsS
   });
 }
 
-type Setup = { dir: string; homePath: string; nestId: string; work: string; stateFolder: string };
+type Setup = {
+  dir: string;
+  homePath: string;
+  nestId: string;
+  nestFolder: string;
+  work: string;
+  stateFolder: string;
+};
 
 async function setUp(): Promise<Setup> {
   const dir = await mkdtemp(join(tmpdir(), "nido-api-chats-"));
@@ -34,7 +41,9 @@ async function setUp(): Promise<Setup> {
   await mkdir(work);
   // Short, so the socket's path stays under macOS's limit.
   const stateFolder = await mkdtemp(join(tmpdir(), "nc-"));
-  return { dir, homePath: home.homePath, nestId: home.nests[0]!.id, work, stateFolder };
+  const nest = home.nests[0]!;
+  const { homePath } = home;
+  return { dir, homePath, nestId: nest.id, nestFolder: nest.path, work, stateFolder };
 }
 
 async function tearDown({ dir, stateFolder }: Setup): Promise<void> {
@@ -139,6 +148,8 @@ describe("Chats routes, with the service and the fake agent", () => {
     const { thread, message } = await newChat("Say pong\nplease");
     expect(thread).toMatchObject({ title: "Say pong", next: choice, archived: false });
     expect(message).toMatchObject({ queued: false });
+    // The response can arrive before the first turn starts, when the transcript path is still null.
+    if (thread.turns === 0) expect(thread.path).toBeNull();
 
     const path = `${nestPath()}/threads/${thread.id}`;
     // A turn takes two folder checkpoints, which can take seconds on a slow machine: wait for its
@@ -154,7 +165,9 @@ describe("Chats routes, with the service and the fake agent", () => {
     expect(head).toMatchObject({ id: thread.id, agents: ["fake"], state: "idle", turns: 1 });
 
     const listed = (await request("GET", `${nestPath()}/threads`)).json();
-    expect(listed.threads.map(({ id }: { id: string }) => id)).toContain(thread.id);
+    expect(listed.threads).toContainEqual(head);
+    const written = await readFile(join(setup.nestFolder, ...head.path.split("/")), "utf8");
+    expect(written).toContain("Say pong\nplease");
 
     const window: TimelineWindow = (await request("GET", `${path}/timeline?limit=10`)).json();
     expect(window.items.map(({ kind }) => kind)).toEqual(["reply-text", "thinking", "message"]);

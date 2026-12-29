@@ -172,6 +172,28 @@ describe("GET /v1/nests/:nestId/items/search", () => {
     expect(all.items.length).toBeGreaterThan(0);
   });
 
+  test("returns only folders and pages stored as folders when canContain is set", async () => {
+    const all: NameSearchResult = (await get("items/search?name=note")).json();
+    const holders: NameSearchResult = (await get("items/search?name=note&canContain=true")).json();
+    expect(holders.items.length).toBeGreaterThan(0);
+    expect(paths(holders.items)).toEqual(paths(all.items.filter((item) => item.canContain)));
+    expect(holders.items.length).toBeLessThan(all.items.length);
+    expect((await get("items/search?name=note&canContain=maybe")).statusCode).toBe(400);
+  });
+
+  test("excludes the requested folder and its contents and rejects an empty outside parameter", async () => {
+    const found = async (query: string) => {
+      const response = await get(`items/search?name=notes&canContain=true${query}`);
+      expect(response.statusCode).toBe(200);
+      return paths((response.json() as NameSearchResult).items);
+    };
+    expect(await found("")).toContain("resources/notes");
+    expect(await found("&outside=resources")).toEqual(
+      (await found("")).filter((path) => !path.startsWith("resources/")),
+    );
+    expect((await get("items/search?name=notes&outside=")).statusCode).toBe(400);
+  });
+
   test("refuses a type it doesn't know", async () => {
     for (const type of ["pages", "page,", "page,,file", "", "PAGE"]) {
       const response = await get(`items/search?name=note&type=${encodeURIComponent(type)}`);

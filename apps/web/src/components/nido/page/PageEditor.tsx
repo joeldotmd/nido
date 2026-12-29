@@ -9,6 +9,8 @@ import { useSettings } from "@/settings/settings-context";
 import { openButtonHandlers, useOpenInWorkspace } from "../open-item";
 import { tabPart, useTabPart } from "../tab-places";
 import { useWorkspace, type PanelPosition, type TabTarget } from "../workspace-context";
+import { PickedBlocks } from "./block-handle";
+import { BlockHandle } from "./BlockHandle";
 import { CalloutKindMenu } from "./CalloutKindMenu";
 import { CodeView } from "./code-view";
 import { CursorBlock } from "./cursor-block";
@@ -59,6 +61,7 @@ const extensions = [
   PageKeys,
   MarkdownTyping,
   CursorBlock,
+  PickedBlocks,
   KeptScrollPlace,
   TableCellView,
   LinkTint,
@@ -584,6 +587,7 @@ export function PageEditor({
         />
       )}
       {saving && <SelectionToolbar editor={editor} hidden={popup !== null || box !== null} />}
+      {saving && <BlockHandle editor={editor} />}
       {saving && <TableMenus editor={editor} />}
       <SourcePickerHost editor={editor} />
       <CalloutKindMenu editor={editor} />

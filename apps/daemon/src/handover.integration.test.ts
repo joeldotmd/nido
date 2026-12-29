@@ -7,13 +7,16 @@ import {
   chatsStateFolder,
   chatsStatePlaces,
   daemonServicePath,
+  isDaemonUpToDate,
   isProcessAlive,
   isProcessRunning,
   readChatsServiceLock,
   handoverRecordPath,
   readContentHistory,
   readHandoverRecord,
+  unfinishedChangesPath,
 } from "@nido/core";
+import { acquireCatalogLock } from "@nido/core/testing";
 import {
   PAUSED_LINE,
   SERVICE_NOTE,
@@ -98,6 +101,34 @@ describe("the service's monitor pauses for a dev build", () => {
     },
     40_000,
   );
+
+  test("lets go in time while a refresh is held up, and the dev monitor records the waiting change", async () => {
+    const h = await setup();
+    const service = h.startService();
+    await waitFor(async () => isDaemonUpToDate(await h.status(), h.nestId), 15_000);
+    const releaseCatalog = await acquireCatalogLock(h.nest);
+    try {
+      await writeFile(join(h.nest, "waiting.txt"), "changed before the handover");
+      await waitFor(async () => (await h.status()).catchingUpSince !== null);
+
+      const dev = h.startDev();
+      await waitFor(async () => (await readHandoverRecord(h.stateDir))?.pid === dev.pid, 15_000);
+      // The dev monitor gives up after 5s without the lock.
+      await waitFor(() => servicePaused(h, service.pid), 5000);
+      expect(existsSync(unfinishedChangesPath(h.stateDir))).toBe(false);
+
+      await releaseCatalog();
+      await waitFor(() => devRuns(h, dev.pid), 15_000);
+      await waitFor(
+        async () =>
+          (await readContentHistory(h.nest)).some((event) => event.path === "waiting.txt"),
+        15_000,
+      );
+      expect(dev.child.exitCode).toBeNull();
+    } finally {
+      await releaseCatalog();
+    }
+  }, 60_000);
 
   test.if(posix)(
     "runs again within a few seconds when the dev monitor is killed, and catches what changed meanwhile",

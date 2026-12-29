@@ -7,20 +7,27 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  useOnScreenKeyboardHeight,
+  useOnScreenKeyboardTop,
 } from "@nido/ui";
+import { aboveKeyboard } from "../above-keyboard";
 import { InlineCodeText } from "../InlineCodeText";
-import { FolderPicker } from "./FolderPicker";
+import { PlacePicker } from "./PlacePicker";
+import type { PlaceSearch } from "./use-place-search";
 import type { SeenPath } from "@/api/readings";
 
 /**
- * Opens with the picked folder focused, and gives focus back to `returnFocus` when it closes,
- * unless another dialog has taken it. Pressing Enter in the Name field presses Move.
+ * Focus the selected folder on open. On close, restore focus to `returnFocus` unless another dialog
+ * has focus. Enter in either field activates Move. On phones the dialog fills the space above the
+ * keyboard.
  */
 export function MoveDialogContent({
   name,
   onNameChange,
   folder,
   onFolderChange,
+  search,
+  canPick,
   fieldError,
   canMove,
   onMove,
@@ -32,6 +39,9 @@ export function MoveDialogContent({
   /** The picked folder, from the Nest's top. */
   folder: string;
   onFolderChange(folder: SeenPath): void;
+  search: PlaceSearch;
+  /** Whether the item can go in the folder at `path`. */
+  canPick(path: string): boolean;
   /** A sentence about the name itself, such as a name with a `/`. */
   fieldError: string | null;
   /** Whether Move can be pressed: the name or folder changed, and the name can be used. */
@@ -45,6 +55,8 @@ export function MoveDialogContent({
   const destinationId = useId();
   const fieldId = useId();
   const fieldErrorId = useId();
+  const keyboardHeight = useOnScreenKeyboardHeight();
+  const keyboardTop = useOnScreenKeyboardTop();
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (canMove) onMove();
@@ -53,7 +65,8 @@ export function MoveDialogContent({
   return (
     <DialogContent
       aria-describedby={undefined}
-      className="grid max-h-[calc(100%-2rem)] grid-rows-[auto_minmax(0,1fr)_auto]"
+      className="max-sm:h-app grid max-h-[calc(100%-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] max-sm:top-(--keyboard-top) max-sm:max-h-[calc(100%-var(--keyboard-height)-var(--keyboard-top))] max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0"
+      style={aboveKeyboard(keyboardHeight, keyboardTop)}
       onOpenAutoFocus={(event) => {
         // The picked folder takes it from here once it shows.
         event.preventDefault();
@@ -81,9 +94,15 @@ export function MoveDialogContent({
         onSubmit={submit}
         className="-mx-6 flex min-h-0 flex-col gap-4 overflow-y-auto px-6 py-1"
       >
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2 max-sm:min-h-48 max-sm:flex-1">
           <Label id={destinationId}>Destination</Label>
-          <FolderPicker selected={folder} onSelect={onFolderChange} labelledBy={destinationId} />
+          <PlacePicker
+            search={search}
+            selected={folder}
+            onSelect={onFolderChange}
+            canPick={canPick}
+            labelledBy={destinationId}
+          />
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor={fieldId}>Name</Label>

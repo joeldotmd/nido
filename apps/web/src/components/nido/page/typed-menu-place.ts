@@ -5,7 +5,7 @@ import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
 const KEEP_ABOVE = 8;
 
 /** The box `element` scrolls in: its nearest ancestor that can scroll up and down. */
-function scrollerOf(element: Element): Element | null {
+export function scrollerOf(element: Element): Element | null {
   for (let at = element.parentElement; at; at = at.parentElement) {
     const { overflowY } = getComputedStyle(at);
     if (overflowY === "auto" || overflowY === "scroll") return at;

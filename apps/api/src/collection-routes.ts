@@ -42,9 +42,9 @@ type CollectionRoutesOptions = {
  * pages inside that isn't a Collection yet runs with one table view. `today` is the reader's own
  * day, as `2027-01-14`, for dates relative to today: the server's clock can be in another time
  * zone. Pass `first` and `last` together in YYYY-MM-DD format. Calendars and timelines return items
- * that overlap this range, including both endpoints, plus items without dates. Its items are the
- * ones the Web app's hidden-file settings show; `&showHidden=true` adds the hidden ones. Each of
- * the Collection's definitions comes once, in `collection.fields`; an item's fields name theirs.
+ * that overlap this range, including both endpoints, plus items without dates. The view's items are
+ * the ones the Web app's hidden-file settings show; `&showHidden=true` adds the hidden ones. Each
+ * of the Collection's definitions comes once, in `collection.fields`; an item's fields name theirs.
  * The view is run at each read; a change to an item reaches the reader as any change does. The
  * `nido-move-count` header tells the client which title moves the paths in this Collection already
  * reflect.

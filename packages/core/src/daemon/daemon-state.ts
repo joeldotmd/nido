@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { isProcessAlive } from "../filesystem/process-liveness.js";
 import {
   readHandoverRecord,
@@ -5,7 +6,7 @@ import {
   type HandoverRecord,
   type PausedRecord,
 } from "./daemon-handover.js";
-import { readDaemonHealth, type DaemonHealth } from "./daemon-health.js";
+import { readDaemonHealth, unfinishedChangesPath, type DaemonHealth } from "./daemon-health.js";
 import {
   daemonStateFolder,
   isDaemonServiceInstalled,
@@ -34,6 +35,8 @@ export type DaemonState = {
   handover: HandoverRecord | null;
   /** The service's monitor, while it's paused for a dev build. */
   paused: PausedRecord | null;
+  /** True while the marker at `unfinishedChangesPath` exists. */
+  unfinishedChanges: boolean;
 };
 
 /** Turns a status into a state. Pure: tests pass the clock and the process check. */
@@ -89,6 +92,7 @@ export async function readDaemonState(
     olderMonitor: options.olderMonitor === false ? null : await olderMonitorAt(homePath),
     handover: stateFolder ? await readHandoverRecord(stateFolder) : null,
     paused: stateFolder ? await readPausedRecord(stateFolder) : null,
+    unfinishedChanges: stateFolder !== null && existsSync(unfinishedChangesPath(stateFolder)),
   };
 }
 

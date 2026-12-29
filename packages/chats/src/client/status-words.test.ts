@@ -19,6 +19,7 @@ const head = (state: ThreadHead["state"]): ThreadHead => ({
   id: "CONV-000000000000000000000001",
   title: "Fix total",
   folder: "~/shop",
+  path: null,
   createdAt: at(0),
   lastActivityAt: at(0),
   archived: false,

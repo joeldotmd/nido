@@ -108,7 +108,7 @@ describe("nido catalog refresh", () => {
       expect((await refresh(workPath)).out[0]).toBe("Catalog refreshed: 1 change");
     });
 
-    test("says when it moved a Nest's old ID records to the new format, once", async () => {
+    test("reports the old format without moving the record or printing a refresh summary", async () => {
       const id = createId();
       await mkdir(join(personalPath, ".nido", "content", "items"), { recursive: true });
       await writeFile(
@@ -121,15 +121,12 @@ describe("nido catalog refresh", () => {
         }),
       );
 
-      const { out } = await refresh(personalPath);
-      const migrations = await readdir(join(personalPath, ".nido", "audit", "migrations"));
-      const migration = migrations.find((name) => !name.endsWith(".json"));
-      expect(out.slice(0, 2)).toEqual([
-        "Catalog refreshed: no changes",
-        `Moved 1 ID record to the new format. Details: .nido/audit/migrations/${migration}.json. The old files are backed up in .nido/audit/migrations/${migration}/`,
+      const { ok, out, err } = await refresh(personalPath);
+      expect({ ok, out }).toEqual({ ok: false, out: [] });
+      expect(err.join("\n")).toContain("old format");
+      expect(await readdir(join(personalPath, ".nido", "content", "items"))).toEqual([
+        `${id}.json`,
       ]);
-      const again = await refresh(personalPath);
-      expect(again.out.some((line) => line.startsWith("Moved"))).toBe(false);
     });
 
     test("says once what it did with ID records that had lost their item", async () => {
