@@ -91,6 +91,19 @@ export {
   type ItemSearchQuery,
 } from "./item-search.js";
 export { LinePastEndError, readLines, type LinesRead, type ReadLinesOptions } from "./line-read.js";
+export type { FoundLine, MatchRange } from "./matching-lines.js";
+export {
+  searchText,
+  type FoundFile,
+  type TextQuery,
+  type TextQueryProblem,
+  type TextSearch,
+  type TextSearchCut,
+  type TextSearchFiles,
+  type TextSearchOptions,
+  type TextSearchSummary,
+} from "./text-search.js";
+export { MAX_SEARCHED_BYTES } from "./text-search-read.js";
 export {
   ITEM_TYPES,
   itemTypeNamed,

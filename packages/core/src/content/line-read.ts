@@ -157,7 +157,8 @@ class LineCollector {
   }
 }
 
-async function fileToRead(rootPath: string, inputPath: string): Promise<string> {
+/** For a Page folder, read its `page.md` file. Leave other paths unchanged. */
+export async function fileToRead(rootPath: string, inputPath: string): Promise<string> {
   const { relativePath } = resolveContentPath(rootPath, inputPath);
   const pagePath = posix.join(relativePath, "page.md");
   const kindAt = async (path: string) =>
