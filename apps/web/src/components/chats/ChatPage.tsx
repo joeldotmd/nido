@@ -235,7 +235,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
         boxShows ? (
           <div className="relative" onKeyDown={onBoxKeyDown}>
             {away ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 flex [scrollbar-gutter:stable] justify-center overflow-hidden px-5 pt-2 pb-2 *:pointer-events-auto max-sm:px-4">
+              <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 flex justify-center px-5 pt-2 pb-2 *:pointer-events-auto max-sm:px-4">
                 <JumpToLatest
                   status={status}
                   indicator={indicator}
@@ -248,9 +248,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 />
               </div>
             ) : null}
-            {/* The same gutter as the chat above, so the box lines up with its column. */}
-            <div ref={footerRef} className="[scrollbar-gutter:stable] overflow-hidden">
-              <div className="mx-auto w-full max-w-[768px] px-5 pt-1 pb-4 max-sm:px-4">
+            <div ref={footerRef} className={findingOnPhone ? "bg-canvas" : undefined}>
+              <div className="pointer-events-auto mx-auto w-full max-w-[768px] px-5 pt-1 pb-4 max-sm:px-4">
                 {liveList !== null ? (
                   <div className="mb-2">
                     {todoListPlacement === "above-message-box" ? (
@@ -287,6 +286,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 <div className={findingOnPhone ? "hidden" : undefined}>
                   <MessageBox
                     ref={boxRef}
+                    glass
                     canSend={missing === null}
                     placeholder={`Message ${agentName}`}
                     working={working}

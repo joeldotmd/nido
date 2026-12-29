@@ -5,6 +5,7 @@ import { useBarWraps } from "./bar-wrap";
 import { type Breadcrumb, Breadcrumbs } from "./Breadcrumbs";
 import { PanelMaximizeButton } from "./panel-maximize";
 import { hiddenRowClasses, useMaximizedLayout } from "./use-maximize";
+import { useFloatingFooter } from "./use-floating-footer";
 import { useTabScroll } from "./use-tab-scroll";
 
 /**
@@ -18,8 +19,8 @@ import { useTabScroll } from "./use-tab-scroll";
  * a few words of the page's name beside the actions, it wraps: the breadcrumbs on a line of their
  * own, the actions on a second line, except on a phone. `notice`, a trashed or deleted item's red bar, sits
  * under the bar across the page, and doesn't scroll with the content. `footer`, such as a chat's
- * message box, stays fixed below the content. Use `insteadOfBar` to replace the bar temporarily,
- * as chat search does on phones. A bar with no `actions`
+ * message box, floats over the bottom of the scrolling content. Use `insteadOfBar` to replace the
+ * bar temporarily, as chat search does on phones. A bar with no `actions`
  * ends with its panel's Maximize; `actions` that have More actions put Maximize just before it.
  */
 export function WorkspacePage({
@@ -32,7 +33,7 @@ export function WorkspacePage({
   startAtEnd = false,
   notice = null,
   insteadOfBar = null,
-  footer = null,
+  footer,
   children,
 }: {
   crumbs: Breadcrumb[];
@@ -45,6 +46,11 @@ export function WorkspacePage({
   startAtEnd?: boolean;
   notice?: ReactNode;
   insteadOfBar?: ReactNode;
+  /**
+   * Floats over the bottom of the content. The content scrolls behind it and leaves
+   * the footer's height free at the end. Pass `null` instead of `undefined` to reserve
+   * space while the footer loads. Only parts with `pointer-events-auto` accept clicks.
+   */
   footer?: ReactNode;
   children: ReactNode;
 }) {
@@ -53,12 +59,15 @@ export function WorkspacePage({
   useTabScroll(scroller, tabKey, busy, startAtEnd);
   const layout = useMaximizedLayout();
   const barHidden = layout?.hides === "everything-else";
+  const footerRef = useRef<HTMLDivElement>(null);
+  const floating = footer !== undefined;
+  useFloatingFooter(scroller, footerRef, { enabled: floating, shown: floating && footer !== null });
   const rowRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const [crumbsNeed, setCrumbsNeed] = useState(0);
   const wrapped = useBarWraps(rowRef, actionsRef, crumbsNeed);
   return (
-    <div className="flex h-full flex-col">
+    <div data-workspace-page="" className="flex h-full flex-col">
       {insteadOfBar}
       {/* The `bar` container has no padding, so its widths (512px, 768px) are the bar's own. */}
       <div
@@ -83,22 +92,35 @@ export function WorkspacePage({
         </div>
       </div>
       {notice}
-      <div
-        ref={scroller}
-        aria-busy={busy || undefined}
-        data-starts-at-end={startAtEnd || undefined}
-        // The scrollbar's space is kept, so the page doesn't narrow when its content arrives or
-        // grows past the window. Overlay scrollbars take no space either way. Content that fills
-        // the whole area (`data-fills-area`), such as an HTML file's frame, never scrolls here and
-        // gets the space too.
-        className={cn(
-          "min-h-0 flex-1",
-          "[scrollbar-gutter:stable] overflow-y-auto [&:has([data-fills-area])]:[scrollbar-gutter:auto]",
-        )}
-      >
-        {children}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scroller}
+          aria-busy={busy || undefined}
+          data-starts-at-end={startAtEnd || undefined}
+          // The scrollbar's space is kept, so the page doesn't narrow when its content arrives or
+          // grows past the window. Overlay scrollbars take no space either way. Content that fills
+          // the whole area (`data-fills-area`), such as an HTML file's frame, never scrolls here and
+          // gets the space too.
+          className={cn(
+            "min-h-0 flex-1",
+            floating && "nido-footer-fade",
+            "[scrollbar-gutter:stable] overflow-y-auto [&:has([data-fills-area])]:[scrollbar-gutter:auto]",
+          )}
+        >
+          {children}
+          {floating ? (
+            <div aria-hidden="true" data-footer-space="" className="h-(--footer-height)" />
+          ) : null}
+        </div>
+        {floating ? (
+          <div
+            ref={footerRef}
+            className="pointer-events-none absolute right-(--scrollbar-size) bottom-0 left-0 bg-(--message-area)"
+          >
+            {footer}
+          </div>
+        ) : null}
       </div>
-      {footer}
     </div>
   );
 }

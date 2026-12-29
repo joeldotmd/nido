@@ -259,7 +259,7 @@ const settingsShape = {
     .enum(SURFACE_STYLE_VALUES)
     .default("glass")
     .describe(
-      "How preview controls and their menus look: translucent and blurred in the theme's colors (glass), opaque (solid), or translucent and always dark (dark-glass). Systems that ask for less transparency or more contrast always get solid.",
+      "Glass gives preview controls, their menus, and the message box in chats a translucent, blurred background in the theme's colors. Dark glass (dark-glass) darkens only the preview controls and menus. Solid makes all three opaque. Systems that ask for less transparency or more contrast always get solid.",
     ),
   "layout.views": PanelLayoutSchema.default(defaultPanelLayout()).describe(
     `The views in the left and right side panels' activity bars, from the top, each listed once: ${PANEL_VIEW_IDS.join(", ")}. A panel can have none. A view left out goes last in the panel it starts in: details in the right one, the others in the left one. Details always shows last in its panel.`,

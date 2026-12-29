@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
+import { roomAboveFooter } from "../nido/use-floating-footer";
 import { FOLLOW_MS } from "../nido/use-tab-scroll";
 import { readingPlace } from "./reading-place";
 
@@ -200,7 +201,7 @@ export function useFollowReply(
       // The empty box is outside the scroller. Tell both useTabScroll and this hook
       // that the reader took over before moving the chat.
       scroller.dispatchEvent(new Event("keydown"));
-      const page = scroller.clientHeight * 0.9;
+      const page = roomAboveFooter(scroller) * 0.9;
       if (event.key === "PageUp") scroller.scrollTop -= page;
       else if (event.key === "PageDown") scroller.scrollTop += page;
       else if (event.key === "Home") scroller.scrollTop = 0;

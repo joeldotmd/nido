@@ -702,7 +702,7 @@ export const SETTING_TEXT = {
   },
   "appearance.surfaceStyle": {
     title: "Surface style",
-    description: "Style of preview controls and their menus.",
+    description: "Style of preview controls, their menus, and the message box in chats.",
   },
   "appearance.iconOverrides": {
     title: "Icon overrides",

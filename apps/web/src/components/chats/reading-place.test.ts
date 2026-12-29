@@ -17,6 +17,7 @@ function showRows(heights: Record<string, number>, scrolledTo: number) {
   scroller.scrollTop = scrolledTo;
   Object.defineProperty(scroller, "scrollHeight", { get: () => total([...column.children]) });
   scroller.getBoundingClientRect = () => new DOMRect(0, 0, 100, VIEW);
+  Object.defineProperty(scroller, "clientHeight", { value: VIEW });
   const rowOf = (id: string, height: number) => {
     const row = document.createElement("p");
     row.id = id;
@@ -46,6 +47,20 @@ it("holds the text at mid-screen when a picture above it grows", () => {
   // Calling keep again should not scroll twice.
   place.keep();
   expect(scroller.scrollTop).toBe(519);
+});
+
+it("holds the text midway above the floating footer and skips its empty space", () => {
+  const { scroller, grow } = showRows({ picture: 60, reading: 30, below: 500 }, 0);
+  const space = document.createElement("div");
+  space.dataset.footerSpace = "";
+  Object.defineProperty(space, "offsetHeight", { value: 60 });
+  scroller.append(space);
+  const place = readingPlace(scroller);
+  place.hold();
+  grow("picture", 40);
+  grow("reading", 100);
+  expect(place.keep()).toBe(true);
+  expect(scroller.scrollTop).toBe(40);
 });
 
 it("preserves a manual scroll when the reply grows below", () => {
