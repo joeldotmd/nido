@@ -285,6 +285,11 @@ const notFixedYet: Allowed[] = [
     why: "Check mark for a completed task.",
   },
   {
+    file: `${chats}/JumpToLatest.tsx`,
+    found: "rounded-full",
+    why: "Pill shape of the Latest message button in a chat.",
+  },
+  {
     file: `${chats}/WaitingMessages.tsx`,
     found: "ring-2",
     why: "Focus ring around a waiting message in Chats.",
@@ -296,8 +301,18 @@ const notFixedYet: Allowed[] = [
   },
   {
     file: globals,
+    found: "border-radius: 4px",
+    why: "Ring around a divider while its block menu is open.",
+  },
+  {
+    file: globals,
     found: "border-radius: 5px",
     why: "Highlights for the current link and text typed for page search or the slash menu.",
+  },
+  {
+    file: globals,
+    found: "border-radius: 7px",
+    why: "Tint behind a block while its menu is open.",
   },
   {
     file: globals,
