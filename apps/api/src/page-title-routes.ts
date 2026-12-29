@@ -9,7 +9,6 @@ import { hintFor, MOVE_COUNT_HEADER, PathLog, seenProperty } from "./path-log.js
 import { NestQueue } from "./nest-queue.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readPageNaming } from "./web-settings.js";
-import { routeAction } from "./route-actions.js";
 
 const pageTitleSchema = {
   type: "object",
@@ -51,7 +50,7 @@ export async function registerPageTitleRoutes(
   const { moves = new NestQueue(), counts = new PathLog(), rename = renamePage } = options;
   app.post<{ Params: NestParams; Body: PageTitleBody }>(
     "/v1/nests/:nestId/items/title",
-    { ...routeAction("content.edit"), schema: { params: nestParamsSchema, body: pageTitleSchema } },
+    { schema: { params: nestParamsSchema, body: pageTitleSchema } },
     async (request, reply) =>
       withRegisteredNest(options.homePath, request.params.nestId, reply, async (nest) => {
         const naming = await readPageNaming(options.homePath);

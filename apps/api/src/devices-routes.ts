@@ -3,7 +3,6 @@ import type { DeviceList, NewDeviceCode } from "@nido/core/content-contract";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { LOOPBACK_HOSTNAMES } from "./loopback-guard.js";
 import { NOT_SIGNED_IN, type EndSignedOut } from "./request-sender.js";
-import { routeAction } from "./route-actions.js";
 import { clearedSessionCookie } from "./session-cookie.js";
 
 type DeviceParams = { id: string };
@@ -24,7 +23,7 @@ export async function registerDevicesRoutes(
   access: Access,
   endSignedOut: EndSignedOut,
 ): Promise<void> {
-  app.get("/v1/devices", routeAction("devices.read"), async (request): Promise<DeviceList> => {
+  app.get("/v1/devices", async (request): Promise<DeviceList> => {
     const own = ownSession(request);
     const devices = (await access.devices()).map((device) => ({
       ...device,
@@ -35,7 +34,7 @@ export async function registerDevicesRoutes(
 
   app.delete<{ Params: DeviceParams }>(
     "/v1/devices/:id",
-    { ...routeAction("devices.sign-out"), schema: { params: paramsSchema } },
+    { schema: { params: paramsSchema } },
     async (request, reply) => {
       const { id } = request.params;
       // The regular check can run before this request is answered.
@@ -54,7 +53,7 @@ export async function registerDevicesRoutes(
     },
   );
 
-  app.post("/v1/devices/codes", routeAction("devices.add"), async (request, reply) => {
+  app.post("/v1/devices/codes", async (request, reply) => {
     const { sender } = request;
     // Replacing a leaked API key would not end browser sessions created with it.
     if (sender?.kind !== "browser") return reply.code(403).send(OTHER_SENDER);
@@ -73,13 +72,13 @@ export async function registerDevicesRoutes(
 
   app.get<{ Params: DeviceParams }>(
     "/v1/devices/codes/:id",
-    { ...routeAction("devices.read"), schema: { params: paramsSchema } },
+    { schema: { params: paramsSchema } },
     (request) => access.pairingStatus(request.params.id),
   );
 
   app.delete<{ Params: DeviceParams }>(
     "/v1/devices/codes/:id",
-    { ...routeAction("devices.add"), schema: { params: paramsSchema } },
+    { schema: { params: paramsSchema } },
     async (request) => {
       await access.endPairing(request.params.id);
       return {};

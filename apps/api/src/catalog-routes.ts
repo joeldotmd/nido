@@ -13,7 +13,6 @@ import type { KeptCatalogs } from "./kept-catalogs.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebListSettings, showHiddenProperty, type ShowHiddenQuery } from "./web-settings.js";
 import { sendLabelled, type PathLog } from "./path-log.js";
-import { routeAction } from "./route-actions.js";
 
 type CatalogRoutesOptions = {
   homePath: string;
@@ -97,7 +96,6 @@ export async function registerCatalogRoutes(
   app.get<{ Params: NestParams; Querystring: ShowHiddenQuery }>(
     "/v1/nests/:nestId/projects",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: showHiddenQuerySchema },
     },
     async (request, reply) =>
@@ -116,7 +114,6 @@ export async function registerCatalogRoutes(
   app.get<{ Params: NestParams; Querystring: ListQuery }>(
     "/v1/nests/:nestId/pages",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: pagesQuerySchema },
     },
     async (request, reply) =>
@@ -145,7 +142,6 @@ export async function registerCatalogRoutes(
   app.get<{ Params: NestParams; Querystring: SearchQuery }>(
     "/v1/nests/:nestId/items/search",
     {
-      ...routeAction("content.read"),
       schema: { params: nestParamsSchema, querystring: searchQuerySchema },
     },
     async (request, reply) =>

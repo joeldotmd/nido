@@ -23,7 +23,6 @@ import {
 } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readDuplicateNames } from "./web-settings.js";
-import { routeAction } from "./route-actions.js";
 
 type UploadRoutesOptions = { homePath: string; moves?: NestQueue; counts?: PathLog };
 
@@ -115,7 +114,6 @@ export async function registerUploadRoutes(
   app.post<{ Params: NestParams; Body: ClashesBody }>(
     "/v1/nests/:nestId/uploads/clashes",
     {
-      ...routeAction("content.create"),
       schema: { params: nestParamsSchema, body: clashesBodySchema },
     },
     async (request, reply) =>
@@ -140,7 +138,7 @@ export async function registerUploadRoutes(
     });
     scope.post<{ Params: NestParams }>(
       "/v1/nests/:nestId/uploads",
-      { ...routeAction("content.create"), schema: { params: nestParamsSchema } },
+      { schema: { params: nestParamsSchema } },
       async (request, reply) =>
         withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
           const parts = request.parts()[Symbol.asyncIterator]();

@@ -8,7 +8,6 @@ import {
 } from "@nido/core";
 import type { FastifyInstance } from "fastify";
 import { openServerSentEvents, type ServerSentEventStream } from "./server-sent-events.js";
-import { routeAction } from "./route-actions.js";
 
 type SettingsRoutesOptions = {
   homePath: string;
@@ -77,12 +76,12 @@ export async function registerSettingsRoutes(
 
   app.get<{ Querystring: SettingsQuery }>(
     "/v1/settings",
-    { ...routeAction("settings.read"), schema: { querystring: settingsQuerySchema } },
+    { schema: { querystring: settingsQuerySchema } },
     (request) => channelFor(request.query.client).watcher.refresh(),
   );
 
   // Core checks the body, including its optional `client`.
-  app.patch("/v1/settings", routeAction("settings.change"), async (request) => {
+  app.patch("/v1/settings", async (request) => {
     const saved = await updateSettings(options.homePath, request.body);
     // Every client's streams hear about the save now, not only after the file watcher fires.
     const own = channelFor(saved.client);
@@ -97,7 +96,7 @@ export async function registerSettingsRoutes(
 
   app.get<{ Querystring: SettingsQuery }>(
     "/v1/settings/events",
-    { ...routeAction("settings.read"), schema: { querystring: settingsQuerySchema } },
+    { schema: { querystring: settingsQuerySchema } },
     async (request, reply) => {
       const { watcher, streams } = channelFor(request.query.client);
       const stream = openServerSentEvents(reply);

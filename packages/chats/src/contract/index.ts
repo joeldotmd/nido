@@ -1,5 +1,6 @@
 // Entry for the types and zod schemas the engine and the browser share. Browser code imports types
 // only, and checks answers with `@nido/chats/contract/guards`.
+export * from "./actions";
 export * from "./api";
 export * from "./attachments";
 export * from "./basics";
