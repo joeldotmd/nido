@@ -1,5 +1,5 @@
 import type { NestCatalog } from "../content/catalog-items.js";
-import type { SortOrder } from "../content/content-contract.js";
+import type { PageSortOrder, SortOrder } from "../content/content-contract.js";
 import type { HiddenRules } from "../content/hidden-rules.js";
 import type { PageFolders } from "../content/page-folders.js";
 import type { PageHeadCache } from "../content/page-head-cache.js";
@@ -21,8 +21,10 @@ export type ActionContext = {
   folder: string;
   /** The Nest's top folder. Omit it outside a Nest. */
   nestRoot?: string;
+  nestName?: string;
   hidden?: HiddenRules;
   sortOrder?: SortOrder;
+  pagesSortOrder?: PageSortOrder;
   trashRetention?: TrashRetention;
   /** Pass the lists the client keeps so the action doesn't read them again. */
   keptLists?: KeptLists;

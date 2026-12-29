@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { DiscoveryEntry } from "@nido/core";
+import type { DiscoveryEntry, NameSearchResult } from "@nido/core";
 import { buildSampleHome, temporaryLocatorEnv, useTemporaryHome } from "@nido/core/testing";
 import type { FastifyInstance } from "fastify";
 import { createSignedInApp } from "./testing/signed-in-app.js";
@@ -57,4 +57,11 @@ test("the list route and nido list return the same names", async () => {
   expect(listed.map((columns) => columns[1]).sort()).toEqual(
     entries.map(({ name }) => name).sort(),
   );
+}, 30_000);
+
+test("the search route and nido find return the same paths in the same order", async () => {
+  const { items }: NameSearchResult = await get("items/search?name=notes");
+  const found = await rows("find", "notes");
+  expect(items.length).toBeGreaterThan(3);
+  expect(found.map((columns) => columns[2])).toEqual(items.map(({ path }) => path));
 }, 30_000);

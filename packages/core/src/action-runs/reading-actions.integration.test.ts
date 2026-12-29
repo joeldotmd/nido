@@ -10,6 +10,7 @@ import type { NestActionContext } from "./context.js";
 import { ActionInputError, runAction, type Action } from "./define-action.js";
 import { inspectAction } from "./inspect-action.js";
 import { listAction } from "./list-action.js";
+import { findAction, pagesAction, projectsAction } from "./nest-actions.js";
 import { readAction } from "./read-action.js";
 import { treeAction } from "./tree-action.js";
 
@@ -75,6 +76,12 @@ describe("action answers match their schemas", () => {
     ["resources/health.nido-ref", "reference"],
   ])("read %s", async (path, kind) => {
     expect<string>((await answer(readAction, { path })).kind).toBe(kind);
+  });
+
+  test("find, pages, and projects", async () => {
+    expect((await answer(findAction, { name: "e" })).items.length).toBeGreaterThan(20);
+    expect((await answer(pagesAction, { pagesOnly: true })).length).toBeGreaterThan(0);
+    expect((await answer(projectsAction, {})).hidden).toHaveLength(1);
   });
 });
 
