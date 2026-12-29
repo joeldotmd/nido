@@ -2,8 +2,8 @@ import { join } from "node:path";
 import { isPermissionError } from "../filesystem/file-errors.js";
 import {
   gitRelativePath,
-  hasGitMarker,
   isGitIgnored,
+  nearestGitMarker,
   type GitRepositoryService,
 } from "./git-repository.js";
 
@@ -31,7 +31,8 @@ export function gitIgnoreLookup(
   const innermostFirst = [...repositories].sort((a, b) => b.length - a.length);
 
   const readOwnRules = async (root: string): Promise<Set<string>> => {
-    if (!hasGitignore() || (await hasGitMarker(root))) return new Set();
+    // Git found no repository here, so it rejects any `.git` in or above the Nest.
+    if (!hasGitignore() || (await nearestGitMarker(root)) !== null) return new Set();
     return git.ignoredPathsWithoutRepository(root);
   };
 

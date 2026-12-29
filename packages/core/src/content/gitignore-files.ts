@@ -1,11 +1,11 @@
-import { join, posix } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { isGitName, isInternalPath, isNidoName } from "../filesystem/nest-exclusions.js";
 import { readInOrder } from "./entry-reads.js";
-import { hasGitMarker, type GitRepositoryService } from "./git-repository.js";
+import { hasGitMarker, nearestGitMarker, type GitRepositoryService } from "./git-repository.js";
 
 export type GitignoreFiles = {
-  /** Whether `folder` has no `.git` in it or above it, up to the top folder. */
+  /** Whether `folder` has no `.git` in it or anywhere above it, even above the top folder. */
   applyIn(folder: string): Promise<boolean>;
   /** Whether there's a `.gitignore` in `folder`, above it, or in one of the named `subfolders`. */
   foundFor(folder: string, subfolders: readonly string[]): Promise<boolean>;
@@ -36,6 +36,7 @@ export function gitignoreFiles(
 ): GitignoreFiles {
   const markers = new Map<string, Promise<boolean>>();
   const rules = new Map<string, Promise<boolean>>();
+  let markerAboveTop: Promise<boolean> | undefined;
   let ignored: Promise<ReadonlySet<string>> | undefined;
 
   function once(
@@ -60,11 +61,15 @@ export function gitignoreFiles(
       return file?.kind === "file" && !(await hasMarker(folder));
     });
 
+  const hasMarkerAboveTop = async () =>
+    (await nearestGitMarker(dirname(await git.canonicalPath(top)), fs)) !== null;
+
   // If Git rejects a `.git` (for example, because another account owns it), we can't tell which
   // files Git tracks. Mark nothing inside as Git-ignored.
   const applyIn = async (folder: string) =>
     !isInternalPath(folder) &&
-    !(await Promise.all(folderAndParents(folder).map(hasMarker))).includes(true);
+    !(await Promise.all(folderAndParents(folder).map(hasMarker))).includes(true) &&
+    !(await (markerAboveTop ??= hasMarkerAboveTop()));
   const foundFor = async (folder: string, subfolders: readonly string[]) => {
     const children = subfolders
       .filter((name) => !isGitName(name) && !isNidoName(name))

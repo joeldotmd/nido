@@ -333,6 +333,22 @@ describe("a Nest without a repository", () => {
     expect(Object.values(await ignoredPaths()).flat()).toEqual([]);
   });
 
+  test("marks nothing as ignored when Git rejects a repository above the Nest", async () => {
+    await inNest(".gitignore", "*.log\nprivate.md\n");
+    await inNest("debug.log");
+    await inNest("docs/debug.log");
+    await inNest("docs/guide.md", "# Guide\n");
+    await inNest("docs/private.md", "# Private\n");
+    await writeGitRepository(dir);
+    const accepted = await ignoredPaths();
+    expect(accepted.top).toEqual(["debug.log"]);
+    expect(accepted.pages).toEqual(["docs/private.md"]);
+
+    // Git refuses a repository format it doesn't know, as it does another account's repository.
+    await write(join(dir, ".git", "config"), "[core]\n\trepositoryformatversion = 99\n");
+    expect(Object.values(await ignoredPaths()).flat()).toEqual([]);
+  });
+
   test("removes the empty Git folder after each call, even a failed one", async () => {
     const used: string[] = [];
     const use = async (folder: string) => {
