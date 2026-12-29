@@ -645,8 +645,14 @@ describe("Title saves and moves in the same Nest", () => {
     );
   });
 
-  test("delays uploads into the new page folder until the title is saved", async () => {
+  test.each([
+    { folder: "trip-plan", taken: [] },
+    { folder: "trip-plan-2", taken: ["trip-plan"] },
+    // Core treats Trip-Plan and trip-plan as the same name.
+    { folder: "trip-plan-3", taken: ["Trip-Plan", "trip-plan-2"] },
+  ])("delays uploads into $folder until the page title is saved", async ({ folder, taken }) => {
     const { path, id } = await pageWithText();
+    for (const name of taken) await mkdir(join(nest.path, name));
     await heldApp({});
     const gate = held();
     const reached = held();
@@ -663,21 +669,21 @@ describe("Title saves and moves in the same Nest", () => {
     try {
       const title = retitle(path, "Trip plan");
       await reached.promise;
-      const upload = heldUpload("trip-plan", "photo.bin", Promise.resolve());
+      const upload = heldUpload(folder, "photo.bin", Promise.resolve());
       expect(await answered(upload)).toBe(false);
-      const during = await readdir(join(nest.path, "trip-plan"));
+      const during = await readdir(join(nest.path, folder));
       gate.release();
-      expect((await title).json<unknown>()).toMatchObject({ path: "trip-plan", moved: true });
+      expect((await title).json<unknown>()).toMatchObject({ path: folder, moved: true });
       expect(during).toEqual(["page.md"]);
       expect((await upload).statusCode).toBe(200);
-      expect(await foldersWith(id)).toEqual(["trip-plan"]);
+      expect(await foldersWith(id)).toEqual([folder]);
     } finally {
       gate.release();
       spy.mockRestore();
     }
   });
 
-  test("returns name-taken while an upload into the existing folder is still running", async () => {
+  test("renames the page folder to trip-plan-2 while an upload into trip-plan continues", async () => {
     const { path } = await pageWithText();
     await mkdir(join(nest.path, "trip-plan"));
     await heldApp({});
@@ -685,7 +691,8 @@ describe("Title saves and moves in the same Nest", () => {
     const upload = heldUpload("trip-plan", "slow.bin", gate.promise);
     await arriving("trip-plan");
     expect((await retitle(path, "Trip plan")).json<unknown>()).toMatchObject({
-      error: { code: "name-taken" },
+      path: "trip-plan-2",
+      moved: true,
     });
     expect(await answered(upload)).toBe(false);
     gate.release();

@@ -9,7 +9,7 @@ import { resolveSafeContentMutationTarget } from "./mutation-safety.js";
 import { readPageTitleAndName, retitlePage } from "./page-retitle.js";
 import {
   DEFAULT_PAGE_NAMING,
-  freePageName,
+  freeRenameName,
   isReservedName,
   nameFromTitle,
   type PageNaming,
@@ -142,16 +142,10 @@ export async function renamePage(
   // A Nest can move to a case-insensitive disk, so treat Notes and notes as the same name.
   const sameKey = (other: string) => other.normalize("NFC").toLowerCase();
   // Skip names that other items claimed after we read the directory.
-  const lost = new Set<string>();
+  const lost: string[] = [];
   for (;;) {
-    const listed = new Set((await fs.readdir(posix.join(nestRoot, parent))).map(sameKey));
-    // Count the current folder name as available so the page can reuse its number.
-    listed.delete(sameKey(current));
-    const free = await freePageName(
-      name,
-      async (candidate) => listed.has(sameKey(candidate)) || lost.has(sameKey(candidate)),
-      naming,
-    );
+    const listed = await fs.readdir(posix.join(nestRoot, parent));
+    const free = freeRenameName(name, current, [...listed, ...lost], naming);
     if (free === null) {
       throw new PageRenameError(
         "name-taken",
@@ -165,7 +159,7 @@ export async function renamePage(
     const target = parent === "." ? free : posix.join(parent, free);
     const renamed = await moveWithTitle(target, { title: typed, name: free }, saved);
     if (renamed !== null) return renamed;
-    lost.add(sameKey(free));
+    lost.push(free);
   }
 
   /**
