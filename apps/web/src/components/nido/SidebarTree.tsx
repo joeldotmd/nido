@@ -6,12 +6,13 @@ import { parentPath } from "@/lib/nest-path";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./ItemIcon";
 import { ancestorPaths, contentKind, hiddenReason, itemTitle } from "./item-labels";
+import { MOST_ROWS, rememberedRows, useRememberRows, type RowShape } from "./list-shapes";
 import { isOldRecordsError, LoadError } from "./LoadError";
 import { NewItemFieldContext } from "./new-item/new-item-field";
 import { ItemSidebarEntry } from "./ItemSidebarEntry";
 import { RowButtons, useRowButtonsShown } from "./row-buttons/RowButtons";
 import { SidebarItemLabel } from "./SidebarItemLabel";
-import { SidebarRowsSkeleton } from "./SidebarRowsSkeleton";
+import { SidebarRowsSkeleton, TREE_ROWS } from "./SidebarRowsSkeleton";
 import { holdsItems } from "./upload/picked-files";
 import { EmptySpaceMenu } from "./upload/UploadMenus";
 import { useUploadDrop, type DropSpot } from "./upload/use-upload-drop";
@@ -178,11 +179,25 @@ export function SidebarTree({
     virtualizer.scrollToIndex(newAt, { align: "auto" });
   }, [newAt, newFolder, virtualizer]);
 
+  const list = pagesOnly ? "pages" : "explorer";
+  const activeIndex = listed.findIndex(
+    (row) => row.type === "item" && row.item.path === activePath,
+  );
+  useRememberRows(
+    nest.id,
+    list,
+    listed.some((row) => row.type === "loading")
+      ? null
+      : listed.slice(0, MOST_ROWS).map((row) => rowShape(row, pagesOnly)),
+    activePath === null || activeIndex < 0 ? null : { key: activePath, index: activeIndex },
+  );
+
   const [first] = listed;
   if (first?.type === "loading" && first.depth === 0) {
     return (
       <SidebarRowsSkeleton
         label={pagesOnly ? "Loading pages" : "Loading folders"}
+        {...rememberedRows(nest.id, list, activePath)}
         className="px-1.5"
       />
     );
@@ -276,14 +291,28 @@ export function withIndex(range: Range, index: number): number[] {
 const rowKey = (row: TreeRowData) =>
   row.type === "item" ? row.item.path : `${row.type}:${row.path}`;
 
+/** Keep the layout details that `SidebarRowsSkeleton` needs to draw this row on reload. */
+function rowShape(row: SidebarRow, titles: boolean): RowShape {
+  if (row.type !== "item") {
+    return { depth: row.depth, arrow: null, icon: false, length: "Nothing inside".length };
+  }
+  return {
+    depth: row.depth,
+    arrow: row.item.canContain ? (row.open ? "open" : "closed") : null,
+    icon: true,
+    length: (titles ? itemTitle(row.item) : row.item.name).length,
+  };
+}
+
 /** A tree row for an open folder whose listing is loading, failed, or is empty. */
 export function TreeStatusRow({ row }: { row: Exclude<SidebarRow, { type: "item" }> }) {
   switch (row.type) {
     case "loading":
       return (
-        <div style={indent(row.depth)}>
-          <SidebarRowsSkeleton label="Loading folder" rows={1} />
-        </div>
+        <SidebarRowsSkeleton
+          label="Loading folder"
+          rows={[{ ...TREE_ROWS[0]!, depth: row.depth }]}
+        />
       );
     case "empty":
       return (

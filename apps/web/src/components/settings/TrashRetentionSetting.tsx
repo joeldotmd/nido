@@ -10,16 +10,9 @@ import {
   type CustomTrashRetention,
 } from "@nido/core/setting-choices";
 import { useState, type KeyboardEvent } from "react";
-import {
-  Input,
-  Skeleton,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@nido/ui";
+import { Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nido/ui";
 import { useSettings } from "@/settings/settings-context";
+import { SelectSkeleton } from "./ControlSkeletons";
 import { SettingsMessage } from "./SettingsMessage";
 import { SettingsRow } from "./SettingsRow";
 import { useSettingChoice } from "./use-setting-choice";
@@ -127,7 +120,7 @@ export function TrashRetentionSetting() {
       footer={shownError && <SettingsMessage id={errorId} error={shownError} />}
     >
       {shown === undefined ? (
-        <Skeleton className="h-(--control-height) w-56" />
+        <SelectSkeleton className="w-56 max-w-full" />
       ) : (
         <div className="flex w-56 max-w-full flex-col gap-2">
           <Select value={listValue} disabled={disabled} onValueChange={chooseTime}>
