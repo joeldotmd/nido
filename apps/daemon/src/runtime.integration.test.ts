@@ -1144,6 +1144,54 @@ describe("a change that waits when the monitor stops", () => {
     }
   });
 
+  for (const next of ["stop", "refresh"] as const) {
+    test(`keeps the marker after a failed startup refresh until the next ${next}`, async () => {
+      const running = await oneNest();
+      let releaseCatalog: (() => Promise<void>) | undefined;
+      try {
+        await writeUnfinishedChanges(running.stateDir, new Date());
+        await writeFile(join(running.nest, "missed.txt"), "changed while nothing ran");
+        // The startup refresh fails once it has waited 5s for this lock.
+        releaseCatalog = await acquireCatalogLock(running.nest);
+        await new Promise<void>((done) =>
+          running.launch({
+            onReady: done,
+            integrityIntervalMs: next === "refresh" ? 1000 : 600_000,
+          }),
+        );
+        // Give the monitor time to remove the marker, if it wrongly does.
+        await new Promise((done) => setTimeout(done, 200));
+        expect(await running.marked()).toBe(true);
+
+        await releaseCatalog();
+        releaseCatalog = undefined;
+        if (next === "refresh") await waitFor(async () => !(await running.marked()), 15_000);
+        await running.requestStop();
+        expect(await running.ended()).toBe("stop-requested");
+        expect(await running.recorded("missed.txt")).toBe(true);
+        expect(await running.marked()).toBe(false);
+      } finally {
+        await releaseCatalog?.();
+        await running.cleanup();
+      }
+    }, 60_000);
+  }
+
+  test("removes an old marker at the stop when the only pending Nest has no folder", async () => {
+    const running = await oneNest();
+    try {
+      await writeUnfinishedChanges(running.stateDir, new Date());
+      await rename(running.nest, `${running.nest}-away`);
+      await new Promise<void>((done) => running.launch({ onReady: done }));
+      expect(await running.marked()).toBe(true);
+      await running.requestStop();
+      expect(await running.ended()).toBe("stop-requested");
+      expect(await running.marked()).toBe(false);
+    } finally {
+      await running.cleanup();
+    }
+  }, 60_000);
+
   test("stops at once when nothing waits", async () => {
     const running = await oneNest();
     try {

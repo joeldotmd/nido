@@ -17,6 +17,7 @@ import {
   type DirectoryWatchSet,
   type NidoCopy,
   type RegisteredNest,
+  unfinishedChangesPath,
 } from "@nido/core";
 import pkg from "../package.json";
 import {
@@ -108,9 +109,9 @@ export async function runDaemon(options: DaemonRuntimeOptions): Promise<void> {
  * allows it. Otherwise stop it.
  *
  * Once shutdown starts, the monitor opens no new watchers and stops writing "running". While the Chats
- * service stops, the monitor waits for active refreshes and refreshes each Nest that still has
- * pending changes. All Nests share one deadline (`finishChangesMs`, 10s by default). If changes
- * remain, the next startup refresh catches up and removes `unfinished-changes.json`.
+ * service stops, the monitor finishes each Nest with pending changes: it waits for the Nest's active
+ * refresh and refreshes again if changes remain. All Nests share one deadline (`finishChangesMs`, 10s by default). If changes
+ * remain, the next monitor catches up and removes `unfinished-changes.json` once no Nest is pending.
  *
  * A handover to a dev build skips this work and writes no marker. The next monitor refreshes
  * every Nest on startup. The monitor clears its status and releases the lock before returning.
@@ -129,7 +130,9 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   // Best effort: a temp file it can't remove shouldn't stop the monitor.
   await removeStaleDaemonHealthTemps(stateFolder).catch(() => undefined);
   const startedAt = now().toISOString();
-  /** Wait for startup to remove the old marker so it can't delete the new one during shutdown. */
+  /** An earlier stop left changes, and a Nest may still have to catch up on them. */
+  let leftOver = existsSync(unfinishedChangesPath(stateFolder));
+  /** Wait for the old marker's removal so it can't delete the new one during shutdown. */
   let markRemoved = Promise.resolve();
   const nestHealth = new Map<string, DaemonHealth["nests"][number]>();
   /**
@@ -276,7 +279,10 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
       setTimeout(() => {
         timers.delete(nest.id);
         void queueRefresh(nest, "daemon")
-          .then(() => writeHealth())
+          .then(() => {
+            if (!stopping) removeOldMark();
+            return writeHealth();
+          })
           .catch(() => writeHealth());
       }, debounceMs),
     );
@@ -301,6 +307,18 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
   };
 
   const isPending = (id: string) => nestHealth.get(id)?.pendingSince !== undefined;
+
+  const anyPending = () => [...nestHealth.keys()].some(isPending);
+
+  /**
+   * Removes an earlier stop's marker once no Nest is pending. A Nest whose startup refresh failed
+   * stays pending, so its changes keep the warning until a later refresh records them.
+   */
+  const removeOldMark = () => {
+    if (!leftOver || anyPending()) return;
+    leftOver = false;
+    markRemoved = clearUnfinishedChanges(stateFolder).catch(() => undefined);
+  };
 
   /** Start watching the Nest unless it already has a watcher. */
   const watchOnce = async (nest: RegisteredNest) => {
@@ -362,6 +380,7 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
       await queueRefresh(nest, source).catch(() => markPending(nest.id));
       if (stopping) return;
     }
+    removeOldMark();
     await writeHealth();
   };
 
@@ -410,7 +429,12 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     // the paused monitor if the dev build fails to start.
     if (end === "paused" || end === "taken-over") return;
     // A periodic refresh or a trash purge can run with no change behind it.
-    if (![...nestHealth.keys()].some(isPending)) return;
+    if (!anyPending()) {
+      // Without Nests in its status, it stopped before it could tell what the marker is about.
+      if (nestHealth.size > 0) removeOldMark();
+      await markRemoved;
+      return;
+    }
     await markRemoved;
     const markedAt = now();
     await writeUnfinishedChanges(stateFolder, markedAt).catch(() => undefined);
@@ -531,7 +555,6 @@ export async function monitorHome(options: MonitorOptions): Promise<MonitorEnd> 
     await registryStamps.seed(nidoPath);
     await refreshRegistry("startup");
     if (!stopping) {
-      markRemoved = clearUnfinishedChanges(stateFolder).catch(() => undefined);
       void purgeTrash().catch(() => undefined);
       options.onReady?.();
       interval = setInterval(() => {
