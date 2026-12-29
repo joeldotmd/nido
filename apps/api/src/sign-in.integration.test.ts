@@ -8,6 +8,7 @@ import type { Device, NewDeviceCode } from "@nido/core/content-contract";
 import { buildSampleHome, type SampleHome } from "@nido/core/testing";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createApiApp } from "./app.js";
+import { registerDevicesRoutes } from "./devices-routes.js";
 import { requireSender } from "./request-sender.js";
 import { requireRouteActions, type ListedRoute } from "./route-actions.js";
 
@@ -394,6 +395,31 @@ it("skips tracking requests canceled during the sign-in check", async () => {
   await handled.promise;
   await endSignedOut();
   expect(signedInIds).not.toHaveBeenCalled();
+  await api.close();
+});
+
+it("answers a sign-out even when the regular check runs before it finishes", async () => {
+  let signedIn = true;
+  const api = Fastify();
+  const access = {
+    isProgramKey: async () => signedIn,
+    signedInIds: async () => new Set<string>(),
+    signOut: async () => {
+      signedIn = false;
+      await endSignedOut();
+      // Give a closed response time to fail.
+      await Bun.sleep(20);
+      return true;
+    },
+  } as unknown as Access;
+  const endSignedOut = requireSender(api, access);
+  await registerDevicesRoutes(api, access, endSignedOut);
+  const answer = await api.inject({
+    method: "DELETE",
+    url: "/v1/devices/one",
+    headers: { host: LOCAL, authorization: "Bearer key" },
+  });
+  expect(answer.statusCode).toBe(200);
   await api.close();
 });
 
