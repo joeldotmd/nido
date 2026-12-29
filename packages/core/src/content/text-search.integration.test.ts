@@ -188,6 +188,10 @@ describe("input validation", () => {
       searchText(root, FOLDER, query, options);
     expect(problem({ text: "" })).toEqual({ status: "invalid-text", problem: "empty" });
     expect(problem({ text: "a\nb" })).toEqual({ status: "invalid-text", problem: "line-break" });
+    expect(problem({ text: "a\\nb", regex: true })).toEqual({
+      status: "invalid-text",
+      problem: "line-break",
+    });
     expect(problem({ text: "total(", regex: true })).toMatchObject({
       status: "invalid-text",
       problem: "unclosed-parenthesis",

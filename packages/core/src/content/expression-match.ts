@@ -33,6 +33,15 @@ function expressionProblem(source: string): ExpressionProblem {
   return open > 0 ? "unclosed-parenthesis" : "other";
 }
 
+/** Ignore other escapes, entire character classes such as `[^\n]`, and optional line breaks. */
+const ESCAPED_LINE_BREAK =
+  /^(?:\\[^n]|\\n(?:[?*]|\{0)|\[(?:\\[^]|[^\]\\])*\]|[^\\[])*\\n(?![?*]|\{0)/u;
+
+/** Checks a valid expression for a required `\n`. The lines we search contain no newlines. */
+export function needsLineBreak(source: string): boolean {
+  return ESCAPED_LINE_BREAK.test(source);
+}
+
 function compile(source: string, flags: string): RegExp | Error {
   try {
     return new RegExp(source, flags);

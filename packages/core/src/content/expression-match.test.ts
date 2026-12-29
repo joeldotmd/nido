@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { expressionMatcher } from "./expression-match.js";
+import { expressionMatcher, needsLineBreak } from "./expression-match.js";
 
 describe("regular expressions", () => {
   const ranges = (line: string, source: string, caseSensitive = false) => {
@@ -40,4 +40,18 @@ describe("regular expressions", () => {
   ] as const)("names the problem in %s", (source, problem) => {
     expect(expressionMatcher(source, false)).toMatchObject({ status: "invalid", problem });
   });
+});
+
+test.each([
+  ["a\\nb", true],
+  ["a\\r?\\nb", true],
+  ["\\\\\\n", true],
+  ["a\\\\nb", false],
+  ["[^\\n]+", false],
+  ["a\\n?", false],
+  ["a\\n*b", false],
+  ["a\\r?$", false],
+  ["name", false],
+] as const)("checks whether %s requires a line break", (source, needed) => {
+  expect(needsLineBreak(source)).toBe(needed);
 });

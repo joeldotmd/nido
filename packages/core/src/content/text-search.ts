@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { readInOrder } from "./entry-reads.js";
-import { expressionMatcher, type ExpressionProblem } from "./expression-match.js";
+import { expressionMatcher, needsLineBreak, type ExpressionProblem } from "./expression-match.js";
 import { ExpressionRunner } from "./expression-runner.js";
 import { openNestFile } from "./file-bytes.js";
 import { walkFiles, type WalkFilesOptions } from "./file-walk.js";
@@ -119,8 +119,10 @@ function queryProblem({ text, regex, caseSensitive = false }: TextQuery) {
   if (/[\r\n]/u.test(text)) return { problem: "line-break" as const };
   if (!regex) return null;
   const expression = expressionMatcher(text, caseSensitive);
-  if (expression.status === "ready") return null;
-  return { problem: expression.problem, detail: expression.detail };
+  if (expression.status === "invalid") {
+    return { problem: expression.problem, detail: expression.detail };
+  }
+  return needsLineBreak(text) ? { problem: "line-break" as const } : null;
 }
 
 function pathFilter({
