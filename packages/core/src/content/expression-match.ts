@@ -33,13 +33,29 @@ function expressionProblem(source: string): ExpressionProblem {
   return open > 0 ? "unclosed-parenthesis" : "other";
 }
 
-/** Ignore other escapes, entire character classes such as `[^\n]`, and optional line breaks. */
-const ESCAPED_LINE_BREAK =
-  /^(?:\\[^n]|\\n(?:[?*]|\{0)|\[(?:\\[^]|[^\]\\])*\]|[^\\[])*\\n(?![?*]|\{0)/u;
-
-/** Checks a valid expression for a required `\n`. The lines we search contain no newlines. */
+/**
+ * Checks a valid expression for a required `\n`. The lines we search contain no line breaks.
+ * A group or a top-level `|` can make `\n` optional, so we let those patterns run even if
+ * they match nothing.
+ */
 export function needsLineBreak(source: string): boolean {
-  return ESCAPED_LINE_BREAK.test(source);
+  let open = 0;
+  let inBrackets = false;
+  let needed = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (character === "\\") {
+      index += 1;
+      const optional = /^(?:[?*]|\{0)/u.test(source.slice(index + 1, index + 3));
+      if (source[index] === "n" && !inBrackets && open === 0 && !optional) needed = true;
+    } else if (inBrackets) {
+      if (character === "]") inBrackets = false;
+    } else if (character === "[") inBrackets = true;
+    else if (character === "(") open += 1;
+    else if (character === ")") open -= 1;
+    else if (character === "|" && open === 0) return false;
+  }
+  return needed;
 }
 
 function compile(source: string, flags: string): RegExp | Error {

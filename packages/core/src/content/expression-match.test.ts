@@ -51,6 +51,15 @@ test.each([
   ["a\\n?", false],
   ["a\\n*b", false],
   ["a\\r?$", false],
+  ["(^|\\n)import", false],
+  ["foo(\\n|$)", false],
+  ["import|b\\n", false],
+  ["b\\n|import", false],
+  ["(?:\\n)?import", false],
+  ["import(?!\\n)", false],
+  ["(a|b)\\n", true],
+  ["[|(]\\n", true],
+  ["\\(\\n", true],
   ["name", false],
 ] as const)("checks whether %s requires a line break", (source, needed) => {
   expect(needsLineBreak(source)).toBe(needed);
