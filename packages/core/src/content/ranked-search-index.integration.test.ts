@@ -1,0 +1,293 @@
+import { Database } from "bun:sqlite";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  rename,
+  rm,
+  stat,
+  truncate,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { runAction, searchAction } from "../action-runs/index.js";
+import { nodeGitRepositoryService } from "./git-repository.js";
+import { FOLDER_HIDDEN_RULES } from "./item-search.js";
+import { searchRanked } from "./ranked-search.js";
+import { knownTexts } from "./word-index/known-texts.js";
+import { openWordIndexForSearch } from "./word-index/open.js";
+import { wordIndexPath } from "./word-index/place.js";
+import { updateWordIndex } from "./word-index/update.js";
+
+const NEST_ID = "0199f3a2-0000-7000-8000-000000000001";
+
+let home: string;
+let nest: string;
+let indexPath: string;
+let writtenAt: number;
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "nido-ranked-search-index-"));
+  nest = join(home, "nests", "sample");
+  await mkdir(join(home, ".nido"));
+  await mkdir(nest, { recursive: true });
+  indexPath = wordIndexPath(home, NEST_ID);
+  writtenAt = Date.now() / 1000 - 3600;
+});
+
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+});
+
+/** Give each write a distinct stamp older than the 2s cutoff. */
+async function write(name: string, text: string | Uint8Array): Promise<void> {
+  const file = join(nest, name);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, text);
+  writtenAt += 1;
+  await utimes(file, writtenAt, writtenAt);
+}
+
+const page = (title: string, body: string, more = "") =>
+  `---\ntitle: ${title}\n${more}nido:\n  schema: nido.page.v1\n---\n\n${body}\n`;
+
+const SAMPLE: Record<string, string> = {
+  "garden/page.md": page("Garden", "Beans, peas and an apple tree. Email the club."),
+  "jardín/page.md": page("El jardín", "La sesión de riego y las sesiones de poda.", "tags: [ai]\n"),
+  "reunion/page.md": page("Reunio\u0301n", "Sesio\u0301n del a\u0303no: an\u0303o y man\u0303ana."),
+  "tasks/page.md": page("Tasks", "").replace("nido:\n", "nido:\n  collection: {}\n"),
+  "tasks/prune.md":
+    "---\ntitle: Prune apple trees\n---\nIn March, before the apple_tree flowers.\n",
+  "notes.md": "---\ntitle: Apple tree\n---\nThe apple, tree by tree. AI helps: ai-tools.\n",
+  "src/button.tsx": "export function ToggleButton() { return total(cart) + count_all; }\n",
+  "src/native.cpp": "// Written in C++17, not C. abc++;\n",
+  "release/v1.2.3.txt": "Version 1.2.3 follows v1.2.2.\n",
+  "release/log.txt": "v1.2.3 fixes foo.bar() and foo bar\n",
+  "привет.txt": "Новый ГОД начался\n",
+  "東京.txt": "東京都の天気\n",
+  "copied.txt": "tool\u200Bbox and ship\u200B\u200Bment\n",
+  "λόγος.txt": "Ο ΛΟΓΟΣ\n",
+  "empty.md": "",
+};
+
+const QUERIES = {
+  words: ["garden", "beans", "BEANS peas", "tree apple", "missing", "apple missing", "title"],
+  phrases: ["apple tree", "apple trees", "apple-tree", "by tree", "beans button", "foo bar"],
+  accents: ["sesion", "sesión", "sesiones", "sesio\u0301n riego", "jardin", "ano", "año", "mañana"],
+  parts: ["ai", "a", "an ai", "to", "button", "toggle", "ton", "ea", "c", "v1"],
+  signs: [
+    "total(",
+    "total(cart)",
+    "c++",
+    "c++17",
+    "++",
+    "v1.2.3",
+    "1.2.3",
+    "count_all",
+    "box",
+    "bo",
+  ],
+  "signs in phrases": [
+    "foo.bar",
+    "bar() and",
+    "(apple",
+    "apple, tree",
+    '"beans" OR *',
+    "nido.page.v1",
+  ],
+  "other scripts": ["год", "го", "новый год", "ничего", "京", "東京", "天気 都", "λογος", "λογοσ"],
+};
+const SOME_QUERIES = ["beans", "apple tree", "sesion", "ai", "button", "c++", "v1.2.3", "(apple"];
+
+const NO_REPOSITORY = { ...nodeGitRepositoryService, findRepositoryRoot: async () => null };
+
+async function search(query: string, path?: string) {
+  const options = {
+    inNest: true,
+    hidden: FOLDER_HIDDEN_RULES,
+    maxResults: 100,
+    indexPath: path,
+    git: NO_REPOSITORY,
+  };
+  const found = await searchRanked(nest, query, options);
+  if (!found) throw new Error("The query has no words.");
+  return found;
+}
+
+const update = () => updateWordIndex(home, { id: NEST_ID, rootPath: nest });
+
+/** The sample avoids repeated matches within a single word, which FTS5 counts only once. */
+async function expectSameResults(queries = SOME_QUERIES): Promise<void> {
+  const answers = (path?: string) =>
+    Promise.all(queries.map(async (query) => ({ query, ...(await search(query, path)) })));
+  const [indexed, direct] = await Promise.all([answers(indexPath), answers()]);
+  expect(indexed).toEqual(direct);
+}
+
+const paths = async (query: string) =>
+  (await search(query, indexPath)).items.map(({ path }) => path).sort();
+
+async function changeIndex(change: (db: Database) => void): Promise<void> {
+  const db = new Database(indexPath, { readwrite: true });
+  change(db);
+  db.close();
+}
+
+async function writeSample(): Promise<void> {
+  for (const [name, text] of Object.entries(SAMPLE)) await write(name, text);
+}
+
+test.each(Object.entries(QUERIES))(
+  "gives the same results with and without the index for %s",
+  async (_kind, queries) => {
+    await writeSample();
+    await update();
+    await expectSameResults(queries);
+  },
+);
+
+test("matches ai and c++ at word starts and button anywhere", async () => {
+  await writeSample();
+  await update();
+  expect(await paths("ai")).toEqual(["jardín", "notes.md"]);
+  expect(await paths("button")).toEqual(["src/button.tsx"]);
+  expect(await paths("c++")).toEqual(["src/native.cpp"]);
+  expect(await paths("sesion")).toEqual(["jardín", "reunion"]);
+});
+
+test("uses the index until the file changes", async () => {
+  await writeSample();
+  await update();
+  // Only the index contains “walnut”, so a match proves search used it.
+  await changeIndex((db) => {
+    db.run(
+      "INSERT OR REPLACE INTO text (rowid, body) SELECT id, 'walnut' FROM files WHERE path = 'empty.md'",
+    );
+    db.run("INSERT INTO words VALUES ('walnut')");
+  });
+  expect(await paths("walnut")).toEqual(["empty.md"]);
+  await write("empty.md", "Nothing");
+  expect(await paths("walnut")).toEqual([]);
+});
+
+test("reflects additions, edits, moves, and deletions before the next update", async () => {
+  await writeSample();
+  await update();
+  await write("garden/page.md", page("Garden", "Only cucumbers"));
+  await write("added.md", "beans");
+  await rename(join(nest, "notes.md"), join(nest, "moved.md"));
+  await rm(join(nest, "src/button.tsx"));
+  // Skip backdating to exercise the 2s cutoff.
+  await writeFile(join(nest, "empty.md"), "beans");
+  expect(await paths("beans")).toEqual(["added.md", "empty.md"]);
+  await expectSameResults();
+});
+
+test("reads files missing from a partially built index", async () => {
+  await writeSample();
+  await update();
+  await changeIndex((db) => {
+    db.run("DELETE FROM text WHERE rowid % 2 = 0");
+    db.run("DELETE FROM files WHERE id % 2 = 0");
+    db.run("DELETE FROM words");
+    db.run("DELETE FROM state");
+  });
+  await expectSameResults();
+});
+
+test.each<[string, () => Promise<void>]>([
+  ["is truncated", async () => truncate(indexPath, Math.floor((await stat(indexPath)).size / 2))],
+  ["is not a SQLite database", () => writeFile(indexPath, "not a database")],
+  ["has an unsupported version", () => changeIndex((db) => db.run("PRAGMA user_version = 99"))],
+  ["is missing the text table", () => changeIndex((db) => db.run("DROP TABLE text"))],
+  // On Windows, chmod(0) leaves the index readable.
+  ["has been set to mode 000", () => chmod(indexPath, 0)],
+  ["is missing", () => rm(indexPath)],
+])("matches a direct search when the index %s", async (_problem, breakIndex) => {
+  await writeSample();
+  await update();
+  await breakIndex();
+  await expectSameResults(["beans", "apple tree", "c++"]);
+});
+
+test("ignores uncommitted changes during an index update", async () => {
+  await writeSample();
+  await update();
+  const db = new Database(indexPath, { readwrite: true });
+  db.run("BEGIN IMMEDIATE");
+  db.run("DELETE FROM files");
+  await expectSameResults(["beans", "button"]);
+  db.run("ROLLBACK");
+  db.close();
+});
+
+test.if(process.platform !== "win32")("keeps reading an index deleted while in use", async () => {
+  await writeSample();
+  await update();
+  const db = await openWordIndexForSearch(indexPath);
+  for (const ending of ["", "-wal", "-shm"]) await rm(`${indexPath}${ending}`);
+  expect(db?.query("SELECT count(*) AS files FROM files").get()).toEqual({
+    files: Object.keys(SAMPLE).length,
+  });
+  db?.close();
+  await expectSameResults(["beans"]);
+});
+
+test("ignores index rows for paths outside the Nest", async () => {
+  await writeSample();
+  await writeFile(join(home, "outside.md"), "walnut");
+  await update();
+  await changeIndex((db) => {
+    db.run("INSERT INTO files (path, stamp, length) VALUES ('../../outside.md', '6:1', 6)");
+    db.run("INSERT INTO text (rowid, body) SELECT max(id), 'walnut' FROM files");
+    db.run("INSERT INTO words VALUES ('walnut')");
+  });
+  expect(existsSync(join(nest, "../../outside.md"))).toBe(true);
+  expect(await paths("walnut")).toEqual([]);
+});
+
+test("search uses the index only when it can identify the Nest", async () => {
+  await writeSample();
+  await update();
+  // Only the index has this word.
+  await changeIndex((db) => {
+    db.run("INSERT OR REPLACE INTO text (rowid, body) SELECT id, 'walnut' FROM files LIMIT 1");
+    db.run("INSERT INTO words VALUES ('walnut')");
+  });
+  const context = { folder: nest, nestRoot: nest, homePath: home };
+  const count = async () => (await runAction(searchAction, { query: "walnut" }, context)).count;
+  expect(await count()).toBe(0);
+  const nests = [{ id: NEST_ID, slug: "sample", path: "nests/sample" }];
+  await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests }));
+  expect(await count()).toBe(1);
+});
+
+test("returns no matches when canceled before the index lookup", async () => {
+  await writeSample();
+  await update();
+  const cancel = new AbortController();
+  const { signal } = cancel;
+  const query = { words: ["beans"], phrase: ["beans"] };
+  expect(
+    (await knownTexts(indexPath, nest, query, { paths: ["src/button.tsx"], signal })).size,
+  ).toBe(1);
+  const git = {
+    ...nodeGitRepositoryService,
+    findRepositoryRoot: async () => {
+      cancel.abort();
+      return null;
+    },
+  };
+  const options = { inNest: true, hidden: FOLDER_HIDDEN_RULES, maxResults: 100, indexPath };
+  expect(await searchRanked(nest, "beans", { ...options, git, signal })).toMatchObject({
+    count: 0,
+    cutBy: "signal",
+  });
+  expect(
+    (await knownTexts(indexPath, nest, query, { paths: ["src/button.tsx"], signal })).size,
+  ).toBe(0);
+});

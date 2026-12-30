@@ -1,0 +1,211 @@
+import type { Database } from "bun:sqlite";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { hasWordStart, matchesOnlyAtStart } from "../folded-words.js";
+import { wordsAreListed } from "./schema.js";
+
+export type IndexedFile = {
+  stamp: string;
+  title: string | null;
+  length: number;
+  /** Counts follow query order. Short words count once per file. */
+  counts: { properties: number; body: number }[];
+};
+
+export type WordLookup = {
+  /** Include files with no matches so search can skip reading them. */
+  files: Map<string, IndexedFile>;
+  /** Read these files to confirm possible matches. */
+  unsure: Set<string>;
+};
+
+type FileRow = { id: number; path: string; stamp: string; title: string | null; length: number };
+type PlaceRow = { doc: number; col: "properties" | "body"; count: number };
+
+/** The index drops signs, so each one marks a boundary between parts. */
+type Part = { text: string; startsWord: boolean; endsWord: boolean };
+
+/** FTS5 uses an older Unicode version, so a missing non-ASCII word may still be in the file. */
+const isKnown = (word: string) => /^[a-z\d]+$/u.test(word);
+
+const TERMS_AT_ONCE = 500;
+
+const PAUSE_AFTER_MS = 50;
+
+const quoted = (words: string) => `"${words}"`;
+
+function partsOf(word: string): Part[] {
+  return [...word.matchAll(/[\p{L}\p{N}]+/gu)].map(({ 0: text, index }) => ({
+    text,
+    startsWord: index > 0,
+    endsWord: index + text.length < word.length,
+  }));
+}
+
+/**
+ * Look up folded words in one snapshot so an update can't mix file stamps and word counts.
+ * Return null if the query requires a direct search.
+ */
+export async function lookUpWords(
+  db: Database,
+  { words, phrase }: { words: readonly string[]; phrase: readonly string[] },
+  signal: AbortSignal,
+): Promise<WordLookup | null> {
+  db.run("BEGIN");
+  try {
+    return await new Lookup(db, signal).run(words, phrase);
+  } finally {
+    db.run("ROLLBACK");
+  }
+}
+
+class Lookup {
+  readonly #db: Database;
+  readonly #signal: AbortSignal;
+  #pausedAt = performance.now();
+
+  constructor(db: Database, signal: AbortSignal) {
+    this.#db = db;
+    this.#signal = signal;
+  }
+
+  /** Yield between synchronous SQLite queries so timers and cancellation handlers can run. */
+  async #isStopped(): Promise<boolean> {
+    if (performance.now() - this.#pausedAt >= PAUSE_AFTER_MS) {
+      await nextTurn();
+      this.#pausedAt = performance.now();
+    }
+    return this.#signal.aborted;
+  }
+
+  async run(words: readonly string[], phrase: readonly string[]): Promise<WordLookup | null> {
+    const split = words.map((word) => {
+      const parts = partsOf(word);
+      const onlyAtStart = matchesOnlyAtStart(word);
+      const [first] = parts;
+      if (first && onlyAtStart && hasWordStart(word)) first.startsWord = true;
+      return { word, onlyAtStart, parts, isPlain: first?.text === word };
+    });
+    if (split.some(({ parts }) => parts.length === 0)) return null;
+    // SQLite treats σ and ς as the same letter, but direct search distinguishes them.
+    if (words.some((word) => /[σς]/u.test(word))) return null;
+
+    const byId = new Map<number, { path: string; file: IndexedFile }>();
+    for (const { id, path, ...row } of this.#db.query<FileRow, []>("SELECT * FROM files").all()) {
+      byId.set(id, { path, file: { ...row, counts: [] } });
+    }
+    const unsure = new Set<number>();
+    if (await this.#isStopped()) return null;
+    const inner = this.#termsWithInner(split.flatMap(({ parts }) => parts));
+    for (const { word, onlyAtStart, parts, isPlain } of split) {
+      for (const { file } of byId.values()) file.counts.push({ properties: 0, body: 0 });
+      const setCount = ({ doc, col, count }: PlaceRow) => {
+        const counts = byId.get(doc)?.file.counts.at(-1);
+        if (counts) counts[col] += count;
+      };
+      const [first] = parts;
+      const terms = first && inner.get(first);
+      if (isPlain && terms && !onlyAtStart) {
+        if (terms.length === 0 && !isKnown(word)) return null;
+        this.#preparePlaces();
+        for (const term of terms) {
+          for (const row of this.#placesOf(term)) setCount(row);
+          if (await this.#isStopped()) return null;
+        }
+        continue;
+      }
+      let having: Set<number> | undefined;
+      for (const part of parts) {
+        const files = await this.#having(part, inner.get(part));
+        if (this.#signal.aborted) return null;
+        if (files.size === 0 && !isKnown(part.text)) return null;
+        having = having ? having.intersection(files) : files;
+      }
+      for (const id of having ?? []) {
+        if (isPlain) setCount({ doc: id, col: "body", count: 1 });
+        else unsure.add(id);
+      }
+    }
+    if (phrase.length > 1) {
+      for (const id of this.#withPhrase(phrase, byId)) unsure.add(id);
+    }
+    const files = new Map([...byId.values()].map(({ path, file }) => [path, file]));
+    const paths = [...unsure].flatMap((id) => byId.get(id)?.path ?? []);
+    return { files, unsure: new Set(paths) };
+  }
+
+  /**
+   * FTS5 matches whole words and prefixes. Scan the word list once for all other matches.
+   */
+  #termsWithInner(parts: readonly Part[]): Map<Part, string[]> {
+    const terms = new Map<Part, string[]>();
+    for (const part of parts) if (!part.startsWord) terms.set(part, []);
+    if (terms.size === 0) return terms;
+    const [table, column] = wordsAreListed(this.#db) ? ["words", "word"] : ["vocabulary", "term"];
+    const wanted = [...terms.keys()];
+    const anyPart = wanted.map(({ endsWord }) =>
+      endsWord ? `${column} LIKE '%' || ?` : `instr(${column}, ?) > 0`,
+    );
+    const found = this.#db
+      .query<{ term: string }, string[]>(
+        `SELECT ${column} AS term FROM ${table} WHERE ${anyPart.join(" OR ")}`,
+      )
+      .all(...wanted.map(({ text }) => text));
+    for (const { term } of found) {
+      for (const [{ text, endsWord }, fitting] of terms) {
+        if (endsWord ? term.endsWith(text) : term.includes(text)) fitting.push(term);
+      }
+    }
+    return terms;
+  }
+
+  #preparePlaces(): void {
+    this.#db.run(
+      "CREATE VIRTUAL TABLE IF NOT EXISTS temp.places USING fts5vocab(main, text, 'instance')",
+    );
+  }
+
+  #placesOf(term: string): PlaceRow[] {
+    return this.#db
+      .query<PlaceRow, [string]>(
+        "SELECT doc, col, count(*) AS count FROM temp.places WHERE term = ? GROUP BY doc, col",
+      )
+      .all(term);
+  }
+
+  /** Skip counting occurrences when only file IDs matter. */
+  async #having({ text, endsWord }: Part, terms?: readonly string[]): Promise<Set<number>> {
+    if (!terms) return new Set(this.#matching(endsWord ? quoted(text) : `${quoted(text)} *`));
+    const ids = new Set<number>();
+    for (let at = 0; at < terms.length; at += TERMS_AT_ONCE) {
+      const query = terms
+        .slice(at, at + TERMS_AT_ONCE)
+        .map(quoted)
+        .join(" OR ");
+      for (const id of this.#matching(query)) ids.add(id);
+      if (await this.#isStopped()) break;
+    }
+    return ids;
+  }
+
+  /**
+   * FTS5 treats a comma like a space. Check the original separators in each candidate file.
+   */
+  #withPhrase(
+    phrase: readonly string[],
+    files: ReadonlyMap<number, { file: IndexedFile }>,
+  ): number[] {
+    const inRow = phrase.flatMap((word) => partsOf(word).map(({ text }) => text)).join(" ");
+    const startsAnywhere = !hasWordStart(phrase[0] ?? "");
+    const ids = startsAnywhere ? [...files.keys()] : this.#matching(`${quoted(inRow)} *`);
+    return ids.filter((id) =>
+      files.get(id)?.file.counts.every(({ properties, body }) => properties + body > 0),
+    );
+  }
+
+  #matching(query: string): number[] {
+    return this.#db
+      .query<{ rowid: number }, [string]>("SELECT rowid FROM text WHERE text MATCH ?")
+      .all(query)
+      .map(({ rowid }) => rowid);
+  }
+}
