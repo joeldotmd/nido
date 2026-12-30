@@ -92,6 +92,24 @@ afterEach(() => {
 });
 
 describe("a chat in its tab", () => {
+  it("shows Dictate only with a speech model installed", async () => {
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByRole("textbox", { name: /^Message / }, firstPage);
+    expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
+    cleanup();
+
+    server.use(
+      http.get("/v1/chats/speech", () =>
+        HttpResponse.json({ supported: true, inUse: "sample-model", models: [] }),
+      ),
+    );
+    vi.stubGlobal("isSecureContext", false);
+    renderNido(`${nest}/chats/${chatId}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Dictate" }, firstPage));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Dictation requires HTTPS.");
+    expect(screen.getByRole("textbox", { name: /^Message / })).toBeInTheDocument();
+  });
+
   it("catches up on a reload: what the window holds, then the stream after its number", async () => {
     server.use(
       http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>

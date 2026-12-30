@@ -108,6 +108,12 @@ const staysRound: Allowed[] = [
     why: "Keep the spinner circular as it rotates.",
   },
   {
+    file: `${chats}/Dictation.tsx`,
+    found: "rounded-full",
+    times: 2,
+    why: "Keep the spinner and three pulsing dots circular.",
+  },
+  {
     file: `${chats}/StepDetail.tsx`,
     found: "rounded-full",
     why: "Keep the 6 px status dot circular.",

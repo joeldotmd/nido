@@ -4,6 +4,7 @@ import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 import {
   isAgentListAnswer,
   isAgentOptionsAnswer,
+  isSpeechAnswer,
   isThreadListAnswer,
 } from "@nido/chats/contract/guards";
 import { agentLogos } from "@/assets/agent-logos/agent-logos";
@@ -47,6 +48,19 @@ export const chatAgentsQuery = queryOptions({
 
 export function useChatAgents() {
   return useQuery(chatAgentsQuery);
+}
+
+/**
+ * Another client can install or remove a speech model, so each chat checks the Home's
+ * models again when it opens.
+ */
+export function useSpeech() {
+  return useQuery({
+    queryKey: ["chats", "speech"],
+    queryFn: ({ signal }) => apiGet("/v1/chats/speech", isSpeechAnswer, { signal }),
+    retry: (failureCount, error) => !isChatsNotRunning(error) && retryQuietly(failureCount, error),
+    staleTime: 0,
+  });
 }
 
 /** Cache key for the models, effort levels, and recent choices available in a chat. */
