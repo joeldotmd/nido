@@ -7,6 +7,7 @@ import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
+import { runOf } from "../../../../.storybook/demo-collection";
 import { demoItem } from "../../../../.storybook/demo-items";
 import { uploadFolder } from "@/test/upload-plan";
 import type { DroppedFileEntry } from "./dropped-files";
@@ -112,6 +113,25 @@ describe("Drop to upload", () => {
       await waitFor(() => expect(tinted()).toBeNull(), { timeout: 4000 });
     },
   );
+
+  it("over a Collection, uploads into its folder", firstPageTest, async () => {
+    const folders = answerUploads((folder) => [`${folder}/notes.txt`]);
+    const page = demoItem("resources/manual-page");
+    const details = demoAnswers.byId[page.id ?? ""];
+    const summary = { ...page, modes: ["collection", ...page.modes] };
+    server.use(
+      http.get("/v1/items/:itemId", () => HttpResponse.json({ ...details, summary })),
+      http.get("/v1/nests/:nestId/items/collection", () => HttpResponse.json(runOf([]))),
+    );
+    renderNido(`${nest}/p/manual-page-${compactId(page.id ?? "")}`);
+    const table = await screen.findByRole("table", {}, firstPage);
+    const transfer = files("notes.txt");
+    dragOnto(table, transfer);
+    expect(transfer.dropEffect).toBe("copy");
+    expect(screen.getByText("Upload to “manual-page”")).toBeDefined();
+    drag("drop", table, transfer);
+    await waitFor(() => expect(folders).toEqual(["resources/manual-page"]));
+  });
 
   it("takes the tint off what an upload shows at the next click", firstPageTest, async () => {
     answerUploads((folder) => [`${folder}/notes.txt`]);

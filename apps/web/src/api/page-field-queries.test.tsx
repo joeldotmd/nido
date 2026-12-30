@@ -64,7 +64,7 @@ const FIELDS: PageFieldsAnswer = {
   cut: false,
 };
 
-const start = { path: "Tasks/fix-login.md", revision: "r1" };
+const start = { path: "Tasks/fix-login.md", seen: "home.7", revision: "r1" };
 
 describe("checks of the fields answers", () => {
   it("takes a date and time, a date range, an email and a phone number", () => {

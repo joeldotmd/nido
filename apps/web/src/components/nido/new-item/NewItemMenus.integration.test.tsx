@@ -8,7 +8,7 @@ import { server } from "@/test/msw-server";
 import { renderNido } from "@/test/render-nido";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
-const NEW_GROUP = ["New page", "New folder", "New file", "New project"];
+const NEW_GROUP = ["New page", "New collection", "New folder", "New file", "New project"];
 
 /** The demo item at `path`'s address, under `kind`'s letter. */
 const address = (path: string, letter: "d" | "f" | "p") => {
@@ -64,20 +64,20 @@ describe("the New group in the menus", () => {
     renderNido(nest);
     for (const name of ["inbox", "projects"]) {
       const rows = rowsOf(await rightClick(await listRow(name)));
-      expect(rows.slice(0, 8)).toEqual(["Open in new tab", "Open in…", "—", ...NEW_GROUP, "—"]);
-      expect(rows[8]).toBe("Favorite");
+      expect(rows.slice(0, 9)).toEqual(["Open in new tab", "Open in…", "—", ...NEW_GROUP, "—"]);
+      expect(rows[9]).toBe("Favorite");
       await closeMenu();
     }
     fireEvent.click(await listRow("projects contents"));
     for (const name of ["general-project", "resources"]) {
       if (name === "resources") fireEvent.click(await listRow("resources contents"));
       const rows = rowsOf(await rightClick(await listRow(name)));
-      expect(rows.slice(0, 8)).toEqual(["Open in new tab", "Open in…", "—", ...NEW_GROUP, "—"]);
+      expect(rows.slice(0, 9)).toEqual(["Open in new tab", "Open in…", "—", ...NEW_GROUP, "—"]);
       await closeMenu();
     }
     // A Page in folder form.
     const rows = rowsOf(await rightClick(await listRow("notes")));
-    expect(rows.slice(0, 8)).toEqual(["Open in new tab", "Open in…", "—", ...NEW_GROUP, "—"]);
+    expect(rows.slice(0, 9)).toEqual(["Open in new tab", "Open in…", "—", ...NEW_GROUP, "—"]);
   });
 
   it("comes after Open in new tab in a row's long-press menu on a touch screen", async () => {
@@ -85,7 +85,7 @@ describe("the New group in the menus", () => {
     const inbox = await listRow("inbox");
     inbox.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }));
     const menu = await screen.findByRole("menu", {}, { timeout: 3000 });
-    expect(rowsOf(menu).slice(0, 8)).toEqual([
+    expect(rowsOf(menu).slice(0, 9)).toEqual([
       "Open in new tab",
       "Open in…",
       "—",
@@ -110,7 +110,7 @@ describe("the New group in the menus", () => {
     fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
     const rows = rowsOf(await screen.findByRole("menu"));
     // The bar is wide enough for Favorite, Share and Copy link, so the menu leaves them out.
-    expect(rows.slice(0, 9)).toEqual([
+    expect(rows.slice(0, 10)).toEqual([
       ...NEW_GROUP,
       "—",
       "Copy path",
@@ -126,7 +126,7 @@ describe("the New group in the menus", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "More actions for general-project" }),
     );
-    expect(rowsOf(await screen.findByRole("menu")).slice(0, 8)).toEqual([
+    expect(rowsOf(await screen.findByRole("menu")).slice(0, 9)).toEqual([
       ...NEW_GROUP,
       "—",
       "Favorite",
@@ -171,6 +171,17 @@ describe("what the New rows make", () => {
     );
     await waitFor(() => expect(router.state.location.search).toEqual({ path: "inbox/Untitled" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("makes a Collection at once inside a row's folder, and opens it", async () => {
+    const bodies = answerCreates("inbox/Untitled");
+    const router = renderNido(nest);
+    await rightClick(await listRow("inbox"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "New collection" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ kind: "collection", folder: "inbox", folderSeen: "demo.0" }]),
+    );
+    await waitFor(() => expect(router.state.location.search).toEqual({ path: "inbox/Untitled" }));
   });
 
   it("names a folder in the Explorer's field, inside the row it was chosen on", async () => {
@@ -377,9 +388,9 @@ describe("the Explorer's New", () => {
     return screen.findByRole("menu", { name: "New" });
   }
 
-  it("offers Page, Folder, File and Project", async () => {
+  it("offers Page, Collection, Folder, File and Project", async () => {
     renderNido(nest);
-    expect(rowsOf(await openNew())).toEqual(["Page", "Folder", "File", "Project"]);
+    expect(rowsOf(await openNew())).toEqual(["Page", "Collection", "Folder", "File", "Project"]);
   });
 
   it("makes a Page at once in the folder New puts items in, and opens it", async () => {
@@ -391,6 +402,16 @@ describe("the Explorer's New", () => {
     );
     await waitFor(() => expect(router.state.location.search).toEqual({ path: "inbox/Untitled" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("makes a Collection at once there too, and opens it", async () => {
+    const bodies = answerCreates("inbox/Untitled");
+    const router = renderNido(address("inbox", "d"));
+    fireEvent.click(within(await openNew()).getByRole("menuitem", { name: "Collection" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ kind: "collection", folder: "inbox", folderSeen: "demo.0" }]),
+    );
+    await waitFor(() => expect(router.state.location.search).toEqual({ path: "inbox/Untitled" }));
   });
 
   it("opens the New project dialog there, and gives focus back to New", async () => {
@@ -410,7 +431,7 @@ describe("the Explorer's New", () => {
     const newButton = await screen.findByRole("button", { name: "New" });
     act(() => newButton.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "New page, folder, file, or project in inbox",
+      "New page, collection, folder, file, or project in inbox",
     );
   });
 });

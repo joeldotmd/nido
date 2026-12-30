@@ -8,7 +8,7 @@ export type ItemKind =
   "page" | "container" | "file" | "reference" | "symlink" | "invalid-reference" | "unsupported";
 
 /** The modes the editor can show an item in. */
-export type ItemMode = "page" | "contents" | "source" | "preview";
+export type ItemMode = "page" | "collection" | "contents" | "source" | "preview";
 
 /** How the Preview mode shows a file. */
 export type PreviewKind = "image" | "svg" | "pdf" | "audio" | "video" | "html" | "text" | "card";
@@ -889,8 +889,8 @@ export type PageRestoreAnswer =
       restored?: { path: string; beside: boolean };
     });
 
-/** What a list's "New" action makes: a Page, a folder, an empty file or a Project. */
-export type NewItemKind = "page" | "folder" | "file" | "project";
+/** What a list's "New" action makes: a Page, a Collection, a folder, an empty file or a Project. */
+export type NewItemKind = "page" | "collection" | "folder" | "file" | "project";
 
 /** The template a new Project starts from. Matches `ProjectSubtype`, which this file can't import. */
 export type NewProjectTemplate = "general" | "software" | "research" | "lightweight";
@@ -911,8 +911,8 @@ export type NewItem = {
   /** The Nest path of the folder it goes in; `.` for the Nest's top. */
   folder: string;
   /**
-   * Item name. For pages and projects, use it as the title and derive the folder name from it. The
-   * default page title is “Untitled”.
+   * Item name. For pages, Collections, and projects, use it as the title and derive the folder name from it. The
+   * default title of a page or Collection is “Untitled”.
    */
   name?: string;
   /** A Project's template; `general` when none is given. Only with `kind: "project"`. */

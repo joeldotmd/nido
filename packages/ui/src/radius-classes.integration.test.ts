@@ -134,42 +134,6 @@ const notFixedYet: Allowed[] = [
     why: "Placeholder for a switch.",
   },
   {
-    file: `${nido}/collection/ChoiceChip.tsx`,
-    found: "rounded-full",
-    why: "Choice chip in a Collection table.",
-  },
-  {
-    file: `${nido}/collection/ChoiceChip.tsx`,
-    found: "ring-1",
-    why: "Outline for a choice missing from the property’s options.",
-  },
-  {
-    file: `${nido}/collection/CellInput.tsx`,
-    found: "ring-2",
-    why: "Ring around the cell being edited.",
-  },
-  {
-    file: `${nido}/collection/EditableCell.tsx`,
-    found: "ring-2",
-    why: "Focus ring on an editable cell.",
-  },
-  {
-    file: `${nido}/collection/NewItemRow.tsx`,
-    found: "ring-2",
-    why: "Focus ring on the last row for adding an item.",
-  },
-  {
-    file: `${nido}/collection/TitleCell.tsx`,
-    found: "ring-1",
-    why: "Outline of the Open button in a title cell.",
-  },
-  {
-    file: `${nido}/collection/TitleCell.tsx`,
-    found: "ring-2",
-    times: 2,
-    why: "Focus rings on the title and Open button in a row.",
-  },
-  {
     file: `${chats}/AgentInstall.tsx`,
     found: "rounded-full",
     why: "Cancel button during agent installation.",

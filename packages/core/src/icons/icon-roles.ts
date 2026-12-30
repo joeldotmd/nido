@@ -242,6 +242,13 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: true,
     group: "viewer",
   },
+  "ui.representation.collection": {
+    title: "Collection representation",
+    keywords: ["collection", "table", "views", "items"],
+    default: { library: "hugeicons", name: "PanelsTopLeftIcon" },
+    hasActiveState: true,
+    group: "viewer",
+  },
   "ui.representation.preview": {
     title: "Preview representation",
     keywords: ["preview", "view", "eye"],
@@ -635,6 +642,34 @@ export const ICON_ROLES = defineIconRoles({
     keywords: ["grid", "tiles", "cards", "layout"],
     default: { library: "hugeicons", name: "GridViewIcon" },
     hasActiveState: true,
+    group: "controls",
+  },
+  "ui.layout.table": {
+    title: "Table layout",
+    keywords: ["table", "rows", "columns", "layout"],
+    default: { library: "hugeicons", name: "PanelsTopLeftIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.layout.board": {
+    title: "Board layout",
+    keywords: ["board", "kanban", "columns", "cards", "layout"],
+    default: { library: "hugeicons", name: "KanbanIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.layout.calendar": {
+    title: "Calendar layout",
+    keywords: ["calendar", "month", "dates", "layout"],
+    default: { library: "hugeicons", name: "Calendar03Icon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.layout.timeline": {
+    title: "Timeline layout",
+    keywords: ["timeline", "dates", "bars", "layout"],
+    default: { library: "hugeicons", name: "ChartNoAxesGanttIcon" },
+    hasActiveState: false,
     group: "controls",
   },
   "ui.layout.list": {

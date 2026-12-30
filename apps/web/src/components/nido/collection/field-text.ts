@@ -74,25 +74,52 @@ export function fieldText(value: FieldValue): string {
 export const isTooLarge = (cut: boolean | undefined, { definition, value }: PageField): boolean =>
   cut === true && (value.kind === "written" || definition === null);
 
+/**
+ * The choices in a multi-choice value: its text items when the list also has empty ones. Null when
+ * it has anything else, which saving these choices would lose or rewrite.
+ */
+function choicesIn(value: FieldValue): string[] | null {
+  if (value.kind === "choices") return value.choices;
+  if (value.kind !== "written") return [];
+  const { written } = value;
+  // Core reads any other text as a choice.
+  if (typeof written === "string" && written.trim() === "") return [];
+  if (!Array.isArray(written)) return null;
+  const choices = new Set<string>();
+  for (const item of written) {
+    if (item === null) continue;
+    if (typeof item !== "string") return null;
+    if (item.trim() !== "") choices.add(item);
+  }
+  return [...choices];
+}
+
+/** The choices a value has, to start picking from. */
+export const choicesOf = (value: FieldValue): string[] =>
+  value.kind === "choice" ? [value.choice] : (choicesIn(value) ?? []);
+
 const isList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((each) => typeof each === "string");
 
 /**
  * For untyped properties, leave objects and lists containing non-text values read-only. The API
- * can't save them.
+ * can't save them. Do the same for a multi-choice value that picking a choice would lose part of.
  */
-export const canBeTyped = (type: FieldType | null, value: FieldValue): boolean =>
-  type !== null ||
-  value.kind !== "written" ||
-  typeof value.written !== "object" ||
-  isList(value.written);
+export const canBeEdited = (type: FieldType | null, value: FieldValue): boolean => {
+  if (value.kind !== "written") return true;
+  if (type === "multi-choice") return choicesIn(value) !== null;
+  return type !== null || typeof value.written !== "object" || isList(value.written);
+};
 
 type ReadText = { value: FrontmatterValue | null } | { problem: string };
 
 /** Show this message when a date is incomplete. */
 export const UNFINISHED_DATE = "Enter a date, such as 2027-01-15.";
 
-/** The dates and times Core writes without quotes, on a day that exists. */
+/**
+ * Match the date and time formats Core writes without quotes. `isDate` also checks that the
+ * calendar day exists.
+ */
 const DATE =
   /^(\d{4}-\d{2}-\d{2})(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?$/u;
 function isDate(text: string): boolean {

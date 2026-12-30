@@ -253,6 +253,7 @@ describe("a row's +", () => {
       expect(rowsOf(menu)).toEqual([
         "[Create]",
         "New page",
+        "New collection",
         "New folder",
         "New file",
         ...(rowsOf(menu).includes("New project") ? ["New project"] : []),
