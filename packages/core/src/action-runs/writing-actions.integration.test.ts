@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { z } from "zod";
-import type { ActionTurn, NestActionContext, WritingContext } from "./context.js";
+import type { UploadFile } from "../content/upload.js";
+import type { ActionTurn, ManyTurnsContext, NestActionContext } from "./context.js";
 import {
   createFileAction,
   createFolderAction,
@@ -12,8 +13,9 @@ import {
   createProjectAction,
   pageFromFileAction,
 } from "./create-actions.js";
-import { runAction, type Action } from "./define-action.js";
+import { ActionInputError, runAction, type Action } from "./define-action.js";
 import { renameAction } from "./rename-action.js";
+import { uploadAction, uploadCheckAction } from "./upload-actions.js";
 
 let folder = "";
 
@@ -26,17 +28,16 @@ afterAll(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-/** Validate the result against the output schema and return it with the action's only turn. */
-async function answer<Input extends z.ZodType, Output extends z.ZodType>(
-  action: Action<
-    Input,
-    Output,
-    NestActionContext & WritingContext<z.output<Output>> & { authority: "local-cli" }
-  >,
+type TestContext = NestActionContext & ManyTurnsContext & { authority: "local-cli" };
+
+async function answers<Input extends z.ZodType, Output extends z.ZodType, More extends object>(
+  action: Action<Input, Output, TestContext & More>,
   input: z.input<Input>,
+  more: More,
 ) {
   const turns: ActionTurn[] = [];
   const result = await runAction(action, input, {
+    ...more,
     folder,
     nestRoot: folder,
     authority: "local-cli",
@@ -46,6 +47,14 @@ async function answer<Input extends z.ZodType, Output extends z.ZodType>(
     },
   });
   expect(action.output.parse(result)).toEqual(result);
+  return { result, turns };
+}
+
+async function answer<Input extends z.ZodType, Output extends z.ZodType>(
+  action: Action<Input, Output, TestContext>,
+  input: z.input<Input>,
+) {
+  const { result, turns } = await answers(action, input, {});
   expect(turns).toHaveLength(1);
   return { result, turn: turns[0]! };
 }
@@ -95,5 +104,58 @@ describe("renaming", () => {
     const { result, turn } = await answer(renameAction, { path: "draft", title: "Final" });
     expect(result).toMatchObject({ path: "final-2", moved: true });
     expect(turn.kind === "alone" && turn.paths()).toEqual(["draft", "final-2"]);
+  });
+});
+
+describe("uploads", () => {
+  async function* sent(...paths: string[]): AsyncGenerator<UploadFile> {
+    for (const path of paths) yield { path, content: new Blob([path]).stream() };
+  }
+
+  test("takes a `receive` turn for the folder and an `alone` turn for the destinations", async () => {
+    await answer(createFolderAction, { folder: ".", name: "drop" });
+    await writeFile(join(folder, "drop/a.txt"), "old");
+    const { result, turns } = await answers(
+      uploadAction,
+      { folder: "drop", choices: { "a.txt": "keep-both" } },
+      { files: sent("a.txt", "photos/b.png") },
+    );
+    expect(result.items).toEqual([
+      { name: "a.txt", path: "drop/a (2).txt", outcome: "kept-both" },
+      { name: "photos", path: "drop/photos", outcome: "created" },
+    ]);
+    const [receive, place] = turns;
+    expect(turns).toHaveLength(2);
+    expect(receive?.kind === "receive" && receive.folder()).toBe("drop");
+    expect(place?.kind === "alone" && place.paths()).toEqual(["drop/a.txt", "drop/photos"]);
+  });
+
+  test("reports name conflicts and suggests available names without taking a turn", async () => {
+    const input = { folder: "drop", items: [{ name: "a.txt", kind: "file" as const }] };
+    const { result, turns } = await answers(uploadCheckAction, input, {});
+    expect(result.clashes).toEqual([
+      { name: "a.txt", existing: "file", keepBothName: "a (3).txt" },
+    ]);
+    expect(turns).toEqual([]);
+  });
+
+  test("rejects an invalid upload plan before requesting a turn or reading any files", async () => {
+    let read = false;
+    let asked = false;
+    async function* files(): AsyncGenerator<UploadFile> {
+      read = true;
+    }
+    const run = runAction(uploadAction, JSON.parse('{"folder": "drop", "choices": {"a": "eat"}}'), {
+      folder,
+      nestRoot: folder,
+      authority: "local-cli",
+      files: files(),
+      inTurn: (_turn, task) => {
+        asked = true;
+        return task();
+      },
+    });
+    expect(await run.catch((error: unknown) => error)).toBeInstanceOf(ActionInputError);
+    expect({ read, asked }).toEqual({ read: false, asked: false });
   });
 });

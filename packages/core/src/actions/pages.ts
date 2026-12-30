@@ -25,7 +25,7 @@ export const PAGE_ACTIONS = [
   // Creating the folder moves `<file>.md` to `<file>/page.md` without changing its text.
   { name: "page from file", ...CREATES, rights: ["create", "move"], turn: "alone" },
   // Uploads write files in the folder and a journal in `.nido`.
-  { name: "upload", ...CREATES, runsIn: "both" },
+  { name: "upload", ...CREATES, runsIn: "both", turn: "receive" },
   { name: "upload check", ...CREATES, changes: false },
   { name: "text edit", ...EDITS },
   // Restore creates a missing page or edits the page if it already exists.

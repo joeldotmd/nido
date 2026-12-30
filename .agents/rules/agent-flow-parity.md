@@ -33,7 +33,7 @@ When you add or change a CLI command, add or update its entry in `apps/cli/src/c
 
 If an action is defined in `packages/core/src/action-runs/`, use `runAction` in every client. The client must build the action context because `runAction` checks only the input. Never let a request set the context's folder, Nest, or home-wide settings directly.
 
-Use `defineWritingAction` for actions that change files. Set `turn` in the action's facts to `together` if it can run alongside other `together` changes in the same Nest. Otherwise, set it to `alone` and supply the paths the action moves or creates. Take one turn for the whole action. Never take a turn inside the Core functions it calls. Each client must supply `inTurn` in the context. The API uses `NestQueue`. CLI commands use `apps/cli/src/nest-turn.ts` and run immediately without waiting.
+Use `defineWritingAction` for actions that change files. Set `turn` in the action's facts to `together` if it can run alongside other `together` changes in the same Nest. Otherwise, set it to `alone` and supply the paths the action moves or creates. Take one turn for the whole action. Never take a turn inside the Core functions it calls. Uploads are the only exception. Use `defineManyTurnsAction` and set `turn` to `receive`. While files arrive, the `receive` turn prevents moves of the destination folder and its ancestors. Saves and other uploads can continue. Take an `alone` turn inside the `receive` turn only to place the files. Each client must supply `inTurn` in the context. The API uses `NestQueue`. CLI commands use `apps/cli/src/nest-turn.ts` and run immediately without waiting.
 
 ## Incremental Proving Slices
 

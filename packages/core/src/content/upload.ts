@@ -51,7 +51,7 @@ const UPLOAD_CHOICES = [
   "cancel",
 ] as const satisfies UploadChoice[];
 
-const uploadPlanSchema = z
+export const uploadPlanSchema = z
   .object({
     /** The folder the upload goes into, Nest-relative; `.` for the Nest's top level. */
     folder: z.string().min(1),

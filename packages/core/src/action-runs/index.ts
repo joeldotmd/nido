@@ -2,6 +2,7 @@ export type {
   ActionContext,
   ActionTurn,
   KeptLists,
+  ManyTurnsContext,
   NestActionContext,
   WritingContext,
 } from "./context.js";
@@ -29,3 +30,4 @@ export { rootsAction } from "./roots-action.js";
 export { searchAction } from "./search-action.js";
 export { searchTextAction, TextQueryError, type TextSearchAnswer } from "./search-text-action.js";
 export { treeAction } from "./tree-action.js";
+export { uploadAction, uploadCheckAction } from "./upload-actions.js";

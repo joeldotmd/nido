@@ -42,8 +42,15 @@ export type ActionContext = {
 
 export type NestActionContext = ActionContext & { nestRoot: string };
 
-/** Call `paths` on every queue scan. It returns paths relative to the context's `folder`. */
-export type ActionTurn = { kind: "together" } | { kind: "alone"; paths: () => readonly string[] };
+/**
+ * Paths can change while a turn waits. Call `paths()` or `folder()` on every queue scan.
+ * Both return paths relative to the context's `folder`. During a `receive` turn, nothing
+ * may move the upload's destination folder or any folder above it.
+ */
+export type ActionTurn =
+  | { kind: "together" }
+  | { kind: "alone"; paths: () => readonly string[] }
+  | { kind: "receive"; folder: () => string };
 
 export type WritingContext<Answer> = ActionContext & {
   /** When the turn starts, run `task` once and return its result. */
@@ -52,6 +59,12 @@ export type WritingContext<Answer> = ActionContext & {
   naming?: PageNaming;
   /** Resolve the item's current path in case it moved while the action waited. */
   currentPath?: (path: string) => string;
+};
+
+/** Each turn in the same action can return a different type of result. */
+export type ManyTurnsContext = Omit<WritingContext<never>, "inTurn"> & {
+  /** When the turn starts, run `task` once and return its result. */
+  inTurn: <Result>(turn: ActionTurn, task: () => Promise<Result>) => Promise<Result>;
 };
 
 export function currentPath(

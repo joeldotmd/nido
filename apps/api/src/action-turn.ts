@@ -8,5 +8,12 @@ export function takeTurn<T>(
   turn: ActionTurn,
   task: () => Promise<T>,
 ): Promise<T> {
-  return turn.kind === "alone" ? queue.run(nestId, task, turn.paths) : queue.share(nestId, task);
+  switch (turn.kind) {
+    case "alone":
+      return queue.run(nestId, task, turn.paths);
+    case "receive":
+      return queue.stage(nestId, turn.folder, task);
+    case "together":
+      return queue.share(nestId, task);
+  }
 }
