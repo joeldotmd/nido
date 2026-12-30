@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, statfs } from "node:fs/promises";
+import { totalmem } from "node:os";
 import path from "node:path";
 import { chatsStatePlaces } from "@nido/core";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import type {
   SpeechInstallEvent,
   SpeechInstallFailureReason,
 } from "../../contract";
-import { bunInstall, type BunInstallFailure } from "../process/bun-install";
+import { bunInstall, folderSize, type BunInstallFailure } from "../process/bun-install";
 import { inOrder, readJsonFile, writeTextFile } from "../thread-state/files";
 import { ChatsRequestError } from "../threads/request-error";
 import { speechModels, voiceDetector, type SpeechCatalog, type SpeechFile } from "./catalog";
@@ -36,6 +37,8 @@ const downloadPrefix = ".download-";
 const keepDownloadMs = 7 * 24 * 60 * 60_000;
 
 export type SpeechInstallsOptions = {
+  /** Total physical memory in bytes, regardless of how much is free. */
+  totalMemory?: () => number;
   /** The Chats state folder, from `chatsStateFolder`. */
   stateFolder: string;
   /** Stops the process before deleting files for the model it has loaded. */
@@ -72,6 +75,7 @@ export class SpeechInstalls {
   readonly #places;
   readonly #running = new Map<string, Running>();
   readonly #followers = new Set<Follower>();
+  readonly #sizes = new Map<string, Promise<number>>();
   /** Serialize installs and removals because they share the runtime folder. */
   #changes: Promise<unknown> = Promise.resolve();
   /** Keep partial downloads on shutdown. Discard them when the user cancels. */
@@ -88,7 +92,8 @@ export class SpeechInstalls {
 
   /** Reads install status from local state without contacting the registry. */
   async answer(): Promise<SpeechAnswer> {
-    const hasRuntime = await isFolder(this.#places.runtime(this.#runtime.version));
+    const memory = (this.options.totalMemory ?? totalmem)();
+    const hasRuntime = await isFolder(this.#runtimeFolder());
     const models = await Promise.all(
       Object.entries(this.#models).map(async ([id, entry]) => {
         // Check active installs first so a model that finishes during the folder check still
@@ -96,6 +101,9 @@ export class SpeechInstalls {
         const installing = this.#running.has(id);
         const installed = await isFolder(this.#places.model(id));
         const { name, maker, license, credit, languages } = entry;
+        const ready = !installing && installed && hasRuntime;
+        const folders = ready ? [this.#places.model(id), this.#runtimeFolder()] : [];
+        const sizes = await Promise.all(folders.map((folder) => this.#sizeOnDisk(folder)));
         return {
           id,
           name,
@@ -107,16 +115,20 @@ export class SpeechInstalls {
             this.#modelBytes(id) -
             (await this.#downloadedBytes(id)) +
             (hasRuntime ? 0 : this.#runtime.bytes),
+          installedBytes: ready ? sizes.reduce((total, size) => total + size, 0) : null,
           state: installing
             ? ("installing" as const)
-            : installed && hasRuntime
+            : ready
               ? ("installed" as const)
               : ("not-installed" as const),
         };
       }),
     );
     const inUse = (await this.inUse())?.id ?? null;
-    return { supported: this.#platform !== null, inUse, models };
+    // Keep Remove available even if no model fits in memory.
+    const fits = Object.values(this.#models).some(({ memoryBytes }) => memoryBytes <= memory);
+    const installed = models.some(({ state }) => state === "installed");
+    return { supported: this.#platform !== null && (fits || installed), inUse, models };
   }
 
   /** Returns the active model or null if none is available. */
@@ -141,12 +153,13 @@ export class SpeechInstalls {
   }
 
   /**
-   * Starts a background install unless the model is installed or already downloading. Use
-   * `follow` to track progress.
+   * Checks platform and memory requirements before skipping an installed or downloading model.
+   * Use `follow` to track a new install.
    */
   async install(id: string): Promise<void> {
-    this.#entry(id);
-    if (this.#platform === null) {
+    const { memoryBytes } = this.#entry(id);
+    const memory = (this.options.totalMemory ?? totalmem)();
+    if (this.#platform === null || memoryBytes > memory) {
       throw new ChatsRequestError("speech-not-supported", "Dictation isn't supported.");
     }
     if (this.#running.has(id) || (await this.installed(id))) return;
@@ -168,6 +181,7 @@ export class SpeechInstalls {
     const stop = new AbortController();
     const end = (value: SpeechInstallEnd) => {
       this.#running.delete(id);
+      this.#sizes.clear();
       this.#send({ ...base(), type: "install-ended", end: value });
     };
     const ended = this.#inTurn(() =>
@@ -202,7 +216,17 @@ export class SpeechInstalls {
         inUse: inUse === id ? (left[0] ?? null) : inUse,
         decodes,
       }));
+      this.#sizes.clear();
+      this.#send({ type: "removed", modelId: id });
     });
+  }
+
+  /** Share each folder scan until an install ends or a model is removed. */
+  #sizeOnDisk(folder: string): Promise<number> {
+    const known = this.#sizes.get(folder) ?? folderSize(folder);
+    this.#sizes.set(folder, known);
+    known.catch(() => this.#sizes.delete(folder));
+    return known;
   }
 
   /** Keeps the latest 20 timings for this model across dictations. */
@@ -216,7 +240,7 @@ export class SpeechInstalls {
     });
   }
 
-  /** Replays the latest event for each active install, then reports progress and outcomes. */
+  /** Replays each active install’s latest event, then reports progress, outcomes, and removals. */
   follow(follower: Follower): () => void {
     for (const { latest } of this.#running.values()) follower(latest);
     this.#followers.add(follower);
@@ -393,7 +417,7 @@ export class SpeechInstalls {
    * Treating an unreadable state.json as empty could clear the model in use
    * after a single failed read. Only a completed install can replace it.
    * If state.json stays unreadable, remove the model and install it again.
-   * Installing an already installed model does nothing.
+   * Requesting the same model again won’t repair the state file.
    */
   async #changeState(
     change: (state: SavedState) => SavedState | null | Promise<SavedState | null>,

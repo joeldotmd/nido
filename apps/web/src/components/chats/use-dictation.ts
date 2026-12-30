@@ -1,9 +1,10 @@
 import { Dictation, microphoneProblem, openMicrophone } from "@nido/chats/client";
 import { isDictatedText, isDictationStarted } from "@nido/chats/contract/guards";
 import type { BoxDictation } from "@nido/chats/screens";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { apiSend, apiSendBytes } from "@/api/api-client";
-import { useSpeech } from "@/api/chats-queries";
+import { speechModel, useSpeech } from "@/api/chats-queries";
+import { useSpeechInstallActions, useSpeechInstallProgress } from "@/api/speech-installs";
 import type { useDraft } from "./use-draft";
 
 const dictations = "/v1/chats/speech/dictations";
@@ -48,7 +49,15 @@ function createDictation({ appendWords, saveWith }: Draft) {
 
 /** Keep the controls available until dictation ends even if the model list changes. */
 export function useDictation({ appendWords, saveWith }: Draft): BoxDictation | null {
-  const installed = useSpeech().data?.inUse != null;
+  const speech = useSpeech().data;
+  const installed = speech?.inUse != null;
+  const model = speech?.supported ? speechModel(speech) : null;
+  const progressOf = useSpeechInstallProgress();
+  const progress = model ? progressOf(model.id) : null;
+  const installs = useSpeechInstallActions();
+  const [installOpen, setInstallOpen] = useState(false);
+  // Close the card once dictation works and the ready message has cleared.
+  if (installOpen && installed && progress?.kind === "none") setInstallOpen(false);
   const { dictation, subscribe, ...actions } = useMemo(
     () => createDictation({ appendWords, saveWith }),
     [appendWords, saveWith],
@@ -58,5 +67,23 @@ export function useDictation({ appendWords, saveWith }: Draft): BoxDictation | n
     // When the chat closes or the tab changes, stop the mic and keep the last words.
     return () => void dictation.stop();
   }, [dictation]);
-  return installed || state.phase !== "idle" ? { state, ...actions } : null;
+  if (!installed && model === null && state.phase === "idle") return null;
+  return {
+    state,
+    ...actions,
+    start: () => {
+      // Show any microphone problem the page can detect before offering a large download.
+      if (installed || microphoneProblem() !== null) actions.start();
+      else setInstallOpen((open) => !open);
+    },
+    install:
+      installOpen && model && progress
+        ? {
+            model,
+            progress,
+            onInstall: () => installs.install(model),
+            onCancel: () => installs.cancel(model.id),
+          }
+        : null,
+  };
 }

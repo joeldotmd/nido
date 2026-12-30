@@ -8,6 +8,12 @@ export { useChatStream } from "./use-chat-stream";
 export { JumpToLatest } from "./JumpToLatest";
 export { MessageBox } from "./MessageBox";
 export type { BoxDictation } from "./Dictation";
+export {
+  ignoreHeldEnter,
+  useDoubleClickGuard,
+  useSpeechInstallView,
+  type DictationInstall,
+} from "./DictationInstall";
 export { AgentMenu, agentUnready } from "./AgentMenu";
 export {
   AgentIcon,
@@ -17,6 +23,7 @@ export {
   InstallRow,
   type AgentLogoFiles,
   type InstallableAgent,
+  LineCount,
 } from "./AgentInstall";
 export { ModeMenu } from "./ModeMenu";
 export { FolderChip, folderName } from "./FolderChip";
