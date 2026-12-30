@@ -35,7 +35,7 @@ import { PanelViewsBar } from "./PanelViewsBar";
 import { PanelTabs } from "./PanelTabs";
 import { heldTabIcons, SidePanelRouter, useShownHeldTab } from "./held-tabs";
 import { openInPanel as openThroughRouter } from "./open-item";
-import { PanelPage, withoutBase } from "./PanelPage";
+import { PanelPage, switchPanelHistories, withoutBase } from "./PanelPage";
 import { PanelMaximizeContext } from "./panel-maximize";
 import { PanelToggle } from "./PanelToggle";
 import { TabHoldTip } from "./TabHoldTip";
@@ -85,7 +85,8 @@ import { ListViews, ListViewsHeader, useListFilters } from "./ListViews";
  * remembered width, or over it from the right edge where the sidebar opens over it; Maximize hides
  * it like the sidebar. Details starts on the right and opens wherever you move it. From 640px up,
  * “Move to…” moves a view between side panels or a tab from the main panel to
- * either side panel and back. There it has its own tab row, Back and Forward, and an icon under
+ * either side panel and back. “Switch panels” swaps the two side panels.
+ * In a side panel, a tab has its own tab row, Back and Forward, and an icon under
  * the bar's views; picking a view shows the view, with the tab waiting behind its icon, and the
  * panel goes back to its view once the tab closes or moves out. Both side panels hold tabs the same
  * way. A new tab opened from a held tab's page opens in the main panel, and a panel over the page
@@ -108,7 +109,14 @@ export function WorkspaceShell({
   const queryClient = useQueryClient();
   const { href } = useLocation();
   const sidebarBeside = useMediaQuery(SIDEBAR_BESIDE_PAGE);
-  const { left: leftPanel, right: rightPanel, picked, pick, unpick } = useSidePanels(sidebarBeside);
+  const {
+    left: leftPanel,
+    right: rightPanel,
+    picked,
+    pick,
+    unpick,
+    switchSides,
+  } = useSidePanels(sidebarBeside);
   const { setOpen: setRightOpen, close: closeRight } = rightPanel;
   const { setOpen: setLeftOpen, close: closeLeft } = leftPanel;
   // The lists' filters outlive them, while a tab the left panel holds shows in their place.
@@ -571,9 +579,9 @@ export function WorkspaceShell({
   // After a move, focus goes to the moved tab in its new row, once it can take it: over the page,
   // the main panel can't until the side panel has closed. The tab's menu leaves focus alone.
   // Focus follows a moved view to its icon in the new bar.
-  const [movedFocus, setMovedFocus] = useState<{ key: string } | { view: PanelViewId } | null>(
-    null,
-  );
+  const [movedFocus, setMovedFocus] = useState<
+    { key: string } | { view: PanelViewId; panelClosed?: boolean } | null
+  >(null);
   const movedFromBar = useRef(false);
   const movedTabElement = useRef<() => HTMLElement | null>(() => null);
   movedTabElement.current = () => {
@@ -581,7 +589,7 @@ export function WorkspaceShell({
     if ("view" in movedFocus) {
       // When the panel overlays the page, focus the icon in the dialog. The same icon also appears
       // on the bar underneath.
-      const panel = sidebarBeside ? "" : '[role="dialog"] ';
+      const panel = sidebarBeside || movedFocus.panelClosed ? "" : '[role="dialog"] ';
       return document.querySelector<HTMLElement>(`${panel}[data-context="${movedFocus.view}"]`);
     }
     const moved = tabsNow.current.find((tab) => tab.key === movedFocus.key);
@@ -671,6 +679,22 @@ export function WorkspaceShell({
     if (!sidebarBeside) (from === "left" ? closeLeft : closeRight)();
     (panel === "left" ? setLeftOpen : setRightOpen)(true);
     setMovedFocus({ view });
+  };
+  const switchPanels = (view: PanelViewId) => {
+    const from = panelOfView(panelLayout, view);
+    setPanelLayout({ left: panelLayout.right, right: panelLayout.left });
+    switchPanelHistories(nest.id);
+    for (const tab of leftHeld) moveTab(tab.key, "right");
+    for (const tab of rightHeld) moveTab(tab.key, "left");
+    setLeftTabId(rightTabId);
+    setRightTabId(leftTabId);
+    switchSides();
+    if (maximized !== null) restore();
+    setMovedFocus({ view, panelClosed: !sides[from].shown });
+    // Alternate the trailing non-breaking space so screen readers announce consecutive switches.
+    setTabStatus((status) =>
+      status === "Panels switched" ? `${status}\u00a0` : "Panels switched",
+    );
   };
   openInPanelRef.current = (target, address, panel, newTab, given, found) => {
     const href = withoutBase(router.basepath, address);
@@ -971,6 +995,7 @@ export function WorkspaceShell({
         layout={panelLayout}
         onLayoutChange={setPanelLayout}
         onMoveTo={phone ? undefined : moveViewTo}
+        onSwitchPanels={phone ? undefined : switchPanels}
         current={closed ? null : view}
         onChoose={(chosen) => {
           if (!closed && !shownTab && chosen === view) {
