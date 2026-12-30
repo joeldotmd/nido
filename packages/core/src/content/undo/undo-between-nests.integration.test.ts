@@ -108,7 +108,7 @@ async function expectSameRecord(result: UndoResult) {
 
 const sender = { kind: "browser", session: "a-session", browser: "Safari on iPhone" } as const;
 
-/** The saved undo, transfer, trash or restore record with this ID. */
+/** Read the audit record from disk so we can check what each Nest saved. */
 const saved = async (nest: string, folder: string, id: string | undefined): Promise<unknown> =>
   JSON.parse(await text(nest, `.nido/audit/${folder}/${id}.json`));
 
@@ -256,7 +256,7 @@ describe("undoing a move between Nests", () => {
 
     const undone = await undo(work, id);
     expect(undone.steps).toMatchObject([{ fromNestName: "Work", toNestName: "Personal" }]);
-    // The undo's move started after the rename.
+    // Redo uses the names recorded when undo moved the item back, after the rename.
     const redone = await undo(personal, undone.id);
     expect(redone.steps).toMatchObject([{ fromNestName: "New Personal", toNestName: "New Work" }]);
   });
@@ -383,7 +383,8 @@ describe("recovering an undo between Nests", () => {
       expect(recovered?.steps.map((step) => step.action)).toEqual(["move", "restore"]);
       const names = { fromNestName: "Work", toNestName: "Personal" };
       expect(recovered?.steps[0]).toMatchObject(names);
-      // Recovery finishes a move that got past its copy, and runs one that rolled back again.
+      // If removal had started, recovery finishes the move with the original sender.
+      // If the copy rolled back, recovery starts a new move without a sender.
       const byBrowser = { authority: "local-api", sender };
       const byRecovery = { authority: "local-cli", sender: null };
       for (const nest of [personal, work]) {

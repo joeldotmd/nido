@@ -72,14 +72,14 @@ export const UndoStepSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("retitle"), id: IdSchema, path: z.string() }),
 ]) satisfies z.ZodType<UndoStep>;
 
+const JournalNestSchema = z.object({ id: IdSchema, name: z.string() });
+
 /**
  * An undo while it runs, `.nido/transactions/undos/<id>.json`: the actions it planned and those
  * done, one step each, in order. It's removed once the undo is done. One left behind is an undo
  * that stopped partway; `recoverUndo` runs what's left. `pendingTransferId` names a move it ran
  * that stopped, which recovery finishes first.
  */
-const JournalNestSchema = z.object({ id: IdSchema, name: z.string() });
-
 export const UndoJournalSchema = z.object({
   schema: z.literal("nido.undo-transaction.v1"),
   id: IdSchema,
@@ -91,7 +91,7 @@ export const UndoJournalSchema = z.object({
   actions: z.array(UndoActionSchema),
   done: z.array(UndoStepSchema),
   pendingTransferId: IdSchema.nullable(),
-  /** For a move between Nests: the Nest where undo started and the other one. */
+  /** `here` is where undo started. Recovery uses both names as recorded for the move. */
   nests: z.object({ here: JournalNestSchema, other: JournalNestSchema }).nullable().default(null),
   runner: ChangeRunnerSchema,
 });

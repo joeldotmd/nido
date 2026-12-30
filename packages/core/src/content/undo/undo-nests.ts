@@ -69,8 +69,9 @@ async function otherNestOf(nestRoot: string, change: Change | MovedOut): Promise
 }
 
 /**
- * This Nest's name when the move started, from the other Nest's record of it. Both Nests then
- * print the same names, even if this one was renamed since.
+ * The other Nest recorded this Nest's name when the move started. Use that name so undo
+ * shows the same names from either Nest after a rename. Fall back to the current name
+ * if we can't find a matching record.
  */
 async function ownNameInMove(
   otherRoot: string,
