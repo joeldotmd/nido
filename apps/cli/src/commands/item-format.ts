@@ -1,4 +1,9 @@
-import type { ItemSummary, NameSearchResult, PageGroup } from "@nido/core";
+import {
+  DEFAULT_MAX_ENTRIES,
+  type ItemSummary,
+  type NameSearchResult,
+  type PageGroup,
+} from "@nido/core";
 import {
   characterWidth,
   dimmedIfHidden,
@@ -100,16 +105,33 @@ export function formatPageGroups(
   ]);
 }
 
-/** Name search results, best matches first, with a note when there were more. */
+type SearchResult = NameSearchResult & { unreadable?: number; stopped?: boolean };
+
+function searchNotes({ items, truncated, unreadable = 0, stopped }: SearchResult): string[] {
+  const notes: string[] = [];
+  if (truncated) notes.push(`Showing the first ${items.length} matches`);
+  if (unreadable > 0) {
+    notes.push(`${unreadable} ${unreadable === 1 ? "folder" : "folders"} couldn't be read.`);
+  }
+  if (stopped) {
+    const limit = DEFAULT_MAX_ENTRIES.toLocaleString("en-US");
+    notes.push(
+      `Search stopped after checking ${limit} files and folders. Some matches may be missing.`,
+    );
+  }
+  return notes;
+}
+
 export function formatNameSearch(
-  result: NameSearchResult,
+  result: SearchResult,
   iconMode: CliIconMode = "auto",
   platform: CliPlatform = process.platform,
 ): string[] {
-  if (result.items.length === 0) return ["No matches."];
   const icons = getCliIcons(iconMode);
-  const lines = itemRows(result.items, columnWidths(result.items, icons), icons, platform);
-  if (result.truncated)
-    lines.push("", secondary(`Showing the first ${result.items.length} matches`));
-  return lines;
+  const lines =
+    result.items.length === 0
+      ? ["No matches."]
+      : itemRows(result.items, columnWidths(result.items, icons), icons, platform);
+  const notes = searchNotes(result);
+  return notes.length === 0 ? lines : [...lines, "", ...notes.map(secondary)];
 }

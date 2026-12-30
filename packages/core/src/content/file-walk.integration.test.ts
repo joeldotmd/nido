@@ -102,11 +102,15 @@ describe("listing files and folders", () => {
     const found = await walk({ hidden: { ...SHOWING, showHidden: true }, fs: noting(read) });
     expect(paths(found)).toEqual(["plan.md"]);
     expect(read).toEqual([""]);
-    await expect(walk({}, ".nido")).rejects.toMatchObject({ code: "not-traversable" });
-    await expect(walk({}, ".git/refs")).rejects.toMatchObject({ code: "not-traversable" });
+    const refusal = {
+      code: "not-traversable",
+      message: "Unable to search inside `.git` or `.nido`. Choose another folder.",
+    };
+    await expect(walk({}, ".nido")).rejects.toMatchObject(refusal);
+    await expect(walk({}, ".git/refs")).rejects.toMatchObject(refusal);
     await expect(
       walkFiles(join(root, ".git", "refs"), ".", { hidden: SHOWING }),
-    ).rejects.toMatchObject({ code: "not-traversable" });
+    ).rejects.toMatchObject(refusal);
   });
 
   test("lists symlinks without following them", async () => {
@@ -132,7 +136,10 @@ describe("listing files and folders", () => {
     await write("plan.md");
     await expect(walk({}, "..")).rejects.toMatchObject({ code: "outside-root" });
     await expect(walk({}, "gone")).rejects.toMatchObject({ code: "not-found" });
-    await expect(walk({}, "plan.md")).rejects.toMatchObject({ code: "not-traversable" });
+    await expect(walk({}, "plan.md")).rejects.toMatchObject({
+      code: "not-traversable",
+      message: "Unable to search `plan.md`. Choose a folder outside `.git` and `.nido`.",
+    });
   });
 
   test("counts unreadable subfolders but fails on an unreadable root or I/O error", async () => {

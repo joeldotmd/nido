@@ -15,6 +15,38 @@ export type PathPattern =
   | { status: "ready"; matches: (path: string) => boolean }
   | { status: "invalid"; problem: PatternProblem };
 
+function patternProblemMessage(pattern: string, problem: PatternProblem): string {
+  const because = (reason: string) => `Unable to use pattern \`${pattern}\`: ${reason}.`;
+  switch (problem) {
+    case "empty":
+      return "Unable to use an empty pattern.";
+    case "leading-slash":
+      return because("remove the first `/`");
+    case "leading-exclamation-mark":
+      return because("remove the first `!`");
+    case "trailing-slash":
+      return because("remove the last `/`");
+    case "backslash":
+      return because("replace `\\` with `/`");
+    case "parent-folder":
+      return because("remove `../`");
+    case "unclosed-bracket":
+      return because('it has a "[" without its "]"');
+    case "unclosed-brace":
+      return because('it has a "{" without its "}"');
+  }
+}
+
+export class PathPatternError extends Error {
+  readonly problem: PatternProblem;
+
+  constructor(pattern: string, problem: PatternProblem) {
+    super(patternProblemMessage(pattern, problem));
+    this.name = "PathPatternError";
+    this.problem = problem;
+  }
+}
+
 function patternProblem(pattern: string): PatternProblem | null {
   if (pattern === "") return "empty";
   if (pattern.startsWith("/")) return "leading-slash";

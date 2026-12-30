@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { z } from "zod";
 import { refreshNestCatalog } from "../content/catalog.js";
 import { moveToTrash } from "../content/trash.js";
+import { PathPatternError } from "../content/path-pattern.js";
 import { ContentInspectError, type ContentTreeEvent } from "../content/types.js";
 import { buildSampleHome } from "../testing/sample-home.js";
 import { createId } from "../utils/id.js";
@@ -105,7 +106,61 @@ describe("action answers match their schemas", () => {
   });
 });
 
+describe("find", () => {
+  const problemsOf = async (input: z.input<typeof findAction.input>, folder?: string) => {
+    const search = runAction(findAction, input, folder === undefined ? context : { folder });
+    const error = await search.catch((caught: unknown) => caught);
+    if (!(error instanceof ActionInputError)) throw error;
+    return error.problems.map(({ field }) => field);
+  };
+
+  test("ignores case in patterns unless caseSensitive is true", async () => {
+    const paths = async (input: z.input<typeof findAction.input>) =>
+      (await answer(findAction, input)).items.map(({ path }) => path);
+    expect(await paths({ pattern: "INBOX/*.LOG" })).toEqual(["inbox/notes.log"]);
+    expect(await paths({ pattern: "INBOX/*.LOG", caseSensitive: true })).toEqual([]);
+    const refused = runAction(findAction, { pattern: "" }, context);
+    expect(await refused.catch((caught: unknown) => caught)).toEqual(
+      new PathPatternError("", "empty"),
+    );
+  });
+
+  test("returns folder-relative paths and no item IDs outside a Nest", async () => {
+    const folder = join(context.folder, "inbox");
+    const result = await runAction(findAction, { name: "notes" }, { folder });
+    expect(findAction.output.parse(result)).toEqual(result);
+    expect(result).toMatchObject({ truncated: false, unreadable: 0, stopped: false });
+    expect(result.items).toMatchObject([{ path: "notes.log", id: null }]);
+  });
+
+  test("requires a name or pattern and rejects incompatible filters", async () => {
+    expect(await problemsOf({})).toEqual([""]);
+    expect(await problemsOf({ name: "a", pattern: "*" })).toEqual([""]);
+    expect(await problemsOf({ name: "a", caseSensitive: true })).toEqual(["caseSensitive"]);
+    expect(await problemsOf({ pattern: "*", canContain: true })).toEqual(["canContain"]);
+    expect(await problemsOf({ name: "a", pagesOnly: true, outside: "b" }, dir)).toEqual([
+      "pagesOnly",
+      "outside",
+    ]);
+  });
+});
+
 describe("read", () => {
+  test("reads lines from pages and trashed files and rejects reversed ranges", async () => {
+    expect(await answer(readAction, { path: "resources/samples/sample.png", endLine: 2 })).toEqual(
+      expect.objectContaining({ kind: "binary" }),
+    );
+    const trashed = await answer(readAction, { path: "inbox/draft.txt", startLine: 1 });
+    expect(trashed).toMatchObject({ kind: "text", path: "inbox/draft.txt", text: "second\n" });
+    expect(trashed.trash?.path).toBe("inbox/draft.txt");
+
+    const page = { path: "areas/health", startLine: 1, endLine: 1 };
+    expect(await answer(readAction, page)).toMatchObject({ path: "areas/health/page.md" });
+
+    const backwards = runAction(readAction, { ...page, startLine: 2 }, context);
+    expect(await backwards.catch((caught: unknown) => caught)).toBeInstanceOf(ActionInputError);
+  });
+
   test("looks in the trash only with the Nest's top folder", async () => {
     const input = { path: "inbox/draft.txt" };
     const trashed = await answer(readAction, input);

@@ -14,6 +14,10 @@ export function usageErrorMessage(
   argv: readonly string[],
   takenBy: (option: string) => string[] = () => [],
 ): string {
+  // The shell may expand an unquoted pattern into several arguments.
+  if (command === "find" && message.startsWith("Unused args: ")) {
+    return 'Enter one name. Put patterns in quotes: `nido find "*.md"`.';
+  }
   // cac types the matched command's name as optional.
   const typed = command ? `nido ${command}` : "nido";
   return `Unable to run \`${typed}\`: ${usageProblem(message, argv, takenBy)}. Run \`${typed} --help\` to see how to use it.`;
