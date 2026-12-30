@@ -3,6 +3,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { z } from "zod";
+import type { PageEdit } from "../content/content-contract.js";
+import { mdastParser } from "../content/markdown/mdast-parser.js";
+import { textRevision } from "../content/page-edit/text-revision.js";
 import type { UploadFile } from "../content/upload.js";
 import type { ActionTurn, ManyTurnsContext, NestActionContext } from "./context.js";
 import {
@@ -15,6 +18,7 @@ import {
 } from "./create-actions.js";
 import { ActionInputError, runAction, type Action } from "./define-action.js";
 import { renameAction } from "./rename-action.js";
+import { textEditAction } from "./text-actions.js";
 import { uploadAction, uploadCheckAction } from "./upload-actions.js";
 
 let folder = "";
@@ -157,5 +161,48 @@ describe("uploads", () => {
     });
     expect(await run.catch((error: unknown) => error)).toBeInstanceOf(ActionInputError);
     expect({ read, asked }).toEqual({ read: false, asked: false });
+  });
+});
+
+describe("page text", () => {
+  const retype = (index: number, value: string): PageEdit => ({
+    parent: null,
+    from: index,
+    to: index + 1,
+    blocks: [
+      {
+        kind: "new",
+        data: { type: "paragraph", inline: [{ type: "text", value }] },
+        continues: `b${index}`,
+        children: [],
+      },
+    ],
+  });
+  const revision = textRevision("one\n\ntwo\n", false);
+
+  test("saves edits in one `together` turn and reports what changed", async () => {
+    const input = { path: "plan.md", id: "plan", revision };
+    const more = { parser: mdastParser };
+    const edit = (blockEdits: PageEdit[], startText?: string) =>
+      answers(textEditAction, { ...input, blockEdits, startText }, more);
+    await writeFile(join(folder, "plan.md"), "one\n\ntwo\n");
+    const { result, turns } = await edit([retype(1, "TWO")]);
+    expect(result).toMatchObject({ status: "saved", path: "plan.md" });
+    expect(await readFile(join(folder, "plan.md"), "utf8")).toBe("one\n\nTWO\n");
+    expect(turns).toEqual([{ kind: "together" }]);
+
+    expect((await edit([retype(0, "ONE")])).result).toEqual({ status: "send-start-text" });
+    const merged = await edit([retype(0, "ONE")], "one\n\ntwo\n");
+    expect(merged.result).toMatchObject({ status: "saved", report: { fromOutside: true } });
+    expect(merged.result).toHaveProperty("own.revision");
+    expect(await readFile(join(folder, "plan.md"), "utf8")).toBe("ONE\n\nTWO\n");
+    const refused = await edit([retype(9, "nine")], "one\n\ntwo\n");
+    expect(refused.result).toMatchObject({ status: "refused", refused: [{ edit: 0 }] });
+    const nowhere = await answers(
+      textEditAction,
+      { ...input, blockEdits: [] },
+      { ...more, findPage: async () => null },
+    );
+    expect(nowhere.result).toEqual({ status: "not-found" });
   });
 });

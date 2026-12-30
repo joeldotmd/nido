@@ -27,7 +27,7 @@ export const PAGE_ACTIONS = [
   // Uploads write files in the folder and a journal in `.nido`.
   { name: "upload", ...CREATES, runsIn: "both", turn: "receive" },
   { name: "upload check", ...CREATES, changes: false },
-  { name: "text edit", ...EDITS },
+  { name: "text edit", ...EDITS, turn: "together" },
   // Restore creates a missing page or edits the page if it already exists.
   { name: "text restore", ...EDITS, rights: ["create", "edit"] },
   // Moving blocks edits both pages and can also update links on other pages.
