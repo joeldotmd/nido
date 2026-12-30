@@ -1,45 +1,48 @@
 import type { FieldDefinition } from "@nido/core/fields-contract";
+import { UiIcon } from "@nido/ui";
 import { cn } from "@/lib/utils";
-
-/** The colors a choice can have, by the name its Collection saves. */
-const TINTS: ReadonlyMap<string, string> = new Map([
-  ["gray", "bg-tint-gray text-tint-gray-foreground"],
-  ["brown", "bg-tint-brown text-tint-brown-foreground"],
-  ["orange", "bg-tint-orange text-tint-orange-foreground"],
-  ["yellow", "bg-tint-yellow text-tint-yellow-foreground"],
-  ["green", "bg-tint-green text-tint-green-foreground"],
-  ["blue", "bg-tint-blue text-tint-blue-foreground"],
-  ["purple", "bg-tint-purple text-tint-purple-foreground"],
-  ["pink", "bg-tint-pink text-tint-pink-foreground"],
-  ["red", "bg-tint-red text-tint-red-foreground"],
-]);
-const GRAY = "bg-tint-gray text-tint-gray-foreground";
+import { choiceTint } from "./choice-colors";
 
 /**
  * A choice in its color, gray when it has none. A status has a dot before its name. A choice its
- * property doesn't list, as one written in another app, is outlined.
+ * property doesn't list, as one written in another app, is outlined; `asNew` shows it as it will be
+ * once added. With `onRemove`, it ends in a × that takes it out.
  */
 export function ChoiceChip({
   name,
   definition,
+  asNew = false,
+  onRemove,
 }: {
   name: string;
-  definition: FieldDefinition | null;
+  definition: Pick<FieldDefinition, "type" | "choices"> | null;
+  asNew?: boolean;
+  onRemove?(): void;
 }) {
   const choice = definition?.choices.find((known) => known.name === name);
   return (
     <span
       className={cn(
-        "text-ui-sm inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px leading-5",
-        choice === undefined
-          ? "text-foreground ring-border ring-1 ring-inset"
-          : (TINTS.get(choice.color ?? "gray") ?? GRAY),
+        "text-ui-sm rounded-chip inline-flex max-w-full min-w-0 shrink-0 items-center gap-1.5 px-2 py-px leading-5",
+        choice === undefined && !asNew
+          ? "text-foreground ring-border ring-(length:--control-border-width) ring-inset"
+          : choiceTint(choice?.color ?? null),
       )}
     >
       {definition?.type === "status" ? (
-        <span aria-hidden="true" className="size-[7px] rounded-full bg-current" />
+        <span aria-hidden="true" className="size-[7px] shrink-0 rounded-full bg-current" />
       ) : null}
-      {name}
+      <span className="truncate">{name}</span>
+      {onRemove ? (
+        <button
+          type="button"
+          aria-label={`Deselect ${name}`}
+          className="focus-visible:ring-ring rounded-icon-button-sm -mr-1 flex p-0.5 outline-none focus-visible:ring-(length:--focus-ring-width)"
+          onClick={onRemove}
+        >
+          <UiIcon icon="ui.action.close" size={12} keepSize />
+        </button>
+      ) : null}
     </span>
   );
 }

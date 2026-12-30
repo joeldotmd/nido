@@ -413,8 +413,9 @@ export const SearchProjectsNoMatches: Story = {
 };
 
 /**
- * "New", the "+" beside "Search files", opens a menu of Page, Folder, File and Project. Folder and
- * File each open a name field first among the items of the folder it goes in, the Nest's top here.
+ * "New", the "+" beside "Search files", opens a menu of Page, Collection, Folder, File and
+ * Project. Folder and File each open a name field first among the items of the folder it goes in,
+ * the Nest's top here.
  * A name ending in / makes a folder either way.
  */
 export const NewFolderOrFile: Story = {
@@ -429,7 +430,7 @@ export const NewFolderOrFile: Story = {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Page", "Folder", "File", "Project"]);
+    ).toEqual(["Page", "Collection", "Folder", "File", "Project"]);
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Folder" }));
     const field = canvas.getByRole("textbox", { name: "Name" });
     await waitFor(() => expect(field).toHaveFocus());
@@ -571,7 +572,7 @@ export const RowPlusMenu: Story = {
   },
 };
 
-/** All six icons in the plus menu have the same color and size. */
+/** All seven icons in the plus menu have the same color and size. */
 export const RowPlusMenuIcons: Story = {
   decorators: [withNewItems],
   play: async ({ canvasElement }) => {
@@ -590,9 +591,15 @@ export const RowPlusMenuIcons: Story = {
       });
     const [, ...look] = icons.at(-1)!;
     await expect(icons).toEqual(
-      ["New page", "New folder", "New file", "New project", "Upload files", "Upload folder"].map(
-        (name) => [name, ...look],
-      ),
+      [
+        "New page",
+        "New collection",
+        "New folder",
+        "New file",
+        "New project",
+        "Upload files",
+        "Upload folder",
+      ].map((name) => [name, ...look]),
     );
     await expect(look.every(Boolean)).toBe(true);
   },
@@ -747,8 +754,12 @@ export const RowMoreMenu: Story = {
       "—",
       "New page",
     ]);
-    const button = more.getBoundingClientRect();
-    await expect(menu.getBoundingClientRect().top).toBeGreaterThanOrEqual(button.bottom - 1);
+    // It grows as it opens. One that would run past the bottom of the window moves up to end there.
+    await waitFor(async () => {
+      const { top, height } = menu.getBoundingClientRect();
+      const { bottom } = more.getBoundingClientRect();
+      await expect(top).toBeGreaterThanOrEqual(Math.min(bottom, window.innerHeight - height) - 1);
+    });
     await expect(more.getBoundingClientRect().width).toBeGreaterThan(0);
   },
 };

@@ -1,4 +1,8 @@
-import type { FieldType, PageFieldSaveOutcome } from "@nido/core/fields-contract";
+import type {
+  CollectionChangeOutcome,
+  FieldType,
+  PageFieldSaveOutcome,
+} from "@nido/core/fields-contract";
 import { ApiError } from "@/api/api-client";
 
 // Why a property's value wasn't saved, for the line under its cell or a toast: short sentences
@@ -17,11 +21,16 @@ const EXAMPLES: Partial<Record<FieldType, string>> = {
 
 const notSaved = (name: string) => `${name} wasn't saved. Try again.`;
 
-/** Why Core didn't save the value of `name`; null when it did. */
+/** Why a change to `choice` failed when there's no more to say. */
+export const choiceNotSaved = (choice: string) =>
+  `Changes to “${choice}” weren't saved. Try again.`;
+
+/** Why Core didn't save the value of `name` in the page at `path`; null when it did. */
 export function fieldAnswerProblem(
   answer: PageFieldSaveOutcome,
   name: string,
   type: FieldType | null,
+  path: string,
 ): string | null {
   switch (answer.status) {
     case "saved":
@@ -29,7 +38,10 @@ export function fieldAnswerProblem(
     case "field-changed":
       return `${name} was changed elsewhere.`;
     case "read-only":
-      return "This page is read-only.";
+      // Adding a new choice also writes the Collection's page, which may be the only read-only one.
+      return answer.paths.some((each) => each === path || each === `${path}/page.md`)
+        ? "This page is read-only."
+        : "This page's Collection is read-only.";
     case "not-permitted":
       return "You don't have permission to change this page.";
     case "refused":
@@ -42,12 +54,43 @@ export function fieldAnswerProblem(
   }
 }
 
-/** Null for a lost connection, which `ConnectionNotice` reports. */
-export function fieldRequestProblem(error: unknown, name: string): string | null {
+/** Why a change to `choice` wasn't saved: `status` null when it's gone. Null when it was. */
+export function choiceChangeProblem(
+  status: CollectionChangeOutcome["status"] | null,
+  choice: string,
+  owner: "collection" | "page",
+): string | null {
+  const place = owner === "collection" ? "Collection" : "page";
+  switch (status) {
+    case "saved":
+      return null;
+    case null:
+      return `“${choice}” changed elsewhere.`;
+    case "read-only":
+      return `This ${place} is read-only.`;
+    case "not-permitted":
+      return `You don't have permission to change this ${place}.`;
+    case "refused":
+      return `The properties ${owner === "collection" ? "in" : "on"} this ${place} can't be updated safely.`;
+    default:
+      return choiceNotSaved(choice);
+  }
+}
+
+/**
+ * Null for a lost connection, which `ConnectionNotice` reports. `otherwise` is for an error with no
+ * reason of its own, and `place` what the change was sent to.
+ */
+export function fieldRequestProblem(
+  error: unknown,
+  name: string,
+  otherwise = notSaved(name),
+  place: "page" | "collection" = "page",
+): string | null {
   if (error instanceof ApiError) {
     if (error.kind === "unreachable") return null;
     if (error.code === "not-found" || error.code === "item-gone")
-      return "This page was moved or deleted.";
+      return `This ${place === "collection" ? "Collection" : "page"} was moved or deleted.`;
   }
-  return notSaved(name);
+  return otherwise;
 }

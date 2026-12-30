@@ -104,7 +104,7 @@ const RUN: CollectionAnswer = {
   issues: [],
 };
 
-const start = { path: "Tasks", revision: "r1" };
+const start = { path: "Tasks", seen: "home.7", revision: "r1" };
 
 describe("checks of the Collection answers", () => {
   it("takes a calendar's and a timeline's dates, and refuses broken ones", () => {

@@ -36,7 +36,7 @@ export function pathLink(nest: string, path: string, seen: string | null = null)
   } as const;
 }
 
-const ITEM_MODES: readonly ItemMode[] = ["page", "contents", "source", "preview"];
+const ITEM_MODES: readonly ItemMode[] = ["page", "collection", "contents", "source", "preview"];
 
 /** The `?mode=` of an item's address, when it names a mode. */
 export function validateModeSearch(search: Record<string, unknown>): { mode?: ItemMode } {

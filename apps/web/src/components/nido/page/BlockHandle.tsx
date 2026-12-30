@@ -3,7 +3,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   UiIcon,
   usePortalContainer,
@@ -32,6 +37,16 @@ import {
   showsHandles,
 } from "./block-handle";
 import { turnIntoQuote } from "./callout-kinds";
+import type { WrittenAs } from "./page-edits";
+import { inCallout } from "./slash-menu";
+import {
+  blockTypeGroups,
+  HEADING_ROWS,
+  type SlashBlockRow,
+  type SlashRow,
+} from "./slash-menu-items";
+import { blockTypeOf, canTurnInto, turnInto } from "./turn-into";
+import { canCopyPages, copyBlocks } from "./use-page-copy";
 
 /** Keep the same block active while the pointer moves over its handle or menu. */
 const KEEPS_HOVER = '[data-nido-block-handle], [data-nido-table-handle], [role="menu"]';
@@ -42,8 +57,11 @@ type BlockAction = {
   variant?: "destructive";
   /** Hide actions for other block types. Disable actions that apply but can't run here. */
   only?: string;
-  run: (state: EditorState, blocks: Blocks) => Transaction | null;
-};
+} & (
+  | { run: (state: EditorState, blocks: Blocks) => Transaction | null }
+  /** Copy to the clipboard without editing the page. */
+  | { copies: true }
+);
 
 /** Menu groups in display order. */
 const GROUPS: BlockAction[][] = [
@@ -72,7 +90,10 @@ const GROUPS: BlockAction[][] = [
       run: (state, blocks) => moveBlocks(state, blocks, "down"),
     },
   ],
-  [{ label: "Duplicate", icon: "ui.block.duplicate", run: duplicateBlocks }],
+  [
+    { label: "Copy", icon: "ui.action.copy", copies: true },
+    { label: "Duplicate", icon: "ui.block.duplicate", run: duplicateBlocks },
+  ],
   [{ label: "Delete", icon: "ui.block.delete", variant: "destructive", run: deleteBlocks }],
 ];
 
@@ -86,8 +107,75 @@ function rowsFor(state: EditorState, blocks: Blocks): Row[][] {
   return GROUPS.map((group) =>
     group
       .filter(({ only }) => only === undefined || only === kind)
-      .map((action) => ({ action, offered: action.run(state, blocks) !== null })),
+      .map((action) => ({
+        action,
+        offered: "copies" in action ? canCopyPages() : action.run(state, blocks) !== null,
+      })),
   ).filter((group) => group.length > 0);
+}
+
+/** The current block type and the types available in Turn into. */
+type Types = { current: SlashBlockRow; groups: SlashRow[][]; offered: boolean };
+
+function typesFor(state: EditorState, blocks: Blocks): Types | null {
+  const current = blockTypeOf(state, blocks);
+  const block = state.doc.nodeAt(blocks.from);
+  if (current === null || block === null) return null;
+  const groups = blockTypeGroups(current, inCallout(state, blocks.from))
+    .map((group) =>
+      group.filter((row) => canTurnInto(block, "command" in row ? row : HEADING_ROWS[0]!)),
+    )
+    .filter((group) => group.length > 0);
+  return { current, groups, offered: !inPair(state, blocks) };
+}
+
+/** The "Turn into" row and its types, with the current one checked. */
+function TurnInto({ types, onPick }: { types: Types; onPick: (row: SlashBlockRow) => void }) {
+  const option = (row: SlashBlockRow) => (
+    <DropdownMenuRadioItem
+      key={row.id}
+      value={row.id}
+      indicator="check"
+      onSelect={() => onPick(row)}
+    >
+      <UiIcon icon={row.icon} className="text-muted-foreground" />
+      {row.name}
+    </DropdownMenuRadioItem>
+  );
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger disabled={!types.offered}>
+        <UiIcon icon="ui.block.turn-into" />
+        Turn into
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="min-w-48">
+        <DropdownMenuRadioGroup value={types.current.id}>
+          {types.groups.map((group, index) => (
+            <Fragment key={group[0]!.id}>
+              {index > 0 ? <DropdownMenuSeparator /> : null}
+              {group.map((row) =>
+                "command" in row ? (
+                  option(row)
+                ) : (
+                  <DropdownMenuSub key={row.id}>
+                    <DropdownMenuSubTrigger>
+                      <UiIcon icon={row.icon} />
+                      {row.name}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup value={types.current.id}>
+                        {HEADING_ROWS.map(option)}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                ),
+              )}
+            </Fragment>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
 }
 
 /** The target blocks, handle position, and document used to calculate both. */
@@ -105,11 +193,19 @@ const same = (one: Shown | null, other: Shown | null) =>
  * it through external edits. Close the menu if the block disappears or can no longer be identified.
  * Hide handles on touch screens, on read-only pages, and beside unresolved edits.
  */
-export function BlockHandle({ editor }: { editor: Editor }) {
+export function BlockHandle({
+  editor,
+  writtenAs = () => undefined,
+}: {
+  editor: Editor;
+  /** Look up the original Markdown for an unchanged block. */
+  writtenAs?: WrittenAs;
+}) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [open, setOpen] = useState(false);
   /** The menu's rows, kept while it closes. */
   const [rows, setRows] = useState<Row[][]>([]);
+  const [types, setTypes] = useState<Types | null>(null);
   const [onHandle, setOnHandle] = useState(false);
   /** Keep the handle beside the selected block until the menu finishes closing. */
   const busy = useRef(false);
@@ -125,7 +221,10 @@ export function BlockHandle({ editor }: { editor: Editor }) {
       const picked = busy.current ? pickedBlocks(editor.state) : null;
       // If the block disappears, close the menu before removing its handle.
       if (busy.current && picked === null) return setOpen(false);
-      if (picked) setRows(rowsFor(editor.state, picked));
+      if (picked) {
+        setRows(rowsFor(editor.state, picked));
+        setTypes(typesFor(editor.state, picked));
+      }
       const at = showsHandles(editor) ? pointer.current : null;
       const blocks = picked ?? (at && blocksBeside(view, at));
       const spot = blocks && handleSpot(view, blocks);
@@ -171,6 +270,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
       if (shown.doc !== editor.state.doc) return;
       busy.current = true;
       setRows(rowsFor(editor.state, shown.blocks));
+      setTypes(typesFor(editor.state, shown.blocks));
       editor.view.dispatch(pickBlocks(editor.state, shown.blocks));
     } else {
       setOnHandle(false);
@@ -180,7 +280,9 @@ export function BlockHandle({ editor }: { editor: Editor }) {
   };
   const run = (action: BlockAction) => {
     const blocks = pickedBlocks(editor.state);
-    if (blocks !== null) changeBlocks(editor, action.run, blocks);
+    if (blocks === null) return;
+    if ("copies" in action) copyBlocks(editor.state.doc, blocks, writtenAs);
+    else changeBlocks(editor, action.run, blocks);
   };
   return createPortal(
     <div
@@ -226,12 +328,23 @@ export function BlockHandle({ editor }: { editor: Editor }) {
           className="min-w-52"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (document.activeElement === document.body) editor.view.focus();
+            // Focus stays in the submenu after a choice. Return it to the editor.
+            const focused = document.activeElement;
+            if (focused === document.body || focused?.closest('[role="menu"]')) editor.view.focus();
           }}
         >
+          {types && (
+            <TurnInto
+              types={types}
+              onPick={(row) => {
+                const blocks = pickedBlocks(editor.state);
+                if (blocks !== null) turnInto(editor, blocks, row);
+              }}
+            />
+          )}
           {rows.map((group, index) => (
             <Fragment key={group[0]!.action.label}>
-              {index > 0 ? <DropdownMenuSeparator /> : null}
+              {index > 0 || types ? <DropdownMenuSeparator /> : null}
               {group.map(({ action, offered }) => (
                 <DropdownMenuItem
                   key={action.label}

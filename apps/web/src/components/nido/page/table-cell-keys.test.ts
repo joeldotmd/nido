@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
 import { MarkdownTyping } from "./markdown-typing";
 import { pageEditsSince } from "./page-edits";
+import { runPageKey } from "./page-keys";
 import { pageExtensions } from "./page-schema";
 import { PageTyping } from "./page-typing";
 import { keepCursor } from "./use-page-saving";
@@ -287,7 +288,7 @@ describe("block shortcuts in a cell do nothing", () => {
     shown.commands.setTextSelection(at(shown, "12"));
     shown.commands.toggleBulletList();
     shown.commands.toggleOrderedList();
-    shown.commands.toggleTaskList();
+    runPageKey(shown, "page.toDo");
     shown.commands.toggleBlockquote();
     shown.commands.setHeading({ level: 1 });
     expect(shown.state.doc.eq(before)).toBe(true);

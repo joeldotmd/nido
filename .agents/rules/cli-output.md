@@ -4,19 +4,18 @@
 
 CLI output should be easy to scan without making each command invent its own formatting.
 
-Keep the domain model in Core. Keep terminal wording, alignment, icons, and fallbacks in the CLI.
+Core supplies facts, shared terms, and safe default messages. The CLI owns terminal layout and command guidance. The Web app can write its own sentence from the same facts.
 
 ## Basic rules
 
-- Follow `writing-style.md` for human-facing wording. Lead with the thing the user cares about.
-- Put the type after the name.
+- Follow `writing-style.md` for human-facing wording. In listings, lead with the name and follow it with the type. For a command refusal, name the failed action and target once. Give a specific reason and any safe next step. Follow the command's documented output format for structured results.
 - Keep type names visible in text. Icons are extra context, not the only signal.
 - Reuse the shared CLI formatter and icon helpers.
 - Do not add decorative icons to every field.
 - Do not use Nerd Font or private-use glyphs as a requirement.
 - Machine-readable output must stay icon-free.
 - Name a command or path in a message inside backticks, for example ``Run `nido settings list` to see the settings.``
-  Core, CLI and Web share the text; the Web shows the backticked part as inline code (`InlineCodeText`).
+  Backticks mark literal paths and commands in shared messages. The Web app renders them as inline code (`InlineCodeText`). Shared formatting doesn't require identical sentences. Keep the deliberate daemon exception below.
 - Exception: "Daemon not installed. Run nido daemon install first." is deliberate wording and stays as written, with "Daemon" and without backticks.
 - Write durations in human-facing output as `writing-style.md` ("Durations", rule 2) says.
 - When a human-facing path value is literally `.`, keep the literal path and annotate it as `. (Current path)`.
@@ -26,6 +25,8 @@ Keep the domain model in Core. Keep terminal wording, alignment, icons, and fall
   prompt. Apply this once at the CLI command boundary rather than inside individual commands.
 - Do not add that spacer to piped/redirected output or the interactive setup wizard. Interactive `nido read --raw`
   still gets terminal spacing; raw pipe/redirect output remains exact.
+
+The following examples describe terminal output. Keep the command’s existing words, exit status, formatting, and recovery instructions. For the Web app, follow [Error Messages](writing-style.md#error-messages).
 
 ## Visual hierarchy
 
@@ -123,7 +124,7 @@ Commands that need the Nido Home, and `nido setup`:
 - Exit with failure when setup couldn't continue, and with success when it finished or the user chose to stop.
 - Explain errors in plain words, never as a raw system error.
 - Never recreate a Home on its own. When the saved Home is missing, finding it or creating a new one is the user's choice.
-- Keep exact message texts in the code and its tests (`apps/cli/src/commands/setup.test.ts`), not here.
+- Keep exact setup messages in the implementation and its tests (`apps/cli/src/commands/setup.test.ts`). Examples here illustrate the format unless explicitly marked as required wording.
 
 Creation is `nido create <kind>`, with the kind as its first word:
 
@@ -279,6 +280,7 @@ nido settings <list|get|set|unset|validate|path|schema> [...args]
 - When settings.json has errors, never present a default as the user's setting: `get` and `list` explain on stderr and exit 1. `validate` exits 1 too.
 - `set` parses the value as JSON first and falls back to the plain string. `set` and `unset` keep the file's comments and formatting, and refuse to save over a file with errors.
 - Messages name `settings.json`, never an absolute path; only `path` prints the full path.
+- For an invalid value, name the key, the rejected value when safe, and the accepted values or range. For an unconfirmed write, say what to check with `nido settings get <key>`.
 - The usage comes from the one table of actions in `apps/cli/src/commands/settings.ts`.
 
 ## Folder wording
@@ -473,8 +475,8 @@ Hidden projects (1)
 
 ## Pages output
 
-`nido pages` lists the current Nest's Pages like the Web's Pages view: one heading per folder
-over that folder's Pages, both in `pages.sortOrder` (Sort by and Order; it has no Folders part).
+`nido pages` groups the pages in the current Nest by folder. Each folder has a heading followed by
+its pages. Both follow `pages.sortOrder`, which has **Sort by** and **Order** but no **Folders** option.
 Each heading is the folder's real Nest path, as written on disk, in the path style, or the
 Nest's name in bold for Pages at the Nest top. The rows stay plain.
 By name or kind the folders keep tree order, reversed for Z to A; by a date or size a folder sits
@@ -907,7 +909,9 @@ When CLI presentation changes, cover the actual contract:
 - warning/reference status icons
 - invalid `--icons` values fail before routing
 
-Do not touch Core tests unless domain behavior changed.
+Check the whole rendered message with and without color. Include a missing reason, a path containing a colon, one item, several items, and partial completion where applicable. Check that the command suggested is safe to run in that state.
+
+Leave Core tests alone for CLI-only presentation changes. When shared Core wording changes, cover it in the Core tests that own it.
 
 ## Bottom line
 

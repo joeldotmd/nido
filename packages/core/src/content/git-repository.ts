@@ -1,12 +1,19 @@
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { realpath } from "node:fs/promises";
+import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { SAFE_GIT_CONFIG_ARGS, safeGitVariables } from "../git/git-environment.js";
+import { withEmptyGitFolder } from "./empty-git-folder.js";
 
 export interface GitRepositoryService {
   findRepositoryRoot(path: string): Promise<string | null>;
   ignoredPathSnapshot(repositoryRoot: string): Promise<Set<string>>;
+  /**
+   * Applies the `.gitignore` files under `folder` when it's outside a repository.
+   * Returns an empty set if Git is missing or fails so lists still work.
+   */
+  ignoredPathsWithoutRepository(folder: string): Promise<Set<string>>;
   canonicalPath(path: string): Promise<string>;
 }
 
@@ -97,6 +104,19 @@ export async function hasGitMarker(
 }
 
 /**
+ * Looks for a `.git` in `folder` and its parents without running Git. Returns the nearest
+ * folder that contains one, or `null`. Resolve symlinks first so we check the same parents as Git.
+ */
+export async function nearestGitMarker(
+  folder: string,
+  fs: Pick<FileSystem, "stat"> = nodeFileSystem,
+): Promise<string | null> {
+  if (await hasGitMarker(folder, fs).catch(() => false)) return folder;
+  const parent = dirname(folder);
+  return parent === folder ? null : nearestGitMarker(parent, fs);
+}
+
+/**
  * The nearest folder above `path` and below the Nest top that holds a `.git`, or null. A `.git` at
  * the Nest top doesn't count. Checks the marker only and never runs Git.
  */
@@ -154,6 +174,7 @@ export function rememberRepositoryRoots(git: GitRepositoryService): GitRepositor
   };
 }
 
+/** Without Git, use the nearest folder containing a `.git`, even if it's empty or invalid. */
 export async function findGitRepositoryRoot(
   path: string,
   fs: Pick<FileSystem, "stat"> = nodeFileSystem,
@@ -161,12 +182,20 @@ export async function findGitRepositoryRoot(
   let current = resolve(path);
   const target = await fs.stat(current);
   if (target && target.kind !== "directory") current = dirname(current);
-  return resolveGitTopLevel(current);
+  return resolveGitTopLevel(current).catch(async (error: unknown) => {
+    if (fileErrorCode(error) !== "ENOENT") throw error;
+    return nearestGitMarker(await canonicalGitPath(current), fs);
+  });
 }
 
-async function readIgnoredPathSnapshot(repositoryRoot: string): Promise<Set<string>> {
+/** Pass `gitArgs` to Git before the `ls-files` subcommand. */
+async function readIgnoredPathSnapshot(
+  folder: string,
+  gitArgs: readonly string[] = [],
+): Promise<Set<string>> {
   return new Promise((resolvePromise, reject) => {
-    const command = isolatedGitCommand(repositoryRoot, [
+    const command = isolatedGitCommand(folder, [
+      ...gitArgs,
       "ls-files",
       "--others",
       "--ignored",
@@ -205,9 +234,35 @@ async function readIgnoredPathSnapshot(repositoryRoot: string): Promise<Set<stri
   });
 }
 
+/** Without Git, mark nothing as ignored. Let other errors reach the caller. */
+async function readIgnoredPathsInRepository(repositoryRoot: string): Promise<Set<string>> {
+  return readIgnoredPathSnapshot(repositoryRoot).catch((error: unknown) => {
+    if (fileErrorCode(error) === "ENOENT") return new Set<string>();
+    throw error;
+  });
+}
+
+async function readIgnoredPathsWithoutRepository(folder: string): Promise<Set<string>> {
+  try {
+    // `git init` sets this on macOS and Windows, where file names usually ignore case.
+    const ignoreCase = process.platform === "darwin" || process.platform === "win32";
+    return await withEmptyGitFolder((gitFolder) =>
+      readIgnoredPathSnapshot(folder, [
+        "-c",
+        `core.ignoreCase=${ignoreCase}`,
+        `--git-dir=${gitFolder}`,
+        `--work-tree=${folder}`,
+      ]),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
 export const nodeGitRepositoryService: GitRepositoryService = {
   findRepositoryRoot: (path) => findGitRepositoryRoot(path),
-  ignoredPathSnapshot: (repositoryRoot) => readIgnoredPathSnapshot(resolve(repositoryRoot)),
+  ignoredPathSnapshot: (repositoryRoot) => readIgnoredPathsInRepository(resolve(repositoryRoot)),
+  ignoredPathsWithoutRepository: (folder) => readIgnoredPathsWithoutRepository(resolve(folder)),
   canonicalPath: canonicalGitPath,
 };
 

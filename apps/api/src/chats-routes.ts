@@ -342,7 +342,11 @@ export async function registerChatsRoutes(
   });
 }
 
-const EventsSearchSchema = z.strictObject({ threads: z.string(), after: z.string().optional() });
+const EventsSearchSchema = z.strictObject({
+  threads: z.string(),
+  after: z.string().optional(),
+  start: z.string().optional(),
+});
 
 /**
  * The query to follow the chats `query` names, or null when it doesn't read. A browser that
@@ -351,14 +355,14 @@ const EventsSearchSchema = z.strictObject({ threads: z.string(), after: z.string
 function eventsSearch(query: unknown, lastEventId: unknown): URLSearchParams | null {
   const asked = EventsSearchSchema.safeParse(query);
   if (!asked.success || !ChatsEventsQuerySchema.safeParse(asked.data).success) return null;
-  const { threads } = asked.data;
+  const { threads, start } = asked.data;
   const resumed =
     typeof lastEventId === "string" &&
     ChatsEventsQuerySchema.safeParse({ threads, after: lastEventId }).success
       ? lastEventId
       : undefined;
   const after = resumed ?? asked.data.after;
-  return new URLSearchParams(after ? { threads, after } : { threads });
+  return new URLSearchParams({ threads, ...(after && { after }), ...(start && { start }) });
 }
 
 function parseJson(text: string): unknown {

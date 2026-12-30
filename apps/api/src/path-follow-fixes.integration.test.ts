@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { createItem, createPageHeadCache, renamePage, updateSettings } from "@nido/core";
 import type { MovePreview } from "@nido/core/move-review";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { createSignedInApp } from "./testing/signed-in-app.js";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { errorReply } from "./error-reply.js";
 import { registerItemRoutes } from "./item-routes.js";
 import { createKeptCatalogs } from "./kept-catalogs.js";
@@ -186,7 +187,7 @@ describe("Problem 6: title saves queued behind a long change, and reads during i
     let reached = () => {};
     const inRename = new Promise<void>((done) => (reached = done));
     await app.close();
-    app = Fastify();
+    app = createBareRoutesApp();
     app.setErrorHandler((error, _request, reply) => {
       const { status, body } = errorReply(error);
       return reply.code(status).send(body);

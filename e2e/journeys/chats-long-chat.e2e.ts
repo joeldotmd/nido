@@ -68,7 +68,7 @@ test(
     await expect(bubble(page, `Message ${TURNS - 26}`)).toBeAttached();
     expect(Math.abs((await topOf(page, reading)) - before)).toBeLessThan(2);
 
-    // Switch tabs mid-chat so a reload can fetch extra rows above the saved position.
+    // Switch tabs mid-chat. Going back shows the rows already loaded, at the same place.
     const first = bubble(page, "Message 1");
     if ((page.viewportSize()?.width ?? 1280) >= 1024) {
       await openSidebar(page);

@@ -52,14 +52,20 @@ afterEach(() => {
 });
 
 describe("Contents' + makes a folder or a file through the dialog", () => {
-  it("offers New page, New folder, New file and New project above the uploads", async () => {
+  it("offers New page, New collection, New folder, New file and New project above the uploads", async () => {
     renderNido(inboxAddress);
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
     const menu = await screen.findByRole("menu");
     const rows = within(menu)
       .getAllByRole("menuitem")
       .map((row) => row.textContent);
-    expect(rows.slice(0, 4)).toEqual(["New page", "New folder", "New file", "New project"]);
+    expect(rows.slice(0, 5)).toEqual([
+      "New page",
+      "New collection",
+      "New folder",
+      "New file",
+      "New project",
+    ]);
   });
 
   it.each([

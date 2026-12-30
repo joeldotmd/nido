@@ -1,3 +1,4 @@
+import { RecordedSenderSchema } from "./change-sender.js";
 import { z } from "zod";
 import { isValidUuidv7 } from "../utils/id.js";
 import { ItemIdentityKindSchema } from "./catalog-types.js";
@@ -69,6 +70,7 @@ export const TrashAuditRecordSchema = z.object({
   id: IdSchema,
   principal: z.literal("local-owner"),
   authority: TransferAuthoritySchema,
+  sender: RecordedSenderSchema,
   path: z.string().min(1),
   kind: ItemKindSchema,
   size: z.number().int().nonnegative(),
@@ -82,8 +84,10 @@ export const TrashAuditRecordSchema = z.object({
   endedAt: z.string().datetime().nullable(),
   /** Nest-relative, for `restored`. */
   restoredTo: z.string().min(1).nullable(),
-  /** How the entry's end was asked; null while it's in the trash, and in a record written before. */
+  /** Null while in trash, on expiry, or if an older record omits the authority for this step. */
   endedAuthority: TransferAuthoritySchema.nullable().default(null),
+  /** The restore or delete request can come from a different sender. */
+  endedSender: RecordedSenderSchema,
   /** The replacement can still be running after the old item moves to the trash. */
   runner: ChangeRunnerSchema,
 });
@@ -98,6 +102,7 @@ export const DeleteRecordSchema = z.object({
   id: IdSchema,
   principal: z.literal("local-owner"),
   authority: TransferAuthoritySchema,
+  sender: RecordedSenderSchema,
   /** Where the item was, Nest-relative, with `/`. */
   path: z.string().min(1),
   name: z.string().min(1),

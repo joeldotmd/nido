@@ -1,3 +1,4 @@
+import { type ChangeSender } from "./change-sender.js";
 import { lstat } from "node:fs/promises";
 import { z } from "zod";
 import { join, posix } from "node:path";
@@ -46,8 +47,9 @@ export type UploadRecord = {
   schema: "nido.upload-audit.v2";
   id: string;
   principal: "local-owner";
-  /** Who asked: `local-api` for the API's upload route. */
+  /** The upload route records `local-api` for both browsers and programs. */
   authority: TransferAuthority;
+  sender: ChangeSender | null;
   /** The folder the upload went into, Nest-relative. */
   folder: string;
   startedAt: string;

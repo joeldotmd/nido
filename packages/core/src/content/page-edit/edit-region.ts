@@ -5,6 +5,7 @@
  * between them goes too.
  */
 
+import { textWithoutContainers } from "../container-text.js";
 import type { BlockData, EditBlock, EditBlockData, PageBlock } from "../content-contract.js";
 import { continuationOf, fitToPlace, frontAt, isContainerText } from "./block-place.js";
 import {
@@ -67,7 +68,7 @@ export function isTight(text: string, blocks: PageBlock[]): boolean {
   return blocks.every(
     (block, index) =>
       index === 0 ||
-      !/\n[ \t>]*\r?\n/u.test(text.slice(blocks[index - 1]!.range.end, block.range.start)),
+      !/\n[ \t>]*\r?\n/u.test(text.slice(blockEnd(text, blocks[index - 1]!), block.range.start)),
   );
 }
 
@@ -111,13 +112,14 @@ function joined(left: ListShape | null, right: ListShape | null) {
 
 export function groupRegion(
   group: EditGroup,
+  groups: EditGroup[],
   document: StartDocument,
   writer: BlockWriterContext,
 ): GroupRegion {
   const parent = group.parent === null ? null : document.byKey.get(group.parent)!;
   const region =
     parent?.data.type === "list"
-      ? listRegion(group, parent, document, writer)
+      ? listRegion(group, groups, parent, document, writer)
       : blockRegion(group, parent, document, writer);
   return { ...region, points: [...region.points, ...enclosingListPoints(group, document)] };
 }
@@ -180,9 +182,81 @@ function emptyBodyRegion(block: PageBlock, written: string, text: string): TextR
   };
 }
 
+/**
+ * Delete the items before `next` when the list starts directly below text.
+ * Markdown would treat `2. b` as part of the preceding paragraph, so change
+ * the number to 1 before parsing the list again.
+ *
+ * For an empty item or a number with multiple digits, insert a blank line.
+ * Return null when the usual deletion is enough.
+ */
+function deleteUnderText(
+  text: string,
+  first: PageBlock,
+  next: PageBlock,
+  base: number | null,
+  above: Continued | null,
+): GroupRegion | null {
+  const start = markerStart(text, first);
+  const end = markerStart(text, next);
+  // When the first item would join the text too, the edit above the list adds the blank line.
+  if (!joins(above, text.slice(end), true) || joins(above, text.slice(start), true)) return null;
+  const line = firstLine(text.slice(end)).trimEnd();
+  const marker = markerOf(line)!;
+  const numbered = marker.number !== null;
+  if (numbered && marker.text.length === 2 && line !== marker.text) {
+    return { start, end: end + 1, text: "1", points: [{ old: null, base }] };
+  }
+  const front = frontAt(text, start);
+  return {
+    start: lineStart(text, start),
+    end,
+    text: `${front.trimEnd()}\n${front}`,
+    points: numbered ? [{ old: end, base }] : [],
+  };
+}
+
+/**
+ * What the line right above a block does to its first line once the other edits are written. Null
+ * when it stands apart, as under a blank line or the block's own ID comment. Text above a quote
+ * also continues into a list that opens the quote.
+ */
+function aboveBlock(
+  block: PageBlock,
+  groups: EditGroup[],
+  document: StartDocument,
+  writer: BlockWriterContext,
+): Continued | null {
+  if (block.id !== null) return null;
+  const { text } = document;
+  const dot = block.key.lastIndexOf(".");
+  const parent = dot < 0 ? null : document.byKey.get(block.key.slice(0, dot))!;
+  const siblings = childrenOf(document, parent?.key ?? null);
+  const at = siblings.indexOf(block);
+  const edited = groups.find((group) => group.parent === (parent?.key ?? null) && group.to === at);
+  const from = edited?.from ?? at;
+  // Blocks added there bring their own blank line.
+  if (edited !== undefined && from === at) return null;
+  const shape = startListShape(block, text);
+  const last = edited?.blocks.at(-1);
+  if (last !== undefined) {
+    if (isContainerText(lineBefore(text, block.range.start))) return null;
+    if (joined(editShape(last, document, writer), shape) !== null) return null;
+    return writtenKind(last, document, writer);
+  }
+  const left = siblings[from - 1];
+  if (left !== undefined && joined(startListShape(left, text), shape) !== null) return null;
+  if (from === 0 && parent?.data.type === "quote") {
+    if (isContainerText(lineBefore(text, siblings[0]!.range.start))) return null;
+    return aboveBlock(parent, groups, document, writer);
+  }
+  return textAbove(text, parent, siblings, from);
+}
+
 /** Items under a list: numbered from where they go, the whole list renumbered by a later pass. */
 function listRegion(
   group: EditGroup,
+  groups: EditGroup[],
   list: PageBlock,
   document: StartDocument,
   writer: BlockWriterContext,
@@ -205,8 +279,8 @@ function listRegion(
     if (next === undefined) {
       // Checked: a list keeps an item, so `from` is past the first.
       return {
-        start: items[from - 1]!.range.end,
-        end: items[to - 1]!.range.end,
+        start: blockEnd(text, items[from - 1]!),
+        end: blockEnd(text, items[to - 1]!),
         text: "",
         points: numbered ? [{ old: markerStart(text, items[0]!), base: null }] : [],
       };
@@ -214,6 +288,11 @@ function listRegion(
     const points = numbered ? [{ old: markerStart(text, next), base }] : [];
     // The first item goes from its marker to the next one's, so the quote marks in front of the
     // list stay: an edit just above the list writes up to there.
+    if (from === 0) {
+      const above = aboveBlock(list, groups, document, writer);
+      const underText = deleteUnderText(text, first, next, base, above);
+      if (underText !== null) return underText;
+    }
     if (from === 0 || !isContainerText(frontAt(text, first.range.start))) {
       return { start: first.range.start, end: next.range.start, text: "", points };
     }
@@ -229,9 +308,10 @@ function listRegion(
 
   const written = writeItems(blocks, shape, start + from, previous, writer);
   const fitted = fitToPlace(written.text, prefix);
-  const regionStart = from < items.length ? itemStart(text, items[from]!) : reference.range.end;
+  const regionStart =
+    from < items.length ? itemStart(text, items[from]!) : blockEnd(text, reference);
   const lead = from < items.length ? "" : separator + prefix;
-  let end = from < to ? items[to - 1]!.range.end : regionStart;
+  let end = from < to ? blockEnd(text, items[to - 1]!) : regionStart;
   let tail = from < to || next === undefined ? "" : separator + prefix;
   if (next !== undefined && next.id !== null) {
     // The ID comment of the item after goes under the last item written.
@@ -461,8 +541,8 @@ function fenceOptionsRunIn(text: string, parent: PageBlock | null): boolean {
  * - `quote`: a quote or callout, which a line of text or a `>` line continues.
  * - `list-only`: a link definition. Under one, Core's parser reads a list that couldn't interrupt
  *   a paragraph as text.
- * - `first-line`: a quoted callout's first line, which only a line of `-` continues, as a heading's
- *   underline.
+ * - `first-line`: the opening line of a quoted callout. `joinsFirstLine` checks whether the next
+ *   block would merge with it or turn it into a heading or table header.
  * - `fence-line`: a fence's first line or an option line, under which lines that read as options
  *   join the options.
  */
@@ -615,8 +695,14 @@ function deleteRegion(
   const first = siblings[from]!;
   if (to < siblings.length) {
     const next = siblings[to]!;
-    const nextText = text.slice(next.range.start);
-    if (joins(textAbove(text, parent, siblings, from), nextText, next.data.type === "list")) {
+    const above = textAbove(text, parent, siblings, from);
+    // Strip the quote markers so `joinsFirstLine` can recognize heading underlines and link labels
+    // that span lines.
+    const nextText =
+      above === "first-line"
+        ? textWithoutContainers(text, next.range)
+        : text.slice(next.range.start);
+    if (joins(above, nextText, next.data.type === "list")) {
       return {
         start: lineStart(text, first.range.start),
         end: lineStart(text, next.range.start),

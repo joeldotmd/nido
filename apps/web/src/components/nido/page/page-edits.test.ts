@@ -1654,13 +1654,19 @@ describe("pageEditsSince: lists joined once what stood between them goes", () =>
     editsBetween(start, shown.state.doc);
   });
 
-  it("a to-do list joined to a bullet list sends its items with their boxes", () => {
+  it("a to-do list joined to a bullet list keeps its items as the file has them, boxes too", () => {
     const task = blockOf("b2.0", { type: "list-item", checked: true, inline: [text("done")] });
     const { shown, start } = editing(
       pageOf([ul("b0", li("b0.0", "one")), p("b1", text("between")), ul("b2", task)]),
     );
     deleteBetween(shown, 1);
     const edits = editsBetween(start, shown.state.doc);
-    expect(JSON.stringify(edits)).toContain('"checked":true');
+    expect(edits[0]?.blocks[0]).toMatchObject({
+      continues: "b0",
+      children: [
+        { kind: "keep", key: "b0.0" },
+        { kind: "keep", key: "b2.0" },
+      ],
+    });
   });
 });

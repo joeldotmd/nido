@@ -9,7 +9,6 @@ import {
   newMessageKey,
   repliedWords,
   retryTurn,
-  sendMessage,
   stopChat,
   type ChatsHost,
 } from "@nido/chats/client";
@@ -43,10 +42,12 @@ import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
+import { useDictation } from "./use-dictation";
 import { useDraft } from "./use-draft";
 import { useFollowReply } from "./use-follow-reply";
 import { useNextMode } from "./use-next-mode";
 import { useOlderMessages } from "./use-older-messages";
+import { useOutbox } from "./use-outbox";
 import { useWaiting } from "./use-waiting";
 
 /**
@@ -65,6 +66,7 @@ import { useWaiting } from "./use-waiting";
  * While the agent is missing or being installed, Chats disables Send and hides Retry.
  * Waiting messages appear below the current reply in send order. Undo send appends the full
  * message to the draft when the service returns it, even if the app retries after a disconnect.
+ * Send now stops the current reply and sends that message next.
  */
 export function ChatPage({ chatId }: { chatId: string }) {
   const { nest, showTab } = useWorkspace();
@@ -119,7 +121,9 @@ export function ChatPage({ chatId }: { chatId: string }) {
     ) ?? false;
   const retryReply = useRetryReply(host, chatId);
   const draft = useDraft(chatId);
-  const waiting = useWaiting(host, chatId, timeline, draft, boxRef);
+  const outbox = useOutbox(nest.id, host, chatId);
+  const waiting = useWaiting(host, chatId, timeline, draft, boxRef, outbox);
+  const dictation = useDictation(draft);
   const stopShortcut = useShortcutHint("chats.stop");
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
@@ -267,11 +271,12 @@ export function ChatPage({ chatId }: { chatId: string }) {
                     </>
                   }
                   pickerError={choiceError}
+                  dictation={dictation}
                   notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
                   onSend={() =>
-                    draft.send(async ({ key, text }) => {
+                    draft.send(async (message) => {
                       await saved();
-                      return sendMessage(host, chatId, key, text);
+                      return outbox.send(message);
                     })
                   }
                   onStop={stop}

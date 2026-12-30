@@ -541,6 +541,7 @@ export async function writeTransferAudit(
     operation: TransferTransaction["operation"];
     principal: "local-owner";
     authority: TransferTransaction["authority"];
+    sender: TransferTransaction["sender"];
     source: ReturnType<typeof auditSource>;
     targetPath: string;
     startedAt: string;
@@ -558,6 +559,7 @@ export async function writeTransferAudit(
     operation: tx.operation,
     principal: "local-owner",
     authority: tx.authority,
+    sender: tx.sender,
     source: auditSource(tx),
     targetPath,
     startedAt: tx.startedAt,

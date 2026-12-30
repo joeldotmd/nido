@@ -134,7 +134,7 @@ function OpenSearch({
       {query === "" ? (
         <div
           className={cn(
-            "text-ui-xs text-muted-foreground",
+            "text-sub text-muted-foreground",
             phone ? "px-3 pt-1.5 pb-1" : "px-2 pt-1 pb-0.5",
           )}
         >

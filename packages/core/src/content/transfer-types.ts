@@ -1,3 +1,4 @@
+import { RecordedSenderSchema, type ChangeSender } from "./change-sender.js";
 import { z } from "zod";
 import type { FileSystem } from "../filesystem/filesystem.js";
 import type { AdoptionConflictCode } from "./adoption.js";
@@ -111,9 +112,8 @@ export type ContentIdentityMigration = {
 };
 
 /**
- * How the move or copy was approved: a person answered the CLI's prompt, `--yes` was passed, a
- * client asked the local API, which can't tell a person from a script, or `nido move` ran, which
- * asks no question.
+ * The CLI can prompt for approval, accept `--yes`, or run `nido move` without prompting.
+ * For `local-api`, check `sender` to tell a signed-in browser from a program using the API key.
  */
 export const TransferAuthoritySchema = z.enum([
   "local-interactive",
@@ -136,6 +136,7 @@ export type ContentTransferApproval = {
   confirmed: true;
   planId: string;
   authority: TransferAuthority;
+  sender?: ChangeSender;
   /** ID of the title change to undo with this move. */
   retitleId?: string;
 };
@@ -330,6 +331,8 @@ export const TransferTransactionSchema = z.object({
   operation: z.enum(["copy", "move"]),
   stage: z.enum(["copying", "verifying", "removing-source", "updating-links", "finalizing"]),
   authority: TransferAuthoritySchema,
+  // Recovery must credit the original request even if another client finishes the transfer.
+  sender: RecordedSenderSchema,
   startedAt: z.string(),
   updatedAt: z.string(),
   /** Recovery checks this process before resuming the transfer. */

@@ -13,6 +13,7 @@ import {
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -20,7 +21,8 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { keyboardOverlay, overlayKeyboard } from "../client";
+import { joinWords, keyboardOverlay, overlayKeyboard } from "../client";
+import { DictateButton, DictatingBox, dictationProblemLines, type BoxDictation } from "./Dictation";
 
 /** Why a send failed, in the server's or the app's own words. */
 const reasonOf = (error: unknown) =>
@@ -37,7 +39,11 @@ function phoneTextLimit(covered: number): CSSProperties {
   return variables;
 }
 
-/** Ignore clicks on Stop for this long after a click on Send. */
+/** Match the height of a single line to the buttons so the text stays vertically aligned. */
+const fieldClassName =
+  "text-field max-h-[calc(7lh+var(--control-height))] min-w-0 px-2.5 py-[calc((var(--control-height)-1lh)/2)] max-sm:max-h-(--phone-text-max)";
+
+/** Ignore a second click when one button replaces another under the pointer. */
 const doubleClickMs = 500;
 
 /**
@@ -57,8 +63,20 @@ const doubleClickMs = 500;
  * With the on-screen keyboard open, Enter starts a new line. Tap Send to send the message.
  * On a hardware keyboard, Enter sends and Shift+Enter starts a new line.
  *
- * While the agent works, an empty box shows Stop and hides Send. Text or a file makes Send appear
- * to the right of Stop. Send and Enter on a hardware keyboard both queue the message.
+ * When the agent is working and dictation is off, an empty box shows Stop and hides Send.
+ * Text or a file makes Send appear to the right of Stop. Send and Enter on a hardware
+ * keyboard both queue the message.
+ *
+ * During dictation, the draft and the words so far replace the field. The dictation controls
+ * replace the usual buttons, including Stop for the agent. Its keyboard shortcut still works.
+ * Stop dictating keeps the words in the draft. Discard dictation restores the original draft.
+ * If transcription takes over 1s, three gray dots pulse after the last words.
+ * You can tap Send even after Stop dictating or a microphone disconnect. A spinner
+ * replaces the arrow until the last words arrive. Chats sends the whole message once
+ * and clears the disconnect notice on success. Discard dictation
+ * cancels the send while you wait. If transcription fails, the box keeps the text and
+ * shows why nothing was sent.
+ *
  * Setting `canSend` to false blocks both ways to send.
  * If sending fails, the error stays below the box until a send succeeds.
  *
@@ -76,7 +94,7 @@ export function MessageBox({
   leading,
   above,
   picker,
-  voice,
+  dictation = null,
   pickerError = null,
   notice = null,
   onSend,
@@ -96,12 +114,12 @@ export function MessageBox({
   above?: ReactNode;
   /** Appears only when the box expands, on the left of the bottom row after any `leading` control. */
   picker?: ReactNode;
-  /** Show why a model or mode change failed unless a send error takes precedence. */
+  /** Show why a model or mode change failed unless a send or dictation error takes precedence. */
   pickerError?: unknown;
   /** The warning stays below the box even when it collapses to one row. */
   notice?: string | null;
-  /** Appears next to Send or Stop. */
-  voice?: ReactNode;
+  /** Pass null to hide Dictate when no speech model is installed. */
+  dictation?: BoxDictation | null;
   stopShortcut?: string;
   /** Send the current draft. Reject with an Error to show its message below the box. */
   onSend(): Promise<unknown>;
@@ -176,13 +194,58 @@ export function MessageBox({
     };
   }, [inUse]);
 
+  const dictating = dictation !== null && dictation.state.phase !== "idle";
+  const [dictated, setDictated] = useState(false);
+  // Dictate and Stop dictating appear in the same spot. Without a delay, a double-click
+  // would undo itself.
+  const switchedAt = useRef(-Infinity);
+  const wasDictating = useRef(false);
+  const [sendWaits, setSendWaits] = useState(false);
+  useEffect(() => {
+    if (wasDictating.current === dictating) return;
+    wasDictating.current = dictating;
+    switchedAt.current = performance.now();
+    if (dictating) return setDictated(true);
+    setSendWaits(false);
+    // On touch screens, return focus to Dictate so the keyboard stays closed.
+    if (document.activeElement !== document.body) return;
+    const next = window.matchMedia("(pointer: fine)").matches ? "textarea" : "[data-dictate]";
+    frame.current?.querySelector<HTMLElement>(next)?.focus();
+  }, [dictating]);
+  const settled = () => performance.now() - switchedAt.current > doubleClickMs;
+  const dictationProblem = dictation?.state.problem ?? null;
+  // Hide this error after a successful send. A new error can have the same message.
+  const [pastProblem, setPastProblem] = useState<typeof dictationProblem>(null);
+  // A problem can appear after you tap Send, so read the latest one when the send succeeds.
+  const latestProblem = useRef(dictationProblem);
+  useLayoutEffect(() => {
+    latestProblem.current = dictationProblem;
+  }, [dictationProblem]);
+  const dictationLines =
+    dictationProblem === null || dictationProblem === pastProblem
+      ? null
+      : dictationProblemLines(dictationProblem);
+
   const send = () => {
-    if (sendOff || sending.current) return;
+    if (!sendOff) deliver();
+  };
+  const sendDictated = (box: BoxDictation) => {
+    sendClickedAt.current = performance.now();
+    if (sendWaits) return;
+    setSendWaits(true);
+    void box.finish().then((said) => {
+      if (said === null) return setSendWaits(false);
+      if (joinWords(text, said).trim() !== "" || hasFiles) deliver();
+    });
+  };
+  const deliver = () => {
+    if (sending.current) return;
     sending.current = true;
     onSend().then(
       () => {
         sending.current = false;
         setFailure(null);
+        setPastProblem(latestProblem.current);
       },
       (error: unknown) => {
         sending.current = false;
@@ -228,116 +291,163 @@ export function MessageBox({
             if (!inside.current) setInUse(false);
           });
         }}
+        onClickCapture={(event) => {
+          // After Discard dictation or Stop dictating, the second click of a double-click
+          // can land on the control that takes its place.
+          if (event.detail > 1 && !settled()) event.stopPropagation();
+        }}
         onClick={(event) => {
           if (event.target === event.currentTarget) {
             event.currentTarget.querySelector("textarea")?.focus();
           }
         }}
         className={cn(
-          "nido-motion-fast rounded-message-box flex cursor-text flex-wrap items-center gap-1.5 border-(length:--control-border-width) border-(--field-edge) bg-(--field-fill) p-1.5 shadow-(--field-shadow) transition-[color,box-shadow,background-color] outline-none",
+          "nido-motion-fast rounded-message-box flex flex-wrap items-center gap-1.5 border-(length:--control-border-width) border-(--field-edge) bg-(--field-fill) p-1.5 shadow-(--field-shadow) transition-[color,box-shadow,background-color] outline-none",
+          !dictating && "cursor-text",
           failure === null
             ? "has-[textarea:focus-visible]:border-(--field-edge-active)"
             : "border-destructive",
         )}
       >
         {above ? <div className="w-full">{above}</div> : null}
-        <textarea
-          ref={ref}
-          value={text}
-          onChange={(event) => onTextChange(event.target.value)}
-          onKeyDown={onKeyDown}
-          onFocus={() => {
-            setInUse(true);
-            overlay.focus();
-          }}
-          onBlur={(event) =>
-            overlay.blur(
-              takesTyping(event.relatedTarget instanceof Element ? event.relatedTarget : null),
-            )
-          }
-          placeholder={placeholder}
-          aria-label={placeholder}
-          aria-invalid={failure !== null || undefined}
-          aria-describedby={
-            [failure !== null && failureId, notice !== null && noticeId]
-              .filter(Boolean)
-              .join(" ") || undefined
-          }
-          rows={1}
-          style={phoneTextLimit(covered)}
-          // Match the height of a single line to the buttons so the text stays vertically aligned.
-          className={cn(
-            "text-field placeholder:text-muted-foreground field-sizing-content max-h-[calc(7lh+var(--control-height))] min-w-0 resize-none bg-transparent px-2.5 py-[calc((var(--control-height)-1lh)/2)] outline-none",
-            "max-sm:max-h-(--phone-text-max)",
-            onScreenKeyboard && "max-h-(--phone-text-max)",
-            tall ? "w-full" : "flex-1",
-          )}
-        />
-        {leading || (tall && picker) ? (
-          <div
-            className={cn(
-              "flex items-center gap-1.5",
-              // Truncate long model names to keep Send on the same row. Let clicks in the gap
-              // reach the frame so it can focus the field.
-              tall ? "pointer-events-none min-w-0 flex-1 *:pointer-events-auto" : "-order-1",
-            )}
-          >
-            {leading}
-            {tall ? picker : null}
-          </div>
-        ) : null}
-        <div className="ml-auto flex items-center gap-1.5">
-          {voice}
-          {working ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
+        {dictating ? (
+          <DictatingBox
+            before={text}
+            placeholder={placeholder}
+            dictation={dictation}
+            canSend={canSend}
+            textClassName={fieldClassName}
+            textStyle={phoneTextLimit(covered)}
+            onStop={() => {
+              if (settled()) void dictation.finish();
+            }}
+            sending={sendWaits}
+            onSend={() => sendDictated(dictation)}
+          />
+        ) : (
+          <>
+            <textarea
+              ref={ref}
+              value={text}
+              onChange={(event) => onTextChange(event.target.value)}
+              onKeyDown={onKeyDown}
+              onFocus={() => {
+                setInUse(true);
+                overlay.focus();
+              }}
+              onBlur={(event) =>
+                overlay.blur(
+                  takesTyping(event.relatedTarget instanceof Element ? event.relatedTarget : null),
+                )
+              }
+              placeholder={placeholder}
+              aria-label={placeholder}
+              aria-invalid={failure !== null || undefined}
+              aria-describedby={
+                [failure !== null && failureId, notice !== null && noticeId]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+              rows={1}
+              style={phoneTextLimit(covered)}
+              className={cn(
+                fieldClassName,
+                "placeholder:text-muted-foreground field-sizing-content resize-none bg-transparent outline-none",
+                onScreenKeyboard && "max-h-(--phone-text-max)",
+                tall ? "w-full" : "flex-1",
+              )}
+            />
+            {leading || (tall && picker) ? (
+              <div
+                className={cn(
+                  "flex items-center gap-1.5",
+                  // Truncate long model names to keep Send on the same row. Let clicks in the gap
+                  // reach the frame so it can focus the field.
+                  tall ? "pointer-events-none min-w-0 flex-1 *:pointer-events-auto" : "-order-1",
+                )}
+              >
+                {leading}
+                {tall ? picker : null}
+              </div>
+            ) : null}
+            <div className="ml-auto flex items-center gap-1.5">
+              {dictation ? (
+                <DictateButton
+                  onClick={() => {
+                    if (settled()) dictation.start();
+                  }}
+                />
+              ) : null}
+              {working ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="icon"
+                      // Give Stop a soft gray fill so Send stands out.
+                      className={cn(
+                        !empty &&
+                          "bg-foreground/8 text-foreground hover:bg-foreground/12 active:bg-foreground/12",
+                      )}
+                      aria-label="Stop"
+                      onClick={() => {
+                        if (performance.now() - sendClickedAt.current > doubleClickMs) onStop();
+                      }}
+                    >
+                      <UiIcon icon="ui.chats.stop" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" sideOffset={7}>
+                    <span className="flex items-baseline gap-3">
+                      <span className="font-medium">Stop</span>
+                      {stopShortcut ? (
+                        <kbd className="text-background/75 font-sans">{stopShortcut}</kbd>
+                      ) : null}
+                    </span>
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
+              {working && empty ? null : (
                 <Button
                   size="icon"
-                  // Give Stop a soft gray fill so Send stands out.
-                  className={cn(
-                    !empty &&
-                      "bg-foreground/8 text-foreground hover:bg-foreground/12 active:bg-foreground/12",
-                  )}
-                  aria-label="Stop"
+                  // Dim the filled circle when disabled. The default fill blends into the field
+                  // and leaves only the arrow visible.
+                  className="disabled:bg-primary disabled:text-primary-foreground disabled:opacity-50"
+                  aria-label="Send"
+                  disabled={sendOff}
                   onClick={() => {
-                    if (performance.now() - sendClickedAt.current > doubleClickMs) onStop();
+                    sendClickedAt.current = performance.now();
+                    send();
                   }}
                 >
-                  <UiIcon icon="ui.chats.stop" />
+                  <UiIcon icon="ui.chats.send" />
                 </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top" sideOffset={7}>
-                <span className="flex items-baseline gap-3">
-                  <span className="font-medium">Stop</span>
-                  {stopShortcut ? (
-                    <kbd className="text-background/75 font-sans">{stopShortcut}</kbd>
-                  ) : null}
-                </span>
-              </TooltipContent>
-            </Tooltip>
-          ) : null}
-          {working && empty ? null : (
-            <Button
-              size="icon"
-              // Off, it keeps Stop's filled circle, dimmed, rather than the muted fill that matches
-              // the field and leaves only the arrow.
-              className="disabled:bg-primary disabled:text-primary-foreground disabled:opacity-50"
-              aria-label="Send"
-              disabled={sendOff}
-              onClick={() => {
-                sendClickedAt.current = performance.now();
-                send();
-              }}
-            >
-              <UiIcon icon="ui.chats.send" />
-            </Button>
-          )}
-        </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
+      {dictation ? (
+        <p role="status" className="sr-only">
+          {dictating
+            ? dictation.state.phase === "asking"
+              ? ""
+              : "Dictating"
+            : dictated
+              ? "Dictation stopped"
+              : ""}
+        </p>
+      ) : null}
       {failure !== null ? (
         <p id={failureId} role="alert" className="text-ui-sm text-destructive-text px-3">
           {failure}
         </p>
+      ) : dictationLines !== null ? (
+        <div role="alert" className="text-ui-sm px-3">
+          <p className="text-destructive-text">{dictationLines.reason}</p>
+          {dictationLines.help !== null ? (
+            <p className="text-muted-foreground">{dictationLines.help}</p>
+          ) : null}
+        </div>
       ) : pickerError !== null ? (
         <p role="alert" className="text-ui-sm text-destructive-text px-3">
           {reasonOf(pickerError)}

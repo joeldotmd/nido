@@ -89,42 +89,27 @@ function asWritten(block: ParsedBlock, source: string): JSONContent {
 
 /**
  * A list item's blocks. The editor's list items must start with a paragraph, so an empty one goes
- * before a code block, quote, heading or list. `written` is a box's text, such as `[ ] `, which
- * stays as written in a list that isn't a to-do list; null when there's none.
+ * before a code block, quote, heading or list.
  */
-function listItemContent(item: ParsedBlock, source: string, written: string | null): JSONContent[] {
+function listItemContent(item: ParsedBlock, source: string): JSONContent[] {
   const content = blockNodes(item.children, source);
-  const box: JSONContent[] = written === null ? [] : [{ type: "text", text: written }];
-  const [first, ...rest] = content;
-  if (first?.type !== "paragraph") return [paragraph(box), ...content];
-  if (box.length === 0) return content;
-  return [{ ...first, content: [...box, ...(first.content ?? [])] }, ...rest];
+  return content[0]?.type === "paragraph" ? content : [paragraph([]), ...content];
 }
 
 function listNode(list: ParsedBlock, source: string): JSONContent {
   const ordered = list.attributes.ordered === true;
-  // Only a bulleted list whose items all have boxes is a to-do list. A box in any other list stays
-  // as its text, as a Page shows it.
-  const tasks = !ordered && list.children.every((item) => item.type === "task-item");
   return {
-    type: tasks ? "taskList" : ordered ? "orderedList" : "bulletList",
+    type: ordered ? "orderedList" : "bulletList",
     ...(ordered ? { attrs: { start: list.attributes.start } } : {}),
-    content: list.children.map((item) => listItemNode(item, source, tasks)),
+    content: list.children.map((item) => listItemNode(item, source)),
   };
 }
 
-/**
- * A list item. In a list that isn't a to-do list, a box is the item's text, marked on the item as
- * `box` so a save reads it back as a box, as for a Page's own items.
- */
-function listItemNode(item: ParsedBlock, source: string, tasks: boolean): JSONContent {
-  const checked = item.attributes.checked === true;
-  if (tasks) {
-    return { type: "taskItem", attrs: { checked }, content: listItemContent(item, source, null) };
-  }
-  const box = item.type === "task-item" ? (checked ? "[x] " : "[ ] ") : null;
-  const node = { type: "listItem", content: listItemContent(item, source, box) };
-  return box === null ? node : { ...node, attrs: { box } };
+/** A list item, with its box if it has one. */
+function listItemNode(item: ParsedBlock, source: string): JSONContent {
+  const node = { type: "listItem", content: listItemContent(item, source) };
+  if (item.type !== "task-item") return node;
+  return { ...node, attrs: { checked: item.attributes.checked === true } };
 }
 
 /** A `<br>` as written in a cell, which a cell's file reads as a line break. */

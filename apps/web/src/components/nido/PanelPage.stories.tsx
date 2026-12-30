@@ -8,8 +8,10 @@ import { demoNestParam, StoryRouter, storyWorkspace } from "../../../.storybook/
 import { PanelPage, usePanelRouter } from "./PanelPage";
 import { WorkspaceContext, type WorkspaceTab } from "./workspace-context";
 
-/** The browser's address in these stories: the Pages list, which no panel draws here. */
-const browserAddress = `/n/${demoNestParam}/pages`;
+/**
+ * Keep the browser on Projects so a panel that reads the browser’s address will show the wrong page.
+ */
+const browserAddress = `/n/${demoNestParam}/projects`;
 
 /** A tab on the demo Nest's item at `path`, a Page or a folder, at its own address. */
 function tabOn(path: string): WorkspaceTab {
@@ -134,7 +136,7 @@ export const DrawsAPage: Story = {
 
 /**
  * A folder in the panel. Opening an item from it moves the panel to the item, and the panel's Back
- * returns to the folder, while the browser's address stays on the Pages list.
+ * returns to the folder, while the browser's address stays on Projects.
  */
 export const DrawsAFolderAndGoesBack: Story = {
   args: { path: "resources" },

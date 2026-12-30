@@ -709,6 +709,9 @@ export const Audio: Story = {
       timeout: DRAW_TIMEOUT,
     });
     await expect(toolbar.querySelectorAll("[data-waveform] rect").length).toBeGreaterThan(0);
+    // A 2 px bar needs a vertical radius of 1 px to round just the ends, whatever its height.
+    const bar = toolbar.querySelector("[data-waveform] rect")!;
+    await expect(getComputedStyle(bar).ry).toBe("1px");
   },
 };
 

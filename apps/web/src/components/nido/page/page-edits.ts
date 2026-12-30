@@ -1,6 +1,5 @@
 import type { EditBlock, EditBlockData, PageEdit } from "@nido/core/content-contract";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { itemAsTask } from "./list-joins";
 import { tableData } from "./table-edit-data";
 import {
   childBlocks,
@@ -42,15 +41,11 @@ type Saving = {
 };
 
 /**
- * Whether `current` is `start` as the file has it. An item that showed its box as text and is a
- * to-do now counts as unchanged, and so does a block whose links only go elsewhere, as after a move
- * (`sameAsWritten`).
+ * Whether `current` is `start` as the file has it. A block whose links only go elsewhere, as after
+ * a move, counts as unchanged (`sameAsWritten`).
  */
 const same = (start: ProseMirrorNode, current: ProseMirrorNode) =>
-  start === current ||
-  start.eq(current) ||
-  (current.type.name === "taskItem" && itemAsTask(start)?.eq(current) === true) ||
-  sameAsWritten(start, current);
+  start === current || start.eq(current) || sameAsWritten(start, current);
 
 /** `key` and the keys of the blocks it's inside: "b1.2.0", "b1.2", "b1". */
 function keyAndAbove(key: string): string[] {
@@ -244,15 +239,12 @@ function withReadFrom(node: ProseMirrorNode, data: EditBlockData): EditBlockData
  * empty.
  */
 function changedInside(start: ProseMirrorNode, current: ProseMirrorNode, startBlocks: number) {
-  // A mixed list that has become a to-do list is the same list in the file.
-  const toTasks = start.type.name === "bulletList" && current.type.name === "taskList";
-  if (start.type !== current.type && !toTasks) return false;
+  if (start.type !== current.type) return false;
   if (startBlocks === 0 && start.type.name !== "callout" && start.type.name !== "colonFence") {
     return false;
   }
   switch (start.type.name) {
     case "bulletList":
-    case "taskList":
     case "blockquote":
       return true;
     case "orderedList":

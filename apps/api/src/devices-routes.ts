@@ -37,10 +37,12 @@ export async function registerDevicesRoutes(
     { schema: { params: paramsSchema } },
     async (request, reply) => {
       const { id } = request.params;
+      // The regular check can run before this request is answered.
+      request.keepAnswerOpen = true;
       try {
         await access.signOut(id);
       } finally {
-        await endSignedOut(reply);
+        await endSignedOut();
       }
       if (request.sender?.kind === "browser" && request.sender.session === id) {
         // Replace any cookie renewal from the session check.

@@ -20,6 +20,8 @@ export type ChatTimeline = {
   hasMore: boolean;
   /** The last event number this holds; the stream continues after it. */
   seq: number;
+  /** Identifies the service run that assigned `seq`. */
+  start: string;
   /** The server no longer has the events after `seq`, so reload the chat back to the oldest row. */
   stale: boolean;
 };
@@ -36,6 +38,7 @@ export function timelineFromWindow(
     head,
     hasMore: window.hasMore,
     seq: window.seq,
+    start: window.start,
     stale: false,
   };
 }
@@ -131,10 +134,10 @@ export function applyChatsEvent(timeline: ChatTimeline, event: ChatsEvent): Chat
 
 /**
  * The live stream's query for these chats, each continuing after the number it was last at:
- * `threads=CONV-…,CONV-…&after=CONV-…:12,CONV-…:4`.
+ * `threads=CONV-…,CONV-…&after=CONV-…:12,CONV-…:4`. Send the start ID that came with these event numbers.
  */
-export function chatsEventsQuery(lastSeen: ReadonlyMap<string, number>): string {
+export function chatsEventsQuery(lastSeen: ReadonlyMap<string, number>, start?: string): string {
   const threads = [...lastSeen.keys()].join(",");
   const after = [...lastSeen].map(([thread, seq]) => `${thread}:${seq}`).join(",");
-  return `threads=${threads}&after=${after}`;
+  return `threads=${threads}&after=${after}${start === undefined ? "" : `&start=${start}`}`;
 }
