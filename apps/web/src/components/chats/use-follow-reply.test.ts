@@ -1,7 +1,8 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import type { KeyboardEvent } from "react";
+import { createElement, type KeyboardEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FOLLOW_MS } from "../nido/use-tab-scroll";
+import { FOLLOW_MS, useTabScroll } from "../nido/use-tab-scroll";
+import { WorkspaceContext, type WorkspaceContextValue } from "../nido/workspace-context";
 import { useFollowReply } from "./use-follow-reply";
 
 let resized: (() => void)[] = [];
@@ -106,6 +107,46 @@ describe("useFollowReply", () => {
     hook.unmount();
     expect(scroller.style.overflowAnchor).toBe("");
     scroller.remove();
+  });
+
+  it("holds the scroll position at the old end until Latest message resumes following", () => {
+    const { scroller, hook, grow, scrollTo } = showChat();
+    act(() => {
+      scroller.scrollTop = 590;
+      scroller.scrollTop = 600;
+      hook.result.current.stay();
+    });
+    // The browser reports that scroll later.
+    scrollTo(600);
+    grow(300);
+    expect(scroller.scrollTop).toBe(600);
+    expect(hook.result.current.away).toBe(true);
+    act(() => hook.result.current.jump());
+    grow(50);
+    expect(scroller.scrollTop).toBe(950);
+  });
+
+  it("stays on the Find match when replies arrive just after the chat opens", () => {
+    const { scroller, hook, grow } = showChat();
+    const scrollRef = { current: scroller };
+    const workspace = { nest: { id: "nest" }, tabFor: () => null };
+    renderHook(() => useTabScroll(scrollRef, "chat", false, true), {
+      wrapper: ({ children }) =>
+        createElement(
+          WorkspaceContext.Provider,
+          { value: workspace as unknown as WorkspaceContextValue },
+          children,
+        ),
+    });
+    act(() => hook.result.current.stay());
+    grow(300);
+    act(() => {
+      vi.advanceTimersByTime(FOLLOW_MS / 2);
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    grow(300);
+    expect(scroller.scrollTop).toBe(600);
+    expect(hook.result.current.away).toBe(true);
   });
 
   it("jumps to the end and follows again", () => {

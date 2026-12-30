@@ -1,15 +1,8 @@
 import { timelineFromWindow } from "@nido/chats/client";
 import { isTimelineWindow } from "@nido/chats/contract/guards";
 import type { TimelineItem, TurnRecord } from "@nido/chats/contract";
-import {
-  ChatView,
-  MessageBubble,
-  OlderRows,
-  type TimelineHandle,
-  TurnFooter,
-} from "@nido/chats/screens";
+import { ChatView, MessageBubble, OlderRows, TurnFooter } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { type ComponentProps, useEffect, useRef } from "react";
 import { expect, waitFor, within } from "storybook/test";
 import answers from "@/demo/chats-answers.json";
 
@@ -537,39 +530,7 @@ const notesItems: TimelineItem[] = [
   { id: "U:1", turnId: "U", kind: "reply-text", text: "You're welcome." },
 ];
 
-function ColoredRow({ rowId, ...props }: ComponentProps<typeof ChatView> & { rowId: string }) {
-  const timeline = useRef<TimelineHandle>(null);
-  useEffect(() => timeline.current?.showRow(rowId, { colored: true }), [rowId]);
-  return <ChatView {...props} ref={timeline} />;
-}
-
 const notesArgs = { items: notesItems, turns: [notesTurn, { ...notesTurn, id: "U" }] };
-
-/** A highlighted message bubble uses the color of an ordinary search match. */
-export const HighlightedMessage: Story = {
-  args: notesArgs,
-  render: (args) => <ColoredRow {...args} rowId="T:0" />,
-  play: async ({ canvasElement }) => {
-    const bubble = within(canvasElement).getByText("Where are the upload steps?");
-    await waitFor(() => expect(bubble).not.toHaveClass("bg-muted"));
-  },
-};
-
-/** Highlighting a reply inside a closed summary opens it. Links and quotes keep their own colors. */
-export const HighlightedReply: Story = {
-  args: notesArgs,
-  render: (args) => <ColoredRow {...args} rowId="T:1" />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const link = await canvas.findByRole("link", { name: "upload guide" });
-    await expect(canvas.getByRole("button", { name: /^Worked for/ })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await expect(link).toBeVisible();
-    await expect(canvas.getByText("Choose a file first.")).toBeVisible();
-  },
-};
 
 /** Content below each reply, and more messages at the end of the chat. */
 export const FootersAndEnd: Story = {

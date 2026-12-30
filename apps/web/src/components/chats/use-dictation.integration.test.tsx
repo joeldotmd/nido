@@ -44,11 +44,12 @@ async function dictating() {
   );
   const client = new QueryClient();
   const hook = renderHook(
-    () => {
+    ({ hidden }) => {
       const draft = useDraft("chat");
-      return { draft, dictation: useDictation(draft) };
+      return { draft, dictation: useDictation(draft, { hidden }) };
     },
     {
+      initialProps: { hidden: false },
       wrapper: ({ children }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
@@ -79,6 +80,17 @@ it("keeps the last words in the draft when the chat closes", async () => {
   expect(microphone.stop).toHaveBeenCalled();
   const text = readDraft();
   await waitFor(() => expect(text()).toBe("Read my notes from this week and last week"));
+});
+
+it("stops dictation and keeps the words in the draft when the message box is hidden", async () => {
+  const { result, rerender } = await dictating();
+  microphone.stop.mockClear();
+  rerender({ hidden: true });
+  expect(microphone.stop).toHaveBeenCalled();
+  await waitFor(() =>
+    expect(result.current.draft.text).toBe("Read my notes from this week and last week"),
+  );
+  expect(result.current.dictation?.state.phase).toBe("idle");
 });
 
 it("keeps words transcribed before a reload during dictation", async () => {
