@@ -23,5 +23,6 @@ export { inspectAction } from "./inspect-action.js";
 export { listAction } from "./list-action.js";
 export { findAction, pagesAction, projectsAction } from "./nest-actions.js";
 export { readAction, type ReadAnswer } from "./read-action.js";
+export { renameAction } from "./rename-action.js";
 export { rootsAction } from "./roots-action.js";
 export { treeAction } from "./tree-action.js";

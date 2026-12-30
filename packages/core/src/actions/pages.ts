@@ -33,7 +33,7 @@ export const PAGE_ACTIONS = [
   // Moving blocks edits both pages and can also update links on other pages.
   { name: "move blocks", ...EDITS },
   // Changing the title can also rename the page's folder.
-  { name: "rename", ...EDITS, rights: ["edit", "move"] },
+  { name: "rename", ...EDITS, rights: ["edit", "move"], turn: "alone" },
   { name: "convert", ...EDITS, runsIn: "folder" },
   // Assigning an ID edits the page's text or a record in `.nido`.
   { name: "identify", ...EDITS },
