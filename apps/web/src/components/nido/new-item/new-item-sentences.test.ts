@@ -41,13 +41,13 @@ describe("createError", () => {
         }),
         { ...asked, folder },
       );
-    expect(taken("file")).toBe("A file with this name already exists in `trip-plan`.");
-    expect(taken("folder")).toBe("A folder with this name already exists in `trip-plan`.");
-    expect(taken("page")).toBe("A page with this name already exists in `trip-plan`.");
-    expect(taken("project")).toBe("A Project with this name already exists in `trip-plan`.");
+    expect(taken("file")).toBe("A file with this name already exists in “trip-plan”.");
+    expect(taken("folder")).toBe("A folder with this name already exists in “trip-plan”.");
+    expect(taken("page")).toBe("A page with this name already exists in “trip-plan”.");
+    expect(taken("project")).toBe("A Project with this name already exists in “trip-plan”.");
     // An API that doesn't say, or says something this Web doesn't know.
-    expect(taken()).toBe("An item with this name already exists in `trip-plan`.");
-    expect(taken("toString")).toBe("An item with this name already exists in `trip-plan`.");
+    expect(taken()).toBe("An item with this name already exists in “trip-plan”.");
+    expect(taken("toString")).toBe("An item with this name already exists in “trip-plan”.");
     // The Nest top, by the Nest's name in plain text.
     expect(taken("file", ".")).toBe("A file with this name already exists in Personal.");
   });
@@ -58,7 +58,7 @@ describe("createError", () => {
         ...asked,
         name: ".Git",
       }),
-    ).toBe("`.Git` is a reserved name.");
+    ).toBe("“.Git” is a reserved name.");
   });
 
   test("a protected folder", () => {
@@ -68,7 +68,7 @@ describe("createError", () => {
         name: "notes.md",
         nestName: "Personal",
       }),
-    ).toBe("You can't create items inside `.nido`.");
+    ).toBe("You can't create items inside “.nido”.");
   });
 
   test("other refusals give Core's reason alone, as a sentence", () => {

@@ -9,12 +9,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { MOST_REQUESTS, pageFieldsQuery, useSavePageField } from "@/api/page-field-queries";
 import { fetchNow, whereNow } from "@/api/read-again";
-import { seenPath, type SeenPath } from "@/api/readings";
+import type { SeenPath } from "@/api/readings";
 import { useSavePageTitle } from "@/api/title-queries";
 import { titleError } from "../title-sentences";
 import { useWorkspace } from "../workspace-context";
 import { typedText } from "./field-text";
-import { usePageTurns } from "./use-page-turns";
+import { usePageTurns, type PagePlace } from "./use-page-turns";
 import { fieldAnswerProblem, fieldRequestProblem } from "./field-sentences";
 
 /**
@@ -36,12 +36,12 @@ function savedText(type: FieldType | null, value: FrontmatterValue | null): stri
  * Save titles, property values, and page text one at a time. They share a file, and a title change
  * can move it.
  */
-export function useItemSaves(item: CollectionItem) {
+export function useItemSaves(page: PagePlace) {
   const { nest } = useWorkspace();
   const client = useQueryClient();
   const { mutateAsync: sendTitle } = useSavePageTitle(nest.id);
   const { mutateAsync: sendValue } = useSavePageField(nest.id);
-  const inTurn = usePageTurns({ ...seenPath(item), id: item.id });
+  const inTurn = usePageTurns(page);
 
   // The last text saved here for each property, which the view may not show yet.
   const savedHere = useRef(new Map<string, string>());

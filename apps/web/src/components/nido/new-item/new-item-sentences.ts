@@ -4,10 +4,9 @@ import { baseName } from "@/lib/nest-path";
 import { reasonSentence } from "../reason-sentence";
 
 // Why "New" didn't make its item, for the Explorer's name field or a toast: short sentences with
-// no "Unable to create" (`writing-style.md`, "Error Messages"). Names are in backticks for
-// `InlineCodeText`.
+// no "Unable to create" (`writing-style.md`, "Error Messages"). Names are in curly quotes.
 
-const code = (path: string) => `\`${path}\``;
+const quoted = (name: string) => `“${name}”`;
 
 /**
  * Core's reasons that read better in other words: a full disk or quota, which it names by the file
@@ -50,9 +49,9 @@ export function newItemFromName(
   return { kind: folder ? "folder" : chosen, name };
 }
 
-/** A folder named in a sentence: its own name as code, or `nestName`, plain, for the Nest's top. */
+/** Quote the folder name. At the root, show the Nest name without quotes. */
 function folderWords(folder: string, nestName: string): string {
-  return folder === "." ? nestName : code(baseName(folder));
+  return folder === "." ? nestName : quoted(baseName(folder));
 }
 
 /**
@@ -77,9 +76,9 @@ export function createError(
         const [, protectedName, refused] =
           /^Unable to write in `([^`]+)`: `(.*)`$/u.exec(error.message) ?? [];
         if (protectedName !== undefined && refused === folder) {
-          return `You can't create items inside ${code(protectedName)}.`;
+          return `You can't create items inside ${quoted(protectedName)}.`;
         }
-        return `${code(name)} is a reserved name.`;
+        return `${quoted(name)} is a reserved name.`;
       }
       case "invalid-name":
         return "Enter a valid name.";

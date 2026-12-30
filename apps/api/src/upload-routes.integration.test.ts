@@ -121,7 +121,7 @@ describe("POST uploads", () => {
     expect(response.json<unknown>()).toEqual({
       error: {
         code: "upload-clash",
-        message: "Unable to upload: `report.pdf` is already taken.",
+        message: "Unable to upload: “report.pdf” is already taken.",
         clashes: [{ name: "report.pdf", existing: "file", keepBothName: "report (2).pdf" }],
       },
     });
@@ -259,7 +259,7 @@ describe("POST uploads", () => {
     expect(response.json()).toMatchObject({
       error: {
         code: "protected",
-        message: "Unable to write in `.git`: `inbox/drop/code/.git/HEAD`",
+        message: "Unable to write in “.git”: `inbox/drop/code/.git/HEAD`",
       },
     });
     expect(await namesIn("inbox/drop")).toEqual(["photos", "report.pdf"]);

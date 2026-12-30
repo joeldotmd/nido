@@ -4,6 +4,7 @@ import type {
   PageFieldSaveOutcome,
 } from "@nido/core/fields-contract";
 import { ApiError } from "@/api/api-client";
+import type { PropertyChangeAnswer } from "./use-property-changes";
 
 // Why a property's value wasn't saved, for the line under its cell or a toast: short sentences
 // with no "Unable to" (`writing-style.md`, "Error Messages").
@@ -74,6 +75,51 @@ export function choiceChangeProblem(
       return `The properties ${owner === "collection" ? "in" : "on"} this ${place} can't be updated safely.`;
     default:
       return choiceNotSaved(choice);
+  }
+}
+
+/**
+ * Why a change to the property `name` wasn't saved, null when it was. `to` is its new name, or its
+ * name when it's being added; `collection` the title of the Collection that defines it, null for the
+ * page itself.
+ */
+export function propertyChangeProblem(
+  answer: PropertyChangeAnswer,
+  name: string,
+  to: string,
+  collection: string | null,
+): string | null {
+  const place = collection === null ? "This page" : `“${collection}”`;
+  switch (answer?.status) {
+    case "saved":
+      return null;
+    case undefined:
+    case "field-changed":
+      return `${name} was changed elsewhere.`;
+    case "read-only":
+      return `${place} is read-only.`;
+    case "not-permitted":
+      return `You don't have permission to change ${collection === null ? "this page" : place}.`;
+    case "items-read-only": {
+      const { length } = answer.paths;
+      return length === 1
+        ? `A page in ${place} is read-only.`
+        : `${length} pages in ${place} are read-only.`;
+    }
+    case "refused":
+      switch (answer.reason) {
+        case "name-taken":
+          return `${place} already has a property named ${to}.`;
+        case "not-a-field":
+          return `${to} is a reserved name. Try another name.`;
+        case "no-such-field":
+        case "collection-field":
+          return `${name} was changed elsewhere.`;
+        default:
+          return `The properties ${collection === null ? "on this page" : "in this Collection"} can't be updated safely.`;
+      }
+    default:
+      return notSaved(name);
   }
 }
 

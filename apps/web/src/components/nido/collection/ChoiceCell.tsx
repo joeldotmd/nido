@@ -5,14 +5,15 @@ import type {
   FrontmatterValue,
 } from "@nido/core/fields-contract";
 import { toast } from "@nido/ui";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ChoiceChip } from "./ChoiceChip";
 import { ChoicePicker } from "./ChoicePicker";
 import { choicesOf, fieldText } from "./field-text";
-import { useChoiceChanges, type PropertyOwner } from "./use-choice-changes";
 import { ignoreHeldEnter } from "./held-enter";
+import { useChoiceChanges } from "./use-choice-changes";
 import type { SaveResult } from "./use-item-saves";
+import type { PropertyOwner } from "./use-property-changes";
 
 /** A property's choices as chips. A click opens the picker; what's picked shows while it saves. */
 export function ChoiceCell({
@@ -20,17 +21,25 @@ export function ChoiceCell({
   definition,
   value,
   owner,
+  startOpen = false,
+  className = "h-full overflow-hidden px-2.5",
+  after,
   onSave,
 }: {
   item: Pick<CollectionItem, "title">;
   definition: FieldDefinition;
   value: FieldValue;
   owner: PropertyOwner;
+  /** Opens the picker at once. */
+  startOpen?: boolean;
+  className?: string;
+  /** Shown after the saved value, such as what's wrong with it. */
+  after?: ReactNode;
   onSave(value: FrontmatterValue | null): Promise<SaveResult>;
 }) {
   const { name, type } = definition;
   const changeChoice = useChoiceChanges(owner);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   // What was picked, until its save and the read after it are done.
   const [sent, setSent] = useState<string[] | null>(null);
   const sends = useRef(0);
@@ -67,8 +76,9 @@ export function ChoiceCell({
         aria-haspopup="dialog"
         aria-expanded={open}
         className={cn(
-          "focus-visible:ring-ring flex h-full w-full cursor-pointer items-center gap-1 overflow-hidden px-2.5 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset",
+          "focus-visible:ring-ring flex w-full cursor-pointer items-center gap-1 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset",
           open && "ring-ring ring-(length:--focus-ring-width) ring-inset",
+          className,
         )}
         onKeyDown={ignoreHeldEnter}
         // The picker leaves a press on this button to it.
@@ -76,6 +86,7 @@ export function ChoiceCell({
       >
         {written ??
           picked.map((choice) => <ChoiceChip key={choice} name={choice} definition={definition} />)}
+        {sent === null ? after : null}
       </button>
       {open ? (
         <ChoicePicker

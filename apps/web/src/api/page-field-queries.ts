@@ -20,9 +20,9 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { parentPath } from "@/lib/nest-path";
-import { apiGet, apiSend } from "./api-client";
+import { apiGetLabelled, apiSend } from "./api-client";
 import { isString, type Guard } from "./api-guards";
-import { nestPath } from "./content-queries";
+import { keepReadings, nestPath, readItems } from "./content-queries";
 import { seenField, type SeenPath } from "./readings";
 
 /** Under the Nest, beside its other answers about a path, so a change to its files reads it again. */
@@ -125,6 +125,11 @@ export function isPageFieldsAnswer(value: unknown): value is PageFieldsAnswer {
     isRecord(value) &&
     isString(value.revision) &&
     isArrayOf(value.fields, isPageField) &&
+    (value.collection === null ||
+      (isRecord(value.collection) &&
+        isString(value.collection.path) &&
+        isString(value.collection.title) &&
+        isArrayOf(value.collection.fields, isString))) &&
     isArrayOf(value.issues, isFieldIssue) &&
     typeof value.cut === "boolean"
   );
@@ -178,11 +183,14 @@ export function pageFieldsQuery(nestId: string, path: string, seen: string | nul
   return queryOptions({
     queryKey: pageFieldKeys.fields(nestId, path),
     queryFn: ({ signal }) =>
-      apiGet(
-        nestPath(nestId, "/items/fields", { path, ...seenField({ path, seen }) }),
-        isPageFieldsAnswer,
-        { signal },
+      readItems(
+        apiGetLabelled(
+          nestPath(nestId, "/items/fields", { path, ...seenField({ path, seen }) }),
+          isPageFieldsAnswer,
+          { signal },
+        ),
       ),
+    structuralSharing: keepReadings,
   });
 }
 

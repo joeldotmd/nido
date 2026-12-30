@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/api/api-client";
-import { choiceChangeProblem, fieldAnswerProblem, fieldRequestProblem } from "./field-sentences";
+import {
+  choiceChangeProblem,
+  fieldAnswerProblem,
+  fieldRequestProblem,
+  propertyChangeProblem,
+} from "./field-sentences";
 
 describe("fieldAnswerProblem", () => {
   const readOnly = (path: string, ...paths: string[]) =>
@@ -43,6 +48,19 @@ describe("choiceChangeProblem", () => {
     expect(choiceChangeProblem("changed-again", "Garden", "page")).toBe(
       "Changes to “Garden” weren't saved. Try again.",
     );
+  });
+});
+
+describe("propertyChangeProblem", () => {
+  it.each([
+    [null, "The properties on this page can't be updated safely."],
+    ["Tasks", "The properties in this Collection can't be updated safely."],
+  ])("says when the properties of %s can't be changed", (collection, problem) => {
+    const answer: Parameters<typeof propertyChangeProblem>[0] = {
+      status: "refused",
+      reason: "collection-unreadable",
+    };
+    expect(propertyChangeProblem(answer, "Area", "Area", collection)).toBe(problem);
   });
 });
 

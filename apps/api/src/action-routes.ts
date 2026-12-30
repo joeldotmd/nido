@@ -47,6 +47,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction | readonly Route
   "POST /v1/nests/:nestId/items/identify": "identify",
   "POST /v1/nests/:nestId/items/title": "rename",
   "POST /v1/nests/:nestId/items/document/edits": "text edit",
+  "POST /v1/nests/:nestId/items/document/move-blocks": "move blocks",
   "POST /v1/nests/:nestId/items/fields/value": ["set", "unset"],
   "POST /v1/nests/:nestId/items/fields/change": "fields change",
   "POST /v1/nests/:nestId/items/collection/change": "collection change",

@@ -1,35 +1,22 @@
-import type { FieldType, PageField } from "@nido/core/fields-contract";
+import type { PageField } from "@nido/core/fields-contract";
 import type { IconRoleId } from "@nido/core/icon-roles";
 import { Table, TableBody, TableHead, TableHeader, UiIcon } from "@nido/ui";
 import type { RefObject } from "react";
 import type { CollectionRun, ViewItem } from "@/api/collection-queries";
-import { seenPath, seenWith } from "@/api/readings";
+import { seenWith } from "@/api/readings";
 import { cn } from "@/lib/utils";
+import { PROPERTY_KINDS } from "../properties/property-kinds";
 import { useCssPixels } from "../use-css-pixels";
 import { useMediaQuery } from "../use-media-query";
 import { usePageVirtualizer } from "../use-page-virtualizer";
 import { NewItemRow } from "./NewItemRow";
 import { TitleCell } from "./TitleCell";
-import type { PropertyOwner } from "./use-choice-changes";
+import type { PropertyOwner } from "./use-property-changes";
+import { placeOf } from "./use-page-turns";
 import { ValueCell } from "./ValueCell";
 
 /** Where a title opens its page rather than being edited: a phone, or a screen with no hover. */
 const OPENS_TITLES = "(max-width: 639px), (hover: none)";
-
-const TYPE_ICONS: Record<FieldType, IconRoleId> = {
-  text: "ui.property.text",
-  number: "ui.property.number",
-  checkbox: "ui.property.checkbox",
-  date: "ui.property.date",
-  "date-time": "ui.property.date-time",
-  "date-range": "ui.property.date-range",
-  "single-choice": "ui.property.single-choice",
-  "multi-choice": "ui.property.multi-choice",
-  status: "ui.property.status",
-  url: "ui.property.url",
-  email: "ui.property.email",
-  phone: "ui.property.phone",
-};
 
 const HEAD =
   "border-border text-muted-foreground text-ui-sm h-(--control-height) min-w-30 border-y border-r px-2.5 last:border-r-0";
@@ -95,7 +82,7 @@ export function CollectionTable({
   const ownerOf = (name: string, item: ViewItem): PropertyOwner =>
     collection?.fields.some((field) => field.name === name)
       ? { kind: "collection", ...seenWith(run, path), id }
-      : { kind: "page", ...seenPath(item), id: item.id };
+      : { kind: "page", ...placeOf(item) };
 
   return (
     <Table className="text-ui-base min-w-full border-separate border-spacing-0">
@@ -103,7 +90,7 @@ export function CollectionTable({
         <tr>
           <ColumnHead name="Title" icon="ui.property.title" title />
           {view.show.map((name) => (
-            <ColumnHead key={name} name={name} icon={TYPE_ICONS[typeOf(name)]} />
+            <ColumnHead key={name} name={name} icon={PROPERTY_KINDS[typeOf(name)].icon} />
           ))}
         </tr>
       </TableHeader>

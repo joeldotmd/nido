@@ -230,7 +230,7 @@ export const TitleNameReserved: Story = {
     await userEvent.clear(title);
     await userEvent.type(title, "CON{Enter}");
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "con is a reserved name on Windows. Try a different title.",
+      "“con” is a reserved name on Windows. Try a different title.",
     );
     await expect(title).toHaveValue("CON");
   },
