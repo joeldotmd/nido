@@ -101,13 +101,9 @@ describe("Source", () => {
   it("offers only Download for a file above the download-only limit, which it names", async () => {
     answerText(() => ({ kind: "too-large", size: 60_000_000, limits }));
     openSource("resources/samples/script.ts");
-    expect(
-      await screen.findByText(
-        "Unable to open this file in Nido: it's 60 MB, over the Download-only limit (50 MB).",
-        {},
-        { timeout: 10_000 },
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("File too large.", {}, { timeout: 10_000 })).toBeInTheDocument();
+    expect(screen.getByText("File size: 60 MB")).toBeInTheDocument();
+    expect(screen.getByText("Download-only limit: 50 MB")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open anyway" })).not.toBeInTheDocument();
   });

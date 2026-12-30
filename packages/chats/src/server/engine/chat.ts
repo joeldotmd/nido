@@ -140,7 +140,7 @@ function failureReason(agent: EngineAgent, end: { code: number; message: string 
 function startFailure(agent: EngineAgent, error: unknown): string {
   if (error instanceof AgentStartError) return error.message;
   if (needsSignIn(error)) return signInRequired(agent.name);
-  if (error instanceof AgentProgramError) return `Unable to open ${agent.name}.`;
+  if (error instanceof AgentProgramError) return `${agent.name} failed to start.`;
   if (error instanceof AgentQuitError) return `${agent.name} quit during startup.`;
   const reason = error instanceof Error ? agentErrorText(error).trim() : "";
   return reason || "Unknown error.";

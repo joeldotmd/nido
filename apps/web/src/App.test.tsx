@@ -196,9 +196,7 @@ describe("App", () => {
     window.history.replaceState({}, "", "/demo");
     vi.stubGlobal("EventSource", FakeEventSource);
     render(<App startDemo={() => Promise.reject(new Error("No service workers"))} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to start the demo in this browser.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Demo failed to start.");
   });
 
   it("says when Nido can't be reached, and loads again once it can", async () => {

@@ -213,9 +213,7 @@ export const Failed: Story = {
   args: { progress: { kind: "ended", end: { kind: "failed", reason: "unreachable" }, version } },
   play: async ({ canvasElement, args }) => {
     const inCard = card(canvasElement);
-    await expect(inCard.getByRole("status")).toHaveTextContent(
-      "Unable to connect to the download server.",
-    );
+    await expect(inCard.getByRole("status")).toHaveTextContent("Download server unreachable.");
     await userEvent.click(inCard.getByRole("button", { name: "Try again" }));
     await expect(args.onInstall).toHaveBeenCalledWith("claude-code");
   },

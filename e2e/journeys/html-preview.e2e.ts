@@ -156,15 +156,11 @@ test("says why the file stayed, and opens it sealed in a new tab", async ({ page
   await page.context().route(`${OUTSIDE}**`, (route) => route.abort());
   const frame = await openSealedCheck(page, nido);
   const home = frame.url();
-  const notice = page
-    .getByRole("status")
-    .filter({ hasText: "Unable to open links from HTML previews" });
+  const notice = page.getByRole("status").filter({ hasText: "Outside links are disabled." });
   await expect(notice).toHaveCount(0);
 
   await frame.locator("#outside-link").click();
-  await expect(notice).toHaveText(
-    /Unable to open links from HTML previews in Nido\. Open this file in your browser to enable links\./,
-  );
+  await expect(notice).toContainText("Open the HTML file in your browser to follow links.");
   await notice.getByRole("button", { name: "Dismiss" }).click();
   await expect(notice).toHaveCount(0);
 
