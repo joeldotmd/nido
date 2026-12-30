@@ -720,6 +720,10 @@ export const SETTING_TEXT = {
     title: "Other hidden files",
     description: "Hide files and folders that match these patterns.",
   },
+  "files.dragAndDrop": {
+    title: "Drag files and folders to move them",
+    description: "Drop a file on a folder to move it there.",
+  },
   "files.duplicateNames": {
     title: "Duplicate names",
     description:
@@ -913,6 +917,7 @@ export type TitledSettingKey =
   | "files.hideDotfiles"
   | "files.hideGitIgnored"
   | "files.hide"
+  | "files.dragAndDrop"
   | "trash.retention"
   | "explorer.sortOrder"
   | "pages.sortOrder"

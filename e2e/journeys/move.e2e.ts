@@ -1,5 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { openInExplorer } from "../support/workspace.js";
+import type { Locator } from "@playwright/test";
+import { expandInExplorer, explorerItem, openInExplorer } from "../support/workspace.js";
 import { expect, test } from "../support/fixtures.js";
 
 test("moves a Page to another folder from its menu, and a link to it still opens it", async ({
@@ -159,3 +160,141 @@ test("asks when the moved item's name exists, and Replace sends the other item t
     }
   }
 });
+
+test("updates a link when a page moves in the sidebar and restores both the page and the link on Undo", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drop-journey";
+  await mkdir(nido.at(folder, "from"), { recursive: true });
+  await mkdir(nido.at(folder, "into"), { recursive: true });
+  await writeFile(nido.at(folder, "from/dropped.md"), "# Dropped\n");
+  await writeFile(nido.at(folder, "linker.md"), "See [the page](from/dropped.md).\n");
+  const linker = () => readFile(nido.at(folder, "linker.md"), "utf8");
+  const row = explorerItem(page, "dropped.md");
+  const tinted = page.locator(".nido-just-uploaded");
+  try {
+    await page.goto(nido.nestPath);
+    await openInExplorer(page, folder, "from", "dropped.md");
+    await expect(page.getByRole("heading", { name: "Dropped", exact: true })).toBeVisible();
+
+    const from = await middleOf(row);
+    const into = await middleOf(explorerItem(page, "into"));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(into.x, into.y, { steps: 6 });
+    await expect(page.locator(".nido-drop-target")).toBeVisible();
+    await page.mouse.up();
+
+    const moved = page.getByRole("dialog", {
+      name: `Moved ${folder}/from/dropped.md to ${folder}/into/dropped.md`,
+    });
+    await expect(moved).toBeVisible();
+    // The page should stay open and its row should regain focus in the destination folder.
+    await expect(tinted).toBeVisible();
+    await expect(row).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Dropped", exact: true })).toBeVisible();
+    expect(await readFile(nido.at(folder, "into/dropped.md"), "utf8")).toContain("# Dropped");
+    expect(await linker()).toContain("[the page](into/dropped.md)");
+
+    await moved.getByRole("button", { name: "Undo" }).click();
+    await expect(
+      page.getByRole("dialog", {
+        name: `Moved ${folder}/into/dropped.md to ${folder}/from/dropped.md`,
+      }),
+    ).toBeVisible();
+    expect(await readFile(nido.at(folder, "from/dropped.md"), "utf8")).toContain("# Dropped");
+    expect(await linker()).toContain("[the page](from/dropped.md)");
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+test("scrolls during a drag and opens nothing on cancellation or a drop on the source row", async ({
+  page,
+  nido,
+}) => {
+  const folder = "drag-journey";
+  const names = Array.from({ length: 30 }, (_, index) => `spot-${String(index).padStart(2, "0")}`);
+  for (const name of ["dragged", ...names]) {
+    await mkdir(nido.at(folder, name), { recursive: true });
+  }
+  const explorer = page.getByRole("navigation", { name: "Explorer" });
+  const label = page.locator("[data-drag-label]");
+  const lit = explorer.locator(".nido-drop-target");
+  try {
+    await page.goto(nido.nestPath);
+    await expandInExplorer(page, folder);
+    const row = explorerItem(page, "dragged");
+    await row.scrollIntoViewIfNeeded();
+    const address = page.url();
+    const { x, y } = await middleOf(row);
+
+    // Test two ways to end a drag without moving the item. Drop it on its own row in the first pass
+    // and press Escape in the second.
+    for (const stop of [() => Promise.resolve(), () => page.keyboard.press("Escape")]) {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 20, y + 40, { steps: 4 });
+      await expect(label).toHaveText("dragged");
+      await expect(lit).toBeVisible();
+      await page.mouse.move(x, y, { steps: 4 });
+      await expect(lit).toHaveCount(0);
+      await stop();
+      await page.mouse.up();
+      await expect(label).toHaveCount(0);
+    }
+    expect(page.url()).toBe(address);
+
+    // Hold the pointer near the bottom until the list scrolls the source row out of view.
+    const box = (await explorer.boundingBox())!;
+    const edge = { x: box.x + box.width / 2, y: box.y + box.height - 2 };
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(edge.x, edge.y, { steps: 8 });
+    await expect(row).toHaveCount(0);
+    await expect(label).toHaveText("dragged");
+    // After scrolling, the highlight should follow the pointer onto a newly visible row.
+    await page.mouse.move(edge.x, box.y + box.height / 2, { steps: 4 });
+    await expect
+      .poll(async () => {
+        const band = await lit.boundingBox();
+        const middle = box.y + box.height / 2;
+        return band !== null && band.y <= middle && middle <= band.y + band.height;
+      })
+      .toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(lit).toHaveCount(0);
+    await page.mouse.up();
+    expect(page.url()).toBe(address);
+
+    // Simulate dragging a file from the computer near the top edge to scroll back up.
+    const files = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["text"], "file.txt"));
+      return transfer;
+    });
+    const over = { dataTransfer: files, clientX: edge.x, clientY: box.y + 6 };
+    const before = await explorer.evaluate((element) => element.scrollTop);
+    await explorer.dispatchEvent("dragenter", over);
+    await explorer.dispatchEvent("dragover", over);
+    await expect
+      .poll(() => explorer.evaluate((element) => element.scrollTop))
+      .toBeLessThan(before / 2);
+    await explorer.dispatchEvent("dragleave", over);
+    await expect(lit).toHaveCount(0);
+
+    // The next click should still open the folder after a drag is canceled.
+    await row.scrollIntoViewIfNeeded();
+    await row.click();
+    await expect(page.getByRole("heading", { name: "dragged" })).toBeVisible();
+  } finally {
+    await rm(nido.at(folder), { recursive: true, force: true });
+  }
+});
+
+/** Returns the center of the row in viewport coordinates. */
+async function middleOf(row: Locator) {
+  const box = (await row.boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}

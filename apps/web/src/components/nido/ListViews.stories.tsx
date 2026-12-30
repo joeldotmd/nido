@@ -84,7 +84,7 @@ function SidebarStory({
             id="left-panel-view"
             context={context}
             openPaths={openPaths}
-            selectedPaths={new Set()}
+            selected={{ list: "explorer", paths: new Set(), tintOpenItem: false }}
             onFolderOpenChange={(path, open) =>
               setOpenPaths((paths) => withPath(paths, path, open))
             }
