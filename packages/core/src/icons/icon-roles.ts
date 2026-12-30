@@ -321,7 +321,7 @@ export const ICON_ROLES = defineIconRoles({
   },
   "ui.action.show-more": {
     title: "Show more",
-    description: "Opens a long code block that shows only its first lines.",
+    description: "Expands a long code block or opens More models in the agent menu.",
     keywords: ["show more", "expand", "chevron", "more"],
     default: { library: "hugeicons", name: "ChevronDownIcon" },
     hasActiveState: false,
@@ -329,7 +329,8 @@ export const ICON_ROLES = defineIconRoles({
   },
   "ui.action.show-less": {
     title: "Show less",
-    description: "Folds a long code block back to its first lines.",
+    description:
+      "Folds a long code block to its first lines or closes More models in the agent menu.",
     keywords: ["show less", "collapse", "chevron", "less"],
     default: { library: "hugeicons", name: "ChevronUpIcon" },
     hasActiveState: false,
