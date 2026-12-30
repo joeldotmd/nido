@@ -13,6 +13,7 @@ import {
   TimeSchema,
   TurnIdSchema,
 } from "./basics";
+import { AttachmentSchema, MessageUploadsSchema } from "./attachments";
 import { ChatsLimits } from "./limits";
 import { ThreadHeadSchema } from "./thread";
 import {
@@ -25,10 +26,14 @@ import {
 import { TurnRecordSchema } from "./turn";
 
 /** `POST threads/:id/messages`. The device makes the key, so a retried send never sends twice. */
-export const SendMessageBodySchema = z.strictObject({
-  key: KeySchema,
-  text: z.string().min(1).max(ChatsLimits.textChars),
-});
+export const SendMessageBodySchema = z
+  .strictObject({
+    key: KeySchema,
+    /** Can be empty when the message has files. */
+    text: z.string().max(ChatsLimits.textChars),
+    files: MessageUploadsSchema.optional(),
+  })
+  .refine(({ text, files }) => text !== "" || files !== undefined, "A message is empty.");
 export type SendMessageBody = z.infer<typeof SendMessageBodySchema>;
 
 /** The same key always gets the same answer. `queued` when another turn is still running. */
@@ -226,7 +231,9 @@ export type RetryTurnBody = z.infer<typeof RetryTurnBodySchema>;
  * For all other keys, it's "Message not found."
  */
 export const WaitingMessageAnswerSchema = z.strictObject({
-  text: z.string().min(1).max(ChatsLimits.textChars),
+  text: z.string().max(ChatsLimits.textChars),
+  /** Undo send returns the original uploads so the client can send them again. */
+  files: z.array(AttachmentSchema).max(ChatsLimits.messageFiles).optional(),
 });
 export type WaitingMessageAnswer = z.infer<typeof WaitingMessageAnswerSchema>;
 

@@ -9,6 +9,7 @@ import { chatsStatePlaces, writeTranscript } from "@nido/core";
 import { z } from "zod";
 import { fakeAgentCommand, readSavedSession } from "../../testing";
 import { clientInfo } from "../acp/test-agents";
+import { Uploads } from "../attachments/uploads";
 import { openChatIndex } from "../index/open";
 import { startAgentProcess } from "../process/agent-process";
 import { readEvents } from "../thread-state/events";
@@ -45,8 +46,10 @@ const { nest, nestId, stateFolder, head, script, protocol, prompted, earlier } =
 const places = chatsStatePlaces(stateFolder);
 const { index } = await openChatIndex(places, nestId, async () => []);
 const engine = new ChatsEngine({
+  uploads: new Uploads(places.uploads),
   host: {
     stateFolder,
+    addFile: () => Promise.reject(new Error("This engine saves no files.")),
     nestFolder: async () => nest,
     writeTranscript: (_nest, file, text) => writeTranscript(path.join(nest, file), text),
   },

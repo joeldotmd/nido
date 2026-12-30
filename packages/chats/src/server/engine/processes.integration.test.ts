@@ -12,6 +12,7 @@ import {
 } from "../../testing";
 import type { StartedAgent } from "../acp/connect";
 import type { AgentDriver } from "../acp/driver";
+import { Uploads } from "../attachments/uploads";
 import { clientInfo, within } from "../acp/test-agents";
 import type { ChatIndex } from "../index/chat-index";
 import { openChatIndex } from "../index/open";
@@ -108,8 +109,10 @@ async function openChats(
 ): Promise<Chat[]> {
   ({ index } = await openChatIndex(chatsStatePlaces(stateFolder), nestId, async () => []));
   engine = new ChatsEngine({
+    uploads: new Uploads(path.join(stateFolder, "uploads")),
     host: {
       stateFolder,
+      addFile: () => Promise.reject(new Error("This test saves no files.")),
       nestFolder: async () => root,
       writeTranscript: async () => ({ id: "transcript", created: false }),
     },
