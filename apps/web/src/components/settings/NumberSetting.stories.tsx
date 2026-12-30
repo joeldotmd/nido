@@ -140,7 +140,7 @@ export const SaveFails: Story = {
     await userEvent.keyboard("8{Enter}");
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "The server couldn’t be reached. Your change may not have been saved.",
+        "Unable to connect to the server. Your change may not have been saved.",
       ),
     );
     await expect(field).toHaveValue(8);
@@ -155,7 +155,7 @@ export const Offline: Story = {
     await expect(field).toHaveValue(5);
     await expect(field).toBeDisabled();
     await expect(field).toHaveAccessibleDescription(
-      expect.stringContaining("The server couldn’t be reached."),
+      expect.stringContaining("Unable to connect to the server."),
     );
   },
 };

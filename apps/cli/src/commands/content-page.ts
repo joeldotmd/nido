@@ -1,18 +1,24 @@
 import {
-  createChildPage,
-  createTitledPage,
+  checkTypedPage,
+  childPageFolder,
+  ContentInspectError,
+  createPageAction,
   inspectContent,
   materializePage,
+  pageFromFileAction,
   pageNamingFromSettings,
   promoteProjectRoot,
-  type ChildPageCreationResult,
+  runAction,
   type DiscoveryEntry,
   type PageCreationResult,
   type PageLifecycleOptions,
   type ProjectPromotionResult,
   type PageNaming,
+  type PageNode,
   type TitledPageOptions,
 } from "@nido/core";
+import { inTurn } from "../nest-turn.js";
+import { createFailure } from "./create-failure.js";
 import { cliSettings } from "./content-view.js";
 import { posix } from "node:path";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
@@ -34,8 +40,46 @@ type PageCommandDeps = {
   iconMode?: CliIconMode;
 };
 
+type CreatedPage = { id: string; page: Pick<PageNode, "path" | "pagePath"> };
+type CreatedChildPage = CreatedPage & { parentPath: string; parentConverted: boolean };
+
+async function createPageIn(
+  rootPath: string,
+  folder: string,
+  title: string,
+  { naming }: TitledPageOptions = {},
+): Promise<CreatedPage> {
+  await checkTypedPage(rootPath, folder, title, naming);
+  const context = { folder: rootPath, naming, inTurn };
+  const page = await runAction(createPageAction, { folder, title }, context);
+  return { id: page.id, page };
+}
+
+/** Convert a standalone Markdown file to a folder before adding a child page. */
+async function createPageUnder(
+  rootPath: string,
+  parentPath: string,
+  title: string,
+  options: TitledPageOptions = {},
+): Promise<CreatedChildPage> {
+  const folder = await childPageFolder(rootPath, parentPath, title, options).catch(
+    (error: unknown) => {
+      // Keep the path so the action can name the missing folder in its error.
+      if (error instanceof ContentInspectError && error.code === "not-found") return parentPath;
+      throw error;
+    },
+  );
+  if (folder === null) {
+    const context = { folder: rootPath, naming: options.naming, inTurn };
+    const page = await runAction(pageFromFileAction, { path: parentPath, title }, context);
+    return { id: page.id, page, parentPath: page.parentPath, parentConverted: true };
+  }
+  const created = await createPageIn(rootPath, folder, title, options);
+  return { ...created, parentPath: folder, parentConverted: false };
+}
+
 function printCreatedPage(
-  result: PageCreationResult,
+  result: CreatedPage,
   print: (line: string) => void,
   rootPath: string,
   iconMode: CliIconMode = "auto",
@@ -65,11 +109,11 @@ export async function runCreatePageCommand(
       folderPath: string,
       title: string,
       options?: TitledPageOptions,
-    ) => Promise<PageCreationResult>;
+    ) => Promise<CreatedPage>;
   },
 ): Promise<boolean> {
   try {
-    const create = deps.create ?? createTitledPage;
+    const create = deps.create ?? createPageIn;
     const slash = inputPath.lastIndexOf("/");
     const folder = slash === -1 ? "." : posix.normalize(inputPath.slice(0, slash) || ".");
     printCreatedPage(
@@ -81,12 +125,7 @@ export async function runCreatePageCommand(
     return true;
   } catch (error) {
     deps.printError(
-      danger(
-        iconValue(
-          getCliIcons(deps.iconMode).warning,
-          `Create page failed: ${error instanceof Error ? error.message : String(error)}`,
-        ),
-      ),
+      danger(iconValue(getCliIcons(deps.iconMode).warning, createFailure("Create page", error))),
     );
     return false;
   }
@@ -215,11 +254,11 @@ export async function runCreateChildPageCommand(
       parentPath: string,
       title: string,
       options?: TitledPageOptions,
-    ) => Promise<ChildPageCreationResult>;
+    ) => Promise<CreatedChildPage>;
   },
 ): Promise<boolean> {
   try {
-    const createChild = deps.createChild ?? createChildPage;
+    const createChild = deps.createChild ?? createPageUnder;
     const result = await createChild(deps.rootPath, parentPath, childName, {
       naming: deps.naming,
     });
@@ -237,10 +276,7 @@ export async function runCreateChildPageCommand(
   } catch (error) {
     deps.printError(
       danger(
-        iconValue(
-          getCliIcons(deps.iconMode).warning,
-          `Create child page failed: ${error instanceof Error ? error.message : String(error)}`,
-        ),
+        iconValue(getCliIcons(deps.iconMode).warning, createFailure("Create child page", error)),
       ),
     );
     return false;

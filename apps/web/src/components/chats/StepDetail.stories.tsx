@@ -292,7 +292,7 @@ export const LoadFails: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(rowButton(canvas, "src/auth/login.ts"));
     const block = await canvas.findByRole("region", { name: "Read src/auth/login.ts" });
-    await expect(await within(block).findByText("The server couldn’t be reached.")).toBeVisible();
+    await expect(await within(block).findByText("Unable to connect to the server.")).toBeVisible();
     await userEvent.click(within(block).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(within(block).getByText("File path")).toBeVisible());
   },

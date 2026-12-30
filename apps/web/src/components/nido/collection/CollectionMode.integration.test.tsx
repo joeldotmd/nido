@@ -9,6 +9,8 @@ import { demoAnswers } from "@/demo/demo-answers";
 import type { SettingsStreamState } from "@/settings/settings-stream";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
+import { canSearch } from "../source-search";
+import { isMacPlatform } from "../use-show-hidden";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 
@@ -112,6 +114,12 @@ describe("A Collection full screen", () => {
     expect(less).toHaveFocus();
     // Shown, not typed in: that's Page mode's.
     expect(article?.querySelector('[contenteditable="true"]')).toBeNull();
+    // Leave Ctrl/Cmd+F and F3 to the browser so Find includes the Collection items.
+    const primary = isMacPlatform() ? { metaKey: true } : { ctrlKey: true };
+    expect(fireEvent.keyDown(document.body, { code: "KeyF", key: "f", ...primary })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { code: "F3", key: "F3" })).toBe(true);
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(canSearch(null)).toBe(false);
     fireEvent.click(less);
     expect(article?.querySelector(".nido-markdown")).toBeNull();
   });
@@ -215,19 +223,35 @@ describe("A Collection full screen", () => {
     expect(await screen.findByRole("heading", { name: "Written by hand" })).toBeVisible();
   });
 
-  it("says what in it can't be read", firstPageTest, async () => {
-    answerCollection(
-      [view("All")],
-      [
-        { kind: "view", name: null, message: "The page's `collection` isn't a list of settings." },
-        { kind: "view", name: "All", message: "The view All is named twice; the first is kept." },
-      ],
-    );
-    renderNido(address);
-    await screen.findByRole("tablist", { name: "Views" }, firstPage);
-    expect(screen.getByText(/isn't a list of settings/u)).toBeVisible();
-    expect(screen.getByText("The view “All” is named twice; the first is kept.")).toBeVisible();
-  });
+  it(
+    "shows Collection errors and duplicate view names but hides warnings about skipped settings",
+    firstPageTest,
+    async () => {
+      answerCollection(
+        [view("All")],
+        [
+          {
+            kind: "view",
+            name: null,
+            message: "The page's `collection` isn't a list of settings.",
+          },
+          { kind: "view", name: "All", message: "The view All is named twice; the first is kept." },
+          {
+            kind: "view",
+            name: "All",
+            message: "The view All sorts by `Deadline`, which the Collection doesn't have.",
+            viewOpens: true,
+          },
+        ],
+      );
+      renderNido(address);
+      await screen.findByRole("tablist", { name: "Views" }, firstPage);
+      expect(screen.getByText(/isn't a list of settings/u)).toBeVisible();
+      expect(screen.getByText("The view “All” is named twice; the first is kept.")).toBeVisible();
+      // The view can open without the sort, so the app hides the warning about “Deadline”.
+      expect(screen.queryByText(/Deadline/u)).toBeNull();
+    },
+  );
 
   it("offers Page before Collection in Mode, and shows its text there", firstPageTest, async () => {
     answerCollection([view("All tasks")]);

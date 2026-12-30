@@ -11,10 +11,10 @@ import {
   DropdownMenuTrigger,
   UiIcon,
 } from "@nido/ui";
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { ignoreHeldEnter } from "../collection/held-enter";
 import { useMediaQuery } from "../use-media-query";
-import { kindRows, MenuSections, type MenuSection } from "./menu-sections";
+import { kindRows, MenuSections, type MenuRow, type MenuSection } from "./menu-sections";
 import { MenuPanel } from "./MenuPanel";
 import { PROPERTY_KINDS } from "./property-kinds";
 
@@ -46,6 +46,53 @@ export function AddProperty({
   onShow(name: string): void;
   onNew(kind: FieldType): void;
 }) {
+  return (
+    <AddPropertyMenu
+      known={{
+        heading: "Existing properties",
+        rows: left.map(({ name, definition }) => ({
+          label: name,
+          icon: PROPERTY_KINDS[definition?.type ?? "text"].icon,
+          hidden: definition?.show === "never",
+          detail: definition?.show === "never" ? undefined : "Empty",
+          onPick: () => onShow(name),
+        })),
+      }}
+      knownOpens
+      button={button}
+      className={BUTTON}
+      onNew={onNew}
+    >
+      <UiIcon icon="ui.action.add" size={16} />
+      Add property
+    </AddPropertyMenu>
+  );
+}
+
+/**
+ * List existing properties before the types available for a new property. On phones, show the menu in
+ * a sheet.
+ */
+export function AddPropertyMenu({
+  known,
+  knownOpens = false,
+  button,
+  align = "start",
+  className,
+  onNew,
+  children,
+}: {
+  /** The properties there are already, left out when there are none. */
+  known: { heading: string; rows: Extract<MenuRow, { onPick(): void }>[] };
+  /** Whether picking one of `known` opens a field, which then has the focus. */
+  knownOpens?: boolean;
+  button: RefObject<HTMLButtonElement | null>;
+  align?: "start" | "end";
+  className: string;
+  onNew(kind: FieldType): void;
+  /** What the button shows. */
+  children: ReactNode;
+}) {
   const phone = useMediaQuery(PHONE);
   const [panel, setPanel] = useState(false);
   // What's picked opens a field, which has the focus as the menu closes.
@@ -59,40 +106,32 @@ export function AddProperty({
       }),
     },
   ];
-  if (left.length > 0) {
+  if (known.rows.length > 0) {
     sections.unshift({
-      heading: "Existing properties",
-      rows: left.map(({ name, definition }) => ({
-        label: name,
-        icon: PROPERTY_KINDS[definition?.type ?? "text"].icon,
-        hidden: definition?.show === "never",
-        detail: definition?.show === "never" ? undefined : "Empty",
+      heading: known.heading,
+      rows: known.rows.map((row) => ({
+        ...row,
         onPick: () => {
-          picked.current = true;
-          onShow(name);
+          picked.current = knownOpens;
+          row.onPick();
         },
       })),
     });
   }
-  const content = (
-    <>
-      <UiIcon icon="ui.action.add" size={16} />
-      Add property
-    </>
-  );
   if (phone) {
     return (
       <>
         <button
           ref={button}
           type="button"
+          aria-label="Add property"
           aria-haspopup="dialog"
-          className={BUTTON}
+          className={className}
           data-popup-open={panel ? "" : undefined}
           onKeyDown={ignoreHeldEnter}
           onClick={() => setPanel(true)}
         >
-          {content}
+          {children}
         </button>
         {panel ? (
           <MenuPanel
@@ -108,12 +147,18 @@ export function AddProperty({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button ref={button} type="button" className={BUTTON} onKeyDown={ignoreHeldEnter}>
-          {content}
+        <button
+          ref={button}
+          type="button"
+          aria-label="Add property"
+          className={className}
+          onKeyDown={ignoreHeldEnter}
+        >
+          {children}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        align="start"
+        align={align}
         className="w-67.5"
         onCloseAutoFocus={(event) => {
           if (picked.current) event.preventDefault();

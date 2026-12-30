@@ -104,7 +104,13 @@ async function runningService(
     },
     timeoutMs,
     "A running Chats service",
-  );
+  ).catch(async (error: unknown) => {
+    // The timeout alone can't tell us where startup stopped.
+    const { log } = chatsServicePlaces(chatsStatePlaces(stateFolder).service);
+    const text = await readFile(log, "utf8").catch(() => "");
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`${reason}\nService log: ${text || "empty"}`, { cause: error });
+  });
   pids.push(pid);
   return pid;
 }
@@ -454,13 +460,13 @@ describe("the monitor and the Chats service", () => {
       stateFolder,
       firstRetryMs: 50,
     });
-    // The real service takes a few seconds to start on a busy machine.
-    const first = await runningService(stateFolder, undefined, 10_000);
+    // The real service once took over 10s to start on Windows CI.
+    const first = await runningService(stateFolder, undefined, 30_000);
     const health = await readChatsServiceHealth(healthPath(stateFolder));
     expect(await getHealth(health?.socket ?? "")).toEqual(health);
 
     process.kill(first, "SIGKILL");
-    const second = await runningService(stateFolder, first, 10_000);
+    const second = await runningService(stateFolder, first, 30_000);
     const again = await readChatsServiceHealth(healthPath(stateFolder));
     expect(again?.pid).toBe(second);
     expect(await getHealth(again?.socket ?? "")).toEqual(again);
@@ -469,7 +475,7 @@ describe("the monitor and the Chats service", () => {
     expect(isProcessAlive(second)).toBe(false);
     // On Windows the service is ended without its own cleanup.
     if (process.platform !== "win32") expect(existsSync(healthPath(stateFolder))).toBe(false);
-  }, 30_000);
+  }, 70_000);
 });
 
 // `GET /v1/health` over `node:net`, which reaches a Windows named pipe as well as a socket file.

@@ -45,6 +45,8 @@ export const CHAT_ACTIONS = [
   { name: "agent list", ...AGENTS },
   { name: "agent options", ...AGENTS },
   { name: "agent watch", ...AGENTS },
+  { name: "favorite list", ...AGENTS },
+  { name: "favorite change", ...AGENTS, changes: true },
   // All chats that use the same agent share its installation.
   { name: "agent install", ...AGENTS, reach: "computer", changes: true },
   { name: "agent install cancel", ...AGENTS, reach: "computer", changes: true },
@@ -52,6 +54,7 @@ export const CHAT_ACTIONS = [
   // Chats in the same Home share speech models.
   { name: "speech install", ...AGENTS, reach: "computer", changes: true },
   { name: "speech install cancel", ...AGENTS, reach: "computer", changes: true },
+  { name: "speech use", ...AGENTS, reach: "home", changes: true },
   { name: "speech remove", ...AGENTS, reach: "computer", changes: true },
   { name: "speech dictate", ...AGENTS },
 ] as const satisfies readonly ActionFacts[];

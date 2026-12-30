@@ -33,6 +33,8 @@ When you add or change a CLI command, add or update its entry in `apps/cli/src/c
 
 If an action is defined in `packages/core/src/action-runs/`, use `runAction` in every client. The client must build the action context because `runAction` checks only the input. Never let a request set the context's folder, Nest, or home-wide settings directly.
 
+Use `defineWritingAction` for actions that change files. Set `turn` in the action's facts to `together` if it can run alongside other `together` changes in the same Nest. Otherwise, set it to `alone` and supply the paths the action moves or creates. Take one turn for the whole action. Never take a turn inside the Core functions it calls. Each client must supply `inTurn` in the context. The API uses `NestQueue`. CLI commands use `apps/cli/src/nest-turn.ts` and run immediately without waiting.
+
 ## Incremental Proving Slices
 
 A thin human or agent adapter may land first when a vertical slice is explicitly being used to prove a new Core capability.
@@ -112,7 +114,7 @@ A user workflow isn't done until:
 - Undo has its CLI flow, `nido undo <id>`, which agents use too; the API accepts a change ID at `POST /v1/nests/:nestId/undos`. Core keeps the upload change ID in `receiveRecordedUpload`, but the upload route still omits it. Only `nido recover <id>` can finish an interrupted undo.
 - Agents must not delete for good: not an item, a trash entry, or the whole trash. `nido delete` and `nido trash empty` enforce it by asking in a terminal, with no `--yes`. The API can't tell a person from an agent, so its delete routes can't refuse an agent that calls them directly, until agent permissions exist.
 
-- Chats' API routes (`apps/api/src/chats-routes.ts`) are the agent flow for chats: list and read chats, start one, send a message, stop a turn, and install an agent on Chats' supported list or cancel its install. An agent must not answer a chat's permission requests, change a chat's mode or add an agent outside that list through the API, and no CLI command, MCP tool or skill offers those three. The API still accepts answers from any authenticated sender.
+- Chats' API routes (`apps/api/src/chats-routes.ts`) are the agent flow for chats: list and read chats, start one, send a message, stop a turn, list and change favorites, and install an agent on Chats' supported list or cancel its install. An agent must not answer a chat's permission requests, change a chat's mode or add an agent outside that list through the API, and no CLI command, MCP tool or skill offers those three. The API still accepts answers from any authenticated sender.
 
 ## Intentional Exceptions
 

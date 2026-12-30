@@ -59,6 +59,79 @@ export function shortModelName(name: string): string {
   return name.replace(/\s+\(recommended\)\s*$/i, "");
 }
 
+/** Maximum number of models shown above More models. */
+const topModels = 5;
+
+const isDefaultModel = ({ id, name }: AgentModel) => id === "default" || /^default\b/i.test(name);
+
+/**
+ * Ignore text in parentheses, so "Opus 5.6 (1M context)" belongs to family "opus", version 5.6.
+ * A number joined to letters, like "4o", isn't a version. An unversioned name is its own family.
+ */
+function modelFamily(name: string): { family: string; version: number[] } {
+  const plain = name
+    .replace(/\([^)]*\)/g, " ")
+    // Treat four or more digits as a date, as in "opus-4-20250514" or "5-2025-08-07".
+    .replace(/(?<![\w.])\d{4,}(?:-\d{2}){0,2}(?![\w.])/g, " ")
+    .toLowerCase();
+  const found = /(?<![\w.])v?(\d+(?:[.-]\d+)*)(?![\w.])/.exec(plain);
+  return {
+    family: (found ? plain.replace(found[0], " ") : plain)
+      .split(/[\s-]+/)
+      .filter(Boolean)
+      .join(" "),
+    version: found?.[1]?.split(/[.-]/).map(Number) ?? [],
+  };
+}
+
+function isNewer(a: readonly number[], b: readonly number[]): boolean {
+  for (let at = 0; at < Math.max(a.length, b.length); at++) {
+    const difference = (a[at] ?? 0) - (b[at] ?? 0);
+    if (difference !== 0) return difference > 0;
+  }
+  return false;
+}
+
+/**
+ * Show the default and the newest model in each family above More models, or the first five
+ * if no name has a version. Always include the current model, replacing the last pick if needed.
+ * Put the rest under More models. If the agent lists five models or fewer, show them all
+ * without a More models row. Keep the agent's order in both groups.
+ */
+export function splitModels(
+  models: readonly AgentModel[],
+  current: AgentModel | null,
+): { top: AgentModel[]; more: AgentModel[] } {
+  if (models.length <= topModels) return { top: [...models], more: [] };
+  const others = models.filter((model) => !isDefaultModel(model));
+  const newest = new Map<string, { model: AgentModel; version: number[] }>();
+  for (const model of others) {
+    const { family, version } = modelFamily(model.name);
+    const kept = newest.get(family);
+    // When versions tie, prefer the name without parentheses even if it comes later.
+    const isPlainTwin =
+      kept?.model.name.includes("(") &&
+      !model.name.includes("(") &&
+      !isNewer(kept.version, version);
+    if (!kept || isPlainTwin || isNewer(version, kept.version)) {
+      newest.set(family, { model, version });
+    }
+  }
+  const hasFamilies = others.some(({ name }) => modelFamily(name).version.length > 0);
+  const picked = [
+    ...models.filter(isDefaultModel),
+    ...(hasFamilies ? [...newest.values()].map(({ model }) => model) : others),
+  ].slice(0, topModels);
+  if (current && !picked.includes(current)) {
+    picked.splice(topModels - 1);
+    picked.push(current);
+  }
+  return {
+    top: models.filter((model) => picked.includes(model)),
+    more: models.filter((model) => !picked.includes(model)),
+  };
+}
+
 /** Keeps the effort level only if the new model explicitly lists it. */
 export function withModel(choice: ModelChoice, model: AgentModel): ModelChoice {
   const kept = model.efforts?.some(({ id }) => id === choice.effort) ?? false;
@@ -101,5 +174,51 @@ export function recentRows(
     if (choice.model !== null && model?.id !== choice.model) return [];
     const effort = model?.efforts?.find(({ id }) => id === choice.effort) ?? null;
     return [{ choice, model: model?.name ?? null, effort: effort?.name ?? null }];
+  });
+}
+
+export const sameChoice = (a: RecentChoice, b: RecentChoice) =>
+  a.agent === b.agent && a.model === b.model && a.effort === b.effort;
+
+/** Resolve defaults before saving or comparing choices. */
+export function favoriteChoice(
+  { agent, model, effort }: RecentChoice,
+  options: AgentOptionsAnswer,
+): RecentChoice | null {
+  const used = currentModel(options, model);
+  if (used === null) return null;
+  return {
+    agent,
+    model: used.id,
+    effort: used.efforts === null ? effort : currentEffort(used, effort),
+  };
+}
+
+export type FavoriteRow = RecentRow & { current: boolean };
+
+/** Keep the original choice for removal even when its defaults match another favorite. */
+export function favoriteRows(
+  favorites: readonly RecentChoice[],
+  current: RecentChoice | null,
+  optionsOf: (agent: string) => AgentOptionsAnswer | null,
+): FavoriteRow[] {
+  const currentOptions = current && optionsOf(current.agent);
+  const now = current && currentOptions && favoriteChoice(current, currentOptions);
+  return favorites.flatMap((choice) => {
+    const options = optionsOf(choice.agent);
+    const model = options && currentModel(options, choice.model);
+    if (!model || (choice.model !== null && model.id !== choice.model)) return [];
+    const level = (id: string | null) => model.efforts?.find((effort) => effort.id === id) ?? null;
+    if (choice.effort !== null && model.efforts !== null && level(choice.effort) === null)
+      return [];
+    const used = favoriteChoice(choice, options) ?? choice;
+    return [
+      {
+        choice,
+        model: shortModelName(model.name),
+        effort: level(used.effort)?.name ?? null,
+        current: now !== null && sameChoice(used, now),
+      },
+    ];
   });
 }

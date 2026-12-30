@@ -31,6 +31,7 @@ import type {
   AgentMode,
   AgentModel,
   AgentOptionsAnswer,
+  FavoritesAnswer,
   RecentChoice,
 } from "./options";
 import type { ThreadHead, ThreadState, WaitingMessage } from "./thread";
@@ -45,6 +46,7 @@ import type {
   SpeechInstallFailureReason,
   SpeechInstallStep,
   SpeechModel,
+  SpeechSpeed,
 } from "./speech";
 import type { TurnRecord, TurnStatus } from "./turn";
 
@@ -466,6 +468,10 @@ export function isAgentOptionsAnswer(value: unknown): value is AgentOptionsAnswe
   );
 }
 
+export function isFavoritesAnswer(value: unknown): value is FavoritesAnswer {
+  return isRecord(value) && isArrayOf(value.favorites, isRecentChoice);
+}
+
 export function isAgentInstallAnswer(value: unknown): value is AgentInstallAnswer {
   return isRecord(value) && isAgentAdapter(value.adapter);
 }
@@ -529,6 +535,11 @@ const isSpeechModelState = isOneOf<SpeechModel["state"]>({
   installed: true,
 });
 
+const isSpeechSpeedKind = isOneOf<SpeechSpeed["kind"]>({ live: true, pauses: true, slow: true });
+
+const isSpeechSpeed = (value: unknown): value is SpeechSpeed =>
+  isRecord(value) && isSpeechSpeedKind(value.kind) && isCount(value.sentenceMs);
+
 export function isSpeechAnswer(value: unknown): value is SpeechAnswer {
   return (
     isRecord(value) &&
@@ -540,11 +551,15 @@ export function isSpeechAnswer(value: unknown): value is SpeechAnswer {
         isRecord(model) &&
         isString(model.id) &&
         isString(model.name) &&
+        isString(model.shortName) &&
         isString(model.maker) &&
         isString(model.license) &&
         isStringOrNull(model.credit) &&
         isCount(model.downloadBytes) &&
         (model.installedBytes === null || isCount(model.installedBytes)) &&
+        isCount(model.memoryBytes) &&
+        (model.wordErrorRate === null || typeof model.wordErrorRate === "number") &&
+        (model.speed === null || isSpeechSpeed(model.speed)) &&
         isArrayOf(model.languages, isString) &&
         isSpeechModelState(model.state),
     )
@@ -573,7 +588,7 @@ const isSpeechInstallStep = (value: unknown): value is SpeechInstallStep =>
 
 export function isSpeechInstallEvent(value: unknown): value is SpeechInstallEvent {
   if (!isRecord(value) || !isString(value.modelId)) return false;
-  if (value.type === "removed") return true;
+  if (value.type === "removed" || value.type === "in-use") return true;
   if (!isString(value.startedAt) || !isCount(value.elapsedMs)) return false;
   if (value.type === "install-step") return isSpeechInstallStep(value.step);
   return value.type === "install-ended" && isSpeechInstallEnd(value.end);

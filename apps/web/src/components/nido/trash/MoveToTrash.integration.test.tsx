@@ -8,21 +8,35 @@ import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
-import { UNDO_TOAST_MS } from "./trash-toasts";
+import { UNDO_TOAST_MS } from "../undo/undo-button";
 
 const nestId = demoAnswers.nest.id;
 const nest = `/n/Personal-${compactId(nestId)}`;
 const entryId = "0193a5b0-0000-7000-8000-000000000001";
 const entry = { id: entryId, name: "resources", path: "resources", kind: "container" };
 
-/** Answers moves to trash through `press`, and restores with the entry back where it was. */
-function serveTrash(press: () => Response = () => HttpResponse.json(trashed())) {
+/**
+ * `press` answers the request to move an item to trash, and `ended` supplies the undo result. A
+ * direct restore puts the item back at its original path.
+ */
+function serveTrash(
+  press: () => Response = () => HttpResponse.json(trashed()),
+  ended: object = { state: "complete", undid: entryId, steps: [] },
+) {
   const sent: { to: string; body: unknown }[] = [];
   server.use(
     http.post("/v1/nests/:nestId/trash", async ({ request }) => {
       sent.push({ to: "trash", body: await request.json() });
       return press();
     }),
+    http.post("/v1/nests/:nestId/undos", async ({ request }) => {
+      const { changeId, id } = (await request.json()) as { changeId: string; id: string };
+      sent.push({ to: `undo ${changeId}`, body: {} });
+      return HttpResponse.json({ id }, { status: 202 });
+    }),
+    http.get("/v1/nests/:nestId/undos/:id", ({ params }) =>
+      HttpResponse.json({ id: params.id, ...ended }),
+    ),
     http.post("/v1/nests/:nestId/trash/:entryId/restore", async ({ request, params }) => {
       sent.push({ to: `restore ${String(params.entryId)}`, body: await request.json() });
       return HttpResponse.json({
@@ -32,6 +46,7 @@ function serveTrash(press: () => Response = () => HttpResponse.json(trashed())) 
         path: "resources",
         beside: false,
         replaced: null,
+        changeId: "restore-1",
       });
     }),
   );
@@ -93,8 +108,29 @@ describe("Move to trash", () => {
     expect(UNDO_TOAST_MS).toBe(10_000);
 
     fireEvent.click(within(moved).getByRole("button", { name: "Undo" }));
-    await findToast("Restored resources");
-    expect(sent.at(-1)).toEqual({ to: `restore ${entryId}`, body: {} });
+    // Restoring the item undid the move to trash, so Redo should put it back in the trash.
+    const back = await findToast("Restored resources");
+    expect(within(back).getByRole("button", { name: "Redo" })).toBeDefined();
+    expect(sent.at(-1)).toEqual({ to: `undo ${entryId}`, body: {} });
+  });
+
+  it("offers Keep both when Undo finds the original name taken", firstPageTest, async () => {
+    const error = { code: "refused", cause: "name-taken" };
+    const { sent } = serveTrash(undefined, { state: "failed", error });
+    server.use(
+      http.post("/v1/nests/:nestId/trash/:entryId/restore", () =>
+        HttpResponse.json({ error: { code: "name-taken", message: "Taken." } }, { status: 409 }),
+      ),
+    );
+    renderNido(nest);
+    fireEvent.click(
+      within(await openMenuOn("resources")).getByRole("menuitem", { name: "Move to trash" }),
+    );
+    const moved = await findToast("Moved resources to trash");
+    fireEvent.click(within(moved).getByRole("button", { name: "Undo" }));
+    const asked = await screen.findByRole("dialog", { name: "Name already taken" }, firstPage);
+    expect(within(asked).getByRole("button", { name: "Keep both" })).toBeDefined();
+    expect(sent.at(-1)).toEqual({ to: `undo ${entryId}`, body: {} });
   });
 
   it("says why when Core refuses, until it's closed", firstPageTest, async () => {
@@ -202,15 +238,14 @@ describe("Move to trash", () => {
           inTrash = true;
           return HttpResponse.json({ status: "trashed", nestId, entry: health });
         }),
-        http.post("/v1/nests/:nestId/trash/:entryId/restore", () => {
+        http.post("/v1/nests/:nestId/undos", async ({ request }) => {
           inTrash = false;
-          return HttpResponse.json({
-            status: "restored",
-            path: "areas/health",
-            beside: false,
-            replaced: null,
-          });
+          const { id: undoId } = (await request.json()) as { id: string };
+          return HttpResponse.json({ id: undoId }, { status: 202 });
         }),
+        http.get("/v1/nests/:nestId/undos/:id", ({ params }) =>
+          HttpResponse.json({ id: params.id, state: "complete", undid: entryId, steps: [] }),
+        ),
         http.get("/v1/nests/:nestId/trash", () =>
           HttpResponse.json({ nestId, entries: inTrash ? [{ ...health, damaged: false }] : [] }),
         ),

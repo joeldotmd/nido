@@ -26,6 +26,7 @@ import {
   type CliIconMode,
   type CliIcons,
 } from "../ui/icons.js";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger, secondary } from "../ui/style.js";
 import {
   characterWidth,
@@ -383,7 +384,7 @@ export async function trashList(
   const ok = await runTrashList(
     {
       cwd: process.cwd(),
-      print: (line) => console.log(line),
+      print: resultsOutput(iconMode).print,
       printError: (line) => console.error(line),
       iconMode,
     },

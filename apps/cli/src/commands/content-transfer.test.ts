@@ -8,7 +8,7 @@ import type {
   TransferLinkResult,
   UnfinishedTransfer,
 } from "@nido/core";
-import { TrashError } from "@nido/core";
+import { TrashError, UndoError } from "@nido/core";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, parse, resolve } from "node:path";
@@ -372,7 +372,33 @@ describe("a move's link updates", () => {
     ]);
   });
 
-  test("a move from another Nest prints no undo line, since it can't be undone", async () => {
+  test("a move from another Nest names the Nest it went into, when the Home lists both", async () => {
+    const run = async (listed: string[]) => {
+      const output: string[] = [];
+      await runContentTransferCommand("move", "projects/nido", "personal/nido", {
+        rootPath: "/work",
+        sourceCwd: "/personal",
+        print: (line) => output.push(line),
+        printError: (line) => output.push(line),
+        iconMode: "none",
+        nestName: async (rootPath) => (listed.includes(rootPath) ? rootPath.slice(1) : null),
+        plan: async () => movePlanWithLinks(),
+        execute: async () => ({
+          ...complete("move"),
+          undo: { nestRootPath: "/work", fromOtherNest: true, movedFromNest: "/personal" },
+        }),
+      });
+      return output;
+    };
+    const moved = "Moved `projects/nido` to `personal/nido`";
+    expect(await run(["/work", "/personal"])).toEqual([
+      moved,
+      "Run `nido undo transfer-1 --nest work` to undo it.",
+    ]);
+    expect(await run(["/work"])).toEqual([moved]);
+  });
+
+  test("a move that can't be undone prints no undo line", async () => {
     const output: string[] = [];
     const success = await runContentTransferCommand("move", "projects/nido", "personal/nido", {
       rootPath: "/nest",
@@ -1188,33 +1214,50 @@ describe("nido recover", () => {
     ]);
   });
 
-  test("lists the undos that stopped partway after the transfers", async () => {
+  test("lists the unfinished undos after the transfers, and marks one that is still running", async () => {
     const output: string[] = [];
     await runRecoverCommand(
       undefined,
       recoverDeps(output, {
         list: async () => ({ transfers: [], unreadable: [] }),
-        listUndos: async () => [
-          {
-            id: "undo-1",
-            undoes: "move-1",
-            startedAt: "2026-11-21T22:53:00.000Z",
-            done: 1,
-            total: 2,
-          },
-        ],
+        listUndos: async () => ({
+          undos: [
+            {
+              id: "undo-1",
+              undoes: "move-1",
+              startedAt: "2026-11-21T22:53:00.000Z",
+              done: 1,
+              total: 2,
+              running: false,
+            },
+            {
+              id: "undo-2",
+              undoes: "move-2",
+              startedAt: "2026-11-21T22:54:00.000Z",
+              done: 0,
+              total: 1,
+              running: true,
+            },
+          ],
+          unreadable: [],
+        }),
       }),
     );
     expect(output).toEqual([
       "No unfinished transfers in this Nest.",
       "",
-      "Unfinished undos: 1",
+      "Unfinished undos: 2",
       "",
       "Undo  of move-1",
       "  Undo ID:      undo-1",
       "  Started:      Nov 21, 2026, 10:53:00 PM UTC",
       "  Done:         1 of 2 steps",
       "  Run `nido recover undo-1` to finish it.",
+      "",
+      "Undo  of move-2  running",
+      "  Undo ID:      undo-2",
+      "  Started:      Nov 21, 2026, 10:54:00 PM UTC",
+      "  Done:         0 of 1 steps",
     ]);
   });
 
@@ -1298,6 +1341,69 @@ describe("nido recover", () => {
     );
     expect(success).toBe(true);
     expect(output[0]).toContain("Rolled back: the transfer stopped while copying");
+  });
+
+  const kept = (path: string) => `Kept \`${path}\` because its original was changed or moved.`;
+
+  test("names each file a rollback kept", async () => {
+    const output: string[] = [];
+    const keptPaths = ["box/big/a.md", "box/big/b.md"];
+    const success = await runRecoverCommand(
+      "plan-1",
+      recoverDeps(output, {
+        recover: async (_root, id) => ({
+          status: "interrupted",
+          id,
+          message: "Interrupted transfer rolled back safely",
+          recovery: "rolled-back",
+          keptPaths,
+          transactionPath: null,
+        }),
+      }),
+    );
+    expect(success).toBe(true);
+    expect(output[0]).toBe("[OK] Rolled back: the transfer stopped while copying.");
+    expect(output.slice(2)).toEqual(keptPaths.map(kept));
+  });
+
+  test("names each file kept by an undo that can't go on", async () => {
+    const output: string[] = [];
+    const message = "Unable to undo: `box/big` already exists in `Personal`.";
+    const success = await runRecoverCommand(
+      "undo-1",
+      recoverDeps(output, {
+        recoverUndo: async () => {
+          throw new UndoError("refused", message, { keptPaths: ["box/big/a.md"] });
+        },
+      }),
+    );
+    expect(success).toBe(false);
+    expect(output).toEqual([message, kept("box/big/a.md")]);
+  });
+
+  test("lists an undo it can't read as an error, and fails", async () => {
+    const output: string[] = [];
+    const success = await runRecoverCommand(
+      undefined,
+      recoverDeps(output, {
+        list: async () => ({ transfers: [], unreadable: [] }),
+        listUndos: async () => ({
+          undos: [],
+          unreadable: [
+            {
+              id: "undo-1",
+              path: ".nido/transactions/undos/undo-1.json",
+              message: "Invalid undo transaction: [\n  first issue",
+            },
+          ],
+        }),
+      }),
+    );
+    expect(success).toBe(false);
+    expect(output).toEqual([
+      "No unfinished transfers in this Nest.",
+      "Unable to read undo undo-1 (`.nido/transactions/undos/undo-1.json`): Invalid undo transaction: [",
+    ]);
   });
 
   test("fails with Core's reason when it can't recover", async () => {

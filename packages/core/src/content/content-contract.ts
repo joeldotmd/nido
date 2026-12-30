@@ -183,6 +183,11 @@ export type ApiErrorBody = {
       insideTrashed?: InsideTrashed;
       /** For a create's `name-taken`: what has the name, when Core could tell. */
       existing?: CreateItemExisting;
+      /**
+       * For `undo-not-found`, the API can include the item’s location if the client supplied
+       * `changeId`.
+       */
+      places?: UndoPlaces;
       retryAfterSeconds?: number;
       /** Details of the trash action that failed. */
       refusal?: TrashRefusal;
@@ -790,13 +795,23 @@ export type PageTitleAnswer = {
 };
 
 /**
- * Each move, move to trash, restore, title change, or block move has its own change ID. Paths are
- * relative to the Nest root.
+ * Each step has its own change ID. Paths are relative to their Nest roots.
+ * For moves between Nests, the step records both Nests' IDs and names. A block move stays in one
+ * Nest.
  */
 export type UndoStep =
-  | { action: "move"; id: string; from: string; to: string }
-  | { action: "trash"; id: string; path: string }
-  | { action: "restore"; id: string; path: string }
+  | {
+      action: "move";
+      id: string;
+      from: string;
+      to: string;
+      fromNestId?: string | undefined;
+      toNestId?: string | undefined;
+      fromNestName?: string | undefined;
+      toNestName?: string | undefined;
+    }
+  | { action: "trash"; id: string; path: string; nestId?: string | undefined }
+  | { action: "restore"; id: string; path: string; nestId?: string | undefined }
   | { action: "retitle"; id: string; path: string }
   /**
    * `blocks` says what happened to the blocks in `path`. `kept` lists the pages Core didn't
@@ -820,11 +835,42 @@ export type UndoResult = {
   steps: UndoStep[];
 };
 
-/** Send the original change ID to `POST /v1/nests/:nestId/undos`. */
-export type UndoBody = { changeId: string };
+/**
+ * Send `changeId` to `POST /v1/nests/:nestId/undos` to reverse that change. Supply a UUIDv7 as `id`
+ * to look up the result even if the first response is lost. Reuse that ID for the same request so
+ * the API can recognize duplicates.
+ */
+export type UndoBody = { changeId: string; id?: string };
 
-/** The API returns a new ID for the undo in the 202 response. */
+/** The API returns the client’s undo ID or creates one if the client omitted it. */
 export type UndoStarted = { id: string };
+
+/**
+ * `not-checked` means the app couldn’t tell whether files changed. `item-gone` means the item is
+ * absent from both the Nest and its trash. `restored` and `deleted` describe how an item left the
+ * trash. `earlier-undo` means an interrupted undo has to be finished first.
+ */
+export type UndoCause =
+  | "folder-missing"
+  | "name-taken"
+  | "not-checked"
+  | "item-gone"
+  | "restored"
+  | "deleted"
+  | "earlier-undo";
+
+/** The item’s path in the Nest or confirmation that it’s in the trash. */
+export type UndoItemPlace = { in: "nest"; path: string } | { in: "trash" };
+
+/**
+ * `item` gives the main item’s location, or `null` if unknown, as after a move between Nests. `leftover` is the path of an
+ * incomplete copy. For Replace, `replaced` gives the other item’s location, or `null` if unknown.
+ */
+export type UndoPlaces = {
+  item: UndoItemPlace | null;
+  leftover?: string;
+  replaced?: UndoItemPlace | null;
+};
 
 /** The status and result of `GET /v1/nests/:nestId/undos/:id`. */
 export type UndoAnswer =
@@ -844,10 +890,21 @@ export type UndoAnswer =
       /**
        * The error code and message from Core. An unexpected error returns only `internal-error`.
        */
-      error: { code: string; message?: string };
+      error: {
+        code: string;
+        message?: string;
+        cause?: UndoCause;
+        /**
+         * For `earlier-undo` when that undo's file can't be read: the file to delete, relative to
+         * the Nest that holds it.
+         */
+        damagedFile?: string;
+      };
+      /** For `incomplete` only, the locations found just after the undo stopped. */
+      places?: UndoPlaces;
       /**
        * Only `incomplete` includes completed steps. The list is empty if the first move stopped
-       * partway.
+       * partway, and omitted if the undo's journal can't be read.
        */
       steps?: UndoStep[];
     };

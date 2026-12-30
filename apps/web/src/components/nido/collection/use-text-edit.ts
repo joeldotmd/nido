@@ -1,6 +1,6 @@
-import { toast } from "@nido/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { UNFINISHED_DATE } from "./field-text";
+import { sayNotSaved } from "./say-not-saved";
 import type { SaveResult } from "./use-item-saves";
 
 /**
@@ -60,9 +60,6 @@ export function useTextEdit({
     button.current?.focus();
   }, [draft]);
 
-  const sayNotSaved = (description: string) =>
-    toast.add({ title: `The change to “${itemTitle}” wasn't saved.`, description });
-
   const send = (left: boolean, unfinished = draft?.unfinished) => {
     if (draft === null) return;
     const { typed } = draft;
@@ -79,7 +76,9 @@ export function useTextEdit({
       return;
     }
     if ("problem" in saving) {
-      if (!mounted.current) return sayNotSaved(saving.problem);
+      if (!mounted.current) {
+        return sayNotSaved(itemTitle, { saved: false, problem: saving.problem });
+      }
       setProblem(saving.problem);
       return setDraft({ ...draft, refused: true });
     }
@@ -93,7 +92,7 @@ export function useTextEdit({
       if (mounted.current && !editing.current) {
         setDraft({ typed, unfinished: false, refused: true });
         setProblem(result.problem);
-      } else if (result.problem !== null) sayNotSaved(result.problem);
+      } else sayNotSaved(itemTitle, result);
     });
   };
 

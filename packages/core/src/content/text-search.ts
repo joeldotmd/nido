@@ -5,14 +5,14 @@ import { expressionMatcher, needsLineBreak, type ExpressionProblem } from "./exp
 import { ExpressionProcessError, ExpressionRunner } from "./expression-runner.js";
 import { openNestFile } from "./file-bytes.js";
 import { walkFiles, type WalkFilesOptions } from "./file-walk.js";
-import { pathAndAncestors } from "./hidden-rules.js";
 import {
   LineMatcher,
   type FoundLine,
   type MatchedText,
   type MatchingLinesOptions,
 } from "./matching-lines.js";
-import { pathPattern, type PatternProblem } from "./path-pattern.js";
+import { namedDotfiles, pathFilter, type PathFilter, type PatternProblem } from "./path-pattern.js";
+import { stopAfter } from "./search-stop.js";
 import { plainTextMatcher } from "./text-match.js";
 import { readSearchedFile, type OpenSearchedFile, type SearchedFile } from "./text-search-read.js";
 
@@ -31,7 +31,7 @@ export type TextSearchFiles =
   | { paths: readonly string[] };
 
 export type TextSearchOptions = MatchingLinesOptions & {
-  /** Match paths relative to the folder being searched. */
+  /** Match paths relative to the folder being searched. Name dotfiles to bypass `hideDotfiles`. */
   include?: readonly string[];
   /** Exclude matching paths and all descendants of matching folders. */
   exclude?: readonly string[];
@@ -99,8 +99,6 @@ export type TextSearch =
 /** Limit how much we read ahead because each file can contain up to 2 MB. */
 const FILES_AT_ONCE = 16;
 
-type PathFilter = (path: string) => boolean;
-
 /** Callers can queue several texts at once. Results arrive in the same order. */
 type Matcher = { match: (text: string) => Promise<MatchedText>; end: () => void };
 
@@ -115,9 +113,6 @@ const LEAST = {
   maxLineLength: 3,
 } as const;
 
-/** Timers with longer delays fire immediately. */
-const LONGEST_TIMER_MS = 2 ** 31 - 1;
-
 function checkLimits(options: TextSearchOptions): void {
   for (const [name, least] of Object.entries(LEAST)) {
     const value: unknown = Reflect.get(options, name);
@@ -128,43 +123,21 @@ function checkLimits(options: TextSearchOptions): void {
   }
 }
 
-function queryProblem({ text, regex, caseSensitive = false }: TextQuery) {
-  if (text === "") return { problem: "empty" as const };
+/** Callers can reject an invalid query before listing files. */
+export function textQueryProblem({
+  text,
+  regex,
+  caseSensitive = false,
+}: TextQuery): { problem: TextQueryProblem; detail?: string } | null {
+  if (text === "") return { problem: "empty" };
   // Matches can't span lines.
-  if (/[\r\n]/u.test(text)) return { problem: "line-break" as const };
+  if (/[\r\n]/u.test(text)) return { problem: "line-break" };
   if (!regex) return null;
   const expression = expressionMatcher(text, caseSensitive);
   if (expression.status === "invalid") {
     return { problem: expression.problem, detail: expression.detail };
   }
-  return needsLineBreak(text) ? { problem: "line-break" as const } : null;
-}
-
-function pathFilter({
-  include = [],
-  exclude = [],
-  pathCaseSensitive: caseSensitive = false,
-}: TextSearchOptions):
-  { status: "ready"; wanted: PathFilter } | (TextSearch & { status: "invalid-pattern" }) {
-  const included: PathFilter[] = [];
-  const excluded: PathFilter[] = [];
-  for (const [patterns, filters] of [
-    [include, included],
-    [exclude, excluded],
-  ] as const) {
-    for (const pattern of patterns) {
-      const parsed = pathPattern(pattern, { caseSensitive });
-      if (parsed.status === "invalid") {
-        return { status: "invalid-pattern", pattern, problem: parsed.problem };
-      }
-      filters.push(parsed.matches);
-    }
-  }
-  const wanted = (path: string) =>
-    (included.length === 0 || included.some((matches) => matches(path))) &&
-    (excluded.length === 0 ||
-      !pathAndAncestors(path.split("/")).some((part) => excluded.some((matches) => matches(part))));
-  return { status: "ready", wanted };
+  return needsLineBreak(text) ? { problem: "line-break" } : null;
 }
 
 function matcherFor(query: TextQuery, options: TextSearchOptions): Matcher {
@@ -186,31 +159,6 @@ function matcherFor(query: TextQuery, options: TextSearchOptions): Matcher {
   return { match, end: () => undefined };
 }
 
-function stopAfter({ signal, maxTimeMs }: TextSearchOptions) {
-  const timeUp = new AbortController();
-  const timer =
-    maxTimeMs === undefined
-      ? undefined
-      : setTimeout(() => timeUp.abort(), Math.min(maxTimeMs, LONGEST_TIMER_MS));
-  const stop = signal ? AbortSignal.any([signal, timeUp.signal]) : timeUp.signal;
-  return {
-    signal: stop,
-    /**
-     * Resolves to null when the search stops, even if `work` never settles. Without cleanup
-     * after each call, the signal would keep every file's text in memory until the search ends.
-     */
-    orStop: <T>(work: Promise<T>): Promise<T | null> =>
-      new Promise((resolve, reject) => {
-        const onStop = () => resolve(null);
-        if (stop.aborted) onStop();
-        else stop.addEventListener("abort", onStop, { once: true });
-        work.then(resolve, reject).finally(() => stop.removeEventListener("abort", onStop));
-      }),
-    reason: (): TextSearchCut => (signal?.aborted ? "signal" : "time"),
-    clear: () => clearTimeout(timer),
-  };
-}
-
 /**
  * Searches a Nest or any other folder line by line without writing to disk. The search
  * skips binary files and files over 2 MB. The caller sets the result limits.
@@ -226,21 +174,25 @@ export function searchText(
   options: TextSearchOptions = {},
 ): TextSearch {
   checkLimits(options);
-  const invalid = queryProblem(query);
+  const invalid = textQueryProblem(query);
   if (invalid) return { status: "invalid-text", ...invalid };
-  const filter = pathFilter(options);
-  if (filter.status === "invalid-pattern") return filter;
-  return { status: "ready", results: search(rootPath, files, query, options, filter.wanted) };
+  const { include, exclude, pathCaseSensitive: caseSensitive = false } = options;
+  const filter = pathFilter({ include, exclude, caseSensitive });
+  if (filter.status === "invalid") return { ...filter, status: "invalid-pattern" };
+  return { status: "ready", results: search(rootPath, files, query, options, filter) };
 }
+
+type ReadyPathFilter = Extract<PathFilter, { status: "ready" }>;
 
 async function* search(
   rootPath: string,
   files: TextSearchFiles,
   query: TextQuery,
   options: TextSearchOptions,
-  wanted: PathFilter,
+  { matches: wanted, excludes }: Pick<ReadyPathFilter, "matches" | "excludes">,
 ): AsyncGenerator<FoundFile | TextSearchSummary, void> {
   const { maxFiles = Infinity, openFile = openNestFile } = options;
+  const { include = [], pathCaseSensitive: caseSensitive = false } = options;
   const summary: TextSearchSummary = {
     kind: "summary",
     searchedFiles: 0,
@@ -257,11 +209,16 @@ async function* search(
   let matcher: Matcher | undefined;
   try {
     let paths: string[];
-    let wantedPath: PathFilter | undefined = wanted;
+    let wantedPath: typeof wanted | undefined = wanted;
     if ("folder" in files) {
       const { folder, ...walkOptions } = files;
       const walk = await stop.orStop(
-        walkFiles(rootPath, folder, { ...walkOptions, signal: stop.signal }),
+        walkFiles(rootPath, folder, {
+          ...walkOptions,
+          namedDotfiles: namedDotfiles(include, { caseSensitive }),
+          skip: excludes,
+          signal: stop.signal,
+        }),
       );
       if (!walk) cutBy.add(stop.reason());
       if (walk?.stopped === "limit") cutBy.add("entries");

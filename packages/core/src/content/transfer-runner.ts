@@ -5,23 +5,20 @@ import {
   type ProcessIdentity,
 } from "../filesystem/process-liveness.js";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
+import { claimChange, releaseChange } from "./change-runner.js";
 import type { ExecutableTransferFileSystem } from "./transfer-filesystem.js";
 import {
   assertManagedFileSafe,
   checkpointTransfer,
   recoveryLockRelativePath,
+  releaseTransferSourceRecord,
   transactionRelativePath,
 } from "./transfer-state.js";
 import type { TransferTransaction } from "./transfer-types.js";
 
-// A transfer can stop while its process stays alive, so for this process's own transfers only
-// this set says which are still running.
-const runningHere = new Set<string>();
-
 /** Names this process as the transfer's runner. Call `releaseTransfer` once it stops. */
 export async function claimTransfer(tx: TransferTransaction): Promise<void> {
-  tx.runner = await currentProcessIdentity();
-  runningHere.add(tx.id);
+  tx.runner = await claimChange(tx.id);
 }
 
 /**
@@ -34,6 +31,7 @@ export async function releaseTransfer(
   now: () => string,
 ): Promise<void> {
   try {
+    await releaseTransferSourceRecord(fs, tx).catch(() => undefined);
     // A transfer that finished, or rolled back, has no record left to write.
     const record = resolvePathWithinRoot(tx.nestRootPath, transactionRelativePath(tx.id));
     if (!(await fs.stat(record.absolutePath).catch(() => null))) return;
@@ -42,23 +40,8 @@ export async function releaseTransfer(
   } finally {
     // Releasing earlier could let recovery in this process take over while the transfer record
     // still names us.
-    releaseTransferHere(tx.id);
+    releaseChange(tx.id);
   }
-}
-
-/** Forgets the claim in this process only, leaving the record as it is. */
-export function releaseTransferHere(id: string): void {
-  runningHere.delete(id);
-}
-
-/** Whether a process is running the transfer right now, this one or another. */
-export async function isTransferRunning(tx: TransferTransaction): Promise<boolean> {
-  if (tx.runner === null) return false;
-  const self = await currentProcessIdentity();
-  if (tx.runner.pid === self.pid && tx.runner.startedAt === self.startedAt) {
-    return runningHere.has(tx.id);
-  }
-  return isProcessRunning(tx.runner);
 }
 
 function stillRunning(id: string): Error {
@@ -66,14 +49,16 @@ function stillRunning(id: string): Error {
 }
 
 /**
- * Only one recovery may proceed. Reclaim locks from dead processes and return a release callback.
+ * Allow only one recovery per transfer or undo. An undo supplies its own lock path. Reclaim locks
+ * left by dead processes and return a callback that releases the lock.
  */
 export async function lockRecovery(
   fs: ExecutableTransferFileSystem,
   nestRootPath: string,
   id: string,
+  lockRelativePath = recoveryLockRelativePath(id),
 ): Promise<() => Promise<void>> {
-  const path = await assertManagedFileSafe(fs, nestRootPath, recoveryLockRelativePath(id));
+  const path = await assertManagedFileSafe(fs, nestRootPath, lockRelativePath);
   const self = JSON.stringify(await currentProcessIdentity());
   // Twice: once more after taking over a lock left by a process that's gone.
   for (let attempt = 0; attempt < 2; attempt++) {

@@ -36,6 +36,8 @@ export type ChatsStatePlaces = {
   import: string;
   /** Recent combinations of agent, model, and effort for this Home. */
   recent: string;
+  /** Favorite combinations of agent, model, and effort for this Home. */
+  favorites: string;
   /** The agent's saved models and the known effort levels for each. */
   agentOptions: (agentId: string) => string;
   /** The adapter installed for one agent and version. */
@@ -73,6 +75,7 @@ export function chatsStatePlaces(folder: string): ChatsStatePlaces {
     registry: join(folder, "agents", "registry.json"),
     import: join(folder, "import"),
     recent: join(folder, "recent.json"),
+    favorites: join(folder, "favorites.json"),
     agentOptions: (agentId) => join(folder, "agents", segment(agentId, "agent ID"), "options.json"),
     agentVersion: (agentId, version) =>
       join(folder, "agents", segment(agentId, "agent ID"), segment(version, "agent version")),

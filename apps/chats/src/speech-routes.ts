@@ -38,6 +38,11 @@ export function registerSpeechRoutes(
     return speech.answer();
   });
 
+  app.post(`${modelPath}/use`, async (request): Promise<SpeechAnswer> => {
+    await speech.use(checked(ModelParamsSchema, request.params).modelId);
+    return speech.answer();
+  });
+
   app.delete(modelPath, async (request): Promise<SpeechAnswer> => {
     await speech.remove(checked(ModelParamsSchema, request.params).modelId);
     return speech.answer();

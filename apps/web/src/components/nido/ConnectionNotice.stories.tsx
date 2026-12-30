@@ -52,7 +52,7 @@ export const Unreachable: Story = {
   decorators: inFrame,
   play: async ({ canvasElement }) => {
     const notice = within(canvasElement).getByRole("status");
-    await expect(notice).toHaveTextContent(/^The server couldn’t be reached\.$/);
+    await expect(notice).toHaveTextContent(/^Unable to connect to the server\.$/);
     // The shared Alert's warning style and panel corners, not a pill.
     await expect(notice).toHaveAttribute("data-slot", "alert");
     const panel = document.createElement("div");
@@ -75,10 +75,10 @@ export const Live: Story = {
 async function pressesLeaveOpen(open: () => HTMLElement) {
   await waitFor(() => expect(open()).toBeVisible());
   const notice = within(document.body)
-    .getByText(/^The server couldn’t/)
+    .getByText(/^Unable to connect/)
     .closest("[role=status]");
   await expect(notice).toBeVisible();
-  await userEvent.click(within(notice as HTMLElement).getByText(/^The server couldn’t/));
+  await userEvent.click(within(notice as HTMLElement).getByText(/^Unable to connect/));
   await expect(open()).toBeVisible();
   await userEvent.click(within(notice as HTMLElement).getByLabelText("Close"));
   await expect(notice).toBeEmptyDOMElement();
@@ -208,7 +208,7 @@ export const ToastInFrontOnPhones: Story = {
       const top = notice.getBoundingClientRect().top;
       expect(front.getBoundingClientRect().top - top).toBeCloseTo(12, 0);
     });
-    const words = within(notice).getByText(/^The server couldn’t/);
+    const words = within(notice).getByText(/^Unable to connect/);
     expect(words.getBoundingClientRect().top).toBeGreaterThanOrEqual(toastBox.top);
   },
 };
@@ -218,7 +218,7 @@ async function stripAbove(notice: HTMLElement, height: () => number) {
   await waitFor(() => {
     expect(height() - notice.getBoundingClientRect().top).toBeCloseTo(12, 0);
   });
-  const words = within(notice).getByText(/^The server couldn’t/);
+  const words = within(notice).getByText(/^Unable to connect/);
   expect(words.getBoundingClientRect().top).toBeGreaterThanOrEqual(height());
 }
 
@@ -257,7 +257,7 @@ export const AppearsInPlaceOnWideScreens: Story = {
   play: async ({ canvasElement }) => {
     const notice = within(canvasElement).getByRole("status");
     apiConnection.report("unreachable");
-    await waitFor(() => expect(notice).toHaveTextContent(/^The server couldn’t/));
+    await waitFor(() => expect(notice).toHaveTextContent(/^Unable to connect/));
     const centres: number[] = [];
     const until = performance.now() + 400;
     while (performance.now() < until) {

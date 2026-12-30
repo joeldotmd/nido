@@ -14,14 +14,22 @@ export const SpeechStartSchema = z.strictObject({
   modelFolder: z.string(),
   /** File name of the voice detector model. */
   detector: z.string(),
-  load: z.strictObject({
-    kind: z.literal("transducer"),
-    modelType: z.string(),
-    encoder: z.string(),
-    decoder: z.string(),
-    joiner: z.string(),
-    tokens: z.string(),
-  }),
+  load: z.discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("transducer"),
+      modelType: z.string(),
+      encoder: z.string(),
+      decoder: z.string(),
+      joiner: z.string(),
+      tokens: z.string(),
+    }),
+    z.strictObject({
+      kind: z.literal("whisper"),
+      encoder: z.string(),
+      decoder: z.string(),
+      tokens: z.string(),
+    }),
+  ]),
   /** Saved timings let the process decide whether to preview the first piece. */
   decodes: z.array(DecodeSchema),
 });

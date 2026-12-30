@@ -4,6 +4,7 @@ import type { CatalogRefreshOptions, DaemonCliAction } from "./commands/content-
 import type { ContentReadCliOptions } from "./commands/content-read.js";
 import type { ContentTreeCliOptions } from "./commands/content-tree.js";
 import type { HiddenFlags, PagesOnlyFlag, ViewFlags } from "./commands/content-view.js";
+import type { TextOptions } from "./commands/find-text.js";
 import type { AdoptCliOptions, UnregisterCliOptions } from "./commands/nests.js";
 import type { TransferCliOptions } from "./commands/content-transfer.js";
 import type { TrashRestoreChoice } from "./commands/trash.js";
@@ -40,6 +41,7 @@ import {
   typeOptionValue,
 } from "./type-option.js";
 import { lineRangeValue } from "./line-range.js";
+import { NAME_OR_TEXT_NEEDED, needsText, TEXT_GIVEN_TWICE } from "./text-search-messages.js";
 import { isUsageError, usageErrorMessage } from "./usage-error.js";
 import { isCliIconMode, type CliIconMode } from "./ui/icons.js";
 import { configureCliColor, danger, isCliColorMode, type CliColorMode } from "./ui/style.js";
@@ -73,6 +75,19 @@ type ListOptions = IconOptions & HiddenOptions;
 
 /** `list`, `find` and `tree`, which also take `--type`. */
 type TypedListOptions = ListOptions & { type?: unknown };
+
+type FindOptions = TypedListOptions & { text?: unknown; regex?: boolean; matchCase?: boolean };
+
+function findOptionsProblem(
+  name: unknown,
+  { text, regex, matchCase }: FindOptions,
+): string | undefined {
+  if (Array.isArray(text)) return TEXT_GIVEN_TWICE;
+  if (text !== undefined) return undefined;
+  if (regex) return needsText("--regex");
+  if (matchCase) return needsText("--match-case");
+  return name === undefined ? NAME_OR_TEXT_NEEDED : undefined;
+}
 
 /** `list` and `pages`, which also take `--pages-only`. */
 type PagesOnlyOptions = { pagesOnly?: boolean };
@@ -139,6 +154,13 @@ export type CliDeps = {
   projects(iconMode: CliIconMode, flags: HiddenFlags): void | Promise<void>;
   pages(iconMode: CliIconMode, flags: HiddenFlags & PagesOnlyFlag): void | Promise<void>;
   find(name: string, iconMode: CliIconMode, flags: ViewFlags): void | Promise<void>;
+  /** Without a name, it searches all files. */
+  findText(
+    name: string | undefined,
+    text: TextOptions,
+    iconMode: CliIconMode,
+    flags: ViewFlags,
+  ): void | Promise<void>;
   contentRead(
     path: string,
     iconMode: CliIconMode,
@@ -697,22 +719,42 @@ export function createCli(deps: CliDeps) {
     addHiddenOptions(
       addIconOption(
         cli
-          .command("find <name>", "Find by name or pattern", {
+          .command("find [name]", "Find by name or pattern, or search for text in files", {
             ignoreOptionDefaultValue: true,
           })
           .option("-n, --nest <name>", NEST_OPTION_DESCRIPTION)
+          .option("--text <text>", "Only show files containing this text and print matching lines")
+          .option("--regex", "Treat the text as a regular expression")
+          .option("--match-case", "Match uppercase and lowercase letters exactly")
           .example("nido find roadmap")
           .example('nido find "*.pdf"')
           .example("nido find notes --nest work")
-          .example("nido find notes -t page -t folder"),
+          .example("nido find notes -t page -t folder")
+          .example('nido find "*.ts" --text "total("'),
       ),
     ),
-  ).action(async (name: unknown, options: TypedListOptions) => {
+  ).action(async (name: unknown, options: FindOptions) => {
     const iconMode = iconModeFor(options);
     if (!iconMode) return;
     const flags = typedFlags("find", options);
     if (!flags) return;
-    await deps.find(String(name), iconMode, flags);
+    const problem = findOptionsProblem(name, options);
+    if (problem) {
+      deps.printError(danger(problem));
+      deps.setExitCode(1);
+      return;
+    }
+    const { text, regex = false, matchCase = false } = options;
+    if (text === undefined) {
+      await deps.find(String(name), iconMode, flags);
+      return;
+    }
+    await deps.findText(
+      name === undefined ? undefined : String(name),
+      { text: String(text), regex, matchCase },
+      iconMode,
+      flags,
+    );
   });
 
   addTypeOption(

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   copyFile,
   mkdtemp,
@@ -11,12 +11,14 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { existsSync } from "node:fs";
 import { currentPlanConflicts } from "./transfer-plan.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { writeGitRepository } from "../testing/git-repository.js";
 import { createId } from "../utils/id.js";
+import { refreshNestCatalog } from "./catalog.js";
+import { isChangeRunning } from "./change-runner.js";
 import { identifyNonPageContent } from "./content-identity.js";
 import { createNidoPageDocument } from "./page-metadata.js";
 import { readContentHistory } from "./catalog-state.js";
@@ -27,6 +29,14 @@ import {
   planContentTransfer,
   recoverContentTransfer,
 } from "./transfer.js";
+import { auditRelativePath, transactionRelativePath } from "./transfer-state.js";
+import {
+  TransferAuditRecordSchema,
+  TransferSourceRecordSchema,
+  TransferTransactionSchema,
+} from "./transfer-types.js";
+import { undoText } from "./undo/undo-text.js";
+import { undoChange } from "./undo/undo.js";
 
 async function tempNest(prefix: string): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), prefix));
@@ -684,6 +694,313 @@ describe("safe content transfer", () => {
     confirmed: true as const,
     planId: plan.id,
     authority: "local-scripted" as const,
+  });
+
+  test("an item moved to another Nest and back keeps its ID", async () => {
+    const firstNest = await tempNest("nido-transfer-back-first-");
+    const otherNest = await tempNest("nido-transfer-back-other-");
+    try {
+      await writeFile(join(firstNest, "asset.bin"), Buffer.from([9, 8, 7]));
+      const { record } = await identifyNonPageContent(firstNest, "asset.bin");
+      await refreshNestCatalog(firstNest);
+      for (const [from, to] of [
+        [firstNest, otherNest],
+        [otherNest, firstNest],
+      ] as const) {
+        const plan = await planContentTransfer("move", from, "asset.bin", to, "asset.bin");
+        expect(await executeContentTransfer(plan, approve(plan))).toMatchObject({
+          status: "complete",
+        });
+        expect(await loadIdentityRecords(from)).toEqual([]);
+        expect(await loadIdentityRecords(to)).toEqual([
+          expect.objectContaining({ id: record.id, path: "asset.bin", status: "active" }),
+        ]);
+      }
+    } finally {
+      await rm(firstNest, { recursive: true, force: true });
+      await rm(otherNest, { recursive: true, force: true });
+    }
+  });
+
+  describe("the source Nest's record of a move between Nests", () => {
+    const SOURCE_ID = "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f61";
+    const TARGET_ID = "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f62";
+    let sourceNest = "";
+    let targetNest = "";
+
+    async function nestWith(prefix: string, id: string, displayName: string): Promise<string> {
+      const nest = await tempNest(prefix);
+      const metadata = { version: 1, id, displayName, purpose: "personal" };
+      await writeFile(join(nest, ".nido", "nest.json"), JSON.stringify(metadata));
+      return nest;
+    }
+
+    beforeEach(async () => {
+      sourceNest = await nestWith("nido-transfer-record-source-", SOURCE_ID, "Home");
+      targetNest = await nestWith("nido-transfer-record-target-", TARGET_ID, "Work");
+      await mkdir(join(sourceNest, "docs"));
+      await writeFile(join(sourceNest, "docs", "plan.md"), "# Plan\n");
+    });
+
+    afterEach(async () => {
+      await rm(sourceNest, { recursive: true, force: true });
+      await rm(targetNest, { recursive: true, force: true });
+    });
+
+    const sender = { kind: "browser", session: "s1", browser: "Safari on iPhone" } as const;
+    const plan = (operation: "move" | "copy" = "move") =>
+      planContentTransfer(operation, sourceNest, "docs/plan.md", targetNest, "plan.md");
+    const recordPath = (nest: string, id: string) =>
+      join(nest, ".nido", "audit", "transfers", `${id}.json`);
+    const read = async (nest: string, id: string): Promise<unknown> =>
+      JSON.parse(await readFile(recordPath(nest, id), "utf8"));
+    const sourceRecord = async (id: string) =>
+      TransferSourceRecordSchema.parse(await read(sourceNest, id));
+
+    /** Fail the first attempt to remove the original so recovery can retry. */
+    function stopsAtRemoval() {
+      let stopped = false;
+      return {
+        ...nodeFileSystem,
+        async removeFile(path: string) {
+          if (!stopped && path === join(sourceNest, "docs", "plan.md")) {
+            stopped = true;
+            throw new Error("simulated stop");
+          }
+          await nodeFileSystem.removeFile(path);
+        },
+      };
+    }
+
+    test("is there while the move runs, and names both Nests and paths once it's done", async () => {
+      const move = await plan();
+      const seen: unknown[] = [];
+      const fs = {
+        ...nodeFileSystem,
+        async copyFileExclusive(from: string, to: string) {
+          const record = await sourceRecord(move.id);
+          seen.push(record.outcome, await isChangeRunning(record));
+          await nodeFileSystem.copyFileExclusive(from, to);
+        },
+      };
+
+      const result = await executeContentTransfer(move, { ...approve(move), sender }, { fs });
+
+      expect(result).toMatchObject({
+        status: "complete",
+        undo: { nestRootPath: targetNest, fromOtherNest: true, movedFromNest: sourceNest },
+      });
+      expect(seen).toEqual(["interrupted", true]);
+      const record = await sourceRecord(move.id);
+      expect(record).toEqual({
+        schema: "nido.transfer-source-audit.v1",
+        id: move.id,
+        operation: "move",
+        principal: "local-owner",
+        authority: "local-scripted",
+        sender,
+        sourcePath: "docs/plan.md",
+        target: { nestId: TARGET_ID, nestName: "Work", path: "plan.md" },
+        startedAt: expect.any(String),
+        completedAt: expect.any(String),
+        outcome: "complete",
+        recovered: false,
+        keptPaths: [],
+        runner: null,
+      });
+      expect(await read(targetNest, move.id)).toMatchObject({
+        schema: "nido.transfer-audit.v4",
+        sender,
+        source: {
+          scope: "nest",
+          relation: "other",
+          nestId: SOURCE_ID,
+          nestName: "Home",
+          path: "docs/plan.md",
+        },
+        targetPath: "plan.md",
+        outcome: "complete",
+      });
+      // Both records must use Nest-relative paths.
+      const texts = [sourceNest, targetNest].map((nest) =>
+        readFile(recordPath(nest, move.id), "utf8"),
+      );
+      for (const text of await Promise.all(texts)) {
+        expect(text).not.toContain(basename(sourceNest));
+        expect(text).not.toContain(basename(targetNest));
+      }
+    });
+
+    test("offers no undo, and refuses it in either Nest, when a Nest had no ID", async () => {
+      await rm(join(sourceNest, ".nido", "nest.json"));
+      await rm(join(targetNest, ".nido", "nest.json"));
+      const move = await plan();
+      const result = await executeContentTransfer(move, approve(move));
+      expect(result).toMatchObject({ status: "complete", undo: null });
+
+      await expect(
+        undoChange(sourceNest, move.id, { authority: "local-cli" }),
+      ).rejects.toMatchObject({
+        code: "not-found",
+        message: `Unable to undo \`${move.id}\`: no change in this Nest has this ID.`,
+      });
+      await expect(
+        undoChange(targetNest, move.id, { authority: "local-cli" }),
+      ).rejects.toMatchObject({ code: "other-nest" });
+    });
+
+    test("doesn't count as running once the move stopped, and recovery finishes it", async () => {
+      const move = await plan();
+      const stopped = await executeContentTransfer(
+        move,
+        { ...approve(move), sender },
+        { fs: stopsAtRemoval() },
+      );
+
+      expect(stopped).toMatchObject({ status: "interrupted", recovery: "required" });
+      expect(await sourceRecord(move.id)).toMatchObject({
+        outcome: "interrupted",
+        sender,
+        runner: null,
+      });
+      expect(await read(targetNest, move.id)).toMatchObject({ outcome: "interrupted", sender });
+
+      // Remove both files to verify that recovery uses the names saved when the move started.
+      for (const nest of [sourceNest, targetNest]) await rm(join(nest, ".nido", "nest.json"));
+      await recoverContentTransfer(targetNest, move.id);
+
+      expect(await sourceRecord(move.id)).toMatchObject({
+        outcome: "complete",
+        recovered: true,
+        sender,
+        target: { nestId: TARGET_ID, nestName: "Work" },
+      });
+      expect(await read(targetNest, move.id)).toMatchObject({
+        outcome: "complete",
+        sender,
+        source: { nestId: SOURCE_ID, nestName: "Home" },
+      });
+    });
+
+    test("says `rolled-back` when the move is taken back", async () => {
+      const move = await plan();
+      const fs = {
+        ...nodeFileSystem,
+        async copyFileExclusive() {
+          throw new Error("simulated stop");
+        },
+      };
+
+      const result = await executeContentTransfer(move, approve(move), { fs });
+
+      expect(result).toMatchObject({ status: "interrupted", recovery: "rolled-back" });
+      expect(await sourceRecord(move.id)).toMatchObject({ outcome: "rolled-back", runner: null });
+      expect(await read(targetNest, move.id)).toMatchObject({ outcome: "rolled-back" });
+    });
+
+    test("a killed move isn't running, and recovery ends both records", async () => {
+      const move = await plan();
+      const script = `
+        const { executeContentTransfer } = await import(${JSON.stringify(import.meta.resolve("./transfer.js"))});
+        const { nodeFileSystem } = await import(${JSON.stringify(import.meta.resolve("../filesystem/filesystem.js"))});
+        const plan = JSON.parse(process.argv[1]);
+        const fs = {
+          ...nodeFileSystem,
+          copyFileExclusive() {
+            process.kill(process.pid, "SIGKILL");
+            return new Promise(() => {});
+          },
+        };
+        const approval = { confirmed: true, planId: plan.id, authority: "local-scripted" };
+        await executeContentTransfer(plan, approval, { fs });
+      `;
+      const child = Bun.spawn([process.execPath, "-e", script, JSON.stringify(move)], {
+        stderr: "inherit",
+      });
+      expect(await child.exited).not.toBe(0);
+      const left = await sourceRecord(move.id);
+      expect(left).toMatchObject({ outcome: "interrupted", runner: { pid: child.pid } });
+      expect(await isChangeRunning(left)).toBe(false);
+
+      await recoverContentTransfer(targetNest, move.id);
+
+      expect(await sourceRecord(move.id)).toMatchObject({ outcome: "rolled-back", runner: null });
+      expect(await read(targetNest, move.id)).toMatchObject({ outcome: "rolled-back" });
+      expect(await readFile(join(sourceNest, "docs", "plan.md"), "utf8")).toBe("# Plan\n");
+    });
+
+    test("the move doesn't start when it can't be written", async () => {
+      const move = await plan();
+      await mkdir(join(sourceNest, ".nido", "audit"), { recursive: true });
+      await writeFile(join(sourceNest, ".nido", "audit", "transfers"), "a file");
+
+      await expect(executeContentTransfer(move, approve(move))).rejects.toThrow();
+
+      expect(await readFile(join(sourceNest, "docs", "plan.md"), "utf8")).toBe("# Plan\n");
+      await expect(stat(join(targetNest, "plan.md"))).rejects.toThrow();
+      expect(await listUnfinishedTransfers(targetNest)).toEqual({ transfers: [], unreadable: [] });
+    });
+
+    test("recovery finishes without it when the source Nest is gone", async () => {
+      const move = await plan();
+      await executeContentTransfer(move, approve(move), { fs: stopsAtRemoval() });
+      await rm(sourceNest, { recursive: true });
+
+      await recoverContentTransfer(targetNest, move.id);
+
+      await expect(stat(join(sourceNest, ".nido", "audit"))).rejects.toThrow();
+    });
+
+    test("the ID and name are null when a Nest's `nest.json` can't be read", async () => {
+      await writeFile(join(sourceNest, ".nido", "nest.json"), "not JSON");
+      await rm(join(targetNest, ".nido", "nest.json"));
+      const move = await plan();
+      await executeContentTransfer(move, approve(move));
+
+      expect((await sourceRecord(move.id)).target).toMatchObject({ nestId: null, nestName: null });
+      expect(await read(targetNest, move.id)).toMatchObject({
+        source: { nestId: null, nestName: null },
+      });
+    });
+
+    test("records and transactions from before Nido kept the name read as null", async () => {
+      const move = await plan();
+      await executeContentTransfer(move, approve(move), { fs: stopsAtRemoval() });
+      const path = join(targetNest, transactionRelativePath(move.id));
+      const {
+        sourceNestName: _source,
+        targetNestName: _target,
+        ...old
+      } = TransferTransactionSchema.parse(JSON.parse(await readFile(path, "utf8")));
+      await writeFile(path, JSON.stringify(old));
+
+      await recoverContentTransfer(targetNest, move.id);
+
+      const record = await sourceRecord(move.id);
+      expect(record.target).toEqual({ nestId: TARGET_ID, nestName: null, path: "plan.md" });
+      expect(record.sender).toBeNull();
+      const { sender: _sender, ...unsent } = record;
+      expect(TransferSourceRecordSchema.parse(unsent).sender).toBeNull();
+      const { nestName: _name, ...target } = record.target;
+      expect(TransferSourceRecordSchema.parse({ ...record, target }).target.nestName).toBeNull();
+      const audit = TransferAuditRecordSchema.parse(await read(targetNest, move.id));
+      const source = {
+        scope: "nest",
+        relation: "other",
+        nestId: SOURCE_ID,
+        path: "docs/plan.md",
+      } as const;
+      expect(audit.source).toEqual({ ...source, nestName: null });
+      expect(TransferAuditRecordSchema.parse({ ...audit, source }).source).toEqual(audit.source);
+    });
+
+    test("a copy leaves none, since it changes nothing there", async () => {
+      const copy = await plan("copy");
+      expect(await executeContentTransfer(copy, approve(copy))).toMatchObject({
+        status: "complete",
+      });
+      await expect(stat(recordPath(sourceNest, copy.id))).rejects.toThrow();
+    });
   });
 
   test("moves a reference's ID record across Nests", async () => {
@@ -1475,6 +1792,100 @@ describe("safe content transfer", () => {
       await rm(sourceRoot, { recursive: true, force: true });
       await rm(targetRoot, { recursive: true, force: true });
     }
+  });
+
+  describe("recovering a stopped copy whose original changed", () => {
+    let nest = "";
+    let id = "";
+    const at = (path: string) => join(nest, ...path.split("/"));
+
+    beforeEach(async () => {
+      nest = await tempNest("nido-transfer-kept-");
+      await mkdir(at("big/sub"), { recursive: true });
+      await mkdir(at("box"));
+      for (const name of ["a.md", "b.md", "c.md", "sub/d.md"]) {
+        await writeFile(at(`big/${name}`), `${name}\n`);
+      }
+      const plan = await planContentTransfer("copy", nest, "big", nest, "box/big");
+      id = plan.id;
+      const script = `
+        const { executeContentTransfer } = await import(${JSON.stringify(import.meta.resolve("./transfer.js"))});
+        const { nodeFileSystem } = await import(${JSON.stringify(import.meta.resolve("../filesystem/filesystem.js"))});
+        const plan = JSON.parse(process.argv[1]);
+        let copied = 0;
+        const fs = {
+          ...nodeFileSystem,
+          async copyFileExclusive(from, to) {
+            await nodeFileSystem.copyFileExclusive(from, to);
+            copied += 1;
+            if (copied === 4) {
+              process.kill(process.pid, "SIGKILL");
+              await new Promise(() => {});
+            }
+          },
+        };
+        await executeContentTransfer(plan, { confirmed: true, planId: plan.id, authority: "local-cli" }, { fs });
+      `;
+      const child = Bun.spawn([process.execPath, "-e", script, JSON.stringify(plan)], {
+        stderr: "inherit",
+      });
+      expect(await child.exited).not.toBe(0);
+      expect((await readdir(at("box/big"))).sort()).toEqual(["a.md", "b.md", "c.md", "sub"]);
+      await writeFile(at("big/a.md"), "edited\n");
+      await rm(at("big/b.md"));
+    });
+
+    afterEach(async () => {
+      await rm(nest, { recursive: true, force: true });
+    });
+
+    test("keeps and names only the files whose original changed, and ends", async () => {
+      expect(await recoverContentTransfer(nest, id)).toMatchObject({
+        status: "interrupted",
+        recovery: "rolled-back",
+        keptPaths: ["box/big/a.md", "box/big/b.md"],
+      });
+
+      expect((await readdir(at("box/big"))).sort()).toEqual(["a.md", "b.md"]);
+      expect(await readFile(at("box/big/a.md"), "utf8")).toBe("a.md\n");
+      expect(await readFile(at("box/big/b.md"), "utf8")).toBe("b.md\n");
+      expect(await readFile(at("big/a.md"), "utf8")).toBe("edited\n");
+      expect(await listUnfinishedTransfers(nest)).toEqual({ transfers: [], unreadable: [] });
+      expect(JSON.parse(await readFile(at(auditRelativePath(id)), "utf8"))).toMatchObject({
+        outcome: "rolled-back",
+        recovered: true,
+        keptPaths: ["box/big/a.md", "box/big/b.md"],
+      });
+      // "Rolled back, so nothing changed" would be wrong here.
+      await expect(undoChange(nest, id, { authority: "local-cli" })).rejects.toMatchObject({
+        code: "refused",
+        message: undoText.recovered("box/big"),
+      });
+    });
+
+    test("still refuses while the copy holds a file it didn't put there", async () => {
+      await writeFile(at("box/big/mine.md"), "mine\n");
+      expect(await recoverContentTransfer(nest, id)).toMatchObject({
+        recovery: "required",
+        message: 'Rollback refused to remove non-empty target: "."',
+      });
+      expect((await readdir(at("box/big"))).sort()).toEqual(["a.md", "b.md", "mine.md"]);
+
+      await rm(at("box/big/mine.md"));
+      expect(await recoverContentTransfer(nest, id)).toMatchObject({
+        recovery: "rolled-back",
+        keptPaths: ["box/big/a.md", "box/big/b.md"],
+      });
+    });
+
+    test("reports no kept files when every original is unchanged", async () => {
+      await writeFile(at("big/a.md"), "a.md\n");
+      await writeFile(at("big/b.md"), "b.md\n");
+      const result = await recoverContentTransfer(nest, id);
+      expect(result).toMatchObject({ recovery: "rolled-back" });
+      expect(result).not.toHaveProperty("keptPaths");
+      expect(await readdir(at("box"))).toEqual([]);
+    });
   });
 
   test("never removes a concurrently-created destination it did not own", async () => {

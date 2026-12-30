@@ -8,7 +8,7 @@ Core supplies facts, shared terms, and safe default messages. The CLI owns termi
 
 ## Basic rules
 
-- Follow `writing-style.md` for human-facing wording. In listings, lead with the name and follow it with the type. For a command refusal, name the failed action and target once. Give a specific reason and any safe next step. Follow the command's documented output format for structured results.
+- Follow `writing-style.md` for human-facing wording. In listings, lead with the name and follow it with the type. For a command refusal, name the failed action and target once. Give a specific reason and any safe next step, as in [Say what happened, then what to do](writing-style.md#say-what-happened-then-what-to-do). Follow the command's documented output format for structured results.
 - Keep type names visible in text. Icons are extra context, not the only signal.
 - Reuse the shared CLI formatter and icon helpers.
 - Do not add decorative icons to every field.
@@ -25,6 +25,9 @@ Core supplies facts, shared terms, and safe default messages. The CLI owns termi
   prompt. Apply this once at the CLI command boundary rather than inside individual commands.
 - Do not add that spacer to piped/redirected output or the interactive setup wizard. Interactive `nido read --raw`
   still gets terminal spacing; raw pipe/redirect output remains exact.
+- For commands that only read, write results through `resultsOutput`. Stop searching when
+  output closes. If the pipe closes, exit quietly. For any other write error, print one line on
+  stderr (for example, "Unable to write the results: the disk is full.") and exit with code 1.
 
 The following examples describe terminal output. Keep the command’s existing words, exit status, formatting, and recovery instructions. For the Web app, follow [Error Messages](writing-style.md#error-messages).
 
@@ -33,7 +36,7 @@ The following examples describe terminal output. Keep the command’s existing w
 Color and emphasis communicate meaning rather than decoration:
 
 ```text
-bold            primary heading/object name
+bold            primary heading/object name/text match
 dim             secondary metadata, technical detail, scaffolding
 green           success / ready state
 yellow          warning / truncation / unresolved state
@@ -85,6 +88,7 @@ nido tree [path]
 nido projects
 nido pages
 nido find <name>
+nido find [name] --text <text> [--regex] [--match-case]
 nido read <path>
 nido read --id <id>
 nido history [path]
@@ -110,8 +114,8 @@ Commands target items the same way everywhere:
 - **`--`** ends the options: every word after it is an argument, as typed, even one that starts
   with `-` (`nido read -- -notes.md`). An extra word there is refused like any extra argument.
 
-Filters are value flags. Today that is `--type <kind>` / `-t <kind>` on `list`, `tree` and `find` (see
-List output), and on `trash list` and `trash empty`.
+Filters take values. Use `--type <kind>` / `-t <kind>` on `list`, `tree`, `find`, `trash list`, and
+`trash empty`. On `find`, `--text <text>` also filters files by their contents.
 
 Commands that need the Nido Home, and `nido setup`:
 
@@ -178,9 +182,9 @@ Do not expose `materialize-page`, `adopt-plan`, or `import-plan` as public comma
 - A copy gives each copied Page with an ID in its frontmatter, including every Page in a copied folder, a new ID in its file, the same one its copied record gets when it has one. The IDs are preallocated in the reviewed plan and written once the copy is verified, so recovery writes the same ones. A Page folder copy that Keep both names "name (2)" gets the same number in its saved `title:` ("Meeting notes (2)", and "Meeting notes (3)" for a copy of "meeting-notes (2)"); a number the name didn't have stays ("Budget (2026) (2)"); a move keeps its title. A copy of a chat's transcript, or of a folder holding one (`sources/conversations/nido-chats/`), is refused with `copy-would-duplicate-chat`: the transcript's folder is named after the chat. When Nido may not edit the copy (it lands in a Git repository below the Nest's top, the Page is read-only, or its ID can't be swapped safely), the new ID is saved in an ID record instead and the copied file is left as it was, mode included. A Page whose `nido:` block can't be read blocks the copy with `copy-would-duplicate-identity`.
 - A copy edits its own files' links: a relative link reaches what the original's reaches, and a link to something copied with it, written as a full path or a name, leads to the copy. A Markdown link whose `nido:<id>` title names a copied Page gets the copy's new ID, and a path that leads to the copy; one naming anything else is left, since the ID finds the original. A link by name elsewhere, the original's files included, that would match the copy too once it's there gets the path it reaches now, the same edit a move makes; one no path can fix is listed as "Also matches the copy". A copied file whose original is read-only is listed under "Files not updated" with "Unable to save changes". The preview's Links field counts the copy's files as "copied" and the others as "staying" ("3 to update in 3 files: 1 copied, 2 staying"), each copied file is listed at its place in the copy with "(the copy)", and the result prints the same Links field as a move. A file that changed while the copy ran keeps its links and appears under "Files not updated" with "Changed during the copy (1 link)".
 - Run `nido rename <page> <title>` through Core's `renamePage` without a preview or prompt. Print "Renamed `<from>` to `<to>` and set the title to “<title>”" or, if the folder stayed in place, "Changed the title of `<path>` to “<title>”". Print the undo command with the change ID on the next line. If Core refuses the rename, print its reason in red. If Core adds a number to the folder name, print the numbered path and the title as entered.
-- Every command that changes files in a way that can be undone ends with "Run `nido undo <id>` to undo it.", in secondary text with the command in the command style, naming the change's ID: `move` and `copy` (the transfer's ID), `rename` (the move's, or the title change's when only the title changed), `trash add` (the trash entry's) and `trash restore` (the restore's own). A copy from another Nest adds `--nest <slug>` naming the Nest it went into, where its record is. A move from another Nest, or from outside one, can't be undone, so it prints no such line; nor does a transfer `nido recover` finishes, since its record can't say whether a Replace moved something to trash. `nido recover <undo ID>` ends with the redo line, as `nido undo` does.
-- `nido undo <id>` ("Undo a change by its ID") runs Core's `undoChange` in the current Nest, or the one `--nest` names. It prints what it did in the words of the command that does it ("Moved `archive/notes.md` to `inbox/notes.md`", "Moved `inbox/notes.md` to trash", "Restored `inbox/notes.md`", "Restored the title of `trip-plan`"), one line per step, then "Run `nido undo <id>` to redo it." with the undo's own ID. A refusal prints Core's sentence in red ("Unable to undo: `archive/notes.md` has changed since the original command ran.") and exits 1. An undo that stops after some steps prints the steps that ran, the sentence, and "Run `nido recover <id>` to finish it.", with the undo's ID.
-- A transfer that stops after it can no longer roll back prints "Recovery is required: run `nido recover <id> --nest <name>`.", naming the Nest that holds the transfer (the target's). `nido recover <id>` finishes it through Core's `recoverContentTransfer`: it rolls back a copy that stopped partway and finishes a transfer verified after it. With an undo's ID, it finishes that undo through Core's `recoverUndo`, printing each step and the redo line as `nido undo` does. Without an ID, `nido recover` lists the Nest's unfinished transfers, oldest first, with each one's ID, start time and what recovery will do. A transfer that a process is still running says "running" after its paths, in secondary text, and has no recovery line. A record it can't read prints in red as "Unable to read transfer <id> (`<path>`): …", with the first line of the reason, without hiding the others, and the command exits 1. Only files named for a transfer ID count as records. A rollback counts as success; after the transfers it lists the undos that stopped partway, under "Unfinished undos: N", each with its ID, start time, how many of its steps are done and "Run `nido recover <id>` to finish it.". An ID that isn't a transfer's or an undo's, or that the Nest has nothing unfinished for, fails with "Unable to recover …", and one still running fails with "Unable to recover "<id>": it's still running."
+- Every command that changes files in a way that can be undone ends with "Run `nido undo <id>` to undo it.", in secondary text with the command in the command style, naming the change's ID: `move` and `copy` (the transfer's ID), `rename` (the move's, or the title change's when only the title changed), `trash add` (the trash entry's) and `trash restore` (the restore's own). For copies and moves from another Nest, add `--nest <slug>` to name the target Nest. For moves between Nests, show the command only if the saved Home lists both Nests. Omit it for moves from outside all Nests and for transfers finished by `nido recover`. A recovered transfer's record can't say whether Replace sent an item to the trash. `nido recover <undo ID>` ends with the redo line, as `nido undo` does.
+- `nido undo <id>` ("Undo a change by its ID") runs Core's `undoChange` in the current Nest, or the one `--nest` names. It prints what it did in the words of the command that does it ("Moved `archive/notes.md` to `inbox/notes.md`", "Moved `inbox/notes.md` to trash", "Restored `inbox/notes.md`", "Restored the title of `trip-plan`"), one line per step, then "Run `nido undo <id>` to redo it." with the undo's own ID. A refusal prints Core's sentence in red ("Unable to undo: `archive/notes.md` has changed since the original command ran.") and exits 1. For moves between Nests, undo and redo work from either Nest. If an earlier undo of the change is unfinished in either Nest, print "An earlier undo was interrupted. You can finish it by running `nido recover <id> --nest <name>`." Name the Nest that holds the undo's journal, and leave out `--nest` if the saved Home doesn't list it. If the journal can't be read, print "An earlier undo was interrupted and its file is damaged. You can undo again after deleting `<path>`." Print `.nido/transactions/undos/<id>.json` when the command runs in the top folder of the Nest that holds it. Otherwise, or with `--nest`, print the absolute path. Name both Nests in the output ("Moved `Roadmap` from `Work` to `Personal`"). If the paths differ, include both paths ("Moved `Q1 roadmap` from `Work` to `plans/roadmap` in `Personal`"). If another item occupies the original path, print "Unable to undo: `Roadmap` already exists in `Personal`." If Personal is missing, Work prints “Unable to move `Roadmap` back to `Personal` because that Nest can't be found.” If Work is missing, Personal prints “Unable to move `Roadmap` back from `Work` because that Nest can't be found.” An undo that stops after some steps prints the steps that ran, the sentence, and "Run `nido recover <id>` to finish it.", with the undo's ID.
+- A transfer that stops after it can no longer roll back prints "Recovery is required: run `nido recover <id> --nest <name>`.", naming the Nest that holds the transfer (the target's). `nido recover <id>` finishes it through Core's `recoverContentTransfer`: it rolls back a copy that stopped partway and finishes a transfer verified after it. With an undo's ID, it finishes that undo through Core's `recoverUndo`, printing each step and the redo line as `nido undo` does. Without an ID, `nido recover` lists the Nest's unfinished transfers, oldest first, with each one's ID, start time and what recovery will do. A transfer that a process is still running says "running" after its paths, in secondary text, and has no recovery line. A record it can't read prints in red as "Unable to read transfer <id> (`<path>`): …", with the first line of the reason, without hiding the others, and the command exits 1. Only files named for a transfer ID count as records. A rollback counts as success. If it kept copied files, print "Rolled back: the transfer stopped while copying." without saying that the copy was removed, then one line for each file after the transfer ID: "Kept `box/big/a.md` because its original was changed or moved." An undo that ends because of kept files prints Core's reason in red, then the same lines, and exits 1. An undo journal it can't read prints as "Unable to read undo <id> (`<path>`): …", as for a transfer; after the transfers it lists the unfinished undos, under "Unfinished undos: N", each with its ID, start time, how many of its steps are done and "Run `nido recover <id>` to finish it.". For a running undo, print "running" in secondary text after the original change ID and omit the recovery command. An ID that isn't a transfer's or an undo's, or that the Nest has nothing unfinished for, fails with "Unable to recover …", and one still running fails with "Unable to recover "<id>": it's still running."
 
 `nido links --broken` ("List the current Nest's broken links") is read-only. It starts with "Broken links: 12 broken links in 4 files" in yellow, or "No broken links." in green, then lists each file's broken links under its path: the line number in secondary text, the link as written, and why in secondary text, in the Web app's words ("no item at this link", "this link points outside the Nest", "more than one item matches this link", "links that run code are not allowed due to security reasons", "links that open Office apps are not allowed due to browser security reasons", "the browser blocks links to files on this computer"). Files it couldn't read follow under "Not checked: 1 file" in yellow, with the move preview's reasons. The total line is repeated at the end, after "Not checked" when that's shown, so a long list still ends with it; when there's nothing else to show, "No broken links." appears once. Finding broken links isn't a failure, so it exits 0. `nido links` without `--broken` prints its help.
 
@@ -505,15 +509,18 @@ projects
 
 ## Find output
 
-`nido find <name>` searches the whole Nest. Outside a Nest, it searches the current folder
+`nido find` searches the whole Nest. Outside a Nest, it searches the current folder
 and its subfolders, skipping Git-ignored items unless you pass `--no-hide-git-ignored`.
 
 - Only `*` makes the argument a pattern. Quote patterns so the shell passes them as one argument.
   `"*.md"` matches names at any depth. A pattern containing `/` matches the whole path from
   the Nest's top or, outside a Nest, from the current folder. Leave off the leading `/`.
-- Both searches ignore case. Name searches also ignore accents and show exact matches first,
-  then names starting with the search text, then other matches. `explorer.sortOrder` orders each
-  group and the full list of pattern matches.
+- Names and patterns ignore case. Names also ignore accents.
+
+### Find by name or pattern
+
+Without `--text`, a name search shows exact matches first, then names starting with the search
+text, then other matches. `explorer.sortOrder` orders each group and the full list of pattern matches.
 
 Rows show the title for pages in folder form and Markdown files directly inside a Collection.
 For everything else, they show the name. The relative path and type follow.
@@ -534,6 +541,28 @@ For everything else, they show the name. The relative path and type follow.
 - Print pattern errors and both messages below without "Find failed:".
   - Outside a Nest, if `find` can't read the current folder, print "Unable to search this folder: permission denied."
   - If the search starts inside `.git` or `.nido`, print "Unable to search inside `.git` or `.nido`. Choose another folder."
+
+### Find text in files
+
+`nido find --text <text>` searches visible files for literal text, ignoring case. Use `--regex`
+for a regular expression and `--match-case` for a case-sensitive text search. A name, pattern,
+or `--type` limits which files to search. A page in folder form counts as one item. If its name
+matches, search the page's own text. Search nested pages only if their names also match.
+
+- Print files in tree order regardless of `explorer.sortOrder`. Use each file's path as a heading
+  in the path style. Leave a blank line between files.
+- Under each path, print the matching lines with dim line numbers aligned to the right. Keep line
+  numbers in piped output. With color on, bold the matches. For lines over 500 characters, show
+  the part around the match and mark each cut with “…”.
+- Print control characters from file contents as spaces, except for tabs.
+- The search has no overall time limit. Stop after 200 matching lines and say so in a dim note.
+  If nothing matches, print "No matches." Follow the results with dim notes about slow regular
+  expressions, unreadable folders, or the 100,000-entry limit when applicable.
+- After the notes, list unreadable files and files over 2 MB under "Not searched:".
+  Print the heading and count in the warning color. Show up to ten paths with reasons, then
+  count any remaining files. Skip files that aren't text without a note.
+
+See `apps/cli/src/text-search-messages.ts` for the exact text search messages.
 
 ## Tree output
 
@@ -844,7 +873,7 @@ Commands:
   tree [path]                  Show content hierarchy
   projects                     List the current Nest's Projects
   pages                        List the current Nest's pages by folder
-  find <name>                  Find items by name across the current Nest
+  find [name]                  Find by name or pattern, or search for text in files
   inspect [path]               Inspect content details
   read <path>                  Read content
   read --id <id>               Read the item with this ID

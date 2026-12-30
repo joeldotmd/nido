@@ -85,7 +85,7 @@ async function requestLabelled<T>(
     // A canceled query isn't a lost connection.
     if (init.signal?.aborted) throw error;
     apiConnection.report("unreachable");
-    throw new ApiError("unreachable", null, null, "The server couldn’t be reached.");
+    throw new ApiError("unreachable", null, null, "Unable to connect to the server.");
   }
   const body: unknown = await response.json().catch(() => undefined);
   return {
@@ -112,7 +112,7 @@ function checkedAnswer<T>(
   // The dev and preview proxy answers 502–504 without the API's error body when it isn't running.
   if (!details && status >= 502 && status <= 504) {
     apiConnection.report("unreachable");
-    throw new ApiError("unreachable", status, null, "The server couldn’t be reached.");
+    throw new ApiError("unreachable", status, null, "Unable to connect to the server.");
   }
   if (status === 401 && details?.code === NOT_SIGNED_IN) {
     signInState.refused();
@@ -174,7 +174,7 @@ export const KEEPALIVE_LIMIT = 64 * 1024;
  * it.
  */
 export function apiSend<T>(
-  method: "POST" | "PATCH" | "DELETE",
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body: object,
   guard: Guard<T>,
@@ -227,7 +227,7 @@ export function apiSendBytes<T>(
     });
     request.addEventListener("error", () => {
       apiConnection.report("unreachable");
-      reject(new ApiError("unreachable", null, null, "The server couldn’t be reached."));
+      reject(new ApiError("unreachable", null, null, "Unable to connect to the server."));
     });
     request.addEventListener("abort", () => reject(signal?.reason));
     request.addEventListener("loadend", () => signal?.removeEventListener("abort", abort));

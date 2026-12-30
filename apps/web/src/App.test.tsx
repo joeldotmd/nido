@@ -207,7 +207,7 @@ describe("App", () => {
     openAt("/");
     // A lost connection is tried twice more first, 1s and then 2s later.
     expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent(
-      "The server couldn’t be reached.",
+      "Unable to connect to the server.",
     );
 
     server.resetHandlers();
@@ -292,7 +292,7 @@ describe("App", () => {
   it("says when the settings can't be reached", async () => {
     openAt("/", null);
     act(() => FakeEventSource.instances[0]?.fail(0));
-    expect(screen.getByRole("status")).toHaveTextContent("The server couldn’t be reached.");
+    expect(screen.getByRole("status")).toHaveTextContent("Unable to connect to the server.");
   });
 });
 
@@ -319,7 +319,7 @@ describe("Settings window", () => {
     openAt("/", null);
     expect(await screen.findByRole("heading", { name: "Sign in to Nido" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByText(/The server couldn’t be reached/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Unable to connect to the server/)).not.toBeInTheDocument();
   });
 
   it("covers an open app once its browser is signed out, and keeps it for after", async () => {

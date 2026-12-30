@@ -1,4 +1,5 @@
 import type {
+  CollectionChange,
   CollectionChangeOutcome,
   PageFieldChange,
   PageFieldChangeOutcome,
@@ -6,7 +7,12 @@ import type {
 } from "@nido/core/fields-contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useChangeCollection } from "@/api/collection-queries";
-import { MOST_REQUESTS, pageFieldsQuery, useChangePageField } from "@/api/page-field-queries";
+import {
+  MOST_REQUESTS,
+  pageFieldsQuery,
+  useChangePageField,
+  type PageStart,
+} from "@/api/page-field-queries";
 import { fetchNow, whereNow } from "@/api/read-again";
 import type { SeenPath } from "@/api/readings";
 import { useWorkspace } from "../workspace-context";
@@ -19,32 +25,25 @@ export type PropertyOwner = { kind: "collection" | "page" } & PagePlace;
 export type PropertyChangeAnswer = CollectionChangeOutcome | PageFieldChangeOutcome | null;
 
 /**
- * Read the latest fields from the page or Collection that defines the property. Skip the write if
- * `make` returns null.
+ * Read the current file before calling `make`. Send the resulting change unless `make` returns null.
  */
-export function usePropertyChanges(owner: PropertyOwner) {
+function useFileChanges<Change, Answer extends { status: string }>(
+  owner: PropertyOwner,
+  send: (start: PageStart, change: Change) => Promise<Answer>,
+) {
   const { nest } = useWorkspace();
   const client = useQueryClient();
   const inTurn = usePageTurns(owner);
-  const { mutateAsync: sendToCollection } = useChangeCollection(nest.id);
-  const { mutateAsync: sendToPage } = useChangePageField(nest.id);
 
   return async (
-    make: (
-      now: PageFieldsAt,
-      path: string,
-    ) => PageFieldChange | null | Promise<PageFieldChange | null>,
-  ): Promise<PropertyChangeAnswer> => {
-    const write = async (at: SeenPath): Promise<PropertyChangeAnswer> => {
+    make: (now: PageFieldsAt, path: string) => Change | null | Promise<Change | null>,
+  ): Promise<Answer | null> => {
+    const write = async (at: SeenPath): Promise<Answer | null> => {
       for (let tries = 1; ; tries += 1) {
         const now = await fetchNow(client, pageFieldsQuery(nest.id, at.path, at.seen));
         const change = await make(now, at.path);
         if (change === null) return null;
-        const start = { ...at, revision: now.revision };
-        const answer =
-          owner.kind === "page"
-            ? await sendToPage({ start, change })
-            : await sendToCollection({ start, change: { kind: "field", change } });
+        const answer = await send({ ...at, revision: now.revision }, change);
         // The file changed between the read and the save.
         if (answer.status !== "send-start-text" || tries >= MOST_REQUESTS) return answer;
       }
@@ -52,4 +51,28 @@ export function usePropertyChanges(owner: PropertyOwner) {
     // Look up the page first to also find it after a move outside the app, which `seen` can't follow.
     return inTurn(async (at) => write(await whereNow(nest.id, at)));
   };
+}
+
+/** Changes the properties `owner`'s file defines (`useFileChanges`). */
+export function usePropertyChanges(owner: PropertyOwner) {
+  const { nest } = useWorkspace();
+  const { mutateAsync: sendToCollection } = useChangeCollection(nest.id);
+  const { mutateAsync: sendToPage } = useChangePageField(nest.id);
+  return useFileChanges<PageFieldChange, CollectionChangeOutcome | PageFieldChangeOutcome>(
+    owner,
+    (start, change) =>
+      owner.kind === "page"
+        ? sendToPage({ start, change })
+        : sendToCollection({ start, change: { kind: "field", change } }),
+  );
+}
+
+/** Changes the views of the Collection at `path` (`useFileChanges`). */
+export function useViewChanges(collection: PagePlace) {
+  const { nest } = useWorkspace();
+  const { mutateAsync: send } = useChangeCollection(nest.id);
+  return useFileChanges<CollectionChange, CollectionChangeOutcome>(
+    { kind: "collection", ...collection },
+    (start, change) => send({ start, change }),
+  );
 }

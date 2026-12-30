@@ -1,6 +1,7 @@
 /**
- * Keep this list outside `SourceViewer` so importing it in a menu doesn't load the editor.
- * `open` returns false to leave Find to the browser.
+ * SourceViewer, PdfViewer, and useFindInPage register here so menus can open search
+ * without loading the editor.
+ * Return false from `open` to let the browser handle Ctrl/Cmd+F.
  */
 export const shownViews = new Map<HTMLElement, { inPanel: boolean; open(): boolean | void }>();
 
@@ -18,10 +19,10 @@ function viewFor(from: Element | null) {
   )?.[1];
 }
 
-/** Show Find only when the target panel displays file text. */
+/** Show Search when the target panel displays a page, source text, or a PDF. */
 export const canSearch = (from: Element | null) => viewFor(from) !== undefined;
 
-/** Return false if the panel has no Source view so the browser can handle Find. */
+/** Return false if no viewer handles search so the browser can take over. */
 export function openSearch(from: Element | null): boolean {
   const view = viewFor(from);
   return view !== undefined && view.open() !== false;

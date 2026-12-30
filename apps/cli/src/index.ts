@@ -28,6 +28,7 @@ import {
   runRenameSetting,
 } from "./commands/collection-setup";
 import { find } from "./commands/find";
+import { findText } from "./commands/find-text";
 import { contentRead, contentReadById } from "./commands/content-read";
 import { contentCreateChildPage, contentCreatePage, contentConvert } from "./commands/content-page";
 import { contentCreateChildProject, contentCreateProject } from "./commands/content-project";
@@ -101,6 +102,10 @@ const cli = createCli({
   find: async (...args) => {
     await refreshCatalogForReadFallback();
     await find(...args);
+  },
+  findText: async (...args) => {
+    await refreshCatalogForReadFallback();
+    await findText(...args);
   },
   contentRead: async (...args) => {
     await refreshCatalogForReadFallback();

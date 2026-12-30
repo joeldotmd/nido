@@ -30,6 +30,7 @@ import {
 } from "@nido/chats/screens";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
+import { useFavorites } from "@/api/chat-favorites";
 import { useApiConnection } from "@/api/api-connection";
 import { installableAgents, isChatsNotRunning, useChatAgents } from "@/api/chats-queries";
 import { WithoutTab } from "@/routes/WithoutTab";
@@ -38,12 +39,13 @@ import { useCommandShortcuts, useShortcutHint } from "../nido/keyboard-shortcuts
 import { useInPanel } from "../nido/in-panel";
 import { LoadError } from "../nido/LoadError";
 import { PanelMaximizeButton } from "../nido/panel-maximize";
+import { QuickSearch } from "../nido/QuickSearch";
 import { openSearch, shownViews } from "../nido/source-search";
 import { chatTabKey, useWorkspace } from "../nido/workspace-context";
 import { useMediaQuery } from "../nido/use-media-query";
 import { WorkspacePage } from "../nido/WorkspacePage";
 import { ConnectionNoticeSlot } from "../nido/connection-notice-slot";
-import { ChatFindBar, ChatFindField, ChatFindSteps, ChatMenu } from "./ChatFind";
+import { ChatMenu } from "./ChatFind";
 import { useChatsHost } from "./screens-host";
 import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useChatChoice } from "./use-chat-choice";
@@ -82,12 +84,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
   const tabKey = chatTabKey(chatId);
-  const { timeline, error, retry, streamDown, older, loadOlder, returning } = useOlderMessages(
-    host,
-    chatId,
-    scrollRef,
-    tabKey,
-  );
+  const { timeline, inFrame, drawRest, error, retry, streamDown, older, loadOlder, returning } =
+    useOlderMessages(host, chatId, scrollRef, tabKey);
   const head = timeline?.head ?? null;
   const title = head?.title ?? null;
   const working = head?.state === "running" || head?.state === "waiting";
@@ -134,6 +132,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const request = timeline?.requests[0] ?? null;
   const progress = useInstallProgress();
   const installs = useAgentInstallActions();
+  const favorites = useFavorites();
   // The chat's agent, when its adapter is missing or being installed: its install row shows above
   // the box. Keep Send disabled and Retry hidden until installation finishes.
   const missing =
@@ -189,17 +188,16 @@ export function ChatPage({ chatId }: { chatId: string }) {
     timelineRef,
     scrollRef,
     loadOlder,
+    drawRest,
     stay,
     inPanel,
   });
   const { open: finding, openBar } = find;
-  /** On phones, Find uses both the title row and the space below the chat. */
-  const findingOnPhone = phone && finding;
-  const dictation = useDictation(draft, { hidden: findingOnPhone });
+  const dictation = useDictation(draft);
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
-    // Let a second Find search the page for details that chat search skips.
+    // Press Ctrl/Cmd+F again to search the page for details chat search skips.
     const open = () => {
       if (finding) return false;
       openBar();
@@ -229,13 +227,11 @@ export function ChatPage({ chatId }: { chatId: string }) {
           </>
         ) : undefined
       }
-      notice={phone ? null : <ChatFindBar find={find} />}
-      insteadOfBar={findingOnPhone ? <ChatFindField find={find} /> : null}
       footer={
         boxShows ? (
           <div className="relative" onKeyDown={onBoxKeyDown}>
             {away ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 flex [scrollbar-gutter:stable] justify-center overflow-hidden px-5 pt-2 pb-2 *:pointer-events-auto max-sm:px-4">
+              <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 flex justify-center px-5 pt-2 pb-2 *:pointer-events-auto max-sm:px-4">
                 <JumpToLatest
                   status={status}
                   indicator={indicator}
@@ -248,9 +244,8 @@ export function ChatPage({ chatId }: { chatId: string }) {
                 />
               </div>
             ) : null}
-            {/* The same gutter as the chat above, so the box lines up with its column. */}
-            <div ref={footerRef} className="[scrollbar-gutter:stable] overflow-hidden">
-              <div className="mx-auto w-full max-w-[768px] px-5 pt-1 pb-4 max-sm:px-4">
+            <div ref={footerRef}>
+              <div className="pointer-events-auto mx-auto w-full max-w-[768px] px-5 pt-1 pb-4 max-sm:px-4">
                 {liveList !== null ? (
                   <div className="mb-2">
                     {todoListPlacement === "above-message-box" ? (
@@ -283,59 +278,57 @@ export function ChatPage({ chatId }: { chatId: string }) {
                   />
                 ) : null}
                 <ConnectionNoticeSlot />
-                {/* Keep the message box mounted so the draft stays in place while Find is open. */}
-                <div className={findingOnPhone ? "hidden" : undefined}>
-                  <MessageBox
-                    ref={boxRef}
-                    canSend={missing === null}
-                    placeholder={`Message ${agentName}`}
-                    working={working}
-                    stopShortcut={stopShortcut}
-                    text={draft.text}
-                    onTextChange={draft.setText}
-                    picker={
-                      <>
-                        <AgentMenu
-                          button="model"
-                          // The first message fixes the agent for this chat.
-                          agentRow={false}
-                          agents={installableAgents(agents.data?.agents ?? [])}
-                          choice={choice}
-                          optionsOf={(id) => (id === agent ? options : null)}
-                          progress={progress}
-                          onChange={choose}
-                          onInstall={installs.install}
-                          onCancel={installs.cancel}
-                          phone={phone}
-                          afterClose={() => boxRef.current?.focus()}
-                        />
-                        <ModeMenu
-                          modes={options?.modes ?? []}
-                          mode={mode}
-                          allowed={head?.riskyModesAllowed ?? false}
-                          onChange={chooseMode}
-                          shortcut={modeShortcut}
-                          phone={phone}
-                          afterClose={() => boxRef.current?.focus()}
-                        />
-                      </>
-                    }
-                    pickerError={choiceError}
-                    dictation={dictation}
-                    notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
-                    onSend={() =>
-                      draft.send(async (message) => {
-                        await saved();
-                        return outbox.send(message);
-                      })
-                    }
-                    onStop={stop}
-                  />
-                  <p role="status" className="sr-only">
-                    {announcedMode}
-                  </p>
-                </div>
-                {findingOnPhone ? <ChatFindSteps find={find} /> : null}
+                <MessageBox
+                  ref={boxRef}
+                  glass
+                  canSend={missing === null}
+                  placeholder={`Message ${agentName}`}
+                  working={working}
+                  stopShortcut={stopShortcut}
+                  text={draft.text}
+                  onTextChange={draft.setText}
+                  picker={
+                    <>
+                      <AgentMenu
+                        button="model"
+                        // The first message fixes the agent for this chat.
+                        agentRow={false}
+                        agents={installableAgents(agents.data?.agents ?? [])}
+                        choice={choice}
+                        optionsOf={(id) => (id === agent ? options : null)}
+                        progress={progress}
+                        {...favorites}
+                        onChange={choose}
+                        onInstall={installs.install}
+                        onCancel={installs.cancel}
+                        phone={phone}
+                        afterClose={() => boxRef.current?.focus()}
+                      />
+                      <ModeMenu
+                        modes={options?.modes ?? []}
+                        mode={mode}
+                        allowed={head?.riskyModesAllowed ?? false}
+                        onChange={chooseMode}
+                        shortcut={modeShortcut}
+                        phone={phone}
+                        afterClose={() => boxRef.current?.focus()}
+                      />
+                    </>
+                  }
+                  pickerError={choiceError}
+                  dictation={dictation}
+                  notice={risky && agentShortName ? bypassingWords(agentShortName) : null}
+                  onSend={() =>
+                    draft.send(async (message) => {
+                      await saved();
+                      return outbox.send(message);
+                    })
+                  }
+                  onStop={stop}
+                />
+                <p role="status" className="sr-only">
+                  {announcedMode}
+                </p>
               </div>
             </div>
           </div>
@@ -352,11 +345,12 @@ export function ChatPage({ chatId }: { chatId: string }) {
           {error !== null ? (
             <ChatLoadError error={error} onRetry={retry} className="px-5 pt-6" />
           ) : null}
+          <QuickSearch search={find} still />
           <div ref={find.layerRef} aria-hidden className="pointer-events-none relative h-0" />
           <ChatView
             ref={timelineRef}
-            items={timeline?.items ?? null}
-            hasMore={timeline?.hasMore}
+            items={inFrame?.items ?? null}
+            hasMore={inFrame?.hasMore}
             agentName={turnAgentName}
             working={working}
             status={status}
@@ -367,7 +361,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
             stepLoadError={(stepError, retryStep) => (
               <LoadError subject="Step" error={stepError} onRetry={retryStep} />
             )}
-            turns={timeline?.turns}
+            turns={inFrame?.turns}
             turnFooter={({ turn, text, last }) => (
               <TurnFooter
                 text={startsLoaded(turn.id) ? text : null}

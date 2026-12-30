@@ -52,6 +52,10 @@ export function useSpeechInstallActions() {
       // The end event reports cancellation. If the request fails, Cancel stays available.
       apiSend("DELETE", `${modelPath(id)}/install`, {}, isSpeechAnswer).catch(() => {});
     },
+    async use(id: string) {
+      const answer = await apiSend("POST", `${modelPath(id)}/use`, {}, isSpeechAnswer);
+      queryClient.setQueryData(speechKey, answer);
+    },
     async remove(id: string) {
       const answer = await apiSend("DELETE", modelPath(id), {}, isSpeechAnswer);
       store.set(id, none);

@@ -617,6 +617,20 @@
   --surface-floating-border: rgb(0 0 0 / 0.45);
   --surface-floating-solid: var(--popover);
   --surface-floating-blur: 12px;
+  /* In light mode, the translucent gray nearly matches the solid message box.
+     One row gets a light blur. A taller box gets a stronger one.
+     The area around the box has no fill of its own. The page color fades over
+     the conversation from transparent at the top of the footer to --message-fade-middle
+     halfway down and --message-fade-end at the bottom edge of the box.
+     surface-contrast.test.ts checks text at 4.5:1. */
+  --message-glass: rgb(236 236 236 / 0.8);
+  --message-glass-blur: 6px;
+  --message-glass-tall: rgb(236 236 236 / 0.8);
+  --message-glass-tall-blur: 10px;
+  --message-glass-shadow: var(--elevation-card);
+  --message-area: transparent;
+  --message-fade-middle: 25%;
+  --message-fade-end: 100%;
   /* The faint ring around cards in place of a border. */
   --surface-ring: color-mix(in oklab, var(--foreground) 5%, transparent);
   /* Beside a table column that stays in view while the others scroll under it. */
@@ -687,8 +701,11 @@
   --status-warning: oklch(0.95661 0.05669 90.713);
   --status-warning-foreground: oklch(0.47319 0.1247 46.201);
   /* The words Find marks in a code file and in a chat, and the match you are at. */
-  --search-match: rgb(92 121 226 / 0.2);
-  --search-match-current: rgb(226 170 40 / 0.33);
+  --search-match: var(--search-match-on-white);
+  --search-match-current: var(--search-match-current-on-white);
+  /* White PDF pages use the light theme's search colors even in dark themes. */
+  --search-match-on-white: rgb(92 121 226 / 0.2);
+  --search-match-current-on-white: rgb(226 170 40 / 0.33);
   --status-error: oklch(0.90944 0.04291 9.013);
   --status-error-foreground: oklch(0.44369 0.16132 26.899);
   --status-info: oklch(0.91839 0.03913 272.953);
@@ -2199,6 +2216,8 @@
 
 .dark {
   color-scheme: dark;
+  --message-glass: rgb(51 51 51 / 0.55);
+  --message-glass-tall: rgb(51 51 51 / 0.72);
   --elevation-card: 0 3px 10px rgb(0 0 0 / 35%);
   --elevation-floating: 0 12px 30px rgb(0 0 0 / 58%);
   --surface-floating-bg: rgb(33 33 33 / 0.8);
@@ -2358,6 +2377,14 @@
 /* Appearance → Surface style, set on <html> as `data-surface`. Glass needs no attribute. */
 html[data-surface="solid"] {
   --surface-floating-bg: var(--surface-floating-solid);
+  --message-glass: initial;
+  --message-glass-blur: 0px;
+  --message-glass-tall: initial;
+  --message-glass-tall-blur: 0px;
+  --message-glass-shadow: initial;
+  --message-area: var(--canvas);
+  --message-fade-middle: 0%;
+  --message-fade-end: 0%;
 }
 
 /* Dark glass in every theme, with the dark theme's text colors on it. */
@@ -2399,6 +2426,39 @@ html[data-surface="dark-glass"]:not(.dark) .nido-floating-surface {
   :root,
   html[data-surface] {
     --surface-floating-bg: var(--surface-floating-solid);
+  }
+}
+
+/* With less transparency, more contrast, forced colors, or no blur support,
+   the box uses the normal field fill on a solid area. The conversation doesn't fade.
+   `initial` selects the var() fallbacks in .nido-message-glass. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root,
+  .dark,
+  html[data-surface] {
+    --message-glass: initial;
+    --message-glass-blur: 0px;
+    --message-glass-tall: initial;
+    --message-glass-tall-blur: 0px;
+    --message-glass-shadow: initial;
+    --message-area: var(--canvas);
+    --message-fade-middle: 0%;
+    --message-fade-end: 0%;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root,
+  .dark,
+  html[data-surface] {
+    --message-glass: initial;
+    --message-glass-blur: 0px;
+    --message-glass-tall: initial;
+    --message-glass-tall-blur: 0px;
+    --message-glass-shadow: initial;
+    --message-area: var(--canvas);
+    --message-fade-middle: 0%;
+    --message-fade-end: 0%;
   }
 }
 

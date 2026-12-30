@@ -281,6 +281,7 @@ describe("Title saves and moves in the same Nest", () => {
     rename?: typeof renamePage;
     execute?: typeof executeContentTransfer;
     save?: typeof savePageFile;
+    moves?: NestQueue;
   }) {
     await app.close();
     app = createBareRoutesApp();
@@ -288,7 +289,7 @@ describe("Title saves and moves in the same Nest", () => {
       const { status, body } = errorReply(error);
       return reply.code(status).send(body);
     });
-    const moves = new NestQueue();
+    const { moves = new NestQueue() } = options;
     const idMaps = { forget() {} };
     await registerPageTitleRoutes(app, { homePath, idMaps, moves, rename: options.rename });
     await registerMoveRoutes(app, {
@@ -509,6 +510,38 @@ describe("Title saves and moves in the same Nest", () => {
     expect((await made).json<{ error: { code: string } }>().error.code).toBe("folder-not-found");
     expect(await foldersWith(id)).toEqual(["trip-plan"]);
     expect(existsSync(join(nest.path, path))).toBe(false);
+  });
+
+  test("waits for file creation to finish before renaming the page folder", async () => {
+    const { path } = await pageWithText();
+    const gate = held();
+    let made = false;
+    // Hold the turn after the file exists so we can check that the rename waits.
+    class HeldQueue extends NestQueue {
+      override share<T>(nestId: string, task: () => Promise<T>): Promise<T> {
+        return super.share(nestId, async () => {
+          const value = await task();
+          made = true;
+          await gate.promise;
+          return value;
+        });
+      }
+    }
+    await heldApp({ moves: new HeldQueue() });
+    const child = app.inject({
+      method: "POST",
+      url: `/v1/nests/${nest.id}/items/create`,
+      payload: { kind: "file", folder: path, name: "list.txt" },
+    });
+    // `inject` waits for a consumer. Call `then` to start the request without blocking.
+    void child.then(() => undefined);
+    while (!made) await Bun.sleep(5);
+    const title = retitle(path, "Trip plan");
+    expect(await answered(title)).toBe(false);
+    gate.release();
+    expect((await child).json<{ path: string }>()).toEqual({ path: `${path}/list.txt` });
+    expect((await title).json()).toMatchObject({ path: "trip-plan", moved: true });
+    expect(existsSync(join(nest.path, "trip-plan/list.txt"))).toBe(true);
   });
 
   test("runs a queued title save between an earlier text save and a later one", async () => {

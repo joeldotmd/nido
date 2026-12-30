@@ -85,7 +85,8 @@ function AllText({ document, tabKey }: { document: PageDocument; tabKey: string 
   const content = useMemo(() => pageDocumentToTiptap(document, links), [document, links]);
   return (
     <div className="nido-markdown">
-      <PageEditor content={content} tabKey={tabKey} />
+      {/* Let the browser search both the text and the Collection items below it. */}
+      <PageEditor content={content} tabKey={tabKey} searchable={false} />
     </div>
   );
 }

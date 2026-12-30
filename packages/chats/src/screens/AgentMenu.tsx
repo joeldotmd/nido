@@ -1,15 +1,25 @@
-import { Button, cn, Popover, UiIcon } from "@nido/ui";
+import { Button, cn, Popover, Tooltip, TooltipContent, TooltipTrigger, UiIcon } from "@nido/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { agentInstalled, type InstallProgress } from "../client/install-view";
 import {
   currentEffort,
   currentModel,
+  favoriteChoice,
+  favoriteRows,
   recentRows,
   shortModelName,
+  splitModels,
   withModel,
+  type RecentRow,
 } from "../client/options";
-import type { AgentOptionsAnswer, AgentSummary, RecentChoice } from "../contract";
-import { AgentIcon, AgentLogo, InstallRow, type InstallableAgent } from "./AgentInstall";
+import type { AgentModel, AgentOptionsAnswer, AgentSummary, RecentChoice } from "../contract";
+import {
+  AgentIcon,
+  AgentLogo,
+  FavoritesButton,
+  InstallRow,
+  type InstallableAgent,
+} from "./AgentInstall";
 import { EffortSlider } from "./EffortSlider";
 import { MenuSheet } from "./MenuSheet";
 
@@ -49,23 +59,68 @@ function MenuSection({
 /** Omit `selected` for recent choices. Only model rows have a checked state. */
 function MenuRow({
   selected,
+  expanded,
+  dimmed = false,
+  hasStar = false,
   onSelect,
   children,
 }: {
   selected?: boolean;
+  /** Set only on rows that reveal more rows below them. */
+  expanded?: boolean;
+  /** An agent that isn't installed still has a selectable row. */
+  dimmed?: boolean;
+  /** Reserve space for the separate star button beside the check. */
+  hasStar?: boolean;
   onSelect(): void;
   children: ReactNode;
 }) {
+  const describedBy = useId();
   return (
     <button
       type="button"
       aria-pressed={selected}
+      aria-expanded={expanded}
+      aria-describedby={dimmed ? describedBy : undefined}
       onClick={onSelect}
-      className="text-menu rounded-menu-item hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex min-h-(--control-height) w-full items-center gap-2 px-2 py-1 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset max-sm:min-h-(--touch-target-size)"
+      className={cn(
+        "text-menu rounded-menu-item hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex min-h-(--control-height) w-full items-center gap-2 px-2 py-1 text-left outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset max-sm:min-h-(--touch-target-size)",
+        dimmed && "text-muted-foreground",
+      )}
     >
       {children}
-      {selected ? <UiIcon icon="ui.menu.checked" className="ml-auto size-4 shrink-0" /> : null}
+      {dimmed ? (
+        <span id={describedBy} hidden>
+          Not installed
+        </span>
+      ) : null}
+      {hasStar ? (
+        <span aria-hidden className="ml-auto w-7 shrink-0 max-sm:w-(--touch-target-size)" />
+      ) : null}
+      {selected ? (
+        <UiIcon icon="ui.menu.checked" className={cn("size-4 shrink-0", !hasStar && "ml-auto")} />
+      ) : null}
     </button>
+  );
+}
+
+function FavoriteStar({ saved, onChange }: { saved: boolean; onChange(saved: boolean): void }) {
+  const label = saved ? "Remove from favorites" : "Add to favorites";
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          onClick={() => onChange(!saved)}
+          className="absolute top-1/2 right-7 -translate-y-1/2 max-sm:size-(--touch-target-size)"
+        >
+          <UiIcon icon="ui.action.favorite" active={saved} size={16} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="left">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -74,17 +129,22 @@ const takesFocus =
   "a[href], button, input, textarea, select, [contenteditable=true], [tabindex='0']";
 
 /**
- * The agent chip and the model button open the same menu. Hide the model button until
- * the agent lists models. In a new chat, show agents above recent choices and models.
- * Selecting an installed agent keeps the menu open if it has models to choose from.
- * Picking a model or changing effort keeps the menu open. Picking a recent choice closes it.
+ * The agent chip and the model button open the same menu. The model button appears
+ * once the agent lists models. The star beside the current model saves or removes
+ * the agent, model, and effort level together, even in an existing chat.
+ * Only new chats show the agent row. Its star opens Favorites in place of Recent,
+ * Model, and Effort. Choosing a favorite or recent choice closes the menu unless
+ * the agent needs installation. Choosing an installed agent with models, picking
+ * a model, or changing effort keeps the menu open.
  */
 export function AgentMenu({
   agents,
   choice,
   optionsOf,
   progress,
+  favorites,
   onChange,
+  onFavorite,
   onInstall,
   onCancel,
   button = "agent",
@@ -98,7 +158,10 @@ export function AgentMenu({
   /** Returns null if the agent's options are unavailable in this chat. */
   optionsOf(agentId: string): AgentOptionsAnswer | null;
   progress(agentId: string): InstallProgress;
+  /** Null means the first request is pending. "failed" keeps both stars visible. */
+  favorites: readonly RecentChoice[] | "failed" | null;
   onChange(choice: RecentChoice): void;
+  onFavorite(choice: RecentChoice, saved: boolean): void;
   onInstall(agentId: string): void;
   onCancel(agentId: string): void;
   button?: "agent" | "model";
@@ -117,16 +180,23 @@ export function AgentMenu({
   const [open, setOpen] = useState(false);
   // An agent that isn't installed, picked in the menu, whose install row shows under the logos.
   const [installing, setInstalling] = useState<string | null>(null);
+  const [showsFavorites, setShowsFavorites] = useState(false);
+  const [showsMore, setShowsMore] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const isInstalled = (id: string) => agents.some((each) => each.id === id && agentInstalled(each));
   const chosen = agents.find(({ id }) => id === choice?.agent) ?? null;
   const shown = agents.find(({ id }) => id === installing) ?? null;
   const options = choice && optionsOf(choice.agent);
   const model = options && currentModel(options, choice.model);
-  const recent = options && recentRows(options.recent, choice, optionsOf);
+  const recent =
+    options && recentRows(options.recent, choice, (id) => (isInstalled(id) ? optionsOf(id) : null));
   if (button === "model" && !options?.models.length) return null;
 
   const close = () => {
     setOpen(false);
     setInstalling(null);
+    setShowsFavorites(false);
+    setShowsMore(false);
     // On phones, the sheet restores focus in `onCloseAutoFocus`.
     if (phone) return;
     // Wait for the browser to focus the clicked control before deciding where to return focus.
@@ -141,12 +211,16 @@ export function AgentMenu({
     buttonRef.current?.focus();
   };
   const pick = (each: InstallableAgent) => {
+    setShowsFavorites(false);
     if (!agentInstalled(each)) {
       setInstalling(each.id);
       return;
     }
     setInstalling(null);
-    if (each.id !== choice?.agent) onChange({ agent: each.id, model: null, effort: null });
+    if (each.id !== choice?.agent) {
+      setShowsMore(false);
+      onChange({ agent: each.id, model: null, effort: null });
+    }
     if (!optionsOf(each.id)?.models.length) close();
   };
   const choose = (next: RecentChoice) => {
@@ -154,38 +228,87 @@ export function AgentMenu({
     close();
   };
   const nameOf = (id: string) => agents.find((agent) => agent.id === id)?.name ?? id;
+  const rowContent = ({ choice: { agent: id }, model, effort }: RecentRow) => {
+    const agent = agents.find((each) => each.id === id);
+    return (
+      <>
+        {agent ? <AgentIcon agent={agent} /> : null}
+        <span className="truncate">
+          {[nameOf(id), model, effort].filter((part) => part !== null).join(" · ")}
+        </span>
+      </>
+    );
+  };
+  const pickFavorite = (favorite: RecentChoice) => {
+    const agent = agents.find(({ id }) => id === favorite.agent);
+    if (agent && agentInstalled(agent)) return choose(favorite);
+    // The install row replaces the focused favorite, so move focus to the menu first.
+    menuRef.current?.focus();
+    setShowsFavorites(false);
+    setInstalling(favorite.agent);
+  };
+  const saves = choice && options && favoriteChoice(choice, options);
+  const favorited = favoriteRows(
+    favorites === "failed" ? [] : (favorites ?? []),
+    choice,
+    optionsOf,
+  );
+  const savedAs = favorited.filter(({ current }) => current).map((row) => row.choice);
+  const changeFavorite = (save: boolean) => {
+    if (save && saves) onFavorite(saves, true);
+    // Several favorites can match once defaults resolve. Remove them all to clear the star.
+    else for (const favorite of savedAs) onFavorite(favorite, false);
+  };
 
   const recentSection =
     recent && recent.length > 0 ? (
       <MenuSection title="Recent">
-        {recent.map((row) => {
-          const agent = agents.find(({ id }) => id === row.choice.agent);
-          return (
-            <MenuRow key={JSON.stringify(row.choice)} onSelect={() => choose(row.choice)}>
-              {agent ? <AgentIcon agent={agent} /> : null}
-              <span className="truncate">
-                {[nameOf(row.choice.agent), row.model, row.effort]
-                  .filter((part) => part !== null)
-                  .join(" · ")}
-              </span>
-            </MenuRow>
-          );
-        })}
-      </MenuSection>
-    ) : null;
-  const modelSection =
-    shown === null && choice && options && options.models.length > 0 ? (
-      <MenuSection title="Model">
-        {options.models.map((each) => (
-          <MenuRow
-            key={each.id}
-            selected={each.id === model?.id}
-            // Keep the menu open so the user can set effort right away.
-            onSelect={() => onChange({ agent: choice.agent, ...withModel(choice, each) })}
-          >
-            <span className="truncate">{each.name}</span>
+        {recent.map((row) => (
+          <MenuRow key={JSON.stringify(row.choice)} onSelect={() => choose(row.choice)}>
+            {rowContent(row)}
           </MenuRow>
         ))}
+      </MenuSection>
+    ) : null;
+  const modelRow = (choice: RecentChoice, each: AgentModel) => {
+    const selected = each.id === model?.id;
+    const hasStar = selected && favorites !== null;
+    return (
+      <div key={each.id} className="relative">
+        <MenuRow
+          selected={selected}
+          hasStar={hasStar}
+          // Keep the menu open so the user can set effort right away.
+          onSelect={() => onChange({ agent: choice.agent, ...withModel(choice, each) })}
+        >
+          <span className="truncate">{each.name}</span>
+        </MenuRow>
+        {hasStar ? <FavoriteStar saved={savedAs.length > 0} onChange={changeFavorite} /> : null}
+      </div>
+    );
+  };
+  const { top, more } = splitModels(options?.models ?? [], model);
+  const modelSection =
+    shown === null && choice && top.length > 0 ? (
+      <MenuSection title="Model">
+        {/* Keep one flat list so a model keeps focus when it moves up. */}
+        {[
+          ...top.map((each) => modelRow(choice, each)),
+          more.length > 0 ? (
+            <MenuRow
+              key="more models"
+              expanded={showsMore}
+              onSelect={() => setShowsMore(!showsMore)}
+            >
+              <span className="text-muted-foreground truncate">More models</span>
+              <UiIcon
+                icon={showsMore ? "ui.action.show-less" : "ui.action.show-more"}
+                className="text-muted-foreground ml-auto size-4 shrink-0"
+              />
+            </MenuRow>
+          ) : null,
+          ...(showsMore ? more.map((each) => modelRow(choice, each)) : []),
+        ]}
       </MenuSection>
     ) : null;
   const effort = model ? currentEffort(model, choice?.effort ?? null) : null;
@@ -203,15 +326,54 @@ export function AgentMenu({
         )}
       </MenuSection>
     ) : null;
+  // Only show “No favorites yet” when the saved list is empty.
+  const noFavorites =
+    favorites === "failed"
+      ? "Favorites not loaded."
+      : favorited.length === 0
+        ? "No favorites available."
+        : null;
+  const favoritesSection =
+    favorites === "failed" || favorites?.length ? (
+      <MenuSection title="Favorites">
+        {noFavorites !== null ? <p className="text-menu px-2 py-1">{noFavorites}</p> : null}
+        {favorited.map((row) => (
+          <MenuRow
+            key={JSON.stringify(row.choice)}
+            selected={row.current}
+            dimmed={!isInstalled(row.choice.agent)}
+            onSelect={() => pickFavorite(row.choice)}
+          >
+            {rowContent(row)}
+          </MenuRow>
+        ))}
+      </MenuSection>
+    ) : (
+      <div className="flex flex-col gap-1 px-2 py-6 text-center">
+        <p className="text-menu font-medium">No favorites yet</p>
+        <p className="text-menu-sm text-muted-foreground">
+          To add a favorite, click the star next to a model.
+        </p>
+      </div>
+    );
   const menu = (
-    <div className="flex flex-col">
+    <div ref={menuRef} tabIndex={-1} className="flex flex-col outline-none">
       {agentRow ? (
         <div className="flex flex-wrap gap-2 p-3">
+          {favorites !== null ? (
+            <FavoritesButton
+              selected={showsFavorites}
+              onSelect={() => {
+                setInstalling(null);
+                setShowsFavorites(true);
+              }}
+            />
+          ) : null}
           {agents.map((each) => (
             <AgentLogo
               key={each.id}
               agent={each}
-              selected={each.id === (shown?.id ?? chosen?.id)}
+              selected={!showsFavorites && each.id === (shown?.id ?? chosen?.id)}
               dimmed={!agentInstalled(each)}
               onSelect={() => pick(each)}
             />
@@ -228,7 +390,9 @@ export function AgentMenu({
           />
         </div>
       ) : null}
-      {recentSection || modelSection ? (
+      {showsFavorites ? (
+        <div className="border-t p-2">{favoritesSection}</div>
+      ) : recentSection || modelSection ? (
         <div className={cn("flex flex-col gap-2 p-2", agentRow && "border-t")}>
           {recentSection}
           {modelSection}

@@ -2,6 +2,7 @@
 export { ChatView } from "./ChatView";
 export { MessageBubble, type TimelineHandle, type TurnReply } from "./Timeline";
 export { ReplyText } from "./ReplyText";
+export { KEPT_CHARACTERS, keptCharacters, resetKeptReplies } from "./kept-replies";
 export { LONG_CODE_LIMIT, LONG_CODE_SHOWN_CHARACTERS } from "./CodeBlock";
 export { OlderRows } from "./OlderRows";
 export { useChatStream } from "./use-chat-stream";
@@ -14,6 +15,7 @@ export {
   useSpeechInstallView,
   type DictationInstall,
 } from "./DictationInstall";
+export { accuracyOf, errorRateOf } from "./speech-model-facts";
 export { AgentMenu, agentUnready } from "./AgentMenu";
 export {
   AgentIcon,
@@ -25,6 +27,7 @@ export {
   type InstallableAgent,
   LineCount,
 } from "./AgentInstall";
+export { MenuSheet } from "./MenuSheet";
 export { ModeMenu } from "./ModeMenu";
 export { FolderChip, folderName } from "./FolderChip";
 export { PermissionCard, reasonOf } from "./PermissionCard";

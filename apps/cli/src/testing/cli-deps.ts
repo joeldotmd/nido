@@ -14,6 +14,7 @@ export function testDeps(overrides: Partial<CliDeps> = {}): CliDeps {
     projects: () => {},
     pages: () => {},
     find: () => {},
+    findText: () => {},
     contentRead: () => {},
     contentReadById: () => {},
     contentTree: () => {},

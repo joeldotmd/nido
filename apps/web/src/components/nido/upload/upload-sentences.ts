@@ -172,7 +172,7 @@ export function uploadError(error: unknown, file: string | null): string {
     if (error.kind === "unreachable") {
       return error.status === 401
         ? "You’re signed out. Sign back in."
-        : "The server couldn’t be reached.";
+        : "Unable to connect to the server.";
     }
     if (error.code === "item-gone") return "The upload folder couldn't be found.";
     const refusal = error.details?.uploadRefusal;

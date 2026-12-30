@@ -321,7 +321,7 @@ export const ICON_ROLES = defineIconRoles({
   },
   "ui.action.show-more": {
     title: "Show more",
-    description: "Opens a long code block that shows only its first lines.",
+    description: "Expands a long code block or opens More models in the agent menu.",
     keywords: ["show more", "expand", "chevron", "more"],
     default: { library: "hugeicons", name: "ChevronDownIcon" },
     hasActiveState: false,
@@ -329,7 +329,8 @@ export const ICON_ROLES = defineIconRoles({
   },
   "ui.action.show-less": {
     title: "Show less",
-    description: "Folds a long code block back to its first lines.",
+    description:
+      "Folds a long code block to its first lines or closes More models in the agent menu.",
     keywords: ["show less", "collapse", "chevron", "less"],
     default: { library: "hugeicons", name: "ChevronUpIcon" },
     hasActiveState: false,
@@ -339,7 +340,7 @@ export const ICON_ROLES = defineIconRoles({
     title: "Favorite",
     keywords: ["favorite", "star", "bookmark", "pin"],
     default: { library: "solar", name: "star" },
-    hasActiveState: false,
+    hasActiveState: true,
     group: "viewer",
   },
   "ui.action.share": {
@@ -743,6 +744,20 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.chats.speech.accuracy": {
+    title: "Speech model accuracy",
+    keywords: ["accuracy", "errors", "speech"],
+    default: { library: "hugeicons", name: "Target02Icon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.chats.speech.languages": {
+    title: "Speech model languages",
+    keywords: ["languages", "speech"],
+    default: { library: "hugeicons", name: "LanguageCircleIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.chats.mode": {
     title: "Permission mode",
     keywords: ["permission", "mode", "agent", "shield"],
@@ -927,7 +942,7 @@ export const ICON_ROLES = defineIconRoles({
     group: "controls",
   },
   "ui.property.change-kind": {
-    title: "Change a property's type",
+    title: "Property type",
     keywords: ["change", "kind", "type", "replace", "convert"],
     default: { library: "hugeicons", name: "ReplaceIcon" },
     hasActiveState: false,

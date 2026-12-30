@@ -1,8 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState, type ReactNode } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import { fakeKeyboard } from "../../../.storybook/fake-keyboard";
 import { SettingsContext } from "@/settings/settings-context";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import { InPanel } from "./in-panel";
+import { QuickSearchSlots } from "./QuickSearch";
 import { SourceViewer } from "./SourceViewer";
 
 const longLine = `export const names = [${Array.from({ length: 60 }, (_, index) => `"name-${index}"`).join(", ")}];\n`;
@@ -16,7 +19,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A file's text, read-only, with line numbers and code colors, filling its parent. Long lines wrap, or scroll sideways when the setting is off. Ctrl/⌘+F opens the search row. SourceMode loads it lazily.",
+          "Read-only code with line numbers and syntax highlighting. Turn off wrapping to scroll sideways. Ctrl/Cmd+F searches the file.",
       },
     },
   },
@@ -121,7 +124,7 @@ const pressSearch = () =>
     /^mac/i.test(navigator.platform) ? "{Meta>}[KeyF]{/Meta}" : "{Control>}[KeyF]{/Control}",
   );
 
-/** Ctrl/Cmd+F opens search from anywhere. Escape closes it. */
+/** Ctrl/Cmd+F opens file search. Escape closes it. */
 export const Search: Story = {
   args: {
     language: "typescript",
@@ -136,19 +139,90 @@ export const Search: Story = {
 
     await userEvent.type(field, "VALUE9");
     const row = within(canvas.getByRole("search"));
-    await expect(row.getByText("1 of 11")).toBeVisible();
+    await expect(row.getByText("1/11")).toBeVisible();
     await userEvent.keyboard("{Enter}");
-    await expect(row.getByText("2 of 11")).toBeVisible();
+    await expect(row.getByText("2/11")).toBeVisible();
     await waitFor(() => expect(text).toHaveTextContent("const value90 = 90;"));
     await userEvent.keyboard("{Shift>}{Enter}{/Shift}{Shift>}{Enter}{/Shift}");
-    await expect(row.getByText("11 of 11")).toBeVisible();
+    await expect(row.getByText("11/11")).toBeVisible();
+
+    const marked = () => canvasElement.querySelectorAll(".cm-selectionBackground, .cm-searchMatch");
+    await waitFor(() => expect(marked()).not.toHaveLength(0));
+    // When the query no longer matches, both the selection and the highlights should disappear.
+    await userEvent.type(field, "z");
+    await expect(row.getByText("0/0")).toBeVisible();
+    await waitFor(() => expect(marked()).toHaveLength(0));
+    // Backspace should return to the same match.
+    await userEvent.type(field, "{Backspace}");
+    await expect(row.getByText("11/11")).toBeVisible();
 
     await userEvent.clear(field);
     await userEvent.type(field, "nothing like it");
-    await expect(row.getByText("No matches")).toBeVisible();
+    await expect(row.getByText("0/0")).toBeVisible();
     await expect(row.getByRole("button", { name: "Find next" })).toBeDisabled();
 
     await userEvent.keyboard("{Escape}");
+    await expect(canvas.queryByRole("search")).toBeNull();
+    await expect(text).toHaveFocus();
+  },
+};
+
+const keyboard = fakeKeyboard();
+
+/** Provide the same search slot as WorkspacePage on phones. */
+function PhonePage({ children }: { children: ReactNode }) {
+  const [top, setTop] = useState<HTMLElement | null>(null);
+  return (
+    <div className="bg-background fixed inset-0 flex flex-col">
+      <div ref={setTop} className="contents" />
+      <div className="min-h-0 flex-1">
+        <QuickSearchSlots value={{ top, over: null }}>{children}</QuickSearchSlots>
+      </div>
+    </div>
+  );
+}
+
+/** The current match stays between the search bar and the keyboard. */
+export const SearchOnPhone: Story = {
+  args: Search.args,
+  globals: { viewport: { value: "phone" } },
+  parameters: { docs: { story: { inline: false, height: "700px" } } },
+  decorators: [
+    (Story) => (
+      <PhonePage>
+        <Story />
+      </PhonePage>
+    ),
+  ],
+  beforeEach: keyboard.fake,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const text = await textOf(canvasElement);
+    await pressSearch();
+    const field = await canvas.findByRole("textbox", { name: "Search text" });
+    await waitFor(() => expect(field).toHaveFocus());
+    await userEvent.type(field, "value2");
+    const bar = canvas.getByRole("search");
+    await waitFor(() => expect(bar).toHaveTextContent("1/11"));
+    let bottom = window.innerHeight;
+    const inView = () => {
+      const match = canvasElement.querySelector(".cm-searchMatch-selected")!;
+      const place = match.getBoundingClientRect();
+      expect(place.top).toBeGreaterThanOrEqual(bar.getBoundingClientRect().bottom);
+      expect(place.bottom).toBeLessThanOrEqual(bottom);
+    };
+    // Without scrolling, the keyboard would cover the match on line 26.
+    for (let step = 0; step < 6; step += 1) {
+      await userEvent.click(canvas.getByRole("button", { name: "Find next" }));
+    }
+    await waitFor(() => expect(bar).toHaveTextContent("7/11"));
+    await waitFor(inView);
+    await userEvent.click(field);
+    keyboard.open();
+    bottom = keyboard.top();
+    await waitFor(inView);
+    keyboard.close();
+    await userEvent.click(canvas.getByRole("button", { name: "Close search" }));
     await expect(canvas.queryByRole("search")).toBeNull();
     await expect(text).toHaveFocus();
   },
@@ -173,7 +247,7 @@ export const SearchOnFirstLine: Story = {
     await pressSearch();
     await userEvent.type(await canvas.findByRole("textbox", { name: "Search text" }), "first");
     const row = canvas.getByRole("search");
-    await expect(within(row).getByText("1 of 1")).toBeVisible();
+    await expect(within(row).getByText("1/1")).toBeVisible();
     await waitFor(() => {
       const match = canvasElement.querySelector(".cm-searchMatch")!.getBoundingClientRect();
       return expect(match.top).toBeGreaterThanOrEqual(row.getBoundingClientRect().bottom);
@@ -217,7 +291,7 @@ export const SearchForSelection: Story = {
     await expect(field).toHaveValue("alpha");
     await userEvent.keyboard("gamma");
     await expect(field).toHaveValue("gamma");
-    await expect(canvas.getByText("1 of 1")).toBeVisible();
+    await expect(canvas.getByText("1/1")).toBeVisible();
 
     // With search still open, Ctrl/Cmd+F should select the new query too.
     await selectFirstWord(canvasElement);
@@ -238,10 +312,10 @@ export const SearchWithF3: Story = {
     await userEvent.keyboard("{F3}");
     await expect(await canvas.findByRole("textbox", { name: "Search text" })).toHaveValue("alpha");
     const row = canvas.getByRole("search");
-    await expect(within(row).getByText("1 of 3")).toBeVisible();
+    await expect(within(row).getByText("1/3")).toBeVisible();
     text.focus();
     await userEvent.keyboard("{F3}");
-    await expect(within(row).getByText("2 of 3")).toBeVisible();
+    await expect(within(row).getByText("2/3")).toBeVisible();
   },
 };
 

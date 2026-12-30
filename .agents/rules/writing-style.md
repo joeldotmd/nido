@@ -136,23 +136,38 @@ Sources: the Microsoft Writing Style Guide (whole words in a sentence) and Go's 
 
 ## Error Messages
 
-**In the app**, leave out “Unable to …”. Explain what happened in words the reader can use. Beside a field, say how to correct it. “Enter a whole number from 1 to 999.” Include the value when it helps identify the problem, especially when the app generated it. For example, **“CON” is a reserved name on Windows. Try a different title.**
+**In the app**, give only the reason in 2 to 5 words. Use the same words for the same problem everywhere. For example, “Chat not found.” or “Disk full.” If the cause is unknown, say what didn't happen (“Favorite not saved.”) or say “Unknown error.”
 
-A heading can be short. “Page not found” works above an explanation. In a standalone notice, identify the action and item when the reader could otherwise mistake what happened. “You don't have permission to delete `docs/a`.” If the title already identifies the action and item, the next line can simply say “The disk is full.”
+Keep “Unable to connect to the server.” and “Something went wrong.” exactly as written. Otherwise, leave out “Unable to …”. Name conflicts can take more than 5 words to name the existing item or its location (see rule 7 under [Interface Text](#interface-text)).
 
-For file permission errors in the Web app, write “You don't have permission to …” followed by the action and the item when known. Use the same wording for `EACCES` and `EPERM`. Describe what the person can't do in the app. Leave account details to the logs.
+Give each detail the reader needs its own line below the error. Explain how to correct a field and include its limits. Say what finished before the failure. Keep confirmed counts separate from any warning about possible partial loss.
 
-Check which operation returned the error. For `ENOSPC` while writing a file, say “The disk is full.” When registering a folder watch, the same code means “The system has reached its limit on file watches.” For `EDQUOT`, explain the storage limit. For example, **“a” couldn't be uploaded because you've reached your storage limit.**
+Suggest a next step only if it's available, safe, and useful. Check whether retrying could repeat a change. For example, below “Microphone access denied.” write “Allow the microphone for this site in the browser's settings.”
 
-Give a known reason. When the cause is unknown, say which action didn't finish. If the result is uncertain, say so. “Your change may not have been saved.” Never turn a failed check into a claim that something was deleted, that nothing changed, or that another app caused it.
+Check which operation returned the error. For `ENOSPC` while writing a file, say “Disk full.” When registering a folder watch, say “File watch limit reached.” Use the same words for `EACCES` and `EPERM`. Leave account details to the logs.
 
-Say what succeeded before a failure. Distinguish a confirmed count from possible partial loss. “Two items were deleted before the error.” “Some items in this folder may already have been deleted.” Keep these facts even when the reason is missing.
+Never turn a failed check into a claim that something was deleted, that nothing changed, or that another app caused it.
 
-Suggest a next step only if it is available, safe, and useful. Match the action the person chose. Check whether retrying could repeat a change. Don't suggest deleting a Nest or removing an unfamiliar file to fix a blocked action. If a view has gone away, give directions that still work.
-
-Use the error code and details to write the message. Keep the affected item, destination, limit, and any recovery instructions the reader needs. Never split an arbitrary sentence at a colon. If details are missing, keep a safe complete message or use a sentence about the action. Keep raw exceptions, private paths, and parser output out of the app.
+Use the error code and details to write the message. Put the affected item, destination, limit, and any recovery instructions the reader needs on separate lines. Never split an arbitrary sentence at a colon. Keep raw exceptions, private paths, and parser output out of the app.
 
 **In the CLI and logs**, keep the existing wording, including “Unable to …”. For new CLI messages, follow `cli-output.md`. For an ordinary refusal use “Unable to …” once, followed by a specific reason when known. “Unable to read `settings.json`: permission denied.” Keep command-specific formats for previews, warnings, partial results, and recovery instructions. In logs preserve diagnostic detail. A reason passed to another formatter needs no opener of its own.
+
+### Say what happened, then what to do
+
+Use this shape in every client, for errors and for messages about something that's paused, slow, or in use elsewhere.
+
+1. **What happened:** one short sentence. Name the item or device if the reader can't tell which one it is.
+2. **What to do:** the one step that fixes it, as an instruction. Leave this out if there's nothing to do.
+3. **A less common case:** put its step on a separate line and start with when it applies, such as “If it's stuck, …”.
+
+In the app, the first part is the title and the rest goes below it. In the CLI, both can share a line. Leave out how the feature works inside. Name an internal file only if the reader has to edit or delete it. When an existing format above already covers a message, keep that format.
+
+| Avoid                                                                                                                         | Prefer                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| “notes” couldn't be moved back to `inbox` because an earlier undo was interrupted.                                            | **Couldn't move “notes” back**<br>An earlier undo didn't finish. Run `nido recover`, then try again. |
+| Version history paused: less than 500 MB of disk space is left. Saving continues once there's more.                           | Version history paused: not enough disk space. Free up at least 500 MB to continue.                  |
+| Versions are being saved by `studio`. If you no longer use that device, you can save from this one by deleting its lock file. | Versions are already being saved on `studio`. To save them here instead, stop Nido on `studio`.      |
+| A move has been running for 30 minutes, so its files aren't being saved.                                                      | This move is taking longer than usual. Its files won't be saved until it finishes.                   |
 
 ---
 
@@ -186,11 +201,8 @@ These rules cover visible and spoken text. Keep shared setting titles, descripti
 | Sends right away and redirects the agent.                      | Send without waiting for the agent to finish.            |
 | The files follow your other edit, not this one.                | Your files don't match this version of the conversation. |
 | Back to the chat                                               | Back to chat                                             |
-| Nido couldn't check `docs/photos`.                             | The folder `docs/photos` couldn't be checked.            |
-| Permission denied.                                             | You don't have permission to open `docs/photos`.         |
-| Unknown error.                                                 | The folder `docs/photos` couldn't be opened.             |
-
-Checking a folder and opening it are different actions. Name the one that failed.
+| You don't have permission to open `docs/photos`.               | Permission denied.                                       |
+| The folder `docs/photos` couldn't be opened.                   | Unknown error.                                           |
 
 Sources: Nielsen Norman Group, "Toggle-Switch Guidelines" (https://www.nngroup.com/articles/toggle-switch-guidelines/); Microsoft Fluent 2, "Switch: usage" (https://fluent2.microsoft.design/components/web/react/switch/usage); and Tog's principle, cited by NN/g, that labels put their key words first.
 

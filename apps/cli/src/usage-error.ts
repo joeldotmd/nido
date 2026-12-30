@@ -1,3 +1,5 @@
+import { quotesNeeded } from "./text-search-messages.js";
+
 /** Whether `error` is cac's: a command typed with an unknown option or a missing value or argument. */
 export function isUsageError(error: unknown): error is Error {
   return error instanceof Error && error.name === "CACError";
@@ -16,11 +18,23 @@ export function usageErrorMessage(
 ): string {
   // The shell may expand an unquoted pattern into several arguments.
   if (command === "find" && message.startsWith("Unused args: ")) {
+    const words = wordsAfter("--text", argv);
+    if (words.length > 1) return quotesNeeded(words);
     return 'Enter one name. Put patterns in quotes: `nido find "*.md"`.';
   }
   // cac types the matched command's name as optional.
   const typed = command ? `nido ${command}` : "nido";
   return `Unable to run \`${typed}\`: ${usageProblem(message, argv, takenBy)}. Run \`${typed} --help\` to see how to use it.`;
+}
+
+/** The option's value and the words right after it, up to the next option. */
+function wordsAfter(option: string, argv: readonly string[]): string[] {
+  const at = argv.findIndex((arg) => arg === option || arg.startsWith(`${option}=`));
+  if (at < 0) return [];
+  const joined = argv[at]!.startsWith(`${option}=`) ? [argv[at]!.slice(option.length + 1)] : [];
+  const rest = argv.slice(at + 1);
+  const end = rest.findIndex((arg) => arg.startsWith("-"));
+  return [...joined, ...(end < 0 ? rest : rest.slice(0, end))];
 }
 
 function usageProblem(

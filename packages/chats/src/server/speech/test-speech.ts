@@ -95,10 +95,12 @@ export function startFakeSpeech(packages: readonly FakePackage[]): FakeSpeech {
   };
   const model = (id: string): SpeechCatalog[string] => ({
     name: id,
+    shortName: id,
     maker: "Sample",
     license: "MIT",
     credit: null,
     memoryBytes: 1,
+    heldBytes: 1,
     languages: ["English"],
     load: {
       kind: "transducer",

@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { z } from "zod";
 import { refreshNestCatalog } from "../content/catalog.js";
+import { DEFAULT_HIDDEN_RULES } from "../content/hidden-rules.js";
 import { moveToTrash } from "../content/trash.js";
 import { PathPatternError } from "../content/path-pattern.js";
 import { ContentInspectError, type ContentTreeEvent } from "../content/types.js";
@@ -11,11 +12,14 @@ import { buildSampleHome } from "../testing/sample-home.js";
 import { createId } from "../utils/id.js";
 import type { NestActionContext } from "./context.js";
 import { ActionInputError, runAction, type Action } from "./define-action.js";
+import { findFilesAction } from "./find-files-action.js";
 import { inspectAction } from "./inspect-action.js";
 import { listAction } from "./list-action.js";
 import { findAction, pagesAction, projectsAction } from "./nest-actions.js";
 import { previewImageAction } from "./preview-image-action.js";
 import { readAction } from "./read-action.js";
+import { searchAction } from "./search-action.js";
+import { searchTextAction, TextQueryError } from "./search-text-action.js";
 import { treeAction } from "./tree-action.js";
 
 let dir = "";
@@ -226,4 +230,161 @@ test("list rejects pagesOnly outside a Nest", async () => {
   const error = await listing.catch((caught: unknown) => caught);
   if (!(error instanceof ActionInputError)) throw error;
   expect(error.problems.map(({ field }) => field)).toEqual(["pagesOnly"]);
+});
+
+/** Replaces the Nest's `files` folder. */
+async function withFiles(files: Record<string, string>): Promise<void> {
+  const root = join(context.nestRoot, "files");
+  await rm(root, { recursive: true, force: true });
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), text);
+  }
+}
+
+describe("search text", () => {
+  test("reports each matching file as it finds it and returns them in the same order", async () => {
+    const told: string[] = [];
+    const { files, summary } = await runAction(
+      searchTextAction,
+      { text: "the" },
+      { ...context, onFoundFile: ({ path }) => told.push(path) },
+    );
+    expect(told.length).toBeGreaterThan(1);
+    expect(told).toEqual(files.map(({ path }) => path));
+    expect(summary.matchedFiles).toBe(files.length);
+    await answer(searchTextAction, { text: "the", types: ["page"] });
+  });
+
+  test("reports when maxMatches cuts the results short", async () => {
+    const { files, summary } = await answer(searchTextAction, { text: "the", maxMatches: 1 });
+    expect(files).toHaveLength(1);
+    expect(summary.cutBy).toEqual(["matches"]);
+  });
+
+  test("rejects conflicting filters, invalid limits, and malformed patterns", async () => {
+    const run = (input: z.input<typeof searchTextAction.input>) =>
+      runAction(searchTextAction, input, context);
+    await expect(run({ text: "a", name: "b", pattern: "*" })).rejects.toThrow(ActionInputError);
+    await expect(run({ text: "a", maxMatches: 0 })).rejects.toThrow(ActionInputError);
+    await expect(run({ text: "a", pattern: "[a*" })).rejects.toThrow(PathPatternError);
+    const wrong = await run({ text: "(", regex: true }).catch((error: unknown) => error);
+    expect(wrong).toBeInstanceOf(TextQueryError);
+    expect(wrong).toMatchObject({ problem: "unclosed-parenthesis" });
+  });
+
+  test("limits file and match counts and shows lines around matches", async () => {
+    await withFiles({ "a.txt": "one\ntwo\nthree\ntwo\n", "b.ts": "two\n", "c.txt": "two\n" });
+    const folder = "files";
+    const around = await answer(searchTextAction, {
+      text: "two",
+      files: { folder, include: ["*.txt"], exclude: ["c.*"] },
+      before: 1,
+      after: 1,
+      maxMatchesPerFile: 1,
+    });
+    expect(around.files.map(({ path }) => path)).toEqual(["files/a.txt"]);
+    expect(around.files[0]?.lines.map(({ text }) => text)).toEqual(["one", "two", "three"]);
+    expect(around.summary.cutBy).toEqual(["matches-per-file"]);
+
+    const first = await answer(searchTextAction, { text: "two", files: { folder }, maxFiles: 1 });
+    expect(first.summary).toMatchObject({ matchedFiles: 1, cutBy: ["files"] });
+    const exact = { text: "two", caseSensitive: true, files: { folder, include: ["*.TXT"] } };
+    expect((await answer(searchTextAction, exact)).files).toEqual([]);
+  });
+
+  test("searches a hidden folder when `include` names it", async () => {
+    await withFiles({ ".env": "beans\n", ".github/ci.yml": "beans\n", "plain.txt": "beans\n" });
+    const pathsIn = async (include?: string[]) => {
+      const files = { folder: "files", include };
+      return (await answer(searchTextAction, { text: "beans", files })).files.map(
+        ({ path }) => path,
+      );
+    };
+    expect(await pathsIn()).toEqual(["files/plain.txt"]);
+    expect(await pathsIn([".github/**", "*.txt"])).toEqual([
+      "files/.github/ci.yml",
+      "files/plain.txt",
+    ]);
+  });
+
+  test("stops on cancellation or when a regex takes too long", async () => {
+    await withFiles({ "slow.txt": `${"a".repeat(40)}!\n` });
+    const files = { folder: "files" };
+    const stopped = { ...context, signal: AbortSignal.abort() };
+    const canceled = await runAction(searchTextAction, { text: "a", files }, stopped);
+    expect(canceled.summary.cutBy).toEqual(["signal"]);
+    const endless = { text: "^(a|a)+$", regex: true, files, maxTimeMs: 300 };
+    const { summary } = await answer(searchTextAction, endless);
+    expect(summary.cutBy.length).toBeGreaterThan(0);
+  });
+
+  test("rejects item filters and invalid file patterns", async () => {
+    const run = (input: Partial<z.input<typeof searchTextAction.input>>) =>
+      runAction(searchTextAction, { text: "a", files: { folder: "." }, ...input }, context);
+    await expect(run({ types: ["page"] })).rejects.toThrow(ActionInputError);
+    await expect(run({ name: "a" })).rejects.toThrow(ActionInputError);
+    await expect(run({ files: { folder: ".", exclude: ["/a"] } })).rejects.toThrow("`/a`");
+  });
+});
+
+describe("find files", () => {
+  test("matches paths relative to the folder and returns file sizes", async () => {
+    await withFiles({
+      "garden/page.md": "Beans",
+      "garden/old/notes.md": "",
+      "src/cart.ts": "total",
+      "src/Cart.md": "",
+    });
+    const paths = async (input: Omit<z.input<typeof findFilesAction.input>, "path">) =>
+      (await answer(findFilesAction, { path: "files", ...input })).files.map(({ path }) => path);
+    const { files, cutBy } = await answer(findFilesAction, { path: "files", pattern: "src/*.ts" });
+    expect({ files, cutBy }).toEqual({
+      files: [{ path: "files/src/cart.ts", size: 5 }],
+      cutBy: null,
+    });
+    expect(await paths({ pattern: "*.md", exclude: ["old"] })).toEqual([
+      "files/garden/page.md",
+      "files/src/Cart.md",
+    ]);
+    expect(await paths({ pattern: "cart.*" })).toHaveLength(2);
+    expect(await paths({ pattern: "cart.*", caseSensitive: true })).toEqual(["files/src/cart.ts"]);
+    const limited = await answer(findFilesAction, { path: "files", pattern: "**", maxResults: 3 });
+    expect(limited.files).toHaveLength(3);
+    expect(limited.cutBy).toBe("results");
+  });
+
+  test("can show dotfiles but always skips `.nido` and `.git`", async () => {
+    await withFiles({ ".env": "", ".github/ci.yml": "", ".github/.cache/x": "", "plain.txt": "" });
+    const paths = async (pattern: string, hidden = context.hidden) => {
+      const run = runAction(findFilesAction, { path: ".", pattern }, { ...context, hidden });
+      return (await run).files.map(({ path }) => path);
+    };
+    expect(await paths("files/**")).toEqual(["files/plain.txt"]);
+    expect(await paths("files/.github/**")).toEqual(["files/.github/ci.yml"]);
+    expect(await paths("{files,.nido,.git}/**")).toEqual(["files/plain.txt"]);
+    const all = { ...DEFAULT_HIDDEN_RULES, hideDotfiles: false };
+    expect(await paths("**/.*", all)).toContain("files/.env");
+    expect((await paths("**", all)).filter((path) => /^\.(nido|git)\//.test(path))).toEqual([]);
+  });
+
+  test("rejects invalid patterns and stops on cancellation", async () => {
+    const input = { path: ".", pattern: "[a" };
+    await expect(runAction(findFilesAction, input, context)).rejects.toThrow(PathPatternError);
+    const signal = AbortSignal.abort();
+    const canceled = runAction(
+      findFilesAction,
+      { path: ".", pattern: "*" },
+      { ...context, signal },
+    );
+    expect(await canceled).toEqual({ files: [], unreadableFolders: 0, cutBy: "signal" });
+  });
+});
+
+test("search returns a page with its snippet and rejects blank queries", async () => {
+  await withFiles({ "beans/page.md": "---\ntitle: Beans\n---\nPlant in May.\n" });
+  const { items } = await answer(searchAction, { query: "beans" });
+  expect(items[0]).toMatchObject({ path: "files/beans", title: "Beans", snippet: "Plant in May." });
+  const empty = runAction(searchAction, { query: " " }, context);
+  expect(await empty.catch((error: unknown) => error)).toMatchObject({ problem: "empty" });
 });

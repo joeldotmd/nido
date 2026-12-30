@@ -10,12 +10,14 @@ import {
 } from "../filesystem/process-liveness.js";
 import { readRecordText } from "../filesystem/regular-file.js";
 import { createId, isValidUuidv7 } from "../utils/id.js";
+import type { DeletedItem } from "./block-move/forget-deleted-pages.js";
 import type { CatalogItemsFileSystem } from "./catalog-items.js";
 import {
   ensureManagedDirectory,
   ensureUntrackedDirectory,
   type CatalogStateFileSystem,
 } from "./catalog-state.js";
+import { releaseChange } from "./change-runner.js";
 import type { TrashListItem } from "./content-contract.js";
 import {
   TrashAuditRecordSchema,
@@ -506,8 +508,25 @@ export async function endTrashAudit(
     size: entry.size,
     items: entry.items,
     trashedAt: entry.trashedAt,
+    runner: null,
     ...end,
   });
+}
+
+/** Clears the trash record's runner once the entire Replace operation ends. */
+export async function releaseTrashAudit(
+  fs: TrashFileSystem,
+  nestRoot: string,
+  id: string,
+): Promise<void> {
+  try {
+    const record = await readTrashAudit(fs, join(nestRoot, TRASH_AUDIT_RELATIVE_DIR), id);
+    if (record?.runner) await writeTrashAudit(fs, nestRoot, { ...record, runner: null });
+  } catch {
+    // Other processes may see the change as running until this process exits.
+  } finally {
+    releaseChange(id);
+  }
 }
 
 /** The entry's audit record, or null when it's missing or can't be read. */
@@ -529,9 +548,10 @@ async function readTrashAudit(
 /**
  * Claim the item by ID, never by a path from its record, so of two calls at once only one deletes
  * and counts it. The other gets `gone`, as it does for a restored item. A failed audit write never
- * stops or undoes the delete. If removal fails partway, what's left goes back under its name and
- * the same call again finishes it. If the process stops, the next read of the entry puts the item
- * back.
+ * stops or undoes the delete. `forget` clears what undo keeps of the item's pages, and runs before
+ * the removal; if it fails, nothing is deleted. If removal fails partway, what's left goes back
+ * under its name and the same call again finishes it. If the process stops, the next read of the
+ * entry puts the item back.
  */
 export async function removeTrashEntry(
   fs: TrashFileSystem,
@@ -539,6 +559,7 @@ export async function removeTrashEntry(
   id: string,
   entry: TrashEntry | null,
   end: TrashAuditEnd,
+  forget: (item: DeletedItem) => Promise<void>,
 ): Promise<"removed" | "gone"> {
   const trashFolder = join(nestRoot, TRASH_RELATIVE_DIR);
   const { item } = await readTrashEntry(fs, trashFolder, id);
@@ -567,6 +588,11 @@ export async function removeTrashEntry(
     endedSender: end.endedSender,
   }).catch(() => undefined);
   try {
+    await forget({
+      absolutePath: claimed,
+      path: entry?.path ?? null,
+      leftAt: entry === null ? new Date() : new Date(entry.trashedAt),
+    });
     await fs.remove(claim);
   } catch (error) {
     await fs.rename(claimed, named).catch(() => undefined);

@@ -64,9 +64,11 @@ A failed ticket or lock write doesn't always end the wait. If Core can still see
 
 Use Core's `withNestTurn` around the whole action, never in a helper another action calls. Only programs that ask for a turn on the same computer coordinate with each other. Use `takeNestTurn` when holding a turn for another process and release it in `finally`.
 
-Inside a `withNestTurn` or `withNestTurns` callback, requesting another turn throws unless an upload is placing files inside its receiving folder. For several Nests, use `withNestTurns` so every caller takes turns in the same order.
+Inside a `withNestTurn` or `withNestTurns` callback, requesting another turn throws unless an upload is placing files inside its receiving folder. Use `withNestTurns` for changes across Nests. Pass Nests to the API's `NestQueue.runInBoth` in the same order, sorted by real path, to avoid deadlocks.
 
 Take the turn first, then the transfer or trash entry lock, the item ID lock, the catalog lock, and the file lock. Never ask for a turn while holding any of those locks.
+
+Only the background monitor may call `withHistoryLock`. Never take a history lock while holding a Nest turn or another lock.
 
 Never take a turn away from a live process, even if it hangs. Once the process exits, the next change waiting on its ticket removes it. Core sets no time limit and prints no waiting message. Pass an `AbortSignal` to cancel the wait. Cancellation rejects the request with the signal's reason.
 
@@ -106,7 +108,9 @@ Prefer reversible/archive/trash behavior when product semantics allow it.
 
 Permanent deletion needs explicit authority and should not be smuggled into cleanup.
 
-What an upload's Replace replaces, and the files Merge replaces, move to the Nest's trash with Core's `moveToTrash`, where they can be restored; the user's choice for that name is the authority. When one can't move to trash, it stays where it is and that uploaded item doesn't land; the failed item carries the trash's sentence. Each upload that replaces anything writes a record in `.nido/audit/uploads/<id>.json`: what was replaced (path, kind, size or item count, trash entry), when, and who asked.
+What an upload's Replace replaces, and the files Merge replaces, move to the Nest's trash with Core's `moveToTrash`, where they can be restored; the user's choice for that name is the authority. When one can't move to trash, it stays where it is and that uploaded item doesn't land; the failed item carries the trash's sentence.
+
+When an upload adds or replaces at least one item, write `.nido/audit/uploads/<id>.json`. Record who requested the upload, when it ran, how many files it saved, and what it added. For each replaced item, include its path, kind, size or item count, and trash entry. If the record write fails, a plain upload still succeeds without undo. Fail the upload if it replaced an item or added one through Merge.
 
 Items past their time in the trash are deleted for good by retention. The authority is the "Time in trash" setting the person chose; with "Never" nothing is deleted. Core's `purgeExpiredTrash` decides what has expired from each entry's `trashedAt`, and ends each one's audit record with `expired`, never keeping the content.
 

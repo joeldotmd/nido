@@ -27,7 +27,7 @@ export const COMMAND_ACTIONS: Readonly<Record<string, ActionName | readonly Acti
   tree: "tree",
   projects: "projects",
   pages: "pages",
-  find: "find",
+  find: ["find", "search text"],
   inspect: "inspect",
   fields: "fields",
   items: "items",

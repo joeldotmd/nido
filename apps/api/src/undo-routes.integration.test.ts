@@ -259,6 +259,111 @@ describe("undo by change ID", () => {
 });
 
 describe("undo results after an API restart", () => {
+  test("runs an undo only once when the client sends the same ID twice and again after a restart", async () => {
+    const moveId = await move("inbox/notes.md", "archive/meeting.md");
+    const id = createId();
+    const send = () => post("/undos", { changeId: moveId, id });
+    const [first, second] = await Promise.all([send(), send()]);
+    expect([first.json(), second.json()]).toEqual([{ id }, { id }]);
+    expect((await undoEnded(id)).state).toBe("complete");
+    expect(await text("inbox/notes.md")).toBe("# Notes\n");
+
+    await app.close();
+    app = await createSignedInApp({ homePath: home });
+    expect((await send()).statusCode).toBe(202);
+    expect((await undoEnded(id)).state).toBe("complete");
+    expect((await readdir(join(nest, ".nido/audit/undos"))).length).toBe(1);
+  });
+
+  test("rejects an undo ID that isn’t a UUIDv7 or already belongs to another change", async () => {
+    const changeId = await move("inbox/notes.md", "archive/meeting.md");
+    for (const id of ["undo-1", crypto.randomUUID(), changeId]) {
+      expect((await post("/undos", { changeId, id })).statusCode).toBe(400);
+    }
+    expect(await text("archive/meeting.md")).toBe("# Notes\n");
+  });
+
+  test("rejects a late request after confirming that it never arrived", async () => {
+    const changeId = await move("inbox/notes.md", "archive/meeting.md");
+    const code = async (url: string) =>
+      (await get(url)).json<{ error: { code: string } }>().error.code;
+    const id = createId();
+    await Bun.sleep(5);
+    // Without a wait, or with one from before the API started, it can't be sure.
+    expect(await code(`/undos/${id}`)).toBe("undo-not-found");
+    expect(await code(`/undos/${id}?waitedMs=3600000`)).toBe("undo-not-found");
+    expect(await code(`/undos/${id}?waitedMs=1`)).toBe("undo-not-received");
+
+    const late = await post("/undos", { changeId, id });
+    expect([late.statusCode, late.json()]).toEqual([409, { error: { code: "undo-not-received" } }]);
+    expect(await text("archive/meeting.md")).toBe("# Notes\n");
+  });
+
+  test("returns the item’s location when the undo result is missing and rejects a late request with the same ID", async () => {
+    const changeId = await move("inbox/notes.md", "archive/meeting.md");
+    const id = createId();
+    const missing = await get(`/undos/${id}?waitedMs=3600000&changeId=${changeId}`);
+    expect([missing.statusCode, missing.json<unknown>()]).toEqual([
+      404,
+      {
+        error: {
+          code: "undo-not-found",
+          places: { item: { in: "nest", path: "archive/meeting.md" } },
+        },
+      },
+    ]);
+    expect((await post("/undos", { changeId, id })).statusCode).toBe(409);
+    expect(await text("archive/meeting.md")).toBe("# Notes\n");
+  });
+
+  test("reports an incomplete undo when only its journal remains after a restart", async () => {
+    const changeId = await move("inbox/notes.md", "archive/meeting.md");
+    const id = createId();
+    const folder = join(nest, ".nido/transactions/undos");
+    await mkdir(folder, { recursive: true });
+    const journal = {
+      schema: "nido.undo-transaction.v1",
+      id,
+      authority: "local-api",
+      undoes: changeId,
+      startedAt: new Date().toISOString(),
+      actions: [{ action: "move", from: "archive/meeting.md", to: "inbox/notes.md" }],
+      done: [],
+      pendingTransferId: null,
+    };
+    await writeFile(join(folder, `${id}.json`), JSON.stringify(journal));
+    expect(await undoState(id)).toEqual({
+      id,
+      state: "failed",
+      error: { code: "incomplete" },
+      places: { item: { in: "nest", path: "archive/meeting.md" } },
+      steps: [],
+    });
+  });
+
+  test("reports an undo as incomplete when its journal can’t be read, and names it as the reason for refusing another", async () => {
+    const changeId = await move("inbox/notes.md", "archive/meeting.md");
+    const id = createId();
+    const folder = join(nest, ".nido/transactions/undos");
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, `${id}.json`), "{");
+
+    const incomplete: UndoAnswer = { id, state: "failed", error: { code: "incomplete" } };
+    expect((await get(`/undos/${id}?changeId=${changeId}`)).json<unknown>()).toEqual(incomplete);
+    expect((await post("/undos", { changeId, id })).statusCode).toBe(202);
+    expect(await undoState(id)).toEqual(incomplete);
+
+    expect(await undo(changeId)).toMatchObject({
+      state: "failed",
+      error: {
+        code: "unfinished",
+        cause: "earlier-undo",
+        damagedFile: `.nido/transactions/undos/${id}.json`,
+      },
+    });
+    expect(await text("archive/meeting.md")).toBe("# Notes\n");
+  });
+
   test("reads a completed undo from disk without a move count and returns 404 for a move ID", async () => {
     const id = await move("inbox/notes.md", "archive/meeting.md");
     const back = await undone(id);
@@ -309,6 +414,7 @@ describe("undo refusals", () => {
     expect((await refused(id)).error).toEqual({
       code: "refused",
       message: "Unable to undo: “notes.md” already exists in `inbox`.",
+      cause: "name-taken",
     });
 
     expect(await text("inbox/notes.md")).toBe("new\n");
@@ -674,5 +780,117 @@ describe("undoing a move with Replace", () => {
       const old = await post("/trash", { path, seen });
       expect(old.json<unknown>()).toMatchObject({ error: { code: "reading-stale" } });
     }
+  });
+});
+
+describe("undoing a move between Nests", () => {
+  let other = "";
+  let otherId = "";
+  let changeId = "";
+
+  beforeEach(async () => {
+    other = join(home, "nests", "two");
+    otherId = createId();
+    const nests = [
+      { id: nestId, slug: "one", path: "nests/one" },
+      { id: otherId, slug: "two", path: "nests/two" },
+    ];
+    await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests }));
+    await mkdir(join(other, ".nido"), { recursive: true });
+    for (const { id, slug, path } of nests) {
+      const metadata = { version: 1, id, displayName: slug, purpose: "personal" };
+      await writeFile(join(home, path, ".nido", "nest.json"), JSON.stringify(metadata));
+    }
+    // Simulate a CLI move because the API can only move items within one Nest.
+    const plan = await planContentTransfer("move", nest, "inbox/notes.md", other, "notes.md");
+    const approval = { confirmed: true, planId: plan.id, authority: "local-cli" } as const;
+    expect((await executeContentTransfer(plan, approval)).status).toBe("complete");
+    changeId = plan.id;
+  });
+
+  const inNest = (id: string, method: "GET" | "POST", url: string, payload?: object) =>
+    app.inject({ method, url: `/v1/nests/${id}${url}`, ...(payload && { payload }) });
+
+  async function undoIn(id: string, undoes: string): Promise<UndoAnswer> {
+    const started = await inNest(id, "POST", "/undos", { changeId: undoes });
+    const url = `/undos/${started.json<{ id: string }>().id}`;
+    for (;;) {
+      const answer = (await inNest(id, "GET", url)).json<UndoAnswer>();
+      if (answer.state !== "running") return answer;
+      await Bun.sleep(20);
+    }
+  }
+
+  test("works from either Nest, and an earlier listing of the Nest it left says it's gone", async () => {
+    const listing = await inNest(otherId, "GET", "/items?path=.");
+    const seen = String(listing.headers[MOVE_COUNT_HEADER]);
+
+    const undone = await undoIn(nestId, changeId);
+
+    expect(undone).toMatchObject({
+      state: "complete",
+      steps: [{ from: "notes.md", to: "inbox/notes.md", fromNestId: otherId, toNestId: nestId }],
+    });
+    expect(await text("inbox/notes.md")).toBe("# Notes\n");
+    expect(existsSync(join(other, "notes.md"))).toBe(false);
+    const gone = await inNest(otherId, "POST", "/trash", { path: "notes.md", seen });
+    expect(gone.json<unknown>()).toMatchObject({ error: { code: "item-gone" } });
+    // The same undo ID must work in the other Nest.
+    expect((await inNest(otherId, "GET", `/undos/${undone.id}`)).json<UndoAnswer>()).toEqual(
+      undone,
+    );
+
+    expect((await undoIn(otherId, undone.id)).state).toBe("complete");
+    expect(exists("inbox/notes.md")).toBe(false);
+    expect(existsSync(join(other, "notes.md"))).toBe(true);
+  });
+
+  test("runs once when both Nests ask at the same time", async () => {
+    const answers = await Promise.all([undoIn(nestId, changeId), undoIn(otherId, changeId)]);
+
+    expect(answers.map(({ state }) => state).sort()).toEqual(["complete", "failed"]);
+    const failed = answers.find(({ state }) => state === "failed");
+    expect(failed).toMatchObject({ error: { code: "changed" } });
+    expect(await text("inbox/notes.md")).toBe("# Notes\n");
+  });
+
+  test("waits for a change in the other Nest", async () => {
+    const held = await takeNestTurn(other, { kind: "alone" }, { what: "change" });
+    const running = undoIn(nestId, changeId);
+    try {
+      await Bun.sleep(300);
+      expect(exists("inbox/notes.md")).toBe(false);
+    } finally {
+      await held.release();
+    }
+    expect((await running).state).toBe("complete");
+  });
+
+  test("doesn't say where the item is when an undo stops partway", async () => {
+    // The undo saves its record in both Nests last.
+    await writeFile(join(other, ".nido", "audit", "undos"), "");
+
+    const stopped = await undoIn(nestId, changeId);
+
+    expect(stopped).toMatchObject({
+      state: "failed",
+      error: { code: "incomplete" },
+      places: { item: null },
+      steps: [{ action: "move", toNestId: nestId }],
+    });
+    expect(await text("inbox/notes.md")).toBe("# Notes\n");
+    const unknown = await inNest(nestId, "GET", `/undos/${createId()}?changeId=${changeId}`);
+    expect(unknown.json<unknown>()).toEqual({ error: { code: "undo-not-found" } });
+  });
+
+  test("names the other Nest when it can't be found", async () => {
+    await rm(join(other, ".nido", "nest.json"));
+    expect(await undoIn(nestId, changeId)).toMatchObject({
+      state: "failed",
+      error: {
+        code: "other-nest",
+        message: `Unable to move \`notes.md\` back from \`two\` because that Nest can't be found.`,
+      },
+    });
   });
 });

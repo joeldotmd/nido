@@ -108,7 +108,13 @@ export {
   type ReadLinesOptions,
 } from "./line-read.js";
 export type { ExpressionProblem } from "./expression-match.js";
+export {
+  searchItemText,
+  type ItemTextSearch,
+  type ItemTextSearchOptions,
+} from "./item-text-search.js";
 export type { FoundLine, MatchRange } from "./matching-lines.js";
+export { compareRanked, type Rank, type RankedItem, type RankedSearch } from "./ranked-search.js";
 export {
   searchText,
   type FoundFile,
@@ -150,12 +156,15 @@ export { findUploadClashes } from "./upload-clashes.js";
 export {
   listUnfinishedUndos,
   readPathsUndoChanges,
-  readUndoResult,
+  readUndoEnd,
+  readUndoPlaces,
   recoverUndo,
   undoChange,
 } from "./undo/undo.js";
 export { undoText } from "./undo/undo-text.js";
 export {
+  EarlierUndoInterrupted,
+  journalRelativePath,
   UndoError,
   type UndoAction,
   type UndoChangeOptions,
@@ -163,6 +172,7 @@ export {
   type UndoResult,
   type UndoStep,
   type UnfinishedUndo,
+  type UnreadableUndo,
 } from "./undo/undo-types.js";
 export {
   createItem,
@@ -365,6 +375,7 @@ export type {
   TextRead,
   TrashListItem,
   UndoAnswer,
+  UndoPlaces,
   UndoBody,
   UndoStarted,
   UploadChoice,
@@ -496,6 +507,8 @@ export {
   type NidoPageMetadata,
 } from "./page-metadata.js";
 export {
+  checkTypedPage,
+  childPageFolder,
   createChildPage,
   createPage,
   createTitledPage,
@@ -521,9 +534,9 @@ export {
   type PageNaming,
 } from "./page-names.js";
 export {
-  createChildProject,
   createProject,
   promoteProjectRoot,
+  requireChildProjectName,
   type ProjectCreationResult,
   type ProjectLifecycleOptions,
   type ProjectPromotionResult,
@@ -531,7 +544,7 @@ export {
 export {
   createContainer,
   createFile,
-  createMarkdown,
+  typedItemPlace,
   type FilesystemCreationKind,
   type FilesystemCreationOptions,
   type FilesystemCreationResult,
@@ -547,6 +560,7 @@ export {
 } from "./adoption.js";
 export {
   executeContentTransfer,
+  keptPathText,
   listUnfinishedTransfers,
   planContentTransfer,
   readTransferProgress,

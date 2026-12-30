@@ -5,10 +5,19 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import chatsAnswers from "@/demo/chats-answers.json";
 import { demoAnswers } from "@/demo/demo-answers";
+import { stubElementSize } from "@/test/element-size";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
 import { firstPage, renderNido } from "@/test/render-nido";
+import { PHONE } from "../nido/new-item/NewItemButton";
 import { resetKeptChats } from "./kept-chats";
+
+const microphone = vi.hoisted(() => ({ stop: vi.fn(async () => {}) }));
+vi.mock("@nido/chats/client", async (original) => ({
+  ...(await original<typeof import("@nido/chats/client")>()),
+  microphoneProblem: () => null,
+  openMicrophone: async () => ({ stop: microphone.stop, level: () => 0 }),
+}));
 
 const chatId = "CONV-000000000000000000000001";
 const recorded = chatsAnswers.chats[chatId];
@@ -104,7 +113,7 @@ it("counts and highlights visible words while skipping hidden link addresses", a
   await openChat();
   const field = await openFind();
   fireEvent.change(field, { target: { value: "harbor" } });
-  await screen.findByText(/^[12] of 2$/);
+  await screen.findByText(/^[12]\/2$/);
   await waitFor(() => expect(marks()).toHaveLength(2));
   expect(marks().filter((kind) => kind === "current")).toHaveLength(1);
   fireEvent.keyDown(field, { key: "Enter" });
@@ -114,8 +123,12 @@ it("counts and highlights visible words while skipping hidden link addresses", a
   }
 
   fireEvent.change(field, { target: { value: "nowhere" } });
-  expect(await screen.findAllByText("No results.")).toHaveLength(2);
-  expect(screen.queryByRole("button", { name: "Find next" })).toBeNull();
+  expect(await screen.findByText("0/0")).toHaveClass("text-destructive-text");
+  // Screen readers announce “No results.” instead of reading “0/0” aloud.
+  expect(screen.getByText("No results.").closest("[aria-live]")).toHaveClass("sr-only");
+  for (const name of ["Find previous", "Find next"]) {
+    expect(screen.getByRole("button", { name })).toBeDisabled();
+  }
   expect(marks()).toEqual([]);
 });
 
@@ -159,7 +172,7 @@ it("closes Find on Escape from a button and marks the key as handled", async () 
   await openChat();
   const field = await openFind();
   fireEvent.change(field, { target: { value: "harbor" } });
-  await screen.findByText(/^[12] of 2$/);
+  await screen.findByText(/^[12]\/2$/);
   const next = screen.getByRole("button", { name: "Find next" });
   // `fireEvent` returns false when the handler prevents the default action.
   expect(fireEvent.keyDown(next, { key: "Escape" })).toBe(false);
@@ -265,10 +278,10 @@ it("returns focus from Find next to the search field when nothing matches", asyn
   await openChat();
   const field = await openFind();
   fireEvent.change(field, { target: { value: "harbor" } });
-  await screen.findByText(/^[12] of 2$/);
+  await screen.findByText(/^[12]\/2$/);
   fireEvent.change(field, { target: { value: "nowhere" } });
   screen.getByRole("button", { name: "Find next" }).focus();
-  await screen.findAllByText("No results.");
+  await screen.findByText("0/0");
   expect(field).toHaveFocus();
 });
 
@@ -280,7 +293,7 @@ it("searches for text selected in the chat while Find is open", async () => {
   document.getSelection()?.setBaseAndExtent(text, 13, text, 19);
   fireEvent.keyDown(screen.getByText("Where is the harbor?"), { key: "F3", code: "F3" });
   expect(field).toHaveValue("harbor");
-  expect(await screen.findByText(/^[12] of 2$/)).toBeInTheDocument();
+  expect(await screen.findByText(/^[12]\/2$/)).toBeInTheDocument();
   document.getSelection()?.removeAllRanges();
 });
 
@@ -305,4 +318,103 @@ it("leaves F3 to the main panel when the side panel lacks focus", async () => {
   expect(screen.queryByRole("search")).toBeNull();
   fireEvent.keyDown(message, { key: "F3", code: "F3" });
   expect(await screen.findByRole("search")).toBeInTheDocument();
+});
+
+it("scrolls to a match found before the message is drawn", async () => {
+  stubElementSize();
+  // Make the newest messages fill the view so Chats draws older ones later.
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(10_000);
+  // With these sizes, Find scrolls to the row itself.
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+  const [turn] = recorded.timeline.turns;
+  const turns = Array.from({ length: 40 }, (_, index) => ({ ...turn, id: `turn-${index}` }));
+  const rows = turns.flatMap(({ id }, index) => [
+    {
+      id: `${id}:0`,
+      turnId: id,
+      kind: "message",
+      text: index === 0 ? "Where is the harbor?" : `Question ${index}`,
+      sentAt,
+    },
+    // The footnote bypasses the cache so Chats formats each reply on every draw.
+    {
+      id: `${id}:1`,
+      turnId: id,
+      kind: "reply-text",
+      text: `Answer ${index}[^1]\n\n${"- A **long** list with `code`\n".repeat(15)}`,
+    },
+  ]);
+  const searched = Promise.withResolvers<void>();
+  const drawn = Promise.withResolvers<void>();
+  let olderDrawn: boolean | null = null;
+  server.use(
+    http.get("/v1/nests/:nestId/chats/threads/:id/timeline", async () => {
+      await searched.promise;
+      return HttpResponse.json({ ...recorded.timeline, items: rows.toReversed(), turns });
+    }),
+    http.get("/v1/nests/:nestId/chats/threads/:id/search", async () => {
+      searched.resolve();
+      await drawn.promise;
+      const match = { itemId: "turn-0:0", turnId: "turn-0", place: 0, text: "harbor" };
+      return HttpResponse.json({ total: 1, matches: [{ ...match, start: 0, length: 6 }] });
+    }),
+  );
+  const row = (id: string) => document.querySelector(`[data-row-id="${id}"]`);
+  const watch = new MutationObserver(() => {
+    if (olderDrawn !== null || !row("turn-39:0")) return;
+    olderDrawn = row("turn-0:0") !== null;
+    drawn.resolve();
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  // Keep typing to delay drawing older messages until Find gets the result.
+  let typed = "";
+  const typing = setInterval(() => {
+    const field = document.querySelector("textarea");
+    if (!field) return;
+    typed += "a";
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      field,
+      typed,
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 5);
+  try {
+    renderNido(`/n/Personal-${compactId(demoAnswers.nest.id)}/chats/${chatId}`);
+    await waitFor(
+      () => expect(document.querySelector("[aria-busy=true]")).not.toBeNull(),
+      firstPage,
+    );
+    fireEvent.change(await openFind(), { target: { value: "harbor" } });
+    await screen.findByText("Match 1 of 1", {}, firstPage);
+    expect(olderDrawn).toBe(false);
+    await waitFor(() => expect(row("turn-0:0")).not.toBeNull());
+    expect(scrolled.mock.contexts).toContain(row("turn-0:0"));
+  } finally {
+    clearInterval(typing);
+    watch.disconnect();
+  }
+});
+
+it("keeps dictation running and Stop dictating visible when search opens on a phone", async () => {
+  const matchMedia = window.matchMedia.bind(window);
+  vi.stubGlobal("matchMedia", (query: string) =>
+    query === PHONE
+      ? Object.defineProperty(matchMedia(query), "matches", { value: true })
+      : matchMedia(query),
+  );
+  server.use(
+    http.get("/v1/chats/speech", () =>
+      HttpResponse.json({ supported: true, inUse: "sample-model", models: [] }),
+    ),
+    http.post("/v1/chats/speech/dictations", () =>
+      HttpResponse.json({ id: "0193a3f0-1c2b-7d4e-8f90-123456789abc" }),
+    ),
+    http.delete("/v1/chats/speech/dictations/:id", () => HttpResponse.json({ text: "", tail: "" })),
+  );
+  await openChat();
+  fireEvent.click(await screen.findByRole("button", { name: "Dictate" }));
+  const stop = await screen.findByRole("button", { name: "Stop dictating" });
+  await openFind();
+  expect(stop).toBeVisible();
+  expect(microphone.stop).not.toHaveBeenCalled();
 });

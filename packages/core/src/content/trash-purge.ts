@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { trashRetentionMs, type TrashRetention } from "../settings/setting-choices.js";
+import { forgetDeletedPages, type KnownMoves } from "./block-move/forget-deleted-pages.js";
 import {
   readTrashEntry,
   readTrashRows,
@@ -41,18 +42,26 @@ export async function purgeExpiredTrash(
   if ((await trashFolderState(fs, nestRoot)) !== "folder") return result;
   const now = (options.now ?? (() => new Date()))();
   const trashFolder = join(nestRoot, TRASH_RELATIVE_DIR);
+  const known: KnownMoves = new Map();
   for (const row of await readTrashRows(fs, trashFolder)) {
     const expiresAt = trashExpiresAt(row.trashedAt, options.retention);
     if (expiresAt === null || Date.parse(expiresAt) > now.getTime()) continue;
     try {
       const { record } = await readTrashEntry(fs, trashFolder, row.id);
-      const removed = await removeTrashEntry(fs, nestRoot, row.id, record, {
-        outcome: "expired",
-        endedAt: now.toISOString(),
-        restoredTo: null,
-        endedAuthority: null,
-        endedSender: null,
-      });
+      const removed = await removeTrashEntry(
+        fs,
+        nestRoot,
+        row.id,
+        record,
+        {
+          outcome: "expired",
+          endedAt: now.toISOString(),
+          restoredTo: null,
+          endedAuthority: null,
+          endedSender: null,
+        },
+        (item) => forgetDeletedPages(nestRoot, item, known),
+      );
       if (removed === "removed") result.deleted += 1;
     } catch {
       result.failed += 1;

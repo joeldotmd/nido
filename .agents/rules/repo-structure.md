@@ -125,7 +125,7 @@ Owns Nido business logic and domain behavior:
 - application services and workflows
 - storage, persistence, and filesystem abstractions
 - shared safety settings for all Git commands and the Git runner for version history in `src/git/`
-- version history settings and rules for which files each version includes in `src/versioning/`
+- version history in `src/versioning/`: its settings, the rules for which files each version includes, and the histories in the Home, which Core creates, opens, locks, and saves versions to
 - the action runner and associated input and answer schemas in `src/action-runs/`
 - stable shared contracts exposed to adapters
 

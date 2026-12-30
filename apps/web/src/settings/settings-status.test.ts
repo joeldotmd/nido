@@ -55,7 +55,7 @@ describe("settingsSaveBlock", () => {
 
   it("says when the API can't be reached, even with a last known snapshot", () => {
     expect(settingsSaveBlock({ connection: "offline", snapshot: okSnapshot })).toEqual({
-      reason: "The server couldn’t be reached.",
+      reason: "Unable to connect to the server.",
       brokenFile: false,
     });
   });

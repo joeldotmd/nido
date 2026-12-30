@@ -11,10 +11,11 @@ import { useOnScreenKeyboard, useOnScreenKeyboardTop } from "../on-screen-keyboa
  * here.
  *
  * Show a toast with `toast.add({ title })`. Adding again with the same `id` updates that toast in
- * place and starts its time again. With `timeout: 0` it stays until it's acted on or closed, so it
- * gets a close button. Use `type: "error"` for an error icon or `type: "done"` for a checkmark.
- * For `type: "choice"`, pass `data: { choices, onPoint }`. Each button has an outline so no choice
- * looks like the default. `onPoint` runs when the pointer or focus enters or leaves the toast.
+ * place and starts its time again. `actionProps` puts a button below the text on the right. Set
+ * `timeout: 0` to show a close button and keep the toast open until someone acts on it or closes it.
+ * Use `type: "error"` for an error icon or `type: "done"` for a checkmark. For `type: "choice"`,
+ * pass `data: { choices, onPoint }`. Each button has an outline so no choice looks like the
+ * default. `onPoint` runs when the pointer or focus enters or leaves the toast.
  */
 const toast = ToastPrimitive.createToastManager();
 
@@ -145,7 +146,11 @@ function ToastText() {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       {/* A toast's title is a line of text, not a heading. */}
-      <ToastPrimitive.Title render={<p />} data-slot="toast-title" />
+      <ToastPrimitive.Title
+        render={<p />}
+        data-slot="toast-title"
+        className="[&:not(:last-child):not(:has(+_*_[role=progressbar]))]:font-semibold"
+      />
       {/* A div, so it can hold a move's progress bar. */}
       <ToastPrimitive.Description
         render={<div />}
@@ -250,9 +255,9 @@ function ToastList({ edge, side }: { edge: Edge; side: Side }) {
               ))}
             </div>
           </ToastContent>
-        ) : shown.type === "error" || (shown.timeout === 0 && shown.actionProps) ? (
-          // Put the action below the text on the right for errors and for toasts that stay open.
-          // Only errors get the error icon.
+        ) : shown.type === "error" || shown.actionProps ? (
+          // Give the action its own row so it doesn’t take space away from the text. Errors use this
+          // layout even without an action.
           <ToastContent className="flex-col items-stretch gap-2.5">
             <div className="flex items-center gap-(--toast-gap)">
               {shown.type === "error" ? (
@@ -261,6 +266,8 @@ function ToastList({ edge, side }: { edge: Edge; side: Side }) {
                   size={20}
                   className="text-status-error-foreground mt-px self-start"
                 />
+              ) : shown.type === "done" ? (
+                <UiIcon icon="ui.status.done" size={16} />
               ) : null}
               <ToastText />
               {shown.timeout === 0 ? <ToastClose /> : null}
@@ -275,7 +282,6 @@ function ToastList({ edge, side }: { edge: Edge; side: Side }) {
           <ToastContent>
             {shown.type === "done" ? <UiIcon icon="ui.status.done" size={16} /> : null}
             <ToastText />
-            <ToastAction />
             {shown.timeout === 0 ? <ToastClose /> : null}
           </ToastContent>
         )}

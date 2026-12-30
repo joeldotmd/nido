@@ -51,12 +51,12 @@ describe("saveSettings", () => {
   it("says the API can't be reached when the request fails or the proxy has no API", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
     await expect(saveSettings({ "appearance.theme": "nido-dark" })).rejects.toThrow(
-      "The server couldn’t be reached. Your change may not have been saved.",
+      "Unable to connect to the server. Your change may not have been saved.",
     );
     vi.restoreAllMocks();
     respond(502);
     await expect(saveSettings({ "appearance.theme": "nido-dark" })).rejects.toThrow(
-      "The server couldn’t be reached. Your change may not have been saved.",
+      "Unable to connect to the server. Your change may not have been saved.",
     );
   });
 

@@ -86,8 +86,9 @@ export function CollectionMode({
   const issues = collection
     ? [
         ...(page.data?.metadata.issues ?? []).map(({ message }) => message),
-        ...collection.issues.map(viewNameQuoted),
-        ...(collection.collection?.issues ?? []).map(viewNameQuoted),
+        ...[...collection.issues, ...(collection.collection?.issues ?? [])]
+          .filter(({ viewOpens }) => !viewOpens)
+          .map(viewNameQuoted),
       ]
     : [];
   // Select the new tab immediately while its rows load.
@@ -138,8 +139,12 @@ export function CollectionMode({
                   >
                     {answer ? (
                       <CollectionTable
+                        // A new column being named is this view's.
+                        key={answer.view.name}
                         id={item.id}
                         path={item.path}
+                        title={item.title ?? item.name}
+                        writable={page.data?.writable === true}
                         run={answer}
                         scrollRef={scrollRef}
                       />

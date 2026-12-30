@@ -11,7 +11,13 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { isMacPlatform } from "../nido/use-show-hidden";
+import {
+  useFindAgainKeys,
+  useMatchAboveKeyboard,
+  useRoomForBar,
+  type QuickSearchState,
+} from "../nido/QuickSearch";
+import { roomAboveFooter } from "../nido/use-floating-footer";
 import { boxesOf, drawMarks, markRow, placeOf, type Mark } from "./match-marks";
 import { shownMatches, wordsAround, type ShownRow } from "./shown-matches";
 
@@ -39,6 +45,7 @@ export function useFindInChat({
   timelineRef,
   scrollRef,
   loadOlder,
+  drawRest,
   stay,
   inPanel,
 }: {
@@ -48,6 +55,8 @@ export function useFindInChat({
   timelineRef: RefObject<TimelineHandle | null>;
   scrollRef: RefObject<HTMLElement | null>;
   loadOlder(limit?: number): Promise<boolean>;
+  /** Draws the remaining loaded messages before Find scrolls to a match. */
+  drawRest(): void;
   /** Stops following the newest reply, so a match keeps its place while the reply grows. */
   stay(): void;
   /** Whether the chat is in a side panel. */
@@ -72,7 +81,7 @@ export function useFindInChat({
   useLayoutEffect(() => {
     items.current = timeline?.items ?? [];
   });
-  /** A new search, a move between matches, or closing Find cancels the pending request. */
+  /** A new search, a move between matches, or closing search cancels the pending request. */
   const running = useRef(new AbortController());
   const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const start = () => {
@@ -174,6 +183,7 @@ export function useFindInChat({
       setFailed(true);
       return;
     }
+    drawRest();
     const scroller = scrollRef.current;
     const rows = timelineRef.current;
     if (!scroller || !rows) return;
@@ -192,7 +202,7 @@ export function useFindInChat({
     const box = at && found && span ? boxesOf(at.row, found, span, { reveal: true })[0] : null;
     if (box) {
       const view = scroller.getBoundingClientRect();
-      scroller.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.height / 2);
+      scroller.scrollTop += (box.top + box.bottom) / 2 - (view.top + roomAboveFooter(scroller) / 2);
     } else rows.showRow(match.itemId);
     stay();
     paint();
@@ -300,7 +310,7 @@ export function useFindInChat({
     });
   };
 
-  /** Use the chat selection when Find opens if it fits on one line and is at most 100 characters. */
+  /** When search opens, use the selected text if it fits on one line and is at most 100 characters. */
   const openBar = useCallback(() => {
     const selection = document.getSelection();
     const scroller = scrollRef.current;
@@ -322,7 +332,7 @@ export function useFindInChat({
   const close = () => {
     start();
     clearTimeout(typing.current);
-    // Restore the phone title row and message box before moving focus back.
+    // Remove the bar before moving focus back.
     flushSync(() => {
       setOpen(false);
       setFound(null);
@@ -334,7 +344,7 @@ export function useFindInChat({
     if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
   };
 
-  // Include new rows when Find opens and search selected text when requested.
+  // Include new rows when search opens and search selected text when requested.
   const searchOnOpen = useEffectEvent(() => {
     if (query !== "") void search(query);
   });
@@ -411,51 +421,30 @@ export function useFindInChat({
     if (open) void recount();
   }, [open, progress]);
 
-  // Leave room for the bar above the first row and adjust the scroll to keep the text still.
-  useLayoutEffect(() => {
-    const scroller = scrollRef.current;
-    const bar = barRef.current;
-    if (!open || !scroller || !bar) return;
-    const room = bar.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
-    // With reduced motion, the 1ms transition delays the padding change by one frame.
-    // The text jumps if the chat scrolls before the padding changes.
-    scroller.style.transitionProperty = "none";
-    scroller.style.paddingTop = `${room}px`;
-    scroller.scrollTop += room;
-    return () => {
-      // Near the end of the chat, the browser can lower scrollTop when the padding shrinks.
-      // Use the original scrollTop so we don't subtract the bar's height twice.
-      const { scrollTop } = scroller;
-      scroller.style.paddingTop = "";
-      scroller.scrollTop = scrollTop - room;
-      scroller.style.transitionProperty = "";
-    };
-  }, [open, scrollRef]);
-
-  // Handle the code view's F3 and Ctrl/Cmd+G shortcuts anywhere in the chat.
-  const onKey = useEffectEvent((event: KeyboardEvent) => {
-    const page = scrollRef.current?.parentElement;
-    const { target } = event;
-    if (event.defaultPrevented || !(target instanceof Element)) return;
-    // The main panel handles shortcuts when the document body has focus.
-    if (target === document.body ? inPanel : !page?.contains(target)) return;
-    const [primary, other] = isMacPlatform()
-      ? [event.metaKey, event.ctrlKey]
-      : [event.ctrlKey, event.metaKey];
-    const again = event.code === "KeyG" && primary && !other && !event.altKey;
-    if (event.key !== "F3" && !again) return;
-    event.preventDefault();
-    if (open && query !== "") step(event.shiftKey);
-    else openBar();
+  useRoomForBar(open, barRef, () => scrollRef.current);
+  const [area, setArea] = useState<HTMLElement | null>(null);
+  useEffect(() => setArea(open ? scrollRef.current : null), [open, scrollRef]);
+  useMatchAboveKeyboard(area, fieldRef, () => {
+    const mark = layerRef.current?.querySelector('[data-find-match="current"]');
+    if (!mark) return;
+    mark.scrollIntoView({ block: "nearest" });
+    stay();
   });
-  useEffect(() => {
-    const listen = (event: KeyboardEvent) => onKey(event);
-    window.addEventListener("keydown", listen);
-    return () => window.removeEventListener("keydown", listen);
-  }, []);
+
+  useFindAgainKeys(
+    () => {
+      const scroller = scrollRef.current;
+      return [scroller?.closest("[data-workspace-page]") ?? scroller?.parentElement];
+    },
+    inPanel,
+    (previous) => {
+      if (open && query !== "") step(previous);
+      else openBar();
+    },
+  );
 
   const total = found?.total ?? 0;
-  const state: "typing" | "matches" | "none" | "failed" =
+  const state: QuickSearchState["state"] =
     query === ""
       ? "typing"
       : failed
@@ -474,10 +463,10 @@ export function useFindInChat({
     step,
     /** The search state determines which controls or message to show. */
     state,
-    count: state === "matches" ? `${current === null ? 0 : current + 1} of ${total}` : "",
+    current: current === null ? 0 : current + 1,
+    total,
     retry: () => step(steppedBack.current),
     around: found !== null && !failed ? around : "",
-    canFind: total > 0,
     fieldRef,
     barRef,
     layerRef,

@@ -2,10 +2,14 @@ import { rowMatches, timelineFromWindow, type ChatsHost } from "@nido/chats/clie
 import { isTimelineWindow } from "@nido/chats/contract/guards";
 import { ChatView, type TimelineHandle } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
+import { fakeKeyboard } from "../../../.storybook/fake-keyboard";
 import answers from "@/demo/chats-answers.json";
-import { ChatFindBar, ChatFindField, ChatFindSteps, ChatMenu } from "./ChatFind";
+import { QuickSearch, QuickSearchSlots } from "../nido/QuickSearch";
+import { useFloatingFooter } from "../nido/use-floating-footer";
+import { ChatMenu } from "./ChatFind";
+import { useBottomStaysPut } from "./use-bottom-stays-put";
 import { useFindInChat } from "./use-find-in-chat";
 import { useFollowReply } from "./use-follow-reply";
 
@@ -53,7 +57,7 @@ const host: ChatsHost = {
   follow: () => ({ close: () => {} }),
 };
 
-/** Find opens automatically on desktop. On a phone, open it from More actions. */
+/** These stories start with search open on desktop. On phones, choose Search in More actions. */
 function ChatWithFind({
   phone = false,
   fillsWindow = false,
@@ -66,6 +70,9 @@ function ChatWithFind({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
+  useFloatingFooter(scrollRef, footerRef, { enabled: true, shown: phone });
+  useBottomStaysPut(scrollRef, true);
   const { stay } = useFollowReply(scrollRef, { ready: follows, returning: false });
   const find = useFindInChat({
     host,
@@ -74,6 +81,7 @@ function ChatWithFind({
     timelineRef,
     scrollRef,
     loadOlder: async () => false,
+    drawRest: () => {},
     stay,
     inPanel: false,
   });
@@ -81,25 +89,34 @@ function ChatWithFind({
   useEffect(() => {
     if (!phone) openBar();
   }, [phone, openBar]);
+  const [top, setTop] = useState<HTMLElement | null>(null);
   return (
     <div className={`flex flex-col ${fillsWindow ? "fixed inset-0" : "h-[480px]"}`}>
-      {phone && find.open ? <ChatFindField find={find} /> : null}
       {phone ? (
-        <div className={find.open ? "hidden" : "flex justify-end p-2"}>
+        <div className="flex justify-end p-2">
           <ChatMenu onFind={openBar} />
         </div>
-      ) : (
-        <ChatFindBar find={find} />
-      )}
-      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-auto">
-        <div ref={find.layerRef} aria-hidden className="pointer-events-none relative h-0" />
-        <ChatView ref={timelineRef} items={timeline.items} agentName={() => "Fake agent"} />
-      </div>
-      {phone && find.open ? (
-        <div className="px-4 pt-1 pb-4">
-          <ChatFindSteps find={find} />
-        </div>
       ) : null}
+      <div ref={setTop} />
+      <QuickSearchSlots value={{ top: phone ? top : null, over: null }}>
+        <QuickSearch search={find} />
+      </QuickSearchSlots>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          className="min-h-0 flex-1 [scroll-padding-bottom:max(var(--footer-height,0px),var(--keyboard-cover,0px))] overflow-auto"
+        >
+          <div ref={find.layerRef} aria-hidden className="pointer-events-none relative h-0" />
+          <ChatView ref={timelineRef} items={timeline.items} agentName={() => "Fake agent"} />
+          <div
+            data-footer-space=""
+            className="h-[max(var(--footer-height,0px),var(--keyboard-cover,0px))]"
+          />
+        </div>
+        <div ref={footerRef} className="absolute inset-x-0 bottom-0">
+          {phone ? <div className="bg-canvas border-t p-4">Message box</div> : null}
+        </div>
+      </div>
     </div>
   );
 }
@@ -112,7 +129,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Find highlights the current match in amber and the others in blue. It searches the text you see, including link labels. On a phone, the search field replaces the chat title row, and the count and arrows replace the message box.",
+          "Chat search finds visible text, including link labels. The current match is amber and the others are blue. On a phone, the search bar sits below the chat title row and the message box stays in place.",
       },
     },
   },
@@ -146,7 +163,7 @@ export const Matches: Story = {
   },
 };
 
-/** After Find closes at the end of a chat, new lines of the reply still scroll into view. */
+/** If you close search at the end of a chat, new lines of the reply still scroll into view. */
 export const ClosedAtEnd: Story = {
   args: { follows: true },
   play: async ({ canvasElement }) => {
@@ -163,19 +180,19 @@ export const ClosedAtEnd: Story = {
     await expect(fromEnd()).toBeLessThanOrEqual(1);
     const line = document.createElement("div");
     line.style.height = "200px";
-    scroller.lastElementChild!.append(line);
+    scroller.querySelector("[data-footer-space]")!.previousElementSibling!.append(line);
     await frames();
     await expect(fromEnd()).toBeLessThanOrEqual(1);
   },
 };
 
-/** When nothing matches, “No results.” replaces the count and arrows. */
+/** When nothing matches, the count is a red 0/0 and the arrows are disabled. */
 export const NoResults: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.type(await canvas.findByRole("textbox", { name: "Search text" }), "zebra");
-    await waitFor(() => expect(canvas.getAllByText("No results.")).toHaveLength(2));
-    await expect(canvas.queryByRole("button", { name: "Find next" })).toBeNull();
+    await expect(await canvas.findByText("0/0")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Find next" })).toBeDisabled();
   },
 };
 
@@ -190,7 +207,7 @@ export const Failed: Story = {
   },
 };
 
-/** The field and buttons are at least 44px wide and tall. Closing Find returns focus to More actions. */
+/** The field and buttons are at least 44px wide and tall. Closing search returns focus to More actions. */
 export const Phone: Story = {
   args: { phone: true },
   globals: { viewport: { value: "phone" } },
@@ -198,14 +215,17 @@ export const Phone: Story = {
     const canvas = within(canvasElement);
     const more = canvas.getByRole("button", { name: "More actions" });
     await userEvent.click(more);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Find" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Search" }));
     const field = await canvas.findByRole("textbox", { name: "Search text" });
     await waitFor(() => expect(field).toHaveFocus());
     await userEvent.type(field, "sign-in");
-    const count = await canvas.findByText(/^\d+ of \d+$/);
-    await expect(count.getBoundingClientRect().top).toBeGreaterThan(
-      field.getBoundingClientRect().bottom,
-    );
+    const count = await canvas.findByText(/^\d+\/\d+$/);
+    // The bar spans the screen below the title row. The message box stays visible.
+    const bar = canvas.getByRole("search").getBoundingClientRect();
+    await expect(bar.width).toBe(canvasElement.querySelector(".flex-col")!.clientWidth);
+    await expect(bar.top).toBeGreaterThanOrEqual(more.getBoundingClientRect().bottom);
+    await expect(canvas.getByText("Message box")).toBeVisible();
+    const width = field.offsetWidth;
     const before = count.textContent;
     await userEvent.click(canvas.getByRole("button", { name: "Find next" }));
     await waitFor(() => expect(count).not.toHaveTextContent(before ?? ""));
@@ -216,6 +236,13 @@ export const Phone: Story = {
       ),
     ];
     await expect(targets()).toHaveLength(4);
+    // Long text scrolls inside the field, which keeps its width.
+    await userEvent.clear(field);
+    await expect(field.offsetWidth).toBe(width);
+    await userEvent.type(field, "a search text longer than the field");
+    await canvas.findByText("0/0");
+    await expect(field.offsetWidth).toBe(width);
+    await expect(field.scrollWidth).toBeGreaterThan(width);
     const big = (target: HTMLElement) => Math.min(target.offsetWidth, target.offsetHeight) >= 44;
     await expect(targets().every(big)).toBe(true);
     await userEvent.clear(field);
@@ -228,7 +255,7 @@ export const Phone: Story = {
   },
 };
 
-/** On phones, Try again gets focus when Find previous fails. Escape closes Find. */
+/** On phones, Try again gets focus when Find previous fails. Escape closes search. */
 export const PhoneStepFailed: Story = {
   args: { phone: true },
   globals: { viewport: { value: "phone" } },
@@ -236,9 +263,9 @@ export const PhoneStepFailed: Story = {
     const canvas = within(canvasElement);
     const more = canvas.getByRole("button", { name: "More actions" });
     await userEvent.click(more);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Find" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Search" }));
     await userEvent.type(await canvas.findByRole("textbox", { name: "Search text" }), "sign");
-    await canvas.findByText("1 of 201");
+    await canvas.findByText("1/201");
     await userEvent.click(canvas.getByRole("button", { name: "Find previous" }));
     const again = await canvas.findByRole("button", { name: "Try again" });
     await waitFor(() => expect(again).toHaveFocus());
@@ -247,50 +274,82 @@ export const PhoneStepFailed: Story = {
   },
 };
 
-const keyboardHeight = 300;
-let fakeViewport = Object.assign(new EventTarget(), { height: 0, scale: 1, offsetTop: 0 });
+const keyboard = fakeKeyboard();
 
-/** Simulate an open phone keyboard by shrinking the visual viewport. */
-function openFakeKeyboard() {
-  const real = Object.getOwnPropertyDescriptor(window, "visualViewport");
-  fakeViewport = Object.assign(new EventTarget(), {
-    height: window.innerHeight - keyboardHeight,
-    scale: 1,
-    offsetTop: 0,
-  });
-  Object.defineProperty(window, "visualViewport", { value: fakeViewport, configurable: true });
-  return () => {
-    if (real) Object.defineProperty(window, "visualViewport", real);
-    else Reflect.deleteProperty(window, "visualViewport");
-  };
-}
-
-/** The match count, arrows, and current match stay visible while the keyboard is open. */
+/** The current match stays between the search bar and the keyboard. */
 export const PhoneKeyboard: Story = {
   args: { phone: true, fillsWindow: true },
   globals: { viewport: { value: "phone" } },
   parameters: { docs: { story: { inline: false, height: "700px" } } },
-  beforeEach: openFakeKeyboard,
+  beforeEach: keyboard.fake,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Find" }));
-    // Recheck the height because Storybook can resize the window after the story starts.
-    fakeViewport.height = window.innerHeight - keyboardHeight;
-    fakeViewport.dispatchEvent(new Event("resize"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Search" }));
+    keyboard.open();
     await userEvent.type(await canvas.findByRole("textbox", { name: "Search text" }), "sign-in");
-    const steps = canvas.getByRole("group", { name: "Matches" });
-    const bottom = () => steps.getBoundingClientRect().bottom;
-    await waitFor(() => expect(marks(canvasElement, "current").length).toBeGreaterThan(0));
-    await userEvent.click(canvas.getByRole("button", { name: "Find next" }));
-    await waitFor(() => {
+    const inView = () => {
       const mark = marks(canvasElement, "current")[0]!.getBoundingClientRect();
-      expect(mark.top).toBeGreaterThan(0);
-      expect(mark.bottom).toBeLessThan(steps.getBoundingClientRect().top);
-    });
-    await expect(bottom()).toBeLessThanOrEqual(fakeViewport.height);
-    fakeViewport.height = window.innerHeight;
-    fakeViewport.dispatchEvent(new Event("resize"));
-    await waitFor(() => expect(bottom()).toBeGreaterThan(window.innerHeight - keyboardHeight));
+      expect(mark.top).toBeGreaterThan(canvas.getByRole("search").getBoundingClientRect().bottom);
+      expect(mark.bottom).toBeLessThan(keyboard.top());
+    };
+    await waitFor(() => expect(marks(canvasElement, "current").length).toBeGreaterThan(0));
+    for (const _ of matchesOf("sign-in")) {
+      await userEvent.type(canvas.getByRole("textbox", { name: "Search text" }), "{Enter}");
+      await waitFor(inView);
+    }
+    // Reopen the keyboard with a match already selected.
+    keyboard.close();
+    await userEvent.click(canvas.getByRole("button", { name: "Find next" }));
+    await userEvent.click(canvas.getByRole("textbox", { name: "Search text" }));
+    keyboard.open();
+    await waitFor(inView);
+
+    // Simulate dictating a message and then sending it while the keyboard covers the box.
+    const messageBox = canvas.getByText("Message box");
+    const { scrollTop } = canvasElement.querySelector(".overflow-auto")!;
+    for (const height of [100, 290, 60]) {
+      messageBox.style.height = `${height}px`;
+      await new Promise((done) => setTimeout(done, 100));
+      inView();
+      await expect(canvasElement.querySelector(".overflow-auto")!.scrollTop).toBe(scrollTop);
+    }
+    // Once the box is shorter than the keyboard, the keyboard sets the gap below the last message.
+    keyboard.close();
+    messageBox.style.height = "400px";
+    keyboard.open();
+    messageBox.style.height = "60px";
+    await waitFor(() =>
+      expect(canvasElement.querySelector<HTMLElement>("[data-footer-space]")!.offsetHeight).toBe(
+        300,
+      ),
+    );
+  },
+};
+
+/** If you scroll past a match, a growing message box won't take you back to it. */
+export const ReadOnWithSearchOpen: Story = {
+  args: { phone: true, fillsWindow: true },
+  globals: { viewport: { value: "phone" } },
+  parameters: { docs: { story: { inline: false, height: "700px" } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Search" }));
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Search text" }), "sign-in");
+    await waitFor(() => expect(marks(canvasElement, "current").length).toBeGreaterThan(0));
+    const chat = canvasElement.querySelector(".overflow-auto")!;
+    const mark = marks(canvasElement, "current")[0]!;
+    // Scroll just past the match.
+    chat.scrollTop += mark.getBoundingClientRect().bottom - chat.getBoundingClientRect().top + 20;
+    const { scrollTop } = chat;
+    await expect(scrollTop).toBeGreaterThan(0);
+    const box = canvas.getByText("Message box");
+    const grown = 120 - box.offsetHeight;
+    box.style.height = "120px";
+    await new Promise((done) => setTimeout(done, 300));
+    await expect(marks(canvasElement, "current").length).toBeGreaterThan(0);
+    // The line right above the box stays there.
+    await expect(Math.abs(chat.scrollTop - scrollTop - grown)).toBeLessThanOrEqual(1);
   },
 };

@@ -14,7 +14,7 @@ import {
 import { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ignoreHeldEnter } from "../collection/held-enter";
-import { openKeyboardMenuUnder } from "../ItemContextMenu";
+import { openKeyboardMenuUnder, openMenuUnder } from "../ItemContextMenu";
 import { useMediaQuery } from "../use-media-query";
 import { kindRows, MenuSections, type MenuRow, type MenuSection } from "./menu-sections";
 import { MenuPanel } from "./MenuPanel";
@@ -33,8 +33,8 @@ const LABEL =
   "text-muted-foreground rounded-choice-preview -ml-2 flex min-h-8.5 w-[calc(100%+0.5rem)] min-w-0 items-center gap-2 px-2 py-1.5 text-left leading-5 font-medium max-sm:min-h-10 sm:w-full";
 
 /**
- * A property's name and its type's icon. A right-click, a long press, or Enter on it opens its menu:
- * Rename, Type and Delete. On a phone the menu is a panel.
+ * A property's name and its type's icon. A click, a right-click, a long press, or Enter opens its
+ * menu: Rename, Type, and Delete property. On a phone the menu is a panel.
  */
 export function PropertyLabel({
   field: { name, definition },
@@ -55,6 +55,11 @@ export function PropertyLabel({
 }) {
   const phone = useMediaQuery(PHONE);
   const [panel, setPanel] = useState(false);
+  const [open, setOpen] = useState(false);
+  // A press on the name of an open menu closes it before the press gets here, so the click after it
+  // must not open it again.
+  const closing = useRef(false);
+  const closedByPress = useRef(false);
   const label = useRef<HTMLButtonElement>(null);
   // Rename opens a field in the label's place, which has the focus as the menu closes.
   const renames = useRef(false);
@@ -82,6 +87,7 @@ export function PropertyLabel({
         {
           label: "Type",
           icon: "ui.property.change-kind",
+          detail: definition ? PROPERTY_KINDS[definition.type].label : undefined,
           rows: kindRows(onChangeKind, definition?.type),
         },
       ],
@@ -100,7 +106,16 @@ export function PropertyLabel({
   ];
   return (
     <>
-      <ContextMenu>
+      <ContextMenu
+        onOpenChange={(now) => {
+          setOpen(now);
+          if (now) return;
+          closing.current = true;
+          setTimeout(() => {
+            closing.current = false;
+          });
+        }}
+      >
         <ContextMenuTrigger
           asChild
           onContextMenu={(event) => {
@@ -118,22 +133,19 @@ export function PropertyLabel({
             aria-haspopup="menu"
             className={cn(
               LABEL,
-              "data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:ring-ring cursor-default outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset",
+              "data-popup-open:bg-accent data-popup-open:text-foreground hover:text-foreground focus-visible:ring-ring cursor-default outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset",
               panel && "bg-accent text-foreground",
             )}
             onKeyDown={ignoreHeldEnter}
-            // Enter or Space, not a press.
-            onClick={({ detail, currentTarget }) => {
-              if (detail !== 0) return;
-              const { left, bottom } = currentTarget.getBoundingClientRect();
-              currentTarget.dispatchEvent(
-                new MouseEvent("contextmenu", {
-                  bubbles: true,
-                  cancelable: true,
-                  clientX: left,
-                  clientY: bottom,
-                }),
-              );
+            onPointerDown={() => {
+              closedByPress.current = open || closing.current;
+            }}
+            onClick={({ currentTarget, detail }) => {
+              // Enter and Space click with a detail of 0. A press before them may not have ended in
+              // a click.
+              const closed = detail > 0 && closedByPress.current;
+              if (!open && !closed) openMenuUnder(currentTarget);
+              closedByPress.current = false;
             }}
           >
             {content}

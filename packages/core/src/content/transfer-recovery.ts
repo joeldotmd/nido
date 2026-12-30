@@ -5,6 +5,7 @@ import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { isNidoTempName, nidoTempName } from "../filesystem/nest-exclusions.js";
 import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { isValidUuidv7 } from "../utils/id.js";
+import { isChangeRunning } from "./change-runner.js";
 import { copiedPagePaths, writeCopiedPages } from "./copied-pages.js";
 import { requireTransferFs, type ExecutableTransferFileSystem } from "./transfer-filesystem.js";
 import {
@@ -18,12 +19,7 @@ import {
   linkEditedSourcePaths,
   updateTransferLinks,
 } from "./transfer-links.js";
-import {
-  claimTransfer,
-  isTransferRunning,
-  lockRecovery,
-  releaseTransfer,
-} from "./transfer-runner.js";
+import { claimTransfer, lockRecovery, releaseTransfer } from "./transfer-runner.js";
 import { absoluteFromSnapshot, verifySnapshotAt } from "./transfer-snapshot.js";
 import {
   TransferRecordError,
@@ -35,6 +31,7 @@ import {
   removeTransferTransaction,
   transactionRelativePath,
   tryWriteTransferAudit,
+  writeTransferSourceRecord,
 } from "./transfer-state.js";
 import type { UnfinishedTransfer, UnreadableTransfer } from "./move-review.js";
 import type {
@@ -96,7 +93,7 @@ export async function listUnfinishedTransfers(
       // it has finished.
       const tx = await peekTransferTransaction(fs, root, id);
       if (!tx) continue;
-      const running = await isTransferRunning(tx);
+      const running = await isChangeRunning(tx);
       // A transfer can finish between reading its record and checking who’s running it.
       // If the record is gone, there’s nothing left to finish.
       if (!running && !(await peekTransferTransaction(fs, root, id))) continue;
@@ -113,6 +110,10 @@ export async function listUnfinishedTransfers(
   transfers.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   return { transfers, unreadable };
 }
+
+/** The line clients show for each file in a result's `keptPaths`. */
+export const keptPathText = (path: string) =>
+  `Kept \`${path}\` because its original was changed or moved.`;
 
 export async function recoverContentTransfer(
   nestRootPath: string,
@@ -135,7 +136,7 @@ export async function recoverContentTransfer(
       throw noTransfer;
     }
     const tx = await loadRecord(fs, nestRootPath, id);
-    if (await isTransferRunning(tx)) {
+    if (await isChangeRunning(tx)) {
       throw new Error(`Unable to recover "${id}": it's still running.`);
     }
     return await recoverClaimed(fs, tx, now);
@@ -182,6 +183,8 @@ async function recoverClaimed(
   await claimTransfer(tx);
   try {
     await checkpointTransfer(fs, tx, now);
+    // Recovery can finish without updating the source record if the Nest is gone.
+    await writeTransferSourceRecord(fs, tx, "interrupted", true, now).catch(() => undefined);
     return await recoverTransfer(fs, tx, transactionPath, targetAbsolute, sourceAbsolute, now);
   } finally {
     await releaseTransfer(fs, tx, now);
@@ -267,8 +270,8 @@ async function recoverTransfer(
     if (await inspectPathChain(fs, tx.targetRootPath, tx.targetPath)) {
       throw new Error("Unable to verify the transfer destination during recovery");
     }
-    // Rolling back a partial copy leaves the source untouched. A move no longer needs the source
-    // once it starts updating links.
+    // Rollback checks each source path as it reads the file. A move no longer needs the
+    // source once it starts updating links.
     const usesSource =
       tx.stage !== "copying" &&
       (tx.operation === "copy" || (tx.stage !== "updating-links" && tx.stage !== "finalizing"));
@@ -280,7 +283,8 @@ async function recoverTransfer(
       );
     }
     if (tx.stage === "copying") {
-      const rollback = await rollbackCreatedTarget(fs, tx);
+      // Someone may have moved the only copy back to the destination after the transfer stopped.
+      const rollback = await rollbackCreatedTarget(fs, tx, { keepOnlyCopies: true });
       if (!rollback.complete) {
         await tryWriteTransferAudit(fs, tx, "interrupted", true, now);
         return {
@@ -291,7 +295,9 @@ async function recoverTransfer(
           transactionPath,
         };
       }
-      const audited = await tryWriteTransferAudit(fs, tx, "rolled-back", true, now);
+      const targetPath = unfinishedTransfer(tx, tx.id).targetPath;
+      const keptPaths = rollback.kept.map((path) => posix.join(targetPath, path));
+      const audited = await tryWriteTransferAudit(fs, tx, "rolled-back", true, now, keptPaths);
       if (!audited) {
         return {
           status: "interrupted",
@@ -307,6 +313,7 @@ async function recoverTransfer(
         id: tx.id,
         message: "Interrupted transfer rolled back safely",
         recovery: "rolled-back",
+        ...(keptPaths.length > 0 && { keptPaths }),
         transactionPath: null,
       };
     }

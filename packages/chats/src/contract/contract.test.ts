@@ -8,6 +8,7 @@ import {
   SpeechInstallEventSchema,
   AgentListAnswerSchema,
   AgentOptionsAnswerSchema,
+  FavoritesAnswerSchema,
   ChangeThreadBodySchema,
   type ChatsEvent,
   ChatsEventSchema,
@@ -41,6 +42,7 @@ import {
 import {
   isAgentInstallAnswer,
   isAgentOptionsAnswer,
+  isFavoritesAnswer,
   isSpeechAnswer,
   isSpeechInstallEvent,
   isAgentInstallEvent,
@@ -383,6 +385,12 @@ const cases: Case[] = [
     guard: isAgentOptionsAnswer,
   },
   {
+    name: "favorites answer",
+    schema: FavoritesAnswerSchema,
+    value: { favorites: [{ agent: "claude-code", model: "opus", effort: "high" }] },
+    guard: isFavoritesAnswer,
+  },
+  {
     name: "speech answer",
     schema: SpeechAnswerSchema,
     value: {
@@ -391,12 +399,16 @@ const cases: Case[] = [
       models: [
         {
           id: "sample-model",
-          name: "Sample",
+          name: "Sample 1.0",
+          shortName: "Sample",
           maker: "Sample",
           license: "MIT",
           credit: null,
           downloadBytes: 0,
           installedBytes: 720_000_000,
+          memoryBytes: 830_000_000,
+          wordErrorRate: 6.3,
+          speed: { kind: "live", sentenceMs: 600 },
           languages: ["English"],
           state: "installed",
         },
@@ -426,6 +438,12 @@ const cases: Case[] = [
       type: "install-ended",
       end: { kind: "failed", reason: "integrity" },
     },
+    guard: isSpeechInstallEvent,
+  },
+  {
+    name: "speech model in use",
+    schema: SpeechInstallEventSchema,
+    value: { type: "in-use", modelId: "sample-model" },
     guard: isSpeechInstallEvent,
   },
   {

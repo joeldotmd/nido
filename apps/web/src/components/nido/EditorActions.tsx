@@ -225,6 +225,7 @@ export function EditorActions({
           item={item}
           viewHiddenFiles={mode === "contents"}
           sourceRows={mode === "source"}
+          searchRow
           renamePlace="breadcrumb"
           link={link}
           // The menu opens outside the bar, where its container query can't reach, so it asks the

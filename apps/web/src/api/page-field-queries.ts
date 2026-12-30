@@ -20,7 +20,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { parentPath } from "@/lib/nest-path";
-import { apiGetLabelled, apiSend } from "./api-client";
+import { ApiError, apiGetLabelled, apiSend } from "./api-client";
 import { isString, type Guard } from "./api-guards";
 import { keepReadings, nestPath, readItems } from "./content-queries";
 import { seenField, type SeenPath } from "./readings";
@@ -63,7 +63,8 @@ export function isFieldIssue(value: unknown): value is FieldIssue {
     isRecord(value) &&
     isOneOf(["field", "view"], value.kind) &&
     isStringOrNull(value.name) &&
-    isString(value.message)
+    isString(value.message) &&
+    isOneOf([true, undefined], value.viewOpens)
   );
 }
 
@@ -216,10 +217,26 @@ export const MOST_REQUESTS = 3;
 /** The statuses whose body is an answer: the asks and Core's refusals. */
 const ANSWERS = [403, 409, 422];
 
+/** The server failed without a reason, so what it was sent may have been saved. */
+export const isUnexplained = (error: unknown): error is ApiError =>
+  error instanceof ApiError &&
+  error.kind === "server" &&
+  (error.code === null || error.code === "internal-error");
+
+/** A change was sent, and whether it was saved is unknown. */
+export class ResultUnknownError extends ApiError {
+  override name = "ResultUnknownError";
+
+  constructor({ kind, status, details, message }: ApiError) {
+    super(kind, status, details, message);
+  }
+}
+
 /**
  * Sends `body` to `route` from `start`. When the file changed since, it's sent again with the text
  * it was read at, if `start` has it; a file that kept changing while it was written is tried again.
  * Any other answer, a refusal included, is the result. `onAnswer` gets the answer of each try.
+ * Throws `ResultUnknownError` when the server fails without a reason.
  */
 export async function sendFromStart<Answer extends { status: string }>(
   route: string,
@@ -236,7 +253,11 @@ export async function sendFromStart<Answer extends { status: string }>(
   };
   let sent = start.saveAnyway === true ? { ...first, saveAnyway: true } : first;
   for (let tries = 1; ; tries += 1) {
-    const answer = await apiSend("POST", route, sent, guard, { answers: ANSWERS });
+    const answer = await apiSend("POST", route, sent, guard, { answers: ANSWERS }).catch(
+      (error: unknown) => {
+        throw isUnexplained(error) ? new ResultUnknownError(error) : error;
+      },
+    );
     onAnswer?.(answer);
     const { text } = start;
     if (tries >= MOST_REQUESTS) return answer;

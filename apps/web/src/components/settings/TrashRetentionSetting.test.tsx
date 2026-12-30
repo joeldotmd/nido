@@ -139,13 +139,13 @@ describe("TrashRetentionSetting", () => {
     renderRow("30-days");
     vi.spyOn(settingsApi, "saveSettings").mockRejectedValue(
       new settingsApi.SettingsSaveError(
-        "The server couldn’t be reached. Your change may not have been saved.",
+        "Unable to connect to the server. Your change may not have been saved.",
       ),
     );
     choose("Time in trash", "90 days");
     expect(
       await screen.findByText(
-        "The server couldn’t be reached. Your change may not have been saved.",
+        "Unable to connect to the server. Your change may not have been saved.",
       ),
     ).toBeInTheDocument();
   });
