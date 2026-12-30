@@ -72,6 +72,11 @@ export class UploadIncompleteError extends Error {
   constructor(
     readonly items: UploadedItem[],
     readonly failed: UploadFailedItem[],
+    /**
+     * The change ID for the items saved before the upload stopped, or `null` if no change was
+     * recorded.
+     */
+    readonly changeId: string | null = null,
   ) {
     const landed = items.filter((item) => item.outcome !== "cancelled").length;
     const names = failed.map((item) => `“${item.name}”`).join(", ");

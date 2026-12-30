@@ -8,6 +8,7 @@ import {
   incomplete,
   nameList,
   uploaded,
+  uploadedReplacing,
   uploadError,
   uploading,
 } from "./upload-sentences";
@@ -27,6 +28,30 @@ describe("upload sentences", () => {
   it("names one item and counts several", () => {
     expect(uploading(["report.pdf"], "Docs")).toBe("Uploading “report.pdf” to “Docs”…");
     expect(uploaded(["a", "b", "c"], "Docs")).toBe("Uploaded 3 items to “Docs”");
+  });
+
+  it("counts replacements separately from uploaded items and describes what Undo restores", () => {
+    const replacedOne = {
+      name: "budget.xlsx",
+      path: "inbox/budget.xlsx",
+      outcome: "replaced",
+    } as const;
+    const created = { name: "new.txt", path: "inbox/new.txt", outcome: "created" } as const;
+    const merged = { name: "photos", path: "inbox/photos", outcome: "merged" } as const;
+    expect(uploadedReplacing([replacedOne], ["inbox/budget.xlsx"], "inbox")).toEqual({
+      text: "Uploaded “budget.xlsx” to “inbox”. The old one is in the trash.",
+      undoneText: "Restored `inbox/budget.xlsx`",
+    });
+    expect(uploadedReplacing([replacedOne, created], ["inbox/budget.xlsx"], "inbox")).toEqual({
+      text: "Uploaded 2 items to “inbox”. The replaced item is in the trash.",
+      undoneText: "Restored `inbox/budget.xlsx`. Everything from this upload is in the trash.",
+    });
+    expect(
+      uploadedReplacing([merged], ["inbox/photos/a.png", "inbox/photos/b.png"], "inbox"),
+    ).toEqual({
+      text: "Uploaded “photos” to “inbox”. The 2 replaced items are in the trash.",
+      undoneText: "Restored 2 items in “inbox”. Everything from this upload is in the trash.",
+    });
   });
 
   it("says what didn't land and why, one sentence per reason", () => {

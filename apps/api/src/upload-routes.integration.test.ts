@@ -107,6 +107,8 @@ describe("POST uploads", () => {
         { name: "trip", path: "inbox/drop/trip", outcome: "created" },
         { name: "notes.txt", path: "inbox/drop/notes.txt", outcome: "created" },
       ],
+      changeId: expect.any(String),
+      replaced: [],
     });
     expect(await read("inbox/drop/notes.txt")).toBe("notes");
     expect(await read("inbox/drop/trip/day1/beach.png")).toBe("beach");
@@ -198,10 +200,13 @@ describe("POST uploads", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json<unknown>()).toEqual({
       items: [{ name: "photos", path: "inbox/drop/photos", outcome: "merged" }],
+      changeId: expect.any(String),
+      replaced: ["inbox/drop/photos/old.png"],
     });
     expect(await namesIn("inbox/drop/photos")).toEqual(["new.png", "old.png"]);
     expect(await read("inbox/drop/photos/old.png")).toBe("newer");
     const [name] = await namesIn(".nido/audit/uploads");
+    expect(name).toBe(`${response.json<{ changeId: string }>().changeId}.json`);
     expect(JSON.parse(await read(`.nido/audit/uploads/${name}`))).toMatchObject({
       authority: "local-api",
       folder: "inbox/drop",

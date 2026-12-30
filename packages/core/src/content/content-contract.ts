@@ -276,7 +276,19 @@ export type UploadedItem = {
   outcome: UploadOutcome;
 };
 
-export type UploadResult = { items: UploadedItem[] };
+export type UploadResult = {
+  items: UploadedItem[];
+  /**
+   * The change ID used to undo this upload. It’s `null` if nothing was saved or if a plain upload
+   * succeeded without a change record.
+   */
+  changeId: string | null;
+  /**
+   * Replace and Merge move these items to trash. Undo restores them at the listed paths, relative
+   * to the Nest root.
+   */
+  replaced: string[];
+};
 
 /**
  * One item in a Nest's trash, as the trash list shows it. An entry whose record can't be read is
@@ -365,7 +377,14 @@ export type UploadFailedItem = {
  * was cancelled), `failed` what didn't. An item the upload never got to read is in neither list;
  * it didn't land either.
  */
-export type UploadIncomplete = { items: UploadedItem[]; failed: UploadFailedItem[] };
+export type UploadIncomplete = {
+  items: UploadedItem[];
+  failed: UploadFailedItem[];
+  /**
+   * The change ID for the part of the upload that succeeded. Omit it if no change was recorded.
+   */
+  changeId?: string;
+};
 
 /** The source size limits, in bytes, from `source.warnAboveMB` and `source.downloadOnlyAboveMB`. */
 export type TextLimits = { warnAboveBytes: number; downloadOnlyAboveBytes: number };

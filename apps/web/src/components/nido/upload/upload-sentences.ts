@@ -2,6 +2,7 @@ import { ApiError, INVALID_REQUEST } from "@/api/api-client";
 import { baseName, parentPath } from "@/lib/nest-path";
 import type {
   UploadClash,
+  UploadedItem,
   UploadFailedItem,
   UploadItem,
   UploadRefusal,
@@ -83,6 +84,33 @@ export const uploading = (names: readonly string[], folderName: string) =>
 /** "Uploaded “report.pdf” to “Docs”", or "Uploaded 5 items to “Docs”". */
 export const uploaded = (names: readonly string[], folderName: string) =>
   `Uploaded ${what(names)} to ${quoted(folderName)}`;
+
+/**
+ * Undo restores the originals and moves everything added by the upload to trash. Mention both
+ * effects unless the upload simply replaced one item. A merged folder can contain several
+ * replacements.
+ */
+export function uploadedReplacing(
+  landed: readonly UploadedItem[],
+  replaced: readonly string[],
+  folderName: string,
+): { text: string; undoneText: string } {
+  const text = uploaded(
+    landed.map((item) => item.name),
+    folderName,
+  );
+  const [only] = replaced;
+  const one = replaced.length === 1 && only !== undefined;
+  if (one && landed.length === 1 && landed[0]?.outcome === "replaced") {
+    return { text: `${text}. The old one is in the trash.`, undoneText: `Restored \`${only}\`` };
+  }
+  const old = one ? "replaced item is" : `${replaced.length} replaced items are`;
+  const back = one ? `\`${only}\`` : `${items(replaced.length)} in ${quoted(folderName)}`;
+  return {
+    text: `${text}. The ${old} in the trash.`,
+    undoneText: `Restored ${back}. Everything from this upload is in the trash.`,
+  };
+}
 
 /**
  * An upload that stopped partway: "3 of 5 items uploaded.", then a sentence for each reason, in

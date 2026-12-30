@@ -25,7 +25,7 @@ import type {
   ContentTransferOperation,
   TransferFileSystem,
 } from "../transfer-types.js";
-import { parseUploadPlan, receiveRecordedUpload, type UploadFile } from "../upload.js";
+import { parseUploadPlan, receiveUpload, type UploadFile } from "../upload.js";
 import { UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import {
   listUnfinishedUndos,
@@ -283,7 +283,7 @@ describe("undoChange", () => {
   });
 
   test("sends what an upload's Replace put in place to the trash and restores the old item", async () => {
-    const uploaded = await receiveRecordedUpload(
+    const uploaded = await receiveUpload(
       nest,
       parseUploadPlan({ folder: "inbox", choices: { "plan.md": "replace" } }),
       uploadFiles({ "plan.md": "# New plan\n" }),
@@ -301,7 +301,7 @@ describe("undoChange", () => {
   });
 
   test("sends what an upload's Merge added and replaced to the trash, and restores the old items", async () => {
-    const uploaded = await receiveRecordedUpload(
+    const uploaded = await receiveUpload(
       nest,
       parseUploadPlan({ folder: ".", choices: { inbox: "merge" } }),
       uploadFiles({
@@ -337,7 +337,7 @@ describe("undoChange", () => {
   });
 
   test("sends what a plain upload added to the trash, leaving what was there before", async () => {
-    const uploaded = await receiveRecordedUpload(
+    const uploaded = await receiveUpload(
       nest,
       parseUploadPlan({ folder: "inbox", choices: { "plan.md": "keep-both" } }),
       uploadFiles({ "plan.md": "# New plan\n", "photos/map.png": "map" }),
@@ -359,7 +359,7 @@ describe("undoChange", () => {
   });
 
   test("refuses to undo a plain upload when a file was added to its folder since", async () => {
-    const uploaded = await receiveRecordedUpload(
+    const uploaded = await receiveUpload(
       nest,
       parseUploadPlan({ folder: "inbox" }),
       uploadFiles({ "photos/map.png": "map", "agenda.md": "# Agenda\n" }),
@@ -378,7 +378,7 @@ describe("undoChange", () => {
   });
 
   test("sends everything a mixed upload added to the trash, its Merge's and the rest", async () => {
-    const uploaded = await receiveRecordedUpload(
+    const uploaded = await receiveUpload(
       nest,
       parseUploadPlan({ folder: ".", choices: { inbox: "merge", "index.md": "keep-both" } }),
       uploadFiles({
@@ -412,7 +412,7 @@ describe("undoChange", () => {
   });
 
   test("refuses to undo a Merge when an item it added changed since, changing nothing", async () => {
-    const uploaded = await receiveRecordedUpload(
+    const uploaded = await receiveUpload(
       nest,
       parseUploadPlan({ folder: ".", choices: { inbox: "merge" } }),
       uploadFiles({ "inbox/plan.md": "# New plan\n", "inbox/agenda.md": "# Agenda\n" }),

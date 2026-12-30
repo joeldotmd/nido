@@ -15,6 +15,7 @@ import {
   type TrashEntry,
   type UndoAnswer,
   type UndoChangeOptions,
+  type UploadResult,
 } from "@nido/core";
 import type { MovePreview } from "@nido/core/move-review";
 import { nodeFileSystem } from "@nido/core/testing";
@@ -146,7 +147,7 @@ async function arrivingUpload(folder: string, name: string) {
 }
 
 /** Sends the entire file in one request without pausing the upload. */
-function arrivingFile(folder: string, name: string) {
+function arrivingFile(folder: string, name: string, choices: object = {}) {
   const part = (head: string, body: string) =>
     `--cut\r\nContent-Disposition: form-data; ${head}\r\n\r\n${body}\r\n`;
   return Promise.resolve(
@@ -155,7 +156,7 @@ function arrivingFile(folder: string, name: string) {
       url: `/v1/nests/${nestId}/uploads`,
       headers: { "content-type": "multipart/form-data; boundary=cut" },
       payload:
-        part('name="plan"', JSON.stringify({ folder })) +
+        part('name="plan"', JSON.stringify({ folder, choices })) +
         part('name="path"', name) +
         part(`name="file"; filename="${name}"`, "new") +
         "--cut--\r\n",
@@ -247,6 +248,21 @@ describe("undo by change ID", () => {
     const trashed = await post("/trash", { path: "archive/notes.md", seen });
     expect(trashed.json<{ entry: TrashEntry }>().entry.path).toBe("inbox/notes.md");
     expect(await text("archive/notes.md")).toBe("old notes\n");
+  });
+
+  test("restores the original file on Undo and the uploaded file on Redo", async () => {
+    const uploaded = await arrivingFile("archive", "notes.md", { "notes.md": "replace" });
+    const { changeId, replaced } = uploaded.json<UploadResult>();
+    expect(replaced).toEqual(["archive/notes.md"]);
+    expect(await text("archive/notes.md")).toBe("new");
+
+    const back = await undone(changeId!);
+
+    expect(back.steps.map((step) => step.action)).toEqual(["trash", "restore"]);
+    expect(await text("archive/notes.md")).toBe("old notes\n");
+
+    await undone(back.id);
+    expect(await text("archive/notes.md")).toBe("new");
   });
 
   test("undoes a move made before the API restarted", async () => {
