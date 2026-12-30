@@ -73,4 +73,11 @@ describe("fieldRequestProblem", () => {
       "This Collection was moved or deleted.",
     );
   });
+
+  it("says to try again only when that could help", () => {
+    const failed = new ApiError("server", 503, { code: "busy", message: "" }, "");
+    const rejected = new ApiError("refused", 400, { code: "bad-request", message: "" }, "");
+    expect(fieldRequestProblem(failed, "Area")).toBe("“Area” wasn't saved. Try again.");
+    expect(fieldRequestProblem(rejected, "Area")).toBe("“Area” wasn't saved.");
+  });
 });

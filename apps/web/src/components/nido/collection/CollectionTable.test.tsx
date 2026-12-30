@@ -93,6 +93,8 @@ function show(
           <CollectionTable
             id={null}
             path="tasks"
+            title="Tasks"
+            writable
             run={readNow(runOf(structuredClone(shown), fields, names))}
             scrollRef={scrollRef}
           />
@@ -189,6 +191,7 @@ describe("CollectionTable", () => {
       "Notes",
       "Cost",
       "Booked",
+      "",
     ]);
     expect(screen.getByText("Done")).toBeVisible();
   });
@@ -356,7 +359,7 @@ describe("CollectionTable", () => {
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Notes: Roses" }));
     await userEvent.type(screen.getByRole("textbox"), "!{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Notes was changed elsewhere.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("“Notes” was changed elsewhere.");
     expect(sent).toEqual([]);
   });
 
@@ -458,7 +461,7 @@ describe("CollectionTable", () => {
     fileHas(NOTES("Tulips"));
     showItems([NOTES("Tulips")]);
     await userEvent.keyboard("{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Notes was changed elsewhere.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("“Notes” was changed elsewhere.");
     expect(sent).toEqual([]);
     // Said once: Enter again saves it.
     await userEvent.type(screen.getByRole("textbox"), "{Enter}");
@@ -475,7 +478,7 @@ describe("CollectionTable", () => {
     fileHas(NOTES("Tulips"));
     showItems([NOTES("Tulips")]);
     await userEvent.type(input, "{Enter}");
-    expect(await screen.findByText("Notes was changed elsewhere.")).toBeVisible();
+    expect(await screen.findByText("“Notes” was changed elsewhere.")).toBeVisible();
     expect(sent).toEqual([]);
     await userEvent.type(screen.getByRole("textbox"), "{Enter}");
     await waitFor(() => expect(sent).toMatchObject([{ value: "Roses!" }]));
@@ -669,8 +672,47 @@ describe("CollectionTable", () => {
     answer("/items/fields/value", { status: "refused", reason: "reserved" }, 422);
     show();
     await userEvent.click(await screen.findByRole("checkbox", { name: "Booked" }));
-    expect(await screen.findByText("This property wasn't saved.")).toBeVisible();
+    expect(await screen.findByText("The change to “Plan the garden” wasn't saved.")).toBeVisible();
+    // Nothing more is known, and trying again wouldn't help.
+    expect(screen.queryByText(/This property|try again/iu)).toBeNull();
     expect(screen.getByRole("checkbox", { name: "Booked" })).not.toBeChecked();
+  });
+
+  it("says under a cell that its value may not have been saved when the server fails", async () => {
+    fileHas(GARDEN);
+    answer("/items/fields/value", {}, 500);
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Notes: Roses" }));
+    await userEvent.type(screen.getByRole("textbox"), "!{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The change to “Notes” may not have been saved.",
+    );
+  });
+
+  it("says under an open title that it may not have been saved when the server fails", async () => {
+    answer("/items/title", {}, 500);
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Title: Plan the garden" }));
+    await userEvent.type(screen.getByRole("textbox"), "!{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The new title may not have been saved.",
+    );
+  });
+
+  it.each([
+    ["Notes: Roses", "/items/fields/value"],
+    ["Title: Plan the garden", "/items/title"],
+  ])("says once that %s may not have been saved after its row goes", async (cell, path) => {
+    fileHas(GARDEN);
+    answer(path, {}, 500);
+    const { showItems } = show();
+    await userEvent.click(await screen.findByRole("button", { name: cell }));
+    await userEvent.type(screen.getByRole("textbox"), "!");
+    showItems([]);
+    expect(
+      await screen.findByText("The change to “Plan the garden” may not have been saved."),
+    ).toBeVisible();
+    expect(screen.queryByText(/wasn't saved|try again/iu)).toBeNull();
   });
 
   it("keeps New's row until the view has the page, even after Escape", async () => {
