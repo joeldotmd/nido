@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
@@ -152,6 +152,25 @@ test("lists each worktree once even if repositories share it or it's a Nest", as
     "repository site nido/repos/site",
     "worktree site/next nido/repos/site/next",
   ]);
+});
+
+test("keeps a nested worktree with its repository when a copy sorts first", async () => {
+  const shop = await repository(homePath, "repos/shop");
+  await addWorktree(join(shop, ".git"), join(shop, ".worktrees/fix"));
+  await cp(join(shop, ".git"), join(homePath, "repos/old-shop/.git"), { recursive: true });
+  expect(await shown(homePath, dir)).toEqual([
+    "nest personal nido/nests/personal",
+    "repository old-shop nido/repos/old-shop",
+    "repository shop nido/repos/shop",
+    "worktree shop/.worktrees/fix nido/repos/shop/.worktrees/fix",
+  ]);
+});
+
+test("lists a Nest once when `home.json` repeats it", async () => {
+  const file = join(homePath, ".nido/home.json");
+  const home = JSON.parse(await readFile(file, "utf8"));
+  await writeFile(file, JSON.stringify({ ...home, nests: [...home.nests, ...home.nests] }));
+  expect(await shown(homePath, dir)).toEqual(["nest personal nido/nests/personal"]);
 });
 
 test("keeps the nested worktree's short name when names match", async () => {

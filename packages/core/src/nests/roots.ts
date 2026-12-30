@@ -52,26 +52,44 @@ export async function listRoots(homePath: string | null, startFolder: string): P
   for (const { rootPath } of nests) nestPaths.set(await canonicalGitPath(rootPath), rootPath);
   const repositories = await findRepositories(homePath && join(homePath, "repos"), startFolder);
 
-  const roots: (Omit<Root, "name"> & NamedPath)[] = nests.map(({ rootPath }) => ({
+  const groups = await Promise.all(
+    repositories.map(async ({ path, worktrees }) => {
+      const nestPath = path === null ? undefined : nestPaths.get(await canonicalGitPath(path));
+      const around = nestPath ?? path;
+      return {
+        repository: nestPath === undefined ? path : null,
+        worktrees: await Promise.all(
+          worktrees.map(async (worktree) => ({
+            path: worktree,
+            real: await canonicalGitPath(worktree),
+            repository: around !== null && isPathInside(around, worktree) ? around : null,
+          })),
+        ),
+      };
+    }),
+  );
+
+  // A Nest listed twice would never get a unique name.
+  const roots: (Omit<Root, "name"> & NamedPath)[] = [...nestPaths.values()].map((path) => ({
     kind: "nest",
-    path: rootPath,
+    path,
     repository: null,
   }));
   // Count each real path once. A Nest or repository takes precedence over a worktree.
   const listed = new Set(nestPaths.keys());
   for (const { path } of repositories) if (path !== null) listed.add(await canonicalGitPath(path));
-  for (const { path, worktrees } of repositories) {
-    const nestPath = path === null ? undefined : nestPaths.get(await canonicalGitPath(path));
-    if (path !== null && nestPath === undefined) {
-      roots.push({ kind: "repository", path, repository: null });
-    }
-    const around = nestPath ?? path;
-    for (const worktree of worktrees) {
-      const real = await canonicalGitPath(worktree);
-      if (listed.has(real)) continue;
+  // A copy can list the same worktree. Prefer the repository that contains it.
+  const nested = new Set(
+    groups.flatMap(({ worktrees }) =>
+      worktrees.flatMap(({ real, repository }) => (repository === null ? [] : [real])),
+    ),
+  );
+  for (const { repository: path, worktrees } of groups) {
+    if (path !== null) roots.push({ kind: "repository", path, repository: null });
+    for (const { path: worktree, real, repository } of worktrees) {
+      if (listed.has(real) || (repository === null && nested.has(real))) continue;
       listed.add(real);
-      const isNested = around !== null && isPathInside(around, worktree);
-      roots.push({ kind: "worktree", path: worktree, repository: isNested ? around : null });
+      roots.push({ kind: "worktree", path: worktree, repository });
     }
   }
 
