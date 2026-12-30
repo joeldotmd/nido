@@ -484,10 +484,12 @@ describe("undoChange", () => {
     const entryId = moved.replaced?.id ?? "";
     // As a crash leaves it: the move back ran, the restore didn't.
     const back = await transfer("move", "archive/notes.md", "inbox/notes.md");
+    const sender = { kind: "browser", session: "a-session", browser: "Safari on iPhone" };
     const journal: UndoJournal = {
       schema: "nido.undo-transaction.v1",
       id: "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f72",
-      authority: "local-cli",
+      authority: "local-api",
+      sender,
       undoes: moved.id,
       startedAt: new Date().toISOString(),
       actions: [
@@ -513,6 +515,16 @@ describe("undoChange", () => {
     expect(await text("archive/notes.md")).toBe("old notes\n");
     expect(await listUnfinishedUndos(nest)).toEqual([]);
     expect(await recoverUndo(nest, journal.id, byCli)).toBeNull();
+    const saved = async (path: string) => JSON.parse(await text(path));
+    expect(await saved(`${UNDO_RECORDS_RELATIVE_DIR}/${journal.id}.json`)).toMatchObject({
+      authority: "local-api",
+      sender,
+      recovered: true,
+    });
+    expect(await saved(`.nido/audit/restores/${recovered?.steps[1]?.id}.json`)).toMatchObject({
+      authority: "local-cli",
+      sender: null,
+    });
 
     await undoChange(nest, journal.id, byCli);
 
@@ -544,7 +556,8 @@ describe("undoChange", () => {
       },
     );
     expect(stopped).toMatchObject({ status: "interrupted", recovery: "required" });
-    const journal: UndoJournal = {
+    // Older undo journals omitted `sender`.
+    const journal: Omit<UndoJournal, "sender"> = {
       schema: "nido.undo-transaction.v1",
       id: "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f73",
       authority: "local-cli",
