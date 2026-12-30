@@ -71,18 +71,31 @@ const overBlackAndWhite: Story["decorators"] = (Story) => (
   </div>
 );
 
+/** Returns the computed color of a design token. */
+function drawnColor(canvasElement: HTMLElement, token: string) {
+  const sample = document.createElement("div");
+  sample.style.backgroundColor = `var(${token})`;
+  canvasElement.append(sample);
+  const { backgroundColor } = getComputedStyle(sample);
+  sample.remove();
+  return backgroundColor;
+}
+
 /** The glass button blurs the chat behind the status and timer. */
 export const Glass: Story = {
   args: { status: { words: "Running tests", since: ago(12) } },
   decorators: overBlackAndWhite,
   play: async ({ canvasElement }) => {
     const button = within(canvasElement).getByRole("button");
-    const { backdropFilter, backgroundImage, color } = getComputedStyle(button);
+    const { backdropFilter, backgroundColor, backgroundImage, color } = getComputedStyle(button);
     await expect(backdropFilter).toBe("blur(10px)");
     await expect(backgroundImage).toBe("none");
-    // The timer uses the full text color because the lighter gray is too faint on glass.
+    // The button must use the same fill that surface-contrast.test.ts checks for text contrast.
+    await expect(backgroundColor).toBe(drawnColor(canvasElement, "--message-glass-tall"));
+    // The timer and arrow use the text color because gray is too faint on glass.
     const timer = within(button).getByText(/^\d+s$/);
     await expect(getComputedStyle(timer).color).toBe(color);
+    await expect(getComputedStyle(button.querySelector("svg")!).color).toBe(color);
   },
 };
 
@@ -93,11 +106,8 @@ export const Solid: Story = {
   play: async ({ canvasElement }) => {
     const button = within(canvasElement).getByRole("button");
     await waitFor(() => expect(getComputedStyle(button).backdropFilter).toBe("blur(0px)"));
-    const page = document.createElement("div");
-    page.style.backgroundColor = "var(--canvas)";
-    canvasElement.append(page);
-    const canvas = getComputedStyle(page).backgroundColor;
-    page.remove();
-    await expect(getComputedStyle(button).backgroundColor).toBe(canvas);
+    await expect(getComputedStyle(button).backgroundColor).toBe(
+      drawnColor(canvasElement, "--canvas"),
+    );
   },
 };

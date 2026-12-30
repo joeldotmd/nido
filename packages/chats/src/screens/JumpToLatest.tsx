@@ -20,7 +20,7 @@ export function JumpToLatest({
       type="button"
       // Keyboard clicks have a click count of zero.
       onClick={(event) => onJump({ byKeyboard: event.detail === 0 })}
-      className="nido-motion-fast nido-button-glass group text-ui-sm focus-visible:border-ring focus-visible:ring-ring border-border shadow-nido-card rounded-control flex h-(--control-height) max-w-[80%] min-w-0 items-center gap-2 border-(length:--control-border-width) pr-2.5 pl-3.5 outline-none focus-visible:ring-(length:--focus-ring-width)"
+      className="nido-motion-fast nido-button-glass text-ui-sm focus-visible:border-ring focus-visible:ring-ring border-border shadow-nido-card rounded-control flex h-(--control-height) max-w-[80%] min-w-0 items-center gap-2 border-(length:--control-border-width) pr-2.5 pl-3.5 outline-none focus-visible:ring-(length:--focus-ring-width)"
     >
       {status !== null ? (
         <>
@@ -38,10 +38,7 @@ export function JumpToLatest({
       ) : (
         <span>Latest message</span>
       )}
-      <UiIcon
-        icon="ui.chats.latest"
-        className="text-muted-foreground group-hover:text-foreground size-4 shrink-0"
-      />
+      <UiIcon icon="ui.chats.latest" className="size-4 shrink-0" />
     </button>
   );
 }
