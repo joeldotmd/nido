@@ -1583,6 +1583,32 @@ describe("Retry on the chat's last reply", () => {
       ]);
     });
 
+    test("resumes the same session after Chats restarts and the agent fails to start", async () => {
+      protocol = { sessions: { folder: await sessionsFolder() } };
+      await writeNewThreadState();
+      const agent = startsOnceFixed();
+      agent.broken = false;
+      let { chat } = await startEngine(agent, { head, turns: [] });
+      await within((await send(chat, "One")).ended);
+      const { sessionId } = await savedSession(protocol.sessions!.folder);
+      await engine.close();
+      closeIndex();
+
+      agent.broken = true;
+      ({ chat } = await startEngine(agent, await readNestTranscript()));
+      const failed = await within((await send(chat, "Two")).ended);
+      expect(failed.status).toBe("failed");
+      agent.broken = false;
+      const again = await chat.retry(failed.id, "retry-key-1");
+      const last = await within(again?.ended ?? Promise.reject(new Error("Refused.")));
+      expect(last.status).toBe("finished");
+      // A resumed session needs no prompt to read the transcript.
+      expect((await readNestTranscript()).turns.at(-1)?.rows).toEqual([pong]);
+      const after = await savedSession(protocol.sessions!.folder);
+      expect(after.sessionId).toBe(sessionId);
+      expect(after.saved?.messages.map(({ text }) => text)).toEqual(["One", "Two"]);
+    });
+
     test("gives each queued message its own turn after a failure", async () => {
       await writeNewThreadState();
       const agent = startsOnceFixed();

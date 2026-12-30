@@ -14,8 +14,7 @@
 //
 // The service writes "ready" to stdout once it answers on its socket and stops cleanly on
 // SIGTERM or SIGINT.
-import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chatsStatePlaces } from "@nido/core";
 import {
@@ -96,16 +95,28 @@ const installable: ChatsServiceAgent = {
   programEnv: async () => ({}),
 };
 
-/** A `fake-agent-missing` file simulates a missing installation only in that chat's folder. */
+/**
+ * Put `not-installed`, `wrong-path`, `sign-in`, or `quit` in `fake-agent-start-failure`
+ * in the chat's folder to simulate that failure. Remove the file to let the agent start.
+ */
+const startFailure = (cwd: string) =>
+  readFile(join(cwd, "fake-agent-start-failure"), "utf8").catch(() => null);
+
 const fake: ChatsServiceAgent = {
   id: "fake",
   agent: {
     name: "Fake agent",
     start: async (cwd) => {
-      if (existsSync(join(cwd, "fake-agent-missing"))) {
-        throw new AgentStartError("`fake` isn't installed.");
+      const cause = await startFailure(cwd);
+      if (cause === "not-installed") throw new AgentStartError("`fake` isn't installed.");
+      if (cause === "wrong-path") {
+        const command = join(cwd, "no-such-program");
+        return startAgentProcess({ command, args: [], cwd, log: () => {} });
       }
-      const command = fakeAgentCommand("reply", { promptPicksScript: true });
+      const command = fakeAgentCommand("reply", {
+        promptPicksScript: true,
+        ...((cause === "sign-in" || cause === "quit") && { refuseNewSession: cause }),
+      });
       const program = await inOwnFolder(chatsStatePlaces(stateFolder).agentStart, command);
       return startAgentProcess({ ...program, log: () => {} });
     },

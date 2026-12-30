@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -88,6 +88,26 @@ describe("Claude Code's start", () => {
       await expect(started).rejects.toBeInstanceOf(AgentStartError);
       await expect(started).rejects.toThrow("Claude Agent isn't installed.");
     },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "starts without restarting Chats once claude and its adapter are installed",
+    async () => {
+      const stateFolder = await installedClaudeCode();
+      folders.push(stateFolder);
+      const adapters = join(stateFolder, "agents", "agents.json");
+      const aside = `${adapters}.aside`;
+      await rename(adapters, aside);
+      let program: string | null = null;
+      const { agent } = claudeCodeServiceAgent({ stateFolder, findProgram: () => program });
+      await expect(agent.start(tmpdir())).rejects.toThrow("`claude` isn't installed.");
+      program = await fakeClaude("2.1.346 (Claude Code)");
+      await expect(agent.start(tmpdir())).rejects.toThrow("Sample Agent isn't installed.");
+      await rename(aside, adapters);
+      const started = await agent.start(tmpdir());
+      await started.stop();
+    },
+    30_000,
   );
 
   test.skipIf(process.platform === "win32")(
