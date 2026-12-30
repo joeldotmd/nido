@@ -60,6 +60,7 @@ const FIELDS: PageFieldsAnswer = {
     },
     { name: "note", definition: null, value: { kind: "written", written: { a: 1 } } },
   ],
+  collection: { path: "tasks", title: "Tasks", fields: ["status"] },
   issues: [{ kind: "field", name: "due", message: "The date can't be read." }],
   cut: false,
 };
@@ -101,6 +102,8 @@ describe("checks of the fields answers", () => {
     expect(isPageFieldsAnswer({ revision: "r1", fields: [] })).toBe(false);
     const { cut: _, ...noCut } = FIELDS;
     expect(isPageFieldsAnswer(noCut)).toBe(false);
+    expect(isPageFieldsAnswer({ ...FIELDS, collection: null })).toBe(true);
+    expect(isPageFieldsAnswer({ ...FIELDS, collection: { path: "tasks" } })).toBe(false);
   });
 
   it("takes each save answer and the refusal's reason", () => {
@@ -135,7 +138,7 @@ describe("usePageFields", () => {
     const spy = respondInTurn([200, FIELDS]);
     const { wrapper } = setup();
     const { result } = renderHook(() => usePageFields(nestId, "Tasks/fix login.md"), { wrapper });
-    await waitFor(() => expect(result.current.data).toEqual(FIELDS));
+    await waitFor(() => expect(structuredClone(result.current.data)).toEqual(FIELDS));
     expect(spy.mock.calls[0]?.[0]).toBe("/v1/nests/home-1/items/fields?path=Tasks%2Ffix+login.md");
   });
 

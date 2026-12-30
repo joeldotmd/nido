@@ -65,9 +65,9 @@ const LIST_NODES: Record<string, string> = {
 };
 
 /**
- * Change the item at `from` to type `id`. The first remaining part of the list keeps its key and ID.
- * Nested blocks stay inside a list item or quote. Otherwise they follow the converted text. Between a
- * bullet and a to-do, the item stays in its list and only gets or loses its box.
+ * Change the item at `from` to type `id`. The first remaining part of the list keeps its key and
+ * ID. Nested blocks stay inside a list item or quote. Otherwise they follow the converted text.
+ * Adding or removing a checkbox keeps the item in its bulleted or numbered list.
  */
 function turnItem(state: EditorState, from: number, id: string): Transaction {
   const { nodes } = state.schema;
@@ -76,7 +76,8 @@ function turnItem(state: EditorState, from: number, id: string): Transaction {
   const item = list.child($item.index());
   const listName = LIST_NODES[id];
   const checked = id === "toDo" ? (item.attrs.checked ?? false) : null;
-  if (list.type.name === listName) return state.tr.setNodeAttribute(from, "checked", checked);
+  if (id === "toDo" || list.type.name === listName)
+    return state.tr.setNodeAttribute(from, "checked", checked);
   const before = list.children.slice(0, $item.index());
   const after = list.children.slice($item.index() + 1);
   // A list can't keep its ID above an item with one, so the item taken from its start has it.

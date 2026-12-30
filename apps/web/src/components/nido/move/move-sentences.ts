@@ -5,12 +5,13 @@ import { goneText } from "../gone-text";
 import { folderText } from "../name-taken-text";
 import { reasonSentence } from "../reason-sentence";
 
-// Rename's and Move's sentences, under the field or in a toast. Paths and names are in backticks,
-// shown as code by `InlineCodeText`.
+// Rename and Move show these messages below the field or in a toast. Quote names and wrap paths in
+// backticks so `InlineCodeText` displays them as code.
 
 export type MoveError = { message: string };
 
 const code = (path: string) => `\`${path}\``;
+const quoted = (name: string) => `“${name}”`;
 
 /** A changed or missing source can also fail the link check for every file inside it. */
 function separateCauses(conflicts: MovePreviewConflict[], from: string) {
@@ -49,7 +50,8 @@ export function previewError(
   }
 }
 
-const changed = (path: string) => `${code(path)} has changed on disk. Try again.`;
+/** `item` is a quoted name or a path as code. */
+const changed = (item: string) => `${item} has changed on disk. Try again.`;
 const NEST_TOP_UNVERIFIED = "The Nest's top folder couldn't be verified. Try again.";
 const permission = (folder: string) =>
   folder === "."
@@ -60,17 +62,17 @@ export function conflictError(
   conflict: MovePreviewConflict,
   { from, to, rename, nestName }: { from: string; to: string; rename: boolean; nestName: string },
 ): MoveError {
-  const name = code(baseName(from));
+  const name = quoted(baseName(from));
   const parent = parentPath(to);
   const reason = conflict.reason ?? conflict.code;
   switch (reason) {
     case "target-exists":
     case "target-taken":
       return {
-        message: `An item named ${code(baseName(to))} already exists in ${folderText(parent, nestName)}.${rename ? " Choose a different name." : ""}`,
+        message: `An item named ${quoted(baseName(to))} already exists in ${folderText(parent, nestName)}.${rename ? " Choose a different name." : ""}`,
       };
     case "source-changed":
-      return { message: changed(baseName(from)) };
+      return { message: changed(name) };
     case "source-missing":
     case "source-not-found":
       return { message: `${name} couldn't be found here.` };
@@ -87,26 +89,26 @@ export function conflictError(
       if (parent === ".") return { message: NEST_TOP_UNVERIFIED };
       return { message: `${code(parent)} isn't in this Nest.` };
     case "links-changed":
-      return { message: changed(conflict.path) };
+      return { message: changed(code(conflict.path)) };
     case "links-missing":
       return { message: `${code(conflict.path)} couldn't be found. Try again.` };
     case "stale-source":
     case "stale-target":
     case "stale-links":
-      return { message: changed(conflict.path) };
+      return { message: changed(code(conflict.path)) };
     case "target-protected":
       if (conflict.protectedName) {
         const { name, ownName } = conflict.protectedName;
         return {
           message: ownName
-            ? `${code(name)} is a reserved name.`
-            : `You can't move items into ${code(name)}.`,
+            ? `${quoted(name)} is a reserved name.`
+            : `You can't move items into ${quoted(name)}.`,
         };
       }
       break;
     case "source-protected":
       return {
-        message: `Items in \`.nido\` or \`.git\` can't be ${rename ? "renamed" : "moved"}.`,
+        message: `Items in “.nido” or “.git” can't be ${rename ? "renamed" : "moved"}.`,
       };
     case "source-target-overlap":
       // Replace can also put an item in place of its own parent. Keep Core’s reason then.
@@ -165,9 +167,9 @@ export function interruptedError({ from, to, recovery, message }: Interrupted): 
     : { message: `The ${noun} from ${code(from)} to ${code(to)} didn't finish.` };
 }
 
-/** "Renamed `notes.txt` to `meeting-notes.txt`", the names only. */
+/** Show the old and new names without their parent folders. */
 export const renamed = (from: string, to: string) =>
-  `Renamed ${code(baseName(from))} to ${code(baseName(to))}`;
+  `Renamed ${quoted(baseName(from))} to ${quoted(baseName(to))}`;
 
 /** "Moved `resources/notes.txt` to `archive/notes.txt`", paths from the Nest's top. */
 export const moved = (from: string, to: string) => `Moved ${code(from)} to ${code(to)}`;

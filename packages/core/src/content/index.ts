@@ -78,8 +78,14 @@ export {
   type PageFoldersOptions,
 } from "./page-folders.js";
 export { findItemsByName, type NameSearchOptions } from "./name-search.js";
-export { pathPattern, type PathPattern, type PatternProblem } from "./path-pattern.js";
 export {
+  PathPatternError,
+  pathPattern,
+  type PathPattern,
+  type PatternProblem,
+} from "./path-pattern.js";
+export {
+  DEFAULT_MAX_ENTRIES,
   walkFiles,
   type FileWalk,
   type FileWalkFileSystem,
@@ -94,7 +100,13 @@ export {
   type ItemSearchPlace,
   type ItemSearchQuery,
 } from "./item-search.js";
-export { LinePastEndError, readLines, type LinesRead, type ReadLinesOptions } from "./line-read.js";
+export {
+  FolderWithoutPageError,
+  LinePastEndError,
+  readLines,
+  type LinesRead,
+  type ReadLinesOptions,
+} from "./line-read.js";
 export {
   ITEM_TYPES,
   itemTypeNamed,
@@ -197,6 +209,11 @@ export {
   type PageRestoreRequest,
 } from "./page-edit/page-file-restore.js";
 export { textRevision } from "./page-edit/text-revision.js";
+export {
+  moveBlocksToPage,
+  type MoveBlocksOptions,
+  type MoveBlocksRequest,
+} from "./block-move/move-blocks.js";
 export { ProtectedContentPathError, type ProtectedName } from "./mutation-safety.js";
 export {
   listTrash,
@@ -219,6 +236,7 @@ export {
   trashTimeLeft,
   type TrashTimeLeft,
 } from "./trash-text.js";
+export { deleteExpiredBlockMoveTexts } from "./block-move/block-move-texts.js";
 export { purgeExpiredTrash, type TrashPurgeOptions, type TrashPurgeResult } from "./trash-purge.js";
 export {
   emptyTrashText,
@@ -249,8 +267,11 @@ export {
   findTrashedForId,
   insideTrashedFolderError,
   readContentOrTrashed,
+  readLinesOrTrashed,
   readTrashedItem,
+  readTrashedLines,
   type ContentReadWithTrash,
+  type LinesReadWithTrash,
   type ReadContentOrTrashedOptions,
   type ReadTrashedOptions,
   type TrashedById,

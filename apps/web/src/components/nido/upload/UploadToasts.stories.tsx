@@ -129,7 +129,7 @@ export const FolderInPlace: Story = {
       failed: [{ name: "photos", reason: "folder-in-place", path: "docs/photos/notes" }],
     },
   },
-  play: says("1 of 2 items uploaded. A folder named notes already exists in docs/photos."),
+  play: says("1 of 2 items uploaded. A folder named “notes” already exists in docs/photos."),
 };
 
 export const Refused: Story = {
@@ -148,7 +148,7 @@ export const Refused: Story = {
       ),
     },
   },
-  play: says("You can't upload files to .nido."),
+  play: says("You can't upload files to “.nido”."),
 };
 
 /** The server rejected this file as too large without specifying a size limit. */
@@ -160,7 +160,7 @@ export const TooLarge: Story = {
       file: "report.pdf",
     },
   },
-  play: says("report.pdf is too large to upload."),
+  play: says("“report.pdf” is too large to upload."),
 };
 
 /** A Replace whose old item couldn't move to trash: the trash's reason. */

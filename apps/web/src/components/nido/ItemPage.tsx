@@ -45,7 +45,7 @@ const KIND_NAMES: Record<string, string> = { d: "folder", p: "page", f: "file" }
 
 /** Announce the title when known. Otherwise use the item kind from the address. */
 function loadingStatus(title: string | null, kind: string | undefined): string {
-  if (title !== null) return `Loading ${title}`;
+  if (title !== null) return `Loading “${title}”`;
   const kindName = kind === undefined ? undefined : KIND_NAMES[kind];
   return kindName ? `Loading ${kindName}` : "Loading";
 }

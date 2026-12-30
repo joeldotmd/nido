@@ -57,7 +57,7 @@ describe("the unfinished moves' sentences", () => {
     expect(runningTitle(stoppedMove, null)).toBe(
       "Moving `resources/samples/notes.txt` to `archive/notes.txt`",
     );
-    expect(runningTitle(stoppedRename, null)).toBe("Renaming `notes.txt` to `meeting-notes.txt`");
+    expect(runningTitle(stoppedRename, null)).toBe("Renaming “notes.txt” to “meeting-notes.txt”");
     expect(runningTitle(stoppedMove, "finish")).toBe(
       "Finishing the move from `resources/samples/notes.txt` to `archive/notes.txt`",
     );
@@ -70,7 +70,7 @@ describe("the unfinished moves' sentences", () => {
     expect(doneTitle(stoppedMove)).toBe(
       "Moved `resources/samples/notes.txt` to `archive/notes.txt`",
     );
-    expect(doneTitle(stoppedRename)).toBe("Renamed `notes.txt` to `meeting-notes.txt`");
+    expect(doneTitle(stoppedRename)).toBe("Renamed “notes.txt” to “meeting-notes.txt”");
     expect(canceledTitle(stoppedCopying)).toBe(
       "Move canceled. The original is still at `resources/samples/notes.txt`.",
     );

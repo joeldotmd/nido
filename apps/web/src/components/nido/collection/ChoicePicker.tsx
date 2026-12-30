@@ -1,15 +1,5 @@
 import type { FieldDefinition } from "@nido/core/fields-contract";
-import {
-  Button,
-  Checkbox,
-  Popover,
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  UiIcon,
-  useOnScreenKeyboardHeight,
-  type PopoverAnchor,
-} from "@nido/ui";
+import { Button, Checkbox, Popover, UiIcon } from "@nido/ui";
 import {
   useId,
   useLayoutEffect,
@@ -20,15 +10,13 @@ import {
   type RefObject,
 } from "react";
 import { cn } from "@/lib/utils";
+import { PANEL_END, PhonePanel, PhonePanelBody } from "../PhonePanel";
 import { useMediaQuery } from "../use-media-query";
 import { choiceSections, rowName, type ChoiceRow } from "./choice-rows";
 import { ChoiceChip } from "./ChoiceChip";
 import { ChoiceMenu, type ChoiceChange } from "./ChoiceMenu";
 
 const PHONE = "(max-width: 639px)";
-
-/** The space under the last row of a phone's panel; what's above it scrolls to the screen's edge. */
-const PANEL_END = "max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))]";
 
 type PickerProps = {
   definition: FieldDefinition;
@@ -47,14 +35,17 @@ type PickerProps = {
  * a choice, or offers to add what was typed. "…" on a choice changes its color, and a status's
  * group. It opens at `anchor`, and on a phone as a panel at the bottom of the screen.
  */
-export function ChoicePicker({ anchor, ...props }: PickerProps & { anchor: PopoverAnchor }) {
+export function ChoicePicker({
+  anchor,
+  ...props
+}: PickerProps & { anchor: RefObject<HTMLElement | null> }) {
   const field = useRef<HTMLInputElement>(null);
   const phone = useMediaQuery(PHONE);
   const { name } = props.definition;
   // Kept here so going back from a choice's menu on a phone keeps what was typed.
   const [query, setQuery] = useState("");
   const search = { field, query, onQuery: setQuery };
-  if (phone) return <PhonePicker {...search} {...props} />;
+  if (phone) return <PhonePicker returnFocus={anchor} {...search} {...props} />;
   return (
     <Popover
       anchor={anchor}
@@ -75,56 +66,39 @@ type Search = {
   onQuery(query: string): void;
 };
 
-/** The panel grows with its choices up to most of the screen, then they scroll. */
-function PhonePicker(props: PickerProps & Search) {
+function PhonePicker({
+  returnFocus,
+  ...props
+}: PickerProps & Search & { returnFocus: RefObject<HTMLElement | null> }) {
   const { field, definition, onChangeChoice, onClose } = props;
-  const keyboard = useOnScreenKeyboardHeight();
   const [open, setOpen] = useState<string | null>(null);
   const choice = definition.choices.find(({ name }) => name === open);
+  const back = choice && (
+    <Button variant="ghost" size="sm" className="-ml-3" onClick={() => setOpen(null)}>
+      <UiIcon icon="ui.navigation.back" />
+      <span className="sr-only">Back to {definition.name}, from</span>
+      {choice.name}
+    </Button>
+  );
   return (
-    <Sheet open onOpenChange={(next) => (next ? undefined : onClose(false))}>
-      <SheetContent
-        side="bottom"
-        showCloseButton={false}
-        aria-describedby={undefined}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          field.current?.focus({ preventScroll: true });
-        }}
-        // The cell that opened it takes the focus back itself.
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        className="rounded-t-sheet gap-2 px-3 pt-3"
-        style={{ bottom: keyboard, maxHeight: `calc(85dvh - ${keyboard}px)` }}
-      >
-        <div
-          aria-hidden
-          className="bg-muted-foreground/30 rounded-round mx-auto h-1 w-9 shrink-0"
-        />
-        {choice && onChangeChoice ? (
-          <>
-            <SheetTitle className="flex items-center">
-              <Button variant="ghost" size="sm" onClick={() => setOpen(null)}>
-                <UiIcon icon="ui.navigation.back" />
-                <span className="sr-only">Back to {definition.name}, from</span>
-                {choice.name}
-              </Button>
-            </SheetTitle>
-            <div className={cn("min-h-0 overflow-y-auto", PANEL_END)}>
-              <ChoiceMenu
-                choice={choice}
-                type={definition.type}
-                onChange={(change) => onChangeChoice(choice.name, change)}
-              />
-            </div>
-          </>
-        ) : (
-          <>
-            <SheetTitle className="px-3">{definition.name}</SheetTitle>
-            <Choices onOpenChoice={setOpen} {...props} />
-          </>
-        )}
-      </SheetContent>
-    </Sheet>
+    <PhonePanel
+      title={back ?? definition.name}
+      onClose={onClose}
+      initialFocus={field}
+      returnFocus={returnFocus}
+    >
+      {choice && onChangeChoice ? (
+        <PhonePanelBody>
+          <ChoiceMenu
+            choice={choice}
+            type={definition.type}
+            onChange={(change) => onChangeChoice(choice.name, change)}
+          />
+        </PhonePanelBody>
+      ) : (
+        <Choices onOpenChoice={setOpen} {...props} />
+      )}
+    </PhonePanel>
   );
 }
 

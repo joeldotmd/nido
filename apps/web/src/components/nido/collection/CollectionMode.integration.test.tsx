@@ -29,7 +29,7 @@ const view = (name: string, layout: CollectionView["layout"] = "table"): Collect
 });
 
 /** Answers the page as a Collection, and each view with an item named for it. Records each ask. */
-function answerCollection(views: CollectionView[], issues: string[] = []) {
+function answerCollection(views: CollectionView[], issues: CollectionAnswer["issues"] = []) {
   const asked: (string | null)[] = [];
   server.use(
     http.get("/v1/items/:itemId", () => HttpResponse.json({ ...details, summary: collection })),
@@ -66,7 +66,7 @@ function answerCollection(views: CollectionView[], issues: string[] = []) {
           dates: null,
           needsDateField: false,
         },
-        issues: issues.map((message) => ({ kind: "view", name: null, message })),
+        issues,
       });
     }),
   );
@@ -216,10 +216,17 @@ describe("A Collection full screen", () => {
   });
 
   it("says what in it can't be read", firstPageTest, async () => {
-    answerCollection([view("All")], ["The page's `collection` isn't a list of settings."]);
+    answerCollection(
+      [view("All")],
+      [
+        { kind: "view", name: null, message: "The page's `collection` isn't a list of settings." },
+        { kind: "view", name: "All", message: "The view All is named twice; the first is kept." },
+      ],
+    );
     renderNido(address);
     await screen.findByRole("tablist", { name: "Views" }, firstPage);
     expect(screen.getByText(/isn't a list of settings/u)).toBeVisible();
+    expect(screen.getByText("The view “All” is named twice; the first is kept.")).toBeVisible();
   });
 
   it("offers Page before Collection in Mode, and shows its text there", firstPageTest, async () => {

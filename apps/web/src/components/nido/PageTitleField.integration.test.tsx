@@ -230,7 +230,9 @@ describe("A page's title", () => {
       fireEvent.change(field, { target: { value: "CON" } });
       fireEvent.keyDown(field, { key: "Enter" });
       const alert = await screen.findByRole("alert");
-      expect(alert).toHaveTextContent("con is a reserved name on Windows. Try a different title.");
+      expect(alert).toHaveTextContent(
+        "“con” is a reserved name on Windows. Try a different title.",
+      );
       expect(field.closest("h1")).toContainElement(alert);
       expect(field).toHaveAttribute("aria-invalid", "true");
       expect(field.value).toBe("CON");

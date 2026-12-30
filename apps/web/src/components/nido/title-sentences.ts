@@ -42,7 +42,7 @@ const TOAST_MOVE_FAILED =
 
 /** The reserved name comes from the API. It can differ from the page title. */
 const reservedName = (folderName: string) =>
-  `\`${folderName}\` is a reserved name on Windows. Try a different title.`;
+  `“${folderName}” is a reserved name on Windows. Try a different title.`;
 
 /**
  * The place where the error appears determines whether the person can still edit the title or needs

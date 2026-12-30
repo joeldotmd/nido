@@ -5,6 +5,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -1370,6 +1371,30 @@ describe("expired trash", () => {
       // The next run uses the changed setting.
       await updateSettings(home, { set: { "trash.retention": "7-days" } });
       await waitFor(async () => (await inTrash(nest)) === 0);
+    } finally {
+      await monitor.stop();
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("deletes the text of old block moves, also when the trash is kept for good", async () => {
+    const { base, home, nests, stateDir } = await homeWithTrash(["notes"]);
+    const folder = join(nests[0]!.path, ".nido", "undo", "block-moves");
+    const text = join(folder, `${createId()}.json`);
+    await mkdir(folder, { recursive: true });
+    await writeFile(text, "{}");
+    await updateSettings(home, { set: { "trash.retention": "never" } });
+    let clock = Date.now() + 6 * DAY;
+    const monitor = startMonitor(home, stateDir, {
+      now: () => new Date(clock),
+      trashPurgeIntervalMs: 50,
+    });
+    try {
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
+      expect(await readdir(folder)).toHaveLength(1);
+      clock += 2 * DAY;
+      await waitFor(async () => (await readdir(folder)).length === 0);
+      expect(await inTrash(nests[0]!.path)).toBe(1);
     } finally {
       await monitor.stop();
       await rm(base, { recursive: true, force: true });
