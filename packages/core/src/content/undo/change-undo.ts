@@ -23,7 +23,7 @@ import { findChange, type Change, type ChangeKind } from "./change-lookup.js";
 import { movedBetween, nestRootIn, type UndoNests } from "./undo-nests.js";
 import { undoneBy } from "./undone-changes.js";
 import { undoText } from "./undo-text.js";
-import { UndoError, type UndoAction, type UndoStep } from "./undo-types.js";
+import { EarlierUndoInterrupted, UndoError, type UndoAction, type UndoStep } from "./undo-types.js";
 
 /** The caller and the Nest that holds the change record. Only moves between Nests need `nests`. */
 export type UndoContext = {
@@ -78,7 +78,7 @@ async function assertInTrash(context: UndoContext, entryId: string, path: string
 async function assertNotUndone(context: UndoContext, id: string) {
   const undo = await undoneBy(context.nestRoot, id);
   if (undo === null) return;
-  if (!undo.finished) throw new UndoError("unfinished", undoText.undoUnfinished(undo.id));
+  if (!undo.finished) throw new EarlierUndoInterrupted(undo.id, context.nestRoot, false);
   throw new UndoError("refused", undoText.alreadyUndone);
 }
 

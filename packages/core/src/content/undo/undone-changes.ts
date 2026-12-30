@@ -1,10 +1,11 @@
 import { readdir } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 import { fileErrorCode } from "../../filesystem/file-errors.js";
 import { readRegularFile } from "../../filesystem/regular-file.js";
 import { isValidUuidv7 } from "../../utils/id.js";
 import { UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import {
+  journalRelativePath,
   UNDO_TRANSACTIONS_RELATIVE_DIR,
   UndoJournalSchema,
   type UndoJournal,
@@ -59,9 +60,6 @@ type UnfinishedJournal = { id: string; nestRoot: string; undoes: string | null }
 type UndoLink = { id: string; undoes: string; made: string[] };
 
 export type UndoHistory = { links: UndoLink[]; unfinished: UnfinishedJournal[] };
-
-export const journalRelativePath = (id: string) =>
-  posix.join(UNDO_TRANSACTIONS_RELATIVE_DIR, `${id}.json`);
 
 /** The IDs of the undo journals in this Nest. Only files named for an ID count. */
 export async function listJournalIds(nestRoot: string): Promise<string[]> {

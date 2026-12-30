@@ -28,7 +28,6 @@ import {
 } from "./undo-nests.js";
 import {
   firstChangeOf,
-  journalRelativePath,
   listJournalIds,
   readJournal,
   readUndoHistory,
@@ -36,6 +35,8 @@ import {
 } from "./undone-changes.js";
 import { undoText } from "./undo-text.js";
 import {
+  EarlierUndoInterrupted,
+  journalRelativePath,
   UNDO_TRANSACTIONS_RELATIVE_DIR,
   UndoError,
   type UndoChangeOptions,
@@ -100,18 +101,7 @@ async function assertNoneUnfinished(nestRoot: string, nests: UndoNests | null, i
   const history = await readUndoHistory(nestRootsOf(nestRoot, nests));
   const unfinished = unfinishedUndoOf(history, id);
   if (!unfinished) return;
-  const otherName = nests && unfinished.nestRoot !== nestRoot ? nests.other.name : null;
-  const path = journalRelativePath(unfinished.id);
-  if (unfinished.undoes === null) {
-    throw new UndoError(
-      "unfinished",
-      otherName ? undoText.undoUnreadableIn(otherName, path) : undoText.undoUnreadable(path),
-    );
-  }
-  throw new UndoError(
-    "unfinished",
-    otherName ? undoText.undoUnfinishedIn(otherName) : undoText.undoUnfinished(unfinished.id),
-  );
+  throw new EarlierUndoInterrupted(unfinished.id, unfinished.nestRoot, unfinished.undoes === null);
 }
 
 /** Clear the runner after an interruption. A completed undo has already removed its journal. */
@@ -235,11 +225,9 @@ export async function undoChange(
   const change = await findChange(nestRoot, id);
   if (!change) {
     const journal = await readJournal(nestRoot, id).catch(() => {
-      throw new UndoError("unfinished", undoText.undoUnreadable(journalRelativePath(id)));
+      throw new EarlierUndoInterrupted(id, nestRoot, true);
     });
-    if (journal) {
-      throw new UndoError("unfinished", undoText.undoUnfinished(id));
-    }
+    if (journal) throw new EarlierUndoInterrupted(id, nestRoot, false);
     throw new UndoError("not-found", undoText.notFound(id));
   }
   const nests = await findUndoNests(nestRoot, change, options.homePath);

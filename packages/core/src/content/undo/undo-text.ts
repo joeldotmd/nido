@@ -28,16 +28,14 @@ export const undoText = {
   /** A transfer finished by recovery: its record can't say whether a Replace moved anything to trash. */
   recovered: (path: string) =>
     `Unable to undo: Nido recovered the change to \`${path}\` but can't tell whether it replaced anything.`,
-  undoUnfinished: (id: string) =>
-    `Unable to undo \`${id}\`: that undo didn't finish. Recover it first.`,
-  /** Recovery must run in the other Nest because only that Nest has the undo journal. */
-  undoUnfinishedIn: (name: string) =>
-    `Unable to undo: an earlier undo didn't finish in \`${name}\`. Recover it there first.`,
-  /** `path` is the undo journal. Recovery can't read it either, so a person has to fix it. */
-  undoUnreadable: (path: string) =>
-    `Unable to undo: an earlier undo didn't finish, and its file \`${path}\` can't be read.`,
-  undoUnreadableIn: (name: string, path: string) =>
-    `Unable to undo: an earlier undo didn't finish in \`${name}\`, and its file \`${path}\` can't be read.`,
+  /** Core can't know the command, so the CLI adds the one that finishes the undo. */
+  undoInterrupted: (command: string | null = null) =>
+    command === null
+      ? "An earlier undo was interrupted."
+      : `An earlier undo was interrupted. You can finish it by running \`${command}\`.`,
+  /** `path` is the undo's journal. Recovery can't read it either. */
+  undoDamaged: (path: string) =>
+    `An earlier undo was interrupted and its file is damaged. You can undo again after deleting \`${path}\`.`,
   tooOld: (path: string) =>
     `Unable to undo: the change to \`${path}\` was made before Nido could undo changes.`,
   /** The text of moved blocks is kept only for a while. */

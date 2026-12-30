@@ -130,8 +130,9 @@ export async function runRecoverCommand(
     const result = await (deps.recover ?? recoverContentTransfer)(deps.nestRootPath, id);
     if (result.status === "interrupted" && result.recovery === "rolled-back") {
       const icons = getCliIcons(deps.iconMode);
+      const removed = result.keptPaths ? "" : ", so what it copied was removed";
       deps.print(
-        `${successStrong(iconValue(icons.success, "Rolled back"))}: the transfer stopped while copying, so what it copied was removed.`,
+        `${successStrong(iconValue(icons.success, "Rolled back"))}: the transfer stopped while copying${removed}.`,
       );
       deps.print(`${secondary("Transfer ID:")} ${secondary(result.id)}`);
       result.keptPaths?.forEach((path) => deps.print(keptPathText(path)));

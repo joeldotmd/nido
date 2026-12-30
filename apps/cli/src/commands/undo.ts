@@ -1,5 +1,16 @@
-import { resolveHomePath, undoChange, UndoError, type UndoStep } from "@nido/core";
+import { join } from "node:path";
+import {
+  EarlierUndoInterrupted,
+  journalRelativePath,
+  resolveHomePath,
+  undoChange,
+  UndoError,
+  undoText,
+  type UndoStep,
+} from "@nido/core";
 import { requireNestRoot } from "./content-catalog.js";
+import { hasEnteredNest } from "./nest-target.js";
+import { recoverCommand, type NestNameDeps } from "./recover-command.js";
 import { command, danger, secondary } from "../ui/style.js";
 
 export type UndoCommandDeps = {
@@ -9,7 +20,19 @@ export type UndoCommandDeps = {
   print(line: string): void;
   printError(line: string): void;
   undo?: typeof undoChange;
-};
+  /** The folder the person is in, or null if unknown. Paths they can't use from there are absolute. */
+  cwd?: string | null;
+} & NestNameDeps;
+
+/** What to run to finish an earlier undo, or which file to delete if it's damaged. */
+async function interruptedLine(
+  { undoId, nestRoot, isDamaged }: EarlierUndoInterrupted,
+  deps: UndoCommandDeps,
+): Promise<string> {
+  if (!isDamaged) return undoText.undoInterrupted(await recoverCommand(undoId, nestRoot, deps));
+  const path = journalRelativePath(undoId);
+  return undoText.undoDamaged(deps.cwd === nestRoot ? path : join(nestRoot, ...path.split("/")));
+}
 
 /**
  * The line after a change that says its ID and how to undo it: "Run `nido undo <id>` to undo it."
@@ -80,6 +103,10 @@ export async function runUndoCommand(id: string, deps: UndoCommandDeps): Promise
       deps.print(recoverLine(error.partial.id));
       return false;
     }
+    if (error instanceof EarlierUndoInterrupted) {
+      deps.printError(danger(await interruptedLine(error, deps)));
+      return false;
+    }
     const message = error instanceof Error ? error.message : String(error);
     deps.printError(
       danger(message.startsWith("Unable to") ? message : `Unable to undo: ${message}`),
@@ -100,6 +127,8 @@ export async function undoCommand(id: string): Promise<boolean> {
   const success = await runUndoCommand(id, {
     nestRootPath,
     homePath: await undoHomePath(),
+    // `--nest` changed the current folder, not the one the person is in.
+    cwd: hasEnteredNest() ? null : process.cwd(),
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
   });

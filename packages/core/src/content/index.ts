@@ -156,6 +156,8 @@ export {
 } from "./undo/undo.js";
 export { undoText } from "./undo/undo-text.js";
 export {
+  EarlierUndoInterrupted,
+  journalRelativePath,
   UndoError,
   type UndoAction,
   type UndoChangeOptions,

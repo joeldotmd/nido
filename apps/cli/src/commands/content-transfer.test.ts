@@ -1362,7 +1362,7 @@ describe("nido recover", () => {
       }),
     );
     expect(success).toBe(true);
-    expect(output[0]).toContain("Rolled back: the transfer stopped while copying");
+    expect(output[0]).toBe("[OK] Rolled back: the transfer stopped while copying.");
     expect(output.slice(2)).toEqual(keptPaths.map(kept));
   });
 

@@ -794,8 +794,9 @@ describe("undoChange", () => {
       const error = await refusal(undoChange(nest, changeId, byCli));
       expect([error.code, error.message]).toEqual([
         "unfinished",
-        `Unable to undo \`${id}\`: that undo didn't finish. Recover it first.`,
+        "An earlier undo was interrupted.",
       ]);
+      expect(error).toMatchObject({ undoId: id, nestRoot: nest, isDamaged: false });
     };
 
     const undoId = await stoppedUndo(moved.id, "inbox/plan.md");

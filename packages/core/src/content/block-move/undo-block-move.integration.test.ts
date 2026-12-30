@@ -190,7 +190,7 @@ describe("an undo that stops partway", () => {
   test("is finished without putting the blocks back twice", async () => {
     const id = await moved(top(1));
     const undone = await stopped(id);
-    await expect(undo(id)).rejects.toThrow("didn't finish");
+    await expect(undo(id)).rejects.toThrow("An earlier undo was interrupted.");
     expect((await recover(undone))?.steps).toMatchObject([{ path: "trip", kept: [] }]);
     expect(await read("trip/page.md")).toBe("One\n\nTwo\n\nThree\n");
     expect(await read("lisbon/page.md")).toBe("Hello\n");
@@ -198,6 +198,17 @@ describe("an undo that stops partway", () => {
     await undo(undone);
     expect(await read("trip/page.md")).toBe("One\n\nThree\n");
     expect(await read("lisbon/page.md")).toBe("Hello\n\nTwo\n");
+  });
+
+  test("loses no block if its journal is deleted after only the first page was written", async () => {
+    const id = await moved(top(1));
+    const left = await read("lisbon/page.md");
+    const undone = await stopped(id);
+    await write("lisbon/page.md", left);
+    await rm(at(`${undos}/${undone}.json`));
+    await expect(undo(id)).rejects.toThrow("`trip` has changed");
+    expect(await read("trip/page.md")).toBe("One\n\nTwo\n\nThree\n");
+    expect(await read("lisbon/page.md")).toBe(left);
   });
 
   test("goes on when only the first page was written", async () => {

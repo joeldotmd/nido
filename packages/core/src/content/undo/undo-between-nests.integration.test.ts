@@ -416,25 +416,24 @@ describe("recovering an undo between Nests", () => {
     60_000,
   );
 
-  const unfinishedIn = (name: string) =>
-    `Unable to undo: an earlier undo didn't finish in \`${name}\`. Recover it there first.`;
-  const unfinishedHere = (id: string) =>
-    `Unable to undo \`${id}\`: that undo didn't finish. Recover it first.`;
+  const interrupted = (nest: string, undoId: string) => ({
+    code: "unfinished",
+    message: "An earlier undo was interrupted.",
+    undoId,
+    nestRoot: nest,
+    isDamaged: false,
+  });
 
-  test.each([
-    ["Personal", "Work"],
-    ["Work", "Personal"],
-  ])(
+  test.each(["Personal", "Work"])(
     "refuses another undo while one started in %s is unfinished, and then recovers it",
-    async (first, second) => {
+    async (first) => {
       const changeId = await moveToWork();
       const id = await killedUndo(nestOf(first), changeId, "copyFileExclusive");
       await rm(join(personal, "plans/Roadmap"), { recursive: true });
 
-      const there = await refusal(undo(nestOf(second), changeId));
-      expect([there.code, there.message]).toEqual(["unfinished", unfinishedIn(first)]);
-      const here = await refusal(undo(nestOf(first), changeId));
-      expect([here.code, here.message]).toEqual(["unfinished", unfinishedHere(id)]);
+      for (const nest of [personal, work]) {
+        expect(await refusal(undo(nest, changeId))).toMatchObject(interrupted(nestOf(first), id));
+      }
       await expectInWork();
 
       const recovered = await recover(nestOf(first), id);
@@ -445,12 +444,9 @@ describe("recovering an undo between Nests", () => {
     60_000,
   );
 
-  test.each([
-    ["Personal", "Work"],
-    ["Work", "Personal"],
-  ])(
+  test.each(["Personal", "Work"])(
     "refuses to undo the move again while a redo started in %s is unfinished",
-    async (first, second) => {
+    async (first) => {
       const changeId = await moveToWork();
       const undone = await undo(personal, changeId);
       const id = await killedUndo(nestOf(first), undone.id, "copyFileExclusive");
@@ -458,8 +454,11 @@ describe("recovering an undo between Nests", () => {
 
       // The unfinished redo must block all three IDs, including the undo's own move ID.
       for (const relatedId of [changeId, undone.id, undone.steps[0]!.id]) {
-        expect((await refusal(undo(nestOf(second), relatedId))).message).toBe(unfinishedIn(first));
-        expect((await refusal(undo(nestOf(first), relatedId))).message).toBe(unfinishedHere(id));
+        for (const nest of [personal, work]) {
+          expect(await refusal(undo(nest, relatedId))).toMatchObject(
+            interrupted(nestOf(first), id),
+          );
+        }
       }
       await expectInPersonal();
 
@@ -475,15 +474,19 @@ describe("recovering an undo between Nests", () => {
     const path = `${UNDO_TRANSACTIONS_RELATIVE_DIR}/${id}.json`;
     await write(personal, path, "{");
 
-    const there = await refusal(undo(work, changeId));
-    expect([there.code, there.message]).toEqual([
-      "unfinished",
-      `Unable to undo: an earlier undo didn't finish in \`Personal\`, and its file \`${path}\` can't be read.`,
-    ]);
-    const unreadable = `Unable to undo: an earlier undo didn't finish, and its file \`${path}\` can't be read.`;
-    for (const changed of [changeId, id]) {
-      const here = await refusal(undo(personal, changed));
-      expect([here.code, here.message]).toEqual(["unfinished", unreadable]);
+    const damaged = {
+      code: "unfinished",
+      message: `An earlier undo was interrupted and its file is damaged. You can undo again after deleting \`${path}\`.`,
+      undoId: id,
+      nestRoot: personal,
+      isDamaged: true,
+    };
+    for (const [nest, changed] of [
+      [work, changeId],
+      [personal, changeId],
+      [personal, id],
+    ] as const) {
+      expect(await refusal(undo(nest, changed))).toMatchObject(damaged);
     }
     await expectInWork();
 
@@ -539,6 +542,82 @@ describe("recovering an undo between Nests", () => {
     },
     60_000,
   );
+
+  describe("deleting a damaged journal", () => {
+    /** Stops an undo, damages its journal, checks that it blocks undos, and deletes it. */
+    async function stoppedWithoutJournal(first: string, changeId: string, stage: string) {
+      const id = await killedUndo(nestOf(first), changeId, stage);
+      const journal = join(nestOf(first), UNDO_TRANSACTIONS_RELATIVE_DIR, `${id}.json`);
+      await writeFile(journal, "{");
+      expect((await refusal(undo(work, changeId))).code).toBe("unfinished");
+      await rm(journal);
+      const { transfers } = await listUnfinishedTransfers(personal);
+      expect(transfers).toMatchObject([{ operation: "move", targetPath: "plans/Roadmap" }]);
+      return transfers[0]!.id;
+    }
+    async function expectBothHaveIt() {
+      for (const folder of [join(personal, "plans/Roadmap"), join(work, "Q1 roadmap")]) {
+        expect((await readdir(folder)).sort()).toEqual(["budget.md", "page.md"]);
+      }
+    }
+    async function expectComplete() {
+      await expectInPersonal();
+      expect(await text(personal, "plans/Roadmap/page.md")).toBe("# Roadmap\n");
+      expect(await text(personal, "plans/Roadmap/budget.md")).toBe("Costs\n");
+      expect((await listUnfinishedTransfers(personal)).transfers).toEqual([]);
+    }
+
+    test.each([
+      ["Personal", "Work"],
+      ["Work", "Personal"],
+    ])(
+      "loses no file when its move from %s is recovered after an undo from %s",
+      async (first, second) => {
+        const changeId = await moveToWork();
+        const transferId = await stoppedWithoutJournal(first, changeId, "copyFileExclusive");
+        // The half copy still has the name.
+        expect((await refusal(undo(nestOf(second), changeId))).code).toBe("refused");
+        await rm(join(personal, "plans/Roadmap"), { recursive: true });
+        await undo(nestOf(second), changeId);
+        await expectInPersonal();
+
+        await recoverContentTransfer(personal, transferId);
+
+        await expectComplete();
+      },
+      60_000,
+    );
+
+    test("allows the undo again once its half-finished move was rolled back", async () => {
+      const changeId = await moveToWork();
+      const transferId = await stoppedWithoutJournal("Personal", changeId, "copyFileExclusive");
+      await recoverContentTransfer(personal, transferId);
+      await expectInWork();
+      await undo(work, changeId);
+      await expectComplete();
+    }, 60_000);
+
+    test("loses no file when the whole item had been copied", async () => {
+      const changeId = await moveToWork();
+      const transferId = await stoppedWithoutJournal("Work", changeId, "removeFile");
+      await expectBothHaveIt();
+      expect((await refusal(undo(personal, changeId))).code).toBe("refused");
+      await rm(join(personal, "plans/Roadmap"), { recursive: true });
+      await undo(personal, changeId);
+      await recoverContentTransfer(personal, transferId);
+      await expectComplete();
+    }, 60_000);
+
+    test("loses no file when part of the original had been removed", async () => {
+      const changeId = await moveToWork();
+      const transferId = await stoppedWithoutJournal("Work", changeId, "removeFile");
+      await expectBothHaveIt();
+      await rm(join(work, "Q1 roadmap/page.md"));
+      expect((await refusal(undo(personal, changeId))).code).toBe("changed");
+      await recoverContentTransfer(personal, transferId);
+      await expectComplete();
+    }, 60_000);
+  });
 
   test("records what recovery kept in both Nests", async () => {
     const changeId = await moveToWork();

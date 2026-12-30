@@ -8,6 +8,7 @@ import {
   TransferAuthoritySchema,
   type TransferAuthority,
 } from "../transfer-types.js";
+import { undoText } from "./undo-text.js";
 
 export type { UndoResult, UndoStep };
 
@@ -210,5 +211,27 @@ export class UndoError extends Error {
   ) {
     super(message);
     this.name = "UndoError";
+  }
+}
+
+export const journalRelativePath = (id: string) =>
+  posix.join(UNDO_TRANSACTIONS_RELATIVE_DIR, `${id}.json`);
+
+/**
+ * Another undo has to be recovered first, or its journal deleted if `isDamaged`. The message names
+ * the journal relative to its Nest. The CLI uses the other fields to say what to run or delete.
+ */
+export class EarlierUndoInterrupted extends UndoError {
+  constructor(
+    readonly undoId: string,
+    /** The Nest that holds the journal, which can be the other one. */
+    readonly nestRoot: string,
+    readonly isDamaged: boolean,
+  ) {
+    super(
+      "unfinished",
+      isDamaged ? undoText.undoDamaged(journalRelativePath(undoId)) : undoText.undoInterrupted(),
+    );
+    this.name = "EarlierUndoInterrupted";
   }
 }

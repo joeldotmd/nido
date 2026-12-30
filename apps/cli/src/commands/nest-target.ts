@@ -23,10 +23,16 @@ export type EnterNestDeps = {
   printError(line: string): void;
 };
 
+let enteredNest = false;
+
+/** Whether `--nest` changed the current folder. */
+export const hasEnteredNest = () => enteredNest;
+
 /** Makes the named Nest's top folder the current one, so a command's paths start there. */
 export async function enterNest(name: string, deps: EnterNestDeps): Promise<boolean> {
   try {
     deps.chdir((await requireNamedNest(name, deps.env)).rootPath);
+    enteredNest = true;
     return true;
   } catch (error) {
     deps.printError(danger(error instanceof Error ? error.message : String(error)));

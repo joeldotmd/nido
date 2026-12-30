@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { listTrash, UndoError } from "@nido/core";
@@ -211,6 +211,70 @@ describe("nido undo", () => {
     expect(existsSync(join(to.path, "pass.pdf"))).toBe(true);
   }, 30_000);
 });
+
+test("says how to finish an earlier undo or which file to delete, from any folder", async () => {
+  // macOS links its temporary folder, and the CLI prints the real path.
+  const home = await buildSampleHome(join(await realpath(root), "two-nests"), { variant: "full" });
+  const [from, to] = home.nests;
+  if (!from || !to) throw new Error("expected two sample Nests");
+  await useTemporaryHome(env, home.homePath);
+  const fromName = basename(from.path);
+  const run = (cwd: string, args: string[]) =>
+    spawnSync(process.execPath, [CLI, ...args], {
+      cwd,
+      env: { ...process.env, ...env, NO_COLOR: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+    });
+  const pass = join(from.path, "pass.pdf");
+  await writeFile(pass, "boarding pass");
+  const moved = run(to.path, ["move", pass, "pass.pdf"]);
+  const changeId = idIn(moved.stdout.split("\n")[1]);
+
+  // The undo stops because its record can't be written.
+  const records = join(from.path, ".nido", "audit", "undos");
+  await rm(records, { recursive: true, force: true });
+  await writeFile(records, "");
+  const stopped = run(from.path, ["undo", changeId]);
+  const undoId = new RegExp(`nido recover (${ID})`).exec(stopped.stdout)?.[1];
+  if (!undoId) throw new Error(`no recover line in ${stopped.stdout}${stopped.stderr}`);
+  await rm(records);
+
+  const recover = `recover ${undoId} --nest ${fromName}`;
+  const undoFromAnywhere = ["undo", changeId, "--nest", basename(to.path)];
+  for (const [cwd, args] of [
+    [from.path, ["undo", changeId]],
+    [to.path, ["undo", changeId]],
+    [root, undoFromAnywhere],
+  ] as const) {
+    const refused = run(cwd, [...args]);
+    expect([refused.status, refused.stderr.trim()]).toEqual([
+      1,
+      `An earlier undo was interrupted. You can finish it by running \`nido ${recover}\`.`,
+    ]);
+  }
+
+  const relative = `.nido/transactions/undos/${undoId}.json`;
+  const journal = join(from.path, ".nido", "transactions", "undos", `${undoId}.json`);
+  const healthy = await readFile(journal, "utf8");
+  await writeFile(journal, "{");
+  await mkdir(join(from.path, "travel"));
+  for (const [cwd, args, path] of [
+    [from.path, ["undo", changeId], relative],
+    [join(from.path, "travel"), ["undo", changeId], journal],
+    [to.path, ["undo", changeId], journal],
+    [root, ["undo", changeId, "--nest", fromName], journal],
+  ] as const) {
+    expect(run(cwd, [...args]).stderr.trim()).toBe(
+      `An earlier undo was interrupted and its file is damaged. You can undo again after deleting \`${path}\`.`,
+    );
+  }
+
+  await writeFile(journal, healthy);
+  const recovered = run(root, recover.split(" "));
+  expect([recovered.status, recovered.stderr]).toEqual([0, ""]);
+  expect(await readFile(pass, "utf8")).toBe("boarding pass");
+}, 60_000);
 
 test("says where moved blocks are after an undo", () => {
   const line = (blocks: "restored" | "removed" | "unconfirmed", ...kept: string[]) =>

@@ -1,9 +1,7 @@
 import * as prompt from "@clack/prompts";
 import {
   executeContentTransfer,
-  findRegisteredNestAt,
   planContentTransfer,
-  resolveHomePath,
   restoreNameTakenText,
   transferIfNameTaken,
   TrashError,
@@ -26,6 +24,7 @@ import { basename, dirname, resolve } from "node:path";
 import { formatCliPath, formatDiscoveryEntryInline, type CliPlatform } from "./content-format.js";
 import { cliSettings } from "./content-view.js";
 import { askRestoreIfTaken } from "./trash.js";
+import { recoverCommand, savedHomeNestName } from "./recover-command.js";
 import { undoLine } from "./undo.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import {
@@ -189,27 +188,6 @@ function printLinkResult(
   printUnfixed(review.unfixed, deps);
 }
 
-async function savedHomeNestName(rootPath: string): Promise<string | null> {
-  const homePath = await resolveHomePath({ env: process.env }).catch(() => null);
-  if (!homePath) return null;
-  return (await findRegisteredNestAt(homePath, rootPath).catch(() => null))?.slug ?? null;
-}
-
-/**
- * `nido recover <id>`, with `--nest` naming the Nest that holds the transfer: a move into another
- * Nest keeps it there, not where the command ran.
- */
-async function recoverCommand(
-  id: string,
-  transactionPath: string | null,
-  deps: TransferResultDeps,
-): Promise<string> {
-  // The record is `<Nest>/.nido/transactions/transfers/<id>.json`.
-  const nestRoot = transactionPath ? resolve(transactionPath, "..", "..", "..", "..") : null;
-  const nest = nestRoot ? await (deps.nestName ?? savedHomeNestName)(nestRoot) : null;
-  return nest ? `nido recover ${id} --nest ${nest}` : `nido recover ${id}`;
-}
-
 /**
  * For transfers from another Nest, name the target with `--nest` so the command works from any
  * folder. For moves between Nests, omit the command unless the saved Home lists both Nests.
@@ -274,7 +252,11 @@ export async function printExecutionResult(
   if (result.recovery === "rolled-back") {
     deps.printError(`  ${secondary("Created target state was rolled back safely.")}`);
   } else {
-    const command = await recoverCommand(result.id, result.transactionPath, deps);
+    // A move into another Nest keeps its record there: `<Nest>/.nido/transactions/transfers/<id>.json`.
+    const nestRoot = result.transactionPath
+      ? resolve(result.transactionPath, "..", "..", "..", "..")
+      : null;
+    const command = await recoverCommand(result.id, nestRoot, deps);
     deps.printError(`  ${danger(`Recovery is required: run \`${command}\`.`)}`);
     if (result.transactionPath) {
       deps.printError(`  ${secondary(`Transaction: ${path(result.transactionPath)}`)}`);
