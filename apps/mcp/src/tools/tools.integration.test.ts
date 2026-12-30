@@ -196,7 +196,7 @@ describe("read_file", () => {
     const reasons: [string, string][] = [
       [join(shop, "src/tax.ts"), "not found"],
       [join(shop, "README.md/inside"), "not found"],
-      [join(shop, "src"), "it isn't a regular file"],
+      [join(shop, "src"), "it's a folder. Use `list_directory`"],
     ];
     for (const [path, reason] of reasons) {
       expect(await failure(run(readFileTool, { path }))).toBe(
@@ -205,7 +205,7 @@ describe("read_file", () => {
     }
     const past = { path: join(shop, "src/cart.ts"), startLine: 9 };
     expect(await failure(run(readFileTool, past))).toBe(
-      `Unable to read \`${past.path}\`: startLine exceeds the line count (3).`,
+      `Unable to read \`${past.path}\`: \`startLine\` exceeds the line count (3).`,
     );
   });
 
@@ -242,7 +242,7 @@ describe("read_files", () => {
         { path: files[1]!.path, error: "not found" },
         { path: files[2]!.path, content: "1\tone\n2\ttwo", nextStartLine: 3 },
         { path: files[3]!.path, mediaType: "image/png" },
-        { path: files[4]!.path, error: "endLine must be greater than or equal to startLine" },
+        { path: files[4]!.path, error: "`endLine` must be greater than or equal to `startLine`" },
       ],
       summary: { requested: 5, ok: 3, failed: 2 },
     });

@@ -1,4 +1,4 @@
-import { previewImageAction, readLines, runAction } from "@nido/core";
+import { previewImageAction, readAction, runAction } from "@nido/core";
 import { z } from "zod";
 import { absolutePath, PlaceError, type Place } from "./place.js";
 import type { ToolImage } from "./tool.js";
@@ -46,7 +46,7 @@ export async function readFileAt(
 ): Promise<FileRead> {
   // Check each range separately so a reversed range fails only that file.
   if (endLine !== undefined && endLine < (startLine ?? 1)) {
-    throw new PlaceError("endLine must be greater than or equal to startLine");
+    throw new PlaceError("`endLine` must be greater than or equal to `startLine`");
   }
   const { folder } = place;
   if (!place.isFolder && startLine === undefined && endLine === undefined) {
@@ -62,14 +62,12 @@ export async function readFileAt(
     }
   }
 
-  const lines = await readLines(folder, place.path, {
-    startLine,
-    endLine,
-    maxBytes,
-    maxLineBytes: MAX_LINE_BYTES,
-  });
-  if (lines.kind === "binary")
-    throw new PlaceError("the file contains a NUL byte or invalid UTF-8");
+  const lines = await runAction(
+    readAction,
+    { path: place.path, startLine, endLine, maxBytes, maxLineBytes: MAX_LINE_BYTES },
+    { folder },
+  );
+  if (lines.kind !== "text") throw new PlaceError("the file contains a NUL byte or invalid UTF-8");
   const cutLines = new Set(lines.cutLines);
   const content = lines.text
     .split(/(?<=\n)/)

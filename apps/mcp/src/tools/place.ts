@@ -5,6 +5,7 @@ import {
   ContentReadError,
   fileErrorCode,
   findNidoNestRoot,
+  FolderWithoutPageError,
   LinePastEndError,
   plainFileErrorReason,
 } from "@nido/core";
@@ -33,9 +34,10 @@ export function absolutePath({ folder }: Place, path: string): string {
 
 export function errorReason(error: unknown): string {
   if (error instanceof PlaceError) return error.message;
+  if (error instanceof FolderWithoutPageError) return "it's a folder. Use `list_directory`";
   if (error instanceof ContentReadError) return error.reason;
   if (error instanceof LinePastEndError)
-    return `startLine exceeds the line count (${error.totalLines})`;
+    return `\`startLine\` exceeds the line count (${error.totalLines})`;
   if (error instanceof ContentInspectError && error.code === "not-found") return "not found";
   const code = fileErrorCode(error);
   if (code === "ENOENT" || code === "ENOTDIR") return "not found";
