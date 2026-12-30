@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -126,4 +127,21 @@ test("the first window marks a turn with no end marker as interrupted", async ()
   const { turns } = await threads.timeline(nestId, id, { limit: 50 });
   expect(turns.at(-1)).toMatchObject({ status: "interrupted", endedAt: expect.any(String) });
   expect(readTranscript(await readFile(fileOf(chat), "utf8")).turns).toHaveLength(200);
+});
+
+test("reopens an interrupted chat when a saved thread event lacks path and riskyModesAllowed", async () => {
+  const chat = longChat({ turns: 3, image: "/photo.png" });
+  await save(chat);
+  await restart();
+  const text = await readFile(fileOf(chat), "utf8");
+  await writeFile(fileOf(chat), text.slice(0, text.lastIndexOf("<!-- nido:end ")));
+  const { id } = chat.transcript.head;
+  // Recreate a thread event from before Nido recorded consent to risky modes.
+  const { path: _, riskyModesAllowed: __, ...head } = await threads.head(nestId, id);
+  const event = { thread: id, seq: 1, type: "thread", head: { ...head, state: "running" } };
+  await writeFile(places(chat).events, `${JSON.stringify({ version: 1, event })}\n`);
+
+  const { turns } = await threads.timeline(nestId, id, { limit: 50 });
+  expect(turns.at(-1)).toMatchObject({ status: "interrupted", endedAt: expect.any(String) });
+  expect(existsSync(places(chat).events)).toBe(false);
 });
