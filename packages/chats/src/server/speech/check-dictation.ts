@@ -26,12 +26,12 @@ sound.add(
 sound.flush();
 
 const dictations = new URL("/v1/chats/speech/dictations", server);
-async function post(path: string, body?: Int16Array<ArrayBuffer>): Promise<unknown> {
+async function post(path: string, body?: Blob): Promise<unknown> {
   const response = await fetch(`${dictations}${path}`, {
     method: "POST",
     ...(body && {
       headers: { "content-type": "application/octet-stream" },
-      body: new Uint8Array(body.buffer, body.byteOffset, body.byteLength),
+      body,
     }),
   });
   if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
@@ -44,13 +44,19 @@ console.log(`Ready after ${seconds(performance.now() - loading)}`);
 
 const started = performance.now();
 const print = (answer: unknown) => {
-  const { text } = DictatedTextSchema.parse(answer);
+  const { text, tail } = DictatedTextSchema.parse(answer);
   if (text) console.log(`${seconds(performance.now() - started)}  ${text}`);
+  if (tail) console.log(`${seconds(performance.now() - started)}  … ${tail}`);
 };
-for (const [at, piece] of pieces.entries()) {
-  const spokenAt = started + ((at + 1) * pieceSamples * 1_000) / sampleRate;
+let sent = 0;
+while (sent < pieces.length) {
+  const spokenAt = started + ((sent + 1) * pieceSamples * 1_000) / sampleRate;
   await Bun.sleep(Math.max(0, spokenAt - performance.now()));
-  print(await post(`/${id}/sound`, piece));
+  // Like the browser, send all audio that accumulated during the last request together.
+  const spoken = Math.floor(((performance.now() - started) * sampleRate) / 1_000 / pieceSamples);
+  const waiting = pieces.slice(sent, Math.max(spoken, sent + 1));
+  sent += waiting.length;
+  print(await post(`/${id}/sound`, new Blob(waiting)));
 }
 const stopped = performance.now();
 print(await post(`/${id}/finish`));

@@ -23,6 +23,7 @@ const model = (id = "sample-model"): InstalledSpeechModel => ({
   detector: "detector.onnx",
   runtimeFolder: tmpdir(),
   platformPackage: "sample-platform",
+  decodes: [],
 });
 
 function speech(options: Partial<SpeechProcessOptions> = {}): SpeechProcess {
@@ -238,11 +239,26 @@ test("returns text and timings at a pause and rejects a dropped session", async 
   expect(await process.finish(session)).toMatchObject({ text: "", decodes: [] });
 
   await process.open("dropped");
-  await process.listen("dropped", clip(1));
+  await process.listen("dropped", clip(9));
   await process.drop("dropped");
   await process.drop("dropped");
   const refused = await process.finish("dropped").catch((error: unknown) => error);
   expect(refused).toMatchObject({ kind: "stopped" });
+});
+
+test("uses saved timings to decide whether to preview words before a pause", async () => {
+  const tails = async (ms: number, kind: number) => {
+    const process = speech({ model: async () => ({ ...model(), decodes: [{ soundMs: 1, ms }] }) });
+    await process.open("sample");
+    const heard = [];
+    for (let at = 0; at < 3; at += 1) heard.push(await process.listen("sample", clip(kind)));
+    expect(heard.map(({ text }) => text)).toEqual(["", "", ""]);
+    return heard.map(({ tail }) => tail);
+  };
+  expect(await tails(900, 9)).toEqual(["1024 samples", "2048 samples", "3072 samples"]);
+  expect(await tails(1_000, 9)).toEqual(["", "", ""]);
+  // Once the median reaches 1s, the last preview stays on screen.
+  expect(await tails(900, 6)).toEqual(["slow", "slow", "slow"]);
 });
 
 test.skipIf(process.platform === "win32")("sets the core file size limit to zero", async () => {

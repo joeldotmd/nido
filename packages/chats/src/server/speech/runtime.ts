@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { SpeechModelEntry } from "./catalog";
 import { sampleRate, windowSize, type VoiceDetector } from "./segments";
+import { spokenWords, type Transcript } from "./transcript";
 
 // Chats installs sherpa-onnx on demand, so its types are unavailable at build time. Describe only
 // the methods we use and validate each transcription.
@@ -22,7 +23,11 @@ type Runtime = {
   OfflineRecognizer: { createAsync(config: unknown): Promise<Recognizer> };
 };
 
-const ResultSchema = z.object({ text: z.string() });
+const ResultSchema = z.object({
+  text: z.string(),
+  tokens: z.array(z.string()),
+  timestamps: z.array(z.number()),
+});
 
 /** Load this package only in the speech process because it runs native code. */
 export function loadRuntime(folder: string, main: string): Runtime {
@@ -34,7 +39,7 @@ export async function loadModel(
   runtime: Runtime,
   { load }: Pick<SpeechModelEntry, "load">,
   folder: string,
-): Promise<(samples: Float32Array) => Promise<string>> {
+): Promise<(samples: Float32Array) => Promise<Transcript>> {
   const at = (file: string) => path.join(folder, file);
   const recognizer = await runtime.OfflineRecognizer.createAsync({
     featConfig: { sampleRate, featureDim: 80 },
@@ -54,7 +59,8 @@ export async function loadModel(
   return async (samples) => {
     const stream = recognizer.createStream();
     stream.acceptWaveform({ samples, sampleRate });
-    return ResultSchema.parse(await recognizer.decodeAsync(stream)).text.trim();
+    const { text, tokens, timestamps } = ResultSchema.parse(await recognizer.decodeAsync(stream));
+    return { text: text.trim(), words: spokenWords(tokens, timestamps) };
   };
 }
 

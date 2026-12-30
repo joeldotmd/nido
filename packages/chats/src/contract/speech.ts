@@ -45,8 +45,12 @@ export const DictationIdSchema = z.uuid();
 export const DictationStartedSchema = z.strictObject({ id: DictationIdSchema });
 export type DictationStarted = z.infer<typeof DictationStartedSchema>;
 
-/** Only newly finalized text. An empty string means there's nothing new yet. */
-export const DictatedTextSchema = z.strictObject({ text: z.string().max(ChatsLimits.textChars) });
+/** Append `text` to the final words and show `tail` after them. Final words never change. */
+export const DictatedTextSchema = z.strictObject({
+  text: z.string().max(ChatsLimits.textChars),
+  /** Each reply replaces the entire tail, even when it is empty. */
+  tail: z.string().max(ChatsLimits.textChars),
+});
 export type DictatedText = z.infer<typeof DictatedTextSchema>;
 
 export const SpeechInstallStepSchema = z.strictObject({

@@ -35,7 +35,13 @@ export class SpeechError extends Error {
   }
 }
 
-export type SpeechText = { text: string; decodes: Decode[]; modelId: string };
+export type SpeechText = {
+  text: string;
+  /** Each reply replaces the entire tail, even when it is empty. */
+  tail: string;
+  decodes: Decode[];
+  modelId: string;
+};
 
 export type SpeechProcessOptions = {
   /** The model in use, or null when none is installed. */
@@ -190,6 +196,7 @@ export class SpeechProcess {
       modelFolder: model.folder,
       detector: model.detector,
       load: model.entry.load,
+      decodes: [...model.decodes],
     };
     const program = this.options.program ?? [path.join(import.meta.dir, "process-main.ts")];
     const command = [process.execPath, ...program, JSON.stringify(start)];
@@ -235,8 +242,8 @@ export class SpeechProcess {
         running.waiting.delete(message.id);
         this.#expect(running);
         if (message.type === "text") {
-          const { text, decodes } = message;
-          waiting?.resolve({ text, decodes, modelId: running.modelId });
+          const { text, tail, decodes } = message;
+          waiting?.resolve({ text, tail, decodes, modelId: running.modelId });
         } else waiting?.reject(new SpeechError("failed"));
         this.#rest();
       }
