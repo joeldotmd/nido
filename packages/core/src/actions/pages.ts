@@ -29,7 +29,7 @@ export const PAGE_ACTIONS = [
   { name: "upload check", ...CREATES, changes: false },
   { name: "text edit", ...EDITS, turn: "together" },
   // Restore creates a missing page or edits the page if it already exists.
-  { name: "text restore", ...EDITS, rights: ["create", "edit"] },
+  { name: "text restore", ...EDITS, rights: ["create", "edit"], turn: "steps" },
   // Moving blocks edits both pages and can also update links on other pages.
   { name: "move blocks", ...EDITS },
   // Changing the title can also rename the page's folder.

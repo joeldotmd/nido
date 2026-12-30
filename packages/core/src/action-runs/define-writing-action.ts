@@ -49,8 +49,9 @@ export function defineWritingAction<
 }
 
 /**
- * Use this only for uploads. A single `alone` turn would block saves while files arrive.
- * Call `context.inTurn` from `run` for each turn.
+ * Use `receive` for uploads and `steps` for actions that take one turn after another.
+ * A single `alone` turn would make every save in the Nest wait for the whole action.
+ * Call `context.inTurn` from `run` for each turn. Only uploads may nest turns.
  */
 export function defineManyTurnsAction<
   Input extends z.ZodType,
@@ -61,8 +62,10 @@ export function defineManyTurnsAction<
   schemas: { input: Input; output: Output },
   run: Action<Input, Output, Context>["run"],
 ): Action<Input, Output, Context> {
-  if (facts.turn !== "receive") {
-    throw new Error(`"${facts.name}" has no "receive" turn. Use \`defineWritingAction\`.`);
+  if (facts.turn !== "receive" && facts.turn !== "steps") {
+    throw new Error(
+      `Use \`defineWritingAction\` for "${facts.name}" unless its turn is "receive" or "steps".`,
+    );
   }
   return defineAction(facts, schemas, run);
 }

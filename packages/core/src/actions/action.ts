@@ -25,9 +25,10 @@ export type ActionFacts = {
    * In the same Nest, `together` changes can run concurrently. An `alone` change waits for
    * all of them to finish. During a `receive` turn, saves and other uploads can continue
    * while files arrive. The upload then takes an `alone` turn inside the `receive` turn
-   * to place the files. Omit `turn` for read-only actions.
+   * to place the files. A `steps` action finishes each turn before it starts the next,
+   * so other changes can run between turns. Omit `turn` for read-only actions.
    */
-  turn?: "together" | "alone" | "receive";
+  turn?: "together" | "alone" | "receive" | "steps";
   /** An agent may start this action. A person must approve it each time. */
   asksPerson?: string;
   /** Only a person may do this. No one can grant an agent permission to do it. */

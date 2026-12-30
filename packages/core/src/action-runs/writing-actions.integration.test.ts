@@ -6,7 +6,9 @@ import type { z } from "zod";
 import type { PageEdit } from "../content/content-contract.js";
 import { mdastParser } from "../content/markdown/mdast-parser.js";
 import { textRevision } from "../content/page-edit/text-revision.js";
+import { moveToTrash } from "../content/trash.js";
 import type { UploadFile } from "../content/upload.js";
+import { buildSampleHome } from "../testing/index.js";
 import type { ActionTurn, ManyTurnsContext, NestActionContext } from "./context.js";
 import {
   createFileAction,
@@ -18,7 +20,7 @@ import {
 } from "./create-actions.js";
 import { ActionInputError, runAction, type Action } from "./define-action.js";
 import { renameAction } from "./rename-action.js";
-import { textEditAction } from "./text-actions.js";
+import { textEditAction, textRestoreAction } from "./text-actions.js";
 import { uploadAction, uploadCheckAction } from "./upload-actions.js";
 
 let folder = "";
@@ -41,10 +43,10 @@ async function answers<Input extends z.ZodType, Output extends z.ZodType, More e
 ) {
   const turns: ActionTurn[] = [];
   const result = await runAction(action, input, {
-    ...more,
     folder,
     nestRoot: folder,
     authority: "local-cli",
+    ...more,
     inTurn: (turn, task) => {
       turns.push(turn);
       return task();
@@ -204,5 +206,46 @@ describe("page text", () => {
       { ...more, findPage: async () => null },
     );
     expect(nowhere.result).toEqual({ status: "not-found" });
+  });
+
+  test("takes only the turns needed to save, restore, or rebuild a page", async () => {
+    const { homePath, nests } = await buildSampleHome(join(folder, "home"), { variant: "demo" });
+    const { id: nestId, path: nestRoot, pageIds } = nests[0]!;
+    const path = "areas/health";
+    const id = pageIds[path]!;
+    const file = join(nestRoot, path, "page.md");
+    const startText = await readFile(file, "utf8");
+    let back = true;
+    const restore = () =>
+      answers(
+        textRestoreAction,
+        { path, id, startText, startBom: false, blockEdits: [] },
+        {
+          homePath,
+          nestId,
+          folder: nestRoot,
+          nestRoot,
+          parser: mdastParser,
+          findPage: async () => (back ? { nestRoot, path } : null),
+        },
+      );
+    const kinds = (turns: ActionTurn[]) =>
+      turns.map((turn) => (turn.kind === "alone" ? [turn.kind, turn.paths()] : turn.kind));
+
+    const saved = await restore();
+    expect(saved.result).toMatchObject({ status: "saved", path });
+    expect(kinds(saved.turns)).toEqual(["together"]);
+
+    back = false;
+    await moveToTrash(nestRoot, path, { authority: "local-cli" });
+    const trashed = await restore();
+    expect(trashed.result).toMatchObject({ status: "restored", path, beside: false });
+    expect(kinds(trashed.turns)).toEqual(["together", ["alone", []]]);
+
+    await rm(join(nestRoot, path), { recursive: true });
+    const written = await restore();
+    expect(written.result).toMatchObject({ status: "restored", path, beside: false });
+    expect(kinds(written.turns)).toEqual(["together", "together"]);
+    expect(await readFile(file, "utf8")).toBe(startText);
   });
 });
