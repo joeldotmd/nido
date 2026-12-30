@@ -72,7 +72,8 @@ export function UiIcon({
 
   // Every role's default is bundled (the registry test checks it). It shows while a pick Nido
   // doesn't bundle loads, or if it can't.
-  const defaultArtwork = bundledArtwork(getIconRoleChain(icon).defaultSource);
+  const { defaultSource } = getIconRoleChain(icon);
+  const defaultArtwork = bundledArtwork(defaultSource);
   const artwork: IconArtworkSource | undefined = bundled
     ? { kind: "bundled", artwork: bundled }
     : drawing
@@ -80,11 +81,16 @@ export function UiIcon({
       : defaultArtwork && { kind: "bundled", artwork: defaultArtwork };
   if (!artwork) return null;
 
+  const drawnActive = active && ICON_ROLES[icon].hasActiveState;
+  // Mark only default artwork with `data-ui-icon`. The loading outline can then reuse the bundled
+  // icon without saving a custom drawing.
+  const isDefault = bundled ? source === defaultSource : !drawing;
+  const name = drawnActive ? `${icon}:active` : icon;
   return (
     <IconArtwork
       artwork={artwork}
-      active={active && ICON_ROLES[icon].hasActiveState}
-      svgProps={svgProps}
+      active={drawnActive}
+      svgProps={isDefault ? { ...svgProps, "data-ui-icon": name } : svgProps}
     />
   );
 }
