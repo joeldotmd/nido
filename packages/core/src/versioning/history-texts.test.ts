@@ -6,7 +6,7 @@ test("each code has its approved text, or none", () => {
     "Version history paused: not enough disk space. Free up at least 500 MB to continue.",
   );
   expect(historyPauseText("settings-mistake")).toBe(
-    "Version history paused: there's a mistake in `versionHistory` in `.nido/nest.json`. Saving continues once it's fixed.",
+    "Version history paused: `versionHistory` in `.nido/nest.json` has errors. Fix them to continue.",
   );
   expect(historyPauseText("private-folder-missing")).toBeNull();
   expect(historyNoticeText("move-stuck")).toEqual([
