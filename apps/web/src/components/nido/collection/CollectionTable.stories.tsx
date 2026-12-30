@@ -289,6 +289,31 @@ export const TooLarge: Story = {
   },
 };
 
+/** Scrolled sideways, the titles move with the other columns, and New stays in view. */
+export const ScrolledSideways: Story = {
+  decorators: [
+    (Story) => (
+      <div className="w-160 max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const left = (part: Element) => Math.round(part.getBoundingClientRect().left);
+    const heading = await canvas.findByRole("columnheader", { name: "Title" });
+    const title = canvas.getByText("Book the movers");
+    const add = canvas.getByText("New");
+    const before = { heading: left(heading), title: left(title), add: left(add) };
+    const scroller = canvas.getByRole("table").parentElement ?? canvasElement;
+    scroller.scrollLeft = 200;
+    await expect(scroller.scrollLeft).toBe(200);
+    await expect(left(heading)).toBe(before.heading - 200);
+    await expect(left(title)).toBe(before.title - 200);
+    await expect(left(add)).toBe(before.add);
+  },
+};
+
 /** Thousands of items: only the rows in view and a few either side are drawn. */
 export const ManyItems: Story = {
   args: {
