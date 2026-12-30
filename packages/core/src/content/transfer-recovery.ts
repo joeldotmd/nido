@@ -266,7 +266,7 @@ async function recoverTransfer(
     if (await inspectPathChain(fs, tx.targetRootPath, tx.targetPath)) {
       throw new Error("Unable to verify the transfer destination during recovery");
     }
-    // Rolling back a partial copy leaves the source untouched. A move no longer needs the source
+    // Rolling back a partial copy only reads the source. A move no longer needs the source
     // once it starts updating links.
     const usesSource =
       tx.stage !== "copying" &&
@@ -279,7 +279,8 @@ async function recoverTransfer(
       );
     }
     if (tx.stage === "copying") {
-      const rollback = await rollbackCreatedTarget(fs, tx);
+      // People may have moved files since the transfer stopped.
+      const rollback = await rollbackCreatedTarget(fs, tx, { keepOnlyCopies: true });
       if (!rollback.complete) {
         await tryWriteTransferAudit(fs, tx, "interrupted", true, now);
         return {

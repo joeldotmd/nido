@@ -72,6 +72,8 @@ Keep the undo journal in the Nest where the undo started and recover it there. W
 
 Under that lock, before planning, read the undo journals in every Nest the undo involves. Refuse while an undo or redo of the same change is unfinished, or while a journal can't be read. Otherwise recovery could take a file the second undo moved back for its own copy and remove it.
 
+When recovery rolls back a copy, remove a file only while the source still has the same content. Otherwise keep it and stop: it may be the only copy.
+
 Recovery uses current real state plus durable operation metadata, not stale assumptions.
 
 ## Privacy

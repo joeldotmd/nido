@@ -470,6 +470,21 @@ describe("recovering an undo between Nests", () => {
     await expectInWork();
   });
 
+  test("recovery keeps files that were moved back by hand after the undo stopped", async () => {
+    const changeId = await moveToWork("Roadmap", "replace");
+    const id = await killedUndo(personal, changeId, "copyFileExclusive");
+    await rm(join(personal, "plans/Roadmap"), { recursive: true });
+    await rename(join(work, "Roadmap"), join(personal, "plans/Roadmap"));
+    // Another item has the same names at the old place.
+    await write(work, "Roadmap/page.md", "# Old roadmap\n");
+    await write(work, "Roadmap/budget.md", "Old costs\n");
+
+    expect((await refusal(recover(personal, id))).code).toBe("incomplete");
+
+    expect(await text(personal, "plans/Roadmap/page.md")).toBe("# Roadmap\n");
+    expect(await text(personal, "plans/Roadmap/budget.md")).toBe("Costs\n");
+  }, 60_000);
+
   test("writes both records when the other Nest's couldn't be written", async () => {
     const changeId = await moveToWork();
     await write(work, UNDO_RECORDS_RELATIVE_DIR, "");

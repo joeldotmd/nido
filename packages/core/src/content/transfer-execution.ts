@@ -1,7 +1,7 @@
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
-import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
+import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { writeCopiedPages } from "./copied-pages.js";
 import type { CatalogStateFileSystem } from "./catalog-state.js";
@@ -299,9 +299,15 @@ async function copySnapshot(
   if (created !== null) await recordTransferProgress(fs, tx, step(null), now);
 }
 
+/**
+ * Removes what the transfer copied so far. With `keepOnlyCopies`, it stops at a file the source no
+ * longer has: matching content alone can't prove the transfer created it, and it may be the last
+ * copy.
+ */
 export async function rollbackCreatedTarget(
   fs: ExecutableTransferFileSystem,
   tx: TransferTransaction,
+  { keepOnlyCopies = false } = {},
 ): Promise<{ complete: boolean; message?: string }> {
   const targetRoot = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
   const candidates = [...tx.createdTargetPaths];
@@ -331,6 +337,9 @@ export async function rollbackCreatedTarget(
           message: `Rollback refused to remove changed target: "${relativePath}"`,
         };
       }
+      if (keepOnlyCopies && !(await sourceHasFile(fs, tx, relativePath, expected.sha256))) {
+        return { complete: false, message: "Recovery found changed copy source" };
+      }
       await fs.removeFile(absolute);
       continue;
     }
@@ -347,6 +356,21 @@ export async function rollbackCreatedTarget(
     await fs.removeDirectory(absolute);
   }
   return { complete: true };
+}
+
+/** Whether the source still has this file with the same content, not reached through a symlink. */
+async function sourceHasFile(
+  fs: ExecutableTransferFileSystem,
+  tx: TransferTransaction,
+  relativePath: string,
+  sha256: string,
+): Promise<boolean> {
+  const sourceRoot = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
+  const source = absoluteFromSnapshot(sourceRoot, relativePath);
+  const { relativePath: fromRoot } = resolvePathWithinRoot(tx.sourceRootPath, source);
+  if (await inspectPathChain(fs, tx.sourceRootPath, fromRoot)) return false;
+  if ((await fs.stat(source))?.kind !== "file") return false;
+  return (await hashFile(fs, source)).sha256 === sha256;
 }
 
 export async function removeSourceSafely(
