@@ -138,7 +138,7 @@ Sources: the Microsoft Writing Style Guide (whole words in a sentence) and Go's 
 
 **In the app**, give only the reason in 2 to 5 words. Use the same words for the same problem everywhere. For example, “Chat not found.” or “Disk full.” If the cause is unknown, say what didn't happen (“Favorite not saved.”) or say “Unknown error.”
 
-Keep “Unable to connect to the server.” and “Something went wrong.” exactly as written. Otherwise, leave out “Unable to …”.
+Keep “Unable to connect to the server.” and “Something went wrong.” exactly as written. Otherwise, leave out “Unable to …”. Name conflicts can take more than 5 words to name the existing item or its location (see rule 7 under [Interface Text](#interface-text)).
 
 Give each detail the reader needs its own line below the error. Explain how to correct a field and include its limits. Say what finished before the failure. Keep confirmed counts separate from any warning about possible partial loss.
 
@@ -184,11 +184,8 @@ These rules cover visible and spoken text. Keep shared setting titles, descripti
 | Sends right away and redirects the agent.                      | Send without waiting for the agent to finish.            |
 | The files follow your other edit, not this one.                | Your files don't match this version of the conversation. |
 | Back to the chat                                               | Back to chat                                             |
-| Nido couldn't check `docs/photos`.                             | The folder `docs/photos` couldn't be checked.            |
-| Permission denied.                                             | You don't have permission to open `docs/photos`.         |
-| Unknown error.                                                 | The folder `docs/photos` couldn't be opened.             |
-
-Checking a folder and opening it are different actions. Name the one that failed.
+| You don't have permission to open `docs/photos`.               | Permission denied.                                       |
+| The folder `docs/photos` couldn't be opened.                   | Unknown error.                                           |
 
 Sources: Nielsen Norman Group, "Toggle-Switch Guidelines" (https://www.nngroup.com/articles/toggle-switch-guidelines/); Microsoft Fluent 2, "Switch: usage" (https://fluent2.microsoft.design/components/web/react/switch/usage); and Tog's principle, cited by NN/g, that labels put their key words first.
 
