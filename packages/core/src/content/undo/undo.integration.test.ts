@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
@@ -12,13 +12,24 @@ import { saveItemIdentityRecord } from "../item-identity-records.js";
 import { renamePage } from "../page-rename.js";
 import { transactionRelativePath } from "../transfer-state.js";
 import { listTrash, moveToTrash } from "../trash.js";
-import { deleteItem } from "../trash-delete.js";
+import { deleteItem, deleteTrashEntry } from "../trash-delete.js";
 import { restoreFromTrash, restoreTrashEntry } from "../trash-restore.js";
 import { executeContentTransfer, planContentTransfer } from "../transfer.js";
-import type { ContentTransferIfTaken, ContentTransferOperation } from "../transfer-types.js";
+import type {
+  ContentTransferIfTaken,
+  ContentTransferOperation,
+  TransferFileSystem,
+} from "../transfer-types.js";
 import { parseUploadPlan, receiveRecordedUpload, type UploadFile } from "../upload.js";
 import { UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
-import { listUnfinishedUndos, readPathsUndoChanges, recoverUndo, undoChange } from "./undo.js";
+import {
+  listUnfinishedUndos,
+  readPathsUndoChanges,
+  readUndoEnd,
+  readUndoPlaces,
+  recoverUndo,
+  undoChange,
+} from "./undo.js";
 import {
   UNDO_TRANSACTIONS_RELATIVE_DIR,
   UndoError,
@@ -660,8 +671,252 @@ describe("undoChange", () => {
 
     expect(error.code).toBe("refused");
     expect(error.message).toBe("Unable to undo: “plan.md” already exists in `inbox`.");
+    expect(error.reason).toBe("name-taken");
     expect(await text("archive/plan.md")).toBe("# Plan\n");
     expect(await text("inbox/plan.md")).toBe("another plan\n");
+  });
+
+  test("reports the missing original folder and leaves the moved file in place", async () => {
+    await mkdir(join(nest, "drafts"));
+    await writeFile(join(nest, "drafts/idea.md"), "an idea\n");
+    const moved = await transfer("move", "drafts/idea.md", "archive/idea.md");
+    await rm(join(nest, "drafts"), { recursive: true });
+
+    const error = await refusal(undoChange(nest, moved.id, byCli));
+
+    expect(error.code).toBe("refused");
+    expect(error.reason).toBe("folder-missing");
+    expect(await text("archive/idea.md")).toBe("an idea\n");
+  });
+
+  test("reports an item as gone only after it leaves both the Nest and the trash", async () => {
+    await refreshNestCatalog(nest);
+    const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
+    await saveItemIdentityRecord(nest, {
+      schema: "nido.item-identity.v1",
+      id: createId(),
+      kind: "file",
+      path: "archive/plan.md",
+      status: "active",
+    });
+    const trashed = await moveToTrash(nest, join(nest, "archive/plan.md"), byCli);
+    const inTrash = await refusal(undoChange(nest, moved.id, byCli));
+    expect([inTrash.code, inTrash.reason]).toEqual(["changed", null]);
+
+    await restoreFromTrash(nest, trashed.id, byCli);
+    await rm(join(nest, "archive/plan.md"));
+    const gone = await refusal(undoChange(nest, moved.id, byCli));
+    expect([gone.code, gone.reason]).toEqual(["changed", "item-gone"]);
+  });
+
+  test("treats a file moved outside the app as changed when its ID is unknown", async () => {
+    const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
+    await rename(join(nest, "archive/plan.md"), join(nest, "plan-moved.md"));
+    const elsewhere = await refusal(undoChange(nest, moved.id, byCli));
+    expect([elsewhere.code, elsewhere.reason]).toEqual(["changed", null]);
+  });
+
+  test("reports restore or permanent deletion only when the trash record confirms it", async () => {
+    const trash = () => moveToTrash(nest, join(nest, "inbox/plan.md"), byCli);
+    const reasonFor = async (id: string) => (await refusal(undoChange(nest, id, byCli))).reason;
+
+    const restored = await trash();
+    await restoreFromTrash(nest, restored.id, byCli);
+    expect(await reasonFor(restored.id)).toBe("restored");
+
+    const lost = await trash();
+    await rm(join(nest, ".nido/trash", lost.id), { recursive: true });
+    expect(await reasonFor(lost.id)).toBeNull();
+
+    await writeFile(join(nest, "inbox/plan.md"), "# Plan\n");
+    const deleted = await trash();
+    await deleteTrashEntry(nest, deleted.id, { ...byCli, confirmed: true });
+    expect(await reasonFor(deleted.id)).toBe("deleted");
+  });
+
+  test("reports a name conflict when another file takes the trashed item’s place", async () => {
+    const { id } = await moveToTrash(nest, join(nest, "inbox/plan.md"), byCli);
+    await writeFile(join(nest, "inbox/plan.md"), "another plan\n");
+    const error = await refusal(undoChange(nest, id, byCli));
+    expect([error.code, error.reason]).toEqual(["refused", "name-taken"]);
+  });
+
+  test("distinguishes a completed undo, a leftover journal, and an unknown ID", async () => {
+    const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
+    const id = createId();
+    expect(await readUndoEnd(nest, id)).toBeNull();
+    const journal: UndoJournal = {
+      schema: "nido.undo-transaction.v1",
+      id,
+      authority: "local-api",
+      sender: null,
+      undoes: moved.id,
+      startedAt: new Date().toISOString(),
+      actions: [{ action: "move", from: "archive/plan.md", to: "inbox/plan.md" }],
+      done: [],
+      pendingTransferId: null,
+      runner: null,
+    };
+    const folder = join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, `${id}.json`), JSON.stringify(journal));
+    expect(await readUndoEnd(nest, id)).toEqual({ stopped: { id, undid: moved.id, steps: [] } });
+    await rm(join(folder, `${id}.json`));
+
+    const complete = await undoChange(nest, moved.id, { ...byCli, id });
+    expect(await readUndoEnd(nest, id)).toEqual({ complete });
+  });
+
+  describe("Item locations after an interrupted undo", () => {
+    const inNest = (path: string) => ({ in: "nest" as const, path });
+
+    async function leaveJournal(changeId: string, rest: Partial<UndoJournal>) {
+      const id = createId();
+      const journal: UndoJournal = {
+        schema: "nido.undo-transaction.v1",
+        id,
+        authority: "local-api",
+        sender: null,
+        undoes: changeId,
+        startedAt: new Date().toISOString(),
+        actions: [{ action: "move", from: "archive/plan.md", to: "inbox/plan.md" }],
+        done: [],
+        pendingTransferId: null,
+        runner: null,
+        ...rest,
+      };
+      const folder = join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR);
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, `${id}.json`), JSON.stringify(journal));
+      return id;
+    }
+
+    /**
+     * Fail the move back at the operation supplied in `broken` and leave the files and transfer
+     * record in place for inspection.
+     */
+    async function stopMoveBack(
+      broken: Pick<Partial<TransferFileSystem>, "copyFileExclusive" | "removeFile">,
+    ) {
+      const folder = join(nest, "archive");
+      const plan = await planContentTransfer("move", folder, "plan.md", nest, "inbox/plan.md");
+      const stopped = await executeContentTransfer(
+        plan,
+        { confirmed: true, planId: plan.id, authority: "local-cli" },
+        { fs: { ...nodeFileSystem, ...broken } },
+      );
+      expect(stopped).toMatchObject({ status: "interrupted", recovery: "required" });
+      return plan.id;
+    }
+
+    test("reports the original as complete and the unfinished copy at the destination", async () => {
+      const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
+      const pendingTransferId = await stopMoveBack({
+        async copyFileExclusive(_from: string, to: string) {
+          await writeFile(to, "half");
+          throw new Error("simulated stop");
+        },
+      });
+      const id = await leaveJournal(moved.id, { pendingTransferId });
+      expect(await readUndoPlaces(nest, id, moved.id)).toEqual({
+        item: inNest("archive/plan.md"),
+        leftover: "inbox/plan.md",
+      });
+    });
+
+    test("reports the verified copy at the destination when removing the original fails", async () => {
+      const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
+      const pendingTransferId = await stopMoveBack({
+        async removeFile(path: string) {
+          if (path.endsWith("plan.md")) throw new Error("simulated stop");
+          await nodeFileSystem.removeFile(path);
+        },
+      });
+      const id = await leaveJournal(moved.id, { pendingTransferId });
+      expect(await readUndoPlaces(nest, id, moved.id)).toEqual({
+        item: inNest("inbox/plan.md"),
+        leftover: "archive/plan.md",
+      });
+    });
+
+    test("finds the moved item back in its folder and the replaced item still in the trash", async () => {
+      const moved = await transfer("move", "inbox/notes.md", "archive/notes.md", "replace");
+      const back = await transfer("move", "archive/notes.md", "inbox/notes.md");
+      const move = { action: "move" as const, from: "archive/notes.md", to: "inbox/notes.md" };
+      const entryId = moved.replaced?.id ?? "";
+      const id = await leaveJournal(moved.id, {
+        actions: [move, { action: "restore", entryId, path: "archive/notes.md" }],
+        done: [{ ...move, id: back.id }],
+      });
+      expect(await readUndoPlaces(nest, id, moved.id)).toEqual({
+        item: inNest("inbox/notes.md"),
+        replaced: { in: "trash" },
+      });
+    });
+
+    test("finds the other item in the trash after a stopped Redo of a move with Replace, even when neither item has an ID", async () => {
+      const moved = await transfer("move", "inbox/notes.md", "archive/notes.md", "replace");
+      const undone = await undoChange(nest, moved.id, byCli);
+      const entry = await moveToTrash(nest, join(nest, "archive/notes.md"), byCli);
+      const id = await leaveJournal(undone.id, {
+        actions: [
+          { action: "trash", path: "archive/notes.md" },
+          { action: "move", from: "inbox/notes.md", to: "archive/notes.md" },
+        ],
+        done: [{ action: "trash", id: entry.id, path: "archive/notes.md" }],
+      });
+      expect(await readUndoPlaces(nest, id, undone.id)).toEqual({
+        item: inNest("inbox/notes.md"),
+        replaced: { in: "trash" },
+      });
+    });
+
+    test("finds both items in the trash after a stopped Undo of a restore with Replace, even when neither item has an ID", async () => {
+      const first = await moveToTrash(nest, join(nest, "inbox/plan.md"), byCli);
+      await writeFile(join(nest, "inbox/plan.md"), "another plan");
+      const other = await moveToTrash(nest, join(nest, "inbox/plan.md"), byCli);
+      const id = await leaveJournal(first.id, {
+        actions: [
+          { action: "trash", path: "inbox/plan.md" },
+          { action: "restore", entryId: other.id, path: "inbox/plan.md" },
+        ],
+        done: [{ action: "trash", id: first.id, path: "inbox/plan.md" }],
+      });
+      expect(await readUndoPlaces(nest, id, first.id)).toEqual({
+        item: { in: "trash" },
+        replaced: { in: "trash" },
+      });
+    });
+
+    test("finds the item in the trash before the restore and at its original path afterward", async () => {
+      const entry = await moveToTrash(nest, join(nest, "inbox/plan.md"), byCli);
+      const actions: UndoJournal["actions"] = [
+        { action: "restore", entryId: entry.id, path: "inbox/plan.md" },
+      ];
+      const id = await leaveJournal(entry.id, { actions });
+      expect(await readUndoPlaces(nest, id, entry.id)).toEqual({ item: { in: "trash" } });
+      await restoreFromTrash(nest, entry.id, byCli);
+      expect(await readUndoPlaces(nest, id, entry.id)).toEqual({ item: inNest("inbox/plan.md") });
+    });
+
+    test("leaves the location unknown after an untracked move and finds a tracked item in the trash", async () => {
+      const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
+      const id = createId();
+      expect(await readUndoPlaces(nest, id, moved.id)).toEqual({ item: inNest("archive/plan.md") });
+      await rename(join(nest, "archive/plan.md"), join(nest, "elsewhere.md"));
+      expect(await readUndoPlaces(nest, id, moved.id)).toEqual({ item: null });
+
+      await rename(join(nest, "elsewhere.md"), join(nest, "archive/plan.md"));
+      await saveItemIdentityRecord(nest, {
+        schema: "nido.item-identity.v1",
+        id: createId(),
+        kind: "file",
+        path: "archive/plan.md",
+        status: "active",
+      });
+      await moveToTrash(nest, join(nest, "archive/plan.md"), byCli);
+      expect(await readUndoPlaces(nest, id, moved.id)).toEqual({ item: { in: "trash" } });
+    });
   });
 
   test("uses the supplied undo ID and lists both paths for undo and redo after a move with Replace", async () => {

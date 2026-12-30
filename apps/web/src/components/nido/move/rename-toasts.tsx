@@ -6,7 +6,8 @@ import { moved, renamed, type MoveError } from "./move-sentences";
 import { MoveProgress } from "./MoveProgress";
 
 // A rename's or move's one toast, updated in place: its progress, then that it's done or why it
-// stopped. An open item's move shows the same toast, so one rename or move never shows two.
+// stopped. An open item's move shows the same toast, so one rename or move never shows two. Clear
+// `actionProps` explicitly. Omitting it would keep the previous move’s Undo button.
 
 export const SLOW_PREVIEW_TOAST =
   "Checking the Nest's links. Big folders can take a minute or two.";
@@ -22,7 +23,13 @@ const CHECKING_TOAST_ID = "rename-checking";
  * move's own toast (`id`), which its progress or end then takes over.
  */
 export const showChecking = (id: string = CHECKING_TOAST_ID) =>
-  toast.add({ id, title: SLOW_PREVIEW_TOAST, description: undefined, timeout: undefined });
+  toast.add({
+    id,
+    title: SLOW_PREVIEW_TOAST,
+    description: undefined,
+    timeout: undefined,
+    actionProps: undefined,
+  });
 
 /** Core has answered, or the field has closed: the toast that said it was checking goes. */
 export const closeChecking = () => toast.close(CHECKING_TOAST_ID);
@@ -41,6 +48,7 @@ export function showProgress(
     title: undefined,
     description: <MoveProgress progress={progress} label={label} />,
     timeout: 0,
+    actionProps: undefined,
   });
 }
 
@@ -51,6 +59,7 @@ export function showRenamed(id: string, from: string, to: string) {
     title: renamed(from, to),
     description: undefined,
     timeout: undefined,
+    actionProps: undefined,
   });
 }
 
@@ -61,6 +70,7 @@ export function showMoved(id: string, from: string, to: string) {
     title: <InlineCodeText message={moved(from, to)} />,
     description: undefined,
     timeout: undefined,
+    actionProps: undefined,
   });
 }
 
@@ -75,5 +85,6 @@ export function showStopped(id: string, error: MoveError) {
     )),
     description: undefined,
     timeout: undefined,
+    actionProps: undefined,
   });
 }

@@ -17,7 +17,9 @@ import {
   UndoMoveStopped,
   type UndoContext,
 } from "./change-undo.js";
+import { findUndoPlaces } from "./undo-places.js";
 import { undoText } from "./undo-text.js";
+import type { UndoPlaces } from "../content-contract.js";
 import {
   UNDO_TRANSACTIONS_RELATIVE_DIR,
   UndoError,
@@ -199,6 +201,39 @@ export async function undoChange(
   } finally {
     await releaseUndo(nestRoot, undoId);
   }
+}
+
+/**
+ * Read the completed undo or the steps saved in an unfinished journal. Return `null` if neither
+ * exists. That alone can’t tell the caller whether the request arrived.
+ */
+export async function readUndoEnd(
+  nestRoot: string,
+  id: string,
+): Promise<{ complete: UndoResult } | { stopped: UndoResult } | null> {
+  // Read the journal first so the completion record takes precedence if the undo finishes between
+  // reads.
+  const journal = await readJournal(nestRoot, id);
+  const complete = await readUndoResult(nestRoot, id);
+  if (complete) return { complete };
+  return journal && { stopped: { id, undid: journal.undoes, steps: journal.done } };
+}
+
+/**
+ * Look up the item without changing any files. If there’s no undo journal, use the original change
+ * to work out where to look.
+ */
+export async function readUndoPlaces(
+  nestRoot: string,
+  id: string,
+  changeId: string,
+): Promise<UndoPlaces | null> {
+  const journal = await readJournal(nestRoot, id);
+  if (journal) return findUndoPlaces(nestRoot, journal);
+  const change = await findChange(nestRoot, changeId);
+  if (!change) return null;
+  const actions = await planChange(change, { nestRoot });
+  return findUndoPlaces(nestRoot, { actions, done: [], pendingTransferId: null });
 }
 
 /**

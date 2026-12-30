@@ -30,6 +30,19 @@ export function createApiConnection(): ApiConnection {
 /** The page's one connection state, shared by every request and stream. */
 export const apiConnection = createApiConnection();
 
+/**
+ * Run `then` once. If the API is unreachable, wait until the connection is live. Otherwise, run it
+ * immediately.
+ */
+export function whenReachable(then: () => void): void {
+  if (apiConnection.getState() !== "unreachable") return then();
+  const stop = apiConnection.subscribe(() => {
+    if (apiConnection.getState() !== "live") return;
+    stop();
+    then();
+  });
+}
+
 export function useApiConnection(): ApiConnectionState {
   return useSyncExternalStore(apiConnection.subscribe, apiConnection.getState);
 }

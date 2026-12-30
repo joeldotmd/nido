@@ -11,7 +11,6 @@ import { parentPath } from "@/lib/nest-path";
 import { MessageLines } from "../MessageLines";
 import { useWorkspace } from "../workspace-context";
 import { trashError } from "./trash-sentences";
-import { showTrashed } from "./trash-toasts";
 import { useRestore } from "./use-restore";
 
 /** Move to trash, for an item's menus. */
@@ -23,15 +22,15 @@ export const TrashActionsContext = createContext<TrashActions | null>(null);
 export const useTrashActions = () => useContext(TrashActionsContext);
 
 /**
- * Gives the items under it Move to trash. It never asks first: the item goes at once, and a
- * message offers Undo for 10s. Undo restores it, asking when its name has been taken meanwhile. If
- * Core refuses to move the item to the trash, the error message stays visible until dismissed. The
- * item is read again, so a tab open on it shows the red bar.
+ * Gives the items under it Move to trash. It never asks first: the item goes at once, and a message
+ * offers Undo for 10s. Undo restores it, asking when its name has been taken meanwhile, and the
+ * restore message offers Redo if the restore was recorded. A move Core refuses shows Core's
+ * sentence until it's closed. The item is read again, so a tab open on it shows the red bar.
  */
 export function MoveToTrashProvider({ children }: { children: ReactNode }) {
   const { nest } = useWorkspace();
   const queryClient = useQueryClient();
-  const { restore, dialog } = useRestore(nest.id);
+  const { offerUndo, dialog } = useRestore(nest.id);
 
   const moveToTrash = useCallback(
     async (item: ItemSummary) => {
@@ -45,7 +44,7 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
             isTrashed,
           ),
         );
-        showTrashed(entry, () => void restore(entry));
+        offerUndo(entry);
         // A tab open on it reads it again, and shows it under the red bar.
         if (item.id)
           void queryClient.invalidateQueries({ queryKey: contentKeys.itemById(item.id) });
@@ -61,6 +60,7 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
           description: undefined,
           // Core's reason stays until it's closed, as a failed restore's does.
           timeout: 0,
+          actionProps: undefined,
         });
       } finally {
         void queryClient.invalidateQueries({ queryKey: contentKeys.trash(nest.id), exact: true });
@@ -69,7 +69,7 @@ export function MoveToTrashProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [nest.displayName, nest.id, queryClient, restore],
+    [nest.displayName, nest.id, queryClient, offerUndo],
   );
 
   const actions = useMemo<TrashActions>(
