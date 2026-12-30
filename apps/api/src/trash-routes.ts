@@ -376,10 +376,17 @@ export async function registerTrashRoutes(
         async (
           nest,
         ): Promise<{ status: "deleted"; nestId: string; entryId: string; path: string }> => {
-          const { entryId, path } = await deleteTrashEntry(nest.rootPath, request.params.entryId, {
-            ...askedBy(request),
-            confirmed: request.body.confirmed,
-          });
+          // Deleting a page can finish an interrupted undo of a block move.
+          // The undo writes to other pages in the Nest.
+          const { entryId, path } = await moves.run(
+            nest.id,
+            () =>
+              deleteTrashEntry(nest.rootPath, request.params.entryId, {
+                ...askedBy(request),
+                confirmed: request.body.confirmed,
+              }),
+            [],
+          );
           return { status: "deleted", nestId: nest.id, entryId, path };
         },
       ),
@@ -404,6 +411,8 @@ export async function registerTrashRoutes(
           confirmed: request.body.confirmed,
           entryIds: request.body.entryIds ?? [],
           show: request.query.show,
+          // Give each entry its own turn so saves can run between removals.
+          inTurn: (task) => moves.run(nest.id, task, []),
         });
         if (stopped === null) return { status: "emptied", nestId: nest.id, deleted };
         // Stopped part of the way: the error, with how many went before it.
