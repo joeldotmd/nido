@@ -18,7 +18,7 @@ export function ItemIconSkeleton({
   if (kind !== null && name !== null) return <ItemIcon kind={kind} name={name} size={size} />;
   return (
     <BoxSkeleton
-      className="rounded-small size-[1.4em] shrink-0"
+      className="rounded-small size-(--file-icon-size) shrink-0"
       style={size === undefined ? undefined : { width: size, height: size }}
     />
   );

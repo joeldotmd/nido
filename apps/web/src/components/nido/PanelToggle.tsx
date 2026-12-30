@@ -42,7 +42,7 @@ export function PanelToggle({
         className="disabled:bg-transparent disabled:text-current disabled:opacity-(--opacity-dimmed-control)"
         onFocus={tooltipOnKeyboardFocus}
       >
-        <UiIcon icon={ICONS[position]} />
+        <UiIcon icon={ICONS[position]} size="top-row" />
       </Button>
     </InfoTooltip>
   );
