@@ -139,6 +139,53 @@ async function expectCloseInCorner(shown: HTMLElement) {
   await expect(text.getBoundingClientRect().right).toBeLessThan(mark.left);
 }
 
+/** Check that Undo sits below the text on the right even when the toast closes automatically. */
+export const WithAction: Story = {
+  name: "Undo below the text",
+  play: async () => {
+    toast.add({
+      id: "short",
+      title: moved("archive"),
+      actionProps: { children: "Undo" },
+      timeout: 10_000,
+    });
+    const shown = await within(document.body).findByRole("dialog");
+    const button = within(shown).getByRole("button", { name: "Undo" }).getBoundingClientRect();
+    const title = shown.querySelector("[data-slot=toast-title]");
+    const content = shown.querySelector("[data-slot=toast-content]");
+    if (!title || !content) throw new Error("The toast is missing its title or content container.");
+    const text = title.getBoundingClientRect();
+    await expect(button.top).toBeGreaterThanOrEqual(text.bottom);
+    await expect(button.right).toBeCloseTo(text.right, 0);
+    // Check that the title fills the space between the left and right padding.
+    const { paddingLeft, paddingRight } = getComputedStyle(content);
+    const box = content.getBoundingClientRect();
+    await expect(text.left).toBeCloseTo(box.left + parseFloat(paddingLeft), 0);
+    await expect(text.right).toBeCloseTo(box.right - parseFloat(paddingRight), 0);
+    await expect(shown.querySelector("[data-slot=toast-close]")).toBeNull();
+  },
+};
+export const WithActionDark: Story = {
+  ...WithAction,
+  name: "Undo below the text (dark)",
+  globals: { theme: "dark" },
+};
+export const WithActionPhone: Story = {
+  ...WithAction,
+  name: "Undo below the text (phone)",
+  globals: { viewport: { value: "phone" } },
+};
+export const WithActionSharp: Story = {
+  ...WithAction,
+  name: "Undo below the text (Sharp)",
+  globals: { styleTemplate: "lyra" },
+};
+export const WithActionSharpPhone: Story = {
+  ...WithAction,
+  name: "Undo below the text (Sharp, phone)",
+  globals: { styleTemplate: "lyra", viewport: { value: "phone" } },
+};
+
 /** With `actionProps`, a button; with `timeout: 0`, it stays until it's acted on or closed. */
 export const WithActionAndClose: Story = {
   play: async () => {
