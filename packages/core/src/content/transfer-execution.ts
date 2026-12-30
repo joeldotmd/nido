@@ -300,8 +300,8 @@ async function copySnapshot(
 }
 
 /**
- * Remove what the transfer created at the target. With `keepOnlyCopies`, leave a file in place if
- * its source is missing or has changed. A matching hash at the destination can't prove the transfer
+ * Remove what the transfer created at the target. With `keepOnlyCopies`, leave a file or an empty
+ * folder in place if its source is missing or has changed. A matching hash at the destination can't prove the transfer
  * put the file there. `kept` lists what stayed by snapshot path. Folders that hold nothing else
  * stay too.
  */
@@ -376,6 +376,10 @@ export async function rollbackCreatedTarget(
         continue;
       }
       return stop(`Rollback refused to remove non-empty target: "${relativePath}"`);
+    }
+    if (keepOnlyCopies && !(await sourceHasEntry(fs, tx, expected))) {
+      keep(relativePath);
+      continue;
     }
     await fs.removeDirectory(absolute);
   }

@@ -672,7 +672,9 @@ describe("recovering an undo between Nests", () => {
     }
   }, 60_000);
 
-  test("recovery keeps files that were moved back by hand after the undo stopped, and ends", async () => {
+  test("recovery keeps files and empty folders that were moved back by hand after the undo stopped, and ends", async () => {
+    // The undo creates this folder before it copies the first file.
+    await mkdir(join(personal, "plans/Roadmap/archive"));
     const changeId = await moveToWork("Roadmap", "replace");
     const id = await killedUndo(personal, changeId, "copyFileExclusive");
     await rm(join(personal, "plans/Roadmap"), { recursive: true });
@@ -685,8 +687,9 @@ describe("recovering an undo between Nests", () => {
 
     expect(error).toMatchObject({
       code: "refused",
-      keptPaths: ["plans/Roadmap/budget.md", "plans/Roadmap/page.md"],
+      keptPaths: ["plans/Roadmap/archive", "plans/Roadmap/budget.md", "plans/Roadmap/page.md"],
     });
+    expect(exists(personal, "plans/Roadmap/archive")).toBe(true);
     expect(await text(personal, "plans/Roadmap/page.md")).toBe("# Roadmap\n");
     expect(await text(personal, "plans/Roadmap/budget.md")).toBe("Costs\n");
     expect(await text(work, "Roadmap/page.md")).toBe("# Old roadmap\n");
