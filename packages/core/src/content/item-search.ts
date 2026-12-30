@@ -7,6 +7,7 @@ import {
   summarizeCatalogEntries,
   type CatalogItemsFileSystem,
   type ClassifiedEntry,
+  type NestCatalog,
 } from "./catalog-items.js";
 import { entryKindForFile } from "./catalog-scan.js";
 import type { CatalogEntryKind } from "./catalog-types.js";
@@ -182,6 +183,12 @@ export async function findItemFiles(
 ): Promise<ItemFiles> {
   const rank = queryRank(query);
   if (rank.status === "invalid-pattern") return rank;
+  let nestUnreadable = 0;
+  if ("nest" in place) {
+    const catalog = options.catalog ?? (await readNestCatalog(place.nest, options.fs));
+    options = { ...options, catalog };
+    nestUnreadable = await countUnreadableFolders(place.nest, catalog, options);
+  }
   const { root, matches, summarize, unreadable, stopped } = await matchItems(
     place,
     rank.rankOf,
@@ -204,7 +211,29 @@ export async function findItemFiles(
     .filter((file) => unclear.length === 0 || !isPage(file) || kept.has(file.entry.path))
     .map(({ entry }) => entry.path)
     .sort(byTree);
-  return { status: "found", root, paths, unreadable, stopped };
+  return { status: "found", root, paths, unreadable: unreadable + nestUnreadable, stopped };
+}
+
+/**
+ * Unreadable folders look empty in the catalog, so check only folders with no listed children.
+ */
+async function countUnreadableFolders(
+  nest: string,
+  catalog: NestCatalog,
+  options: ItemSearchOptions,
+): Promise<number> {
+  const fs = options.fs ?? nodeFileSystem;
+  const parents = new Set(catalog.entries.map(({ path }) => posix.dirname(path)));
+  const empty = catalog.entries.filter(
+    ({ kind, path }) => kind === "container" && !parents.has(path),
+  );
+  const shown = (await classifyCatalogEntries(nest, catalog, empty, options))
+    .filter(({ show }) => show)
+    .map(({ entry }) => entry.path);
+  const denied = await readInOrder(nest, shown, (path) =>
+    fs.readdir(join(nest, path)).then(() => false, isPermissionError),
+  );
+  return denied.filter(Boolean).length;
 }
 
 const isPage = ({ entry }: ClassifiedEntry) => entry.kind === "page";

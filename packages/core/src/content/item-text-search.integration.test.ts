@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { canLockFolders } from "../testing/index.js";
 import { createId } from "../utils/id.js";
+import { refreshNestCatalog } from "./catalog.js";
 import { readNestCatalog } from "./catalog-items.js";
 import type { ItemSearchPlace, ItemSearchQuery } from "./item-search.js";
 import { searchItemText, type ItemTextSearchOptions } from "./item-text-search.js";
@@ -132,6 +134,23 @@ test("reports a deleted file as unreadable if the catalog still lists it", async
     summary: { unreadable: [{ path: "logs/a.log", reason: "it doesn't exist" }] },
   });
 });
+
+test.skipIf(!canLockFolders)(
+  "counts unreadable folders only if visible, with or without an index",
+  async () => {
+    const locked = ["private", ".cache"].map((name) => join(root, name));
+    for (const folder of locked) await mkdir(folder, { mode: 0o000 });
+    await mkdir(join(root, "empty"));
+    try {
+      const expected = { paths: ALL, summary: { unreadableFolders: 1 } };
+      expect(await search({ nest: root })).toMatchObject(expected);
+      await refreshNestCatalog(root);
+      expect(await search({ nest: root })).toMatchObject(expected);
+    } finally {
+      for (const folder of locked) await chmod(folder, 0o755);
+    }
+  },
+);
 
 test("writes nothing into a folder outside a Nest", async () => {
   const before = await readdir(root);

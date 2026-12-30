@@ -1,5 +1,9 @@
-import { findItemFiles, type ItemSearchOptions, type ItemSearchPlace } from "./item-search.js";
-import type { ItemSearchQuery } from "./item-search.js";
+import {
+  findItemFiles,
+  type ItemSearchOptions,
+  type ItemSearchPlace,
+  type ItemSearchQuery,
+} from "./item-search.js";
 import type { PatternProblem } from "./path-pattern.js";
 import {
   searchText,
