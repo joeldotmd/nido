@@ -8,10 +8,11 @@ import {
   favoriteRows,
   recentRows,
   shortModelName,
+  splitModels,
   withModel,
   type RecentRow,
 } from "../client/options";
-import type { AgentOptionsAnswer, AgentSummary, RecentChoice } from "../contract";
+import type { AgentModel, AgentOptionsAnswer, AgentSummary, RecentChoice } from "../contract";
 import {
   AgentIcon,
   AgentLogo,
@@ -58,12 +59,15 @@ function MenuSection({
 /** Omit `selected` for recent choices. Only model rows have a checked state. */
 function MenuRow({
   selected,
+  expanded,
   dimmed = false,
   hasStar = false,
   onSelect,
   children,
 }: {
   selected?: boolean;
+  /** Set only on rows that reveal more rows below them. */
+  expanded?: boolean;
   /** An agent that isn't installed still has a selectable row. */
   dimmed?: boolean;
   /** Reserve space for the separate star button beside the check. */
@@ -76,6 +80,7 @@ function MenuRow({
     <button
       type="button"
       aria-pressed={selected}
+      aria-expanded={expanded}
       aria-describedby={dimmed ? describedBy : undefined}
       onClick={onSelect}
       className={cn(
@@ -176,6 +181,7 @@ export function AgentMenu({
   // An agent that isn't installed, picked in the menu, whose install row shows under the logos.
   const [installing, setInstalling] = useState<string | null>(null);
   const [showsFavorites, setShowsFavorites] = useState(false);
+  const [showsMore, setShowsMore] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const isInstalled = (id: string) => agents.some((each) => each.id === id && agentInstalled(each));
   const chosen = agents.find(({ id }) => id === choice?.agent) ?? null;
@@ -190,6 +196,7 @@ export function AgentMenu({
     setOpen(false);
     setInstalling(null);
     setShowsFavorites(false);
+    setShowsMore(false);
     // On phones, the sheet restores focus in `onCloseAutoFocus`.
     if (phone) return;
     // Wait for the browser to focus the clicked control before deciding where to return focus.
@@ -210,7 +217,10 @@ export function AgentMenu({
       return;
     }
     setInstalling(null);
-    if (each.id !== choice?.agent) onChange({ agent: each.id, model: null, effort: null });
+    if (each.id !== choice?.agent) {
+      setShowsMore(false);
+      onChange({ agent: each.id, model: null, effort: null });
+    }
     if (!optionsOf(each.id)?.models.length) close();
   };
   const choose = (next: RecentChoice) => {
@@ -260,28 +270,45 @@ export function AgentMenu({
         ))}
       </MenuSection>
     ) : null;
+  const modelRow = (choice: RecentChoice, each: AgentModel) => {
+    const selected = each.id === model?.id;
+    const hasStar = selected && favorites !== null;
+    return (
+      <div key={each.id} className="relative">
+        <MenuRow
+          selected={selected}
+          hasStar={hasStar}
+          // Keep the menu open so the user can set effort right away.
+          onSelect={() => onChange({ agent: choice.agent, ...withModel(choice, each) })}
+        >
+          <span className="truncate">{each.name}</span>
+        </MenuRow>
+        {hasStar ? <FavoriteStar saved={savedAs.length > 0} onChange={changeFavorite} /> : null}
+      </div>
+    );
+  };
+  const { top, more } = splitModels(options?.models ?? [], model);
   const modelSection =
-    shown === null && choice && options && options.models.length > 0 ? (
+    shown === null && choice && top.length > 0 ? (
       <MenuSection title="Model">
-        {options.models.map((each) => {
-          const selected = each.id === model?.id;
-          const hasStar = selected && favorites !== null;
-          return (
-            <div key={each.id} className="relative">
-              <MenuRow
-                selected={selected}
-                hasStar={hasStar}
-                // Keep the menu open so the user can set effort right away.
-                onSelect={() => onChange({ agent: choice.agent, ...withModel(choice, each) })}
-              >
-                <span className="truncate">{each.name}</span>
-              </MenuRow>
-              {hasStar ? (
-                <FavoriteStar saved={savedAs.length > 0} onChange={changeFavorite} />
-              ) : null}
-            </div>
-          );
-        })}
+        {/* Keep one flat list so a model keeps focus when it moves up. */}
+        {[
+          ...top.map((each) => modelRow(choice, each)),
+          more.length > 0 ? (
+            <MenuRow
+              key="more models"
+              expanded={showsMore}
+              onSelect={() => setShowsMore(!showsMore)}
+            >
+              <span className="text-muted-foreground truncate">More models</span>
+              <UiIcon
+                icon={showsMore ? "ui.action.show-less" : "ui.action.show-more"}
+                className="text-muted-foreground ml-auto size-4 shrink-0"
+              />
+            </MenuRow>
+          ) : null,
+          ...(showsMore ? more.map((each) => modelRow(choice, each)) : []),
+        ]}
       </MenuSection>
     ) : null;
   const effort = model ? currentEffort(model, choice?.effort ?? null) : null;
