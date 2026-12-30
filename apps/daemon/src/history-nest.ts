@@ -7,6 +7,9 @@ import {
   type UnsavedChanges,
 } from "@nido/core/versioning-write";
 
+/** The notice for a damaged history that was moved away. */
+export const SET_ASIDE = "history-set-aside";
+
 /** Who asked for a save, and what they wrote about it. */
 export type SaveRequest = { client?: string; note?: string };
 export type SaveRequestResult =
@@ -44,7 +47,10 @@ export type NestHistory = {
   held: ReadonlySet<string>;
   heldCheckAt: number;
   stuck: "move-stuck" | "change-stuck" | null;
-  wasSetAside: boolean;
+  /** Where damaged histories were moved to, as the status gives it. */
+  setAside: readonly string[];
+  /** The last limited save couldn't do without a whole one, and none has worked since. */
+  needsWholeAgain: boolean;
   lastSavedAt: string | null;
   publishedAs: string;
   publishing: Promise<void>;
@@ -75,7 +81,8 @@ export function newNestHistory(nest: RegisteredNest): NestHistory {
     held: new Set(),
     heldCheckAt: 0,
     stuck: null,
-    wasSetAside: false,
+    setAside: [],
+    needsWholeAgain: false,
     lastSavedAt: null,
     publishedAs: "",
     publishing: Promise.resolve(),
@@ -104,17 +111,16 @@ export function statusOf(
   nextSaveAt: number | null;
 } {
   const { isSaving, isBlocked, pause, unsaved, whole } = nest;
-  const notices = [
-    nest.stuck,
-    nest.settingsUnreadable ? "settings-unreadable" : null,
-    nest.wasSetAside ? "history-set-aside" : null,
-  ].flatMap((code) => (code === null ? [] : [{ code }]));
+  const notices = [nest.stuck, nest.settingsUnreadable ? "settings-unreadable" : null].flatMap(
+    (code) => (code === null ? [] : [{ code }]),
+  );
+  const places = nest.setAside.map((place) => ({ code: SET_ASIDE, place }));
   const dueAt = isStopping || isSaving || isBlocked ? null : nextSaveAt(nest);
   return {
     state: isSaving ? "saving" : pause !== null ? "paused" : unsaved || whole ? "unsaved" : "saved",
     lastSavedAt: nest.lastSavedAt,
     pause: pause === null ? null : { code: pause },
-    notices,
+    notices: [...notices, ...places],
     unsavedSince: unsaved?.firstAt ?? null,
     // Something due at once has no time of its own.
     nextSaveAt: dueAt === -Infinity ? null : dueAt,

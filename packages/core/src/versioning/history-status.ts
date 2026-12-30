@@ -24,11 +24,14 @@ const HistoryStatusSchema = z.object({
   nextSaveAt: TimeSchema.nullable(),
   /** Why nothing is saved. `historyPauseText` has the text for users. */
   pause: CodeSchema.nullable(),
-  /** What else to tell users. `historyNoticeText` has the texts. */
-  notices: z.array(CodeSchema),
+  /**
+   * What else to tell users. `historyNoticeText` has the texts. `place` says where a damaged history
+   * was moved to, inside `.nido/versioning/` and with `/`.
+   */
+  notices: z.array(CodeSchema.extend({ place: z.string().optional() })),
 });
 
-/** Never put the name of a file or folder in it: some readers can't open the Nest. */
+/** Never put the name of a Nest's file or folder in it: some readers can't open the Nest. */
 export type HistoryStatus = z.infer<typeof HistoryStatusSchema>;
 
 function statusPath(homePath: string, nestId: string): string {

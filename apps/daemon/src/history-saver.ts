@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { join, relative } from "node:path";
 import {
   listUnfinishedTransfers,
   readNestMetadata,
@@ -10,6 +11,7 @@ import {
   parseVersionHistorySettings,
   readHistoryStatus,
   type VersionHistorySettings,
+  versioningRoot,
 } from "@nido/core/versioning";
 import {
   activityLogEnd,
@@ -41,6 +43,7 @@ import {
   newNestHistory,
   nextSaveAt,
   refuseRequests,
+  SET_ASIDE,
   type SaveRequest,
   type SaveRequestResult,
   statusOf,
@@ -52,6 +55,12 @@ export const HISTORY_CHECK_MS = 5000;
 
 /** How often it looks whether a change ended whose files are still to be saved. */
 const HELD_CHECK_MS = 60_000;
+
+/**
+ * How long whole saves wait when limited ones keep asking for them, such as for a file that can't
+ * be read in a folder that became public. The first one doesn't wait.
+ */
+const WHOLE_AGAIN_MS = 30 * 60_000;
 
 /** More files than this can't be saved in the time a stop has. */
 const LAST_SAVE_MAX_PATHS = 100;
@@ -102,6 +111,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
   const clock = options.clock ?? (() => performance.now());
   const save = options.save ?? saveNestHistory;
   const home = createHistoryHome({ homePath, stateFolder, now, clock });
+  const versioningFolder = versioningRoot(homePath);
   const nests = new Map<string, NestHistory>();
   const jobs = new Map<Job, Promise<void>>();
   /** Set while this monitor may write. A null context means that the histories didn't open. */
@@ -132,7 +142,14 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     if (nest.isLoaded) return;
     const { id } = nest.nest;
     nest.state = await readHistoryState(homePath, id);
-    nest.lastSavedAt = (await readHistoryStatus(homePath, id))?.lastSavedAt ?? null;
+    const last = await readHistoryStatus(homePath, id);
+    nest.lastSavedAt = last?.lastSavedAt ?? null;
+    // Told until the user removes it.
+    nest.setAside = (last?.notices ?? []).flatMap(({ code, place }) =>
+      code === SET_ASIDE && place !== undefined && existsSync(join(versioningFolder, place))
+        ? [place]
+        : [],
+    );
     nest.whole = { reason: "startup", required: !nest.state?.log };
     nest.isLoaded = true;
   };
@@ -279,7 +296,11 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
         ? "shutdown"
         : ((kind === "whole" ? nest.whole?.reason : undefined) ??
           (taken ? nextSave(taken, settings).reason : "delay"));
-    const requireWhole = () => {
+    const requireWhole = (canRepeat: boolean) => {
+      if (canRepeat && nest.needsWholeAgain && !request && nest.lastWholeAt !== null) {
+        nest.notBefore = nest.lastWholeAt + WHOLE_AGAIN_MS;
+      }
+      if (canRepeat) nest.needsWholeAgain = true;
       nest.whole = { reason: nest.whole?.reason ?? reason, required: true };
       return null;
     };
@@ -305,7 +326,8 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
         state: nest.state,
       });
       if (changed.kind === "whole") {
-        return requireWhole();
+        // While a stuck change holds back lines of the log, they're read again each time.
+        return requireWhole(nest.held.size > 0);
       }
       place = changed.place;
       if (isLast && changed.paths.length > LAST_SAVE_MAX_PATHS) return null;
@@ -327,10 +349,19 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
       paths,
       overdueChanges: overdue,
       signal,
+      // The history's lock is held, so this only starts writing the status.
+      onSetAside: (path) => {
+        try {
+          const place = relative(versioningFolder, path).replaceAll("\\", "/");
+          nest.setAside = [...nest.setAside, place];
+          publish(nest, true);
+        } catch {
+          // The next check publishes it.
+        }
+      },
     });
-    if (result.setAside.length > 0) nest.wasSetAside = true;
     if (result.status === "whole-save-needed") {
-      return requireWhole();
+      return requireWhole(true);
     }
     if (result.status === "change-running") {
       waitForChanges(nest);
@@ -363,6 +394,7 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
       nest.wasInterrupted = false;
       nest.lastWholeAt = clock();
     } else if (nest.state) {
+      nest.needsWholeAgain = false;
       await keepState(nest, { ...nest.state, log });
     }
     clearFailure(nest);
@@ -421,9 +453,13 @@ export function createHistorySaver(options: HistorySaverOptions): HistorySaver {
     nest.hasCleanLocks = true;
   };
 
-  /** Writes the Nest's status when something in it changed. */
-  const publish = (nest: NestHistory) => {
-    if (!ours || nests.get(nest.nest.id) !== nest || !isOn(nest)) return;
+  /**
+   * Writes the Nest's status when something in it changed. `always` also writes it for a Nest that
+   * was turned off or left the Home while its save ran.
+   */
+  const publish = (nest: NestHistory, always = false) => {
+    const isFollowed = nests.get(nest.nest.id) === nest && isOn(nest);
+    if (!ours || !(isFollowed || always)) return;
     const status = statusOf(nest, isStopping);
     const key = JSON.stringify(status);
     if (key === nest.publishedAs) return;

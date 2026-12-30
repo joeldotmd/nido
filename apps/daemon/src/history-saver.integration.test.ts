@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -20,7 +20,11 @@ import {
   readHistoryStatus,
   VersioningError,
 } from "@nido/core/versioning";
-import { saveNestHistory, type SaveNestInput } from "@nido/core/versioning-write";
+import {
+  saveNestHistory,
+  type SaveNestInput,
+  type SaveNestResult,
+} from "@nido/core/versioning-write";
 import { createHistorySaver, HISTORY_CHECK_MS, type HistorySaver } from "./history-saver.js";
 
 // A save starts about 20 Git processes, which can take seconds on a busy computer or Windows.
@@ -39,6 +43,8 @@ let time: number;
 let shift: number;
 /** What each save was asked for. */
 let saves: SaveNestInput[];
+/** What each save says once it ended, in place of its own result. */
+let answer: ((input: SaveNestInput) => SaveNestResult | null) | null;
 /** Runs before each save, and can make it wait or fail. */
 let beforeSave: (input: SaveNestInput) => Promise<void> | void;
 
@@ -62,7 +68,7 @@ function createSaver(stateFolder = join(base, "state")): HistorySaver {
       saves.push(input);
       await beforeSave(input);
       input.signal?.throwIfAborted();
-      return saveNestHistory(context, input);
+      return answer?.(input) ?? saveNestHistory(context, input);
     },
   });
   created.setNests(nests);
@@ -147,6 +153,7 @@ beforeEach(async () => {
   time = 0;
   shift = 0;
   saves = [];
+  answer = null;
   beforeSave = () => undefined;
   await mkdir(join(home, ".nido"), { recursive: true });
   await writeFile(join(home, ".nido", "home.json"), JSON.stringify({ version: 1, nests: [] }));
@@ -407,6 +414,65 @@ describe("when a save can't be made", () => {
     beforeSave = () => undefined;
     await passAndSave(2 * MINUTE);
     expect(await status()).toMatchObject({ state: "saved", pause: null });
+  });
+
+  test("a damaged history's new place is told at once, and after a restart", async () => {
+    await passAndSave(0);
+    const { gitDir } = nestHistoryPaths(home, nest().id).main;
+    await rm(join(gitDir, "HEAD"));
+    await change("a.txt", "two");
+    // The save at the stop needs a whole one, so nothing is saved, but the history was moved.
+    saver.beginStop();
+    await saver.stop(new AbortController().signal);
+    const folders = await readdir(dirname(gitDir));
+    const place = `nests/${folders.find((name) => name.includes(".damaged-")) ?? ""}`;
+    const notices = [{ code: "history-set-aside", place }];
+    expect((await status())?.notices).toEqual(notices);
+
+    saver = createSaver();
+    await passAndSave(0);
+    expect(await saved("a.txt")).toBe("two");
+    expect((await status())?.notices).toEqual(notices);
+    await saver.stop(null);
+    await rm(join(home, ".nido", "versioning", place), { recursive: true });
+    saver = createSaver();
+    await passAndSave(0);
+    expect((await status())?.notices).toEqual([]);
+  });
+
+  test("whole saves that limited ones keep asking for wait 30m, but not for a request", async () => {
+    await passAndSave(0);
+    answer = ({ paths }) => (paths ? { status: "whole-save-needed", setAside: [] } : null);
+    const wholeSaves = () => saves.filter(({ paths }) => !paths).length;
+    await change("a.txt", "two");
+    await passAndSave(2 * MINUTE);
+    expect(wholeSaves()).toBe(2);
+    // From here on, each change would ask for another one.
+    for (let minute = 1; minute < 30; minute += 1) {
+      await change("a.txt", `minute ${minute}`);
+      await passAndSave(MINUTE);
+    }
+    expect(wholeSaves()).toBe(2);
+    expect(await status()).toMatchObject({
+      state: "unsaved",
+      nextSaveAt: "2026-11-10T09:32:00.000Z",
+    });
+    await passAndSave(MINUTE);
+    expect(wholeSaves()).toBe(3);
+    expect(await saved("a.txt")).toBe("minute 29");
+
+    await change("a.txt", "asked");
+    expect(await saver.saveNow(nest().id)).toEqual({ outcome: "saved" });
+    expect(await saved("a.txt")).toBe("asked");
+
+    // Once a limited save works again, the next whole one doesn't wait.
+    answer = null;
+    await change("a.txt", "works");
+    await passAndSave(2 * MINUTE);
+    answer = ({ paths }) => (paths ? { status: "whole-save-needed", setAside: [] } : null);
+    await change("a.txt", "again");
+    await passAndSave(2 * MINUTE);
+    expect(await saved("a.txt")).toBe("again");
   });
 
   test("a mistake in the settings pauses it until they change", async () => {

@@ -24,5 +24,6 @@ export {
   type HomeHistoryPaths,
   nestHistoryPaths,
   type NestHistoryPaths,
+  versioningRoot,
 } from "./versioning-paths.js";
 export { type HistoryWriter, readHistoryWriter } from "./writer-lock.js";
