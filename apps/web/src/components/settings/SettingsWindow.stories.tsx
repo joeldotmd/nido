@@ -932,7 +932,7 @@ export const BrokenFile: Story = {
   play: async () => {
     const dialog = within(document.body).getByRole("dialog", { name: "Settings" });
     const reason =
-      "Fix settings.json first: Missing comma on line 3, column 1. Run nido settings validate to check it.";
+      "Fix “settings.json” first: Missing comma on line 3, column 1. Run nido settings validate to check it.";
     await waitFor(() => expect(within(dialog).getByRole("alert")).toBeVisible());
     await expect(within(dialog).getByRole("alert")).toHaveTextContent(reason);
     const nav = within(dialog).getByRole("navigation", { name: "Settings categories" });

@@ -1,6 +1,7 @@
 import type { NidoSettings, SettingKey } from "@nido/core/settings-contract";
 import type { IconRoleId, IconRoleSource } from "@nido/core/icon-roles";
 import { ApiError, apiSend } from "@/api/api-client";
+import { settingsSentence } from "./settings-status";
 
 const SETTINGS_URL = "/v1/settings";
 const UNREACHABLE = "The server couldn’t be reached. Your change may not have been saved.";
@@ -68,7 +69,7 @@ async function sendEdit(edit: object): Promise<void> {
     await apiSend("PATCH", SETTINGS_URL, { ...edit, client: "web" }, ignoreAnswer);
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
-    if (error.details?.message) throw new SettingsSaveError(error.message);
+    if (error.details?.message) throw new SettingsSaveError(settingsSentence(error.message));
     if (error.kind === "unreachable") throw new SettingsSaveError(UNREACHABLE);
     throw new SettingsSaveError(
       error.kind === "server"

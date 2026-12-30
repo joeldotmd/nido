@@ -299,7 +299,7 @@ export const FileBreaksWhileOpen: Story = {
   play: async ({ canvasElement }) => {
     const picker = await openPicker(canvasElement);
     await expect(picker.getByRole("group", { name: "Icons" })).toHaveAccessibleDescription(
-      "Fix settings.json first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
+      "Fix “settings.json” first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
     );
     await expect(tiles(picker)[0]).toBeDisabled();
     await expect(picker.getByRole("button", { name: "Open settings.json" })).toBeDisabled();

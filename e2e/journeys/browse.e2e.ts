@@ -597,7 +597,7 @@ test("names an item, and shows it in its mode, from the folder it was opened fro
   await expect(crumbs.getByRole("link", { name: "samples" })).toBeVisible();
   await expect(crumbs).toContainText("script.ts");
   // Its name says it's code, so it waits in Source, its first mode, not in Preview.
-  await expect(page.getByRole("status").filter({ hasText: "Loading script.ts" })).toBeAttached();
+  await expect(page.getByRole("status").filter({ hasText: "Loading “script.ts”" })).toBeAttached();
   await expect(page.locator(".nido-source-viewer")).toBeVisible();
 
   release();
@@ -691,7 +691,7 @@ test("closes a tab and shows the tab used last", layout, async ({ page, nido }) 
   await expect(editorTitle(page)).toHaveText("Personal");
   await expect(tab("Personal")).toHaveAttribute("aria-selected", "true");
   await expect(tab("Personal")).toBeFocused();
-  await expect(page.getByRole("status").filter({ hasText: "Closed areas" })).toBeAttached();
+  await expect(page.getByRole("status").filter({ hasText: "Closed “areas”" })).toBeAttached();
 
   // A middle-click closes a tab that isn't shown, and changes nothing else.
   await tab("resources").click({ button: "middle" });
@@ -881,13 +881,13 @@ test("reopens closed tabs, a group at once, and remembers them across reloads", 
   await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
   await expect(editorTitle(page)).toHaveText("resources");
   await expect(tab("resources")).toBeFocused();
-  await expect(status("Reopened resources")).toBeAttached();
+  await expect(status("Reopened “resources”")).toBeAttached();
 
   // From the page, Alt+W closes the tab shown and Alt+Shift+T brings it back.
   await editorTitle(page).click();
   await page.keyboard.press("Alt+KeyW");
   await expect(tabs).toHaveText(["Personal", "areas"]);
-  await expect(status("Closed resources")).toBeAttached();
+  await expect(status("Closed “resources”")).toBeAttached();
   await page.keyboard.press("Alt+Shift+KeyT");
   await expect(tabs).toHaveText(["Personal", "resources", "areas"]);
   await expect(editorTitle(page)).toHaveText("resources");
@@ -1094,7 +1094,7 @@ test("shows each step of Back and Forward in its own tab, and brings a closed ta
   await expect(editorTitle(page)).toHaveText("resources");
   await expect(tabs).toHaveText(["Personal", "resources"]);
   await expect(tab("resources")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("status").filter({ hasText: "Reopened resources" })).toBeAttached();
+  await expect(page.getByRole("status").filter({ hasText: "Reopened “resources”" })).toBeAttached();
   await tab("resources").click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Reopen closed tab" })).toHaveAttribute(
     "aria-disabled",

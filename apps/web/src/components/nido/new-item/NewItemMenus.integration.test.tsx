@@ -431,7 +431,7 @@ describe("the Explorer's New", () => {
     const newButton = await screen.findByRole("button", { name: "New" });
     act(() => newButton.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "New page, collection, folder, file, or project in inbox",
+      "New page, collection, folder, file, or project in “inbox”",
     );
   });
 });

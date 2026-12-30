@@ -5,8 +5,8 @@ import { baseName, parentPath } from "@/lib/nest-path";
 import { reasonSentence } from "../reason-sentence";
 import { renamed } from "./move-sentences";
 
-// The sentences of the unfinished moves' toasts. Paths are from the Nest's top, in backticks, which
-// `InlineCodeText` shows as code.
+// Toasts for unfinished moves show paths relative to the Nest root. `InlineCodeText` displays paths
+// in backticks as code. Rename messages quote both names.
 
 const code = (path: string) => `\`${path}\``;
 
@@ -55,7 +55,7 @@ export function runningTitle(transfer: ListedTransfer, pressed: Recovery | null)
   const { sourcePath, targetPath } = transfer;
   if (transfer.operation === "copy") return `Copying ${code(sourcePath)} to ${code(targetPath)}`;
   return isRename(transfer)
-    ? `Renaming ${code(baseName(sourcePath))} to ${code(baseName(targetPath))}`
+    ? `Renaming “${baseName(sourcePath)}” to “${baseName(targetPath)}”`
     : `Moving ${code(sourcePath)} to ${code(targetPath)}`;
 }
 

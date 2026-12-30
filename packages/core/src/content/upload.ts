@@ -457,7 +457,7 @@ export async function receiveRecordedUpload(
         [...staged.values()].filter((item) => choice(item.name) === undefined),
       );
       if (unanswered.length > 0) {
-        const names = unanswered.map((clash) => `\`${clash.name}\``).join(", ");
+        const names = unanswered.map((clash) => `“${clash.name}”`).join(", ");
         throw new UploadError(
           "upload-clash",
           `Unable to upload: ${names} ${unanswered.length === 1 ? "is" : "are"} already taken.`,
@@ -471,7 +471,7 @@ export async function receiveRecordedUpload(
           if (item.kind !== "folder" || existing !== "folder") {
             throw new UploadError(
               "invalid-upload",
-              `Unable to merge \`${item.name}\`: only a folder merges into a folder`,
+              `Unable to merge “${item.name}”: only a folder merges into a folder`,
             );
           }
         }

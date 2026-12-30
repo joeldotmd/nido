@@ -44,11 +44,11 @@ export function showProgress(
   });
 }
 
-/** "Renamed `notes.txt` to `meeting-notes.txt`". */
+/** Show both names when the rename succeeds. */
 export function showRenamed(id: string, from: string, to: string) {
   toast.add({
     id,
-    title: <InlineCodeText message={renamed(from, to)} />,
+    title: renamed(from, to),
     description: undefined,
     timeout: undefined,
   });

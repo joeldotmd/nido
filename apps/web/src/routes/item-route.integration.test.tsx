@@ -413,7 +413,7 @@ describe("the empty panel", firstPageTest, () => {
     expect(await screen.findByRole("heading", { name: "No open tabs" })).toHaveFocus();
     expect(router.state.location.pathname).toBe(`${nest}/no-tabs`);
     expect(tabNames()).toEqual([]);
-    expect(screen.getByText("Closed Personal")).toHaveAttribute("role", "status");
+    expect(screen.getByText("Closed “Personal”")).toHaveAttribute("role", "status");
 
     const explorer = await screen.findByRole("navigation", { name: "Explorer" });
     fireEvent.click(await within(explorer).findByRole("button", { name: "resources" }));
@@ -493,13 +493,13 @@ describe("the loading page", () => {
     expect(within(crumbs).getByRole("link", { name: "resources" })).toBeInTheDocument();
     expect(within(crumbs).getByRole("link", { name: "samples" })).toBeInTheDocument();
     expect(within(crumbs).getByText("script.ts")).toHaveAttribute("aria-current", "page");
-    expect(await loadingStatus()).toBe("Loading script.ts");
+    expect(await loadingStatus()).toBe("Loading “script.ts”");
   });
 
   it("says the Nest's name for its top folder", async () => {
     hold("/v1/nests/:nestId/items");
     renderNido(nest);
-    expect(await loadingStatus()).toBe("Loading Personal");
+    expect(await loadingStatus()).toBe("Loading “Personal”");
     expect(loadingShape()).toBe("contents");
   });
 
@@ -600,7 +600,7 @@ describe("the loading page", () => {
       "aria-current",
       "page",
     );
-    expect(await loadingStatus()).toBe("Loading General Project");
+    expect(await loadingStatus()).toBe("Loading “General Project”");
     expect(screen.getByRole("heading", { level: 1, name: "General Project" })).toHaveClass(
       "nido-page-title",
     );
@@ -622,7 +622,7 @@ describe("the loading page", () => {
     const card = await screen.findByRole("link", { name: "script.ts" });
     hold("/v1/items/:id");
     fireEvent.click(card);
-    expect(await loadingStatus()).toBe("Loading script.ts");
+    expect(await loadingStatus()).toBe("Loading “script.ts”");
     expect(loadingShape()).toBe("source");
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(crumbs).getByRole("link", { name: "samples" })).toBeInTheDocument();
@@ -636,7 +636,7 @@ describe("the loading page", () => {
     await within(explorer).findByRole("button", { name: "samples" });
     hold("/v1/items/:id");
     fireEvent.click(await screen.findByRole("link", { name: "resources" }));
-    expect(await loadingStatus()).toBe("Loading resources");
+    expect(await loadingStatus()).toBe("Loading “resources”");
     const cards = document.querySelectorAll('[aria-label="More actions"]');
     // The bar's More actions, and one per card.
     expect(cards).toHaveLength(demoAnswers.listings.shown["resources"]!.items.length + 1);
@@ -665,7 +665,7 @@ describe("the loading page", () => {
       }),
     );
     renderNido(`${nest}/open?path=${encodeURIComponent(path)}`);
-    expect(await loadingStatus()).toBe("Loading notes.txt");
+    expect(await loadingStatus()).toBe("Loading “notes.txt”");
     // A text file's first mode is Source, where the address alone would say Preview.
     expect(loadingShape()).toBe("source");
   });
@@ -678,7 +678,7 @@ describe("the loading page", () => {
       }),
     );
     renderNido(`${nest}/p/general-project-${idOf("projects/general-project")}`);
-    await screen.findByText("Loading General Project");
+    await screen.findByText("Loading “General Project”");
     await waitFor(() => expect(loadingStatuses()).toHaveLength(0));
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
