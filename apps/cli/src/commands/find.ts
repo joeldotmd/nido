@@ -1,5 +1,13 @@
-import { findAction, runAction } from "@nido/core";
-import { requireNestRoot } from "./content-catalog.js";
+import {
+  ContentInspectError,
+  fileErrorCode,
+  findAction,
+  findNidoNestRoot,
+  isPermissionError,
+  PathPatternError,
+  plainFileErrorReason,
+  runAction,
+} from "@nido/core";
 import type { CliPlatform } from "./content-format.js";
 import { contentView, warnOnStderr, type ContentView, type ViewFlags } from "./content-view.js";
 import { formatNameSearch } from "./item-format.js";
@@ -7,35 +15,53 @@ import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger } from "../ui/style.js";
 
 export type FindCommandDeps = {
-  /** A folder inside the Nest that is searched. */
+  /** Search the whole Nest if this folder belongs to one. Otherwise, search from here. */
   rootPath: string;
   print(line: string): void;
   printError(line: string): void;
   platform?: CliPlatform;
   iconMode?: CliIconMode;
-  /** The hidden-file rules and sort orders for `nestRoot`. Without them, Core's defaults. */
-  view?: (nestRoot: string) => Promise<ContentView>;
+  /**
+   * Without a view, Core uses its default visibility and sort order.
+   * Command flags override the defaults passed to `view` outside a Nest.
+   */
+  view?: (searchRoot: string, flags: ViewFlags) => Promise<ContentView>;
 };
 
-/** The whole Nest's items whose names contain `name`, as the sidebar's name filter finds them. */
+const OUTSIDE_NEST_FLAGS: ViewFlags = { hideGitIgnored: true };
+
+/** Only `*` signals a pattern, so brackets in names like `[draft]` match literally. */
 export async function runFindCommand(name: string, deps: FindCommandDeps): Promise<boolean> {
+  let nestRoot: string | undefined;
   try {
-    const nestRoot = await requireNestRoot(deps.rootPath);
-    const view = await deps.view?.(nestRoot);
+    nestRoot = (await findNidoNestRoot(deps.rootPath)) ?? undefined;
+    const view = await deps.view?.(
+      nestRoot ?? deps.rootPath,
+      nestRoot === undefined ? OUTSIDE_NEST_FLAGS : {},
+    );
     const result = await runAction(
       findAction,
-      { name, types: view?.types },
+      { ...(name.includes("*") ? { pattern: name } : { name }), types: view?.types },
       { folder: deps.rootPath, nestRoot, hidden: view?.hidden, sortOrder: view?.sortOrder },
     );
     for (const line of formatNameSearch(result, deps.iconMode, deps.platform)) deps.print(line);
     return true;
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown find error";
-    deps.printError(
-      danger(iconValue(getCliIcons(deps.iconMode).warning, `Find failed: ${message}`)),
-    );
+    const message = findErrorMessage(error, nestRoot === undefined);
+    deps.printError(danger(iconValue(getCliIcons(deps.iconMode).warning, message)));
     return false;
   }
+}
+
+function findErrorMessage(error: unknown, outsideNest: boolean): string {
+  if (error instanceof PathPatternError || error instanceof ContentInspectError) {
+    return error.message;
+  }
+  if (outsideNest && isPermissionError(error)) {
+    return "Unable to search this folder: permission denied.";
+  }
+  if (fileErrorCode(error) !== undefined) return `Find failed: ${plainFileErrorReason(error)}`;
+  return `Find failed: ${error instanceof Error ? error.message : "Unknown find error"}`;
 }
 
 export async function find(
@@ -48,7 +74,8 @@ export async function find(
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
     iconMode,
-    view: (nestRoot) => contentView(nestRoot, flags, process.env, warnOnStderr(iconMode)),
+    view: (searchRoot, defaults) =>
+      contentView(searchRoot, { ...defaults, ...flags }, process.env, warnOnStderr(iconMode)),
   });
   if (!success) process.exitCode = 1;
 }

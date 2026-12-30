@@ -78,8 +78,14 @@ export {
   type PageFoldersOptions,
 } from "./page-folders.js";
 export { findItemsByName, type NameSearchOptions } from "./name-search.js";
-export { pathPattern, type PathPattern, type PatternProblem } from "./path-pattern.js";
 export {
+  PathPatternError,
+  pathPattern,
+  type PathPattern,
+  type PatternProblem,
+} from "./path-pattern.js";
+export {
+  DEFAULT_MAX_ENTRIES,
   walkFiles,
   type FileWalk,
   type FileWalkFileSystem,
@@ -94,7 +100,13 @@ export {
   type ItemSearchPlace,
   type ItemSearchQuery,
 } from "./item-search.js";
-export { LinePastEndError, readLines, type LinesRead, type ReadLinesOptions } from "./line-read.js";
+export {
+  FolderWithoutPageError,
+  LinePastEndError,
+  readLines,
+  type LinesRead,
+  type ReadLinesOptions,
+} from "./line-read.js";
 export type { ExpressionProblem } from "./expression-match.js";
 export type { FoundLine, MatchRange } from "./matching-lines.js";
 export {
@@ -263,8 +275,11 @@ export {
   findTrashedForId,
   insideTrashedFolderError,
   readContentOrTrashed,
+  readLinesOrTrashed,
   readTrashedItem,
+  readTrashedLines,
   type ContentReadWithTrash,
+  type LinesReadWithTrash,
   type ReadContentOrTrashedOptions,
   type ReadTrashedOptions,
   type TrashedById,
