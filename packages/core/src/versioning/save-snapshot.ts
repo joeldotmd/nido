@@ -9,25 +9,13 @@ import { GitCommandError } from "../git/git-errors.js";
 import { DEFAULT_GIT_TIMEOUT_MS, type GitRunner } from "../git/git-runner.js";
 import { createId } from "../utils/id.js";
 import { HISTORY_BRANCH, syncBranch, syncObjectFolders } from "./history-store.js";
+import { sameFileFacts, type FileFacts, type SaveWarning } from "./save-file-list.js";
 import { VersioningError, versioningFailure } from "./versioning-errors.js";
 import type { HistoryPaths } from "./versioning-paths.js";
 
-/** File metadata used to detect changes since the initial listing. */
-export type SnapshotFile = {
-  kind: "file" | "symlink";
-  size: number;
-  mtimeNs: string;
-  mode: number;
-};
-
-export type SnapshotWarning = {
-  path: string;
-  reason: "unreadable" | "changing" | "unstorable-name";
-};
-
 export type SnapshotResult =
-  | { status: "saved"; version: string; warnings: SnapshotWarning[] }
-  | { status: "unchanged"; warnings: SnapshotWarning[] };
+  | { status: "saved"; version: string; warnings: SaveWarning[] }
+  | { status: "unchanged"; warnings: SaveWarning[] };
 
 export type SnapshotInput = {
   git: GitRunner;
@@ -35,11 +23,11 @@ export type SnapshotInput = {
   /** Paths are relative to the Nest, or to the Home for its settings history. */
   workTree: string;
   /** The files this version holds, each as it was when the list was made. */
-  wanted: ReadonlyMap<string, SnapshotFile>;
+  wanted: ReadonlyMap<string, FileFacts>;
   /** Reuse the last saved contents of these paths without reading them again. */
   keep: (path: string) => boolean;
   /** A file as it is now, or null when it's gone or is no longer a file or a symlink. */
-  describe: (path: string) => Promise<SnapshotFile | null>;
+  describe: (path: string) => Promise<FileFacts | null>;
   message: string;
   now: Date;
   /** Writes a version even when no file differs from the last one. */
@@ -58,11 +46,6 @@ const WRITE_TIMEOUT_MS = 10 * 60_000;
 /** How often a file that changed during the save is read again. */
 const SETTLE_ROUNDS = 3;
 const IDENTITY = { name: "Nido", email: "nido@nido.invalid" };
-
-function sameFile(a: SnapshotFile | null, b: SnapshotFile | null): boolean {
-  if (a === null || b === null) return a === b;
-  return a.kind === b.kind && a.size === b.size && a.mtimeNs === b.mtimeNs && a.mode === b.mode;
-}
 
 const nulList = (paths: string[]) => (paths.length > 0 ? `${paths.join("\0")}\0` : "");
 const splitNul = (output: Buffer) => output.toString("utf8").split("\0").filter(Boolean);
@@ -124,7 +107,7 @@ type GitTarget = { gitDir: string; workTree: string; indexFile: string };
 async function hashPaths(
   git: GitRunner,
   at: GitTarget,
-  entries: [string, SnapshotFile | null][],
+  entries: [string, FileFacts | null][],
   onProgress: ((hashedFiles: number) => void) | undefined,
 ): Promise<string[]> {
   const failed: string[] = [];
@@ -251,7 +234,7 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
   const indexOf = (version: string) => `${history.indexBase}.${version}`;
   const bare = { gitDir: history.gitDir, indexFile };
   const at = { ...bare, workTree: input.workTree };
-  const warnings: SnapshotWarning[] = [];
+  const warnings: SaveWarning[] = [];
   const keepIndexFor = async (version: string) => {
     await renameReplacing(nodeFileSystem, indexFile, indexOf(version)).catch(() => undefined);
     await removeOtherIndexes(history.indexBase, indexOf(version));
@@ -275,10 +258,10 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
     // Hash, then look at every file again. One that changed meanwhile is hashed again.
     const kept = new Set<string>();
     const gone = new Set<string>();
-    let pending: [string, SnapshotFile | null][] = [...input.wanted];
+    let pending: [string, FileFacts | null][] = [...input.wanted];
     for (let round = 0; round < SETTLE_ROUNDS && pending.length > 0; round += 1) {
       const failed = new Set(await hashPaths(git, at, pending, input.onProgress));
-      const next: [string, SnapshotFile | null][] = [];
+      const next: [string, FileFacts | null][] = [];
       for (const [path, facts] of pending) {
         const current = await input.describe(path);
         if (failed.has(path)) {
@@ -288,7 +271,7 @@ export async function saveSnapshot(input: SnapshotInput): Promise<SnapshotResult
             kept.add(path);
             warnings.push({ path, reason: "unreadable" });
           }
-        } else if (!sameFile(current, facts)) {
+        } else if (!sameFileFacts(current, facts)) {
           next.push([path, current]);
         }
       }

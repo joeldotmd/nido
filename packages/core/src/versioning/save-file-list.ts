@@ -38,6 +38,8 @@ export type SaveWarning = {
     | "unstorable-name"
     /** A socket, a pipe or a device. */
     | "unsupported-kind"
+    /** It kept changing while it was read. The next save reads it again. */
+    | "changing"
     /** Nothing in the Nest has exactly this name, letter case included. */
     | "device-only-folder-missing"
     /**

@@ -5,7 +5,7 @@ import { findGitProgram, type GitProgram } from "../git/git-program.js";
 import { createGitRunner, type GitRunner } from "../git/git-runner.js";
 import { createId } from "../utils/id.js";
 import type { DeviceIdentity } from "./device-identity.js";
-import type { SnapshotFile } from "./save-snapshot.js";
+import type { FileFacts } from "./save-file-list.js";
 
 /** A new empty folder under the system's temp folder, by its real path. */
 export async function tempFolder(name: string): Promise<string> {
@@ -55,7 +55,7 @@ export async function writeTestFile(root: string, path: string, content: string)
   await writeFile(file, content);
 }
 
-export async function describeTestFile(root: string, path: string): Promise<SnapshotFile | null> {
+export async function describeTestFile(root: string, path: string): Promise<FileFacts | null> {
   const found = await lstat(join(root, ...path.split("/")), { bigint: true }).catch(() => null);
   if (!found) return null;
   return {
@@ -69,8 +69,8 @@ export async function describeTestFile(root: string, path: string): Promise<Snap
 export async function listTestFiles(
   root: string,
   ...paths: string[]
-): Promise<Map<string, SnapshotFile>> {
-  const list = new Map<string, SnapshotFile>();
+): Promise<Map<string, FileFacts>> {
+  const list = new Map<string, FileFacts>();
   for (const path of paths) {
     const facts = await describeTestFile(root, path);
     if (facts === null) throw new Error(`${path} is missing`);

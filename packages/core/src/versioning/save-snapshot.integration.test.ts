@@ -9,7 +9,8 @@ import { isGitVersionAtLeast } from "../git/git-program.js";
 import type { GitRunner } from "../git/git-runner.js";
 import { canLockFolders } from "../testing/unreadable-folder.js";
 import { HISTORY_BRANCH, openHistory } from "./history-store.js";
-import { saveSnapshot, type SnapshotFile, type SnapshotInput } from "./save-snapshot.js";
+import type { FileFacts } from "./save-file-list.js";
+import { saveSnapshot, type SnapshotInput } from "./save-snapshot.js";
 import {
   checkHistory,
   describeTestFile,
@@ -33,10 +34,7 @@ describe("saveSnapshot", () => {
   const wanted = (...paths: string[]) => listTestFiles(workTree, ...paths);
   const indexFiles = async () => (await readdir(join(root, "histories", "a"))).sort();
 
-  function input(
-    list: Map<string, SnapshotFile>,
-    extra: Partial<SnapshotInput> = {},
-  ): SnapshotInput {
+  function input(list: Map<string, FileFacts>, extra: Partial<SnapshotInput> = {}): SnapshotInput {
     return {
       git,
       history,
