@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import {
   IndexedTranscriptSchema,
   IndexedTurnSchema,
@@ -24,7 +25,9 @@ export class TranscriptReadError extends Error {
   }
 }
 
-type Found = { line: number; marker: Marker };
+/** Target time in milliseconds between pauses to handle other requests. */
+const pieceMs = 8;
+const markerStart = "\n<!-- nido:";
 
 /**
  * Reads a transcript that `transcriptText` wrote, after Core's writer added its `nido:` block. The
@@ -34,41 +37,114 @@ type Found = { line: number; marker: Marker };
  */
 export function readTranscript(text: string): Transcript {
   try {
-    return read(text);
+    const reading = read(text);
+    let piece = reading.next();
+    while (!piece.done) piece = reading.next();
+    return piece.value;
   } catch (error) {
-    if (error instanceof TranscriptReadError) throw error;
-    throw new TranscriptReadError(error instanceof Error ? error.message : String(error));
+    throw readError(error);
   }
 }
 
-function read(text: string): Transcript {
+/** Like `readTranscript`, but lets other requests run between batches of turns. */
+export async function readTranscriptInPieces(text: string): Promise<Transcript> {
+  try {
+    const reading = read(text);
+    let started = performance.now();
+    let piece = reading.next();
+    while (!piece.done) {
+      if (performance.now() - started >= pieceMs) {
+        await setImmediate();
+        started = performance.now();
+      }
+      piece = reading.next();
+    }
+    return piece.value;
+  } catch (error) {
+    throw readError(error);
+  }
+}
+
+const turnMarkerStart = `${markerStart}turn `;
+
+/**
+ * Scans backward for at least `rows` rows plus one older turn so the window can tell
+ * whether more history is available. Returns the full transcript if there aren't enough turns.
+ */
+export function readTranscriptEnd(text: string, rows: number): Transcript {
+  const close = /\n---\r?(?:\n|$)/.exec(text);
+  const headEnd = close ? close.index + close[0].length : text.length;
+  let from = text.length;
+  for (let turns = 8; ; turns *= 2) {
+    for (let count = 0; count < turns && from > headEnd; count++) {
+      const marker = text.lastIndexOf(turnMarkerStart, from - 1);
+      // The turn starts at the heading above its marker.
+      from = marker > headEnd ? text.lastIndexOf("\n", marker - 1) + 1 : 0;
+    }
+    if (from <= headEnd) return readTranscript(text);
+    const end = readTranscript(text.slice(0, headEnd) + text.slice(from));
+    const newer = end.turns.slice(1).reduce((sum, turn) => sum + turn.rows.length, 0);
+    if (newer >= rows) return end;
+  }
+}
+
+function readError(error: unknown): TranscriptReadError {
+  if (error instanceof TranscriptReadError) return error;
+  return new TranscriptReadError(error instanceof Error ? error.message : String(error));
+}
+
+type Found = { start: number; end: number; marker: Marker };
+
+/** Yields at the start of each turn so the caller can pause between turns. */
+function* read(text: string): Generator<undefined, Transcript> {
   let source = text.startsWith("\uFEFF") ? text.slice(1) : text;
   if (/^[^\n]*\r\n/.test(source)) source = source.replaceAll("\r\n", "\n");
-  const lines = source.split("\n");
-  if (lines[0] !== "---") throw new TranscriptReadError("The transcript has no frontmatter.");
-  const close = lines.indexOf("---", 1);
-  if (close === -1) throw new TranscriptReadError("The transcript's frontmatter isn't closed.");
-  const head = readHead(parseHeadLines(lines.slice(1, close)));
-
-  const found: Found[] = [];
-  for (let line = close + 1; line < lines.length; line++) {
-    const marker = parseMarkerLine(lines[line] ?? "");
-    if (marker) found.push({ line, marker });
+  if (!source.startsWith("---\n")) {
+    throw new TranscriptReadError("The transcript has no frontmatter.");
   }
+  let close = source.indexOf("\n---\n", 3);
+  if (close === -1 && source.endsWith("\n---")) close = source.length - 4;
+  if (close === -1) throw new TranscriptReadError("The transcript's frontmatter isn't closed.");
+  const head = readHead(parseHeadLines(source.slice(4, close).split("\n")));
 
-  const turns: OpenTurn[] = [];
-  found.forEach(({ line, marker }, n) => {
-    const next = found[n + 1];
-    // A turn's and a reply's marker sit under their heading, which isn't part of the text above.
-    const end = next ? (startsTurnPart(next.marker) ? next.line - 1 : next.line) : lines.length;
-    const region = lines.slice(line + 1, end);
-    const heading = lines[line - 1] ?? "";
+  const turns: TranscriptTurn[] = [];
+  let open: OpenTurn | undefined;
+  let found = nextMarker(source, close + 4);
+  while (found) {
+    const { start, end, marker } = found;
+    const next = nextMarker(source, end);
+    const heading = source.slice(source.lastIndexOf("\n", start - 2) + 1, start - 1);
     if (startsTurnPart(marker) && !heading.startsWith("## ")) {
       throw new TranscriptReadError(`The marker \`nido:${marker.name}\` has no heading above it.`);
     }
-    addMarker(turns, marker, heading.slice(3).trim(), region);
-  });
-  return { head, turns: turns.map(closeTurn) };
+    // The heading above a turn or reply marker belongs to the next section.
+    let regionEnd = next ? next.start - 1 : source.length;
+    if (next && startsTurnPart(next.marker)) regionEnd = source.lastIndexOf("\n", regionEnd - 1);
+    const region = source.slice(end + 1, regionEnd);
+    if (marker.name === "turn") {
+      if (open) turns.push(closeTurn(open));
+      open = startTurn(marker, region);
+      yield;
+    } else {
+      addMarker(open, marker, heading.slice(3).trim(), region);
+    }
+    found = next;
+  }
+  if (open) turns.push(closeTurn(open));
+  return { head, turns };
+}
+
+/** Finds the first marker whose preceding newline is at or beyond `from`. */
+function nextMarker(source: string, from: number): Found | null {
+  for (let at = source.indexOf(markerStart, from); at !== -1;) {
+    const start = at + 1;
+    const lineEnd = source.indexOf("\n", start);
+    const end = lineEnd === -1 ? source.length : lineEnd;
+    const marker = parseMarkerLine(source.slice(start, end));
+    if (marker) return { start, end, marker };
+    at = source.indexOf(markerStart, end);
+  }
+  return null;
 }
 
 function startsTurnPart(marker: Marker): boolean {
@@ -108,18 +184,21 @@ type OpenTurn = {
   rows: TranscriptRow[];
 };
 
-function addMarker(turns: OpenTurn[], marker: Marker, heading: string, region: string[]): void {
-  const { name, values } = marker;
-  if (name === "turn") {
-    const text = textOf(region);
-    // Only a retry can go straight from the turn marker to the reply heading.
-    const retry = values["retry-of"] !== undefined;
-    if (!text && !retry) throw new TranscriptReadError("A turn has no message.");
-    if (text && retry) throw new TranscriptReadError("A retry has a message of its own.");
-    turns.push({ start: values, agentName: "", rows: text ? [{ kind: "message", text }] : [] });
-    return;
-  }
-  const turn = turns.at(-1);
+function startTurn({ values }: Marker, region: string): OpenTurn {
+  const text = textOf(region);
+  // Only a retry can go straight from the turn marker to the reply heading.
+  const retry = values["retry-of"] !== undefined;
+  if (!text && !retry) throw new TranscriptReadError("A turn has no message.");
+  if (text && retry) throw new TranscriptReadError("A retry has a message of its own.");
+  return { start: values, agentName: "", rows: text ? [{ kind: "message", text }] : [] };
+}
+
+function addMarker(
+  turn: OpenTurn | undefined,
+  { name, values }: Marker,
+  heading: string,
+  region: string,
+): void {
   const out = (why: string) => new TranscriptReadError(`The marker \`nido:${name}\` ${why}.`);
   if (!turn) throw out("comes before the first turn");
   if (turn.end) throw out("comes after its turn's end");
@@ -139,9 +218,10 @@ function addMarker(turns: OpenTurn[], marker: Marker, heading: string, region: s
     return;
   }
   // The rest hold lines up to the first blank line; any text after it is the reply's.
-  const blank = region.indexOf("");
-  const block = blank === -1 ? region : region.slice(0, blank);
-  const after = blank === -1 ? [] : region.slice(blank);
+  const blank = `\n${region}\n`.indexOf("\n\n");
+  const lines = blank === -1 ? region : region.slice(0, Math.max(blank - 1, 0));
+  const block = lines ? lines.split("\n") : [];
+  const after = blank === -1 ? "" : region.slice(blank);
   if (name === "steps") {
     for (const line of block) {
       if (!line.startsWith("- ")) throw out("holds a line that isn't a step");
@@ -186,11 +266,11 @@ function addMarker(turns: OpenTurn[], marker: Marker, heading: string, region: s
 }
 
 /** The text in `region`, without blank lines around it, as it was before it was escaped. */
-function textOf(region: string[]): string {
-  return unescapeText(trimBlankLines(region.join("\n")));
+function textOf(region: string): string {
+  return unescapeText(trimBlankLines(region));
 }
 
-function addText(turn: OpenTurn, region: string[]): void {
+function addText(turn: OpenTurn, region: string): void {
   const text = textOf(region);
   if (text) turn.rows.push({ kind: "reply-text", text });
 }

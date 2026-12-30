@@ -39,7 +39,12 @@ export function progressFrom(
 }
 
 /** One line under the row: done, in progress, or an error. */
-export type InstallLine = { kind: "done" | "working" | "error" | "plain"; text: string };
+export type InstallLine = {
+  kind: "done" | "working" | "error" | "plain";
+  text: string;
+  /** Keep changing numbers separate so only the status text is announced. */
+  count?: string;
+};
 
 export type InstallView = {
   /** Under the name, or null for none. */
@@ -49,9 +54,10 @@ export type InstallView = {
   lines: InstallLine[];
 };
 
-/** Round to the nearest megabyte and show at least 1 MB. */
+/** Round to the nearest MB (minimum 1 MB). Show 1,000 MB or more in GB with one decimal place. */
 export function megabytes(bytes: number): string {
-  return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
+  const size = Math.max(1, Math.round(bytes / 1_000_000));
+  return size < 1_000 ? `${size} MB` : `${(size / 1_000).toFixed(1)} GB`;
 }
 
 /** Use the version from the install steps, or the listed version if no step named one. */

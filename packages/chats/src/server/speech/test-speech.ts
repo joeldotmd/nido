@@ -29,6 +29,8 @@ export type FakeSpeech = {
   drops: number;
   /** Downloads wait for this promise to resolve. */
   gate: Promise<void>;
+  /** Wait before serving each file so tests can observe download progress. */
+  delayMs: number;
   /** Overrides the HTTP status for file requests. */
   status: number | null;
   stop(): Promise<void>;
@@ -67,6 +69,7 @@ export function startFakeSpeech(packages: readonly FakePackage[]): FakeSpeech {
       fake.ranges.push(range);
       fake.paths.push(new URL(request.url).pathname.slice(1));
       await fake.gate;
+      if (fake.delayMs > 0) await Bun.sleep(fake.delayMs);
       if (fake.status !== null) return new Response(null, { status: fake.status });
       const bytes = contents.get(new URL(request.url).pathname.slice(1));
       if (!bytes) return new Response(null, { status: 404 });
@@ -123,6 +126,7 @@ export function startFakeSpeech(packages: readonly FakePackage[]): FakeSpeech {
     paths: [],
     drops: 0,
     gate: Promise.resolve(),
+    delayMs: 0,
     status: null,
     stop: async () => {
       await Promise.all([server.stop(true), servers.stop()]);

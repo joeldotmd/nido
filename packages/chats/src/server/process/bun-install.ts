@@ -96,7 +96,7 @@ export async function bunInstall(
 }
 
 /** Counts regular files without following symlinks. Returns zero if the folder is missing. */
-async function folderSize(folder: string): Promise<number> {
+export async function folderSize(folder: string): Promise<number> {
   let entries;
   try {
     entries = await readdir(folder, { recursive: true, withFileTypes: true });
