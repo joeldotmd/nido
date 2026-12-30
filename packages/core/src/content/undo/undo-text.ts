@@ -18,7 +18,7 @@ export const undoText = {
   /** Undo needs to retrieve the item from the missing target Nest. */
   missingNestFrom: (path: string, name: string) =>
     `Unable to move \`${path}\` back from \`${name}\` because that Nest can't be found.`,
-  /** Another item has the place the move goes back to, in the Nest `name`. */
+  /** Another item now occupies the original path in the source Nest. */
   takenInNest: (path: string, name: string) =>
     `Unable to undo: \`${path}\` already exists in \`${name}\`.`,
   rolledBack: (path: string) =>

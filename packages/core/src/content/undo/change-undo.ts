@@ -336,7 +336,7 @@ function refusal(error: unknown): UndoError {
   );
 }
 
-/** `toNest` is the name of the Nest a move between Nests goes to. */
+/** `toNest` names the destination Nest and is undefined for moves within one Nest. */
 const nameTaken = (path: string, toNest: string | undefined) =>
   toNest ? undoText.takenInNest(path, toNest) : undoText.refused(restoreNameTakenText(path));
 

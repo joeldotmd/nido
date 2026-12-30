@@ -19,7 +19,7 @@ export function nestRootIn(
   return nestId === other.id ? other.rootPath : here.rootPath;
 }
 
-/** The IDs and names a step keeps for a move between Nests. Empty for a move within one Nest. */
+/** Either Nest can start the undo, so use the step's IDs to match names to paths. */
 export function movedBetween(
   { nests }: { nests: UndoNests | null },
   { fromNestId, toNestId }: { fromNestId?: string | undefined; toNestId?: string | undefined },
