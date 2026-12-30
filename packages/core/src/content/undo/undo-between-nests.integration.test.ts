@@ -106,6 +106,12 @@ async function expectSameRecord(result: UndoResult) {
   for (const nest of [personal, work]) expect(await listUnfinishedUndos(nest)).toEqual([]);
 }
 
+const sender = { kind: "browser", session: "a-session", browser: "Safari on iPhone" } as const;
+
+/** The saved undo, transfer, trash or restore record with this ID. */
+const saved = async (nest: string, folder: string, id: string | undefined): Promise<unknown> =>
+  JSON.parse(await text(nest, `.nido/audit/${folder}/${id}.json`));
+
 const nestOf = (name: string) => (name === "Personal" ? personal : work);
 
 describe("undoing a move between Nests", () => {
@@ -210,6 +216,29 @@ describe("undoing a move between Nests", () => {
     },
   );
 
+  test.each(["Personal", "Work"])(
+    "records in both Nests which browser undid it and redid it from %s",
+    async (from) => {
+      const byBrowser = { authority: "local-api" as const, homePath: home, sender };
+      const id = await moveToWork("Roadmap", "replace");
+
+      const undone = await undoChange(nestOf(from), id, byBrowser);
+      const redone = await undoChange(nestOf(from), undone.id, byBrowser);
+
+      const expected = { authority: "local-api", sender };
+      for (const result of [undone, redone]) {
+        await expectSameRecord(result);
+        const move = result.steps.find((step) => step.action === "move");
+        for (const nest of [personal, work]) {
+          expect(await saved(nest, "undos", result.id)).toMatchObject(expected);
+          expect(await saved(nest, "transfers", move?.id)).toMatchObject(expected);
+        }
+      }
+      expect(await saved(work, "restores", undone.steps[1]?.id)).toMatchObject(expected);
+      expect(await saved(work, "trash", redone.steps[0]?.id)).toMatchObject(expected);
+    },
+  );
+
   test.each(["Personal", "Work"])("refuses from %s, changing nothing", async (from) => {
     const id = await moveToWork();
     await write(personal, "plans/Roadmap", "taken\n");
@@ -305,7 +334,7 @@ describe("recovering an undo between Nests", () => {
         return result;
       };
       const onMove = () => { moving = true; };
-      await undoChange(nest, changeId, { authority: "local-cli", homePath, id, onMove });
+      await undoChange(nest, changeId, { authority: "local-api", sender: ${JSON.stringify(sender)}, homePath, id, onMove });
     `;
     const child = Bun.spawn([process.execPath, "-e", script, nest, home, changeId, id, stage], {
       stderr: "inherit",
@@ -330,6 +359,16 @@ describe("recovering an undo between Nests", () => {
       const recovered = await recover(nestOf(from), id);
 
       expect(recovered?.steps.map((step) => step.action)).toEqual(["move", "restore"]);
+      // Recovery finishes a move that got past its copy, and runs one that rolled back again.
+      const byBrowser = { authority: "local-api", sender };
+      const byRecovery = { authority: "local-cli", sender: null };
+      for (const nest of [personal, work]) {
+        expect(await saved(nest, "undos", id)).toMatchObject({ ...byBrowser, recovered: true });
+        expect(await saved(nest, "transfers", recovered?.steps[0]?.id)).toMatchObject(
+          stage === "removeFile" ? byBrowser : byRecovery,
+        );
+      }
+      expect(await saved(work, "restores", recovered?.steps[1]?.id)).toMatchObject(byRecovery);
       expect(await text(work, "Roadmap/page.md")).toBe("# Old roadmap\n");
       expect(await text(personal, "plans/Roadmap/budget.md")).toBe("Costs\n");
       await expectSameRecord(recovered!);
