@@ -124,5 +124,6 @@ export const Connecting: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Preview controls")).toBeVisible();
     await expect(canvas.queryByRole("checkbox")).not.toBeInTheDocument();
+    await expect(canvasElement.querySelector("[inert] legend")).toBeVisible();
   },
 };

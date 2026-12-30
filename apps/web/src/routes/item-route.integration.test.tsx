@@ -108,7 +108,7 @@ describe("restoring the main panel", () => {
         ),
       );
       await openMaximized(`${nest}/f/broken-txt-${compactId(failing)}`);
-      expect(await screen.findByText("Unknown error.")).toBeInTheDocument();
+      expect(await screen.findByText("The item couldn't be loaded.")).toBeInTheDocument();
       await restoreWithTheButton();
     },
     firstPageTest.timeout,
@@ -134,7 +134,7 @@ it(
       firstPage,
     );
     expect(mainPanel().getByRole("alert")).toHaveTextContent(message.replaceAll("`", ""));
-    expect(screen.queryByText(/changed while loading/u)).toBeNull();
+    expect(screen.queryByText(/changed while/u)).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   },
   firstPageTest.timeout,

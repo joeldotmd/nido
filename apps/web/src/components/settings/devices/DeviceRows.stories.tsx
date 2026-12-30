@@ -109,7 +109,7 @@ export const SignOutFailed: Story = {
     await expectErrorBelowButton(
       () => dialog.findByRole("button", { name: "Sign out" }),
       () => dialog.findByRole("alert"),
-      "Unable to connect to the server.",
+      "The server couldn’t be reached.",
     );
   },
 };

@@ -69,6 +69,13 @@ export const Connecting: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Hide dotfiles")).toBeVisible();
     await expect(canvas.queryByRole("switch")).not.toBeInTheDocument();
+    const shape = canvasElement.querySelector("[data-slot=skeleton]")!;
+    const probe = document.createElement("span");
+    probe.className = "rounded-switch";
+    canvasElement.append(probe);
+    const corner = getComputedStyle(probe).borderTopLeftRadius;
+    probe.remove();
+    await expect(getComputedStyle(shape).borderTopLeftRadius).toBe(corner);
   },
 };
 
@@ -80,7 +87,7 @@ export const Offline: Story = {
     await expect(toggle).toBeChecked();
     await expect(toggle).toBeDisabled();
     await expect(toggle).toHaveAccessibleDescription(
-      expect.stringContaining("Unable to connect to the server."),
+      expect.stringContaining("The server couldn’t be reached."),
     );
   },
 };
@@ -92,7 +99,7 @@ export const OfflineBeforeTheFirstSnapshot: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // The page's connection notice says it; here, only screen readers read the reason.
-    await expect(canvas.getByRole("alert")).toHaveTextContent("Unable to connect to the server.");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("The server couldn’t be reached.");
     await expect(canvas.getByRole("alert")).toHaveClass("sr-only");
     await expect(canvas.queryByRole("switch")).not.toBeInTheDocument();
   },
@@ -107,7 +114,7 @@ export const OfflineWhileThePageIsConnected: Story = {
   beforeEach: withConnection("live"),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("alert")).toHaveTextContent("Unable to connect to the server.");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("The server couldn’t be reached.");
   },
 };
 
@@ -142,12 +149,12 @@ export const SaveFails: Story = {
     await userEvent.click(toggle);
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "Unable to connect to the server. Nothing was saved.",
+        "The server couldn’t be reached. Your change may not have been saved.",
       ),
     );
     await expect(toggle).toBeChecked();
     await expect(toggle).toHaveAccessibleDescription(
-      expect.stringContaining("Unable to connect to the server."),
+      expect.stringContaining("The server couldn’t be reached."),
     );
   },
 };

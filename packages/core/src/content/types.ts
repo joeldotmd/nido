@@ -1,3 +1,4 @@
+import type { TrashRefusal } from "./content-contract.js";
 import type { HiddenReason } from "./hidden-rules.js";
 
 export type ContentKind = "container" | "page" | "file" | "reference";
@@ -119,7 +120,12 @@ export type ContentInspectErrorCode = "not-found" | "outside-root" | "not-traver
 export class ContentInspectError extends Error {
   readonly code: ContentInspectErrorCode;
 
-  constructor(code: ContentInspectErrorCode, message: string) {
+  constructor(
+    code: ContentInspectErrorCode,
+    message: string,
+    /** The trash action that triggered the path check and the reason it failed. */
+    readonly refusal?: TrashRefusal,
+  ) {
     super(message);
     this.name = "ContentInspectError";
     this.code = code;

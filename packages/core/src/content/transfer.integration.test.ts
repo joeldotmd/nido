@@ -1572,6 +1572,7 @@ describe("safe content transfer", () => {
             id: renamed,
             path: `.nido/transactions/transfers/${renamed}.json`,
             message: expect.stringContaining("names another transfer"),
+            reason: "other-transfer",
           }),
         ]),
       });

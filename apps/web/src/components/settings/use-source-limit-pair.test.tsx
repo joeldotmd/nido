@@ -193,7 +193,7 @@ describe("useSourceLimitPair", () => {
       await Promise.resolve();
     });
     expect(sent).toEqual([{ [WARN]: 30 }]);
-    expect(pair().problems[DOWNLOAD]).toBe("Unable to save the setting. Nothing was saved.");
+    expect(pair().problems[DOWNLOAD]).toBe("The setting couldn't be saved.");
   });
 
   it("still gives a queued commit's own error when saving stopped, if it had nothing to save", async () => {

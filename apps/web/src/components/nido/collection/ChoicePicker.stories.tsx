@@ -120,7 +120,8 @@ export const Adding: Story = {
   args: { definition: demoField("Status"), picked: ["To do"] },
   play: async () => {
     await userEvent.type(await field(), "Someday");
-    await expect(screen.getByRole("option", { name: "Add Someday" })).toBeVisible();
+    // Typing can finish while the picker is still fading in.
+    await waitFor(() => expect(screen.getByRole("option", { name: "Add Someday" })).toBeVisible());
   },
 };
 

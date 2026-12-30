@@ -1,4 +1,3 @@
-import type { ItemKind } from "@nido/core/content-contract";
 import { useRef, type ReactNode } from "react";
 import {
   Button,
@@ -28,17 +27,11 @@ export const KEEP_BOTH_OR_REPLACE: readonly NameTakenChoice<"keep-both" | "repla
   { id: "replace", label: "Replace", tint: "replace" },
 ];
 
-/** The question's title: a folder's, a Page's (a project's included), or a file's for anything else. */
-export function nameTakenTitle(item: { kind: ItemKind }): string {
-  switch (item.kind) {
-    case "container":
-      return "Folder already exists";
-    case "page":
-      return "Page already exists";
-    default:
-      return "File already exists";
-  }
-}
+/**
+ * Move and Restore use the same title because the existing item can have a different type. The next
+ * line names the item and its location.
+ */
+export const NAME_TAKEN_TITLE = "Name already taken";
 
 const TINTS = {
   safe: "border-primary/30 bg-primary/10 text-link hover:bg-primary/15 dark:border-primary/40 dark:bg-primary/15 dark:hover:bg-primary/25",
@@ -136,8 +129,7 @@ export function NameTakenContent<Id extends string>({
         ref={cancel}
         size="sm"
         variant="outline"
-        // On phones, Cancel takes the bottom row on its own.
-        className={cn(phone && "col-span-2 h-10")}
+        className={cn(phone && "h-10")}
         onClick={onCancel}
       >
         Cancel
@@ -157,7 +149,9 @@ export function NameTakenContent<Id extends string>({
         <div aria-hidden className="bg-muted-foreground/30 rounded-round mx-auto h-1 w-9" />
         {text}
         {option}
-        <div className="grid grid-cols-2 gap-2">{buttons}</div>
+        <div className="grid grid-cols-2 gap-2 [&>:last-child:nth-child(odd)]:col-span-2">
+          {buttons}
+        </div>
       </SheetContent>
     );
   }
@@ -170,10 +164,8 @@ export function NameTakenContent<Id extends string>({
       className="gap-4 p-5 sm:max-w-[30rem]"
     >
       {text}
-      <div className="flex items-center justify-between gap-3">
-        <div>{option}</div>
-        <div className="flex gap-2">{buttons}</div>
-      </div>
+      {option}
+      <div className="flex justify-end gap-2">{buttons}</div>
     </DialogContent>
   );
 }

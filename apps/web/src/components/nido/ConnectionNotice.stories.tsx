@@ -52,7 +52,7 @@ export const Unreachable: Story = {
   decorators: inFrame,
   play: async ({ canvasElement }) => {
     const notice = within(canvasElement).getByRole("status");
-    await expect(notice).toHaveTextContent(/^Unable to connect to the server\.$/);
+    await expect(notice).toHaveTextContent(/^The server couldn’t be reached\.$/);
     // The shared Alert's warning style and panel corners, not a pill.
     await expect(notice).toHaveAttribute("data-slot", "alert");
     const panel = document.createElement("div");
@@ -75,10 +75,10 @@ export const Live: Story = {
 async function pressesLeaveOpen(open: () => HTMLElement) {
   await waitFor(() => expect(open()).toBeVisible());
   const notice = within(document.body)
-    .getByText(/^Unable to connect/)
+    .getByText(/^The server couldn’t/)
     .closest("[role=status]");
   await expect(notice).toBeVisible();
-  await userEvent.click(within(notice as HTMLElement).getByText(/^Unable to connect/));
+  await userEvent.click(within(notice as HTMLElement).getByText(/^The server couldn’t/));
   await expect(open()).toBeVisible();
   await userEvent.click(within(notice as HTMLElement).getByLabelText("Close"));
   await expect(notice).toBeEmptyDOMElement();
@@ -153,7 +153,7 @@ function WithFailedSave({ saves = ["Trip plan"] }: { saves?: string[] }) {
 /** Where the toast and the notice overlap, and whether the toast is the one in front there. */
 async function toastInFront() {
   const body = within(document.body);
-  const front = await body.findByRole("dialog", { name: "Unable to save “Trip plan”" });
+  const front = await body.findByRole("dialog", { name: "“Trip plan” couldn’t be saved" });
   const notice = body.getByRole("status");
   let overlap = { left: 0, top: 0, right: 0, bottom: 0 };
   await waitFor(() => {
@@ -208,7 +208,7 @@ export const ToastInFrontOnPhones: Story = {
       const top = notice.getBoundingClientRect().top;
       expect(front.getBoundingClientRect().top - top).toBeCloseTo(12, 0);
     });
-    const words = within(notice).getByText(/^Unable to connect/);
+    const words = within(notice).getByText(/^The server couldn’t/);
     expect(words.getBoundingClientRect().top).toBeGreaterThanOrEqual(toastBox.top);
   },
 };
@@ -218,7 +218,7 @@ async function stripAbove(notice: HTMLElement, height: () => number) {
   await waitFor(() => {
     expect(height() - notice.getBoundingClientRect().top).toBeCloseTo(12, 0);
   });
-  const words = within(notice).getByText(/^Unable to connect/);
+  const words = within(notice).getByText(/^The server couldn’t/);
   expect(words.getBoundingClientRect().top).toBeGreaterThanOrEqual(height());
 }
 
@@ -231,8 +231,8 @@ export const StripAboveTwoToastsOnPhones: Story = {
   globals: { viewport: { value: "phone" } },
   play: async () => {
     const body = within(document.body);
-    const front = await body.findByRole("dialog", { name: "Unable to save “Packing list”" });
-    const back = await body.findByRole("dialog", { name: "Unable to save “Trip plan”" });
+    const front = await body.findByRole("dialog", { name: "“Packing list” couldn’t be saved" });
+    const back = await body.findByRole("dialog", { name: "“Trip plan” couldn’t be saved" });
     const notice = body.getByRole("status");
     const highest = () =>
       Math.min(front.getBoundingClientRect().top, back.getBoundingClientRect().top);
@@ -257,7 +257,7 @@ export const AppearsInPlaceOnWideScreens: Story = {
   play: async ({ canvasElement }) => {
     const notice = within(canvasElement).getByRole("status");
     apiConnection.report("unreachable");
-    await waitFor(() => expect(notice).toHaveTextContent(/^Unable to connect/));
+    await waitFor(() => expect(notice).toHaveTextContent(/^The server couldn’t/));
     const centres: number[] = [];
     const until = performance.now() + 400;
     while (performance.now() < until) {

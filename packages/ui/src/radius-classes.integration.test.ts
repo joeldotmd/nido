@@ -96,7 +96,6 @@ export function fixedShapes(css: string): string[] {
 type Allowed = { file: string; found: string; times?: number; why: string };
 
 const nido = "apps/web/src/components/nido";
-const settings = "apps/web/src/components/settings";
 const chats = "packages/chats/src/screens";
 const globals = "apps/web/styles/globals.css";
 
@@ -129,11 +128,6 @@ const staysRound: Allowed[] = [
 /** Remove each exception when the component starts using the selected style. */
 const notFixedYet: Allowed[] = [
   {
-    file: `${settings}/SwitchSetting.tsx`,
-    found: "rounded-full",
-    why: "Placeholder for a switch.",
-  },
-  {
     file: `${chats}/AgentInstall.tsx`,
     found: "rounded-full",
     why: "Cancel button during agent installation.",
@@ -143,41 +137,6 @@ const notFixedYet: Allowed[] = [
     found: "ring-3",
     times: 2,
     why: "Rings for focused and selected agent tiles.",
-  },
-  {
-    file: `${chats}/AgentMenu.tsx`,
-    found: "rounded-full",
-    why: "Model button in the message box.",
-  },
-  {
-    file: `${chats}/MenuSheet.tsx`,
-    found: "rounded-full",
-    why: "Drag handle on the menu sheet.",
-  },
-  {
-    file: `${chats}/ModeMenu.tsx`,
-    found: "rounded-full",
-    why: "Mode button in the message box.",
-  },
-  {
-    file: `${chats}/PermissionCard.tsx`,
-    found: "rounded-full",
-    why: "Allow once and Deny buttons on a permission request.",
-  },
-  {
-    file: `${chats}/StepDetail.tsx`,
-    found: "rounded-full",
-    why: "Drag handle on the step details sheet.",
-  },
-  {
-    file: `${chats}/TodoList.tsx`,
-    found: "rounded-full",
-    why: "Check mark for a completed task.",
-  },
-  {
-    file: `${chats}/JumpToLatest.tsx`,
-    found: "rounded-full",
-    why: "Pill shape of the Latest message button in a chat.",
   },
   {
     file: `${chats}/WaitingMessages.tsx`,

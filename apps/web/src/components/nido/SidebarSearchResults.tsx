@@ -6,7 +6,7 @@ import { contentKind, hiddenReason, itemTitle } from "./item-labels";
 import { FolderPath } from "./FolderPath";
 import { LoadError } from "./LoadError";
 import { ItemSidebarEntry } from "./ItemSidebarEntry";
-import { SidebarRowsSkeleton } from "./SidebarRowsSkeleton";
+import { ITEM_ROWS, SidebarRowsSkeleton } from "./SidebarRowsSkeleton";
 import { useShowHidden } from "./use-show-hidden";
 import { useWorkspace } from "./workspace-context";
 
@@ -34,7 +34,9 @@ export function SidebarSearchResults({
   const name = useDebouncedValue(query, SEARCH_DELAY);
   const results = useNameSearch(nest.id, name, { showHidden, pagesOnly });
 
-  if (results.isPending) return <SidebarRowsSkeleton label="Searching" className="px-1.5" />;
+  if (results.isPending) {
+    return <SidebarRowsSkeleton label="Searching" rows={ITEM_ROWS} second className="px-1.5" />;
+  }
   if (results.isError) {
     return (
       <LoadError

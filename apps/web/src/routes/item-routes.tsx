@@ -229,9 +229,9 @@ function InsideTrashedView({ message }: { message: string }) {
   );
 }
 
-/** The sentence as `nido read` says it (04.04). Both paths are from the Nest's top. */
+/** Both paths are relative to the Nest root. */
 function insideTrashedText(path: string, folder: string): string {
-  return `Unable to read \`${path}\`: it's inside \`${folder}\`, which is in the trash.`;
+  return `\`${path}\` is inside \`${folder}\`, which is in the trash.`;
 }
 
 /** `/n/<nest>/<kind>/<title>-<id>`. */

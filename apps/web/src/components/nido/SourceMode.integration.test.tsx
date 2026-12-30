@@ -162,7 +162,7 @@ describe("Source", () => {
     );
     void queryClient.invalidateQueries();
     expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
-      "Unknown error.",
+      "The file couldn't be loaded.",
     );
     expect(screen.queryByText("export {};")).not.toBeInTheDocument();
 

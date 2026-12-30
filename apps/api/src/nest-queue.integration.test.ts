@@ -266,6 +266,7 @@ describe("changes in a Nest whose .nido can't be written", () => {
         error: {
           code: "not-permitted",
           message: "Unable to move `plan.md` to trash: you don't have the necessary permissions.",
+          refusal: { action: "trash", path: "plan.md", systemCode: "EACCES" },
         },
       });
     },
@@ -285,6 +286,7 @@ describe("changes in a Nest whose .nido can't be written", () => {
       error: {
         code: "no-nido-folder",
         message: "Unable to move `plan.md` to trash: the Nest has no `.nido` folder.",
+        refusal: { action: "trash", path: "plan.md" },
       },
     });
     expect(existsSync(join(nest, ".nido"))).toBe(false);

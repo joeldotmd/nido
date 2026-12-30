@@ -65,7 +65,7 @@ test("a line that would end its fence isn't saved, and the Page says writing it 
   await page.keyboard.type(":::", { delay: 40 });
   await expect(page.locator(".nido-not-saved-tag")).toHaveText("Not saved");
   await expect(page.getByText("Saving would have changed other parts of the file.")).toBeVisible();
-  await expect(page.getByText(/edited this block at the same time/u)).toHaveCount(0);
+  await expect(page.getByText(/This block was edited elsewhere/u)).toHaveCount(0);
   await expect(content(page).locator(".nido-opaque").last()).toContainText(":::");
 
   // Taken back, the block saves.
@@ -85,7 +85,7 @@ test("a line of colons in HTML inside a named block isn't saved, with the same w
   await page.keyboard.type(":::", { delay: 40 });
   await expect(page.locator(".nido-not-saved-tag")).toHaveText("Not saved");
   await expect(page.getByText("Saving would have changed other parts of the file.")).toBeVisible();
-  await expect(page.getByText(/edited this block at the same time/u)).toHaveCount(0);
+  await expect(page.getByText(/This block was edited elsewhere/u)).toHaveCount(0);
 });
 
 const CODE_PAGE = `# Notes

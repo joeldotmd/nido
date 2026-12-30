@@ -21,6 +21,7 @@ import { findUploadClashes, isStaleAfterUpload, sendUpload } from "@/api/upload-
 import { readAgain } from "@/api/read-again";
 import { freshPath, seenPath, withFreshPaths } from "@/api/readings";
 import { useSettings } from "@/settings/settings-context";
+import { folderText } from "../name-taken-text";
 import { useMediaQuery } from "../use-media-query";
 import { useWorkspace } from "../workspace-context";
 import { carriesFiles, droppedUpload, takeDrop } from "./dropped-files";
@@ -59,6 +60,12 @@ const apiChoice = (choice: ClashChoice): UploadChoice => (choice === "skip" ? "c
 const anyFileOnTouch = "application/octet-stream";
 
 let nextToastId = 0;
+
+/** Return the file name only when the upload contains exactly one file and no folders. */
+function onlyFile(items: readonly UploadItem[]): string | null {
+  const [only] = items;
+  return items.length === 1 && only?.kind === "file" ? only.name : null;
+}
 
 /** The Nest-relative path of `name` in `folder`. */
 const inFolder = (folder: ItemSummary, name: string) =>
@@ -109,6 +116,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       clashes: readonly UploadClash[],
       kinds: ReadonlyMap<string, UploadItem["kind"]>,
       choices: Record<string, UploadChoice>,
+      folder: string,
     ) => {
       const previous = turn.current;
       let done: () => void = () => {};
@@ -123,7 +131,12 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             choices[clash.name] = apiChoice(forOthers);
             continue;
           }
-          const answer = await ask({ clash, kind, others: sorted.length - index - 1 });
+          const answer = await ask({
+            clash,
+            kind,
+            folder,
+            others: sorted.length - index - 1,
+          });
           if (answer === "cancel") return false;
           choices[clash.name] = apiChoice(answer.choice);
           if (answer.forOthers) forOthers = answer.choice;
@@ -157,12 +170,13 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       try {
         clashes = asks ? await send((now) => findUploadClashes(nest.id, now, picked.items)) : [];
       } catch (error) {
-        showUploadError(id, error);
+        showUploadError(id, error, onlyFile(picked.items));
         return;
       }
       for (;;) {
         // Cancel stops the whole upload, before anything is sent.
-        if (!(await askAll(clashes, kinds, choices))) return;
+        if (!(await askAll(clashes, kinds, choices, folderText(folder.path, nest.displayName))))
+          return;
         const sent = picked.items.map((item) => item.name).filter((n) => choices[n] !== "cancel");
         if (sent.length === 0) return;
         const entries = picked.entries.filter((entry) => choices[topName(entry.path)] !== "cancel");
@@ -190,7 +204,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           }
           const upload = error instanceof ApiError ? error.details?.upload : undefined;
           if (!isUploadIncomplete(upload)) {
-            showUploadError(id, error);
+            showUploadError(
+              id,
+              error,
+              onlyFile(picked.items.filter((item) => sent.includes(item.name))),
+            );
             return;
           }
           const landed = upload.items.filter((item) => item.outcome !== "cancelled");
@@ -198,7 +216,13 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           const missing = new Set(sent.filter((name) => !landedNames.has(name)));
           showIncomplete(
             id,
-            { sent, landed: landed.map((item) => item.name), failed: upload.failed },
+            {
+              sent,
+              landed: landed.map((item) => item.name),
+              failed: upload.failed,
+              kinds,
+              nestName: nest.displayName,
+            },
             () => void run(folder, onlyNamed(picked, missing)),
           );
           await reload([

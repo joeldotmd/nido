@@ -108,11 +108,13 @@ describe("Upload", () => {
       );
       await uploadFiles(file("a.txt"), file("b.txt"));
       const dialog = await screen.findByRole("dialog");
-      expect(dialog.textContent).toContain("“a.txt” already exists here.");
+      expect(dialog.textContent).toContain("A file named “a.txt” already exists in");
       expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Keep both" }));
       await waitFor(() =>
-        expect(screen.getByRole("dialog").textContent).toContain("“b.txt” already exists"),
+        expect(screen.getByRole("dialog").textContent).toContain(
+          "A file named “b.txt” already exists",
+        ),
       );
       fireEvent.click(screen.getByRole("button", { name: "Skip" }));
       await waitFor(() => expect(sent).toHaveLength(1));
@@ -260,7 +262,7 @@ describe("Upload", () => {
     );
     await uploadFiles(file("a.txt"), file("b.txt"), file("c.txt"));
     await screen.findByRole("dialog");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Apply to all 3" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Apply to all 3 when possible" }));
     fireEvent.click(screen.getByRole("button", { name: "Replace" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     // Asked once: no clash dialog left (the toast is a dialog too).
@@ -293,9 +295,9 @@ describe("Upload", () => {
       () => landed("b.txt", "c.txt"),
     );
     await uploadFiles(file("a.txt"), file("b.txt"), file("c.txt"));
-    const retry = await screen.findByRole("button", { name: "Retry" });
+    const retry = await screen.findByRole("button", { name: "Retry missing items" });
     expect(document.body.textContent).toContain(
-      "1 of 3 items uploaded. “b.txt” didn't: the disk is full. “c.txt” didn't: the upload stopped first.",
+      "1 of 3 items uploaded. The disk is full. “b.txt” couldn’t be uploaded. The upload stopped before it reached “c.txt”.",
     );
     fireEvent.click(retry);
     await waitFor(() => expect(sent).toHaveLength(2));
@@ -351,9 +353,9 @@ describe("Upload", () => {
     );
     await uploadFiles(file("a.txt"));
     fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
-    await screen.findByRole("button", { name: "Retry" });
+    await screen.findByRole("button", { name: "Retry missing items" });
     expect(document.body.textContent).toContain(
-      "0 of 1 item uploaded. Unable to move resources/samples/a.txt to trash: it is being used by another app.",
+      "The upload didn't finish. Unable to move resources/samples/a.txt to trash: it is being used by another app.",
     );
     expect(screen.getByText("resources/samples/a.txt").tagName).toBe("CODE");
   });

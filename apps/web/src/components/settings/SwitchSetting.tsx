@@ -29,7 +29,7 @@ export function SwitchSetting({ settingKey }: { settingKey: SwitchSettingKey }) 
       footer={shownError && <SettingsMessage id={errorId} error={shownError} />}
     >
       {shown === undefined ? (
-        <Skeleton className="h-(--switch-height) w-(--switch-width) rounded-full" />
+        <Skeleton className="rounded-switch h-(--switch-height) w-(--switch-width)" />
       ) : (
         <Switch
           checked={shown}

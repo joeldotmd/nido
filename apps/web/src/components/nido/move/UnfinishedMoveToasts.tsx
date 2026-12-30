@@ -84,7 +84,11 @@ export function transferToastOptions(view: TransferToast, onAct: () => void) {
 
 /** A record the API couldn't read, with no button. */
 export const unreadableToastOptions = (record: UnfinishedTransfers["unreadable"][number]) => ({
-  title: <InlineCodeText message={unreadableLine(record)} />,
+  title: (
+    <span className="wrap-anywhere">
+      <InlineCodeText message={unreadableLine(record)} />
+    </span>
+  ),
   timeout: 0,
 });
 
@@ -215,9 +219,7 @@ function NestTransferToasts({ nestId }: { nestId: string }) {
               transfer,
               error:
                 errors.get(transfer.id) ??
-                (transfer.error
-                  ? recoveryError(transfer, transfer.error.message ?? transfer.error.code)
-                  : null),
+                (transfer.error ? recoveryError(transfer.error, transfer) : null),
             };
       next.set(id, {
         transfer,
