@@ -1,9 +1,11 @@
+import { basename, posix } from "node:path";
 import {
-  createChildProject,
-  createProject,
+  checkTypedPage,
+  createPageItem,
   pageNamingFromSettings,
+  requireChildProjectName,
   type PageNaming,
-  type ProjectCreationResult,
+  type PageNode,
   type ProjectLifecycleOptions,
   type ProjectSubtype,
 } from "@nido/core";
@@ -11,6 +13,7 @@ import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger, secondary, successStrong } from "../ui/style.js";
 import { formatCliPath, formatTypeAnnotation } from "./content-format.js";
 import { cliSettings } from "./content-view.js";
+import { createFailure } from "./create-failure.js";
 
 type ProjectCommandDeps = {
   rootPath: string;
@@ -27,8 +30,29 @@ export function isProjectSubtype(value: unknown): value is ProjectSubtype {
   );
 }
 
+type CreatedProject = {
+  id: string;
+  page: Pick<PageNode, "path" | "pagePath">;
+  subtype: ProjectSubtype;
+};
+
+async function createProjectIn(
+  rootPath: string,
+  folder: string,
+  title: string,
+  { subtype = "general", naming }: ProjectLifecycleOptions = {},
+): Promise<CreatedProject> {
+  await checkTypedPage(rootPath, folder, title, naming);
+  const made = await createPageItem(
+    rootPath,
+    { kind: "project", folder, name: title, template: subtype },
+    { naming, anyName: true },
+  );
+  return { id: made.id, page: made, subtype };
+}
+
 function printCreatedProject(
-  result: ProjectCreationResult,
+  result: CreatedProject,
   print: (line: string) => void,
   rootPath: string,
   iconMode: CliIconMode = "auto",
@@ -55,22 +79,20 @@ export async function runCreateProjectCommand(
       rootPath: string,
       inputPath: string,
       options?: ProjectLifecycleOptions,
-    ) => Promise<ProjectCreationResult>;
+    ) => Promise<CreatedProject>;
   },
 ): Promise<boolean> {
   try {
-    const create = deps.create ?? createProject;
+    const create: typeof deps.create =
+      deps.create ??
+      ((rootPath, path, options) =>
+        createProjectIn(rootPath, posix.dirname(path), basename(path), options));
     const result = await create(deps.rootPath, inputPath, { subtype, naming: deps.naming });
     printCreatedProject(result, deps.print, deps.rootPath, deps.iconMode);
     return true;
   } catch (error) {
     deps.printError(
-      danger(
-        iconValue(
-          getCliIcons(deps.iconMode).warning,
-          `Create Project failed: ${error instanceof Error ? error.message : String(error)}`,
-        ),
-      ),
+      danger(iconValue(getCliIcons(deps.iconMode).warning, createFailure("Create Project", error))),
     );
     return false;
   }
@@ -86,11 +108,16 @@ export async function runCreateChildProjectCommand(
       parentPath: string,
       childName: string,
       options?: ProjectLifecycleOptions,
-    ) => Promise<ProjectCreationResult>;
+    ) => Promise<CreatedProject>;
   },
 ): Promise<boolean> {
   try {
-    const createChild = deps.createChild ?? createChildProject;
+    const createChild: typeof deps.createChild =
+      deps.createChild ??
+      (async (rootPath, folder, title, options) => {
+        requireChildProjectName(title);
+        return createProjectIn(rootPath, folder, title, options);
+      });
     const result = await createChild(deps.rootPath, parentPath, childName, {
       subtype,
       naming: deps.naming,
@@ -105,12 +132,7 @@ export async function runCreateChildProjectCommand(
     return true;
   } catch (error) {
     deps.printError(
-      danger(
-        iconValue(
-          getCliIcons(deps.iconMode).warning,
-          `Create Project failed: ${error instanceof Error ? error.message : String(error)}`,
-        ),
-      ),
+      danger(iconValue(getCliIcons(deps.iconMode).warning, createFailure("Create Project", error))),
     );
     return false;
   }

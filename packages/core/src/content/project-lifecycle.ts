@@ -101,12 +101,8 @@ export async function createProject(
   return { ...created, subtype };
 }
 
-export async function createChildProject(
-  rootPath: string,
-  parentPath: string,
-  childName: string,
-  options: ProjectLifecycleOptions = {},
-): Promise<ProjectCreationResult> {
+/** Require a single path component for the child project name. */
+export function requireChildProjectName(childName: string): void {
   if (
     childName.length === 0 ||
     childName === "." ||
@@ -117,6 +113,15 @@ export async function createChildProject(
   ) {
     throw new Error(`Invalid Project name: "${childName}"`);
   }
+}
+
+export async function createChildProject(
+  rootPath: string,
+  parentPath: string,
+  childName: string,
+  options: ProjectLifecycleOptions = {},
+): Promise<ProjectCreationResult> {
+  requireChildProjectName(childName);
   const parent = await resolveSafeContentMutationTarget(
     options.fs ?? nodeFileSystem,
     rootPath,

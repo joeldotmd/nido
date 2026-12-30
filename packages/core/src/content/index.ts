@@ -167,8 +167,10 @@ export {
 export {
   createItem,
   CreateItemError,
+  createPageItem,
   NEW_PROJECT_TEMPLATES,
   UNTITLED_PAGE_TITLE,
+  type CreatedPageItem,
 } from "./create-item.js";
 export { UploadError, UploadIncompleteError, type UploadErrorCode } from "./upload-names.js";
 export {
@@ -496,6 +498,8 @@ export {
   type NidoPageMetadata,
 } from "./page-metadata.js";
 export {
+  checkTypedPage,
+  childPageFolder,
   createChildPage,
   createPage,
   createTitledPage,
@@ -524,6 +528,7 @@ export {
   createChildProject,
   createProject,
   promoteProjectRoot,
+  requireChildProjectName,
   type ProjectCreationResult,
   type ProjectLifecycleOptions,
   type ProjectPromotionResult,
@@ -532,6 +537,8 @@ export {
   createContainer,
   createFile,
   createMarkdown,
+  normalizeMarkdownPath,
+  typedItemPlace,
   type FilesystemCreationKind,
   type FilesystemCreationOptions,
   type FilesystemCreationResult,
