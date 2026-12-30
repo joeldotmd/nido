@@ -13,7 +13,8 @@ import {
 export type DeleteDialogQuestion = {
   title: string;
   text: string;
-  returnFocus?: HTMLElement | null;
+  /** An element, or a function that finds it as the question closes. */
+  returnFocus?: HTMLElement | null | (() => HTMLElement | null | undefined);
 };
 
 /**
@@ -43,7 +44,8 @@ export function DeleteDialog({
     >
       <DialogContent
         onCloseAutoFocus={(event) => {
-          const returnFocus = shown?.returnFocus;
+          const given = shown?.returnFocus;
+          const returnFocus = typeof given === "function" ? given() : given;
           if (!returnFocus?.isConnected) return;
           event.preventDefault();
           returnFocus.focus();

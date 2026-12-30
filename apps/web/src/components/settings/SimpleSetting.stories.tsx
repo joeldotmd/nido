@@ -173,7 +173,7 @@ export const FileInvalid: Story = {
       canvas.getByRole("radiogroup", { name: "Color theme" }),
     ).toHaveAccessibleDescription(
       expect.stringContaining(
-        "Fix settings.json first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
+        "Fix “settings.json” first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
       ),
     );
     // The banner shows the reason once; the control has no copy of it.
@@ -247,7 +247,7 @@ export const SaveRefused: Story = {
     await userEvent.click(canvas.getByRole("radio", { name: "Dark" }));
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "Missing comma on line 3, column 1. Fix settings.json first; nothing was changed.",
+        "Missing comma on line 3, column 1. Fix “settings.json” first. Nothing was changed.",
       ),
     );
     await expect(canvas.getByRole("radio", { name: "Light" })).toBeChecked();
@@ -255,7 +255,7 @@ export const SaveRefused: Story = {
       canvas.getByRole("radiogroup", { name: "Color theme" }),
     ).toHaveAccessibleDescription(
       expect.stringContaining(
-        "Missing comma on line 3, column 1. Fix settings.json first; nothing was changed.",
+        "Missing comma on line 3, column 1. Fix “settings.json” first. Nothing was changed.",
       ),
     );
   },

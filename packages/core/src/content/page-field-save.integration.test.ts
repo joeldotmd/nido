@@ -61,6 +61,12 @@ describe("reading a page's fields by its path", () => {
       ["estimate", { kind: "number", number: 3 }],
       ["tags", { kind: "empty" }],
     ]);
+    // The Collection by its folder and title, with the fields it defines.
+    expect(fields.collection).toEqual({
+      path: "tasks",
+      title: "Tasks",
+      fields: ["status", "estimate", "tags"],
+    });
     const release = await readPageFieldsAt(nest, "tasks/release");
     expect(release.fields[0]).toMatchObject({ name: "status", definition: { type: "status" } });
   });
@@ -71,7 +77,10 @@ describe("reading a page's fields by its path", () => {
     expect((await readPageFieldsAt(nest, "notes.md")).fields).toEqual([
       { name: "status", definition: null, value: { kind: "written", written: "To do" } },
     ]);
-    expect((await readPageFieldsAt(nest, "tasks")).fields).toEqual([]);
+    expect((await readPageFieldsAt(nest, "notes.md")).collection).toBeNull();
+    const collection = await readPageFieldsAt(nest, "tasks");
+    expect(collection.fields).toEqual([]);
+    expect(collection.collection).toBeNull();
   });
 
   test("a Collection's page.md that is a link or a folder gives no types", async () => {

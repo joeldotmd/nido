@@ -6,6 +6,7 @@ import { useNewTabLink } from "../open-item";
 import { useWorkspace } from "../workspace-context";
 import { EditableCell } from "./EditableCell";
 import { useItemSaves } from "./use-item-saves";
+import { placeOf } from "./use-page-turns";
 
 /**
  * An item's title. A click edits it, and Open, shown with the pointer or focus in the row, goes to
@@ -13,7 +14,7 @@ import { useItemSaves } from "./use-item-saves";
  */
 export function TitleCell({ item, opens }: { item: CollectionItem; opens: boolean }) {
   const { nestParam } = useWorkspace();
-  const { saveTitle } = useItemSaves(item);
+  const { saveTitle } = useItemSaves(placeOf(item));
   const destination = itemLink(nestParam, { ...item, kind: "page" });
   const { handlers } = useNewTabLink({ id: item.id, path: item.path }, destination);
   return (

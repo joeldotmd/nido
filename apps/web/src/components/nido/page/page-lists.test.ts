@@ -6,7 +6,7 @@ import type {
   PageInline,
 } from "@nido/core/content-contract";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { NodeSelection } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { Editor } from "@tiptap/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
@@ -541,7 +541,7 @@ describe("a list with an ID that joins the one above it", () => {
   it("gives it to its first item below a list that was there already", () => {
     const numbers = () => list("b0", ".", [item("b0.0", "one")]);
     const kept = [null, null, "id-low", null];
-    expect(idsAfter([numbers()], press("one", "page.toDo"))).toEqual(kept);
+    expect(idsAfter([numbers()], press("one", "page.bulletedList"))).toEqual(kept);
     expect(idsAfter([numbers()], press("last", "page.numberedList"))).toEqual(kept);
   });
 
@@ -583,7 +583,7 @@ describe("a list key from part of a list in another block to the text below", ()
     shown.editor.commands.setTextSelection({ from: shown.at("one"), to: shown.at("three") });
     runPageKey(shown.editor, "page.toDo");
     expect(shown.shape()).toEqual([
-      { bulletList: [["[ ] one", { bulletList: ["[ ] two", "[ ] three"] }]] },
+      { orderedList: [["[ ] one", { bulletList: ["[ ] two", "[ ] three"] }]] },
     ]);
   });
 });
@@ -927,13 +927,320 @@ describe("a mixed list", () => {
     expect(page.shape()).toEqual([{ bulletList: ["[ ] plain", "[x] done", "[ ] todo"] }]);
   });
 
-  it("the numbered key numbers the whole list, and the to-do key boxes a whole numbered one", () => {
+  it("Numbered list converts the whole list and To-do adds a checkbox to one item", () => {
     const page = editing(mixed());
     page.editor.commands.setTextSelection(page.at("done"));
     runPageKey(page.editor, "page.numberedList");
-    expect(page.shape()).toEqual([{ orderedList: ["plain", "done", "todo"] }]);
+    expect(page.shape()).toEqual([{ orderedList: ["plain", "done", "[ ] todo"] }]);
     runPageKey(page.editor, "page.toDo");
-    expect(page.shape()).toEqual([{ bulletList: ["[ ] plain", "[ ] done", "[ ] todo"] }]);
+    expect(page.shape()).toEqual([{ orderedList: ["plain", "[ ] done", "[ ] todo"] }]);
+  });
+
+  describe("keyboard shortcuts in a numbered list", () => {
+    const numbers = () =>
+      page([
+        list("b0", ".", [
+          item("b0.0", "one", [], true),
+          item("b0.1", "two", [list("b0.1.0", "-", [item("b0.1.0.0", "sub", [], false)])]),
+          item("b0.2", "three"),
+        ]),
+      ]);
+    const sub = { bulletList: ["[ ] sub"] };
+    it.each([
+      ["page.toDo", "two", "two", [{ orderedList: ["[x] one", ["[ ] two", sub], "three"] }]],
+      ["page.toDo", "one", "three", [{ orderedList: ["[x] one", ["[ ] two", sub], "[ ] three"] }]],
+      ["page.toDo", "one", "one", ["one", { orderedList: [["two", sub], "three"] }]],
+      ["page.numberedList", "one", "one", [{ orderedList: ["one", ["two", sub], "three"] }]],
+      ["page.numberedList", "one", "three", [{ orderedList: ["one", ["two", sub], "three"] }]],
+      [
+        "page.numberedList",
+        "three",
+        "three",
+        [{ orderedList: ["[x] one", ["two", sub]] }, "three"],
+      ],
+      ["page.bulletedList", "two", "two", [{ bulletList: ["[x] one", ["two", sub], "three"] }]],
+      ["page.bulletedList", "one", "two", [{ bulletList: ["one", ["two", sub], "three"] }]],
+    ] as const)("%s from %s to %s", (key, from, to, made) => {
+      const shown = editing(numbers());
+      const start = shown.editor.state.doc;
+      shown.editor.commands.setTextSelection({ from: shown.at(from, true), to: shown.at(to) });
+      runPageKey(shown.editor, key);
+      expect(shown.shape()).toEqual(made);
+      shown.editor.commands.undo();
+      expect(shown.editor.state.doc.eq(start)).toBe(true);
+    });
+
+    it("Numbered list removes checkboxes when the selection starts above the numbered to-dos", () => {
+      const { blocks } = numbers();
+      const shown = editing(page([p("b9", "text"), ...blocks]));
+      shown.editor.commands.setTextSelection({ from: shown.at("text", true), to: shown.at("one") });
+      runPageKey(shown.editor, "page.numberedList");
+      expect(shown.shape()).toEqual([{ orderedList: ["text", "one", ["two", sub], "three"] }]);
+    });
+  });
+
+  describe("a selection from a nested list into the list around it, or back", () => {
+    const lists = (outer: "." | "-", inner: "." | "-", checked: true | null) =>
+      page([
+        list("b0", outer, [
+          item(
+            "b0.0",
+            "zero",
+            [
+              list("b0.0.1", inner, [
+                item("b0.0.1.0", "one", [], checked),
+                item("b0.0.1.1", "two", [], checked),
+              ]),
+            ],
+            checked,
+          ),
+          item(
+            "b0.1",
+            "three",
+            [list("b0.1.1", inner, [item("b0.1.1.0", "four", [], checked)])],
+            checked,
+          ),
+          item("b0.2", "five", [], checked),
+        ]),
+      ]);
+    const kind = { ".": "orderedList", "-": "bulletList" } as const;
+    const pressed = (
+      key: PageKeyCommand,
+      document: PageDocument,
+      from: string,
+      to: string,
+      backward = false,
+    ) => {
+      const shown = editing(document);
+      const start = shown.editor.state.doc;
+      const ends = [shown.at(from, true), shown.at(to)] as const;
+      const [anchor, head] = backward ? [ends[1], ends[0]] : ends;
+      const { tr } = shown.editor.state;
+      shown.editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, anchor, head)));
+      const text = () => {
+        const { doc, selection } = shown.editor.state;
+        return doc.textBetween(selection.from, selection.to, "/");
+      };
+      const selected = text();
+      runPageKey(shown.editor, key);
+      const shape = shown.shape();
+      expect(text()).toBe(selected);
+      expect(shown.editor.state.selection.anchor > shown.editor.state.selection.head).toBe(
+        backward,
+      );
+      shown.editor.commands.undo();
+      expect(shown.editor.state.doc.eq(start)).toBe(true);
+      return shape;
+    };
+
+    const pairs = [
+      [".", "."],
+      [".", "-"],
+      ["-", "."],
+      ["-", "-"],
+    ] as const;
+    describe.each(pairs)("outer %s and nested %s", (outer, inner) => {
+      const around = kind[outer];
+      const nestedIn = kind[inner];
+      // Touching lists with the same marker become one.
+      const rest =
+        outer === inner
+          ? [{ [around]: ["[x] four", "[x] five"] }]
+          : [{ [nestedIn]: ["[x] four"] }, { [around]: ["[x] five"] }];
+
+      it.each([false, true])(
+        "To-do takes out the selected to-dos only, backward %s",
+        (backward) => {
+          const boxes = lists(outer, inner, true);
+          expect(pressed("page.toDo", boxes, "one", "three", backward)).toEqual([
+            { [around]: ["[x] zero", "[x] one", "[x] two"] },
+            "three",
+            ...rest,
+          ]);
+          expect(pressed("page.toDo", boxes, "two", "three", backward)).toEqual([
+            { [around]: [["[x] zero", { [nestedIn]: ["[x] one"] }], "[x] two"] },
+            "three",
+            ...rest,
+          ]);
+          expect(pressed("page.toDo", boxes, "four", "five", backward)).toEqual([
+            {
+              [around]: [
+                ["[x] zero", { [nestedIn]: ["[x] one", "[x] two"] }],
+                "[x] three",
+                "[x] four",
+              ],
+            },
+            "five",
+          ]);
+        },
+      );
+
+      it("To-do on an item and the one nested in it moves the nested list with it", () => {
+        expect(pressed("page.toDo", lists(outer, inner, true), "three", "four")).toEqual([
+          { [around]: [["[x] zero", { [nestedIn]: ["[x] one", "[x] two"] }]] },
+          "three",
+          ...rest,
+        ]);
+      });
+    });
+
+    it.each([
+      ["page.numberedList", "."],
+      ["page.bulletedList", "-"],
+    ] as const)("%s takes out only the selected items of its own kind", (key, mark) => {
+      const list = kind[mark];
+      expect(pressed(key, lists(mark, mark, null), "one", "three")).toEqual([
+        { [list]: ["zero", "one", "two"] },
+        "three",
+        { [list]: ["four", "five"] },
+      ]);
+    });
+
+    it.each([
+      ["page.numberedList", "-", "."],
+      ["page.numberedList", "-", "-"],
+      ["page.bulletedList", ".", "-"],
+      ["page.bulletedList", ".", "."],
+    ] as const)("%s changes the outer %s list around a nested %s one", (key, outer, inner) => {
+      const made = kind[outer === "-" ? "." : "-"];
+      const same = [
+        {
+          [made]: [
+            ["zero", { [kind[inner]]: ["one", "two"] }],
+            ["three", { [kind[inner]]: ["four"] }],
+            "five",
+          ],
+        },
+      ];
+      expect(pressed(key, lists(outer, inner, null), "one", "three")).toEqual(same);
+
+      const ID = "01900000-0000-7000-8000-000000000abc";
+      const withId = lists(outer, inner, null);
+      withId.blocks[0]!.id = ID;
+      const shown = editing(withId);
+      shown.editor.commands.setTextSelection({
+        from: shown.at("four", true),
+        to: shown.at("five"),
+      });
+      runPageKey(shown.editor, key);
+      expect(shown.editor.state.doc.firstChild!.attrs).toMatchObject({ key: "b0", blockId: ID });
+      expect(pressed(key, lists(outer, inner, null), "zero", "three")).toEqual(same);
+    });
+
+    // An item with a nested list, then a second block of its own, then another item.
+    const twoBlocks = (
+      outer: "." | "-",
+      inner: "." | "-",
+      checked: boolean,
+      last: PageBlock,
+      own: true | null = checked ? true : null,
+    ) => {
+      const open = checked ? false : null;
+      const nestedItems = [item("n0", "sub", [], open), item("n1", "next", [], open)];
+      const first = item("i0", "one", [list("n", inner, nestedItems), last], own);
+      return page([list("b0", outer, [first, item("i1", "end", [], open)])]);
+    };
+    const later = [
+      ["paragraph", p("p", "more")],
+      ["quote", block("q", { type: "quote" }, [p("p", "more")])],
+      ["callout", block("q", { type: "callout", kind: "note", title: [] }, [p("p", "more")])],
+    ] as const;
+
+    describe.each(later)("into a later %s of the item around it", (_name, more) => {
+      const ends = [
+        ["sub", "more"],
+        ["next", "end"],
+        ["more", "end"],
+      ] as const;
+
+      it.each(pairs)("To-do gives that item its checkbox, %s %s", (outer, inner) => {
+        const document = twoBlocks(outer, inner, true, more, null);
+        const nestedItems = { [kind[inner]]: ["[ ] sub", "[ ] next"] };
+        for (const [from, to] of ends) {
+          for (const backward of [false, true]) {
+            expect(pressed("page.toDo", document, from, to, backward)).toEqual([
+              { [kind[outer]]: [["[ ] one", nestedItems, "more"], "[ ] end"] },
+            ]);
+          }
+        }
+      });
+
+      it("Numbered list takes that item's checkbox and keeps its number", () => {
+        const document = twoBlocks(".", ".", false, more, true);
+        for (const [from, to] of ends) {
+          for (const backward of [false, true]) {
+            expect(pressed("page.numberedList", document, from, to, backward)).toEqual([
+              { orderedList: [["one", { orderedList: ["sub", "next"] }, "more"], "end"] },
+            ]);
+          }
+        }
+      });
+    });
+
+    it.each(
+      pairs.flatMap(([outer, inner]) => [
+        ["page.toDo", outer, inner] as const,
+        ...(outer === inner
+          ? [[outer === "." ? "page.numberedList" : "page.bulletedList", outer, inner] as const]
+          : []),
+      ]),
+    )(
+      "%s takes out the outer item when its later paragraph, quote, or callout is selected, %s %s",
+      (key, outer, inner) => {
+        const boxes = key === "page.toDo";
+        const box = boxes ? "[ ] " : "";
+        const left = { [kind[inner]]: [`${box}sub`, `${box}next`] };
+        const last = { [kind[outer]]: [`${box}end`] };
+        for (const [, more] of later) {
+          const document = twoBlocks(outer, inner, boxes, more);
+          for (const backward of [false, true]) {
+            const result = (from: string, to: string) => pressed(key, document, from, to, backward);
+            expect(result("sub", "more")).toEqual(["one", left, "more", last]);
+            expect(result("next", "end")).toEqual(["one", left, "more", "end"]);
+          }
+        }
+
+        // With the whole list gone, its ID goes to the text of its first item.
+        const ID = "01900000-0000-7000-8000-000000000abc";
+        const withId = twoBlocks(outer, inner, boxes, p("p", "more"));
+        withId.blocks[0]!.id = ID;
+        const shown = editing(withId);
+        shown.editor.commands.setTextSelection({
+          from: shown.at("sub", true),
+          to: shown.at("end"),
+        });
+        runPageKey(shown.editor, key);
+        expect(shown.editor.state.doc.children.map(({ attrs }) => attrs.blockId)).toEqual([
+          ID,
+          null,
+          null,
+          null,
+        ]);
+      },
+    );
+  });
+
+  it.each([
+    ["page.numberedList", "-", "orderedList"],
+    ["page.bulletedList", ".", "bulletList"],
+  ] as const)("%s takes the boxes of the selected items only", (key, mark, made) => {
+    const items = () => [
+      item("b0.0", "one", [], true),
+      item("b0.1", "two", [], true),
+      item("b0.2", "three", [], false),
+    ];
+    const pressed = (from: string, to: string) => {
+      const shown = editing(page([list("b0", mark, items())]));
+      const start = shown.editor.state.doc;
+      shown.editor.commands.setTextSelection({ from: shown.at(from, true), to: shown.at(to) });
+      runPageKey(shown.editor, key);
+      const shape = shown.shape();
+      shown.editor.commands.undo();
+      expect(shown.editor.state.doc.eq(start)).toBe(true);
+      return shape;
+    };
+    expect(pressed("two", "two")).toEqual([{ [made]: ["[x] one", "two", "[ ] three"] }]);
+    expect(pressed("two", "three")).toEqual([{ [made]: ["[x] one", "two", "three"] }]);
   });
 
   it("Enter starts an item of the same kind, with an empty box", () => {

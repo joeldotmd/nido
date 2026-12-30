@@ -142,7 +142,11 @@ async function finishUndo(id: string, deps: RecoverCommandDeps): Promise<boolean
     });
     if (!result) return false;
     result.steps.forEach((step) => deps.print(stepLine(step)));
-    deps.print(undoLine(result.id, "redo it"));
+    const unconfirmed = result.steps.some(
+      (step) => step.action === "move-blocks" && step.blocks === "unconfirmed",
+    );
+    // Core refuses to redo it.
+    if (!unconfirmed) deps.print(undoLine(result.id, "redo it"));
     return true;
   } catch (error) {
     if (error instanceof UndoError && error.partial) {

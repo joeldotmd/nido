@@ -1,7 +1,7 @@
 import { availableParallelism } from "node:os";
 import { join, resolve, sep } from "node:path";
 import type { FileSystem, FileSystemDetails } from "../filesystem/filesystem.js";
-import { limiter } from "./catalog-parallel-read.js";
+import { limiter } from "../utils/limiter.js";
 
 /**
  * Each blocked read ties up a Bun file thread. Leave at least one thread free when possible. On 1

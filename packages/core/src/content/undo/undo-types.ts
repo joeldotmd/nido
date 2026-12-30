@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { z } from "zod";
 import { isValidUuidv7 } from "../../utils/id.js";
 import { RecordedSenderSchema, type ChangeSender } from "../change-sender.js";
@@ -9,6 +10,9 @@ import {
 } from "../transfer-types.js";
 
 export type { UndoResult, UndoStep };
+
+/** The undos that haven't finished, one journal each. */
+export const UNDO_TRANSACTIONS_RELATIVE_DIR = posix.join(".nido", "transactions", "undos");
 
 const IdSchema = z.string().refine(isValidUuidv7, "Expected UUIDv7");
 
@@ -38,6 +42,16 @@ export const UndoActionSchema = z.discriminatedUnion("action", [
     path: z.string(),
     title: z.string().nullable(),
     name: z.string().nullable(),
+  }),
+  z.object({
+    action: z.literal("move-blocks"),
+    /** The block move to undo. */
+    changeId: IdSchema,
+    path: z.string(),
+    /** Whether `path` gets the blocks. If not, they only leave it. */
+    restores: z.boolean(),
+    /** New pages that stay because they changed since. */
+    keep: z.array(z.string()),
   }),
 ]);
 export type UndoAction = z.infer<typeof UndoActionSchema>;
@@ -70,6 +84,13 @@ export const UndoStepSchema = z.discriminatedUnion("action", [
     nestId: IdSchema.optional(),
   }),
   z.object({ action: z.literal("retitle"), id: IdSchema, path: z.string() }),
+  z.object({
+    action: z.literal("move-blocks"),
+    id: IdSchema,
+    path: z.string(),
+    blocks: z.enum(["restored", "removed", "unconfirmed"]),
+    kept: z.array(z.string()),
+  }),
 ]) satisfies z.ZodType<UndoStep>;
 
 const JournalNestSchema = z.object({ id: IdSchema, name: z.string() });
@@ -78,7 +99,7 @@ const JournalNestSchema = z.object({ id: IdSchema, name: z.string() });
  * An undo while it runs, `.nido/transactions/undos/<id>.json`: the actions it planned and those
  * done, one step each, in order. It's removed once the undo is done. One left behind is an undo
  * that stopped partway; `recoverUndo` runs what's left. `pendingTransferId` names a move it ran
- * that stopped, which recovery finishes first.
+ * that stopped, which recovery finishes first, or the move of blocks it was writing.
  */
 export const UndoJournalSchema = z.object({
   schema: z.literal("nido.undo-transaction.v1"),

@@ -12,6 +12,7 @@ import {
   type SpeechAnswer,
   type ThreadHead,
 } from "@nido/chats/contract";
+import type { PageFieldsAnswer } from "@nido/core/fields-contract";
 import { replayEvents } from "@nido/chats/testing/replay";
 import { bypass, http, HttpResponse, passthrough, type HttpResponseResolver } from "msw";
 import {
@@ -293,6 +294,22 @@ export const demoHandlers = [
         return { schema: document.schema, unchanged: true, revision: document.revision };
       }
       return document;
+    }),
+  ),
+  // No demo page has properties.
+  http.get(
+    "/v1/nests/:nestId/items/fields",
+    nestAnswer((url): PageFieldsAnswer | undefined => {
+      const document = demoAnswers.documents[pathOf(url)];
+      return (
+        document && {
+          revision: document.revision,
+          fields: [],
+          collection: null,
+          issues: [],
+          cut: false,
+        }
+      );
     }),
   ),
   http.get(

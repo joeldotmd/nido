@@ -29,6 +29,7 @@ import {
 } from "./undo-nests.js";
 import { undoText } from "./undo-text.js";
 import {
+  UNDO_TRANSACTIONS_RELATIVE_DIR,
   UndoError,
   UndoJournalSchema,
   type UndoChangeOptions,
@@ -37,8 +38,6 @@ import {
   type UndoResult,
   type UnfinishedUndo,
 } from "./undo-types.js";
-
-export const UNDO_TRANSACTIONS_RELATIVE_DIR = posix.join(".nido", "transactions", "undos");
 
 async function writeJson(nestRoot: string, relativeDir: string, id: string, value: unknown) {
   const folder = await ensureManagedDirectory(nodeFileSystem, nestRoot, relativeDir);
@@ -123,6 +122,13 @@ async function runJournal(
     await saveJournal();
     options.onMove?.(transferId);
   };
+  const blocks = {
+    resume: journal.pendingTransferId,
+    onStart: async (id: string) => {
+      journal.pendingTransferId = id;
+      await saveJournal();
+    },
+  };
   const partial = (): UndoResult => ({
     id: journal.id,
     undid: journal.undoes,
@@ -130,7 +136,9 @@ async function runJournal(
   });
   try {
     for (const action of journal.actions.slice(journal.done.length)) {
-      journal.done.push(await aroundStep(action, () => runAction(action, context, beforeMove)));
+      journal.done.push(
+        await aroundStep(action, () => runAction(action, context, beforeMove, blocks)),
+      );
       journal.pendingTransferId = null;
       await saveJournal();
     }
@@ -178,9 +186,9 @@ async function runJournal(
 /**
  * Undoes the change in the Nest with this ID: a move or a rename goes back, links updated again; a
  * copy goes to the trash; a trashed item is restored, and a restored one goes back to the trash;
- * an upload's new items go to the trash and what it replaced comes back. Each runs through the
- * same checks as when a person does it. It's refused, changing nothing, when what the change left
- * changed since or something it would bring back is no longer in the trash.
+ * an upload's new items go to the trash and what it replaced comes back; moved blocks go back. Each
+ * runs through the same checks as when a person does it. It's refused, changing nothing, when what
+ * the change left changed since or something it would bring back is no longer in the trash.
  *
  * The undo is a change of its own, with its own ID and record: undoing it redoes the change. Only
  * the change with this ID is undone, never "the last change", so a caller never undoes someone
@@ -256,8 +264,9 @@ export async function readUndoResult(nestRoot: string, id: string): Promise<Undo
 
 /**
  * Lists each affected path once without changing the Nest. Moves include both paths. Trash and
- * restore actions include the item path. `paths` is `[]` for a title change alone or a change that
- * can't be undone. For moves between Nests, `other` lists the paths in the other Nest.
+ * restore actions include the item path. `paths` is `[]` for a title change or a block move
+ * alone, or a change that can't be undone. For moves between Nests, `other` lists the paths in the
+ * other Nest.
  * Returns `null` if the record is missing, which can happen while a change is running.
  */
 export async function readPathsUndoChanges(
@@ -272,7 +281,7 @@ export async function readPathsUndoChanges(
     const toUndo = await changeToUndo(nestRoot, change, nests);
     const actions = await planChange(toUndo.change, { nestRoot: toUndo.nestRoot, nests });
     const places = actions.flatMap((action) => {
-      if (action.action === "retitle") return [];
+      if (action.action === "retitle" || action.action === "move-blocks") return [];
       if (action.action !== "move") return [{ nestId: action.nestId, path: action.path }];
       return [
         { nestId: action.fromNestId, path: action.from },

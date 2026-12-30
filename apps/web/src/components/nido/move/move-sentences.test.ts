@@ -26,12 +26,12 @@ const sentence = (code: string, rename: boolean, path = paths.from) =>
 describe("conflictError", () => {
   it("uses the same words for a taken name before and after review", () => {
     expect(sentence("target-exists", true)).toBe(
-      "An item named `meeting-notes.txt` already exists in `resources`. Choose a different name.",
+      "An item named “meeting-notes.txt” already exists in `resources`. Choose a different name.",
     );
     expect(sentence("target-exists", false)).toBe(
-      "An item named `meeting-notes.txt` already exists in `resources`.",
+      "An item named “meeting-notes.txt” already exists in `resources`.",
     );
-    expect(sentence("source-not-found", true)).toBe("`notes.txt` couldn't be found here.");
+    expect(sentence("source-not-found", true)).toBe("“notes.txt” couldn't be found here.");
     expect(sentence("target-parent-missing", false)).toBe(
       "The destination folder `resources` couldn't be found.",
     );
@@ -42,11 +42,11 @@ describe("conflictError", () => {
         { code: "target-protected", message: "", path: paths.to, protectedName: { name, ownName } },
         { ...paths, rename },
       ).message;
-    expect(named(".git", true, true)).toBe("`.git` is a reserved name.");
-    expect(named(".Nido", true, false)).toBe("`.Nido` is a reserved name.");
-    expect(named(".git", false, false)).toBe("You can't move items into `.git`.");
-    expect(sentence("source-protected", true)).toBe("Items in `.nido` or `.git` can't be renamed.");
-    expect(sentence("source-protected", false)).toBe("Items in `.nido` or `.git` can't be moved.");
+    expect(named(".git", true, true)).toBe("“.git” is a reserved name.");
+    expect(named(".Nido", true, false)).toBe("“.Nido” is a reserved name.");
+    expect(named(".git", false, false)).toBe("You can't move items into “.git”.");
+    expect(sentence("source-protected", true)).toBe("Items in “.nido” or “.git” can't be renamed.");
+    expect(sentence("source-protected", false)).toBe("Items in “.nido” or “.git” can't be moved.");
   });
   it("distinguishes moving a folder into itself from replacing its parent", () => {
     const conflict = {
@@ -139,7 +139,7 @@ describe("one message per cause", () => {
         false,
         "Personal",
       )?.message,
-    ).toBe("`trip` has changed on disk. Try again.");
+    ).toBe("“trip” has changed on disk. Try again.");
   });
   it("reports a missing source once and keeps unrelated link failures", () => {
     const answer = preview(
@@ -151,7 +151,7 @@ describe("one message per cause", () => {
       link("docs/trips/a.md"),
     );
     expect(previewError(answer, true, "Personal")?.message).toBe(
-      "`trip` couldn't be found here.\n`docs/trips/a.md` couldn't be found. Try again.",
+      "“trip” couldn't be found here.\n`docs/trips/a.md` couldn't be found. Try again.",
     );
   });
   it("keeps link errors when the source has no error", () => {
@@ -217,9 +217,9 @@ describe("a preview that's out of date", () => {
     },
   );
   it.each([
-    ["source-changed", "`photos` has changed on disk. Try again."],
-    ["source-missing", "`photos` couldn't be found here."],
-    ["source-unreadable", "`photos` couldn’t be read."],
+    ["source-changed", "“photos” has changed on disk. Try again."],
+    ["source-missing", "“photos” couldn't be found here."],
+    ["source-unreadable", "“photos” couldn’t be read."],
     ["source-read-only", "You don't have permission to change `docs`."],
     ["target-parent-missing", "The destination folder `archive` couldn't be found."],
     ["target-read-only", "You don't have permission to change `archive`."],
@@ -233,10 +233,10 @@ describe("a preview that's out of date", () => {
   });
   it("names the destination and distinguishes moves from renames", () => {
     expect(error("target-taken").message).toBe(
-      "An item named `photos` already exists in `archive`.",
+      "An item named “photos” already exists in `archive`.",
     );
     expect(error("target-taken", true, "draft.md", "plan.md").message).toBe(
-      "An item named `plan.md` already exists in Personal. Choose a different name.",
+      "An item named “plan.md” already exists in Personal. Choose a different name.",
     );
     for (const reason of ["source-read-only", "target-read-only"])
       expect(error(reason, true, "draft.md", "plan.md").message).toBe(
@@ -261,7 +261,7 @@ describe("the toast and the Name field", () => {
       "Moved `resources/notes.txt` to `archive/notes.txt`",
     );
     expect(renamed("resources/notes.txt", "resources/meeting-notes.txt")).toBe(
-      "Renamed `notes.txt` to `meeting-notes.txt`",
+      "Renamed “notes.txt” to “meeting-notes.txt”",
     );
   });
 

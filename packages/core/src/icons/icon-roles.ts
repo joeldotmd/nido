@@ -926,6 +926,20 @@ export const ICON_ROLES = defineIconRoles({
     hasActiveState: false,
     group: "controls",
   },
+  "ui.property.change-kind": {
+    title: "Change a property's type",
+    keywords: ["change", "kind", "type", "replace", "convert"],
+    default: { library: "hugeicons", name: "ReplaceIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
+  "ui.property.hidden": {
+    title: "Hidden property",
+    keywords: ["hidden", "hide", "eye", "off"],
+    default: { library: "hugeicons", name: "ViewOffSlashIcon" },
+    hasActiveState: false,
+    group: "controls",
+  },
   "ui.property.title": {
     title: "Title property",
     keywords: ["title", "name", "text"],

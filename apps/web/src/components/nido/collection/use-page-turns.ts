@@ -1,11 +1,17 @@
 import { useCallback } from "react";
 import { readAgain } from "@/api/read-again";
-import { queueTitleSave, titleKey, withFreshPaths, type SeenPath } from "@/api/readings";
+import { queueTitleSave, seenPath, titleKey, withFreshPaths, type SeenPath } from "@/api/readings";
 import { pageSaveQueues } from "../page/use-page-saving";
 import { useWorkspace } from "../workspace-context";
 
 /** The path, ID, and reading from when the page was shown. */
 export type PagePlace = SeenPath & { id: string | null };
+
+/** Return the page's location and reading from the response that supplied this item. */
+export const placeOf = (item: { id: string | null; path: string }): PagePlace => ({
+  ...seenPath(item),
+  id: item.id,
+});
 
 /**
  * Queue title, property, and text edits to the same file. Pass the latest path and reading to each

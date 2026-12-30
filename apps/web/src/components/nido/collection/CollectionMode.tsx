@@ -11,6 +11,7 @@ import { PageIssues } from "../PageIssues";
 import { usePlaceholders } from "../page-loading";
 import { seededLengths } from "../placeholder-shapes";
 import { tabPart, useTabChoice } from "../tab-places";
+import { viewNameQuoted } from "../reason-sentence";
 import { TextSkeleton } from "../TextSkeleton";
 import { holdsItems } from "../upload/picked-files";
 import { UploadDropOverlay } from "../upload/UploadDropOverlay";
@@ -84,10 +85,10 @@ export function CollectionMode({
   const collection = answer ?? (readsFirst ? first.data : undefined);
   const issues = collection
     ? [
-        ...(page.data?.metadata.issues ?? []),
-        ...collection.issues,
-        ...(collection.collection?.issues ?? []),
-      ].map(({ message }) => message)
+        ...(page.data?.metadata.issues ?? []).map(({ message }) => message),
+        ...collection.issues.map(viewNameQuoted),
+        ...(collection.collection?.issues ?? []).map(viewNameQuoted),
+      ]
     : [];
   // Select the new tab immediately while its rows load.
   const active = collection?.views.some(({ name }) => name === chosen)

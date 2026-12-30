@@ -181,7 +181,9 @@ export const Renaming: Story = {
     toasts: [{ state: "running", transfer: runningAt(stoppedRename, "verifying"), pressed: null }],
   },
   play: async () => {
-    await expect(await shownToast()).toHaveTextContent("Renaming notes.txt to meeting-notes.txt");
+    await expect(await shownToast()).toHaveTextContent(
+      "Renaming “notes.txt” to “meeting-notes.txt”",
+    );
   },
 };
 

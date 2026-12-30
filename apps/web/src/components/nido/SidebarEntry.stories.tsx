@@ -351,7 +351,7 @@ export const RenamingDark: Story = { ...Renaming, ...dark };
 /** The error appears below the name and overlaps the next row. */
 export const RenameRefused: Story = {
   render: () => (
-    <RenamingEntries error="An item named `roadmap.md` already exists in `projects`. Choose a different name." />
+    <RenamingEntries error="An item named “roadmap.md” already exists in `projects`. Choose a different name." />
   ),
   play: async ({ canvasElement }) => {
     const [alert] = within(canvasElement).getAllByRole("alert");

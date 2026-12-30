@@ -3,6 +3,10 @@ import type { z } from "zod";
 import { fileErrorCode } from "../../filesystem/file-errors.js";
 import { readRegularFile } from "../../filesystem/regular-file.js";
 import { isValidUuidv7 } from "../../utils/id.js";
+import {
+  BLOCK_MOVE_RECORDS_RELATIVE_DIR,
+  BlockMoveRecordSchema,
+} from "../block-move/block-move-record.js";
 import { DELETE_RECORDS_RELATIVE_DIR } from "../delete-record.js";
 import { RESTORE_RECORDS_RELATIVE_DIR, RestoreRecordSchema } from "../trash-restore-record.js";
 import { TRASH_AUDIT_RELATIVE_DIR } from "../trash-state.js";
@@ -21,8 +25,8 @@ export const UNDO_RECORDS_RELATIVE_DIR = posix.join(".nido", "audit", "undos");
 
 /**
  * A change found by its ID, with its record: a transfer (a move, which a rename is too, or a
- * copy), a move to trash, a restore, an upload that replaced something, an undo, a delete, or a
- * change to a page's title.
+ * copy), a move to trash, a restore, an upload that replaced something, an undo, a delete, a change
+ * to a page's title, or a move of blocks.
  */
 export type Change =
   | { kind: "transfer"; record: z.infer<typeof TransferAuditRecordSchema> }
@@ -31,7 +35,8 @@ export type Change =
   | { kind: "upload"; record: z.infer<typeof UploadRecordSchema> }
   | { kind: "undo"; record: z.infer<typeof UndoRecordSchema> }
   | { kind: "delete"; record: z.infer<typeof DeleteRecordSchema> }
-  | { kind: "retitle"; record: z.infer<typeof RetitleRecordSchema> };
+  | { kind: "retitle"; record: z.infer<typeof RetitleRecordSchema> }
+  | { kind: "block-move"; record: z.infer<typeof BlockMoveRecordSchema> };
 
 export type ChangeKind = Change["kind"];
 
@@ -50,9 +55,19 @@ const RECORD_PATHS: { [K in ChangeKind]: (id: string) => string } = {
   undo: (id) => posix.join(UNDO_RECORDS_RELATIVE_DIR, `${id}.json`),
   delete: (id) => posix.join(DELETE_RECORDS_RELATIVE_DIR, `${id}.json`),
   retitle: (id) => posix.join(RETITLE_RECORDS_RELATIVE_DIR, `${id}.json`),
+  "block-move": (id) => posix.join(BLOCK_MOVE_RECORDS_RELATIVE_DIR, `${id}.json`),
 };
 
-const KINDS: ChangeKind[] = ["transfer", "trash", "restore", "upload", "undo", "delete", "retitle"];
+const KINDS: ChangeKind[] = [
+  "transfer",
+  "trash",
+  "restore",
+  "upload",
+  "undo",
+  "delete",
+  "retitle",
+  "block-move",
+];
 
 function parsed<K extends ChangeKind | "moved-out", T>(
   kind: K,
@@ -83,6 +98,8 @@ function parseChange(kind: ChangeKind, json: unknown): Change | MovedOut | null 
       return parsed(kind, DeleteRecordSchema, json);
     case "retitle":
       return parsed(kind, RetitleRecordSchema, json);
+    case "block-move":
+      return parsed(kind, BlockMoveRecordSchema, json);
   }
 }
 

@@ -42,8 +42,16 @@ export type { FrontmatterEditRefusal, FrontmatterValue } from "./frontmatter-edi
 export type PageWriteFailure =
   { status: "changed-again" } | { status: "read-only" } | { status: "not-permitted" };
 
-/** A page's fields, and the file's revision. */
-export type PageFieldsAt = { revision: string; fields: PageField[]; issues: FieldIssue[] };
+/**
+ * A page's fields, and the file's revision. `collection` is
+ * the one the page is an item of, with the names of the fields it defines.
+ */
+export type PageFieldsAt = {
+  revision: string;
+  fields: PageField[];
+  collection: { path: string; title: string; fields: string[] } | null;
+  issues: FieldIssue[];
+};
 
 /**
  * `GET /v1/nests/:nestId/items/fields`'s answer. `cut` is true when the page has more than one

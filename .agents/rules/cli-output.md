@@ -505,10 +505,18 @@ projects
 
 ## Find output
 
-`nido find <name>` searches the whole current Nest by name, like the sidebar's name filter,
-ignoring case and accents: exact names first, then names starting with it, then the rest, each
-by `explorer.sortOrder`. Rows show the title for pages in folder form and Markdown files directly
-inside a Collection. For everything else, they show the name. The Nest path and type follow.
+`nido find <name>` searches the whole Nest. Outside a Nest, it searches the current folder
+and its subfolders, skipping Git-ignored items unless you pass `--no-hide-git-ignored`.
+
+- Only `*` makes the argument a pattern. Quote patterns so the shell passes them as one argument.
+  `"*.md"` matches names at any depth. A pattern containing `/` matches the whole path from
+  the Nest's top or, outside a Nest, from the current folder. Leave off the leading `/`.
+- Both searches ignore case. Name searches also ignore accents and show exact matches first,
+  then names starting with the search text, then other matches. `explorer.sortOrder` orders each
+  group and the full list of pattern matches.
+
+Rows show the title for pages in folder form and Markdown files directly inside a Collection.
+For everything else, they show the name. The relative path and type follow.
 
 ```text
 [P]  Notes      areas/notes                     (Page)
@@ -520,8 +528,12 @@ inside a Collection. For everything else, they show the name. The Nest path and 
 - `--type <kind>` keeps only matches of those kinds, before the limit.
 - It shows the first 200 matches and then says "Showing the first 200 matches" in secondary
   text. With none it prints "No matches."
-- Outside a Nest, it stops with "Find failed: Current path is not inside a registered Nido
-  Nest".
+- Below the list or "No matches.", say how many folders couldn't be read, if any. If the search
+  stopped after checking 100,000 files and folders, warn that some matches may be missing.
+- For extra words, print "Enter one name." followed by the example with a quoted pattern.
+- Print pattern errors and both messages below without "Find failed:".
+  - Outside a Nest, if `find` can't read the current folder, print "Unable to search this folder: permission denied."
+  - If the search starts inside `.git` or `.nido`, print "Unable to search inside `.git` or `.nido`. Choose another folder."
 
 ## Tree output
 
@@ -615,17 +627,33 @@ Keep UUIDs, schema names, representation strings, and plain labels textually unc
 
 ## Read output
 
-Read exposes the shared Core read capability as terminal-native output:
-
 ```text
 nido read <path>
 nido read <path> --raw
+nido read <path> --lines <range>
 nido read --id <id>
 ```
 
 `nido read --id <id>` prints the item exactly as `read <path>` does. It searches every Nest of the
 Home, so it works from any folder. When no item has the ID it says so, and names the path where
 the item was last seen if the catalog remembers one.
+
+### With `--lines <range>`
+
+Use `10` for one line or `10-20` for lines 10 through 20. Count from 1 in the file itself,
+including a page's properties. This works with `--id`, `--nest`, and items in the trash.
+In a terminal, right-align line numbers and leave two spaces before the text. When piped or
+redirected, write only the selected lines, exactly as stored, including their line endings.
+
+- For invalid input, show how to enter a number or range. For zero, say "enter 1 or higher".
+  For a reversed range, say "put the smaller number first".
+- Stop at the last line. If the first requested line is past the end, name the line or range
+  and path, then say "that line doesn't exist." or "those lines don't exist."
+- For an empty file, a binary file, or a folder without a page, print "`notes.txt` is empty.",
+  "`photo.jpg` isn't a text file.", or "The folder `photos` has no page." Other read errors
+  use the usual messages.
+
+### Without `--lines`
 
 - Page in an interactive terminal -> render the semantic Page body with Bun's terminal Markdown renderer,
   without Nido frontmatter.

@@ -122,7 +122,7 @@ export const NameTaken: Story = {
     const field = within(context.canvasElement).getByRole("textbox", { name: "Name" });
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toHaveAccessibleDescription(
-      /^An item named meeting-notes\.txt already exists in resources\/samples ?\. Choose a different name\.$/,
+      /^An item named “meeting-notes\.txt” already exists in resources\/samples ?\. Choose a different name\.$/,
     );
   },
 };

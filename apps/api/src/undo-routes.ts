@@ -50,7 +50,7 @@ const undoParamsSchema = {
 
 /** Steps default to the current Nest unless the move crossed Nest boundaries. */
 function nestsOf(step: UndoStep | UndoAction, ownId: string): string[] {
-  if (step.action === "retitle") return [ownId];
+  if (step.action === "retitle" || step.action === "move-blocks") return [ownId];
   if (step.action !== "move") return [step.nestId ?? ownId];
   return [...new Set([step.fromNestId ?? ownId, step.toNestId ?? ownId])];
 }

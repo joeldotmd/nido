@@ -98,7 +98,7 @@ export async function describeReplaced(
 /** Checks that the Nest has its `.nido` folder, where an upload's journal and record go. */
 export async function assertCanRecord(nestRoot: string): Promise<void> {
   if ((await nodeFileSystem.stat(join(nestRoot, ".nido")))?.kind !== "directory") {
-    throw new Error(`Unable to upload: the Nest has no \`.nido\` folder`);
+    throw new Error("Unable to upload: the Nest has no “.nido” folder");
   }
 }
 

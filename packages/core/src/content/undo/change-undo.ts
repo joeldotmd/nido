@@ -1,5 +1,12 @@
 import { basename, dirname, join } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
+import type { BlockMoveRecord } from "../block-move/block-move-record.js";
+import {
+  BlockMoveUndoStopped,
+  createdPages,
+  planBlockMoveUndo,
+  undoBlockMove,
+} from "../block-move/undo-block-move.js";
 import type { ChangeSender } from "../change-sender.js";
 import { moveToTrash } from "../trash.js";
 import { restoreTrashEntry } from "../trash-restore.js";
@@ -14,6 +21,7 @@ import { listTransferTransactionIds, transferCanBeUndone } from "../transfer-sta
 import type { ContentTransferConflict, TransferAuthority } from "../transfer-types.js";
 import { findChange, type Change, type ChangeKind } from "./change-lookup.js";
 import { movedBetween, nestRootIn, type UndoNests } from "./undo-nests.js";
+import { undoneBy } from "./undone-changes.js";
 import { undoText } from "./undo-text.js";
 import { UndoError, type UndoAction, type UndoStep } from "./undo-types.js";
 
@@ -64,6 +72,14 @@ async function assertInTrash(context: UndoContext, entryId: string, path: string
     item: null,
   }));
   if (!item) throw new UndoError("not-in-trash", undoText.notInTrash(path));
+}
+
+/** Refuses when the change is undone already. The pages alone can't always tell for moved blocks. */
+async function assertNotUndone(context: UndoContext, id: string) {
+  const undo = await undoneBy(context.nestRoot, id);
+  if (undo === null) return;
+  if (!undo.finished) throw new UndoError("unfinished", undoText.undoUnfinished(undo.id));
+  throw new UndoError("refused", undoText.alreadyUndone);
 }
 
 type TransferRecord = Extract<Change, { kind: "transfer" }>["record"];
@@ -230,12 +246,17 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
   undo: {
     // Undoing an undo undoes its steps, newest first: that redoes what it undid.
     async check({ record }, context) {
+      if (record.steps.some(({ action }) => action === "move-blocks")) {
+        await assertNotUndone(context, record.id);
+      }
       for (const step of record.steps) {
         const inNest = stepContext(step, context);
         const change = await stepChange(step, inNest);
         // Its moves never replace anything, so one finished by recovery can be redone too.
         if (step.action === "move" && change.kind === "transfer") {
           await checkTransfer(change.record, inNest, true);
+        } else if (step.action === "move-blocks" && step.blocks === "unconfirmed") {
+          throw new UndoError("changed", undoText.changed(step.path));
         } else {
           await checkChange(change, inNest);
         }
@@ -264,6 +285,26 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
       return [{ action: "retitle", path: record.path, ...record.before }];
     },
   },
+  "block-move": {
+    async check({ record }, context) {
+      await assertNotUndone(context, record.id);
+      await planBlockMoveUndo(context.nestRoot, record);
+    },
+    // Put the blocks back before the new pages go to the trash. A page edited since stays.
+    async plan({ record }, context) {
+      const { unchanged, changed } = await createdPages(context.nestRoot, record);
+      return [
+        {
+          action: "move-blocks",
+          changeId: record.id,
+          path: blockMovePath(record),
+          restores: record.pages.some(({ role }) => role === "source"),
+          keep: changed,
+        },
+        ...unchanged.map((path): UndoAction => ({ action: "trash", path })),
+      ];
+    },
+  },
   delete: {
     async check({ record }) {
       throw new UndoError("deleted", undoText.deleted(record.path));
@@ -276,10 +317,14 @@ export const CHANGE_UNDO: { [K in ChangeKind]: ChangeUndo<Extract<Change, { kind
 
 /** Read each step's record in the Nest that holds it. For a move, that's the target Nest. */
 function stepContext<C extends PlanContext>(step: UndoStep, context: C): C {
-  if (step.action === "retitle") return context;
+  if (step.action === "retitle" || step.action === "move-blocks") return context;
   const nestId = step.action === "move" ? step.toNestId : step.nestId;
   return { ...context, nestRoot: nestRootIn(context, nestId) };
 }
+
+/** The page the blocks go back to, or that they leave again when new pages come back. */
+const blockMovePath = ({ pages }: BlockMoveRecord): string =>
+  (pages.find(({ role }) => role === "source") ?? pages[0])?.path ?? "";
 
 /** The change an undo's step made, by its ID. */
 async function stepChange(step: UndoStep, context: PlanContext): Promise<Change> {
@@ -306,6 +351,8 @@ export function checkChange(change: Change, context: UndoContext): Promise<void>
       return CHANGE_UNDO.delete.check(change, context);
     case "retitle":
       return CHANGE_UNDO.retitle.check(change, context);
+    case "block-move":
+      return CHANGE_UNDO["block-move"].check(change, context);
   }
 }
 
@@ -325,6 +372,8 @@ export function planChange(change: Change, context: PlanContext): Promise<UndoAc
       return CHANGE_UNDO.delete.plan(change, context);
     case "retitle":
       return CHANGE_UNDO.retitle.plan(change, context);
+    case "block-move":
+      return CHANGE_UNDO["block-move"].plan(change, context);
   }
 }
 
@@ -369,12 +418,14 @@ export async function hasTransferStarted(nestRoot: string, id: string): Promise<
 /**
  * Runs one action through Core's own move, trash and restore, as a person's would run, and gives
  * the step it made: the action with the ID it got as a change of its own. Once planning succeeds,
- * `beforeMove` receives the move ID before any files move.
+ * `beforeMove` receives the move ID before any files move. `blocks` does the same for moved blocks,
+ * and names the one to go on with after a stop.
  */
 export async function runAction(
   action: UndoAction,
   context: UndoContext,
   beforeMove: (transferId: string) => Promise<void>,
+  blocks: { resume: string | null; onStart: (id: string) => Promise<void> },
 ): Promise<UndoStep> {
   const options = { authority: context.authority, sender: context.sender, now: context.now };
   // Only moves between Nests require explicit Nest IDs.
@@ -412,6 +463,26 @@ export async function runAction(
       },
     );
     return { action: "retitle", id: record.id, path: record.path };
+  }
+  if (action.action === "move-blocks") {
+    const change = await findChange(context.nestRoot, action.changeId);
+    if (change?.kind !== "block-move") {
+      throw new UndoError("changed", undoText.changed(action.path));
+    }
+    const { record, areBack, kept } = await undoBlockMove(context.nestRoot, change.record, {
+      ...options,
+      ...blocks,
+    }).catch((error: unknown) => {
+      if (!(error instanceof BlockMoveUndoStopped)) throw refusal(error);
+      throw new UndoMoveStopped(error.id, undoText.refused(error.message));
+    });
+    return {
+      action: "move-blocks",
+      id: record.id,
+      path: action.path,
+      blocks: areBack ? (action.restores ? "restored" : "removed") : "unconfirmed",
+      kept: [...action.keep, ...kept],
+    };
   }
   return move(context, action, beforeMove);
 }

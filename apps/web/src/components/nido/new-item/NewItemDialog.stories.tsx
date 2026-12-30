@@ -111,7 +111,7 @@ export const NameTaken: Story = {
     const field = within(dialog).getByRole("textbox", { name: "Name" });
     await userEvent.type(field, "tickets{Enter}");
     const alert = await within(dialog).findByRole("alert");
-    await expect(alert).toHaveTextContent("A folder with this name already exists in inbox.");
+    await expect(alert).toHaveTextContent("A folder with this name already exists in “inbox”.");
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(onOpenChange).not.toHaveBeenCalled();
     // Typing again clears it.

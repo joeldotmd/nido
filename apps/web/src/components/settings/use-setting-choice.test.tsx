@@ -48,7 +48,7 @@ describe("useSettingChoice", () => {
   });
 
   it("shows a refused save's reason and goes back to the current value", async () => {
-    const reason = "Fix settings.json first; nothing was changed.";
+    const reason = "Fix “settings.json” first. Nothing was changed.";
     vi.stubGlobal(
       "fetch",
       vi.fn(

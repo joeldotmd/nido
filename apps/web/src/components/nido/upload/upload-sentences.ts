@@ -144,7 +144,7 @@ export function failureMessages(failed: readonly UploadFailedItem[], nestName: s
     if (skipped.size > LISTED_NAMES) continue;
     const name = baseName(path);
     messages.add(
-      `A folder named \`${name}\` already exists in ${folderText(parentPath(path), nestName)}.`,
+      `A folder named ${quoted(name)} already exists in ${folderText(parentPath(path), nestName)}.`,
     );
   }
   const more = skipped.size - LISTED_NAMES;
@@ -166,7 +166,7 @@ export function uploadError(error: unknown, file: string | null): string {
     error.status === 413 &&
     (!error.details?.message || error.details.message === INVALID_REQUEST)
   ) {
-    return file === null ? "This upload is too large." : `\`${file}\` is too large to upload.`;
+    return file === null ? "This upload is too large." : `${quoted(file)} is too large to upload.`;
   }
   if (error instanceof ApiError) {
     if (error.kind === "unreachable") {
@@ -189,9 +189,9 @@ export function uploadError(error: unknown, file: string | null): string {
 function refusalText({ reason, path }: UploadRefusal): string {
   switch (reason) {
     case "protected":
-      return `You can't upload files to \`${path}\`.`;
+      return `You can't upload files to ${quoted(path)}.`;
     case "no-free-name":
-      return `No name is available for another copy of \`${path}\`.`;
+      return `No name is available for another copy of ${quoted(path)}.`;
     case "invalid-path":
       return `\`${path}\` isn't a valid upload path.`;
   }

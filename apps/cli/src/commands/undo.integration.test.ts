@@ -14,7 +14,7 @@ import {
 import { configureCliColor } from "../ui/style.js";
 import { runContentTransferCommand } from "./content-transfer.js";
 import { runTrashAdd } from "./trash.js";
-import { runUndoCommand } from "./undo.js";
+import { runUndoCommand, stepLine } from "./undo.js";
 
 const CLI = resolve(import.meta.dir, "..", "index.ts");
 const ID = "[0-9a-f-]{36}";
@@ -210,4 +210,18 @@ describe("nido undo", () => {
     expect(existsSync(pass)).toBe(false);
     expect(existsSync(join(to.path, "pass.pdf"))).toBe(true);
   }, 30_000);
+});
+
+test("says where moved blocks are after an undo", () => {
+  const line = (blocks: "restored" | "removed" | "unconfirmed", ...kept: string[]) =>
+    stepLine({ action: "move-blocks", id: "x", path: "trip", blocks, kept });
+  expect(line("restored")).toBe("Restored blocks to `trip`");
+  expect(line("restored", "lisbon")).toBe("Restored blocks to `trip`. A copy remains in `lisbon`");
+  expect(line("removed")).toBe("Moved blocks out of `trip`");
+  expect(line("unconfirmed", "lisbon")).toBe(
+    "`trip` changed before the undo finished, so Nido didn't remove the blocks from `lisbon`",
+  );
+  expect(line("unconfirmed")).toBe(
+    "`trip` changed before the undo finished. Check it for the blocks",
+  );
 });

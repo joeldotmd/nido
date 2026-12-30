@@ -10,14 +10,9 @@ import { auditRelativePath } from "../transfer-state.js";
 import { executeContentTransfer, planContentTransfer } from "../transfer.js";
 import type { ContentTransferIfTaken } from "../transfer-types.js";
 import { UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
-import {
-  listUnfinishedUndos,
-  readPathsUndoChanges,
-  recoverUndo,
-  UNDO_TRANSACTIONS_RELATIVE_DIR,
-  undoChange,
-} from "./undo.js";
-import { UndoError, type UndoResult } from "./undo-types.js";
+import { listUnfinishedUndos, readPathsUndoChanges, recoverUndo, undoChange } from "./undo.js";
+import { UNDO_TRANSACTIONS_RELATIVE_DIR, UndoError, type UndoResult } from "./undo-types.js";
+import { undoneBy } from "./undone-changes.js";
 
 const PERSONAL_ID = "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f61";
 const WORK_ID = "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f62";
@@ -150,8 +145,17 @@ describe("undoing a move between Nests", () => {
 
     await expectInWork();
     await expectSameRecord(redone);
-    await undo(nestOf(first), redone.id);
+    // Each Nest finds the undo in force, wherever each one ran.
+    for (const nest of [personal, work]) {
+      expect(await undoneBy(nest, id)).toBeNull();
+      expect(await undoneBy(nest, undone.id)).toEqual({ id: redone.id, finished: true });
+    }
+    const again = await undo(nestOf(first), redone.id);
     await expectInPersonal();
+    for (const nest of [personal, work]) {
+      expect(await undoneBy(nest, id)).toEqual({ id: undone.id, finished: true });
+      expect(await undoneBy(nest, redone.id)).toEqual({ id: again.id, finished: true });
+    }
   });
 
   test("keeps the IDs of a page, a file and a reference in a folder with several items", async () => {

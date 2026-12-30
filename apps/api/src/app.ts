@@ -7,6 +7,7 @@ import {
   signOutAfterDays,
 } from "@nido/core";
 import Fastify, { type FastifyInstance } from "fastify";
+import { registerBlockMoveRoutes } from "./block-move-routes.js";
 import { registerCatalogRoutes } from "./catalog-routes.js";
 import { stampChangePosition } from "./change-position.js";
 import { registerChatsRoutes } from "./chats-routes.js";
@@ -169,6 +170,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<Fastif
     pageQueue,
     counts,
   });
+  await registerBlockMoveRoutes(app, { homePath: options.homePath, idMaps, moves, counts });
   // The Nests with a move or a finish running, one at a time each.
   const movingNests = new Set<string>();
   await registerMoveRoutes(app, {

@@ -1023,6 +1023,79 @@
     box-shadow: 0 0 0 var(--focus-ring-width) var(--ring);
   }
 
+  /*
+   * The active tab uses the page color and an outline in the divider color. Other tabs use only the
+   * hover color. Each bottom curve fills the part of a square outside a quarter circle. The
+   * gradient blends across half a pixel to smooth the edge.
+   */
+  .nido-joined-tab {
+    --fill: color-mix(in oklab, var(--accent) 70%, transparent);
+    --line: transparent;
+    --line-width: 0px;
+    inset-block: calc(-1 * (var(--tab-joined-reach) + var(--tab-border-width)));
+    background: var(--fill);
+    opacity: 0;
+  }
+  .nido-joined-tab[data-joined-shape="shown"] {
+    --fill: var(--canvas);
+    --line: var(--divider);
+    --line-width: var(--tab-border-width);
+    bottom: calc(
+      -1 * (var(--tab-joined-reach) + var(--tab-border-width) + var(--panel-edge-width))
+    );
+    border: var(--line-width) solid var(--line);
+    border-bottom: 0;
+  }
+  .nido-joined-tab[data-joined-shape="shown"],
+  .nido-focus-row:has(:focus-visible) > .nido-joined-tab {
+    opacity: 1;
+  }
+  @media (hover: hover) {
+    .nido-focus-row:hover > .nido-joined-tab {
+      opacity: 1;
+    }
+  }
+  .nido-joined-tab::before,
+  .nido-joined-tab::after {
+    --curve: var(--tab-joined-curve);
+    --end: calc(var(--curve) + var(--line-width));
+    content: "";
+    position: absolute;
+    bottom: 0;
+    width: var(--end);
+    height: var(--end);
+    background: radial-gradient(
+      circle at var(--from) top,
+      transparent calc(var(--curve) - 0.25px),
+      var(--line) calc(var(--curve) + 0.25px) calc(var(--end) - 0.25px),
+      var(--fill) calc(var(--end) + 0.25px)
+    );
+  }
+  .nido-joined-tab::before {
+    --from: left;
+    right: 100%;
+  }
+  .nido-joined-tab::after {
+    --from: right;
+    left: 100%;
+  }
+
+  /*
+   * The 2 px focus ring spans the full height of the tab shape and closes across the bottom where
+   * the tab meets the page.
+   */
+  .nido-focus-row:has(> .nido-joined-tab):has(:focus-visible) {
+    box-shadow: none;
+  }
+  .nido-focus-row:has(> .nido-joined-tab):has(:focus-visible)::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--tab-joined-reach)) 0;
+    border-radius: var(--shape-tab-joined);
+    border: 2px solid var(--ring);
+    pointer-events: none;
+  }
+
   .nido-focus-row :focus-visible {
     outline: none;
   }
