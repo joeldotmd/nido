@@ -1,6 +1,6 @@
 import { lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { findGitProgram, type GitProgram } from "../git/git-program.js";
 import { createGitRunner, type GitRunner } from "../git/git-runner.js";
 import { createId } from "../utils/id.js";
@@ -59,6 +59,18 @@ export async function createTestNest(
   const record = { version: 1, id, displayName: name, purpose: "personal", versionHistory };
   await writeTestFile(root, ".nido/nest.json", `${JSON.stringify(record, null, 2)}\n`);
   return { root, id };
+}
+
+/** Lists the Nests in the Home's `home.json`. Their folder names must be valid slugs. */
+export async function registerTestNests(
+  home: string,
+  nests: readonly { root: string; id: string }[],
+): Promise<void> {
+  const entries = nests.map(({ root, id }) => {
+    const slug = basename(root);
+    return { id, slug, path: `nests/${slug}` };
+  });
+  await writeTestFile(home, ".nido/home.json", JSON.stringify({ version: 1, nests: entries }));
 }
 
 /** Writes a file under `root`, making its folders. `path` uses "/". */

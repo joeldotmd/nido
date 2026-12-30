@@ -1,7 +1,7 @@
 // The change records and turn tickets are read as the monitor would, from the real functions that
 // write them. A path missing here could put half a move in a version.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { claimChange, releaseChange } from "../content/change-runner.js";
 import { nestChangesPath } from "../content/nest-turn-tickets.js";
@@ -21,7 +21,13 @@ import { nodeFileSystem } from "../filesystem/filesystem.js";
 import type { ProcessIdentity } from "../filesystem/process-liveness.js";
 import { createId } from "../utils/id.js";
 import { listChangeRecords, listChangesSince, listRunningChanges } from "./running-changes.js";
-import { createTestNest, removeFolder, tempFolder, writeTestFile } from "./test-helpers.js";
+import {
+  createTestNest,
+  registerTestNests,
+  removeFolder,
+  tempFolder,
+  writeTestFile,
+} from "./test-helpers.js";
 
 // Several real moves in a row can take seconds on a busy computer.
 setDefaultTimeout(30_000);
@@ -32,16 +38,33 @@ let nest = "";
 
 beforeEach(async () => {
   root = await tempFolder("running-changes");
-  nest = (await createTestNest(root, "Personal")).root;
+  nest = await addNest("personal");
 });
 
 afterEach(() => removeFolder(root));
+
+const nests: { root: string; id: string }[] = [];
+
+async function addNest(name: string): Promise<string> {
+  if (name === "personal") nests.length = 0;
+  nests.push(await createTestNest(root, name));
+  await registerTestNests(root, nests);
+  return nests.at(-1)?.root ?? "";
+}
+
+const inHome = (nestRoot: string) => ({
+  homePath: root,
+  nestId: nests.find((one) => one.root === nestRoot)?.id ?? "",
+});
+const running = (nestRoot = nest) => listRunningChanges(nestRoot, inHome(nestRoot));
+const changesSince = (nestRoot: string, before: ReadonlySet<string>) =>
+  listChangesSince(nestRoot, inHome(nestRoot), before);
 
 /** The paths of every change that `run` made, sorted. */
 async function pathsChangedBy(run: () => Promise<unknown>): Promise<string[][]> {
   const before = await listChangeRecords(nest);
   await run();
-  const changes = await listChangesSince(nest, before);
+  const changes = await changesSince(nest, before);
   return changes.map(({ paths }) => [...(paths ?? ["unknown"])].sort()).sort();
 }
 
@@ -63,17 +86,15 @@ describe("listChangesSince", () => {
     expect(await pathsChangedBy(() => move("tree", "moved"))).toEqual([
       ["links.md", "moved", "tree"],
     ]);
-    expect(await listChangesSince(nest, await listChangeRecords(nest))).toEqual([]);
+    expect(await changesSince(nest, await listChangeRecords(nest))).toEqual([]);
   });
 
   test("gives each Nest only its own side of a move between two", async () => {
-    const work = (await createTestNest(root, "Work")).root;
+    const work = await addNest("work");
     await writeTestFile(nest, "a.md", "a\n");
     const before = await listChangeRecords(work);
     expect(await pathsChangedBy(() => move("a.md", "arrived.md", work))).toEqual([["a.md"]]);
-    expect((await listChangesSince(work, before)).map(({ paths }) => paths)).toEqual([
-      ["arrived.md"],
-    ]);
+    expect((await changesSince(work, before)).map(({ paths }) => paths)).toEqual([["arrived.md"]]);
   });
 
   test("gives the paths of trash, restores, deletes, renames and undos", async () => {
@@ -118,7 +139,7 @@ describe("listChangesSince", () => {
     };
     const stopped = await move("tree", "moved", nest, stops);
     if (stopped.status !== "interrupted") throw new Error("The move didn't stop");
-    expect(await listRunningChanges(nest)).toEqual([]);
+    expect(await running()).toEqual([]);
     expect(await pathsChangedBy(() => recoverContentTransfer(nest, stopped.id))).toEqual([
       ["moved", "tree"],
     ]);
@@ -134,11 +155,11 @@ describe("listChangesSince", () => {
 describe("listRunningChanges", () => {
   test("lists a turn that runs alone, not one that waits or that shares the Nest", async () => {
     const together = await takeNestTurn(nest, { kind: "together" }, { what: "save" });
-    expect(await listRunningChanges(nest)).toEqual([]);
+    expect(await running()).toEqual([]);
     await together.release();
 
-    const running = { kind: "alone", paths: ["a", "b"] } as const;
-    const first = await takeNestTurn(nest, running, { what: "change" });
+    const alone = { kind: "alone", paths: ["a", "b"] } as const;
+    const first = await takeNestTurn(nest, alone, { what: "change" });
     let isWaiting = () => {};
     const waits = new Promise<void>((resolve) => (isWaiting = resolve));
     const second = takeNestTurn(
@@ -147,10 +168,10 @@ describe("listRunningChanges", () => {
       { what: "change", onWait: () => isWaiting() },
     );
     await waits;
-    expect((await listRunningChanges(nest)).map(({ paths }) => paths)).toEqual([["a", "b"]]);
+    expect((await running()).map(({ paths }) => paths)).toEqual([["a", "b"]]);
     await first.release();
     await (await second).release();
-    expect(await listRunningChanges(nest)).toEqual([]);
+    expect(await running()).toEqual([]);
   });
 
   test("ignores the ticket of a process that ended", async () => {
@@ -164,9 +185,9 @@ describe("listRunningChanges", () => {
       await mkdir(folder, { recursive: true });
       await writeFile(join(folder, left), JSON.stringify({ ...Object(ticket), pid: ended.pid }));
       // This process's own turn doesn't name its paths.
-      expect((await listRunningChanges(nest)).map(({ paths }) => paths)).toEqual([null]);
+      expect((await running()).map(({ paths }) => paths)).toEqual([null]);
     });
-    expect(await listRunningChanges(nest)).toEqual([]);
+    expect(await running()).toEqual([]);
   });
 
   const time = "2026-11-10T09:30:00.000Z";
@@ -261,12 +282,12 @@ describe("listRunningChanges", () => {
         await writeRecord(folder, createId(), { ...record, runner: null });
         await writeTestFile(nest, `.nido/${folder}/${createId()}.json`, "{ damaged");
         await writeRecord(folder, id, { ...record, runner });
-        expect(await listRunningChanges(nest)).toEqual([{ id, paths }]);
-        expect(await listRunningChanges(nest)).toEqual([{ id, paths }]);
+        expect(await running()).toEqual([{ id, paths }]);
+        expect(await running()).toEqual([{ id, paths }]);
       } finally {
         releaseChange(id);
       }
-      expect(await listRunningChanges(nest)).toEqual([]);
+      expect(await running()).toEqual([]);
     },
   );
 
@@ -278,12 +299,12 @@ describe("listRunningChanges", () => {
     }
     const reads = spyOn(nodeFileSystem, "readRegularText");
     try {
-      await listRunningChanges(nest);
+      await running();
       expect(reads).toHaveBeenCalledTimes(5);
       reads.mockClear();
       const runner = await claimChange(stopped);
       await writeRecord("audit/transfers", stopped, { ...sourceRecord, runner });
-      expect(await listRunningChanges(nest)).toEqual([{ id: stopped, paths: ["a.md"] }]);
+      expect(await running()).toEqual([{ id: stopped, paths: ["a.md"] }]);
       expect(reads).toHaveBeenCalledTimes(1);
     } finally {
       reads.mockRestore();
@@ -306,13 +327,87 @@ describe("listRunningChanges", () => {
       id,
       aroundStep: async (action, run) => {
         if (action.action === "restore") {
-          const undo = (await listRunningChanges(nest)).find((change) => change.id === id);
+          const undo = (await running()).find((change) => change.id === id);
           during = [...(undo?.paths ?? [])].sort();
         }
         return run();
       },
     });
     expect(during).toEqual(["a.md", "b.md", "links.md"]);
-    expect(await listRunningChanges(nest)).toEqual([]);
+    expect(await running()).toEqual([]);
+  });
+
+  /** Undoes a move from Personal to Work that replaced an item there, and looks between its steps. */
+  async function lookDuringUndo(look: () => Promise<void>): Promise<string> {
+    const work = await addNest("work");
+    await writeTestFile(nest, "a.md", "new\n");
+    await writeTestFile(work, "b.md", "old\n");
+    const plan = await planContentTransfer("move", nest, "a.md", work, "b.md", {
+      ifTaken: "replace",
+    });
+    await executeContentTransfer(plan, { confirmed: true, planId: plan.id, authority });
+    let steps = 0;
+    await undoChange(nest, plan.id, {
+      authority,
+      homePath: root,
+      aroundStep: async (_, run) => {
+        steps += 1;
+        if (steps === 2) await look();
+        return run();
+      },
+    });
+    expect(steps).toBe(2);
+    return work;
+  }
+
+  test("gives each Nest only its own paths of an undo between two", async () => {
+    let before = new Set<string>();
+    const work = await lookDuringUndo(async () => {
+      const [, there] = nests;
+      expect((await running()).map(({ paths }) => paths)).toEqual([["a.md"]]);
+      expect((await running(there?.root)).map(({ paths }) => paths)).toEqual([["b.md"]]);
+      before = await listChangeRecords(nest);
+    });
+    // The undo's own record is the same in both Nests.
+    expect((await changesSince(nest, before)).map(({ paths }) => paths)).toEqual([["a.md"]]);
+    expect(await running(work)).toEqual([]);
+  });
+
+  test("goes on without a Nest that's missing, damaged or doesn't answer", async () => {
+    const gone = await addNest("gone");
+    const damaged = await addNest("damaged");
+    const silent = await addNest("silent");
+    await rm(gone, { recursive: true });
+    await rm(join(damaged, ".nido"), { recursive: true });
+    await writeFile(join(damaged, ".nido"), "not a folder");
+    await writeTestFile(silent, `.nido/transactions/undos/${createId()}.json`, "{}");
+    const { readRegularText: read } = nodeFileSystem;
+    let asked = 0;
+    let answer = () => {};
+    const reads = spyOn(nodeFileSystem, "readRegularText").mockImplementation(async (path) => {
+      if (!path.startsWith(silent)) return read(path);
+      asked += 1;
+      await new Promise<void>((resolve) => (answer = resolve));
+      return "{}";
+    });
+    try {
+      const start = performance.now();
+      await lookDuringUndo(async () => {
+        const work = nests.at(-1)?.root;
+        for (let check = 0; check < 5; check += 1) expect(await running(work)).toHaveLength(1);
+      });
+      // It waits once for a drive that hangs, not at every check.
+      expect(asked).toBe(1);
+      expect(performance.now() - start).toBeLessThan(20_000);
+      answer();
+      await Bun.sleep(10);
+      const again = running();
+      await Bun.sleep(100);
+      expect(asked).toBe(2);
+      answer();
+      expect(await again).toEqual([]);
+    } finally {
+      reads.mockRestore();
+    }
   });
 });

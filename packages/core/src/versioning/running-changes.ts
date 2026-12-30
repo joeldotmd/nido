@@ -2,9 +2,9 @@
  * Which big changes, such as moves, run in a Nest now or ran during a save. A save uses it so a
  * version never holds half of one.
  */
-import { readdir } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
+import { loadRegisteredNests } from "../content/catalog-home.js";
 import { isChangeRunning } from "../content/change-runner.js";
 import { listRunningNestTurns } from "../content/nest-turns.js";
 import { listUnfinishedTransfers } from "../content/transfer.js";
@@ -13,7 +13,11 @@ import { requireTransferFs } from "../content/transfer-filesystem.js";
 import { RetitleRecordSchema } from "../content/page-retitle.js";
 import { TransferSourceRecordSchema, type TransferTransaction } from "../content/transfer-types.js";
 import { DeleteRecordSchema, TrashAuditRecordSchema } from "../content/trash-types.js";
-import { UndoJournalSchema, UNDO_TRANSACTIONS_RELATIVE_DIR } from "../content/undo/undo-types.js";
+import {
+  UndoJournalSchema,
+  UNDO_TRANSACTIONS_RELATIVE_DIR,
+  type UndoJournal,
+} from "../content/undo/undo-types.js";
 import { isMissingPathError } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { resolvePathWithinRoot } from "../filesystem/path-safety.js";
@@ -27,6 +31,9 @@ export type RunningChange = {
   /** Nest paths it changes, each with everything inside. Null when it doesn't say. */
   paths: readonly string[] | null;
 };
+
+/** Where to look for undos that were started in another Nest. */
+export type NestInHome = { homePath: string; nestId: string };
 
 /** The folders in `.nido/audit/` with a record for each big change. Single writes have none here. */
 const RECORD_KINDS = [
@@ -56,15 +63,27 @@ const RECORD_CONCURRENCY = 64;
  */
 const settledRecords = new Map<string, ReadonlySet<string>>();
 
+/** How long a check waits for the journals of another Nest. */
+const OTHER_NEST_LIMIT_MS = 1000;
+/**
+ * Nests whose journals are still being read after that, for example on a drive that's gone. They're
+ * skipped until that read ends, so checks don't wait again and stuck reads don't pile up.
+ */
+const silentNests = new Set<string>();
+
 const PathSchema = z.object({ path: z.string() });
 const StepSchema = z.object({
   path: z.string().optional(),
   from: z.string().optional(),
   to: z.string().optional(),
+  /** Only the steps of an undo between two Nests name them. */
+  nestId: z.string().optional(),
+  fromNestId: z.string().optional(),
+  toNestId: z.string().optional(),
 });
 const EditedFileSchema = PathSchema.extend({ nest: z.enum(["same", "other"]) });
 
-/** Only the paths of a change's record, whatever its kind. A path in another Nest isn't listed. */
+/** Only the paths of a change's record, whatever its kind. `pathsIn` drops those of another Nest. */
 const ChangeRecordPathsSchema = z.object({
   path: z.string().optional(),
   sourcePath: z.string().optional(),
@@ -79,13 +98,19 @@ const ChangeRecordPathsSchema = z.object({
 });
 
 /** The big changes that run in the Nest now. A change that stopped partway isn't running. */
-export async function listRunningChanges(nestRoot: string): Promise<RunningChange[]> {
+export async function listRunningChanges(
+  nestRoot: string,
+  home: NestInHome,
+): Promise<RunningChange[]> {
   // Turns first: a move that starts in between then shows by its own record.
   const running: RunningChange[] = await listRunningNestTurns(nestRoot);
   for (const { id, running: isRunning } of (await listUnfinishedTransfers(nestRoot)).transfers) {
     if (isRunning) running.push({ id, paths: await pathsOf(nestRoot, id, "transfers") });
   }
-  running.push(...(await listRunningRecords(nestRoot)), ...(await listRunningUndos(nestRoot)));
+  running.push(
+    ...(await listRunningRecords(nestRoot)),
+    ...(await listRunningUndos(nestRoot, home)),
+  );
   return running.map(({ id, paths }) => ({ id, paths: knownPaths(paths ?? []) }));
 }
 
@@ -125,14 +150,14 @@ async function listRunningRecords(nestRoot: string): Promise<RunningChange[]> {
   return running;
 }
 
-/** A journal is removed when its undo ends, so there are few. */
-async function listRunningUndos(nestRoot: string): Promise<RunningChange[]> {
-  const folder = join(nestRoot, ...UNDO_TRANSACTIONS_RELATIVE_DIR.split("/"));
+/** An undo between two Nests has its journal only in the one where it was started. */
+async function listRunningUndos(nestRoot: string, home: NestInHome): Promise<RunningChange[]> {
+  const elsewhere = await journalsElsewhere(home);
   const running: RunningChange[] = [];
-  for (const id of await recordIds(folder)) {
-    const { data } = UndoJournalSchema.safeParse(await readJson(join(folder, `${id}.json`)));
-    if (data?.id !== id || !(await isChangeRunning(data))) continue;
-    const paths = pathsIn(data);
+  for (const data of [...(await readJournals(nestRoot)), ...elsewhere]) {
+    const { id } = data;
+    if (!(await isChangeRunning(data))) continue;
+    const paths = pathsIn(data, home.nestId);
     // Its moves also changed links in other files, which only their own records name.
     for (const step of data.done) {
       if (step.action === "move") paths.push(...(await pathsOf(nestRoot, step.id, "transfers")));
@@ -140,6 +165,42 @@ async function listRunningUndos(nestRoot: string): Promise<RunningChange[]> {
     running.push({ id, paths });
   }
   return running;
+}
+
+/** The journals in the Home's other Nests that name this one. A Nest that can't be read has none. */
+async function journalsElsewhere({ homePath, nestId }: NestInHome): Promise<UndoJournal[]> {
+  const nests = await loadRegisteredNests(homePath).catch(() => []);
+  const found = await Promise.all(
+    nests.map(async ({ id, rootPath }) => {
+      if (id === nestId || silentNests.has(rootPath)) return [];
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const reading = readJournals(rootPath)
+        .catch(() => [])
+        .finally(() => {
+          clearTimeout(timer);
+          silentNests.delete(rootPath);
+        });
+      const limit = new Promise<UndoJournal[]>((resolve) => {
+        timer = setTimeout(() => {
+          silentNests.add(rootPath);
+          resolve([]);
+        }, OTHER_NEST_LIMIT_MS);
+      });
+      return Promise.race([reading, limit]);
+    }),
+  );
+  return found.flat().filter(({ nests }) => nests?.other.id === nestId);
+}
+
+/** A journal is removed when its undo ends, so there are few. */
+async function readJournals(nestRoot: string): Promise<UndoJournal[]> {
+  const folder = join(nestRoot, ...UNDO_TRANSACTIONS_RELATIVE_DIR.split("/"));
+  const journals: UndoJournal[] = [];
+  for (const id of await recordIds(folder)) {
+    const { data } = UndoJournalSchema.safeParse(await readJson(join(folder, `${id}.json`)));
+    if (data?.id === id) journals.push(data);
+  }
+  return journals;
 }
 
 /** Names every change that left a record in the Nest, and every move that hasn't finished. */
@@ -157,7 +218,7 @@ export async function listChangeRecords(nestRoot: string): Promise<Set<string>> 
 
 /** The IDs of the records in a folder. None when it doesn't exist. */
 async function recordIds(folder: string): Promise<string[]> {
-  const names = await readdir(folder).catch((error: unknown) => {
+  const names = await nodeFileSystem.readdir(folder).catch((error: unknown) => {
     if (isMissingPathError(error)) return [];
     throw error;
   });
@@ -173,16 +234,22 @@ async function recordIds(folder: string): Promise<string[]> {
  */
 export async function listChangesSince(
   nestRoot: string,
+  home: NestInHome,
   before: ReadonlySet<string>,
 ): Promise<RunningChange[]> {
   // In this order, a change that finishes in between has its record by the second step.
-  const changes = await listRunningChanges(nestRoot);
+  const changes = await listRunningChanges(nestRoot, home);
   const after = await listChangeRecords(nestRoot);
   // A recovery takes the move's file away and keeps the name of its record.
   const ended = [...before].filter((name) => name.startsWith(UNFINISHED) && !after.has(name));
   for (const name of [...ended, ...[...after].filter((one) => !before.has(one))]) {
     const [kind = "", id = ""] = name.split("/");
-    const paths = await pathsOf(nestRoot, id, kind === UNFINISHED ? "transfers" : kind);
+    const paths = await pathsOf(
+      nestRoot,
+      id,
+      kind === UNFINISHED ? "transfers" : kind,
+      home.nestId,
+    );
     changes.push({ id, paths: knownPaths(paths) });
   }
   return mergeChanges(changes);
@@ -197,12 +264,20 @@ export function mergeChanges(changes: readonly RunningChange[]): RunningChange[]
 }
 
 /** Paths from the move that hasn't finished, if there is one, and from the change's record. */
-async function pathsOf(nestRoot: string, id: string, kind: string): Promise<string[]> {
+async function pathsOf(
+  nestRoot: string,
+  id: string,
+  kind: string,
+  nestId?: string,
+): Promise<string[]> {
   const fs = nodeFileSystem;
   requireTransferFs(fs);
   const move =
     kind === "transfers" ? await peekTransferTransaction(fs, nestRoot, id).catch(() => null) : null;
-  return [...(move ? movePaths(move) : []), ...(await recordPaths(nestRoot, id, kind))];
+  return [
+    ...(move ? movePaths(move) : []),
+    ...pathsIn(await readJson(recordFile(nestRoot, kind, id)), nestId),
+  ];
 }
 
 function movePaths(move: TransferTransaction): string[] {
@@ -217,10 +292,6 @@ function movePaths(move: TransferTransaction): string[] {
   ];
 }
 
-/** Nothing when the record is missing or can't be read. */
-const recordPaths = async (nestRoot: string, id: string, kind: string): Promise<string[]> =>
-  pathsIn(await readJson(recordFile(nestRoot, kind, id)));
-
 const recordFile = (nestRoot: string, kind: string, id: string) =>
   join(nestRoot, ".nido", "audit", kind, `${id}.json`);
 
@@ -234,9 +305,11 @@ async function readJson(file: string): Promise<unknown> {
   }
 }
 
-function pathsIn(json: unknown): string[] {
+/** The paths a record names in the Nest `nestId`. Nothing when it couldn't be read. */
+function pathsIn(json: unknown, nestId?: string): string[] {
   const { data: record } = ChangeRecordPathsSchema.safeParse(json);
   if (!record) return [];
+  const isHere = (id: string | undefined) => id === undefined || id === nestId;
   const listed = [
     record.path,
     record.sourcePath,
@@ -244,7 +317,11 @@ function pathsIn(json: unknown): string[] {
     record.source?.relation === "same" ? record.source.path : undefined,
     ...(record.links?.edited ?? []).filter(({ nest }) => nest === "same").map(({ path }) => path),
     ...[...record.added, ...record.replaced].map(({ path }) => path),
-    ...[...record.steps, ...record.actions].flatMap(({ path, from, to }) => [path, from, to]),
+    ...[...record.steps, ...record.actions].flatMap((step) => [
+      isHere(step.nestId) ? step.path : undefined,
+      isHere(step.fromNestId) ? step.from : undefined,
+      isHere(step.toNestId) ? step.to : undefined,
+    ]),
   ];
   return listed.filter((path) => path !== undefined);
 }
