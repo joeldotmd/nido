@@ -236,6 +236,60 @@ describe("search text", () => {
     expect(wrong).toBeInstanceOf(TextQueryError);
     expect(wrong).toMatchObject({ problem: "unclosed-parenthesis" });
   });
+
+  test("limits file and match counts and shows lines around matches", async () => {
+    await withFiles({ "a.txt": "one\ntwo\nthree\ntwo\n", "b.ts": "two\n", "c.txt": "two\n" });
+    const folder = "files";
+    const around = await answer(searchTextAction, {
+      text: "two",
+      files: { folder, include: ["*.txt"], exclude: ["c.*"] },
+      before: 1,
+      after: 1,
+      maxMatchesPerFile: 1,
+    });
+    expect(around.files.map(({ path }) => path)).toEqual(["files/a.txt"]);
+    expect(around.files[0]?.lines.map(({ text }) => text)).toEqual(["one", "two", "three"]);
+    expect(around.summary.cutBy).toEqual(["matches-per-file"]);
+
+    const first = await answer(searchTextAction, { text: "two", files: { folder }, maxFiles: 1 });
+    expect(first.summary).toMatchObject({ matchedFiles: 1, cutBy: ["files"] });
+    const exact = { text: "two", caseSensitive: true, files: { folder, include: ["*.TXT"] } };
+    expect((await answer(searchTextAction, exact)).files).toEqual([]);
+  });
+
+  test("searches a hidden folder when `include` names it", async () => {
+    await withFiles({ ".env": "beans\n", ".github/ci.yml": "beans\n", "plain.txt": "beans\n" });
+    const pathsIn = async (include?: string[]) => {
+      const files = { folder: "files", include };
+      return (await answer(searchTextAction, { text: "beans", files })).files.map(
+        ({ path }) => path,
+      );
+    };
+    expect(await pathsIn()).toEqual(["files/plain.txt"]);
+    expect(await pathsIn([".github/**", "*.txt"])).toEqual([
+      "files/.github/ci.yml",
+      "files/plain.txt",
+    ]);
+  });
+
+  test("stops on cancellation or when a regex takes too long", async () => {
+    await withFiles({ "slow.txt": `${"a".repeat(40)}!\n` });
+    const files = { folder: "files" };
+    const stopped = { ...context, signal: AbortSignal.abort() };
+    const canceled = await runAction(searchTextAction, { text: "a", files }, stopped);
+    expect(canceled.summary.cutBy).toEqual(["signal"]);
+    const endless = { text: "^(a|a)+$", regex: true, files, maxTimeMs: 300 };
+    const { summary } = await answer(searchTextAction, endless);
+    expect(summary.cutBy.length).toBeGreaterThan(0);
+  });
+
+  test("rejects item filters and invalid file patterns", async () => {
+    const run = (input: Partial<z.input<typeof searchTextAction.input>>) =>
+      runAction(searchTextAction, { text: "a", files: { folder: "." }, ...input }, context);
+    await expect(run({ types: ["page"] })).rejects.toThrow(ActionInputError);
+    await expect(run({ name: "a" })).rejects.toThrow(ActionInputError);
+    await expect(run({ files: { folder: ".", exclude: ["/a"] } })).rejects.toThrow("`/a`");
+  });
 });
 
 describe("find files", () => {
