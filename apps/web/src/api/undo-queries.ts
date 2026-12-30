@@ -18,7 +18,7 @@ export type UndoEnd =
   | { state: "complete"; id: string }
   | {
       state: "failed";
-      error: { code: string; message?: string; cause?: UndoCause };
+      error: { code: string; message?: string; cause?: UndoCause; damagedFile?: string };
       places?: UndoPlaces;
     }
   | { state: "not-received" }

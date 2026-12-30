@@ -1,7 +1,9 @@
 import { realpath } from "node:fs/promises";
 import {
   createId,
+  EarlierUndoInterrupted,
   isValidUuidv7,
+  journalRelativePath,
   loadRegisteredNests,
   readPathsUndoChanges,
   readUndoEnd,
@@ -126,7 +128,12 @@ function failedAnswer(
   return {
     id,
     state: "failed",
-    error: { ...failed, ...(error.reason && { cause: error.reason }) },
+    error: {
+      ...failed,
+      ...(error.reason && { cause: error.reason }),
+      ...(error instanceof EarlierUndoInterrupted &&
+        error.isDamaged && { damagedFile: journalRelativePath(error.undoId) }),
+    },
     ...places,
     ...(error.partial && { steps: error.partial.steps }),
   };

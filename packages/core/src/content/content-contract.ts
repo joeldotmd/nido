@@ -890,7 +890,16 @@ export type UndoAnswer =
       /**
        * The error code and message from Core. An unexpected error returns only `internal-error`.
        */
-      error: { code: string; message?: string; cause?: UndoCause };
+      error: {
+        code: string;
+        message?: string;
+        cause?: UndoCause;
+        /**
+         * For `earlier-undo` when that undo's file can't be read: the file to delete, relative to
+         * the Nest that holds it.
+         */
+        damagedFile?: string;
+      };
       /** For `incomplete` only, the locations found just after the undo stopped. */
       places?: UndoPlaces;
       /**

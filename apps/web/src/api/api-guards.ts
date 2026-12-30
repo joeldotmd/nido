@@ -605,6 +605,7 @@ export function isUndoAnswer(value: unknown): value is UndoAnswer {
         isRecord(value.error) &&
         isString(value.error.code) &&
         (value.error.cause === undefined || isString(value.error.cause)) &&
+        (value.error.damagedFile === undefined || isString(value.error.damagedFile)) &&
         (value.places === undefined || isUndoPlaces(value.places))
       );
     default:

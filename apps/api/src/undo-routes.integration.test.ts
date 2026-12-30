@@ -355,7 +355,11 @@ describe("undo results after an API restart", () => {
 
     expect(await undo(changeId)).toMatchObject({
       state: "failed",
-      error: { code: "unfinished", cause: "earlier-undo" },
+      error: {
+        code: "unfinished",
+        cause: "earlier-undo",
+        damagedFile: `.nido/transactions/undos/${id}.json`,
+      },
     });
     expect(await text("archive/meeting.md")).toBe("# Notes\n");
   });

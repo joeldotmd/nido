@@ -272,6 +272,34 @@ export const MoveNameTaken: Story = {
 };
 export const MoveNameTakenDark: Story = { ...MoveNameTaken, ...dark };
 
+export const MoveEarlierUndo: Story = {
+  args: { message: undoFailedText({ code: "unfinished", cause: "earlier-undo" }, move, "Undo") },
+  play: says(
+    "Couldn’t move “notes” back",
+    "An earlier undo didn’t finish. Run nido recover, then try again.",
+  ),
+};
+export const MoveEarlierUndoDark: Story = { ...MoveEarlierUndo, ...dark };
+
+export const MoveEarlierUndoDamaged: Story = {
+  args: {
+    message: undoFailedText(
+      {
+        code: "unfinished",
+        cause: "earlier-undo",
+        damagedFile: ".nido/transactions/undos/01a2c7fc-2cdf-7523-ae9c-ba4b05b19cd1.json",
+      },
+      move,
+      "Undo",
+    ),
+  },
+  play: says(
+    "Couldn’t move “notes” back",
+    "An earlier undo’s file is damaged. Delete .nido/transactions/undos/01a2c7fc-2cdf-7523-ae9c-ba4b05b19cd1.json, then try again.",
+  ),
+};
+export const MoveEarlierUndoDamagedDark: Story = { ...MoveEarlierUndoDamaged, ...dark };
+
 export const TrashNoLongerThere: Story = {
   args: { message: undoFailedText({ code: "not-in-trash", cause: "restored" }, trash, "Undo") },
   play: says("Undo failed", "“notes” couldn’t be restored because it’s no longer in the trash."),

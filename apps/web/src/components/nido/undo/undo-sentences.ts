@@ -405,7 +405,42 @@ function withReason(what: string, message: string): string {
   return `${what} because ${isName ? reason : `${reason.charAt(0).toLowerCase()}${reason.slice(1)}`}`;
 }
 
-export type UndoFailure = { code: string; message?: string; cause?: UndoCause };
+export type UndoFailure = {
+  code: string;
+  message?: string;
+  cause?: UndoCause;
+  damagedFile?: string;
+};
+
+/** The short title when an earlier undo is in the way. */
+function couldntTitle(change: OriginalChange, label: UndoLabel): string {
+  const undo = label === "Undo";
+  const name = shownName(change, label);
+  switch (change.kind) {
+    case "move":
+      return `Couldn’t move ${name}${undo ? " back" : ""}`;
+    case "rename":
+      return `Couldn’t rename ${name}${undo ? " back" : ""}`;
+    case "trash":
+    case "restore":
+      return restores(change.kind, label)
+        ? `Couldn’t restore ${name}`
+        : `Couldn’t move ${name} ${undo ? "back to trash" : "to trash"}`;
+  }
+}
+
+/** The original change went through, so say what to do about the earlier undo. */
+const earlierUndoText = (
+  { damagedFile }: UndoFailure,
+  change: OriginalChange,
+  label: UndoLabel,
+): UndoMessage => ({
+  title: couldntTitle(change, label),
+  description:
+    damagedFile === undefined
+      ? "An earlier undo didn’t finish. Run `nido recover`, then try again."
+      : `An earlier undo’s file is damaged. Delete ${code(damagedFile)}, then try again.`,
+});
 
 function failedText(
   error: UndoFailure,
@@ -433,8 +468,6 @@ function failedText(
     case "too-old":
       return because("the app didn’t keep enough information about older changes");
     case "unfinished":
-      // The original change went through. Core’s sentence says what’s in the way.
-      if (error.cause === "earlier-undo") break;
       return because(unfinishedText(change, label));
     case "nest-not-found":
       return because("the app can’t find the original Nest");
@@ -471,14 +504,15 @@ export const undoFailedText = (
   label: UndoLabel,
   replaced = false,
   places?: UndoPlaces,
-): UndoMessage =>
-  error.code === "incomplete"
-    ? incompleteText(change, label, places)
-    : { title: failedTitle(label), description: failedText(error, change, label, replaced) };
+): UndoMessage => {
+  if (error.code === "incomplete") return incompleteText(change, label, places);
+  if (error.cause === "earlier-undo") return earlierUndoText(error, change, label);
+  return { title: failedTitle(label), description: failedText(error, change, label, replaced) };
+};
 
 /**
- * Leave the message open if the action stopped partway or the person needs to sign in or move the
- * item themselves.
+ * Leave the message open if the action stopped partway or the person needs to sign in, move the
+ * item themselves, or deal with an earlier undo first.
  */
-export const undoFailureStays = ({ code: errorCode }: UndoFailure): boolean =>
-  ["incomplete", "not-signed-in", "other-nest"].includes(errorCode);
+export const undoFailureStays = ({ code: errorCode, cause }: UndoFailure): boolean =>
+  cause === "earlier-undo" || ["incomplete", "not-signed-in", "other-nest"].includes(errorCode);
