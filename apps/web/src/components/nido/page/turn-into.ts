@@ -4,10 +4,10 @@ import { Selection, TextSelection, type EditorState, type Transaction } from "@t
 import type { ChainedCommands, Editor } from "@tiptap/react";
 import { inPair, WHOLE_BLOCKS, type Blocks } from "./block-actions";
 import { turnIntoBlocks, turnIntoCallout } from "./callout-kinds";
-import { itemAsTask } from "./list-joins";
+import { itemsWithId } from "./list-joins";
 import { hasId, keepKeys, setBlocks } from "./page-keys";
 import { HEADING_ROWS, SLASH_ROWS, type SlashBlockRow } from "./slash-menu-items";
-import { isList, isListItem } from "./tiptap-to-page-blocks";
+import { isList, isListItem, itemRowId } from "./tiptap-to-page-blocks";
 
 const ROWS = new Map(
   [...SLASH_ROWS.flat(), ...HEADING_ROWS].flatMap((row): [string, SlashBlockRow][] =>
@@ -15,17 +15,11 @@ const ROWS = new Map(
   ),
 );
 
-const LISTS: Record<string, string> = {
-  bulletList: "bulletedList",
-  orderedList: "numberedList",
-  taskList: "toDo",
-};
-
 /** The type of a single block, or null for several blocks or a block that can't change type here. */
 export function blockTypeOf({ doc }: EditorState, { from, to }: Blocks): SlashBlockRow | null {
   const node = doc.nodeAt(from);
   if (node === null || from + node.nodeSize !== to) return null;
-  if (isListItem(node)) return ROWS.get(LISTS[doc.resolve(from).parent.type.name] ?? "") ?? null;
+  if (isListItem(node)) return ROWS.get(itemRowId(doc.resolve(from).parent, node)) ?? null;
   switch (node.type.name) {
     case "paragraph":
       return ROWS.get("text") ?? null;
@@ -63,47 +57,40 @@ const CHANGES: Record<string, (chain: ChainedCommands) => ChainedCommands> = {
   codeBlock: (chain) => chain.command(setBlocks("nidoCode")),
 };
 
-/** The list and item node types for each menu choice. */
-const LIST_NODES: Record<string, [list: string, item: string]> = {
-  bulletedList: ["bulletList", "listItem"],
-  numberedList: ["orderedList", "listItem"],
-  toDo: ["taskList", "taskItem"],
+/** The list for each menu choice. One bulleted list holds both bullets and to-dos. */
+const LIST_NODES: Record<string, string> = {
+  bulletedList: "bulletList",
+  numberedList: "orderedList",
+  toDo: "bulletList",
 };
-/** Lists that Markdown reads as one when they touch. */
-const MIXED = new Set(["bulletList", "taskList"]);
-
-/** Give `item` the item type `name`. A to-do keeps the box its text shows. */
-const itemAs = (item: ProseMirrorNode, name: string) =>
-  (name === "taskItem" ? itemAsTask(item) : null) ??
-  item.type.schema.nodes[name]!.create(item.attrs, item.children);
 
 /**
  * Change the item at `from` to type `id`. The first remaining part of the list keeps its key and ID.
- * Nested blocks stay inside a list item or quote. Otherwise they follow the converted text.
- * Switching between bullets and to-dos changes the whole list because Markdown joins adjacent lists
- * of these types and the checkboxes would appear as plain text.
+ * Nested blocks stay inside a list item or quote. Otherwise they follow the converted text. Between a
+ * bullet and a to-do, the item stays in its list and only gets or loses its box.
  */
 function turnItem(state: EditorState, from: number, id: string): Transaction {
   const { nodes } = state.schema;
   const $item = state.doc.resolve(from);
   const list = $item.parent;
   const item = list.child($item.index());
-  const kind = LIST_NODES[id];
-  const whole = MIXED.has(list.type.name) && kind !== undefined && MIXED.has(kind[0]);
-  const turned = whole ? list.children : [item];
-  const before = whole ? [] : list.children.slice(0, $item.index());
-  const after = whole ? [] : list.children.slice($item.index() + 1);
-  const alone = before.length + after.length === 0;
-  const { key, blockId } = alone ? list.attrs : item.attrs;
+  const listName = LIST_NODES[id];
+  const checked = id === "toDo" ? (item.attrs.checked ?? false) : null;
+  if (list.type.name === listName) return state.tr.setNodeAttribute(from, "checked", checked);
+  const before = list.children.slice(0, $item.index());
+  const after = list.children.slice($item.index() + 1);
+  // A list can't keep its ID above an item with one, so the item taken from its start has it.
+  const gives = before.length === 0 && hasId(list.attrs.blockId) && hasId(after[0]?.attrs.blockId);
+  const takes = gives || before.length + after.length === 0;
+  const { key, blockId } = takes ? list.attrs : item.attrs;
   const [first, ...rest] = item.children;
 
   let start = $item.before();
   let end = $item.after();
   let made: ProseMirrorNode[];
-  if (kind !== undefined) {
-    const [listName, itemName] = kind;
-    const items = turned.map((each) => itemAs(each, itemName));
-    const turnedList = nodes[listName]!.create(alone ? { key, blockId } : null, items);
+  if (listName !== undefined) {
+    const turned = item.type.create({ ...item.attrs, checked }, item.children);
+    const turnedList = nodes[listName]!.create(takes ? { key, blockId } : null, turned);
     const above = before.length === 0 ? state.doc.resolve(start).nodeBefore : null;
     const below = after.length === 0 ? state.doc.resolve(end).nodeAfter : null;
     const joined = joinedWith(turnedList, above, below);
@@ -119,16 +106,20 @@ function turnItem(state: EditorState, from: number, id: string): Transaction {
 
   if (before.length > 0) made.unshift(list.type.create(list.attrs, before));
   if (after.length > 0) {
-    const own = before.length > 0 ? { ...list.attrs, key: null, blockId: null, start: 1 } : null;
-    made.push(list.type.create(own ?? list.attrs, after));
+    const own = before.length > 0 ? { ...list.attrs, start: 1 } : list.attrs;
+    const cut = before.length > 0 || gives;
+    made.push(list.type.create(cut ? { ...own, key: null, blockId: null } : own, after));
   }
   return state.tr.replaceWith(start, end, made);
 }
 
 /**
- * Join `list` with the lists of its type `above` and `below`, which would touch it. Its first item
- * takes its key and ID below another list. Above one, the joined list keeps whichever ID there is,
- * since a list's first item can't have one. Return the size of each list it joined.
+ * Merge `list` with adjacent lists of the same type. Return the merged list and the size of each
+ * neighbor it replaces.
+ *
+ * The upper list keeps its ID. If there's no upper list, use the incoming list's ID if available,
+ * then the lower list's. Each unused ID goes to the first item of its original list unless that item
+ * already has an ID.
  */
 function joinedWith(
   list: ProseMirrorNode,
@@ -145,11 +136,13 @@ function joinedWith(
       ? [first.type.create({ ...first.attrs, key, blockId }, first.children), ...rest]
       : list.children;
   let attrs = (upper ?? lower ?? list).attrs;
-  if (upper === null && lower !== null && hasId(blockId) && !hasId(attrs.blockId)) {
+  if (upper === null && lower !== null && hasId(blockId)) {
     attrs = { ...attrs, key, blockId };
   }
+  const keepsId = lower === null || attrs.blockId === lower.attrs.blockId;
+  const lowerItems = keepsId ? (lower?.children ?? []) : itemsWithId(lower);
   return {
-    list: list.type.create(attrs, [...(upper?.children ?? []), ...own, ...(lower?.children ?? [])]),
+    list: list.type.create(attrs, [...(upper?.children ?? []), ...own, ...lowerItems]),
     above: upper?.nodeSize ?? 0,
     below: lower?.nodeSize ?? 0,
   };
@@ -164,21 +157,24 @@ function joinedWith(
 function blockToList(state: EditorState, from: number, id: string): Transaction {
   const { nodes } = state.schema;
   const block = state.doc.nodeAt(from);
-  const kind = LIST_NODES[id];
+  const listName = LIST_NODES[id];
   const [first, ...rest] = block?.isTextblock ? [block] : (block?.children ?? []);
-  if (block === null || kind === undefined || first === undefined) return state.tr;
-  const [listName, itemName] = kind;
+  if (block === null || listName === undefined || first === undefined) return state.tr;
   const { key, blockId } = hasId(first.attrs.blockId) ? first.attrs : block.attrs;
   const attrs = { key, blockId };
   let list: ProseMirrorNode;
   if (isList(first)) {
     const same = first.type.name === listName ? first.attrs : null;
-    const items = first.children.map((item) => itemAs(item, itemName));
+    const items = first.children.map((item) => {
+      const checked = id === "toDo" ? (item.attrs.checked ?? false) : null;
+      return item.type.create({ ...item.attrs, checked }, item.children);
+    });
     list = nodes[listName]!.create({ ...same, ...attrs }, items);
   } else {
     const text = nodes.paragraph!.create(null, first.content);
-    const own = first.attrs.key === key ? null : { key: first.attrs.key };
-    const item = nodes[itemName]!.create(own, [text, ...rest]);
+    const own = first.attrs.key === key ? null : first.attrs.key;
+    const checked = id === "toDo" ? false : null;
+    const item = nodes.listItem!.create({ key: own, checked }, [text, ...rest]);
     list = nodes[listName]!.create(attrs, [item]);
   }
   const end = from + block.nodeSize;

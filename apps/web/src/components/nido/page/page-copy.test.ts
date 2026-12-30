@@ -253,9 +253,9 @@ describe("a copied block pasted into a page", () => {
     [
       "a to-do",
       {
-        type: "taskList",
+        type: "bulletList",
         content: [
-          { type: "taskItem", attrs: { checked: true }, content: [paragraph(words("Book"))] },
+          { type: "listItem", attrs: { checked: true }, content: [paragraph(words("Book"))] },
         ],
       },
       "- [x] Book",

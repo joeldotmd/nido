@@ -182,7 +182,7 @@ describe("Markdown typed at the start of a block", () => {
     const page = editing();
     page.type(markdown);
     page.type("words");
-    expect(made(page.view.state.doc)).toEqual(["taskList>taskItem>paragraph"]);
+    expect(made(page.view.state.doc)).toEqual(["bulletList>listItem>paragraph"]);
     expect(page.last().firstChild!.attrs.checked).toBe(checked);
   });
 
@@ -422,14 +422,15 @@ describe("a list typed beside a list", () => {
     expect(page.cursor().parent.textContent).toBe("ZIntro");
   });
 
-  it("joins a bullet list above as a to-do, its box shown as text, and the cursor stays after it", () => {
+  it("joins a bullet list above as a to-do, with its box, and the cursor stays", () => {
     const page = editing(pageOf([bullets, intro]), "Intro");
     page.type("[] ");
-    expect(shapes(page.view.state.doc)).toEqual(["bulletList: one | [ ] Intro"]);
-    expect(page.cursor().parent.textContent).toBe("[ ] Intro");
-    expect(page.cursor().parentOffset).toBe(4);
+    expect(shapes(page.view.state.doc)).toEqual(["bulletList: one | Intro"]);
+    const items = page.view.state.doc.child(0).children;
+    expect(items.map((item) => item.attrs.checked)).toEqual([null, false]);
+    expect(page.cursor().parentOffset).toBe(0);
     page.type("Z");
-    expect(page.cursor().parent.textContent).toBe("[ ] ZIntro");
+    expect(page.cursor().parent.textContent).toBe("ZIntro");
   });
 
   it("joins a bullet list right below it, and the cursor stays", () => {

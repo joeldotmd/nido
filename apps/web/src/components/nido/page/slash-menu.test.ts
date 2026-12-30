@@ -134,7 +134,7 @@ describe('the "/" menu in a Page', () => {
     ["Heading 6", "heading:6"],
     ["Bulleted list", "bulletList"],
     ["Numbered list", "orderedList"],
-    ["To-do", "taskList"],
+    ["To-do", "bulletList"],
     ["Quote", "blockquote"],
     ["Code block", "nidoCode"],
   ])("%s makes its block in place of the typed letters, keeping the block's key", (name, made) => {
@@ -163,21 +163,16 @@ describe('the "/" menu in a Page', () => {
   });
 
   it.each([
-    ["Bulleted list", "bulletList", "listItem"],
-    ["Numbered list", "orderedList", "listItem"],
-    ["To-do", "taskList", "taskItem"],
+    ["Bulleted list", "bulletList", null],
+    ["Numbered list", "orderedList", null],
+    ["To-do", "bulletList", false],
     ["Quote", "blockquote", null],
   ])(
     "%s picked in an empty block of its own kind leaves that block as it is",
-    (name, kind, item) => {
+    (name, kind, checked) => {
       const inner = paragraph("", { key: "b1", blockId: "plan" });
-      const listItem: JSONContent | null =
-        item === "taskItem"
-          ? { type: item, attrs: { checked: false }, content: [inner] }
-          : item
-            ? { type: item, content: [inner] }
-            : null;
-      const block: JSONContent = { type: kind, content: [listItem ?? inner] };
+      const item: JSONContent = { type: "listItem", attrs: { checked }, content: [inner] };
+      const block: JSONContent = { type: kind, content: [kind === "blockquote" ? inner : item] };
       const shown = editing([paragraph("Above."), block, paragraph("Below.")], 1);
       type(shown, "/");
       const { state } = slashMenuOf(shown);
@@ -186,6 +181,9 @@ describe('the "/" menu in a Page', () => {
       expect(shown.state.doc.childCount).toBe(3);
       expect(shown.state.doc.child(1).type.name).toBe(kind);
       expect(shown.state.doc.child(1).textContent).toBe("");
+      if (kind !== "blockquote") {
+        expect(shown.state.doc.child(1).firstChild?.attrs.checked).toBe(checked);
+      }
       expect(slashMenuOf(shown).state).toBeNull();
     },
   );

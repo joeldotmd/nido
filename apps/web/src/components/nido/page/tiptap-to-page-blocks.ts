@@ -1,5 +1,5 @@
 import type { EditBlockData, EditInline, HeadingDepth } from "@nido/core/content-contract";
-import type { Mark, Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Mark, Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
 import { LIST_TYPES } from "./page-schema";
 
 /**
@@ -20,10 +20,24 @@ export const keyOf = (node: ProseMirrorNode) => stringAttribute(node, "key");
 export const isSentAsRead = (node: ProseMirrorNode) =>
   node.type.name === "table" && node.attrs.editable === false;
 
-const ITEM_TYPES = new Set(["listItem", "taskItem"]);
-
 export const isList = (node: ProseMirrorNode) => LIST_TYPES.includes(node.type.name);
-export const isListItem = (node: ProseMirrorNode) => ITEM_TYPES.has(node.type.name);
+export const isListItem = (node: ProseMirrorNode) => node.type.name === "listItem";
+
+/** What an item of `list` is, as the menus' rows name it: a number's box doesn't make it a to-do. */
+export function itemRowId(list: ProseMirrorNode, item: ProseMirrorNode) {
+  if (list.type.name === "orderedList") return "numberedList";
+  return item.attrs.checked === null ? "bulletedList" : "toDo";
+}
+
+/** The row of the list item or quote nearest around the cursor, or null outside both. */
+export function rowAround($from: ResolvedPos) {
+  for (let depth = $from.depth - 1; depth > 0; depth -= 1) {
+    const node = $from.node(depth);
+    if (isListItem(node)) return itemRowId($from.node(depth - 1), node);
+    if (node.type.name === "blockquote") return "quote";
+  }
+  return null;
+}
 
 /** A paragraph with nothing a reader would see: a save never sends one. */
 export function isEmptyParagraph(node: ProseMirrorNode): boolean {
@@ -163,30 +177,6 @@ export function editInline(node: ProseMirrorNode): EditInline[] {
   return root;
 }
 
-/** A box a list item's text starts with in a list whose other items have none. */
-export const WRITTEN_BOX = /^\[([ xX])\] /u;
-
-/** A list item's box and its own text. */
-function listItemData(node: ProseMirrorNode): Extract<EditBlockData, { type: "list-item" }> {
-  const first = node.firstChild;
-  const inline = first === null ? [] : editInline(first);
-  if (node.type.name === "taskItem") {
-    return { type: "list-item", checked: node.attrs.checked === true, inline };
-  }
-  // In a list of mixed items a box shows as its text, marked on the item (`box`). Without that
-  // mark, text the item wrote itself, as `\[x] `, stays text.
-  const head = inline[0];
-  const written = stringAttribute(node, "box") !== null;
-  const box = written && head?.type === "text" ? WRITTEN_BOX.exec(head.value) : null;
-  if (head?.type !== "text" || box === null) return { type: "list-item", checked: null, inline };
-  const rest = head.value.slice(box[0].length);
-  return {
-    type: "list-item",
-    checked: box[1] !== " ",
-    inline: rest === "" ? inline.slice(1) : [{ type: "text", value: rest }, ...inline.slice(1)],
-  };
-}
-
 /**
  * Inline content with each line break, and each line ending inside text, turned into a space,
  * because a heading can't hold either.
@@ -247,15 +237,19 @@ export function editBlockData(node: ProseMirrorNode): EditBlockData | null {
         inline: withoutBreaks(editInline(node)),
       };
     case "bulletList":
-    case "taskList":
       return { type: "list", ordered: false, start: null };
     case "orderedList": {
       const start: unknown = node.attrs.start;
       return { type: "list", ordered: true, start: typeof start === "number" ? start : null };
     }
-    case "listItem":
-    case "taskItem":
-      return listItemData(node);
+    case "listItem": {
+      const checked: unknown = node.attrs.checked;
+      return {
+        type: "list-item",
+        checked: typeof checked === "boolean" ? checked : null,
+        inline: node.firstChild === null ? [] : editInline(node.firstChild),
+      };
+    }
     case "blockquote":
       return { type: "quote" };
     case "callout":

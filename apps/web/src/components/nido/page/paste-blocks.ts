@@ -28,9 +28,7 @@ const KEPT_BLOCKS = new Set([
   "heading",
   "bulletList",
   "orderedList",
-  "taskList",
   "listItem",
-  "taskItem",
   "blockquote",
   "nidoCode",
   "horizontalRule",
@@ -364,7 +362,7 @@ function cellLine(cell: ProseMirrorNode): ProseMirrorNode[] {
     const line = keptInline(node.content, false);
     if (line.length === 0) return false;
     if (nodes.length > 0) nodes.push(schema.nodes.hardBreak!.create());
-    const item = parent?.type.name === "listItem" || parent?.type.name === "taskItem";
+    const item = parent?.type.name === "listItem";
     if (item && parent?.firstChild === node) nodes.push(schema.text("\u2022 "));
     for (const inline of line) {
       // Lines of code are one text with line breaks in it: each line break is one in the cell.
