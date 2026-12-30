@@ -149,16 +149,6 @@ export async function findText(
   iconMode: CliIconMode,
   flags: ViewFlags,
 ): Promise<void> {
-  // Write directly to stdout because `console.log` hides EPIPE.
-  const closed = new AbortController();
-  process.stdout.on("error", (error: NodeJS.ErrnoException) => {
-    if (error.code !== "EPIPE") throw error;
-    closed.abort();
-  });
-  const success = await runFindTextCommand(name, text, {
-    ...processFindDeps(iconMode, flags),
-    print: (line) => process.stdout.write(`${line}\n`),
-    signal: closed.signal,
-  });
+  const success = await runFindTextCommand(name, text, processFindDeps(iconMode, flags));
   if (!success) process.exitCode = 1;
 }

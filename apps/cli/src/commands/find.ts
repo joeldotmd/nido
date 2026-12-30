@@ -12,6 +12,7 @@ import type { CliPlatform } from "./content-format.js";
 import { contentView, warnOnStderr, type ContentView, type ViewFlags } from "./content-view.js";
 import { formatNameSearch } from "./item-format.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger } from "../ui/style.js";
 
 export type FindCommandDeps = {
@@ -68,15 +69,17 @@ export function findErrorMessage(error: unknown, outsideNest: boolean): string {
   return `Find failed: ${error instanceof Error ? error.message : "Unknown find error"}`;
 }
 
-export function processFindDeps(iconMode: CliIconMode, flags: ViewFlags): FindCommandDeps {
+export function processFindDeps(iconMode: CliIconMode, flags: ViewFlags) {
+  const { print, closed } = resultsOutput(iconMode);
   return {
     rootPath: process.cwd(),
-    print: (line) => console.log(line),
+    print,
+    signal: closed,
     printError: (line) => console.error(line),
     iconMode,
     view: (searchRoot, defaults) =>
       contentView(searchRoot, { ...defaults, ...flags }, process.env, warnOnStderr(iconMode)),
-  };
+  } satisfies FindCommandDeps & { signal: AbortSignal };
 }
 
 export async function find(

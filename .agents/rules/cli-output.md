@@ -25,6 +25,9 @@ Core supplies facts, shared terms, and safe default messages. The CLI owns termi
   prompt. Apply this once at the CLI command boundary rather than inside individual commands.
 - Do not add that spacer to piped/redirected output or the interactive setup wizard. Interactive `nido read --raw`
   still gets terminal spacing; raw pipe/redirect output remains exact.
+- For commands that only read, write results through `resultsOutput`. Stop searching when
+  output closes. If the pipe closes, exit quietly. For any other write error, print one line on
+  stderr (for example, "Unable to write the results: the disk is full.") and exit with code 1.
 
 The following examples describe terminal output. Keep the command’s existing words, exit status, formatting, and recovery instructions. For the Web app, follow [Error Messages](writing-style.md#error-messages).
 
@@ -552,7 +555,6 @@ matches, search the page's own text. Search nested pages only if their names als
   numbers in piped output. With color on, bold the matches. For lines over 500 characters, show
   the part around the match and mark each cut with “…”.
 - Print control characters from file contents as spaces, except for tabs.
-- Stop searching when the output closes, for example when `head` closes the pipe.
 - The search has no overall time limit. Stop after 200 matching lines and say so in a dim note.
   If nothing matches, print "No matches." Follow the results with dim notes about slow regular
   expressions, unreadable folders, or the 100,000-entry limit when applicable.
