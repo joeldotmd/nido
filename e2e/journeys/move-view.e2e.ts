@@ -247,6 +247,45 @@ test("keeps views, a held tab, and widths switched after reload", async ({ page,
   await expect(page.getByRole("button", { name: "Open left panel" })).toBeVisible();
 });
 
+test("keeps Details closed when switching panels in the Trash", async ({ page, nido }) => {
+  test.setTimeout(120_000);
+  const switchFrom = async (side: Side, name: string) => {
+    await icon(page, side, name).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Switch panels" }).click();
+  };
+  await page.goto(nido.nestPath);
+  await page.getByRole("button", { name: "Open right panel" }).click();
+  await expect(view(page, "right", "Details")).toBeVisible();
+
+  // The right panel is still saved as open, but Details has nothing to show in the Trash.
+  await page.goto(`${nido.nestPath}/trash`);
+  await expect(view(page, "left", "Explorer")).toBeVisible();
+  await expect(sidePanel(page, "right")).toHaveCount(0);
+  await switchFrom("left", "Explorer");
+  await expect(view(page, "right", "Explorer")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open left panel" })).toBeVisible();
+  await expect(sidePanel(page, "left")).toHaveCount(0);
+
+  await page.goto(nido.nestPath);
+  await page.getByRole("button", { name: "Open left panel" }).click();
+  await sidePanel(page, "right").getByRole("button", { name: "Maximize" }).click();
+  await expect(sidePanel(page, "left")).toHaveCount(0);
+  await switchFrom("right", "Explorer");
+  await expect(view(page, "left", "Explorer")).toBeVisible();
+  await expect(view(page, "right", "Details")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore" })).toHaveCount(0);
+
+  // Moving the last view out leaves the right panel open and empty.
+  await moveView(page, "right", "Details", "left");
+  await expect(view(page, "left", "Details")).toBeVisible();
+  await switchFrom("left", "Details");
+  await expect(view(page, "right", "Details")).toBeVisible();
+  await expect(icon(page, "right", "Details")).toBeFocused();
+  expect(await icons(page, "right")).toEqual(["Explorer", "Pages", "Projects", "Chats", "Details"]);
+  const empty = sidePanel(page, "left").getByRole("heading", { name: "This panel is empty" });
+  await expect(empty).toBeVisible();
+});
+
 test(
   "closes the first overlay when a view moves to the other panel",
   layout,

@@ -688,7 +688,7 @@ export function WorkspaceShell({
     for (const tab of rightHeld) moveTab(tab.key, "left");
     setLeftTabId(rightTabId);
     setRightTabId(leftTabId);
-    switchSides();
+    switchSides(sides.right.nothing);
     if (maximized !== null) restore();
     setMovedFocus({ view, panelClosed: !sides[from].shown });
     // Alternate the trailing non-breaking space so screen readers announce consecutive switches.

@@ -47,12 +47,21 @@ function keepHistory(key: string, history: PanelHistory) {
   }
 }
 
+function moveHistory(key: string, history: PanelHistory | null) {
+  if (history) return keepHistory(key, history);
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Blocked storage shouldn’t prevent a panel switch.
+  }
+}
+
 /** History is stored by side, so move it with the tab each panel shows. */
 export function switchPanelHistories(nestId: string) {
   const [left, right] = [historyKey(nestId, "left"), historyKey(nestId, "right")];
   const [fromLeft, fromRight] = [readHistory(left), readHistory(right)];
-  if (fromRight) keepHistory(left, fromRight);
-  if (fromLeft) keepHistory(right, fromLeft);
+  moveHistory(left, fromRight);
+  moveHistory(right, fromLeft);
 }
 
 /** Each panel router's history as `usePanelRouter` keeps it. */

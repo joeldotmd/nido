@@ -81,8 +81,15 @@ export function useSidePanels(beside: boolean) {
   const [picked, setPicked] = useState<PickedDetails | null>(null);
   const pick = useCallback((item: ItemSummary, tab: string | null) => setPicked({ item, tab }), []);
   const unpick = useCallback(() => setPicked(null), []);
-  const switchSides = () => {
-    left.setOpen(right.open);
+  /** The left panel can’t hide an empty Details view, so an empty right panel counts as closed. */
+  const switchSides = (rightIsEmpty: boolean) => {
+    if (!beside) {
+      // In narrow windows, setOpen leaves the saved wide layout untouched.
+      const [leftOpens, rightOpens] = [startsOpen("left", true), startsOpen("right", true)];
+      writeStored(OPEN_KEYS.left, rightOpens && !rightIsEmpty);
+      writeStored(OPEN_KEYS.right, leftOpens);
+    }
+    left.setOpen(right.open && !rightIsEmpty);
     right.setOpen(left.open);
     leftWidth.setWidth(sidePanelWidth("left", rightWidth.width));
     rightWidth.setWidth(sidePanelWidth("right", leftWidth.width));
