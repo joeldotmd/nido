@@ -40,6 +40,19 @@ const OPPOSITE: Record<ChangedPage["role"], ChangedPage["role"]> = {
 };
 
 /**
+ * Return the saved pages or throw an undo error if the text expired or was cleared before permanent
+ * deletion.
+ */
+async function savedPages(nestRoot: string, id: string): Promise<ChangedPage[]> {
+  const texts = await readBlockMoveTexts(nestRoot, id);
+  if (texts === null) throw new UndoError("too-old", undoText.textsDeleted(BLOCK_MOVE_TEXTS_DAYS));
+  if (texts.deletedPage !== null) {
+    throw new UndoError("deleted", undoText.pageDeleted(texts.deletedPage));
+  }
+  return texts.pages;
+}
+
+/**
  * What the undo writes in each page. It throws when the blocks have no place to go back to, or when
  * the other page doesn't have them any more: they may be back already. A page that keeps the
  * blocks because they were edited there is left out, as is a page whose link changed.
@@ -48,8 +61,7 @@ export async function planBlockMoveUndo(
   nestRoot: string,
   record: BlockMoveRecord,
 ): Promise<ChangedPage[]> {
-  const pages = await readBlockMoveTexts(nestRoot, record.id);
-  if (pages === null) throw new UndoError("too-old", undoText.textsDeleted(BLOCK_MOVE_TEXTS_DAYS));
+  const pages = await savedPages(nestRoot, record.id);
   const [firstNew] = record.created;
   const { unchanged, changed } = await createdPages(nestRoot, record);
   if (firstNew !== undefined && unchanged.length + changed.length === 0) {
@@ -140,10 +152,7 @@ export async function undoBlockMove(
   const plan =
     resume === null
       ? await planBlockMoveUndo(nestRoot, record)
-      : await readBlockMoveTexts(nestRoot, resume);
-  if (plan === null) {
-    throw new UndoError("too-old", undoText.textsDeleted(BLOCK_MOVE_TEXTS_DAYS));
-  }
+      : await savedPages(nestRoot, resume);
   const id = resume ?? (await writeBlockMoveTexts(nestRoot, plan, options.now()));
   if (resume === null) await options.onStart(id);
 
