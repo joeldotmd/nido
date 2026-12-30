@@ -85,24 +85,52 @@ export async function findItems(
   if (!Number.isInteger(limit) || limit < 1) {
     throw new RangeError(`Unable to search. Result limit ${limit} must be a positive integer.`);
   }
-  let rankOf: (path: string) => number | null;
-  if ("pattern" in query) {
-    const pattern = pathPattern(query.pattern, query);
-    if (pattern.status === "invalid") return { ...pattern, status: "invalid-pattern" };
-    rankOf = (path) => (pattern.matches(path) ? 0 : null);
-  } else {
-    if ("nest" in place) {
-      const found = await findItemsByName(place.nest, query.name, options);
-      return { status: "found", ...found, unreadable: 0, stopped: null };
-    }
-    const wanted = folded(query.name.trim());
-    if (wanted === "") {
-      return { status: "found", items: [], truncated: false, unreadable: 0, stopped: null };
-    }
-    rankOf = (path) => matchRank(posix.basename(path), wanted);
+  if ("nest" in place && "name" in query) {
+    const found = await findItemsByName(place.nest, query.name, options);
+    return { status: "found", ...found, unreadable: 0, stopped: null };
   }
+  if ("name" in query && query.name.trim() === "") {
+    return { status: "found", items: [], truncated: false, unreadable: 0, stopped: null };
+  }
+  const rank = queryRank(query);
+  if (rank.status === "invalid-pattern") return rank;
+  const { rankOf } = rank;
 
   const byName = "name" in query;
+  const { root, matches, summarize, unreadable, stopped } = await matchItems(
+    place,
+    rankOf,
+    options,
+  );
+  const signal = "nest" in place ? undefined : place.signal;
+  const { canceled, ...found } = await readMatches(
+    root,
+    matches,
+    { byName, limit, summarize, signal },
+    options,
+  );
+  return { status: "found", ...found, unreadable, stopped: canceled ? "signal" : stopped };
+}
+
+type ItemMatches = {
+  root: string;
+  matches: Match[];
+  summarize: Summarize;
+  unreadable: number;
+  stopped: WalkStop | null;
+};
+
+/** Match visible paths before reading file contents. */
+async function matchItems(
+  place: ItemSearchPlace,
+  rankOf: (path: string) => number | null,
+  options: ItemSearchOptions,
+): Promise<ItemMatches> {
+  const ranked = (entries: ClassifiedEntry[]): Match[] =>
+    entries.flatMap((entry) => {
+      const rank = rankOf(entry.entry.path);
+      return rank === null ? [] : [{ entry, rank }];
+    });
   if ("nest" in place) {
     const { nest } = place;
     const catalog = options.catalog ?? (await readNestCatalog(nest, options.fs));
@@ -110,15 +138,8 @@ export async function findItems(
     const shown = (await classifyCatalogEntries(nest, catalog, matching, options)).filter(
       (item) => item.show,
     );
-    const matches = shown.map((entry) => ({ entry, rank: 0 }));
     const summarize: Summarize = (entries) => summarizeCatalogEntries(nest, entries, options);
-    const { canceled: _, ...found } = await readMatches(
-      nest,
-      matches,
-      { byName, limit, summarize },
-      options,
-    );
-    return { status: "found", ...found, unreadable: 0, stopped: null };
+    return { root: nest, matches: ranked(shown), summarize, unreadable: 0, stopped: null };
   }
 
   const { folder, signal, maxEntries } = place;
@@ -129,19 +150,87 @@ export async function findItems(
     maxEntries,
     fs: options.fs,
   });
-  const matches = folderItems(walk).flatMap((entry) => {
-    const rank = rankOf(entry.entry.path);
-    return rank === null ? [] : [{ entry, rank }];
-  });
   const summarize: Summarize = (entries) => summarizeFolderItems(folder, entries, options, signal);
-  const { canceled, ...found } = await readMatches(
-    folder,
-    matches,
-    { byName, limit, summarize, signal },
+  return {
+    root: folder,
+    matches: ranked(folderItems(walk)),
+    summarize,
+    unreadable: walk.unreadable,
+    stopped: walk.stopped,
+  };
+}
+
+export type ItemFiles =
+  | {
+      status: "found";
+      root: string;
+      /** Item paths in tree order. A page folder represents its own `page.md`. */
+      paths: string[];
+      unreadable: number;
+      stopped: WalkStop | null;
+    }
+  | { status: "invalid-pattern"; problem: PatternProblem };
+
+/**
+ * Applies the filters from `findItems` without limiting the number of results. A null query
+ * includes all visible items except ordinary folders and symlinks.
+ */
+export async function findItemFiles(
+  place: ItemSearchPlace,
+  query: ItemSearchQuery | null,
+  options: Omit<ItemSearchOptions, "limit" | "sortOrder"> = {},
+): Promise<ItemFiles> {
+  const rank = queryRank(query);
+  if (rank.status === "invalid-pattern") return rank;
+  const { root, matches, summarize, unreadable, stopped } = await matchItems(
+    place,
+    rank.rankOf,
     options,
   );
-  const stopped = canceled ? "signal" : walk.stopped;
-  return { status: "found", ...found, unreadable: walk.unreadable, stopped };
+  const types = options.types ?? [];
+  const kinds = new Set(types.map((type) => CATALOG_KINDS[type]));
+  const files = matches
+    .map(({ entry }) => entry)
+    .filter(({ entry: { kind } }) => kind !== "container" && kind !== "symlink")
+    .filter(({ entry: { kind } }) => types.length === 0 || kinds.has(kind));
+  // Only a page's contents show whether it's a project or a single Markdown file.
+  const unclear = types.includes("page") || types.length === 0 ? [] : files.filter(isPage);
+  const kept = new Set(
+    (unclear.length > 0 ? await summarize(unclear) : [])
+      .filter((item) => matchesItemTypes(item, types))
+      .map(({ path }) => path),
+  );
+  const paths = files
+    .filter((file) => unclear.length === 0 || !isPage(file) || kept.has(file.entry.path))
+    .map(({ entry }) => entry.path)
+    .sort(byTree);
+  return { status: "found", root, paths, unreadable, stopped };
+}
+
+const isPage = ({ entry }: ClassifiedEntry) => entry.kind === "page";
+
+/** Sort separators before filename characters so `a/b` precedes `a.md`, as in `walkFiles`. */
+function byTree(a: string, b: string): number {
+  const [left, right] = [a.replaceAll("/", "\0"), b.replaceAll("/", "\0")];
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+type QueryRank =
+  | { status: "ready"; rankOf: (path: string) => number | null }
+  | { status: "invalid-pattern"; problem: PatternProblem };
+
+function queryRank(query: ItemSearchQuery | null): QueryRank {
+  if (query === null) return { status: "ready", rankOf: () => 0 };
+  if ("pattern" in query) {
+    const pattern = pathPattern(query.pattern, query);
+    if (pattern.status === "invalid") return { ...pattern, status: "invalid-pattern" };
+    return { status: "ready", rankOf: (path) => (pattern.matches(path) ? 0 : null) };
+  }
+  const wanted = folded(query.name.trim());
+  return {
+    status: "ready",
+    rankOf: (path) => (wanted === "" ? null : matchRank(posix.basename(path), wanted)),
+  };
 }
 
 /** A page folder represents one item. Its `page.md` must stay out of the results. */
