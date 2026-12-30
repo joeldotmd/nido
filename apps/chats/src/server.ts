@@ -40,6 +40,7 @@ const errorStatus: Record<ChatsRequestErrorCode, number> = {
   "too-many-dictations": 409,
   "transcription-failed": 409,
   "folder-not-found": 400,
+  "attachment-not-found": 404,
   "too-large": 413,
   "uploads-full": 409,
   "disk-full": 409,

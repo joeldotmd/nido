@@ -230,24 +230,18 @@ describe("showing one row", () => {
   it.each([
     { where: "on desktop", phone: false },
     { where: "on a phone, without the sheet", phone: true },
-  ])("opens the fold, scrolls to the row and colors it $where", async ({ phone }) => {
+  ])("opens the fold and scrolls to the row $where", async ({ phone }) => {
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     const user = userEvent.setup();
     const ref = createRef<TimelineHandle>();
     const { container } = draw({ ref, phone });
     expect(screen.queryByText("notes")).toBeNull();
 
-    act(() => ref.current?.showRow("A:1", { colored: true }));
+    act(() => ref.current?.showRow("A:1"));
     const row = container.querySelector('[data-row-id="A:1"]');
     expect(row).toContainElement(await screen.findByText("notes"));
-    expect(row?.className).toContain("--status-warning");
-    expect(row).toHaveAttribute("aria-current", "true");
     expect(scrolled.mock.contexts).toEqual([row]);
     expect(screen.queryByRole("dialog")).toBeNull();
-
-    act(() => ref.current?.clearColor());
-    expect(row?.className).not.toContain("--status-warning");
-    expect(row).not.toHaveAttribute("aria-current");
 
     // The reader can still close the fold.
     await user.click(screen.getByRole("button", { name: /^Worked for/ }));
@@ -263,24 +257,7 @@ describe("showing one row", () => {
     expect(scrolled).not.toHaveBeenCalled();
   });
 
-  it("colors several rows and marks only the one shown", () => {
-    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
-    const ref = createRef<TimelineHandle>();
-    const { container } = draw({ ref });
-    act(() => ref.current?.colorRows(["A:0", "B:0", "B:1"]));
-    act(() => ref.current?.showRow("B:0", { colored: true }));
-    const colored = () =>
-      [...container.querySelectorAll("[data-row-id]")]
-        .filter((row) => row.className.includes("--status-warning"))
-        .map((row) => row.getAttribute("data-row-id"));
-    expect(colored()).toEqual(["A:0", "B:0", "B:1"]);
-    expect(container.querySelectorAll("[aria-current]")).toHaveLength(1);
-    expect(screen.getByText("Thanks")).toHaveAttribute("aria-current", "true");
-    act(() => ref.current?.clearColor());
-    expect(colored()).toEqual([]);
-  });
-
-  it("scrolls to a message again without coloring it", () => {
+  it("scrolls to the same message twice", () => {
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     const ref = createRef<TimelineHandle>();
     draw({ ref });
@@ -288,7 +265,6 @@ describe("showing one row", () => {
     act(() => ref.current?.showRow("B:0"));
     const bubble = screen.getByText("Thanks");
     expect(scrolled.mock.contexts).toEqual([bubble, bubble]);
-    expect(bubble).toHaveClass("bg-muted");
   });
 });
 

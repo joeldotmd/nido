@@ -107,6 +107,8 @@ const turn: TurnRecord = {
   editOf: null,
 };
 
+const uploadId = "0b7e4a52-6f1d-4c3a-9e58-2d9f7a1c6b30";
+
 /** One of every timeline item kind. */
 const items: TimelineItem[] = [
   {
@@ -248,7 +250,7 @@ const cases: Case[] = [
     name: "attachment",
     schema: AttachmentSchema,
     value: {
-      id: "0b7e4a52-6f1d-4c3a-9e58-2d9f7a1c6b30",
+      id: uploadId,
       name: "report.pdf",
       kind: "pdf",
       size: 20_480,
@@ -456,6 +458,11 @@ const cases: Case[] = [
     value: { key: "device-key-0001", text: "Run the tests" },
   },
   {
+    name: "send body with only a file",
+    schema: SendMessageBodySchema,
+    value: { key: "device-key-0001", text: "", files: [uploadId] },
+  },
+  {
     name: "new thread body",
     schema: NewThreadBodySchema,
     value: {
@@ -530,6 +537,25 @@ describe("the Chats contract", () => {
     ["an unknown item kind", TimelineItemSchema, { ...items[1], kind: "banner" }],
     ["a message with no turn", TimelineItemSchema, { ...items[0], turnId: null }],
     ["an empty message", SendMessageBodySchema, { key: "device-key-0001", text: "" }],
+    [
+      "a message with no text and an empty list of files",
+      SendMessageBodySchema,
+      { key: "device-key-0001", text: "", files: [] },
+    ],
+    [
+      "a message with one file twice",
+      SendMessageBodySchema,
+      { key: "device-key-0001", text: "", files: [uploadId, uploadId] },
+    ],
+    [
+      "an eleventh file",
+      SendMessageBodySchema,
+      {
+        key: "device-key-0001",
+        text: "",
+        files: Array.from({ length: 11 }, () => crypto.randomUUID()),
+      },
+    ],
     ["a message key with a slash", SendMessageBodySchema, { key: "device/key/0001", text: "Hi" }],
     ["an item ID with a space", TimelineItemSchema, { ...items[1], id: "turn 1" }],
     ["an agent ID in capitals", ThreadAnswerSchema, { thread: { ...head, agents: ["Claude"] } }],
@@ -781,5 +807,39 @@ describe("an attachment", () => {
 
   test.each(["", " ", "..", "a/..", "a/", "x".repeat(256)])("refuses the name %j", (name) => {
     expect(AttachmentUploadQuerySchema.safeParse({ name }).success).toBe(false);
+  });
+});
+
+describe("a message that is only files", () => {
+  const png = { name: "loop.png", kind: "png", size: 20_480 };
+  const saved = { ...png, path: "sources/chat/attachments/loop.png" };
+  const item = (file: object) => ({ ...items[0], text: "", files: [saved, file] });
+  const thread = (file: object) => ({
+    thread: {
+      ...head,
+      waiting: [{ key: "device-key-0001", turnId, text: "", cut: false, files: [file] }],
+    },
+  });
+  const undone = (file: object) => ({ text: "", files: [file] });
+
+  test.each([
+    ["message item", TimelineItemSchema, isTimelineItem, item({ ...png, path: null }), item(png)],
+    [
+      "waiting message",
+      ThreadAnswerSchema,
+      isThreadAnswer,
+      thread({ name: "loop.png", kind: "png" }),
+      thread({ name: "loop.png", kind: "photo" }),
+    ],
+    [
+      "undone message",
+      WaitingMessageAnswerSchema,
+      isWaitingMessageAnswer,
+      undone({ ...png, id: uploadId }),
+      undone(png),
+    ],
+  ])("%s: the schema and the guard agree", (_name, schema: z.ZodType, guard, good, bad) => {
+    expect([schema.safeParse(good).success, guard(good)]).toEqual([true, true]);
+    expect([schema.safeParse(bad).success, guard(bad)]).toEqual([false, false]);
   });
 });

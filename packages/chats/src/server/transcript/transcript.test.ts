@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { turn, turnId } from "../index/test-transcripts";
+import type { MessageFile } from "../../contract";
 import type { Transcript, TranscriptTurn } from "./format";
 import { expandHome, transcriptFolder, transcriptPath } from "./place";
 import {
@@ -88,6 +89,51 @@ describe("the transcript's format", () => {
     const text = withNidoBlock(transcriptText(transcript));
     expect(readTranscript(text)).toEqual(transcript);
     expect(IndexedTranscriptSchema.parse(indexedTranscript(readTranscript(text)))).toBeTruthy();
+  });
+
+  const folder = "sources/conversations/nido-chats/2026/CONV-6f1c0a9be4d27c3a5b8e9f10";
+  const withFiles = (text: string, files: MessageFile[]): Transcript => ({
+    head,
+    turns: [{ ...finished, rows: [{ kind: "message", text, files }, ...finished.rows.slice(1)] }],
+  });
+
+  test.each(["What is in these?", ""])("reads back a message's files, with the text %p", (text) => {
+    const names = ["photo (2).png", "a [b](c) \\ `d` *e*_f_ <g> & #h?.txt", "100% 写真.webp"];
+    const message = withFiles(text, [
+      ...names.map((name) => ({
+        name,
+        kind: "file" as const,
+        size: 3,
+        path: `${folder}/attachments/${name}`,
+      })),
+      { name: "[gone](x).txt", kind: "file", size: 4, path: null },
+      { name: "moved.pdf", kind: "pdf", size: 5, path: "projects/moved.pdf" },
+    ]);
+    const written = transcriptText(message);
+    expect(written).toContain("- [photo (2).png](attachments/photo%20%282%29.png)");
+    expect(readTranscript(withNidoBlock(written))).toEqual(message);
+  });
+
+  test("a file's link leads to its path, also once the link is rewritten, never out of the Nest", () => {
+    const file = {
+      name: "a.png",
+      kind: "png" as const,
+      size: 3,
+      path: `${folder}/attachments/a.png`,
+    };
+    const written = transcriptText(withFiles("", [file]));
+    const pathFor = (link: string) => {
+      const row = readTranscript(written.replace("(attachments/a.png)", `(${link})`)).turns[0]
+        ?.rows[0];
+      return row?.kind === "message" ? row.files?.[0]?.path : undefined;
+    };
+    expect(pathFor("<../../../../../my files/a.png>")).toBe("my files/a.png");
+    expect(pathFor("../../../../../../a.png")).toBeNull();
+    expect(pathFor("..%5C..%5C..%5C..%5C..%5C..%5Csecret.txt")).toBeNull();
+    expect(pathFor("https://example.com/a.png")).toBeNull();
+    expect(() => readTranscript(written.replace("- [a.png](attachments/a.png)\n", ""))).toThrow(
+      TranscriptReadError,
+    );
   });
 
   test("writes the markers as HTML comments, with the steps as a list", () => {
@@ -352,6 +398,7 @@ describe("TranscriptFile", () => {
   const writer = (start: Transcript = { head, turns: [] }) => {
     const writes: { nestId: string; path: string; text: string }[] = [];
     const host = {
+      nestFolder: async () => "/no-nest",
       writeTranscript: async (nestId: string, path: string, text: string) => {
         writes.push({ nestId, path, text });
         return { id: "01a1f775-1bb9-7115-bdc5-781648b990a1", created: writes.length === 1 };
@@ -449,6 +496,7 @@ describe("TranscriptFile", () => {
   test("includes the step from a failed write in the next full transcript", async () => {
     const texts: string[] = [];
     const host = {
+      nestFolder: async () => "/no-nest",
       writeTranscript: async (_nestId: string, _path: string, text: string) => {
         texts.push(text);
         if (texts.length === 2) throw new Error("The disk is full.");
@@ -469,6 +517,7 @@ describe("TranscriptFile", () => {
     const texts: string[] = [];
     const answers: PromiseWithResolvers<void>[] = [];
     const host = {
+      nestFolder: async () => "/no-nest",
       writeTranscript: async (_nestId: string, _path: string, text: string) => {
         texts.push(text);
         const answer = Promise.withResolvers<void>();
@@ -511,6 +560,26 @@ describe("TranscriptFile", () => {
     await last;
     expect(texts).toHaveLength(3);
     expect(texts[2]).toBe(transcriptText(file.transcript));
+  });
+
+  test("followFiles resolves without waiting for a write when the chat has no attachments", async () => {
+    const answer = Promise.withResolvers<void>();
+    const host = {
+      nestFolder: async () => "/no-nest",
+      writeTranscript: async () => {
+        await answer.promise;
+        return { id: "01a1f775-1bb9-7115-bdc5-781648b990a1", created: false };
+      },
+    };
+    const file = new TranscriptFile(host, "nest-1", { head, turns: [finished] });
+    const record = { ...running, id: turnId(4) };
+    const begun = file.begin({ record, agentName: "Codex", message: "Go" });
+    let checked = false;
+    void file.followFiles().then(() => (checked = true));
+    await Bun.sleep(0);
+    expect(checked).toBe(true);
+    answer.resolve();
+    await begun;
   });
 
   test("gives a copy that later writes don't change, and shares the turns that ended", async () => {

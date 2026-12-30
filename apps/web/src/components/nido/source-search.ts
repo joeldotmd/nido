@@ -1,5 +1,8 @@
-/** Keep this list outside `SourceViewer` so importing it in a menu doesn't load the editor. */
-export const shownViews = new Map<HTMLElement, { inPanel: boolean; open(): void }>();
+/**
+ * Keep this list outside `SourceViewer` so importing it in a menu doesn't load the editor.
+ * `open` returns false to leave Find to the browser.
+ */
+export const shownViews = new Map<HTMLElement, { inPanel: boolean; open(): boolean | void }>();
 
 /**
  * Search a side panel only when the request comes from a page it holds.
@@ -21,6 +24,5 @@ export const canSearch = (from: Element | null) => viewFor(from) !== undefined;
 /** Return false if the panel has no Source view so the browser can handle Find. */
 export function openSearch(from: Element | null): boolean {
   const view = viewFor(from);
-  view?.open();
-  return view !== undefined;
+  return view !== undefined && view.open() !== false;
 }

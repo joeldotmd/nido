@@ -61,18 +61,18 @@ export function registerSpeechRoutes(
         }
         const chunks: Uint8Array[] = [];
         for await (const chunk of bytes) chunks.push(chunk);
-        return { text: await dictations.listen(id, Buffer.concat(chunks)) };
+        return dictations.listen(id, Buffer.concat(chunks));
       });
     },
   );
 
   app.post(`${dictationPath}/finish`, async (request): Promise<DictatedText> => {
     const { id } = checked(DictationParamsSchema, request.params);
-    return { text: await dictations.finish(id) };
+    return dictations.finish(id);
   });
 
   app.delete(dictationPath, async (request): Promise<DictatedText> => {
     await dictations.cancel(checked(DictationParamsSchema, request.params).id);
-    return { text: "" };
+    return { text: "", tail: "" };
   });
 }

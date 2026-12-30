@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { chatsStatePlaces, writeTranscript } from "@nido/core";
-import { ChatsEventSchema, type ChatsEvent } from "../../contract";
+import { chatsStatePlaces, receiveUpload, writeTranscript } from "@nido/core";
+import { ChatsEventSchema, ChatsLimits, type ChatsEvent } from "../../contract";
 import {
   fakeAgentCommand,
   readSavedSession,
@@ -15,11 +26,12 @@ import {
 import { clientInfo, within } from "../acp/test-agents";
 import { readAgentOptions, readRecentChoices } from "../agents/agent-options";
 import { findClaudeAgent } from "../agents/claude-code-sessions";
+import { Uploads } from "../attachments/uploads";
 import type { ChatIndex } from "../index/chat-index";
 import { openChatIndex } from "../index/open";
 import { startAgentProcess } from "../process/agent-process";
 import { appendEvents, clearEvents, readEvents } from "../thread-state/events";
-import { readThreadState, writeThreadState } from "../thread-state/state";
+import { queuedUploads, readThreadState, writeThreadState } from "../thread-state/state";
 import { readSteps } from "../thread-state/steps";
 import { transcriptPath } from "../transcript/place";
 import type { Transcript } from "../transcript/format";
@@ -49,6 +61,7 @@ let nest: string;
 let folder: string;
 let stateFolder: string;
 let engine: ChatsEngine;
+let uploads: Uploads;
 let logged: EngineLogEvent[];
 let closeIndex: () => void;
 let chatIndex: ChatIndex;
@@ -123,10 +136,29 @@ async function startEngine(
   const { index } = await openChatIndex(chatsStatePlaces(stateFolder), nestId, async () => []);
   closeIndex = () => index.close();
   chatIndex = index;
+  uploads = new Uploads(
+    chatsStatePlaces(stateFolder).uploads,
+    (event) => logged.push(event),
+    (ids) => queuedUploads(stateFolder, ids),
+  );
   engine = new ChatsEngine({
+    uploads,
     host: {
       stateFolder,
       nestFolder: async () => nest,
+      addFile: async (_nest, folder, name, bytes) => {
+        await mkdir(path.join(nest, folder), { recursive: true });
+        const file = { path: name, content: bytes };
+        const { items } = await receiveUpload(
+          nest,
+          { folder, choices: {}, folders: [] },
+          (async function* () {
+            yield file;
+          })(),
+          { authority: "local-api", duplicateNames: "keep-both" },
+        );
+        return items[0]!.path;
+      },
       writeTranscript: async (_nest, file, text) => {
         if (failedWrites > 0) {
           failedWrites -= 1;
@@ -1149,13 +1181,13 @@ describe("messages that wait", () => {
     const third = await send(chat, "Third");
     expect(headWaiting(events)).toEqual(["First", "Second", "Third"]);
 
-    expect(await chat.waitingText(second.key)).toBe("Second");
+    expect(await chat.readWaiting(second.key)).toEqual({ text: "Second" });
     // Both devices get the text, as does a later retry.
     const taken = await Promise.all([chat.takeBack(second.key), chat.takeBack(second.key)]);
-    expect(taken).toEqual(["Second", "Second"]);
-    expect(await chat.takeBack(second.key)).toBe("Second");
+    expect(taken).toEqual([{ text: "Second" }, { text: "Second" }]);
+    expect(await chat.takeBack(second.key)).toEqual({ text: "Second" });
     expect(headWaiting(events)).toEqual(["First", "Third"]);
-    expect(await chat.waitingText(second.key)).toBeNull();
+    expect(await chat.readWaiting(second.key)).toBeNull();
     expect(await chat.takeBack(running.key)).toBeNull();
     expect(chat.wasSent(second.key)).toBe(false);
     expect(chat.wasSent(running.key)).toBe(true);
@@ -1188,13 +1220,13 @@ describe("messages that wait", () => {
     await within(started);
     const message = { key: "message-key-again", text: "Fix the test" };
     const first = await chat.send(message);
-    expect(await chat.takeBack(message.key)).toBe("Fix the test");
+    expect(await chat.takeBack(message.key)).toEqual({ text: "Fix the test" });
     const [second, repeated] = await Promise.all([chat.send(message), chat.send(message)]);
     expect(second.turnId).not.toBe(first.turnId);
     expect(repeated.turnId).toBe(second.turnId);
     expect(headWaiting(events)).toEqual(["Fix the test"]);
 
-    expect(await chat.takeBack(message.key)).toBe("Fix the test");
+    expect(await chat.takeBack(message.key)).toEqual({ text: "Fix the test" });
     expect(headWaiting(events)).toEqual([]);
     const saved = await readThreadState(places());
     expect(saved?.queue).toEqual([]);
@@ -1225,8 +1257,8 @@ describe("messages that wait", () => {
     const replies = replyTo(chat, queued.turnId);
     chat.stop();
     await within(running.ended);
-    const text = await chat.takeBack(queued.key);
-    if (text === null) {
+    const taken = await chat.takeBack(queued.key);
+    if (taken === null) {
       await within(replies);
       chat.stop();
       await within(queued.ended);
@@ -1234,7 +1266,7 @@ describe("messages that wait", () => {
     await engine?.close();
     const { turns } = await readNestTranscript();
     const ran = turns.some(({ record }) => record.id === queued.turnId);
-    expect([text, ran]).toEqual(text === null ? [null, true] : ["Ping", false]);
+    expect([taken, ran]).toEqual(taken === null ? [null, true] : [{ text: "Ping" }, false]);
   });
 
   test("Send now stops the reply once and keeps the other messages in order", async () => {
@@ -2300,3 +2332,192 @@ test(
   },
   crashTestMs,
 );
+
+describe("a message with files", () => {
+  // Core keeps an upload's journal there.
+  beforeEach(() => mkdir(path.join(nest, ".nido")));
+
+  const attachments = path.posix.join(
+    path.posix.dirname(transcriptPath(head.id, head.createdAt)),
+    "attachments",
+  );
+  const upload = (name: string, text: string) => {
+    const bytes = Buffer.from(text);
+    const pieces = (async function* () {
+      yield bytes;
+    })();
+    return uploads.add(name, { bytes: pieces, length: bytes.length });
+  };
+  const sendFiles = (chat: Chat, text: string, files: { id: string }[]) =>
+    chat.send({ key: Bun.randomUUIDv7(), text, files: files.map(({ id }) => id) });
+  const waitingUploads = () => readdir(uploads.folder);
+
+  test("moves the file to the Nest under a free name, and links it for the agent", async () => {
+    const { chat, events } = await openChat("hand-off");
+    await mkdir(path.join(nest, attachments), { recursive: true });
+    await writeFile(path.join(nest, attachments, "notes.txt"), "already here");
+    const { id, ...file } = await upload("notes.txt", "The first line\nand more");
+    const { turnId, ended } = await sendFiles(chat, "Summarize this file", [{ id }]);
+    expect((await within(ended)).status).toBe("finished");
+
+    const saved = { ...file, path: `${attachments}/notes (2).txt` };
+    const [turn] = (await readNestTranscript()).turns;
+    expect(turn?.rows[0]).toEqual({ kind: "message", text: "Summarize this file", files: [saved] });
+    // The agent read it through the link, without asking.
+    expect(turn?.rows.at(-1)).toEqual({ kind: "reply-text", text: "The first line" });
+    const sent = events.find((event) => event.type === "item" && event.item.kind === "message");
+    expect(sent).toMatchObject({ item: { id: `${turnId}:0`, files: [saved] } });
+    expect(await readFile(path.join(nest, saved.path), "utf8")).toBe("The first line\nand more");
+    expect(await waitingUploads()).toEqual([]);
+  });
+
+  test("excludes attachments from the agent's changes when the chat folder contains the Nest", async () => {
+    folder = root;
+    const { chat } = await openChat("reply");
+    const { ended } = await sendFiles(chat, "Read it", [await upload("notes.txt", "kept")]);
+    const record = await within(ended);
+    expect(record.status).toBe("finished");
+    expect(await readdir(path.join(nest, attachments))).toEqual(["notes.txt"]);
+    expect(record.checkpointAfter).toMatch(/^[0-9a-f]{40}$/);
+    expect(record.files.filter(({ path }) => path.endsWith("notes.txt"))).toEqual([]);
+  });
+
+  test("takes ten files, also with one name, and refuses an eleventh", async () => {
+    const { chat } = await openChat("reply");
+    const files = [];
+    for (let n = 0; n <= ChatsLimits.messageFiles; n += 1)
+      files.push(await upload("a.txt", `${n}`));
+    await expect(sendFiles(chat, "", files)).rejects.toThrow();
+    await within((await sendFiles(chat, "", files.slice(0, -1))).ended);
+    const row = (await readNestTranscript()).turns[0]?.rows[0];
+    const paths = row?.kind === "message" ? (row.files ?? []).map((file) => file.path ?? "") : [];
+    const texts = await Promise.all(paths.map((file) => readFile(path.join(nest, file), "utf8")));
+    expect(texts).toEqual(files.slice(0, -1).map((_, n) => `${n}`));
+    expect(await waitingUploads()).toEqual([files.at(-1)!.id]);
+  });
+
+  test("finds an upload from before a restart, and refuses one that's gone", async () => {
+    await openChat("reply");
+    const file = await upload("notes.txt", "kept");
+    await engine.close();
+    closeIndex();
+    const { chat } = await openChat("reply");
+    await within((await sendFiles(chat, "Read it", [file])).ended);
+    await expect(sendFiles(chat, "Read it", [file])).rejects.toMatchObject({
+      code: "attachment-not-found",
+    });
+    // A refused message leaves the queue free for the next one.
+    expect((await within((await send(chat, "Ping")).ended)).status).toBe("finished");
+  });
+
+  test("keeps a waiting message's files past the cleanup, and gives them back on undo", async () => {
+    const { chat, events } = await openChat("slow");
+    const started = nextEvent(chat, (event) => event.type === "text");
+    await send(chat, "Take your time");
+    await within(started);
+    const file = await upload("notes.txt", "kept");
+    const unsent = await upload("other.txt", "old");
+    const { key } = await sendFiles(chat, "", [file]);
+    const heads = events.flatMap((event) => (event.type === "thread" ? [event.head] : []));
+    expect(heads.at(-1)?.waiting).toMatchObject([
+      { key, text: "", files: [{ name: "notes.txt", kind: "file" }] },
+    ]);
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    for (const { id } of [file, unsent]) await utimes(path.join(uploads.folder, id), old, old);
+    await uploads.removeOld();
+    expect(await waitingUploads()).toEqual([file.id]);
+
+    expect(await chat.readWaiting(key)).toEqual({ text: "", files: [file] });
+    expect(await chat.takeBack(key)).toEqual({ text: "", files: [file] });
+    // The next send has another day to take them.
+    await uploads.removeOld();
+    expect(await waitingUploads()).toEqual([file.id]);
+    chat.stop();
+  });
+
+  test.each(["Summarize this file", ""])(
+    "a retry of %p sends its file again, without a second copy",
+    async (text) => {
+      protocol = { sessions: { folder: await sessionsFolder() } };
+      const { chat } = await openChat("crash", "hand-off");
+      const sent = await sendFiles(chat, text, [await upload("notes.txt", "The first line\n")]);
+      const first = await within(sent.ended);
+      expect(first.status).toBe("interrupted");
+      const again = await chat.retry(first.id, "retry-key-1");
+      const second = await within(again?.ended ?? Promise.reject(new Error("Refused.")));
+      expect(second).toMatchObject({ status: "finished", retryOf: first.id });
+      const { turns } = await readNestTranscript();
+      expect(turns.at(-1)?.rows.at(-1)).toEqual({ kind: "reply-text", text: "The first line" });
+      expect(await readdir(path.join(nest, attachments))).toEqual(["notes.txt"]);
+    },
+  );
+
+  test("keeps the new link on retry and on the next message after a file moves", async () => {
+    protocol = { sessions: { folder: await sessionsFolder() } };
+    const { chat } = await openChat("crash", "hand-off", "reply");
+    const file = await upload("notes.txt", "The first line\n");
+    const first = await within((await sendFiles(chat, "Read it", [file])).ended);
+    // Update the transcript link manually, as Core would when moving the file.
+    const moved = `${attachments}/moved notes.txt`;
+    await rename(path.join(nest, attachments, "notes.txt"), path.join(nest, moved));
+    const transcript = path.join(nest, transcriptPath(head.id, head.createdAt));
+    const text = await readFile(transcript, "utf8");
+    await writeFile(
+      transcript,
+      text.replace("attachments/notes.txt", "attachments/moved%20notes.txt"),
+    );
+    const paths = async () => {
+      const row = (await readNestTranscript()).turns[0]?.rows[0];
+      return row?.kind === "message" ? row.files?.map((each) => each.path) : [];
+    };
+    expect(await paths()).toEqual([moved]);
+    await chat.followFiles();
+    expect(chat.live().transcript.turns[0]?.rows[0]).toMatchObject({ files: [{ path: moved }] });
+
+    const again = await chat.retry(first.id, "retry-key-1");
+    await within(again?.ended ?? Promise.reject(new Error("Refused.")));
+    expect(await paths()).toEqual([moved]);
+    const { turns } = await readNestTranscript();
+    expect(turns.at(-1)?.rows.at(-1)).toEqual({ kind: "reply-text", text: "The first line" });
+    await within((await send(chat, "Ping")).ended);
+    expect(await paths()).toEqual([moved]);
+  });
+
+  test("refuses to reuse a waiting message's upload until Undo send", async () => {
+    const { chat } = await openChat("slow");
+    const started = nextEvent(chat, (event) => event.type === "text");
+    await send(chat, "Take your time");
+    await within(started);
+    const file = await upload("notes.txt", "kept");
+    const { key } = await sendFiles(chat, "First", [file]);
+    await expect(sendFiles(chat, "Second", [file])).rejects.toMatchObject({
+      code: "attachment-not-found",
+    });
+    // Undo send frees the upload.
+    await chat.takeBack(key);
+    const again = await sendFiles(chat, "Again", [file]);
+    expect(again.queued).toBe(true);
+    await chat.takeBack(again.key);
+    chat.stop();
+  });
+
+  test("a file that can't be saved ends the turn with why, and the agent gets nothing", async () => {
+    const { chat } = await openChat("reply");
+    // A file where the folder should go.
+    await mkdir(path.dirname(path.join(nest, attachments)), { recursive: true });
+    await writeFile(path.join(nest, attachments), "");
+    const file = await upload("notes.txt", "kept");
+    const record = await within((await sendFiles(chat, "Read it", [file])).ended);
+    expect(record.status).toBe("failed");
+    expect((await readNestTranscript()).turns[0]?.rows).toEqual([
+      {
+        kind: "message",
+        text: "Read it",
+        files: [{ name: "notes.txt", kind: "file", size: 4, path: null }],
+      },
+      { kind: "notice", tone: "error", text: "File not saved." },
+    ]);
+    expect(await waitingUploads()).toEqual([file.id]);
+    expect(await chat.retry(record.id, "retry-key-1")).toBeNull();
+  });
+});
