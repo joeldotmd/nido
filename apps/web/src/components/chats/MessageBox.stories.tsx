@@ -1,4 +1,10 @@
-import { Dictation, joinWords, type DictationState } from "@nido/chats/client";
+import {
+  Dictation,
+  joinWords,
+  type DictationState,
+  type SpeechInstallProgress,
+} from "@nido/chats/client";
+import type { SpeechModel } from "@nido/chats/contract";
 import { MessageBox, type BoxDictation } from "@nido/chats/screens";
 import {
   Button,
@@ -39,7 +45,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. When the agent is working and dictation is off, the empty box shows Stop and hides Send. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. When the agent lists models, the expanded box shows the model button on the left of the bottom row. The button shows only the model name, without an arrow. Once the agent lists its permission modes, the mode button follows the model button. The warning for Bypass permissions stays below the box even on one row. With a speech model installed, select Dictate to add spoken words to your draft. Stop dictating keeps the words in your draft. If transcription takes over 1s, three gray dots pulse softly after the last words. They stay still with reduced motion. Tap Send at any time, even after Stop dictating. A small spinner replaces the arrow until the last words arrive. The whole message then goes out once, even if you tap again. While you wait, Discard dictation cancels the send and restores your original draft. If transcription fails, nothing is sent. The box keeps the text and shows why. Only the stories supply `leading`, `above`, and `hasFiles`.",
+          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. When the agent is working and dictation is off, the empty box shows Stop and hides Send. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. When the agent lists models, the expanded box shows the model button on the left of the bottom row. The button shows only the model name, without an arrow. Once the agent lists its permission modes, the mode button follows the model button. The warning for Bypass permissions stays below the box even on one row. If the Home supports speech models, select Dictate to install one or start dictating. Select Dictate again to close the install card without stopping the download. Stop dictating keeps the words in your draft. If transcription takes over 1s, three gray dots pulse softly after the last words. They stay still with reduced motion. Tap Send at any time, even after Stop dictating. A small spinner replaces the arrow until the last words arrive. The whole message then goes out once, even if you tap again. While you wait, Discard dictation cancels the send and restores your original draft. If transcription fails, nothing is sent. The box keeps the text and shows why. Only the stories supply `leading`, `above`, and `hasFiles`.",
       },
     },
   },
@@ -495,9 +501,111 @@ const dictationIn = (state: Partial<DictationState>): BoxDictation => ({
   start: fn(),
   finish: fn(async () => null),
   discard: fn(),
+  install: null,
 });
 
-/** With a speech model installed, Dictate appears to the left of Send. */
+const speechModel: SpeechModel = {
+  id: "parakeet",
+  name: "Parakeet TDT 0.6B v3",
+  maker: "NVIDIA",
+  license: "CC BY 4.0",
+  credit: "Parakeet TDT 0.6B v3 by NVIDIA, CC BY 4.0",
+  downloadBytes: 716_514_953,
+  installedBytes: null,
+  languages: ["English"],
+  state: "not-installed",
+};
+const installing = (progress: SpeechInstallProgress): BoxDictation => ({
+  ...dictationIn({}),
+  install: { model: speechModel, progress, onInstall: fn(), onCancel: fn() },
+});
+const installCard = (canvasElement: HTMLElement) =>
+  within(within(canvasElement).getByRole("region", { name: "Dictation" }));
+
+/** Tap Dictate to see what dictation does and how much you’ll need to download. */
+export const DictationNotInstalled: Story = {
+  args: { dictation: installing({ kind: "none" }) },
+  play: async ({ canvasElement, args }) => {
+    const card = installCard(canvasElement);
+    await expect(card.getByText(/^About 700 MB\./)).toBeVisible();
+    await userEvent.click(card.getByRole("button", { name: "Install" }));
+    await expect(args.dictation?.install?.onInstall).toHaveBeenCalledOnce();
+    await expect(within(canvasElement).getByRole("button", { name: "Dictate" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  },
+};
+
+/** Holding Enter on Dictate opens the card. Press Enter again to start the download. */
+export const DictationOpenedByEnter: Story = {
+  args: { dictation: installing({ kind: "none" }) },
+  play: async ({ canvasElement, args }) => {
+    within(canvasElement).getByRole("button", { name: "Dictate" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const install = installCard(canvasElement).getByRole("button", { name: "Install" });
+    await waitFor(() => expect(install).toHaveFocus());
+    // A simulated keydown never clicks Install, so check that the handler prevents the repeat.
+    await expect(fireEvent.keyDown(install, { key: "Enter", repeat: true })).toBe(false);
+    await expect(args.dictation?.install?.onInstall).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    await expect(args.dictation?.install?.onInstall).toHaveBeenCalledOnce();
+  },
+};
+
+/** Keep typing while the model downloads. The card shows progress and lets you cancel. */
+export const DictationInstalling: Story = {
+  args: {
+    text: "Read my notes from this week",
+    dictation: installing({
+      kind: "running",
+      bytes: 212_000_000,
+      totalBytes: 716_514_953,
+      startedAt: Date.now() - 48_000,
+    }),
+  },
+  play: async ({ canvasElement, args }) => {
+    const card = installCard(canvasElement);
+    await expect(card.getByRole("status")).toHaveTextContent("Downloading 212 of 717 MB…");
+    await expect(within(canvasElement).getByRole("textbox")).toBeEnabled();
+    await userEvent.click(card.getByRole("button", { name: "Cancel" }));
+    await expect(args.dictation?.install?.onCancel).toHaveBeenCalledOnce();
+  },
+};
+
+/** The card shows “Dictation is ready.” for 3s before it closes. */
+export const DictationReady: Story = {
+  args: { dictation: installing({ kind: "ended", end: { kind: "installed" } }) },
+  play: async ({ canvasElement }) => {
+    const card = installCard(canvasElement);
+    await expect(card.getByText("Dictation is ready.")).toBeVisible();
+    await expect(card.queryByRole("button")).toBeNull();
+  },
+};
+
+/** The download failed verification. Select Try again to restart the install. */
+export const DictationInstallFailed: Story = {
+  args: {
+    dictation: installing({ kind: "ended", end: { kind: "failed", reason: "integrity" } }),
+  },
+  play: async ({ canvasElement }) => {
+    const card = installCard(canvasElement);
+    await expect(card.getByText("Download failed verification.")).toBeVisible();
+    await expect(card.getByRole("button", { name: "Try again" })).toBeVisible();
+  },
+};
+
+/** After you cancel, the card stays open so you can select Install again. */
+export const DictationInstallCanceled: Story = {
+  args: { dictation: installing({ kind: "ended", end: { kind: "canceled" } }) },
+  play: async ({ canvasElement }) => {
+    const card = installCard(canvasElement);
+    await expect(card.getByText("Installation canceled.")).toBeVisible();
+    await expect(card.getByRole("button", { name: "Install" })).toBeVisible();
+  },
+};
+
+/** Dictate sits to the left of Send. With the model installed, it starts dictation. */
 export const DictateButton: Story = {
   args: { dictation: dictationIn({}) },
   play: async ({ canvasElement, args }) => {
@@ -691,6 +799,7 @@ function BoxWithDictation({
         start: () => void dictation.start(),
         finish: () => dictation.stop(),
         discard: () => dictation.cancel(),
+        install: null,
       }}
     />
   );

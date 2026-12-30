@@ -3,13 +3,14 @@
 // Other messages run `reply`.
 //
 // `bun fake-agent-service.ts <home> <state folder> [--clock=<time>] [--install-from=<registry>,<npm>]
-// [--fake-install] [--fake-speech]`
+// [--fake-install] [--fake-speech] [--fake-speech-install]`
 //
 // `--clock` sets the start time. Each read advances the clock by 1s so runs are repeatable.
 // `--install-from` also offers `claude-code` from the test's ACP Registry and npm servers.
 // `--fake-install` starts both servers locally and offers only Claude Code, with the fake agent
 // as its adapter. No agent is installed at first. The download takes 1s so each step shows.
 // `--fake-speech` supplies an installed speech model that always returns "Dictated words."
+// `--fake-speech-install` offers the same model for download from local servers.
 //
 // The service writes "ready" to stdout once it answers on its socket and stops cleanly on
 // SIGTERM or SIGINT.
@@ -27,6 +28,7 @@ import {
   bundledFakeAgent,
   fakeAdapterPackage,
   fakeAgentCommand,
+  fakeRuntimePackages,
   packPackage,
   standInSpeechProgram,
   startFakeServers,
@@ -120,7 +122,18 @@ const fake: ChatsServiceAgent = {
   }),
 };
 
-const fakeSpeech = flags.includes("--fake-speech") ? await startInstalledSpeech() : null;
+const fakeSpeech = flags.includes("--fake-speech")
+  ? await startInstalledSpeech()
+  : flags.includes("--fake-speech-install")
+    ? await startSpeechToInstall()
+    : null;
+
+/** Leave the model uninstalled so the journey can install it from the message box. */
+async function startSpeechToInstall() {
+  const speech = startFakeSpeech(await fakeRuntimePackages());
+  speech.delayMs = 700;
+  return speech;
+}
 
 /**
  * Chats checks for the model and runtime folders and reads the saved model choice.
@@ -147,6 +160,7 @@ const service = await startChatsService({
       detector: fakeSpeech.detector,
       runtime: fakeSpeech.runtime,
       platform: testPlatform,
+      npmRegistry: fakeSpeech.servers.npmUrl,
     },
     speechProcess: { program: [...standInSpeechProgram, "--says=Dictated words."] },
   }),

@@ -151,6 +151,14 @@ export const chatsDictationTest = base.extend<object, { nido: Nido }>({
   request: programRequest,
 });
 
+/** Each journey gets its own Home with a speech model ready to download from local servers. */
+export const chatsDictationInstallTest = base.extend<{ nido: Nido }>({
+  nido: [async ({}, use) => useChatsNido(["--fake-speech-install"], use), { timeout: 120_000 }],
+  baseURL: async ({ nido }, use) => use(nido.webUrl),
+  context: signedInContext,
+  request: programRequest,
+});
+
 /** A sample Home with the Chats service, started with `flags`, beside the API. */
 function useChatsNido(flags: string[], use: (nido: Nido) => Promise<void>): Promise<void> {
   return useSampleNido(async (dir, homePath) => {

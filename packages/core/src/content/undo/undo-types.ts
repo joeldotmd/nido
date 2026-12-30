@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidUuidv7 } from "../../utils/id.js";
+import { RecordedSenderSchema, type ChangeSender } from "../change-sender.js";
 import type { UndoResult, UndoStep } from "../content-contract.js";
 import {
   ChangeRunnerSchema,
@@ -81,6 +82,7 @@ export const UndoJournalSchema = z.object({
   schema: z.literal("nido.undo-transaction.v1"),
   id: IdSchema,
   authority: TransferAuthoritySchema,
+  sender: RecordedSenderSchema,
   /** The change it undoes. */
   undoes: IdSchema,
   startedAt: z.string().datetime(),
@@ -103,6 +105,7 @@ export const UndoRecordSchema = z.object({
   id: IdSchema,
   principal: z.literal("local-owner"),
   authority: TransferAuthoritySchema,
+  sender: RecordedSenderSchema,
   /** The change it undid. */
   undoes: IdSchema,
   startedAt: z.string().datetime(),
@@ -131,6 +134,7 @@ export type UndoChangeOptions = {
   authority: TransferAuthority;
   /** Undoing a move between Nests requires the Home's Nest list to locate the other Nest. */
   homePath?: string | null;
+  sender?: ChangeSender;
   now?: () => Date;
   /** Supply a fresh UUIDv7 when the caller needs the undo ID before the undo starts. */
   id?: string;

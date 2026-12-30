@@ -8,6 +8,7 @@ type MarkerObject = { [key: string]: MarkerValue };
 export type Marker = { name: string; values: Record<string, MarkerValue> };
 
 const MARKER_LINE = /^<!-- nido:([a-z]+)((?: .*)?) -->$/;
+const MARKER_KEY = / ([a-z][a-z-]*)=/y;
 const BARE_VALUE = /^[A-Za-z0-9._:+-]+$/;
 // A line that starts like a marker, with any number of backslashes before `nido:`.
 const MARKER_START = /^(\s*<!--\s*)(\\*nido:)/;
@@ -35,13 +36,15 @@ export function parseMarkerLine(line: string): Marker | null {
   const values: Record<string, MarkerValue> = {};
   let at = 0;
   while (at < rest.length) {
-    const key = /^ ([a-z][a-z-]*)=/.exec(rest.slice(at));
+    MARKER_KEY.lastIndex = at;
+    const key = MARKER_KEY.exec(rest);
     if (!key?.[1]) throw new Error(`The marker \`nido:${name}\` can't be read.`);
     at += key[0].length;
     const end = valueEnd(rest, at);
     const raw = rest.slice(at, end);
     const value: unknown = /^["[{]/.test(raw) ? JSON.parse(raw) : raw;
-    if (!isMarkerValue(value)) throw new Error(`The marker \`nido:${name}\` can't be read.`);
+    if (typeof value !== "string" && !isMarkerValue(value))
+      throw new Error(`The marker \`nido:${name}\` can't be read.`);
     values[key[1]] = value;
     at = end;
   }
@@ -88,6 +91,7 @@ export function escapeText(text: string): string {
 }
 
 export function unescapeText(text: string): string {
+  if (!text.includes("\\nido:")) return text;
   return text
     .split("\n")
     .map((line) => line.replace(ESCAPED_MARKER_START, "$1$2"))

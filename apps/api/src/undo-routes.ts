@@ -14,6 +14,7 @@ import {
   type UndoStep,
 } from "@nido/core";
 import type { FastifyInstance } from "fastify";
+import { askedBy } from "./change-sender.js";
 import type { KeptIdMaps } from "./kept-id-maps.js";
 import { createKeptUndos } from "./kept-undos.js";
 import { fromNestTop, sendError, thrownAnswer } from "./move-routes.js";
@@ -145,7 +146,7 @@ export async function registerUndoRoutes(
         const kept = undos.start(nest.id, id);
         void inTurn(async () => {
           const result = await undo(nest.rootPath, changeId, {
-            authority: "local-api",
+            ...askedBy(request),
             homePath,
             id,
             onMove: (moveId) => {

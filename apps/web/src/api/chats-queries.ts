@@ -1,4 +1,9 @@
-import type { AgentOptionsAnswer, AgentSummary } from "@nido/chats/contract";
+import type {
+  AgentOptionsAnswer,
+  AgentSummary,
+  SpeechAnswer,
+  SpeechModel,
+} from "@nido/chats/contract";
 import type { InstallableAgent } from "@nido/chats/screens";
 import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 import {
@@ -50,18 +55,24 @@ export function useChatAgents() {
   return useQuery(chatAgentsQuery);
 }
 
+export const speechKey = ["chats", "speech"] as const;
+
 /**
  * Another client can install or remove a speech model, so each chat checks the Home's
  * models again when it opens.
  */
 export function useSpeech() {
   return useQuery({
-    queryKey: ["chats", "speech"],
+    queryKey: speechKey,
     queryFn: ({ signal }) => apiGet("/v1/chats/speech", isSpeechAnswer, { signal }),
     retry: (failureCount, error) => !isChatsNotRunning(error) && retryQuietly(failureCount, error),
     staleTime: 0,
   });
 }
+
+/** The model in use, or the first one the Home offers if none is in use. */
+export const speechModel = ({ inUse, models }: SpeechAnswer): SpeechModel | null =>
+  models.find(({ id }) => id === inUse) ?? models[0] ?? null;
 
 /** Cache key for the models, effort levels, and recent choices available in a chat. */
 export const chatOptionsKey = (nestId: string, chatId: string) =>
