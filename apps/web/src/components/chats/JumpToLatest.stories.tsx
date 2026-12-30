@@ -1,6 +1,6 @@
 import { JumpToLatest } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 
@@ -62,4 +62,42 @@ export const LongStatus: Story = {
     status: { words: "Running a script with a very long name that has to be cut", since: ago(75) },
   },
   globals: { viewport: { value: "phone" } },
+};
+
+/** Show both extremes a chat can put behind the button, black and white. */
+const overBlackAndWhite: Story["decorators"] = (Story) => (
+  <div className="flex justify-center bg-[linear-gradient(to_right,black_50%,white_50%)] p-8">
+    <Story />
+  </div>
+);
+
+/** The glass button blurs the chat behind the status and timer. */
+export const Glass: Story = {
+  args: { status: { words: "Running tests", since: ago(12) } },
+  decorators: overBlackAndWhite,
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole("button");
+    const { backdropFilter, backgroundImage, color } = getComputedStyle(button);
+    await expect(backdropFilter).toBe("blur(10px)");
+    await expect(backgroundImage).toBe("none");
+    // The timer uses the full text color because the lighter gray is too faint on glass.
+    const timer = within(button).getByText(/^\d+s$/);
+    await expect(getComputedStyle(timer).color).toBe(color);
+  },
+};
+
+/** With Surface style set to Solid, nothing shows through the button. */
+export const Solid: Story = {
+  ...Glass,
+  globals: { surface: "solid" },
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole("button");
+    await waitFor(() => expect(getComputedStyle(button).backdropFilter).toBe("blur(0px)"));
+    const page = document.createElement("div");
+    page.style.backgroundColor = "var(--canvas)";
+    canvasElement.append(page);
+    const canvas = getComputedStyle(page).backgroundColor;
+    page.remove();
+    await expect(getComputedStyle(button).backgroundColor).toBe(canvas);
+  },
 };

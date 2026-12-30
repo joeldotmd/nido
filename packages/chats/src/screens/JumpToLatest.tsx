@@ -3,8 +3,8 @@ import type { ChatStatus } from "../client/status-words";
 import { type ActivityIndicator, ActivityMark, ElapsedTime } from "./StatusLine";
 
 /**
- * Paint the message box's fill over the chat surface so text can't show through.
- * A thin border and the card shadow keep the button distinct in every theme.
+ * Surface style makes the button glass or solid.
+ * A thin border and the card shadow keep it distinct in every theme.
  */
 export function JumpToLatest({
   status,
@@ -20,7 +20,7 @@ export function JumpToLatest({
       type="button"
       // Keyboard clicks have a click count of zero.
       onClick={(event) => onJump({ byKeyboard: event.detail === 0 })}
-      className="nido-motion-fast group text-ui-sm bg-canvas focus-visible:border-ring focus-visible:ring-ring border-border shadow-nido-card rounded-control flex h-(--control-height) max-w-[80%] min-w-0 items-center gap-2 border-(length:--control-border-width) bg-[linear-gradient(var(--field-fill),var(--field-fill))] bg-origin-border pr-2.5 pl-3.5 outline-none focus-visible:ring-(length:--focus-ring-width)"
+      className="nido-motion-fast nido-button-glass group text-ui-sm focus-visible:border-ring focus-visible:ring-ring border-border shadow-nido-card rounded-control flex h-(--control-height) max-w-[80%] min-w-0 items-center gap-2 border-(length:--control-border-width) pr-2.5 pl-3.5 outline-none focus-visible:ring-(length:--focus-ring-width)"
     >
       {status !== null ? (
         <>
@@ -29,7 +29,7 @@ export function JumpToLatest({
             {status.words}
           </span>
           {status.since !== null ? (
-            <span aria-hidden="true" className="text-muted-foreground flex shrink-0">
+            <span aria-hidden="true" className="flex shrink-0">
               <ElapsedTime since={status.since} held={status.held ?? false} />
             </span>
           ) : null}

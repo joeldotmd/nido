@@ -324,6 +324,19 @@
     background: var(--message-glass-solid, transparent);
   }
 
+  /* A button floating over a chat needs the stronger glass of a tall message box.
+     In the dark theme, the one-row glass leaves too little contrast for the text
+     over a white picture. When the glass tokens are initial, paint the field fill
+     over the page color so nothing shows through. */
+  .nido-button-glass {
+    background: var(
+      --message-glass-tall,
+      linear-gradient(var(--field-fill), var(--field-fill)) border-box,
+      var(--canvas)
+    );
+    backdrop-filter: blur(var(--message-glass-tall-blur));
+  }
+
   /* Paint the page color over the content to fade it behind the floating footer.
      use-floating-footer.ts sets the size of the fade. Don't mask the scrolling area.
      The browser redraws the mask on every frame while scrolling, which made long

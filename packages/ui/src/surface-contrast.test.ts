@@ -166,7 +166,7 @@ describe("the glass message box", () => {
     const typed = token("--foreground", rules);
 
     for (const [name, backdrop] of Object.entries(backdrops)) {
-      it(`keeps a draft at 4.5:1 over ${name} in the ${theme} theme`, () => {
+      it(`keeps draft text and Latest message button text at or above 4.5:1 over ${name} in the ${theme} theme`, () => {
         const box = over(token("--message-glass-tall", rules), backdrop);
         expect(contrast(typed, box)).toBeGreaterThanOrEqual(4.5);
       });
