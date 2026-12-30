@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { MessageFile } from "../../contract";
@@ -39,6 +40,12 @@ function copyOf({ head, turns }: Transcript): Transcript {
 
 const filesOf = ({ rows }: TranscriptTurn): readonly MessageFile[] =>
   rows.flatMap((row) => (row.kind === "message" ? (row.files ?? []) : []));
+
+/** Hash the transcript body because Core adds fields to the front matter. */
+const bodyHash = (text: string) =>
+  createHash("sha256")
+    .update(text.slice(text.indexOf("\n---\n") + 1))
+    .digest("hex");
 
 /** Turns from the transcript in the Nest, keyed by turn ID. */
 type TurnsOnDisk = ReadonlyMap<string, TranscriptTurn>;
@@ -84,8 +91,10 @@ export class TranscriptFile {
   #writes: Promise<unknown> = Promise.resolve();
   /** The write that hasn't started yet. */
   #waiting: Promise<void> | null = null;
-  /** Cached Markdown for the first `turns` turns. Only a moved file can still change them. */
+  /** Cached Markdown for the first `turns` turns. Only attachment links can still change. */
   #ended = { turns: 0, text: "" };
+  /** Hash of the last body on disk whose paths are in `#transcript`. */
+  #knownBody: string | null = null;
 
   constructor(
     private readonly host: Pick<ChatsHost, "nestFolder" | "writeTranscript">,
@@ -107,6 +116,9 @@ export class TranscriptFile {
    * Read the new paths so the open chat can still find the files.
    */
   followFiles(): Promise<void> {
+    // If the chat has no attachments, opening it or loading older messages
+    // doesn't need to wait for transcript writes.
+    if (!this.#hasFiles()) return Promise.resolve();
     return this.#inOrder(async () => {
       this.#take(await this.#turnsOnDisk());
     });
@@ -204,9 +216,12 @@ export class TranscriptFile {
     if (this.#waiting) return this.#waiting;
     const write = this.#inOrder(async () => {
       // Writing paths from memory could restore old links if files moved since the last write.
+      // A move between this read and the write is still lost because the write restores the old link.
       this.#take(await this.#turnsOnDisk());
       this.#waiting = null;
-      await this.host.writeTranscript(this.nestId, this.path, this.#text());
+      const text = this.#text();
+      await this.host.writeTranscript(this.nestId, this.path, text);
+      if (this.#hasFiles()) this.#knownBody = bodyHash(text);
     });
     this.#waiting = write;
     return write;
@@ -225,22 +240,26 @@ export class TranscriptFile {
       const latest = withPaths(turn, onDisk);
       if (latest === turn) return;
       turns[at] = latest;
-      // The cached Markdown still has the old link.
+      // If this turn is cached, its Markdown still points to the attachment's old path.
       if (at < this.#ended.turns) this.#ended = { turns: 0, text: "" };
     });
   }
 
-  /** Returns an empty map if no message has a file path or the transcript can't be read. */
+  #hasFiles(): boolean {
+    return this.#transcript.turns.some((turn) => filesOf(turn).some(({ path }) => path !== null));
+  }
+
+  /** An empty map leaves the file paths in memory unchanged. */
   async #turnsOnDisk(): Promise<TurnsOnDisk> {
-    if (!this.#transcript.turns.some((turn) => filesOf(turn).some(({ path }) => path !== null))) {
-      return new Map();
-    }
+    if (!this.#hasFiles()) return new Map();
     try {
       const nest = await this.host.nestFolder(this.nestId);
       const text = await readFile(path.join(nest, ...this.path.split("/")), "utf8");
-      return new Map(
-        (await readTranscriptInPieces(text)).turns.map((turn) => [turn.record.id, turn]),
-      );
+      const body = bodyHash(text);
+      if (body === this.#knownBody) return new Map();
+      const { turns } = await readTranscriptInPieces(text);
+      this.#knownBody = body;
+      return new Map(turns.map((turn) => [turn.record.id, turn]));
     } catch {
       return new Map();
     }

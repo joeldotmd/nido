@@ -30,7 +30,10 @@ export function joinedText(head: Transcript["head"], turnTexts: readonly string[
   return `${[...blocks, ...turnTexts].join(turnGap)}\n`;
 }
 
-/** Markdown for one turn, without a trailing separator. File links start from `folder`. */
+/**
+ * Markdown for one turn, without a trailing separator.
+ * File links are relative to `folder`, the transcript's folder.
+ */
 export const turnText = (turn: TranscriptTurn, folder: string): string =>
   turnBlocks(turn, folder).join(turnGap);
 

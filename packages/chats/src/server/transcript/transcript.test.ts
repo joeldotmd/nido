@@ -562,6 +562,26 @@ describe("TranscriptFile", () => {
     expect(texts[2]).toBe(transcriptText(file.transcript));
   });
 
+  test("followFiles resolves without waiting for a write when the chat has no attachments", async () => {
+    const answer = Promise.withResolvers<void>();
+    const host = {
+      nestFolder: async () => "/no-nest",
+      writeTranscript: async () => {
+        await answer.promise;
+        return { id: "01a1f775-1bb9-7115-bdc5-781648b990a1", created: false };
+      },
+    };
+    const file = new TranscriptFile(host, "nest-1", { head, turns: [finished] });
+    const record = { ...running, id: turnId(4) };
+    const begun = file.begin({ record, agentName: "Codex", message: "Go" });
+    let checked = false;
+    void file.followFiles().then(() => (checked = true));
+    await Bun.sleep(0);
+    expect(checked).toBe(true);
+    answer.resolve();
+    await begun;
+  });
+
   test("gives a copy that later writes don't change, and shares the turns that ended", async () => {
     const { file } = writer();
     await file.begin({ record: running, agentName: "Claude Code", message: "Why?" });

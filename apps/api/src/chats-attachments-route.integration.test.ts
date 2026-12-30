@@ -116,19 +116,31 @@ describe("attaching a file", () => {
     const created = await post("threads", chat([file.id]));
     expect(created).toMatchObject({ status: 200, body: { thread: { title: "loop.png" } } });
     const { id } = NewThreadAnswerSchema.parse(created.body).thread;
-    let files: MessageFile[] | undefined;
-    for (const until = Date.now() + 4_000; !files && Date.now() < until; await Bun.sleep(20)) {
-      const timeline = await fetch(`${nestUrl}/chats/threads/${id}/timeline`);
-      const { items } = TimelineWindowSchema.parse(await timeline.json());
-      files = items.flatMap((item) => (item.kind === "message" ? (item.files ?? []) : []));
-      if (files.length === 0) files = undefined;
-    }
-    const path = files?.[0]?.path ?? "";
+    const saved = async (count: number) => {
+      let files: MessageFile[] = [];
+      const until = Date.now() + 4_000;
+      while (files.length < count && Date.now() < until) {
+        await Bun.sleep(20);
+        const timeline = await fetch(`${nestUrl}/chats/threads/${id}/timeline`);
+        const { items } = TimelineWindowSchema.parse(await timeline.json());
+        files = items.flatMap((item) => (item.kind === "message" ? (item.files ?? []) : []));
+      }
+      return files;
+    };
+    const files = await saved(1);
+    const path = files[0]?.path ?? "";
     expect(files).toEqual([{ name: "loop.png", kind: "png", size: png.length, path }]);
     expect(path).toEndWith(`/${id}/attachments/loop.png`);
     const raw = await fetch(`${nestUrl}/raw?${new URLSearchParams({ path })}`);
     expect(raw.headers.get("content-type")).toBe("image/png");
     expect(Buffer.compare(Buffer.from(await raw.arrayBuffer()), png)).toBe(0);
+
+    const later = AttachmentSchema.parse((await upload("notes.txt", "x")).body);
+    const { message } = chat([later.id]);
+    expect((await post(`threads/${id}/messages`, message)).status).toBe(200);
+    const after = await saved(2);
+    expect(after.map(({ name }) => name)).toEqual(["notes.txt", "loop.png"]);
+    expect(after[0]?.path).toEndWith(`/${id}/attachments/notes.txt`);
   });
 
   test("keeps every byte of the largest file", async () => {

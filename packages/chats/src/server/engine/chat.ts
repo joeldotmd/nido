@@ -904,7 +904,7 @@ export class Chat {
       ...(retryOf === undefined ? {} : { retryOf }),
     };
 
-    // Save files before the checkpoint so they don't count as changes by the agent.
+    // Checkpoints always exclude the Nest's chats folder, including attachments.
     const files =
       retryOf === undefined
         ? await this.#saveFiles(message)

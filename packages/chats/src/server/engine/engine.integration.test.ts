@@ -2371,6 +2371,17 @@ describe("a message with files", () => {
     expect(await waitingUploads()).toEqual([]);
   });
 
+  test("excludes attachments from the agent's changes when the chat folder contains the Nest", async () => {
+    folder = root;
+    const { chat } = await openChat("reply");
+    const { ended } = await sendFiles(chat, "Read it", [await upload("notes.txt", "kept")]);
+    const record = await within(ended);
+    expect(record.status).toBe("finished");
+    expect(await readdir(path.join(nest, attachments))).toEqual(["notes.txt"]);
+    expect(record.checkpointAfter).toMatch(/^[0-9a-f]{40}$/);
+    expect(record.files.filter(({ path }) => path.endsWith("notes.txt"))).toEqual([]);
+  });
+
   test("takes ten files, also with one name, and refuses an eleventh", async () => {
     const { chat } = await openChat("reply");
     const files = [];
