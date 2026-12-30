@@ -2,6 +2,7 @@ export type {
   ActionContext,
   ActionTurn,
   KeptLists,
+  ManyTurnsContext,
   NestActionContext,
   WritingContext,
 } from "./context.js";
@@ -13,7 +14,12 @@ export {
   createProjectAction,
   pageFromFileAction,
 } from "./create-actions.js";
-export { deletePreviewAction } from "./delete-actions.js";
+export {
+  deleteAction,
+  deletePreviewAction,
+  trashDeleteAction,
+  trashEmptyAction,
+} from "./delete-actions.js";
 export {
   ActionInputError,
   runAction,

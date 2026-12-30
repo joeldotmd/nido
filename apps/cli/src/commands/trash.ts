@@ -2,12 +2,12 @@ import { resolve } from "node:path";
 import * as prompt from "@clack/prompts";
 import {
   describeEmptyTrash,
-  emptyTrash,
   emptyTrashText,
   findNidoNestRoot,
   restoreNameTakenText,
   runAction,
   trashAddAction,
+  trashEmptyAction,
   TrashError,
   trashEmptyText,
   trashListAction,
@@ -355,12 +355,11 @@ export async function runTrashEmpty(
       deps,
     );
     if (answer !== "yes") return answer === "no";
-    const { deleted, stopped } = await emptyTrash(nestRoot, {
-      authority: "local-interactive",
-      confirmed: true,
-      entryIds,
-      show,
-    });
+    const { deleted, stopped } = await runAction(
+      trashEmptyAction,
+      { entryIds, show },
+      { folder: nestRoot, nestRoot, authority: "local-interactive", confirmed: true, inTurn },
+    );
     if (stopped) return printFailure(stopped, deps);
     if (deleted === 0) deps.print(trashEmptyText(show).title);
     else deps.print(`Deleted ${deleted} ${deleted === 1 ? "item" : "items"} from the trash`);

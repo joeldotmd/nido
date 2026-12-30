@@ -1,12 +1,28 @@
 import { z } from "zod";
 import type { DeletePreview } from "../content/content-contract.js";
 import {
+  deleteItem,
+  deleteTrashEntry,
   describeDelete,
   describeTrashedDelete,
   describeTrashedDeleteAt,
+  emptyTrash,
 } from "../content/trash-delete.js";
-import type { NestActionContext } from "./context.js";
+import { TRASH_SHOWS } from "../content/trash-shows.js";
+import {
+  TrashError,
+  type DeleteItemResult,
+  type DeleteTrashEntryResult,
+  type EmptyTrashResult,
+} from "../content/trash-types.js";
+import {
+  currentPath,
+  type ManyTurnsContext,
+  type NestActionContext,
+  type WritingContext,
+} from "./context.js";
 import { actionFacts, defineAction } from "./define-action.js";
+import { defineManyTurnsAction, defineWritingAction } from "./define-writing-action.js";
 import { ItemSummarySchema } from "./item-schemas.js";
 import { pathForCore, type TrashContext } from "./trash-actions.js";
 
@@ -54,5 +70,82 @@ export const deletePreviewAction = defineAction(
       return describeTrashedDeleteAt(nestRoot, trashedPath, { typedPath });
     }
     return describeDelete(nestRoot, pathForCore({ nestRoot, typedPath }, path), { typedPath });
+  },
+);
+
+type DeleteContext = TrashContext & {
+  /**
+   * Only the client can set this after a person confirms. An agent could confirm for the
+   * person if the action accepted it as input. Core refuses to delete unless this is `true`.
+   */
+  confirmed: boolean | undefined;
+};
+
+export const deleteAction = defineWritingAction(
+  actionFacts("delete"),
+  {
+    input: z.strictObject({ path: z.string() }),
+    output: z.strictObject({
+      path: z.string(),
+      kind: ItemSummarySchema.shape.kind,
+      items: z.number().nullable(),
+    }) satisfies z.ZodType<DeleteItemResult>,
+  },
+  async ({ path }, context: DeleteContext & WritingContext<DeleteItemResult>) => {
+    const { nestRoot, authority, sender, typedPath, confirmed } = context;
+    const options = { authority, sender, typedPath, confirmed };
+    return deleteItem(nestRoot, pathForCore(context, currentPath(context, path)), options);
+  },
+  ({ path }, context) => [currentPath(context, path)],
+);
+
+export const trashDeleteAction = defineWritingAction(
+  actionFacts("trash delete"),
+  {
+    input: z.strictObject({ entryId: z.string() }),
+    output: z.strictObject({
+      entryId: z.string(),
+      path: z.string(),
+      name: z.string(),
+      kind: ItemSummarySchema.shape.kind,
+    }) satisfies z.ZodType<DeleteTrashEntryResult>,
+  },
+  async ({ entryId }, context: DeleteContext & WritingContext<DeleteTrashEntryResult>) => {
+    const { nestRoot, authority, sender, typedPath, confirmed } = context;
+    return deleteTrashEntry(nestRoot, entryId, { authority, sender, typedPath, confirmed });
+  },
+  // Deleting a page can finish an interrupted undo of a block move. That writes to other
+  // pages in the Nest, so deletion needs an exclusive turn. The path list is empty because
+  // uploads can't go into an item in the trash.
+  () => [],
+);
+
+export const trashEmptyAction = defineManyTurnsAction(
+  actionFacts("trash empty"),
+  {
+    input: z.strictObject({
+      /** Delete only the entries the person was asked to confirm. */
+      entryIds: z.array(z.string()),
+      /** Delete only entries that `trash list` shows with this filter. */
+      show: z.enum(TRASH_SHOWS).optional(),
+    }),
+    output: z.strictObject({
+      deleted: z.number(),
+      /** Why the action stopped, or `null` if it finished. */
+      stopped: z.instanceof(TrashError).nullable(),
+    }) satisfies z.ZodType<EmptyTrashResult>,
+  },
+  async ({ entryIds, show }, context: DeleteContext & ManyTurnsContext) => {
+    const { nestRoot, authority, sender, confirmed, inTurn } = context;
+    return emptyTrash(nestRoot, {
+      authority,
+      sender,
+      confirmed,
+      entryIds,
+      show,
+      // Give each entry its own turn so saves can run between deletions.
+      // When emptying all the trash, take one more turn for cleanup.
+      inTurn: (task) => inTurn({ kind: "alone", paths: () => [] }, task),
+    });
   },
 );

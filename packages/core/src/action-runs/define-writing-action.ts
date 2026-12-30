@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { ActionFacts } from "../actions/index.js";
-import type { WritingContext } from "./context.js";
+import type { ManyTurnsContext, WritingContext } from "./context.js";
 import { defineAction, type Action } from "./define-action.js";
 
 /**
@@ -22,7 +22,7 @@ export function defineWritingAction<
   run: Action<Input, Output, Context>["run"],
   paths?: (input: z.output<Input>, context: Context) => readonly string[] | undefined,
 ): Action<Input, Output, Context> {
-  if (!facts.turn || (facts.turn === "alone") !== (paths !== undefined)) {
+  if (facts.turn !== (paths ? "alone" : "together")) {
     throw new Error(
       `"${facts.name}" needs a turn. Pass paths for "alone" and omit them for "together".`,
     );
@@ -50,4 +50,25 @@ export function defineWritingAction<
       },
     );
   });
+}
+
+/**
+ * Use a separate turn for each independent step when one `alone` turn would block saves
+ * for too long. In `run`, await each call to `context.inTurn` before starting the next step.
+ */
+export function defineManyTurnsAction<
+  Input extends z.ZodType,
+  Output extends z.ZodType,
+  Context extends ManyTurnsContext,
+>(
+  facts: ActionFacts,
+  schemas: { input: Input; output: Output },
+  run: Action<Input, Output, Context>["run"],
+): Action<Input, Output, Context> {
+  if (facts.turn !== "steps") {
+    throw new Error(
+      `Set turn to "steps" for "${facts.name}". For a single turn, use defineWritingAction.`,
+    );
+  }
+  return defineAction(facts, schemas, run);
 }

@@ -24,7 +24,7 @@ export const TRASH_ACTIONS = [
   { name: "trash show", ...TRASHES, rights: ["read", "delete"], runsIn: "main", changes: false },
   { name: "trash restore", ...TRASHES, rights: ["create"], turn: "alone" },
   { name: "delete preview", ...TRASHES, feature: "delete", changes: false },
-  { name: "delete", ...DELETES },
-  { name: "trash delete", ...DELETES, runsIn: "main" },
-  { name: "trash empty", ...DELETES, runsIn: "main" },
+  { name: "delete", ...DELETES, turn: "alone" },
+  { name: "trash delete", ...DELETES, runsIn: "main", turn: "alone" },
+  { name: "trash empty", ...DELETES, runsIn: "main", turn: "steps" },
 ] as const satisfies readonly ActionFacts[];

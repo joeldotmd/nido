@@ -23,9 +23,10 @@ export type ActionFacts = {
   changes: boolean;
   /**
    * In the same Nest, `together` changes can run concurrently. An `alone` change waits for
-   * all of them to finish. Omit `turn` for read-only actions.
+   * all of them to finish. A `steps` action takes one turn at a time so other changes
+   * can run between steps. Omit `turn` for read-only actions.
    */
-  turn?: "together" | "alone";
+  turn?: "together" | "alone" | "steps";
   /** An agent may start this action. A person must approve it each time. */
   asksPerson?: string;
   /** Only a person may do this. No one can grant an agent permission to do it. */

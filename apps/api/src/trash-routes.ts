@@ -1,12 +1,12 @@
 import {
-  deleteItem,
-  deleteTrashEntry,
+  deleteAction,
   deletePreviewAction,
-  emptyTrash,
   ifNameTaken,
   runAction,
   TRASH_SHOWS,
   trashAddAction,
+  trashDeleteAction,
+  trashEmptyAction,
   TrashError,
   trashListAction,
   trashRestoreAction,
@@ -28,7 +28,6 @@ import type { KeptIdMaps } from "./kept-id-maps.js";
 import { NestQueue } from "./nest-queue.js";
 import { unsureUnlessNothing } from "./path-changes.js";
 import {
-  hintFor,
   MOVE_COUNT_HEADER,
   PathLog,
   seenProperty,
@@ -365,29 +364,17 @@ export async function registerTrashRoutes(
         request.params.nestId,
         reply,
         async (nest): Promise<{ status: "deleted"; nestId: string } & DeleteItemResult> => {
-          const { value: result, label } = await moves.run(
-            nest.id,
-            () => {
-              const path = counts.follow(nest.id, request.body.path, request.body.seen);
-              return counts.during(
-                nest.id,
-                () =>
-                  deleteItem(nest.rootPath, path, {
-                    ...askedBy(request),
-                    confirmed: request.body.confirmed,
-                  }),
-                {
-                  // The item and what it held are gone, or part of it when the delete stops part
-                  // of the way: drop what's kept about them either way.
-                  after: () => idMaps.forget(nest.id),
-                  changes: () => [{ kind: "gone", paths: [path] }],
-                  failed: unsureUnlessNothing(path),
-                },
-              );
+          const { path, confirmed } = request.body;
+          const result = await runAction(
+            deleteAction,
+            { path },
+            {
+              ...askedBy(request),
+              ...nestFolder(nest),
+              ...leaving(nest, request.body, reply),
+              confirmed,
             },
-            hintFor(counts, nest.id, request.body.path, request.body.seen),
           );
-          reply.header(MOVE_COUNT_HEADER, label);
           return { status: "deleted", nestId: nest.id, ...result };
         },
       ),
@@ -409,16 +396,15 @@ export async function registerTrashRoutes(
         async (
           nest,
         ): Promise<{ status: "deleted"; nestId: string; entryId: string; path: string }> => {
-          // Deleting a page can finish an interrupted undo of a block move.
-          // The undo writes to other pages in the Nest.
-          const { entryId, path } = await moves.run(
-            nest.id,
-            () =>
-              deleteTrashEntry(nest.rootPath, request.params.entryId, {
-                ...askedBy(request),
-                confirmed: request.body.confirmed,
-              }),
-            [],
+          const { entryId, path } = await runAction(
+            trashDeleteAction,
+            { entryId: request.params.entryId },
+            {
+              ...askedBy(request),
+              ...nestFolder(nest),
+              confirmed: request.body.confirmed,
+              inTurn: (turn, task) => takeTurn(moves, nest.id, turn, task),
+            },
           );
           return { status: "deleted", nestId: nest.id, entryId, path };
         },
@@ -439,14 +425,16 @@ export async function registerTrashRoutes(
     },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const { deleted, stopped } = await emptyTrash(nest.rootPath, {
-          ...askedBy(request),
-          confirmed: request.body.confirmed,
-          entryIds: request.body.entryIds ?? [],
-          show: request.query.show,
-          // Give each entry its own turn so saves can run between removals.
-          inTurn: (task) => moves.run(nest.id, task, []),
-        });
+        const { deleted, stopped } = await runAction(
+          trashEmptyAction,
+          { entryIds: request.body.entryIds ?? [], show: request.query.show },
+          {
+            ...askedBy(request),
+            ...nestFolder(nest),
+            confirmed: request.body.confirmed,
+            inTurn: (turn, task) => takeTurn(moves, nest.id, turn, task),
+          },
+        );
         if (stopped === null) return { status: "emptied", nestId: nest.id, deleted };
         // Stopped part of the way: the error, with how many went before it.
         const { status, body } = errorReply(stopped);
