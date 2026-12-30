@@ -1,6 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { Writable } from "node:stream";
 import { resultsOutput } from "./results-output.js";
+import { configureCliColor } from "./style.js";
+
+// Another test file in this process can leave colors on.
+beforeEach(() => {
+  configureCliColor("never");
+});
 
 function failingOutput(code: string) {
   const errors: string[] = [];
@@ -32,8 +38,7 @@ describe("resultsOutput", () => {
     results.print("two");
     await Bun.sleep(5);
     results.print("three");
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toEndWith(message);
+    expect(errors).toEqual([message]);
     expect(exitCodes).toEqual([1]);
     expect(results.closed.aborted).toBe(true);
     expect(writes()).toBeLessThan(3);
