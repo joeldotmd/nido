@@ -737,11 +737,13 @@ describe("changing one view", () => {
           kind: "view",
           name: "Board",
           message: "The view Board groups by `due`, which isn't a status or single choice field.",
+          viewOpens: true,
         },
         {
           kind: "view",
           name: "Board",
           message: "The view Board shows `owner`, which the Collection doesn't have.",
+          viewOpens: true,
         },
       ],
     });
@@ -977,6 +979,73 @@ describe("a Collection's field", () => {
       }
       expect(written[0]).toBe(written[1]!);
     }
+  });
+
+  describe("used in multiple view settings", () => {
+    const EVERYWHERE = `---
+nido:
+  schema: nido.page.v1
+  id: 0194f1a2-6b10-7aa2-8c44-1f0e9d2b7c55
+  collection:
+    fields:
+      stage: {type: status, choices: [{name: Open, group: to-do}, {name: Shut, group: done}]}
+      starts: {type: date}
+      ends: {type: date}
+      period: {type: date-range}
+    views:
+      - name: Board
+        layout: board
+        filter:
+          all:
+            - {field: stage, not-in-group: done}
+            - {field: starts, is: this-week}
+            - any: [{field: ends, is: today}, {field: period, is: overdue}, {field: stage, is: Open}]
+        sort: [{field: stage}, {field: starts, order: descending}, {field: ends}, {field: period}]
+        group: stage
+        hidden-groups: [Shut, null]
+        show: [period, ends, starts, stage]
+      - name: Month
+        layout: calendar
+        date: starts
+      - {name: Weeks, layout: calendar, date: period, filter: {any: [{field: stage, is: Shut}]}}
+      - name: Plan
+        layout: timeline
+        dates: [starts, ends]
+      - {name: Periods, layout: timeline, dates: [period]}
+---
+`;
+    const NAMES = ["stage", "starts", "ends", "period"];
+    const changed = async (made: PageFieldChange) => {
+      await write("Tasks/page.md", EVERYWHERE);
+      expect(await change({ kind: "field", change: made })).toMatchObject({ status: "saved" });
+      const text = await read("Tasks/page.md");
+      const collection = collectionOf(text);
+      expect(collection?.issues).toEqual([]);
+      return { text, views: collection?.views ?? [] };
+    };
+
+    test.each(NAMES)("renaming %s updates every reference in every view", async (name) => {
+      const { text } = await changed({ kind: "rename", name, to: "other" });
+      expect(text).toBe(EVERYWHERE.replaceAll(new RegExp(`\\b${name}\\b`, "gu"), "other"));
+    });
+
+    test.each(NAMES)(
+      "deleting %s removes all references and preserves unrelated settings",
+      async (name) => {
+        const before = collectionOf(EVERYWHERE)?.views ?? [];
+        const { text, views } = await changed({ kind: "remove", name });
+        expect(text).not.toMatch(new RegExp(`\\b${name}\\b`, "u"));
+        expect(views.map((view) => view.name)).toEqual(before.map((view) => view.name));
+        const [board, , , plan] = views;
+        const left = NAMES.filter((each) => each !== name);
+        expect(board?.sort.map((sort) => sort.field)).toEqual(left);
+        expect(board?.show).toEqual(left.toReversed());
+        expect(board?.group).toBe(name === "stage" ? null : "stage");
+        expect(board?.hiddenGroups).toEqual(name === "stage" ? undefined : ["Shut", null]);
+        const needsPair = name === "starts" || name === "ends";
+        expect(plan?.dates).toEqual(needsPair ? undefined : ["starts", "ends"]);
+      },
+    );
   });
 
   test("isn't given a name that can't be a field's, or one that another has", async () => {
