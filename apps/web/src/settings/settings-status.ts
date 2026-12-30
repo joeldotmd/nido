@@ -47,7 +47,7 @@ export function settingsStatusMessage(status: SettingsStatus): string | null {
     case "connecting":
       return null;
     case "offline":
-      return "The server couldn’t be reached.";
+      return "Unable to connect to the server.";
     case "broken-file": {
       // Core's issue messages end with a period and never name the Home's path.
       if (!status.problem) {

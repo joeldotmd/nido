@@ -145,7 +145,7 @@ export const NoNewCode: Story = {
     await expectErrorBelowButton(
       () => dialog.findByRole("button", { name: "Get a new code" }),
       () => dialog.findByRole("alert"),
-      "The server couldn’t be reached.",
+      "Unable to connect to the server.",
     );
     await expect(dialog.getByText("Code expired")).toBeVisible();
   },
@@ -155,7 +155,7 @@ export const NoAnswer: Story = {
   parameters: { demoHandlers: [http.post("/v1/devices/codes", () => HttpResponse.error())] },
   play: async ({ canvasElement }) => {
     const dialog = await openDialog(canvasElement);
-    await waitFor(() => expect(dialog.getByText("The server couldn’t be reached.")).toBeVisible());
+    await waitFor(() => expect(dialog.getByText("Unable to connect to the server.")).toBeVisible());
     await expect(dialog.getByRole("button", { name: "Get a new code" })).toBeEnabled();
   },
 };

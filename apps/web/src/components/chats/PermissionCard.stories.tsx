@@ -104,13 +104,13 @@ export const WithText: Story = {
 export const Failed: Story = {
   args: {
     onAnswer: fn(async () => {
-      throw new Error("The server couldn’t be reached.");
+      throw new Error("Unable to connect to the server.");
     }),
   },
   play: async ({ canvasElement }) => {
     await userEvent.click(button(canvasElement, "Allow once"));
     const alert = await within(canvasElement).findByRole("alert");
-    await expect(alert.textContent).toBe("The server couldn’t be reached.");
+    await expect(alert.textContent).toBe("Unable to connect to the server.");
     await waitFor(() => expect(button(canvasElement, "Allow once")).toBeEnabled());
   },
 };

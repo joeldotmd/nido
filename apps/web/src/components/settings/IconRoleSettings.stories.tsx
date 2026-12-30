@@ -304,7 +304,7 @@ export const Offline: Story = {
     await expect(canvas.getByRole("button", { name: "Reset Home destination" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Change Search" })).toBeDisabled();
     await expect(canvas.getByRole("group", { name: "Icons" })).toHaveAccessibleDescription(
-      "The server couldn’t be reached.",
+      "Unable to connect to the server.",
     );
   },
 };
@@ -319,7 +319,7 @@ export const ResetFails: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Reset Home destination" }));
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "The server couldn’t be reached. Your change may not have been saved.",
+        "Unable to connect to the server. Your change may not have been saved.",
       ),
     );
     await expect(canvas.getByRole("button", { name: "Reset Home destination" })).toBeEnabled();
