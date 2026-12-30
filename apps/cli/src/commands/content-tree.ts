@@ -12,6 +12,7 @@ import {
 } from "./content-format.js";
 import { contentView, warnOnStderr, type ContentView, type ViewFlags } from "./content-view.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger } from "../ui/style.js";
 
 export type ContentTreeCliOptions = {
@@ -136,7 +137,7 @@ export async function contentTree(
     inputPath,
     {
       rootPath,
-      print: (line) => console.log(line),
+      print: resultsOutput(iconMode).print,
       printError: (line) => console.error(line),
       iconMode,
       view: () => contentView(rootPath, flags, process.env, warnOnStderr(iconMode)),

@@ -16,6 +16,7 @@ import {
   type PageFieldSaveOutcome,
 } from "@nido/core";
 import { relative, resolve, sep } from "node:path";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger, secondary, success, warning } from "../ui/style.js";
 import { relativeNestPath, requireNestRoot } from "./content-catalog.js";
 import { readErrorMessage, readErrorReason } from "./content-read.js";
@@ -373,7 +374,8 @@ const terminal = (): FieldsCommandDeps => ({
 });
 
 export async function contentFields(path: string): Promise<void> {
-  if (!(await runFieldsCommand(path, terminal()))) process.exitCode = 1;
+  if (!(await runFieldsCommand(path, { ...terminal(), print: resultsOutput().print })))
+    process.exitCode = 1;
 }
 
 export async function contentSet(path: string, name: string, values: string[]): Promise<void> {
