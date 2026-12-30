@@ -1,3 +1,4 @@
+import { footerSpace, roomAboveFooter } from "../nido/use-floating-footer";
 import { firstBelow } from "../nido/use-tab-scroll";
 
 /**
@@ -44,10 +45,11 @@ function createReadingPlace(scroller: HTMLElement) {
 
 /** Find elements at the midpoint, innermost first. Skip the chat column. */
 function elementsInMiddle(scroller: HTMLElement): Element[] {
-  const { top, height } = scroller.getBoundingClientRect();
-  const middle = top + height / 2;
+  // Measure halfway down the visible chat, which ends above the floating footer.
+  const middle = scroller.getBoundingClientRect().top + roomAboveFooter(scroller) / 2;
   const found: Element[] = [];
-  let inside: Element | undefined = scroller.lastElementChild ?? undefined;
+  const column = footerSpace(scroller)?.previousElementSibling ?? scroller.lastElementChild;
+  let inside: Element | undefined = column ?? undefined;
   while (inside) {
     const next = readRow(
       inside.children[firstBelow(inside.children, middle)] ?? inside.lastElementChild,
