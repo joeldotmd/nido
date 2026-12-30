@@ -1,11 +1,11 @@
 import { readdir, realpath, rm } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { basename, join, posix } from "node:path";
 import { writeTextAtomic } from "../../filesystem/atomic-write.js";
 import { fileErrorCode } from "../../filesystem/file-errors.js";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { takeProcessLock } from "../../filesystem/process-lock.js";
 import { readRegularFile } from "../../filesystem/regular-file.js";
-import { findNestRootById } from "../../nests/nest-details.js";
+import { findNestRootById, readNestIdAndName } from "../../nests/nest-details.js";
 import { createId, isValidUuidv7 } from "../../utils/id.js";
 import { ensureManagedDirectory } from "../catalog-state.js";
 import { claimChange, isChangeRunning, releaseChange } from "../change-runner.js";
@@ -20,7 +20,13 @@ import {
   UndoMoveStopped,
   type UndoContext,
 } from "./change-undo.js";
-import { changeToUndo, findUndoNests, nestRootIn, type UndoNests } from "./undo-nests.js";
+import {
+  changeToUndo,
+  findUndoNests,
+  movedBetween,
+  nestRootIn,
+  type UndoNests,
+} from "./undo-nests.js";
 import { undoText } from "./undo-text.js";
 import {
   UndoError,
@@ -313,7 +319,11 @@ async function journalNests(
   );
   const ownId = ids.find((id) => id !== undefined && id !== otherNest.id);
   if (!ownId) return null;
-  return { here: { id: ownId, rootPath: nestRoot }, other: { ...otherNest, rootPath } };
+  const own = await readNestIdAndName(nestRoot);
+  return {
+    here: { id: ownId, name: own?.name ?? basename(nestRoot), rootPath: nestRoot },
+    other: { ...otherNest, rootPath },
+  };
 }
 
 /**
@@ -365,13 +375,12 @@ async function recoverJournal(
       const moved = await finishMove(nestRootIn(context, action.toNestId), pending, journal);
       journal.pendingTransferId = null;
       if (moved) {
-        const { from, to, fromNestId, toNestId } = action;
         journal.done.push({
           action: "move",
           id: pending,
-          from,
-          to,
-          ...(fromNestId && toNestId && { fromNestId, toNestId }),
+          from: action.from,
+          to: action.to,
+          ...movedBetween(context, action),
         });
       }
       await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, id, journal);

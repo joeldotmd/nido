@@ -53,6 +53,8 @@ export const UndoStepSchema = z.discriminatedUnion("action", [
     to: z.string(),
     fromNestId: IdSchema.optional(),
     toNestId: IdSchema.optional(),
+    fromNestName: z.string().optional(),
+    toNestName: z.string().optional(),
   }),
   z.object({
     action: z.literal("trash"),

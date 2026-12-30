@@ -766,7 +766,7 @@ describe("undoing a move between Nests", () => {
       state: "failed",
       error: {
         code: "other-nest",
-        message: `Unable to move \`notes.md\` back from "two" because that Nest can't be found.`,
+        message: `Unable to move \`notes.md\` back from \`two\` because that Nest can't be found.`,
       },
     });
   });

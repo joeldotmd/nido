@@ -199,9 +199,14 @@ describe("nido undo", () => {
 
     const undone = run(root, printed.split(" "));
 
-    expect(undone[0]).toBe("Moved `pass.pdf` to `travel/pass.pdf`");
+    expect(undone[0]).toBe(
+      `Moved \`pass.pdf\` from \`${to.displayName}\` to \`travel/pass.pdf\` in \`${from.displayName}\``,
+    );
     expect(existsSync(pass)).toBe(true);
-    run(from.path, ["undo", idIn(undone[1])]);
+    const redone = run(from.path, ["undo", idIn(undone[1])]);
+    expect(redone[0]).toBe(
+      `Moved \`travel/pass.pdf\` from \`${from.displayName}\` to \`pass.pdf\` in \`${to.displayName}\``,
+    );
     expect(existsSync(pass)).toBe(false);
     expect(existsSync(join(to.path, "pass.pdf"))).toBe(true);
   }, 30_000);

@@ -127,6 +127,8 @@ describe("undoing a move between Nests", () => {
         to: "plans/Roadmap",
         fromNestId: WORK_ID,
         toNestId: PERSONAL_ID,
+        fromNestName: "Work",
+        toNestName: "Personal",
       },
     ]);
     expect(await text(personal, "index.md")).toBe("[Roadmap](plans/Roadmap/page.md)\n");
@@ -212,7 +214,7 @@ describe("undoing a move between Nests", () => {
     const id = await moveToWork();
     await write(personal, "plans/Roadmap", "taken\n");
     const taken = await refusal(undo(nestOf(from), id));
-    expect(taken.message).toBe("Unable to undo: “Roadmap” already exists in `plans`.");
+    expect(taken.message).toBe("Unable to undo: `plans/Roadmap` already exists in `Personal`.");
     expect(await text(personal, "plans/Roadmap")).toBe("taken\n");
     await rm(join(personal, "plans/Roadmap"));
     await expectInWork();
@@ -223,8 +225,8 @@ describe("undoing a move between Nests", () => {
     await expectInWork();
   });
 
-  const inWork = `Unable to move \`Q1 roadmap\` back to "Personal" because that Nest can't be found.`;
-  const inPersonal = `Unable to move \`Q1 roadmap\` back from "Work" because that Nest can't be found.`;
+  const inWork = `Unable to move \`Q1 roadmap\` back to \`Personal\` because that Nest can't be found.`;
+  const inPersonal = `Unable to move \`Q1 roadmap\` back from \`Work\` because that Nest can't be found.`;
 
   test("names the other Nest when it can't be found", async () => {
     const id = await moveToWork();
@@ -356,7 +358,7 @@ describe("recovering an undo between Nests", () => {
     await listNests(["personal"]);
 
     expect((await refusal(recover(personal, id))).message).toBe(
-      `Unable to move \`Q1 roadmap\` back from "Work" because that Nest can't be found.`,
+      `Unable to move \`Q1 roadmap\` back from \`Work\` because that Nest can't be found.`,
     );
 
     await listNests(["personal", "work"]);

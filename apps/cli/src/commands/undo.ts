@@ -28,7 +28,12 @@ export function recoverLine(id: string): string {
 
 /** What one step of an undo did, in the words the command that does it uses. */
 export function stepLine(step: UndoStep): string {
-  if (step.action === "move") return `Moved \`${step.from}\` to \`${step.to}\``;
+  if (step.action === "move") {
+    const { from, to, fromNestName, toNestName } = step;
+    if (!fromNestName || !toNestName) return `Moved \`${from}\` to \`${to}\``;
+    const place = from === to ? `\`${toNestName}\`` : `\`${to}\` in \`${toNestName}\``;
+    return `Moved \`${from}\` from \`${fromNestName}\` to ${place}`;
+  }
   if (step.action === "trash") return `Moved \`${step.path}\` to trash`;
   if (step.action === "retitle") return `Restored the title of \`${step.path}\``;
   return `Restored \`${step.path}\``;

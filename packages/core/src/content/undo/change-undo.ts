@@ -12,7 +12,7 @@ import { readPageTitleAndName, retitlePage, type RetitleRecord } from "../page-r
 import { listTransferTransactionIds, transferCanBeUndone } from "../transfer-state.js";
 import type { ContentTransferConflict, TransferAuthority } from "../transfer-types.js";
 import { findChange, type Change, type ChangeKind } from "./change-lookup.js";
-import { nestRootIn, type UndoNests } from "./undo-nests.js";
+import { movedBetween, nestRootIn, type UndoNests } from "./undo-nests.js";
 import { undoText } from "./undo-text.js";
 import { UndoError, type UndoAction, type UndoStep } from "./undo-types.js";
 
@@ -336,8 +336,14 @@ function refusal(error: unknown): UndoError {
   );
 }
 
-const conflictReason = (conflict: ContentTransferConflict) =>
-  conflict.code === "target-exists" ? restoreNameTakenText(conflict.path) : conflict.message;
+/** `toNest` is the name of the Nest a move between Nests goes to. */
+const nameTaken = (path: string, toNest: string | undefined) =>
+  toNest ? undoText.takenInNest(path, toNest) : undoText.refused(restoreNameTakenText(path));
+
+const conflictText = (conflict: ContentTransferConflict, toNest: string | undefined) =>
+  conflict.code === "target-exists"
+    ? nameTaken(conflict.path, toNest)
+    : undoText.refused(conflict.message);
 
 /** A move an undo ran that stopped: `transferId` finishes it, as `nido recover` does. */
 export class UndoMoveStopped extends UndoError {
@@ -419,10 +425,11 @@ async function move(
 ): Promise<UndoStep> {
   const source = absolute(nestRootIn(context, fromNestId), from);
   const targetRoot = nestRootIn(context, toNestId);
+  const between = movedBetween(context, { fromNestId, toNestId });
   // Check the old folder name before writing the title so a name conflict leaves the page
   // untouched.
   if (retitle && (await nodeFileSystem.stat(absolute(targetRoot, to)))) {
-    throw new UndoError("refused", undoText.refused(restoreNameTakenText(to)));
+    throw new UndoError("refused", nameTaken(to, between.toNestName));
   }
   // Restore the title before moving the folder so the move includes the restored metadata.
   const retitled = retitle
@@ -448,7 +455,7 @@ async function move(
   const [conflict] = plan.conflicts;
   if (conflict) {
     await putBack();
-    throw new UndoError("refused", undoText.refused(conflictReason(conflict)));
+    throw new UndoError("refused", conflictText(conflict, between.toNestName));
   }
   await beforeMove(plan.id).catch(async (error: unknown) => {
     await putBack();
@@ -477,7 +484,9 @@ async function move(
     const [blocked] = result.conflicts;
     throw new UndoError(
       "refused",
-      undoText.refused(blocked ? conflictReason(blocked) : `\`${from}\` couldn't be moved.`),
+      blocked
+        ? conflictText(blocked, between.toNestName)
+        : undoText.refused(`\`${from}\` couldn't be moved.`),
     );
   }
   if (result.status === "interrupted") {
@@ -494,6 +503,6 @@ async function move(
     id: result.id,
     from,
     to,
-    ...(fromNestId && toNestId && { fromNestId, toNestId }),
+    ...between,
   };
 }

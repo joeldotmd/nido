@@ -14,10 +14,13 @@ export const undoText = {
     `Unable to undo: \`${path}\` came from another Nest or from outside one. Move it back by hand.`,
   /** Undo needs to return the item to the missing source Nest. */
   missingNestTo: (path: string, name: string) =>
-    `Unable to move \`${path}\` back to "${name}" because that Nest can't be found.`,
+    `Unable to move \`${path}\` back to \`${name}\` because that Nest can't be found.`,
   /** Undo needs to retrieve the item from the missing target Nest. */
   missingNestFrom: (path: string, name: string) =>
-    `Unable to move \`${path}\` back from "${name}" because that Nest can't be found.`,
+    `Unable to move \`${path}\` back from \`${name}\` because that Nest can't be found.`,
+  /** Another item has the place the move goes back to, in the Nest `name`. */
+  takenInNest: (path: string, name: string) =>
+    `Unable to undo: \`${path}\` already exists in \`${name}\`.`,
   rolledBack: (path: string) =>
     `Unable to undo: the change to \`${path}\` was rolled back, so nothing changed.`,
   unfinished: (path: string) =>

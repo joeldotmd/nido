@@ -5,7 +5,7 @@ import { UndoError } from "./undo-types.js";
 
 /** `here` is the Nest where undo started, which can be either end of the move. */
 export type UndoNests = {
-  here: { id: string; rootPath: string };
+  here: { id: string; name: string; rootPath: string };
   other: { id: string; name: string; rootPath: string };
 };
 
@@ -17,6 +17,21 @@ export function nestRootIn(
   if (nestId === undefined || context.nests === null) return context.nestRoot;
   const { here, other } = context.nests;
   return nestId === other.id ? other.rootPath : here.rootPath;
+}
+
+/** The IDs and names a step keeps for a move between Nests. Empty for a move within one Nest. */
+export function movedBetween(
+  { nests }: { nests: UndoNests | null },
+  { fromNestId, toNestId }: { fromNestId?: string | undefined; toNestId?: string | undefined },
+) {
+  if (!nests || !fromNestId || !toNestId) return {};
+  const nameOf = (id: string) => (id === nests.other.id ? nests.other.name : nests.here.name);
+  return {
+    fromNestId,
+    toNestId,
+    fromNestName: nameOf(fromNestId),
+    toNestName: nameOf(toNestId),
+  };
 }
 
 type OtherNest = { id: string; name: string; missing: string };
@@ -66,7 +81,10 @@ export async function findUndoNests(
   const { id, name, missing } = found;
   const rootPath = homePath && id !== own.id ? await findNestRootById(homePath, id) : null;
   if (!rootPath) throw new UndoError("other-nest", missing);
-  return { here: { id: own.id, rootPath: nestRoot }, other: { id, name, rootPath } };
+  return {
+    here: { id: own.id, name: own.name, rootPath: nestRoot },
+    other: { id, name, rootPath },
+  };
 }
 
 /** Follow a source record to the target Nest, where the move's digests are stored. */
