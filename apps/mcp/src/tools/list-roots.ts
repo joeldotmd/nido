@@ -5,8 +5,11 @@ import { defineTool } from "./tool.js";
 export const listRootsTool = defineTool({
   name: "list_roots",
   description:
-    "List the Nests, folders, code repositories and worktrees you can read. Pass a name from this list as root in the other tools.",
+    "List the Nests, code repositories and worktrees you can read. Use a path from this list in the other tools.",
   input: z.strictObject({}),
   output: rootsAction.output,
-  run: async (input, context) => ({ answer: await runAction(rootsAction, input, context) }),
+  run: async (input, { folder, findHome }) => {
+    const homePath = (await findHome()) ?? undefined;
+    return { answer: await runAction(rootsAction, input, { folder, homePath }) };
+  },
 });

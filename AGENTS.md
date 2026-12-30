@@ -25,7 +25,7 @@ apps/
 ├── api/                 → Fastify API adapter
 ├── chats/               → Chats service: runs the Chats engine on a local socket
 ├── daemon/              → Persistent filesystem reconciliation worker/service
-├── mcp/                 → MCP app scaffold (agent protocol target)
+├── mcp/                 → Read-only MCP server over stdio
 ├── cli/                 → CLI client binary
 └── web/                 → Web UI client (React + Vite)
 packages/

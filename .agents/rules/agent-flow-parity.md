@@ -104,6 +104,7 @@ A user workflow isn't done until:
 
 ## Current Gaps
 
+- Over MCP, an agent can only list folders and read files. For everything else, use the CLI or API.
 - The API requires a signed-in browser or the local program key for access to the Home. It can't tell a person from an agent running under the same account.
 - An agent can preview, run and finish a move through the API with no person approving, the same as `nido move` and `nido recover`. An agent's Replace (`ifTaken: "replace"`) moves the item at the target to trash, also with no person approving. Limits and a person's approval for moves an agent runs come with agent permissions.
 - A move, a restore or an upload whose name is taken and that sends no choice follows the Duplicate names setting, the person's: under Keep both the item lands beside the other, and under Replace the item already there goes to the trash, with no person asked.

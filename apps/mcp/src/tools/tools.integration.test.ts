@@ -53,7 +53,10 @@ async function run<Input extends z.ZodType, Output extends z.ZodType>(
   tool: Tool<Input, Output>,
   input: z.input<Input>,
 ) {
-  const result = await tool.run(tool.input.parse(input), { folder: dir, homePath });
+  const result = await tool.run(tool.input.parse(input), {
+    folder: dir,
+    findHome: async () => homePath,
+  });
   expect<unknown>(tool.output.parse(result.answer)).toEqual(result.answer);
   return result;
 }
@@ -64,7 +67,7 @@ const failure = (promise: Promise<unknown>) =>
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   );
 
-test("list_roots gives Nests and repositories", async () => {
+test("list_roots lists Nests and repositories", async () => {
   const { answer } = await run(listRootsTool, {});
   expect(answer).toEqual({
     roots: [
@@ -75,7 +78,7 @@ test("list_roots gives Nests and repositories", async () => {
 });
 
 describe("list_directory", () => {
-  test("adds page details in a Nest only", async () => {
+  test("includes page details only in Nests", async () => {
     const garden = join(nest, "garden");
     expect((await run(listDirectoryTool, { path: garden })).answer).toEqual({
       path: garden,
@@ -108,22 +111,22 @@ describe("list_directory", () => {
     ]);
   });
 
-  test("says when the list is cut short, and refuses what it can't list", async () => {
+  test("flags truncated lists and rejects files and relative paths", async () => {
     const cut = await run(listDirectoryTool, { path: shop, maxEntries: 2 });
     expect(cut.answer).toMatchObject({ totalEntries: 6, truncated: true });
     expect(cut.answer.entries).toHaveLength(2);
     const file = join(shop, "README.md");
     expect(await failure(run(listDirectoryTool, { path: file }))).toBe(
-      `Unable to list \`${file}\`: it isn't a folder.`,
+      `Unable to list \`${file}\`: the path doesn't point to a folder.`,
     );
     expect(await failure(run(listDirectoryTool, { path: "src" }))).toBe(
-      "Unable to list `src`: the path isn't absolute.",
+      "Unable to list `src`: use an absolute path.",
     );
   });
 });
 
 describe("read_file", () => {
-  test("reads a page with its details and the pages inside it, by file or folder", async () => {
+  test("returns the same page and children for the folder and its page.md", async () => {
     const path = join(nest, "garden/page.md");
     const expected: z.output<typeof readFileTool.output> = {
       path,
@@ -142,7 +145,7 @@ describe("read_file", () => {
     expect((await run(readFileTool, { path: join(nest, "garden") })).answer).toEqual(expected);
   });
 
-  test("reads lines, and says where to go on", async () => {
+  test("returns the requested lines and the next line number", async () => {
     const path = join(shop, "src/cart.ts");
     expect((await run(readFileTool, { path, startLine: 1, endLine: 2 })).answer).toEqual({
       path,
@@ -154,7 +157,7 @@ describe("read_file", () => {
     });
   });
 
-  test("returns a picture, and refuses a broken or large one", async () => {
+  test("returns image bytes and rejects oversized images and unknown binary files", async () => {
     const path = join(shop, "photo.png");
     const { answer, images } = await run(readFileTool, { path });
     const data = await readFile(path);
@@ -164,16 +167,16 @@ describe("read_file", () => {
     const large = join(dir, "large.png");
     await writeFile(large, Buffer.concat([data, Buffer.alloc(4 * 1024 * 1024)]));
     expect(await failure(run(readFileTool, { path: large }))).toBe(
-      `Unable to read \`${large}\`: the image is larger than 4 MB.`,
+      `Unable to read \`${large}\`: the image exceeds the 4 MB limit.`,
     );
     const broken = join(dir, "broken.png");
     await writeFile(broken, Buffer.from([0, 1, 2]));
     expect(await failure(run(readFileTool, { path: broken }))).toBe(
-      `Unable to read \`${broken}\`: it isn't a text file.`,
+      `Unable to read \`${broken}\`: the file contains a NUL byte or invalid UTF-8.`,
     );
   });
 
-  test("cuts a long line by characters and a long file by size", async () => {
+  test("keeps surrogate pairs intact and limits text by byte count", async () => {
     const path = join(dir, "long.txt");
     await writeFile(path, `${"é".repeat(2_000)}\n${"é".repeat(1_999)}🌱\nend\n`);
     const long = (await run(readFileTool, { path })).answer;
@@ -202,15 +205,12 @@ describe("read_file", () => {
     }
     const past = { path: join(shop, "src/cart.ts"), startLine: 9 };
     expect(await failure(run(readFileTool, past))).toBe(
-      `Unable to read \`${past.path}\`: it has 3 lines.`,
-    );
-    expect(readFileTool.input.safeParse({ path: "/x", startLine: 4, endLine: 2 }).success).toBe(
-      false,
+      `Unable to read \`${past.path}\`: startLine exceeds the line count (3).`,
     );
   });
 
-  // Root can read every file, and Windows ignores the mode.
-  test.skipIf(!canLockFolders)("says when the account can't read a file", async () => {
+  // Skip when file permissions cannot block the read.
+  test.skipIf(!canLockFolders)("reports permission denied for a locked file", async () => {
     const path = join(dir, "locked.txt");
     await writeFile(path, "secret", { mode: 0o000 });
     expect(await failure(run(readFileTool, { path }))).toBe(
@@ -220,12 +220,13 @@ describe("read_file", () => {
 });
 
 describe("read_files", () => {
-  test("numbers lines, and one failure doesn't stop the others", async () => {
+  test("numbers lines and reports errors per file", async () => {
     const files = [
       { path: join(nest, "garden/page.md"), startLine: 8, endLine: 8 },
       { path: join(shop, "src/tax.ts") },
       { path: join(shop, "src/cart.ts"), endLine: 2 },
       { path: join(shop, "photo.png") },
+      { path: join(shop, "src/cart.ts"), startLine: 3, endLine: 2 },
     ];
     const { answer, images } = await run(readFilesTool, { files });
     expect(answer).toMatchObject({
@@ -241,14 +242,15 @@ describe("read_files", () => {
         { path: files[1]!.path, error: "not found" },
         { path: files[2]!.path, content: "1\tone\n2\ttwo", nextStartLine: 3 },
         { path: files[3]!.path, mediaType: "image/png" },
+        { path: files[4]!.path, error: "endLine must be greater than or equal to startLine" },
       ],
-      summary: { requested: 4, ok: 3, failed: 1 },
+      summary: { requested: 5, ok: 3, failed: 2 },
     });
     expect(answer.files[0]?.page).not.toHaveProperty("children");
     expect(images).toHaveLength(1);
   });
 
-  test("stops at the limits for one call", async () => {
+  test("limits each call to 1 MB of text and 20 files", async () => {
     const path = join(dir, "part.txt");
     await writeFile(path, `${"x".repeat(1_023)}\n`.repeat(256));
     const { answer } = await run(readFilesTool, { files: Array(5).fill({ path }) });
@@ -258,7 +260,7 @@ describe("read_files", () => {
   });
 });
 
-test("reading and listing change nothing in a Nest", async () => {
+test("reading and listing leave Nest files unchanged", async () => {
   const snapshot = async () => {
     const files = await readdir(nest, { recursive: true, withFileTypes: true });
     const contents = files

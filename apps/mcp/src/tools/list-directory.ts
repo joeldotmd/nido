@@ -14,7 +14,7 @@ import { absolutePath, errorReason, PlaceError, placeAt, type Place } from "./pl
 import { defineTool } from "./tool.js";
 
 const MAX_ENTRIES = 1_000;
-/** Dotfiles and what Git ignores, which code questions often need. */
+/** Include dotfiles and ignored files. */
 const SHOW_HIDDEN = { ...DEFAULT_HIDDEN_RULES, showHidden: true };
 
 const EntrySchema = z.object({
@@ -36,7 +36,7 @@ async function listedIn(place: Place): Promise<Listed[]> {
     return items.map((item) => ({
       ...item,
       isFolder: item.canContain,
-      // A page folder's `page.md` is the folder's page.
+      // The parent folder holds the page details for `page.md`.
       page: pageDetails(item.name === "page.md" ? parent : item),
     }));
   }
@@ -86,7 +86,7 @@ export const listDirectoryTool = defineTool({
   run: async ({ path, maxEntries = MAX_ENTRIES }) => {
     try {
       const place = await placeAt(path);
-      if (!place.isFolder) throw new PlaceError("it isn't a folder");
+      if (!place.isFolder) throw new PlaceError("the path doesn't point to a folder");
       const listed = (await listedIn(place)).filter(({ name }) => !isNidoName(name));
       const shown = listed.slice(0, maxEntries);
       const entries = await Promise.all(shown.map((item) => entryFor(place, item)));

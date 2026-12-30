@@ -9,15 +9,15 @@ import {
   plainFileErrorReason,
 } from "@nido/core";
 
-/** Where a path really is. Core reads `path` from `folder`: the Nest, or else the folder itself. */
+/** Core resolves `path` relative to `folder`, the Nest root or the nearest directory. */
 export type Place = { folder: string; path: string; inNest: boolean; isFolder: boolean };
 
-/** Its message is a reason that can finish "Unable to read `…`: ". */
+/** Give only the reason. The caller adds the action and path. */
 export class PlaceError extends Error {}
 
-/** Follows symlinks, as any program of the account can. */
+/** Resolves symlinks before looking for the Nest. */
 export async function placeAt(path: string): Promise<Place> {
-  if (!isAbsolute(path)) throw new PlaceError("the path isn't absolute");
+  if (!isAbsolute(path)) throw new PlaceError("use an absolute path");
   const real = await realpath(path);
   const isFolder = (await stat(real)).isDirectory();
   const parent = isFolder ? real : dirname(real);
@@ -34,7 +34,8 @@ export function absolutePath({ folder }: Place, path: string): string {
 export function errorReason(error: unknown): string {
   if (error instanceof PlaceError) return error.message;
   if (error instanceof ContentReadError) return error.reason;
-  if (error instanceof LinePastEndError) return `it has ${error.totalLines} lines`;
+  if (error instanceof LinePastEndError)
+    return `startLine exceeds the line count (${error.totalLines})`;
   if (error instanceof ContentInspectError && error.code === "not-found") return "not found";
   const code = fileErrorCode(error);
   if (code === "ENOENT" || code === "ENOTDIR") return "not found";

@@ -13,7 +13,7 @@ export const PageWithChildrenSchema = PageSchema.extend({
   children: z.array(z.object({ title: z.string(), path: z.string() })),
 });
 
-/** Null for anything but a page. A page without an ID doesn't get one. */
+/** Returns null for other items and omits missing page IDs. */
 export function pageDetails({ kind, role, title, name, id }: ItemSummary): Page | null {
   if (kind !== "page") return null;
   const page: Page = { kind: role === "project" ? "project" : "page", title: title ?? name };
@@ -21,7 +21,7 @@ export function pageDetails({ kind, role, title, name, id }: ItemSummary): Page 
   return page;
 }
 
-/** `path` is the file that was read, so a page folder's is its `page.md`. */
+/** For a page folder, pass the path to its `page.md`. */
 export async function pageAt(place: Place, path: string): Promise<Page | null> {
   if (!place.inNest || !path.toLowerCase().endsWith(".md")) return null;
   return pageDetails(await findItemByPath(place.folder, path));

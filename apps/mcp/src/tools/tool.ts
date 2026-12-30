@@ -1,10 +1,14 @@
-import type { ActionContext } from "@nido/core";
 import type { z } from "zod";
 
 export type ToolImage = { mediaType: string; data: Uint8Array };
 
-/** What the connection knows, never the request. `folder` is where the app was started. */
-export type ToolContext = Required<Pick<ActionContext, "folder">> & Pick<ActionContext, "homePath">;
+/** The server supplies this context. Tool callers cannot set it. */
+export type ToolContext = {
+  /** Working directory when `nido mcp` started. */
+  folder: string;
+  /** Each `list_roots` call checks for a Home, even if none was set up at startup. */
+  findHome: () => Promise<string | null>;
+};
 
 export type Tool<Input extends z.ZodType, Output extends z.ZodType> = {
   name: string;

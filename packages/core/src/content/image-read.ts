@@ -8,7 +8,7 @@ export type ImageRead =
   | { kind: "too-large"; path: string; mediaType: string; size: number }
   | { kind: "not-image"; path: string };
 
-/** Goes by the first bytes, not the name. A match doesn't check the rest of the file. */
+/** Checks only the file signature. The rest of the image may be invalid. */
 function imageTypeOf(start: Uint8Array): string | null {
   const text = String.fromCharCode(...start);
   if (text.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
@@ -18,7 +18,7 @@ function imageTypeOf(start: Uint8Array): string | null {
   return null;
 }
 
-/** Reads a PNG, JPEG, GIF or WebP image whole. */
+/** Reads PNG, JPEG, GIF, or WebP data only if the file fits within `maxBytes`. */
 export async function readImage(
   rootPath: string,
   inputPath: string,

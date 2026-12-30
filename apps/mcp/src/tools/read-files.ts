@@ -48,7 +48,7 @@ export const readFilesTool = defineTool({
     const images: ToolImage[] = [];
     let textBytes = 0;
     let imageBytes = 0;
-    // One at a time, so the limits for the whole call hold.
+    // Each read depends on how many bytes the previous files used.
     for (const { path, ...lines } of requested) {
       try {
         const place = await placeAt(path);
@@ -61,13 +61,17 @@ export const readFilesTool = defineTool({
         const file: File = { path: readPath(place, path, read), ...read.fields };
         if (read.kind === "image") {
           if (imageBytes + read.fields.size > MAX_IMAGES_BYTES) {
-            throw new PlaceError("this call's images reached 8 MB, so read it in another call");
+            throw new PlaceError(
+              "this image would exceed the 8 MB image limit for this call. Read it separately",
+            );
           }
           imageBytes += read.fields.size;
           images.push(read.image);
         } else {
           if (read.bytes > left) {
-            throw new PlaceError("this call's text reached 1 MB, so read it in another call");
+            throw new PlaceError(
+              "this file would exceed the 1 MB text limit for this call. Read it separately",
+            );
           }
           textBytes += read.bytes;
           file.content = numbered(read.fields.content, read.fields.startLine);

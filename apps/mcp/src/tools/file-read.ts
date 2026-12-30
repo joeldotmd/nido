@@ -6,21 +6,16 @@ import type { ToolImage } from "./tool.js";
 export const MAX_FILE_BYTES = 256 * 1024;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_LINE_CHARACTERS = 2_000;
-/** Core counts bytes, and a character takes at most four. */
+/** Allow up to four UTF-8 bytes per code point. */
 export const MAX_LINE_BYTES = MAX_LINE_CHARACTERS * 4;
 
 const LineNumberSchema = z.int().min(1);
 
-export const LinesInputSchema = z
-  .strictObject({
-    path: z.string(),
-    startLine: LineNumberSchema.optional(),
-    endLine: LineNumberSchema.optional(),
-  })
-  .refine(({ startLine = 1, endLine = startLine }) => endLine >= startLine, {
-    path: ["endLine"],
-    error: "Enter a line number greater than or equal to `startLine`.",
-  });
+export const LinesInputSchema = z.strictObject({
+  path: z.string(),
+  startLine: LineNumberSchema.optional(),
+  endLine: LineNumberSchema.optional(),
+});
 
 export const TextFieldsSchema = z.object({
   content: z.string(),
@@ -37,18 +32,22 @@ export type FileRead =
   | { kind: "image"; path: string; fields: z.output<typeof ImageFieldsSchema>; image: ToolImage }
   | { kind: "text"; path: string; fields: z.output<typeof TextFieldsSchema>; bytes: number };
 
-/** Never splits a character that takes two UTF-16 units, such as an emoji. */
+/** Keep UTF-16 surrogate pairs intact. */
 function cutLine(line: string): string {
   const cut = line.slice(0, MAX_LINE_CHARACTERS);
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 
-/** A folder's `path` in the answer is its `page.md`. */
+/** For a page folder, the result points to `page.md`. */
 export async function readFileAt(
   place: Place,
   { startLine, endLine }: Pick<z.output<typeof LinesInputSchema>, "startLine" | "endLine">,
   maxBytes = MAX_FILE_BYTES,
 ): Promise<FileRead> {
+  // Check each range separately so a reversed range fails only that file.
+  if (endLine !== undefined && endLine < (startLine ?? 1)) {
+    throw new PlaceError("endLine must be greater than or equal to startLine");
+  }
   const { folder } = place;
   if (!place.isFolder && startLine === undefined && endLine === undefined) {
     const read = await runAction(
@@ -56,7 +55,7 @@ export async function readFileAt(
       { path: place.path, maxBytes: MAX_IMAGE_BYTES },
       { folder },
     );
-    if (read.kind === "too-large") throw new PlaceError("the image is larger than 4 MB");
+    if (read.kind === "too-large") throw new PlaceError("the image exceeds the 4 MB limit");
     if (read.kind === "image") {
       const { path, mediaType, size, data } = read;
       return { kind: "image", path, fields: { mediaType, size }, image: { mediaType, data } };
@@ -69,7 +68,8 @@ export async function readFileAt(
     maxBytes,
     maxLineBytes: MAX_LINE_BYTES,
   });
-  if (lines.kind === "binary") throw new PlaceError("it isn't a text file");
+  if (lines.kind === "binary")
+    throw new PlaceError("the file contains a NUL byte or invalid UTF-8");
   const cutLines = new Set(lines.cutLines);
   const content = lines.text
     .split(/(?<=\n)/)
