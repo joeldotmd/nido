@@ -441,12 +441,16 @@ function isUnreadableTransfer(value: unknown): value is UnreadableTransfer {
   return isRecord(value) && isString(value.id) && isString(value.path) && isString(value.message);
 }
 
+const isKeptFiles = (value: unknown): value is NonNullable<UnfinishedTransfers["kept"]>[number] =>
+  isRecord(value) && isString(value.id) && isArrayOf(value.paths, isString);
+
 /** The Nest's unfinished moves and copies, and the records it couldn't read. */
 export function isUnfinishedTransfers(value: unknown): value is UnfinishedTransfers {
   return (
     isRecord(value) &&
     isArrayOf(value.transfers, isUnfinishedTransfer) &&
-    isArrayOf(value.unreadable, isUnreadableTransfer)
+    isArrayOf(value.unreadable, isUnreadableTransfer) &&
+    (value.kept === undefined || isArrayOf(value.kept, isKeptFiles))
   );
 }
 

@@ -7,7 +7,12 @@ import { createId } from "../../utils/id.js";
 import { refreshNestCatalog } from "../catalog.js";
 import { loadIdentityRecords, saveItemIdentityRecord } from "../item-identity-records.js";
 import { auditRelativePath } from "../transfer-state.js";
-import { executeContentTransfer, planContentTransfer } from "../transfer.js";
+import {
+  executeContentTransfer,
+  listUnfinishedTransfers,
+  planContentTransfer,
+  recoverContentTransfer,
+} from "../transfer.js";
 import type { ContentTransferIfTaken } from "../transfer-types.js";
 import { UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import { listUnfinishedUndos, readPathsUndoChanges, recoverUndo, undoChange } from "./undo.js";
@@ -98,7 +103,9 @@ async function expectInWork() {
 async function expectSameRecord(result: UndoResult) {
   const path = `${UNDO_RECORDS_RELATIVE_DIR}/${result.id}.json`;
   expect(await text(personal, path)).toBe(await text(work, path));
-  for (const nest of [personal, work]) expect(await listUnfinishedUndos(nest)).toEqual([]);
+  for (const nest of [personal, work]) {
+    expect(await listUnfinishedUndos(nest)).toEqual({ undos: [], unreadable: [] });
+  }
 }
 
 const sender = { kind: "browser", session: "a-session", browser: "Safari on iPhone" } as const;
@@ -379,7 +386,9 @@ describe("recovering an undo between Nests", () => {
     async (from, stage) => {
       const changeId = await moveToWork("Roadmap", "replace");
       const id = await killedUndo(nestOf(from), changeId, stage);
-      expect(await listUnfinishedUndos(nestOf(from))).toMatchObject([{ id, running: false }]);
+      expect((await listUnfinishedUndos(nestOf(from))).undos).toMatchObject([
+        { id, running: false },
+      ]);
       expect(await recover(from === "Personal" ? work : personal, id)).toBeNull();
 
       const recovered = await recover(nestOf(from), id);
@@ -460,17 +469,96 @@ describe("recovering an undo between Nests", () => {
     60_000,
   );
 
-  test("refuses while an undo journal in either Nest can't be read", async () => {
+  test("names an undo journal that can't be read, and lists and recovers it as unreadable", async () => {
     const changeId = await moveToWork();
     const id = createId();
     const path = `${UNDO_TRANSACTIONS_RELATIVE_DIR}/${id}.json`;
     await write(personal, path, "{");
-    expect((await refusal(undo(work, changeId))).message).toBe(unfinishedIn("Personal"));
-    expect((await refusal(undo(personal, changeId))).message).toBe(unfinishedHere(id));
+
+    const there = await refusal(undo(work, changeId));
+    expect([there.code, there.message]).toEqual([
+      "unfinished",
+      `Unable to undo: an earlier undo didn't finish in \`Personal\`, and its file \`${path}\` can't be read.`,
+    ]);
+    const unreadable = `Unable to undo: an earlier undo didn't finish, and its file \`${path}\` can't be read.`;
+    for (const changed of [changeId, id]) {
+      const here = await refusal(undo(personal, changed));
+      expect([here.code, here.message]).toEqual(["unfinished", unreadable]);
+    }
     await expectInWork();
+
+    expect(await listUnfinishedUndos(personal)).toEqual({
+      undos: [],
+      unreadable: [{ id, path, message: expect.stringMatching(/^Malformed undo transaction: "/) }],
+    });
+    expect(await listUnfinishedUndos(work)).toEqual({ undos: [], unreadable: [] });
+    await expect(recover(personal, id)).rejects.toThrow(
+      `Unable to read undo "${id}" (\`${path}\`): Malformed undo transaction: "`,
+    );
+    expect(await recover(work, id)).toBeNull();
+
+    await write(personal, path, "{}");
+    await expect(recover(personal, id)).rejects.toThrow(
+      `Unable to read undo "${id}" (\`${path}\`): Invalid undo transaction: `,
+    );
+    await rm(join(personal, path));
+    await undo(work, changeId);
+    await expectInPersonal();
   });
 
-  test("recovery keeps files that were moved back by hand after the undo stopped", async () => {
+  test.each(["Personal", "Work"])(
+    "ends an undo started in %s when an original changed, and names what it kept",
+    async (first) => {
+      const changeId = await moveToWork();
+      const id = await killedUndo(nestOf(first), changeId, "copyFileExclusive");
+      const [copied] = await readdir(join(personal, "plans/Roadmap"));
+      const original = await text(work, `Q1 roadmap/${copied}`);
+      await write(work, `Q1 roadmap/${copied}`, "edited\n");
+
+      const error = await refusal(recover(nestOf(first), id));
+
+      expect(error).toMatchObject({
+        code: "refused",
+        message: "Unable to undo: `plans/Roadmap` already exists in `Personal`.",
+        keptPaths: [`plans/Roadmap/${copied}`],
+      });
+      expect(await text(personal, `plans/Roadmap/${copied}`)).toBe(original);
+      expect(await text(work, `Q1 roadmap/${copied}`)).toBe("edited\n");
+      for (const nest of [personal, work]) {
+        expect(await listUnfinishedUndos(nest)).toEqual({ undos: [], unreadable: [] });
+        expect(await listUnfinishedTransfers(nest)).toEqual({ transfers: [], unreadable: [] });
+        expect((await refusal(undo(nest, changeId))).message).toBe(
+          "Unable to undo: `Q1 roadmap` has changed since the original command ran.",
+        );
+      }
+
+      await write(work, `Q1 roadmap/${copied}`, original);
+      await rm(join(personal, "plans/Roadmap"), { recursive: true });
+      await undo(nestOf(first), changeId);
+      await expectInPersonal();
+    },
+    60_000,
+  );
+
+  test("records what recovery kept in both Nests", async () => {
+    const changeId = await moveToWork();
+    await killedUndo(work, changeId, "copyFileExclusive");
+    const [copied] = await readdir(join(personal, "plans/Roadmap"));
+    await rm(join(work, "Q1 roadmap", copied!));
+    const [stopped] = (await listUnfinishedTransfers(personal)).transfers;
+
+    await recoverContentTransfer(personal, stopped!.id);
+
+    const ended = { outcome: "rolled-back", keptPaths: [`plans/Roadmap/${copied}`] };
+    for (const nest of [personal, work]) {
+      expect(await saved(nest, "transfers", stopped!.id)).toMatchObject(ended);
+      expect((await refusal(undo(nest, stopped!.id))).message).toBe(
+        "Unable to undo: Nido recovered the change to `plans/Roadmap` but can't tell whether it replaced anything.",
+      );
+    }
+  }, 60_000);
+
+  test("recovery keeps files that were moved back by hand after the undo stopped, and ends", async () => {
     const changeId = await moveToWork("Roadmap", "replace");
     const id = await killedUndo(personal, changeId, "copyFileExclusive");
     await rm(join(personal, "plans/Roadmap"), { recursive: true });
@@ -479,10 +567,17 @@ describe("recovering an undo between Nests", () => {
     await write(work, "Roadmap/page.md", "# Old roadmap\n");
     await write(work, "Roadmap/budget.md", "Old costs\n");
 
-    expect((await refusal(recover(personal, id))).code).toBe("incomplete");
+    const error = await refusal(recover(personal, id));
 
+    expect(error).toMatchObject({
+      code: "refused",
+      keptPaths: ["plans/Roadmap/budget.md", "plans/Roadmap/page.md"],
+    });
     expect(await text(personal, "plans/Roadmap/page.md")).toBe("# Roadmap\n");
     expect(await text(personal, "plans/Roadmap/budget.md")).toBe("Costs\n");
+    expect(await text(work, "Roadmap/page.md")).toBe("# Old roadmap\n");
+    expect(await listUnfinishedUndos(personal)).toEqual({ undos: [], unreadable: [] });
+    expect(await listUnfinishedTransfers(personal)).toEqual({ transfers: [], unreadable: [] });
   }, 60_000);
 
   test("writes both records when the other Nest's couldn't be written", async () => {
@@ -519,7 +614,7 @@ describe("recovering an undo between Nests", () => {
     const watching = {
       ...options(),
       onMove: () => {
-        listed.push(listUnfinishedUndos(personal));
+        listed.push(listUnfinishedUndos(personal).then(({ undos }) => undos));
       },
     };
 

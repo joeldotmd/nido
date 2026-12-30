@@ -342,4 +342,9 @@ export type UnfinishedTransfers = {
     error?: { code: string; message?: string; systemCode?: string };
   })[];
   unreadable: UnreadableTransfer[];
+  /**
+   * Transfers this API rolled back within the last hour that kept copied files because their
+   * originals changed or are gone. Omitted if there are none. Paths start at the top of the Nest.
+   */
+  kept?: { id: string; paths: string[] }[];
 };

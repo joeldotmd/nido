@@ -43,8 +43,9 @@ type OtherNest = { id: string; name: string; moveId: string; missing: string };
  */
 async function otherNestOf(nestRoot: string, change: Change | MovedOut): Promise<OtherNest | null> {
   if (change.kind === "moved-out") {
-    const { id: moveId, target, outcome } = change.record;
+    const { id: moveId, target, outcome, keptPaths } = change.record;
     if (outcome === "rolled-back") {
+      if (keptPaths.length > 0) throw new UndoError("refused", undoText.recovered(target.path));
       throw new UndoError("unfinished", undoText.rolledBack(target.path));
     }
     const { nestId: id, nestName: name } = target;

@@ -1,4 +1,5 @@
 import {
+  keptPathText,
   listUnfinishedTransfers,
   listUnfinishedUndos,
   recoverContentTransfer,
@@ -7,6 +8,7 @@ import {
   type UnfinishedTransfer,
   type UnfinishedUndo,
   type UnreadableTransfer,
+  type UnreadableUndo,
 } from "@nido/core";
 import { formatHistoryTimestamp, requireNestRoot } from "./content-catalog.js";
 import { formatCliPath } from "./content-format.js";
@@ -26,9 +28,27 @@ type RecoverCommandDeps = TransferResultDeps & {
   recoverUndo?: typeof recoverUndo;
 };
 
-/** List undos after transfers. Show a recovery command only for undos that have stopped. */
-function printUnfinishedUndos(undos: UnfinishedUndo[], deps: RecoverCommandDeps): void {
-  if (undos.length === 0) return;
+/** Print an error for a record that can't be read. */
+function printUnreadable(
+  kind: "transfer" | "undo",
+  { id, path, message }: UnreadableTransfer | UnreadableUndo,
+  deps: RecoverCommandDeps,
+): void {
+  // A schema error can run over many lines; the record's path says where to look.
+  const reason = message.split("\n")[0];
+  deps.printError(danger(`Unable to read ${kind} ${id} (\`${path}\`): ${reason}`));
+}
+
+/**
+ * List undos after transfers. Show a recovery command only for undos that have stopped. Returns
+ * false if a journal couldn't be read.
+ */
+function printUnfinishedUndos(
+  { undos, unreadable }: { undos: UnfinishedUndo[]; unreadable: UnreadableUndo[] },
+  deps: RecoverCommandDeps,
+): boolean {
+  for (const undo of unreadable) printUnreadable("undo", undo, deps);
+  if (undos.length === 0) return unreadable.length === 0;
   deps.print("");
   deps.print(heading(`Unfinished undos: ${undos.length}`));
   for (const undo of undos) {
@@ -43,6 +63,7 @@ function printUnfinishedUndos(undos: UnfinishedUndo[], deps: RecoverCommandDeps)
     deps.print(`  ${field("Done", `${undo.done} of ${undo.total} steps`)}`);
     if (!undo.running) deps.print(`  ${recoverLine(undo.id)}`);
   }
+  return unreadable.length === 0;
 }
 
 const RECOVERY_LABELS: Record<UnfinishedTransfer["recovery"], Record<"copy" | "move", string>> = {
@@ -56,11 +77,7 @@ function printUnfinished(
   deps: RecoverCommandDeps,
 ): boolean {
   const icons = getCliIcons(deps.iconMode);
-  for (const { id, path, message } of unreadable) {
-    // A schema error can run over many lines; the record's path says where to look.
-    const reason = message.split("\n")[0];
-    deps.printError(danger(`Unable to read transfer ${id} (\`${path}\`): ${reason}`));
-  }
+  for (const transfer of unreadable) printUnreadable("transfer", transfer, deps);
   if (transfers.length === 0) {
     if (unreadable.length === 0) deps.print("No unfinished transfers in this Nest.");
     return unreadable.length === 0;
@@ -99,12 +116,15 @@ export async function runRecoverCommand(
 ): Promise<boolean> {
   try {
     if (id === undefined) {
-      const ok = printUnfinished(
+      const canReadTransfers = printUnfinished(
         await (deps.list ?? listUnfinishedTransfers)(deps.nestRootPath),
         deps,
       );
-      printUnfinishedUndos(await (deps.listUndos ?? listUnfinishedUndos)(deps.nestRootPath), deps);
-      return ok;
+      const canReadUndos = printUnfinishedUndos(
+        await (deps.listUndos ?? listUnfinishedUndos)(deps.nestRootPath),
+        deps,
+      );
+      return canReadTransfers && canReadUndos;
     }
     if (await finishUndo(id, deps)) return true;
     const result = await (deps.recover ?? recoverContentTransfer)(deps.nestRootPath, id);
@@ -114,6 +134,7 @@ export async function runRecoverCommand(
         `${successStrong(iconValue(icons.success, "Rolled back"))}: the transfer stopped while copying, so what it copied was removed.`,
       );
       deps.print(`${secondary("Transfer ID:")} ${secondary(result.id)}`);
+      result.keptPaths?.forEach((path) => deps.print(keptPathText(path)));
       return true;
     }
     return await printExecutionResult(result, deps);
@@ -126,6 +147,9 @@ export async function runRecoverCommand(
           : `Unable to recover${id ? ` "${id}"` : ""}: ${message}`,
       ),
     );
+    if (error instanceof UndoError) {
+      error.keptPaths.forEach((path) => deps.printError(keptPathText(path)));
+    }
     return false;
   }
 }

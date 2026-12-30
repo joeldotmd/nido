@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as core from "@nido/core";
@@ -263,6 +263,20 @@ describe("POST /v1/nests/:nestId/transfers/:id/recover", () => {
       expect(again.json<unknown>()).toEqual({ error: { code: "transfer-not-found" } });
     });
   }
+
+  test("names the copied files a rollback kept, after the transfer left the list", async () => {
+    const { id } = await stoppedMove((p) => p.stage === "copying" && p.entries.copied >= 2);
+    const copied = await readdir(join(nest.path, "archive/trip"));
+    expect(copied).toHaveLength(1);
+    await writeFile(join(nest.path, "trip", copied[0]!), "edited\n");
+
+    expect((await recover(id)).statusCode).toBe(202);
+
+    const kept = [{ id, paths: [`archive/trip/${copied[0]}`] }];
+    expect(await settledList()).toEqual({ transfers: [], unreadable: [], kept });
+    expect(await settledList()).toEqual({ transfers: [], unreadable: [], kept });
+    expect(await readFile(join(nest.path, "trip", copied[0]!), "utf8")).toBe("edited\n");
+  });
 
   test("refuses a second finish and a move while one finishes", async () => {
     await writeFile(join(nest.path, "inbox/other.md"), "other\n");

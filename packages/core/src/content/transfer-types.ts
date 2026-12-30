@@ -173,6 +173,11 @@ export type ContentTransferExecutionResult =
       /** The file system error code that stopped recovery, if available. */
       systemCode?: string;
       recovery: "rolled-back" | "required";
+      /**
+       * Copied files that recovery kept while rolling back because their originals changed or are
+       * gone. Paths are relative to the target Nest. Omitted if recovery removed everything.
+       */
+      keptPaths?: string[];
       transactionPath: string | null;
       replaced?: TrashEntry;
     };
@@ -435,6 +440,8 @@ export const TransferAuditRecordSchema = z.object({
   replacedTrashEntryId: z.string().nullable().default(null),
   /** Undo restores this title change before moving the folder back. */
   retitleId: z.string().nullable().default(null),
+  /** For `rolled-back`: copied files that recovery left at the target, as Nest-relative paths. */
+  keptPaths: z.array(z.string()).default([]),
 });
 export type TransferAuditRecord = z.infer<typeof TransferAuditRecordSchema>;
 
@@ -466,6 +473,8 @@ export const TransferSourceRecordSchema = z.object({
   /** Stays `interrupted` until the move records its final outcome. */
   outcome: z.enum(["complete", "interrupted", "rolled-back"]),
   recovered: z.boolean(),
+  /** For `rolled-back`: copied files that recovery left in the target Nest. */
+  keptPaths: z.array(z.string()).default([]),
   runner: ChangeRunnerSchema,
 });
 export type TransferSourceRecord = z.infer<typeof TransferSourceRecordSchema>;

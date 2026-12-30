@@ -182,7 +182,7 @@ describe("an undo that stops partway", () => {
       (thrown: unknown) => thrown,
     );
     expect(error).toMatchObject({ code: "incomplete" });
-    const [unfinished] = await listUnfinishedUndos(nest);
+    const [unfinished] = (await listUnfinishedUndos(nest)).undos;
     return unfinished!.id;
   }
   const recover = (id: string) => recoverUndo(nest, id, { authority: "local-api" });

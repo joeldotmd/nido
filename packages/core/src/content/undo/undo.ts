@@ -1,12 +1,10 @@
-import { readdir, realpath, rm } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { writeTextAtomic } from "../../filesystem/atomic-write.js";
-import { fileErrorCode } from "../../filesystem/file-errors.js";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { takeProcessLock } from "../../filesystem/process-lock.js";
-import { readRegularFile } from "../../filesystem/regular-file.js";
 import { findNestRootById } from "../../nests/nest-details.js";
-import { createId, isValidUuidv7 } from "../../utils/id.js";
+import { createId } from "../../utils/id.js";
 import { ensureManagedDirectory } from "../catalog-state.js";
 import { claimChange, isChangeRunning, releaseChange } from "../change-runner.js";
 import { recoverContentTransfer } from "../transfer-recovery.js";
@@ -16,6 +14,7 @@ import {
   checkChange,
   hasTransferStarted,
   planChange,
+  putTitleBack,
   runAction,
   UndoMoveStopped,
   type UndoContext,
@@ -27,17 +26,24 @@ import {
   nestRootIn,
   type UndoNests,
 } from "./undo-nests.js";
-import { firstChangeOf, readUndoHistory, unfinishedUndoOf } from "./undone-changes.js";
+import {
+  firstChangeOf,
+  journalRelativePath,
+  listJournalIds,
+  readJournal,
+  readUndoHistory,
+  unfinishedUndoOf,
+} from "./undone-changes.js";
 import { undoText } from "./undo-text.js";
 import {
   UNDO_TRANSACTIONS_RELATIVE_DIR,
   UndoError,
-  UndoJournalSchema,
   type UndoChangeOptions,
   type UndoJournal,
   type UndoRecord,
   type UndoResult,
   type UnfinishedUndo,
+  type UnreadableUndo,
 } from "./undo-types.js";
 
 async function writeJson(nestRoot: string, relativeDir: string, id: string, value: unknown) {
@@ -50,20 +56,15 @@ async function writeJson(nestRoot: string, relativeDir: string, id: string, valu
 }
 
 const journalPath = (nestRoot: string, id: string) =>
-  join(nestRoot, ...UNDO_TRANSACTIONS_RELATIVE_DIR.split("/"), `${id}.json`);
+  join(nestRoot, ...journalRelativePath(id).split("/"));
 
-/** The journal of an undo that hasn't finished, or null when none has this ID. */
-async function readJournal(nestRoot: string, id: string): Promise<UndoJournal | null> {
-  if (!isValidUuidv7(id)) return null;
-  let text: string;
-  try {
-    text = await readRegularFile(journalPath(nestRoot, id));
-  } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes(fileErrorCode(error) ?? "")) return null;
-    throw error;
-  }
-  const journal = UndoJournalSchema.parse(JSON.parse(text));
-  return journal.id === id ? journal : null;
+/** Read a journal for recovery. The error matches the one for a transfer that can't be read. */
+function loadJournal(nestRoot: string, id: string): Promise<UndoJournal | null> {
+  return readJournal(nestRoot, id).catch((error: unknown) => {
+    // A schema error can span many lines. The path shows where to look.
+    const reason = (error instanceof Error ? error.message : String(error)).split("\n")[0];
+    throw new Error(`Unable to read undo "${id}" (\`${journalRelativePath(id)}\`): ${reason}`);
+  });
 }
 
 /** The first root always belongs to the Nest where the undo runs. */
@@ -99,11 +100,17 @@ async function assertNoneUnfinished(nestRoot: string, nests: UndoNests | null, i
   const history = await readUndoHistory(nestRootsOf(nestRoot, nests));
   const unfinished = unfinishedUndoOf(history, id);
   if (!unfinished) return;
+  const otherName = nests && unfinished.nestRoot !== nestRoot ? nests.other.name : null;
+  const path = journalRelativePath(unfinished.id);
+  if (unfinished.undoes === null) {
+    throw new UndoError(
+      "unfinished",
+      otherName ? undoText.undoUnreadableIn(otherName, path) : undoText.undoUnreadable(path),
+    );
+  }
   throw new UndoError(
     "unfinished",
-    nests && unfinished.nestRoot !== nestRoot
-      ? undoText.undoUnfinishedIn(nests.other.name)
-      : undoText.undoUnfinished(unfinished.id),
+    otherName ? undoText.undoUnfinishedIn(otherName) : undoText.undoUnfinished(unfinished.id),
   );
 }
 
@@ -227,7 +234,10 @@ export async function undoChange(
   const now = options.now ?? (() => new Date());
   const change = await findChange(nestRoot, id);
   if (!change) {
-    if (await readJournal(nestRoot, id).catch(() => null)) {
+    const journal = await readJournal(nestRoot, id).catch(() => {
+      throw new UndoError("unfinished", undoText.undoUnreadable(journalRelativePath(id)));
+    });
+    if (journal) {
       throw new UndoError("unfinished", undoText.undoUnfinished(id));
     }
     throw new UndoError("not-found", undoText.notFound(id));
@@ -369,12 +379,12 @@ export async function recoverUndo(
   id: string,
   options: UndoChangeOptions,
 ): Promise<UndoResult | null> {
-  if (!(await readJournal(nestRoot, id))) return null;
+  if (!(await loadJournal(nestRoot, id))) return null;
   const lockPath = posix.join(UNDO_TRANSACTIONS_RELATIVE_DIR, `${id}.recovering`);
   const unlock = await lockRecovery(nodeFileSystem, nestRoot, id, lockPath);
   try {
     // A previous recovery may have finished the undo before we acquired the lock.
-    const journal = await readJournal(nestRoot, id);
+    const journal = await loadJournal(nestRoot, id);
     return journal && (await recoverJournal(nestRoot, journal, options));
   } finally {
     await unlock();
@@ -405,10 +415,13 @@ async function recoverJournal(
     await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, id, journal);
     const pending = journal.pendingTransferId;
     const action = journal.actions[journal.done.length];
+    let keptPaths: string[] = [];
     if (pending && action?.action === "move") {
-      const moved = await finishMove(nestRootIn(context, action.toNestId), pending, journal);
+      const targetRoot = nestRootIn(context, action.toNestId);
+      const ended = await finishMove(targetRoot, pending, journal);
+      keptPaths = ended.keptPaths;
       journal.pendingTransferId = null;
-      if (moved) {
+      if (ended.moved) {
         journal.done.push({
           action: "move",
           id: pending,
@@ -419,7 +432,14 @@ async function recoverJournal(
       }
       await writeJson(nestRoot, UNDO_TRANSACTIONS_RELATIVE_DIR, id, journal);
     }
-    return await runJournal(journal, context, true, options);
+    if (keptPaths.length === 0) return await runJournal(journal, context, true, options);
+    // The kept files are in the way, so the move is refused. Name them with the reason.
+    if (action?.action === "move") await putTitleBack(context, action, pending);
+    return await runJournal(journal, context, true, options).catch((error: unknown) => {
+      if (!(error instanceof UndoError)) throw error;
+      const { code, message, partial, moveEnded } = error;
+      throw new UndoError(code, message, partial, moveEnded, keptPaths);
+    });
   } finally {
     await releaseUndo(nestRoot, id);
     await unlock();
@@ -427,46 +447,62 @@ async function recoverJournal(
 }
 
 /**
- * Finishes a move the undo ran that stopped. True when it's done; false when it rolled back or
- * never started. In either case, recovery still needs to run the move.
+ * Finishes a move the undo ran that stopped. `moved` is false if it rolled back or never started,
+ * so recovery still needs to run the move. `keptPaths` lists the copied files the rollback kept.
  */
-async function finishMove(nestRoot: string, transferId: string, journal: UndoJournal) {
+async function finishMove(
+  nestRoot: string,
+  transferId: string,
+  journal: UndoJournal,
+): Promise<{ moved: boolean; keptPaths: string[] }> {
+  const notMoved = { moved: false, keptPaths: [] };
   const partial = { id: journal.id, undid: journal.undoes, steps: journal.done };
   const change = await findChange(nestRoot, transferId);
-  if (change?.kind === "transfer" && change.record.outcome === "complete") return true;
-  if (change?.kind === "transfer" && change.record.outcome === "rolled-back") return false;
-  if (!(await hasTransferStarted(nestRoot, transferId))) return false;
+  if (change?.kind === "transfer" && change.record.outcome === "complete") {
+    return { moved: true, keptPaths: [] };
+  }
+  if (change?.kind === "transfer" && change.record.outcome === "rolled-back") return notMoved;
+  if (!(await hasTransferStarted(nestRoot, transferId))) return notMoved;
   const result = await recoverContentTransfer(nestRoot, transferId).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     throw new UndoError("incomplete", undoText.incomplete(message), partial);
   });
-  if (result.status === "complete") return true;
-  if (result.status === "interrupted" && result.recovery === "rolled-back") return false;
+  if (result.status === "complete") return { moved: true, keptPaths: [] };
+  if (result.status === "interrupted" && result.recovery === "rolled-back") {
+    return { moved: false, keptPaths: result.keptPaths ?? [] };
+  }
   const message = result.status === "interrupted" ? result.message : "the move is blocked.";
   throw new UndoError("incomplete", undoText.incomplete(message), partial);
 }
 
 /**
- * List running and interrupted undos oldest first, skipping unreadable journals.
+ * List running and interrupted undos, oldest first. Unreadable journals are listed separately so
+ * they don't hide the others.
  */
-export async function listUnfinishedUndos(nestRoot: string): Promise<UnfinishedUndo[]> {
-  const folder = join(nestRoot, ...UNDO_TRANSACTIONS_RELATIVE_DIR.split("/"));
-  const names = await readdir(folder).catch(() => []);
+export async function listUnfinishedUndos(
+  nestRoot: string,
+): Promise<{ undos: UnfinishedUndo[]; unreadable: UnreadableUndo[] }> {
   const undos: UnfinishedUndo[] = [];
-  for (const name of names.filter((entry) => entry.endsWith(".json")).sort()) {
-    const journal = await readJournal(nestRoot, name.slice(0, -".json".length)).catch(() => null);
-    if (!journal) continue;
-    const running = await isChangeRunning(journal);
-    // The undo may have finished while we checked its process.
-    if (!running && !(await readJournal(nestRoot, journal.id).catch(() => null))) continue;
-    undos.push({
-      id: journal.id,
-      undoes: journal.undoes,
-      startedAt: journal.startedAt,
-      done: journal.done.length,
-      total: journal.actions.length,
-      running,
-    });
+  const unreadable: UnreadableUndo[] = [];
+  for (const id of await listJournalIds(nestRoot).catch(() => [])) {
+    try {
+      const journal = await readJournal(nestRoot, id);
+      if (!journal) continue;
+      const running = await isChangeRunning(journal);
+      // The undo may have finished while we checked its process.
+      if (!running && !(await readJournal(nestRoot, id))) continue;
+      undos.push({
+        id,
+        undoes: journal.undoes,
+        startedAt: journal.startedAt,
+        done: journal.done.length,
+        total: journal.actions.length,
+        running,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      unreadable.push({ id, path: journalRelativePath(id), message });
+    }
   }
-  return undos;
+  return { undos, unreadable };
 }

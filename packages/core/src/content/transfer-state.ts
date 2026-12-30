@@ -532,6 +532,7 @@ export async function writeTransferSourceRecord(
   outcome: TransferAuditOutcome,
   recovered: boolean,
   now: () => string,
+  keptPaths: string[] = [],
 ): Promise<void> {
   const nestRoot = otherSourceNest(tx);
   if (nestRoot === null) return;
@@ -556,6 +557,7 @@ export async function writeTransferSourceRecord(
     completedAt: ended ? now() : null,
     outcome,
     recovered,
+    keptPaths,
     runner: ended ? null : tx.runner,
   };
   await writeJsonAtomic(fs, nestRoot, auditRelativePath(tx.id), record);
@@ -587,6 +589,8 @@ export async function writeTransferAudit(
   now: () => string,
   /** The trash entry of the item the transfer's Replace moved out of the target. */
   replacedTrashEntryId: string | null = null,
+  /** Nest-relative paths of the copied files that recovery left at the target. */
+  keptPaths: string[] = [],
 ): Promise<string> {
   const targetAbsolute = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
   const targetPath = toDomainPath(relative(tx.nestRootPath, targetAbsolute)) || ".";
@@ -609,6 +613,7 @@ export async function writeTransferAudit(
     editedFiles: { path: string; sha256: string | null }[];
     replacedTrashEntryId: string | null;
     retitleId: string | null;
+    keptPaths: string[];
   } = {
     schema: "nido.transfer-audit.v4",
     id: tx.id,
@@ -629,9 +634,12 @@ export async function writeTransferAudit(
       done && tx.operation === "move" ? await editedFilesOutside(fs, tx, targetPath) : [],
     replacedTrashEntryId,
     retitleId: tx.retitleId,
+    keptPaths,
   };
   const path = await writeJsonAtomic(fs, tx.nestRootPath, auditRelativePath(tx.id), record);
-  await writeTransferSourceRecord(fs, tx, outcome, recovered, now).catch(() => undefined);
+  await writeTransferSourceRecord(fs, tx, outcome, recovered, now, keptPaths).catch(
+    () => undefined,
+  );
   return path;
 }
 
@@ -641,9 +649,10 @@ export async function tryWriteTransferAudit(
   outcome: TransferAuditOutcome,
   recovered: boolean,
   now: () => string,
+  keptPaths: string[] = [],
 ): Promise<boolean> {
   try {
-    await writeTransferAudit(fs, tx, outcome, recovered, now);
+    await writeTransferAudit(fs, tx, outcome, recovered, now, null, keptPaths);
     return true;
   } catch {
     return false;

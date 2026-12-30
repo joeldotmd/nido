@@ -1,4 +1,4 @@
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, posix, relative, resolve, sep } from "node:path";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
@@ -26,7 +26,6 @@ import {
 import {
   absoluteFromSnapshot,
   scanExistingSourceRemainder,
-  snapshotEntry,
   verifySnapshotAt,
 } from "./transfer-snapshot.js";
 import { transferLinkResult, updateTransferLinks } from "./transfer-links.js";
@@ -56,6 +55,7 @@ import type {
   ContentTransferOptions,
   ContentTransferPlan,
   TransferProgress,
+  TransferSnapshotEntry,
   TransferTransaction,
 } from "./transfer-types.js";
 
@@ -300,76 +300,100 @@ async function copySnapshot(
 }
 
 /**
- * With `keepOnlyCopies`, rollback stops before deleting a file if the source is missing or has
- * changed. A matching hash at the destination can't prove the transfer put the file there.
+ * Remove what the transfer created at the target. With `keepOnlyCopies`, leave a file in place if
+ * its source is missing or has changed. A matching hash at the destination can't prove the transfer
+ * put the file there. `kept` lists what stayed by snapshot path. Folders that hold nothing else
+ * stay too.
  */
 export async function rollbackCreatedTarget(
   fs: ExecutableTransferFileSystem,
   tx: TransferTransaction,
   { keepOnlyCopies = false } = {},
-): Promise<{ complete: boolean; message?: string }> {
+): Promise<{ complete: boolean; message?: string; kept: string[] }> {
   const targetRoot = resolvePathWithinRoot(tx.targetRootPath, tx.targetPath).absolutePath;
-  const candidates = [...tx.createdTargetPaths];
-  if (tx.pendingTargetPath && !candidates.includes(tx.pendingTargetPath)) {
-    candidates.push(tx.pendingTargetPath);
-  }
+  const created = new Set(tx.createdTargetPaths);
+  if (tx.pendingTargetPath) created.add(tx.pendingTargetPath);
+  // Someone may have moved the whole item back, including files the transfer hadn't copied yet.
+  const entries = new Map(tx.snapshot.entries.map((entry) => [entry.path, entry]));
+  const candidates = keepOnlyCopies ? [...entries.keys()] : [...created];
+  const kept: string[] = [];
+  /** What `kept` lists and the folders that hold it. */
+  const staying = new Set<string>();
+  const keep = (path: string) => {
+    kept.push(path);
+    staying.add(path);
+  };
+  const stop = (message: string) => ({ complete: false, message, kept });
 
-  for (const relativePath of candidates.slice().reverse()) {
-    const expected = snapshotEntry(tx.snapshot, relativePath);
+  for (const relativePath of candidates.reverse()) {
+    const expected = entries.get(relativePath);
     if (!expected) continue;
     const absolute = absoluteFromSnapshot(targetRoot, relativePath);
     const stat = await fs.stat(absolute);
     if (!stat) continue;
+
+    if (!created.has(relativePath)) {
+      // Never remove these. Anything that isn't part of the item stops the rollback at its folder.
+      if (stat.kind !== expected.kind) continue;
+      if (expected.kind === "file") {
+        const isSame = (await hashFile(fs, absolute)).sha256 === expected.sha256;
+        if (isSame && !(await sourceHasEntry(fs, tx, expected))) keep(relativePath);
+        continue;
+      }
+      const names = await fs.readdir(absolute);
+      if (names.length === 0) {
+        if (!(await sourceHasEntry(fs, tx, expected))) keep(relativePath);
+      } else if (names.every((name) => staying.has(posix.join(relativePath, name)))) {
+        staying.add(relativePath);
+      }
+      continue;
+    }
     await assertWritable(fs, dirname(absolute), "Transfer rollback parent");
 
     if (expected.kind === "file") {
       if (stat.kind !== "file") {
-        return {
-          complete: false,
-          message: `Rollback blocked by changed target: "${relativePath}"`,
-        };
+        return stop(`Rollback blocked by changed target: "${relativePath}"`);
       }
       const hashed = await hashFile(fs, absolute);
       if (hashed.sha256 !== expected.sha256) {
-        return {
-          complete: false,
-          message: `Rollback refused to remove changed target: "${relativePath}"`,
-        };
+        return stop(`Rollback refused to remove changed target: "${relativePath}"`);
       }
-      if (keepOnlyCopies && !(await sourceHasFile(fs, tx, relativePath, expected.sha256))) {
-        return { complete: false, message: "Recovery found changed copy source" };
+      if (keepOnlyCopies && !(await sourceHasEntry(fs, tx, expected))) {
+        keep(relativePath);
+        continue;
       }
       await fs.removeFile(absolute);
       continue;
     }
 
     if (stat.kind !== "directory") {
-      return { complete: false, message: `Rollback blocked by changed target: "${relativePath}"` };
+      return stop(`Rollback blocked by changed target: "${relativePath}"`);
     }
-    if ((await fs.readdir(absolute)).length > 0) {
-      return {
-        complete: false,
-        message: `Rollback refused to remove non-empty target: "${relativePath}"`,
-      };
+    const names = await fs.readdir(absolute);
+    if (names.length > 0) {
+      if (names.every((name) => staying.has(posix.join(relativePath, name)))) {
+        staying.add(relativePath);
+        continue;
+      }
+      return stop(`Rollback refused to remove non-empty target: "${relativePath}"`);
     }
     await fs.removeDirectory(absolute);
   }
-  return { complete: true };
+  return { complete: true, kept: kept.reverse() };
 }
 
-/** Checks that the source file still matches the snapshot without following symlinks. */
-async function sourceHasFile(
+/** Checks that the source entry still matches the snapshot without following symlinks. */
+async function sourceHasEntry(
   fs: ExecutableTransferFileSystem,
   tx: TransferTransaction,
-  relativePath: string,
-  sha256: string,
+  expected: TransferSnapshotEntry,
 ): Promise<boolean> {
   const sourceRoot = resolvePathWithinRoot(tx.sourceRootPath, tx.sourcePath).absolutePath;
-  const source = absoluteFromSnapshot(sourceRoot, relativePath);
+  const source = absoluteFromSnapshot(sourceRoot, expected.path);
   const { relativePath: fromRoot } = resolvePathWithinRoot(tx.sourceRootPath, source);
   if (await inspectPathChain(fs, tx.sourceRootPath, fromRoot)) return false;
-  if ((await fs.stat(source))?.kind !== "file") return false;
-  return (await hashFile(fs, source)).sha256 === sha256;
+  if ((await fs.stat(source))?.kind !== expected.kind) return false;
+  return expected.kind === "directory" || (await hashFile(fs, source)).sha256 === expected.sha256;
 }
 
 export async function removeSourceSafely(

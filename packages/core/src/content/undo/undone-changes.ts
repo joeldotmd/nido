@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { fileErrorCode } from "../../filesystem/file-errors.js";
 import { readRegularFile } from "../../filesystem/regular-file.js";
 import { isValidUuidv7 } from "../../utils/id.js";
@@ -7,6 +7,7 @@ import { UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
 import {
   UNDO_TRANSACTIONS_RELATIVE_DIR,
   UndoJournalSchema,
+  type UndoJournal,
   UndoRecordSchema,
   type UndoRecord,
 } from "./undo-types.js";
@@ -59,30 +60,66 @@ type UndoLink = { id: string; undoes: string; made: string[] };
 
 export type UndoHistory = { links: UndoLink[]; unfinished: UnfinishedJournal[] };
 
-async function readJournals(nestRoot: string) {
+export const journalRelativePath = (id: string) =>
+  posix.join(UNDO_TRANSACTIONS_RELATIVE_DIR, `${id}.json`);
+
+/** The IDs of the undo journals in this Nest. Only files named for an ID count. */
+export async function listJournalIds(nestRoot: string): Promise<string[]> {
   const folder = join(nestRoot, ...UNDO_TRANSACTIONS_RELATIVE_DIR.split("/"));
   const names = await readdir(folder).catch((error: unknown) => {
     if (["ENOENT", "ENOTDIR"].includes(fileErrorCode(error) ?? "")) return [];
     throw error;
   });
+  return names
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => name.slice(0, -".json".length))
+    .filter(isValidUuidv7)
+    .sort();
+}
+
+/**
+ * The journal of an undo that hasn't finished, or null if none has this ID. Throws if the journal
+ * can't be read.
+ */
+export async function readJournal(nestRoot: string, id: string): Promise<UndoJournal | null> {
+  if (!isValidUuidv7(id)) return null;
+  const path = join(nestRoot, ...journalRelativePath(id).split("/"));
+  let text: string;
+  try {
+    text = await readRegularFile(path);
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes(fileErrorCode(error) ?? "")) return null;
+    throw error;
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error(`Malformed undo transaction: "${path}"`);
+  }
+  const journal = UndoJournalSchema.safeParse(json);
+  if (!journal.success) throw new Error(`Invalid undo transaction: ${journal.error.message}`);
+  if (journal.data.id !== id) {
+    throw new Error(`The record names another undo: "${journal.data.id}"`);
+  }
+  return journal.data;
+}
+
+async function readJournals(nestRoot: string) {
   const links: UndoLink[] = [];
   const unfinished: UnfinishedJournal[] = [];
-  for (const name of names) {
-    const id = name.slice(0, -".json".length);
-    if (!name.endsWith(".json") || !isValidUuidv7(id)) continue;
+  for (const id of await listJournalIds(nestRoot)) {
     try {
-      const text = await readRegularFile(join(folder, name));
-      const { undoes, done, pendingTransferId, ...journal } = UndoJournalSchema.parse(
-        JSON.parse(text),
-      );
-      if (journal.id !== id) throw new Error("The journal names another undo.");
+      const journal = await readJournal(nestRoot, id);
+      // The undo may have finished and removed its journal after we listed the folder.
+      if (!journal) continue;
+      const { undoes, done, pendingTransferId } = journal;
       const made = done.map((step) => step.id);
       if (pendingTransferId) made.push(pendingTransferId);
       links.push({ id, undoes, made });
       unfinished.push({ id, nestRoot, undoes });
-    } catch (error) {
-      // The undo may have finished and removed its journal after we listed the folder.
-      if (fileErrorCode(error) !== "ENOENT") unfinished.push({ id, nestRoot, undoes: null });
+    } catch {
+      unfinished.push({ id, nestRoot, undoes: null });
     }
   }
   return { links, unfinished };

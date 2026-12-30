@@ -33,6 +33,11 @@ export const undoText = {
   /** Recovery must run in the other Nest because only that Nest has the undo journal. */
   undoUnfinishedIn: (name: string) =>
     `Unable to undo: an earlier undo didn't finish in \`${name}\`. Recover it there first.`,
+  /** `path` is the undo journal. Recovery can't read it either, so a person has to fix it. */
+  undoUnreadable: (path: string) =>
+    `Unable to undo: an earlier undo didn't finish, and its file \`${path}\` can't be read.`,
+  undoUnreadableIn: (name: string, path: string) =>
+    `Unable to undo: an earlier undo didn't finish in \`${name}\`, and its file \`${path}\` can't be read.`,
   tooOld: (path: string) =>
     `Unable to undo: the change to \`${path}\` was made before Nido could undo changes.`,
   /** The text of moved blocks is kept only for a while. */

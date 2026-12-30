@@ -8,6 +8,7 @@ import {
 import type { UnfinishedTransfers } from "@nido/core/move-review";
 import type { FastifyInstance } from "fastify";
 import type { KeptIdMaps } from "./kept-id-maps.js";
+import { MOVE_PREVIEW_LIMIT, MOVE_PREVIEW_MAX_AGE_MS } from "./move-previews.js";
 import { ANOTHER_MOVE_RUNNING, fromNestTop, sendError, thrownAnswer } from "./move-routes.js";
 import { NestQueue } from "./nest-queue.js";
 import { PathLog } from "./path-log.js";
@@ -30,6 +31,9 @@ const transferParamsSchema = {
   required: ["nestId", "id"],
   properties: { ...nestParamsSchema.properties, id: { type: "string", minLength: 1 } },
 } as const;
+
+/** The files a rollback kept, and when it ended. */
+type Kept = { nestId: string; id: string; paths: string[]; at: number };
 
 /** A finish the API started: running until Core answers, then why it failed, if it did. */
 type Finish = { running: boolean; error?: UnfinishedTransfers["transfers"][number]["error"] };
@@ -54,6 +58,9 @@ export async function registerTransferRoutes(
   } = options;
   // By Nest and ID. Dropped once the transfer is no longer listed.
   const finishes = new Map<string, Finish>();
+  // The transfer leaves the list once it's rolled back, so remember the files it kept. Its audit
+  // record names them too.
+  let kept: Kept[] = [];
   const key = (nestId: string, id: string) => `${nestId}/${id}`;
 
   app.get<{ Params: NestParams }>(
@@ -74,6 +81,8 @@ export async function registerTransferRoutes(
             finishes.delete(name);
           }
         }
+        kept = kept.filter(({ at }) => Date.now() - at < MOVE_PREVIEW_MAX_AGE_MS);
+        const keptHere = kept.filter(({ nestId }) => nestId === nest.id);
         const answer: UnfinishedTransfers = {
           transfers: await Promise.all(
             transfers.map(async (transfer) => {
@@ -100,6 +109,7 @@ export async function registerTransferRoutes(
             ...record,
             message: fromNestTop(nest, record.message),
           })),
+          ...(keptHere.length > 0 && { kept: keptHere.map(({ id, paths }) => ({ id, paths })) }),
         };
         return answer;
       }),
@@ -140,6 +150,10 @@ export async function registerTransferRoutes(
           )
           .then(
             ({ value: result }: { value: ContentTransferExecutionResult }) => {
+              if (result.status === "interrupted" && result.keptPaths) {
+                kept.push({ nestId: nest.id, id, paths: result.keptPaths, at: Date.now() });
+                kept = kept.slice(-MOVE_PREVIEW_LIMIT);
+              }
               if (result.status === "interrupted" && result.recovery === "required") {
                 finish.error = {
                   code: "transfer-interrupted",

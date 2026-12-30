@@ -129,6 +129,9 @@ async function checkTransfer(
   replacedNothing: boolean,
 ) {
   if (record.outcome === "rolled-back") {
+    if (record.keptPaths.length > 0) {
+      throw new UndoError("refused", undoText.recovered(record.targetPath));
+    }
     throw new UndoError("unfinished", undoText.rolledBack(record.targetPath));
   }
   if (record.outcome !== "complete") {
@@ -395,6 +398,28 @@ const conflictText = (conflict: ContentTransferConflict, toNest: string | undefi
   conflict.code === "target-exists"
     ? nameTaken(conflict.path, toNest)
     : undoText.refused(conflict.message);
+
+/**
+ * Before a move, an undo of a rename restores the page's old title. If recovery rolled that move
+ * back and it can't run again, bring back the title the page had before the undo. Leave a title
+ * that someone has changed since.
+ */
+export async function putTitleBack(
+  context: UndoContext,
+  { from, fromNestId, toNestId }: Extract<UndoAction, { action: "move" }>,
+  transferId: string | null,
+): Promise<void> {
+  try {
+    const moved = transferId ? await findChange(nestRootIn(context, toNestId), transferId) : null;
+    if (moved?.kind !== "transfer") return;
+    const retitled = await renameRetitle(moved.record, context);
+    if (!retitled) return;
+    await assertTitleUnchanged(context, from, retitled);
+    await retitlePage(nestRootIn(context, fromNestId), from, retitled.before, context);
+  } catch {
+    // The files matter more: still end the undo and name what it kept.
+  }
+}
 
 /** A move an undo ran that stopped: `transferId` finishes it, as `nido recover` does. */
 export class UndoMoveStopped extends UndoError {

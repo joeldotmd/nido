@@ -111,6 +111,10 @@ export async function listUnfinishedTransfers(
   return { transfers, unreadable };
 }
 
+/** The line clients show for each file in a result's `keptPaths`. */
+export const keptPathText = (path: string) =>
+  `Kept \`${path}\` because its original was changed or moved.`;
+
 export async function recoverContentTransfer(
   nestRootPath: string,
   id: string,
@@ -291,7 +295,9 @@ async function recoverTransfer(
           transactionPath,
         };
       }
-      const audited = await tryWriteTransferAudit(fs, tx, "rolled-back", true, now);
+      const targetPath = unfinishedTransfer(tx, tx.id).targetPath;
+      const keptPaths = rollback.kept.map((path) => posix.join(targetPath, path));
+      const audited = await tryWriteTransferAudit(fs, tx, "rolled-back", true, now, keptPaths);
       if (!audited) {
         return {
           status: "interrupted",
@@ -307,6 +313,7 @@ async function recoverTransfer(
         id: tx.id,
         message: "Interrupted transfer rolled back safely",
         recovery: "rolled-back",
+        ...(keptPaths.length > 0 && { keptPaths }),
         transactionPath: null,
       };
     }

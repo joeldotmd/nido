@@ -70,9 +70,11 @@ Allow undo from either Nest. Look up the other Nest by ID in the Home's Nest lis
 
 Keep the undo journal in the Nest where the undo started and recover it there. Write the same undo record in both Nests. Put `.nido/transactions/undos/<change ID>.lock` in the Nest whose real path sorts first. Use the original change ID so undos and redos from either Nest wait for each other.
 
-While holding the lock, read the undo journals in every Nest involved before planning the undo. Refuse the undo if an undo or redo of the same change is unfinished. Otherwise, recovery could mistake a file moved back by the second undo for a partial copy and delete it. If a journal is unreadable, block every undo involving that Nest because the journal could belong to any change.
+While holding the lock, read the undo journals in every Nest involved before planning the undo. Refuse the undo if an undo or redo of the same change is unfinished. Otherwise, recovery could mistake a file moved back by the second undo for a partial copy and delete it. If a journal is unreadable, block every undo involving that Nest because the journal could belong to any change. Name the journal's file in the refusal, since `nido recover` can't read it either.
 
-When rolling back a partial move or copy during recovery, delete a destination file only if the source still has a file with the same content at the corresponding path. Otherwise, keep the file and stop recovery. It may be the only copy left.
+When rolling back a partial move or copy during recovery, delete a destination file only if the transfer created it and the source still has a file with the same content at the corresponding path. If the source file is missing or has changed, keep the copied file, since it may be the only one left. Roll back the rest and end the transfer. Record the outcome as `rolled-back` with the kept files in `keptPaths`, relative to the target Nest, in both Nests' records. Don't tell anyone that nothing changed when `keptPaths` has entries. Still stop if a file at the destination was changed or doesn't belong to the item.
+
+An undo can't move an item back onto files that recovery kept. If no step has finished, end the undo as refused, name the kept files, and restore the title if the undo had changed it. If earlier steps have finished, keep the journal so recovery can go on once the files are out of the way.
 
 Recovery uses current real state plus durable operation metadata, not stale assumptions.
 

@@ -29,12 +29,13 @@ import {
   planContentTransfer,
   recoverContentTransfer,
 } from "./transfer.js";
-import { transactionRelativePath } from "./transfer-state.js";
+import { auditRelativePath, transactionRelativePath } from "./transfer-state.js";
 import {
   TransferAuditRecordSchema,
   TransferSourceRecordSchema,
   TransferTransactionSchema,
 } from "./transfer-types.js";
+import { undoText } from "./undo/undo-text.js";
 import { undoChange } from "./undo/undo.js";
 
 async function tempNest(prefix: string): Promise<string> {
@@ -804,6 +805,7 @@ describe("safe content transfer", () => {
         completedAt: expect.any(String),
         outcome: "complete",
         recovered: false,
+        keptPaths: [],
         runner: null,
       });
       expect(await read(targetNest, move.id)).toMatchObject({
@@ -1790,6 +1792,100 @@ describe("safe content transfer", () => {
       await rm(sourceRoot, { recursive: true, force: true });
       await rm(targetRoot, { recursive: true, force: true });
     }
+  });
+
+  describe("recovering a stopped copy whose original changed", () => {
+    let nest = "";
+    let id = "";
+    const at = (path: string) => join(nest, ...path.split("/"));
+
+    beforeEach(async () => {
+      nest = await tempNest("nido-transfer-kept-");
+      await mkdir(at("big/sub"), { recursive: true });
+      await mkdir(at("box"));
+      for (const name of ["a.md", "b.md", "c.md", "sub/d.md"]) {
+        await writeFile(at(`big/${name}`), `${name}\n`);
+      }
+      const plan = await planContentTransfer("copy", nest, "big", nest, "box/big");
+      id = plan.id;
+      const script = `
+        const { executeContentTransfer } = await import(${JSON.stringify(import.meta.resolve("./transfer.js"))});
+        const { nodeFileSystem } = await import(${JSON.stringify(import.meta.resolve("../filesystem/filesystem.js"))});
+        const plan = JSON.parse(process.argv[1]);
+        let copied = 0;
+        const fs = {
+          ...nodeFileSystem,
+          async copyFileExclusive(from, to) {
+            await nodeFileSystem.copyFileExclusive(from, to);
+            copied += 1;
+            if (copied === 4) {
+              process.kill(process.pid, "SIGKILL");
+              await new Promise(() => {});
+            }
+          },
+        };
+        await executeContentTransfer(plan, { confirmed: true, planId: plan.id, authority: "local-cli" }, { fs });
+      `;
+      const child = Bun.spawn([process.execPath, "-e", script, JSON.stringify(plan)], {
+        stderr: "inherit",
+      });
+      expect(await child.exited).not.toBe(0);
+      expect((await readdir(at("box/big"))).sort()).toEqual(["a.md", "b.md", "c.md", "sub"]);
+      await writeFile(at("big/a.md"), "edited\n");
+      await rm(at("big/b.md"));
+    });
+
+    afterEach(async () => {
+      await rm(nest, { recursive: true, force: true });
+    });
+
+    test("keeps and names only the files whose original changed, and ends", async () => {
+      expect(await recoverContentTransfer(nest, id)).toMatchObject({
+        status: "interrupted",
+        recovery: "rolled-back",
+        keptPaths: ["box/big/a.md", "box/big/b.md"],
+      });
+
+      expect((await readdir(at("box/big"))).sort()).toEqual(["a.md", "b.md"]);
+      expect(await readFile(at("box/big/a.md"), "utf8")).toBe("a.md\n");
+      expect(await readFile(at("box/big/b.md"), "utf8")).toBe("b.md\n");
+      expect(await readFile(at("big/a.md"), "utf8")).toBe("edited\n");
+      expect(await listUnfinishedTransfers(nest)).toEqual({ transfers: [], unreadable: [] });
+      expect(JSON.parse(await readFile(at(auditRelativePath(id)), "utf8"))).toMatchObject({
+        outcome: "rolled-back",
+        recovered: true,
+        keptPaths: ["box/big/a.md", "box/big/b.md"],
+      });
+      // "Rolled back, so nothing changed" would be wrong here.
+      await expect(undoChange(nest, id, { authority: "local-cli" })).rejects.toMatchObject({
+        code: "refused",
+        message: undoText.recovered("box/big"),
+      });
+    });
+
+    test("still refuses while the copy holds a file it didn't put there", async () => {
+      await writeFile(at("box/big/mine.md"), "mine\n");
+      expect(await recoverContentTransfer(nest, id)).toMatchObject({
+        recovery: "required",
+        message: 'Rollback refused to remove non-empty target: "."',
+      });
+      expect((await readdir(at("box/big"))).sort()).toEqual(["a.md", "b.md", "mine.md"]);
+
+      await rm(at("box/big/mine.md"));
+      expect(await recoverContentTransfer(nest, id)).toMatchObject({
+        recovery: "rolled-back",
+        keptPaths: ["box/big/a.md", "box/big/b.md"],
+      });
+    });
+
+    test("reports no kept files when every original is unchanged", async () => {
+      await writeFile(at("big/a.md"), "a.md\n");
+      await writeFile(at("big/b.md"), "b.md\n");
+      const result = await recoverContentTransfer(nest, id);
+      expect(result).toMatchObject({ recovery: "rolled-back" });
+      expect(result).not.toHaveProperty("keptPaths");
+      expect(await readdir(at("box"))).toEqual([]);
+    });
   });
 
   test("never removes a concurrently-created destination it did not own", async () => {

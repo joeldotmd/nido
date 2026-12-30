@@ -163,6 +163,7 @@ export {
   type UndoResult,
   type UndoStep,
   type UnfinishedUndo,
+  type UnreadableUndo,
 } from "./undo/undo-types.js";
 export {
   createItem,
@@ -547,6 +548,7 @@ export {
 } from "./adoption.js";
 export {
   executeContentTransfer,
+  keptPathText,
   listUnfinishedTransfers,
   planContentTransfer,
   readTransferProgress,

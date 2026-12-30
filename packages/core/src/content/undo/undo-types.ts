@@ -152,6 +152,9 @@ export type UnfinishedUndo = {
   running: boolean;
 };
 
+/** An undo journal that can't be read. A person has to fix or delete the file. */
+export type UnreadableUndo = { id: string; path: string; message: string };
+
 export type UndoChangeOptions = {
   /** How the undo was asked: `local-cli` from `nido undo`, `local-api` from the API. */
   authority: TransferAuthority;
@@ -199,6 +202,11 @@ export class UndoError extends Error {
      * be at either path. `null` means nothing moved.
      */
     readonly moveEnded: "rolled-back" | "stopped" | null = null,
+    /**
+     * Copied files that recovery kept because their originals changed or are gone. Paths are
+     * relative to the Nest the undo was moving the item to.
+     */
+    readonly keptPaths: readonly string[] = [],
   ) {
     super(message);
     this.name = "UndoError";
