@@ -51,7 +51,7 @@ import type { TranscriptFile } from "../transcript/transcript-file";
 import { AgentConnection } from "./connection";
 import type { ChatEvents } from "./events";
 import { handOffEvent, handOffPrompt, handsOff, isHandOffRow, readsOnlyInside } from "./hand-off";
-import { allSaved, fileLinks, saveFiles } from "./message-files";
+import { allSaved, fileLinks, saveFiles, withImages } from "./message-files";
 import { movedFirst, startsAtOnce, waitingMessages } from "./queue";
 import { messageOf, nothingToHandOff, retryMessage } from "./retry";
 import { KeepWarm } from "./idle";
@@ -850,6 +850,14 @@ export class Chat {
     }
   }
 
+  async #withImages(links: PromptPart[]): Promise<PromptPart[]> {
+    try {
+      return await withImages(await this.options.host.nestFolder(this.parts.nestId), links);
+    } catch {
+      return links;
+    }
+  }
+
   /** Copies the message's uploads into the chat's `attachments/` folder. */
   async #saveFiles({ turnId, files = [] }: StoredMessage): Promise<MessageFile[]> {
     const folder = path.posix.join(path.posix.dirname(this.parts.file.path), "attachments");
@@ -1040,6 +1048,9 @@ export class Chat {
       record.retryOf === undefined ? 1 : 0,
     );
     const handOff = await this.#handOff(turnId, connection, message.text, handedOff !== null);
+    const files = connection.driver.takesImages
+      ? await this.#withImages(message.links)
+      : message.links;
     // A turn stopped before this point ends without its prompt.
     let status: TurnStatus = "stopped";
     let stopReason: string | null = null;
@@ -1056,7 +1067,7 @@ export class Chat {
       };
       try {
         const text: PromptPart[] = message.text ? [{ type: "text", text: message.text }] : [];
-        const prompt = [...(handOff ?? text), ...message.links];
+        const prompt = [...(handOff ?? text), ...files];
         const end = await connection.driver.prompt(connection.sessionId, prompt, key);
         status = endStatus(end);
         if (end.outcome === "ended") stopReason = end.stopReason;
