@@ -103,8 +103,13 @@ export async function walkFiles(
   if (target.kind === "symlink") {
     throw new ContentInspectError("outside-root", `Unable to search symlink \`${inputPath}\`.`);
   }
-  const internal = isInternalPath(start.absolutePath.split(sep).join("/"));
-  if (target.kind !== "directory" || internal) {
+  if (isInternalPath(start.absolutePath.split(sep).join("/"))) {
+    throw new ContentInspectError(
+      "not-traversable",
+      "Unable to search inside `.git` or `.nido`. Choose another folder.",
+    );
+  }
+  if (target.kind !== "directory") {
     throw new ContentInspectError(
       "not-traversable",
       `Unable to search \`${inputPath}\`. Choose a folder outside \`.git\` and \`.nido\`.`,

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildSampleHome,
+  canLockFolders,
   temporaryLocatorEnv,
   useTemporaryHome,
   writeGitRepository,
@@ -100,11 +101,24 @@ describe("nido find with a pattern", () => {
     expect(await find(pattern, nest)).toEqual({ ok: false, out: [], err });
   });
 
-  test("refuses to search inside a .git folder", async () => {
-    expect(await find("*", join(shop, ".git"))).toEqual({
-      ok: false,
-      out: [],
-      err: ["Unable to search `.`. Choose a folder outside `.git` and `.nido`."],
-    });
+  test("outside a Nest, refuses to search inside .git or .nido", async () => {
+    await mkdir(join(shop, ".nido"));
+    const err = ["Unable to search inside `.git` or `.nido`. Choose another folder."];
+    expect(await find("*", join(shop, ".git"))).toEqual({ ok: false, out: [], err });
+    expect(await find("stock", join(shop, ".nido"))).toEqual({ ok: false, out: [], err });
+  });
+
+  test.skipIf(!canLockFolders).each([
+    ["listed", 0o300],
+    ["opened", 0o000],
+  ])("reports a permission error if a folder outside a Nest can't be %s", async (_what, mode) => {
+    const err = ["Unable to search this folder: permission denied."];
+    await chmod(shop, mode);
+    try {
+      expect(await find("*.ts", shop)).toEqual({ ok: false, out: [], err });
+      expect(await find("cart", shop)).toEqual({ ok: false, out: [], err });
+    } finally {
+      await chmod(shop, 0o755);
+    }
   });
 });

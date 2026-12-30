@@ -529,7 +529,9 @@ For everything else, they show the name. The relative path and type follow.
 - Below the list or "No matches.", say how many folders couldn't be read, if any. If the search
   stopped after checking 100,000 files and folders, warn that some matches may be missing.
 - For extra words, print "Enter one name." followed by the example with a quoted pattern.
-  Print pattern errors without "Find failed:".
+- Print pattern errors and both messages below without "Find failed:".
+  - Outside a Nest, if `find` can't read the current folder, print "Unable to search this folder: permission denied."
+  - If the search starts inside `.git` or `.nido`, print "Unable to search inside `.git` or `.nido`. Choose another folder."
 
 ## Tree output
 

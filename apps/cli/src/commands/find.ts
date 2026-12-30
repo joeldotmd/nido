@@ -3,6 +3,7 @@ import {
   fileErrorCode,
   findAction,
   findNidoNestRoot,
+  isPermissionError,
   PathPatternError,
   plainFileErrorReason,
   runAction,
@@ -31,8 +32,9 @@ const OUTSIDE_NEST_FLAGS: ViewFlags = { hideGitIgnored: true };
 
 /** Only `*` signals a pattern, so brackets in names like `[draft]` match literally. */
 export async function runFindCommand(name: string, deps: FindCommandDeps): Promise<boolean> {
+  let nestRoot: string | undefined;
   try {
-    const nestRoot = (await findNidoNestRoot(deps.rootPath)) ?? undefined;
+    nestRoot = (await findNidoNestRoot(deps.rootPath)) ?? undefined;
     const view = await deps.view?.(
       nestRoot ?? deps.rootPath,
       nestRoot === undefined ? OUTSIDE_NEST_FLAGS : {},
@@ -45,14 +47,18 @@ export async function runFindCommand(name: string, deps: FindCommandDeps): Promi
     for (const line of formatNameSearch(result, deps.iconMode, deps.platform)) deps.print(line);
     return true;
   } catch (error) {
-    deps.printError(danger(iconValue(getCliIcons(deps.iconMode).warning, findErrorMessage(error))));
+    const message = findErrorMessage(error, nestRoot === undefined);
+    deps.printError(danger(iconValue(getCliIcons(deps.iconMode).warning, message)));
     return false;
   }
 }
 
-function findErrorMessage(error: unknown): string {
+function findErrorMessage(error: unknown, outsideNest: boolean): string {
   if (error instanceof PathPatternError || error instanceof ContentInspectError) {
     return error.message;
+  }
+  if (outsideNest && isPermissionError(error)) {
+    return "Unable to search this folder: permission denied.";
   }
   if (fileErrorCode(error) !== undefined) return `Find failed: ${plainFileErrorReason(error)}`;
   return `Find failed: ${error instanceof Error ? error.message : "Unknown find error"}`;
