@@ -552,6 +552,7 @@ matches, search the page's own text. Search nested pages only if their names als
   numbers in piped output. With color on, bold the matches. For lines over 500 characters, show
   the part around the match and mark each cut with “…”.
 - Print control characters from file contents as spaces, except for tabs.
+- Stop searching when the output closes, for example when `head` closes the pipe.
 - The search has no overall time limit. Stop after 200 matching lines and say so in a dim note.
   If nothing matches, print "No matches." Follow the results with dim notes about slow regular
   expressions, unreadable folders, or the 100,000-entry limit when applicable.

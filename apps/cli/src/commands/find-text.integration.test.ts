@@ -59,12 +59,16 @@ async function find(
   {
     flags = {},
     rootPath = shop,
+    closeAfter = Infinity,
     ...options
   }: Partial<TextOptions> & {
     flags?: ViewFlags;
     rootPath?: string;
+    /** Simulates `head` closing the pipe after this many lines. */
+    closeAfter?: number;
   } = {},
 ) {
+  const closed = new AbortController();
   const out: string[] = [];
   const err: string[] = [];
   const ok = await runFindTextCommand(
@@ -72,7 +76,11 @@ async function find(
     { text, regex: false, matchCase: false, ...options },
     {
       rootPath,
-      print: (line) => out.push(line),
+      print: (line) => {
+        out.push(line);
+        if (out.length >= closeAfter) closed.abort();
+      },
+      signal: closed.signal,
       printError: (line) => err.push(line),
       platform: "linux",
       iconMode: "none",
@@ -205,6 +213,15 @@ describe("nido find --text", () => {
     configureCliColor("always");
     const { out } = await find("odd.txt", "total(");
     expect(out[1]).toEndWith("  \ta [2J b  \u001b[1mtotal(\u001b[22m c");
+  });
+
+  test("stops without a note when output closes", async () => {
+    const { ok, out, err } = await find(undefined, "total(", { closeAfter: 2 });
+    expect({ ok, out, err }).toEqual({
+      ok: true,
+      out: ["src/cart.ts", "1  export function total(items: Item[]) {"],
+      err: [],
+    });
   });
 
   test("warns when a slow regular expression may have missed matches", async () => {

@@ -42,7 +42,7 @@ const MAX_SKIPPED_ROWS = 10;
 export async function runFindTextCommand(
   name: string | undefined,
   { text, regex, matchCase }: TextOptions,
-  deps: FindCommandDeps,
+  deps: FindCommandDeps & { signal?: AbortSignal },
 ): Promise<boolean> {
   const printError = (message: string) =>
     deps.printError(danger(iconValue(getCliIcons(deps.iconMode).warning, message)));
@@ -75,9 +75,11 @@ export async function runFindTextCommand(
         folder: deps.rootPath,
         nestRoot,
         hidden: view?.hidden,
+        signal: deps.signal,
         onFoundFile: (file) => printBlock(fileLines(file)),
       },
     );
+    if (deps.signal?.aborted) return true;
     const failed = summary.cutBy.includes("expression-unavailable");
     if (summary.matchedFiles === 0 && !failed) printBlock(["No matches."]);
     printBlock(searchNotes(summary).map(secondary));
@@ -147,6 +149,16 @@ export async function findText(
   iconMode: CliIconMode,
   flags: ViewFlags,
 ): Promise<void> {
-  const success = await runFindTextCommand(name, text, processFindDeps(iconMode, flags));
+  // Write directly to stdout because `console.log` hides EPIPE.
+  const closed = new AbortController();
+  process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EPIPE") throw error;
+    closed.abort();
+  });
+  const success = await runFindTextCommand(name, text, {
+    ...processFindDeps(iconMode, flags),
+    print: (line) => process.stdout.write(`${line}\n`),
+    signal: closed.signal,
+  });
   if (!success) process.exitCode = 1;
 }

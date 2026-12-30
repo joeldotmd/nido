@@ -98,7 +98,7 @@ export const searchTextAction = defineAction(
   async (input, context: ActionContext) => {
     const { text, regex, caseSensitive, name, pattern, types } = input;
     const { maxMatches = DEFAULT_LIMIT, maxLineLength } = input;
-    const { nestRoot, folder, hidden, onFoundFile } = context;
+    const { nestRoot, folder, hidden, onFoundFile, signal } = context;
     const items =
       pattern !== undefined
         ? { pattern, caseSensitive: false }
@@ -107,10 +107,10 @@ export const searchTextAction = defineAction(
           : null;
     const lists = nestRoot === undefined ? { hidden } : await nestLists({ ...context, nestRoot });
     const search = await searchItemText(
-      nestRoot === undefined ? { folder } : { nest: nestRoot },
+      nestRoot === undefined ? { folder, signal } : { nest: nestRoot },
       items,
       { text, regex, caseSensitive },
-      { ...lists, types, maxMatches, maxLineLength },
+      { ...lists, types, maxMatches, maxLineLength, signal },
     );
     if (search.status === "invalid-text") throw new TextQueryError(search.problem, search.detail);
     if (search.status === "invalid-pattern") {
