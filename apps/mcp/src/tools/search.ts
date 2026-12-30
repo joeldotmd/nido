@@ -10,10 +10,10 @@ import {
 } from "@nido/core";
 import { z } from "zod";
 import { hiddenRules } from "./hidden.js";
-import { pagesAt, PageSchema } from "./page-details.js";
+import { PAGES_TIME_MS, pagesAt, PageSchema } from "./page-details.js";
 import { errorMessage } from "./place.js";
 import { rootNamed, rootsIn } from "./roots.js";
-import { defineTool } from "./tool.js";
+import { defineTool, type ToolContext } from "./tool.js";
 
 const MAX_RESULTS = 100;
 const MAX_TIME_MS = 15_000;
@@ -41,6 +41,8 @@ const OutputSchema = z.object({
   unreadableFolders: z.number().optional(),
   unreadableFiles: z.number().optional(),
   tooLargeFiles: z.number().optional(),
+  /** How many pages the tool listed as plain files because it ran out of time. */
+  pagesNotLookedUp: z.number().optional(),
 });
 
 const KIND_NAMES = { nest: "nests", repository: "repositories", worktree: "worktrees" } as const;
@@ -69,23 +71,34 @@ function mergeResults(places: readonly { root: Root; items: readonly RankedItem[
   );
 }
 
-async function resultsFor(found: readonly FoundItem[]): Promise<z.output<typeof ResultSchema>[]> {
+async function resultsFor(
+  found: readonly FoundItem[],
+  until: number,
+  { foundPages }: ToolContext,
+): Promise<{ results: z.output<typeof ResultSchema>[]; notLookedUp: number }> {
+  let notLookedUp = 0;
   const pages = new Map<RankedItem, z.output<typeof PageSchema>>();
   for (const [root, inRoot] of Map.groupBy(found, ({ root }) => root)) {
     const place = { folder: root.path, path: ".", inNest: root.kind === "nest", isFolder: true };
-    const pagesInRoot = await pagesAt(
+    const inThisRoot = await pagesAt(
       place,
       inRoot.map(({ item }) => item.filePath),
+      until,
     );
+    notLookedUp += inThisRoot.notLookedUp;
     for (const { item } of inRoot) {
-      const page = pagesInRoot.get(item.filePath);
+      const page = inThisRoot.pages.get(item.filePath);
       if (page) pages.set(item, page);
     }
   }
-  return found.map(({ root, item }) => {
+  // A copy keeps the original page's ID. Use paths to tell them apart.
+  const withId = Map.groupBy(pages.values(), ({ id }) => id);
+  const results = found.map(({ root, item }) => {
     const page = pages.get(item);
+    const id = page?.id !== undefined && withId.get(page.id)?.length === 1 ? page.id : null;
+    if (id !== null) foundPages.set(id, join(root.path, item.filePath));
     return {
-      id: page?.id ?? `${root.name}:${item.path}`,
+      id: id ?? `${root.name}:${item.path}`,
       ...(page && { kind: page.kind }),
       title: page?.title ?? item.title ?? item.path,
       root: root.name,
@@ -93,6 +106,7 @@ async function resultsFor(found: readonly FoundItem[]): Promise<z.output<typeof 
       snippet: item.snippet,
     };
   });
+  return { results, notLookedUp };
 }
 
 export const searchTool = defineTool({
@@ -114,7 +128,7 @@ export const searchTool = defineTool({
       const notFinished: Root[] = [];
       const cuts = new Set<RankedSearch["cutBy"]>();
       for (const root of roots) {
-        const maxTimeMs = Math.floor(until - performance.now());
+        const maxTimeMs = Math.floor(until - PAGES_TIME_MS - performance.now());
         if (maxTimeMs < 1) {
           cuts.add("time");
           notFinished.push(root);
@@ -149,7 +163,11 @@ export const searchTool = defineTool({
         searches.reduce((sum, { search }) => sum + amount(search), 0);
       const count = total(best, (search) => search.count);
       const merged = mergeResults(best.map(({ root, search: { items } }) => ({ root, items })));
-      const results = await resultsFor(merged.slice(0, MAX_RESULTS));
+      const { results, notLookedUp } = await resultsFor(
+        merged.slice(0, MAX_RESULTS),
+        until,
+        context,
+      );
       const reason = cuts.has("time")
         ? "time"
         : cuts.has("entries")
@@ -169,6 +187,7 @@ export const searchTool = defineTool({
         const amount = total(answered, (search) => search[name]);
         if (amount > 0) answer[name] = amount;
       }
+      if (notLookedUp > 0) answer.pagesNotLookedUp = notLookedUp;
       return { answer };
     } catch (error) {
       throw new Error(errorMessage("search", error));

@@ -201,9 +201,11 @@ describe("finding items by ID", () => {
     });
     expect(await findItemByPath(nest.path, ".nido/nest.json")).toMatchObject({ kind: "file" });
     const paths = ["inbox/quick-note.md", "inbox/gone.md", ".nido/nest.json"];
-    expect([...(await findItemsByPath(nest.path, paths))]).toEqual([
+    const { items, notLookedUp } = await findItemsByPath(nest.path, paths);
+    expect([...items]).toEqual([
       ["inbox/quick-note.md", await findItemByPath(nest.path, "inbox/quick-note.md")],
     ]);
+    expect(notLookedUp).toBe(0);
   });
 
   test("gives no ID to a Page inside .git, as listings don't", async () => {

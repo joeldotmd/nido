@@ -15,9 +15,10 @@ import {
   loadIdentityRecords,
   oldIdRecordsError,
 } from "./item-identity-records.js";
-import { listedItem, recordIds, type CollectionFolders } from "./listing.js";
+import { listedItem, recordIds, type CollectionFolders, type RecordIds } from "./listing.js";
 import { ancestorPaths } from "./pages.js";
 import type { PageHeadCache } from "./page-head-cache.js";
+import { stopAfter } from "./search-stop.js";
 import { ContentInspectError } from "./types.js";
 import { requireTransferFs, type ExecutableTransferFileSystem } from "./transfer-filesystem.js";
 import { isPathInside } from "./transfer-path.js";
@@ -67,20 +68,25 @@ export async function findItemByPath(
 /**
  * Reads the Nest's ID records once for the whole batch. Returns the same summaries as
  * `findItemByPath` for readable paths outside `.git` and `.nido`. Skips all other paths.
+ * `notLookedUp` counts paths whose lookups didn't finish before the time limit.
  */
 export async function findItemsByPath(
   nestRoot: string,
   paths: readonly string[],
-): Promise<Map<string, ItemSummary>> {
+  { maxTimeMs }: { maxTimeMs?: number } = {},
+): Promise<{ items: Map<string, ItemSummary>; notLookedUp: number }> {
   // Most paths share parent folders, so reuse their file details.
   const fs = detailsOnce(nodeFileSystem);
   const root = resolve(nestRoot);
   const isRepositoryRoot = (absolutePath: string) => hasGitMarker(absolutePath, fs);
   const items = new Map<string, ItemSummary>();
-  if (paths.length === 0) return items;
-  const ids = await recordIds(root, fs);
+  let notLookedUp = paths.length;
+  if (paths.length === 0) return { items, notLookedUp };
+  const stop = stopAfter({ maxTimeMs });
   const collectionFolders: CollectionFolders = new Map();
-  await readInOrder(root, paths, async (path) => {
+  const lookUp = async (ids: RecordIds, path: string) => {
+    if (stop.signal.aborted) return;
+    let summary: ItemSummary | undefined;
     try {
       const entry = await inspectContent(root, path, { fs, isRepositoryRoot });
       const item = await listedItem(
@@ -92,12 +98,22 @@ export async function findItemsByPath(
         undefined,
         collectionFolders,
       );
-      if (item && !isInternal(entry.path)) items.set(path, item.summary);
+      if (item && !isInternal(entry.path)) summary = item.summary;
     } catch {
       // A file may have moved or its permissions may have changed since the search.
     }
-  });
-  return items;
+    // A lookup can finish after the caller gets the results. Leave the returned map unchanged.
+    if (stop.signal.aborted) return;
+    if (summary) items.set(path, summary);
+    notLookedUp -= 1;
+  };
+  try {
+    const ids = await stop.orStop(recordIds(root, fs));
+    if (ids) await stop.orStop(readInOrder(root, paths, (path) => lookUp(ids, path)));
+    return { items, notLookedUp };
+  } finally {
+    stop.clear();
+  }
 }
 
 /** Where `id` was last seen: any record for it, else the newest history event for it. */

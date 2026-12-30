@@ -21,6 +21,7 @@ import type { Tool, ToolContext } from "./tool.js";
 const GARDEN_ID = "0199f3a2-0000-7000-8000-000000000001";
 const CLUB_ID = "0199f3a2-0000-7000-8000-000000000002";
 const MOVED_ID = "0199f3a2-0000-7000-8000-000000000003";
+const TENT_ID = "0199f3a2-0000-7000-8000-000000000005";
 const TRASHED_ID = "0199f3a2-0000-7000-8000-000000000004";
 const page = (title: string, id: string | null, body: string) =>
   `---\ntitle: ${title}\nnido:\n  schema: nido.page.v1\n${id ? `  id: ${id}\n` : ""}---\n\n${body}`;
@@ -78,6 +79,7 @@ const contextWith = (more: Partial<ToolContext> = {}): ToolContext => ({
   folder: dir,
   findHome: async () => homePath,
   idMaps: new Map(),
+  foundPages: new Map(),
   ...more,
 });
 
@@ -182,6 +184,39 @@ describe("where to look", () => {
       repositories: ["seed-shop"],
     });
     expect(await failure(run(fetchTool, { id: GARDEN_ID }, context))).toContain("not found");
+  });
+});
+
+describe("when time runs out before page lookups begin", () => {
+  afterEach(() => spyOn(performance, "now").mockRestore());
+
+  test("lists pages as files and reports how many lookups it skipped", async () => {
+    let now = 0;
+    spyOn(performance, "now").mockImplementation(() => now);
+    const slow = () => ({
+      ...contextWith(),
+      // Simulate a 15s search by advancing the clock when each tool passes the signal to its search.
+      get signal() {
+        now += 15_000;
+        return undefined;
+      },
+    });
+    const path = join(personal, "garden");
+    const listed = await run(globTool, { pattern: "*.md", path }, slow());
+    expect(listed.matches.map((match) => [match.relPath, match.page])).toEqual([
+      ["page.md", undefined],
+      ["tools/page.md", undefined],
+    ]);
+    expect(listed).toMatchObject({ truncated: false, pagesNotLookedUp: 2 });
+    const searched = await run(grepTool, { pattern: "beans", path }, slow());
+    expect(searched).toMatchObject({ totalMatches: 3, pagesNotLookedUp: 1 });
+    const { results, pagesNotLookedUp } = await run(
+      searchTool,
+      { query: "plant the runner beans", root: "personal" },
+      slow(),
+    );
+    expect(results.map(({ id }) => id)).toEqual(["personal:garden"]);
+    expect(pagesNotLookedUp).toBe(1);
   });
 });
 
@@ -318,6 +353,9 @@ describe("search", () => {
     expect((await titles("shed"))[0]).toBe("personal Shed");
     expect(await titles("qqqq")).toEqual([]);
     expect(await failure(titles(" "))).toBe("Unable to search: enter some text.");
+    expect(await failure(run(searchTool, { query: "shed", root: "shed" }))).toBe(
+      "Unable to search: there's no root named `shed`. Use `list_roots`.",
+    );
   });
 
   test("counts results beyond the first 100", async () => {
@@ -388,6 +426,21 @@ describe("search", () => {
 });
 
 describe("fetch", () => {
+  test("reads the page at the path found by search and finds it again if it moves", async () => {
+    const context = contextWith();
+    await write(work, { "tent/page.md": page("Tent", TENT_ID, "Canvas marquee.") });
+    const [found] = (await run(searchTool, { query: "marquee" }, context)).results;
+    expect(found?.id).toBe(TENT_ID);
+    expect((await run(fetchTool, { id: TENT_ID }, context)).title).toBe("Tent");
+    // Using the path from `search` lets `fetch` skip building the ID maps.
+    expect(context.idMaps.size).toBe(0);
+    await rename(join(work, "tent"), join(work, "camp"));
+    expect((await run(fetchTool, { id: TENT_ID }, context)).title).toBe("Tent");
+    await write(work, { "copy/page.md": page("Tent", TENT_ID, "Canvas marquee copy.") });
+    const both = (await run(searchTool, { query: "marquee" }, contextWith())).results;
+    expect(both.map(({ id }) => id).sort()).toEqual(["work:camp", "work:copy"]);
+  });
+
   test("reads pages by ID even after a move and files by root and path", async () => {
     const context = contextWith();
     expect(await run(fetchTool, { id: GARDEN_ID }, context)).toEqual({

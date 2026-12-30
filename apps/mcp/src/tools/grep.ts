@@ -2,10 +2,10 @@ import { posix } from "node:path";
 import { runAction, searchTextAction, type TextSearchAnswer } from "@nido/core";
 import { z } from "zod";
 import { hiddenRules } from "./hidden.js";
-import { PageSchema, pagesAt } from "./page-details.js";
+import { PAGES_TIME_MS, PageSchema, pagesAt } from "./page-details.js";
 import { errorMessage, PlaceError } from "./place.js";
 import { folderToSearch, whereToLook } from "./roots.js";
-import { defineTool } from "./tool.js";
+import { defineTool, timeLeft } from "./tool.js";
 
 const MAX_TIME_MS = 15_000;
 const MAX_LINE_LENGTH = 400;
@@ -40,6 +40,8 @@ const OutputSchema = z.object({
   truncatedReason: z.enum(CUT_REASONS.map(([, reason]) => reason)).optional(),
   notSearched: z.array(z.object({ relPath: z.string(), reason: z.string() })).optional(),
   unreadableFolders: z.number().optional(),
+  /** How many pages the tool listed as plain files because it ran out of time. */
+  pagesNotLookedUp: z.number().optional(),
 });
 
 const LinesAroundSchema = z.int().min(0).max(10).optional();
@@ -89,6 +91,7 @@ export const grepTool = defineTool({
     const { pattern, literal = false, caseSensitive = true, include, exclude } = input;
     const { before = input.context ?? 0, after = input.context ?? 0 } = input;
     const { maxMatches = 200, maxMatchesPerFile = 20, maxFiles = 100 } = input;
+    const until = performance.now() + MAX_TIME_MS;
     try {
       const place = await folderToSearch(input, context);
       const { files, summary } = await runAction(
@@ -103,7 +106,7 @@ export const grepTool = defineTool({
           maxMatches,
           maxMatchesPerFile,
           maxFiles,
-          maxTimeMs: MAX_TIME_MS,
+          maxTimeMs: timeLeft(until - PAGES_TIME_MS),
           maxLineLength: MAX_LINE_LENGTH,
         },
         {
@@ -120,9 +123,10 @@ export const grepTool = defineTool({
         throw new PlaceError("the regular expression couldn't run. Set `literal` to true");
       }
       const relPath = (path: string) => posix.relative(place.path, path);
-      const pages = await pagesAt(
+      const { pages, notLookedUp } = await pagesAt(
         place,
         files.map(({ path }) => path),
+        until,
       );
       const answer: z.output<typeof OutputSchema> = {
         pattern,
@@ -142,6 +146,7 @@ export const grepTool = defineTool({
       ].map(({ path, reason }) => ({ relPath: relPath(path), reason }));
       if (notSearched.length > 0) answer.notSearched = notSearched.slice(0, MAX_NOT_SEARCHED);
       if (summary.unreadableFolders > 0) answer.unreadableFolders = summary.unreadableFolders;
+      if (notLookedUp > 0) answer.pagesNotLookedUp = notLookedUp;
       return { answer };
     } catch (error) {
       throw new Error(errorMessage("search the files", error));

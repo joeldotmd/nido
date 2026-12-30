@@ -10,7 +10,7 @@ import {
 } from "@nido/core";
 import { z } from "zod";
 import { MAX_FILE_BYTES } from "./file-read.js";
-import { PageWithChildrenSchema, pageWithChildrenAt } from "./page-details.js";
+import { pageAt, PageWithChildrenSchema, pageWithChildrenAt } from "./page-details.js";
 import { absolutePath, errorMessage, PlaceError, placeAt, type Place } from "./place.js";
 import { rootsIn } from "./roots.js";
 import { defineTool, type ToolContext } from "./tool.js";
@@ -39,6 +39,19 @@ async function fileFor(id: string, context: ToolContext): Promise<Found | null> 
   return { place, rootPath };
 }
 
+/** A page can move after `search` finds it. Check the ID of the page at the saved path. */
+async function foundPageFor(id: string, { foundPages }: ToolContext): Promise<Found | null> {
+  const path = foundPages.get(id);
+  if (path === undefined) return null;
+  try {
+    const place = await placeAt(path);
+    const page = await pageAt(place, place.path);
+    return page?.id === id ? { place, rootPath: place.folder } : null;
+  } catch {
+    return null;
+  }
+}
+
 async function pageFor(id: string, { findHome, idMaps }: ToolContext): Promise<Found | null> {
   const homePath = await findHome();
   if (homePath === null) return null;
@@ -59,7 +72,10 @@ export const fetchTool = defineTool({
   output: OutputSchema,
   run: async ({ id }, context) => {
     try {
-      const found = (await fileFor(id, context)) ?? (await pageFor(id, context));
+      const found =
+        (await foundPageFor(id, context)) ??
+        (await fileFor(id, context)) ??
+        (await pageFor(id, context));
       if (!found) throw new PlaceError("not found");
       const { place, rootPath } = found;
       const { folder, path } = place;

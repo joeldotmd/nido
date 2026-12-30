@@ -57,6 +57,7 @@ async function run<Input extends z.ZodType, Output extends z.ZodType>(
     folder: dir,
     findHome: async () => homePath,
     idMaps: new Map(),
+    foundPages: new Map(),
   });
   expect<unknown>(tool.output.parse(result.answer)).toEqual(result.answer);
   return result;

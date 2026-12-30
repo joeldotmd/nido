@@ -57,7 +57,7 @@ export async function serveMcp({
   version,
   ...started
 }: Pick<ToolContext, "folder" | "findHome"> & { version: string }): Promise<void> {
-  const context: ToolContext = { ...started, idMaps: new Map() };
+  const context: ToolContext = { ...started, idMaps: new Map(), foundPages: new Map() };
   // Any other text on stdout breaks the connection.
   console.log = console.info = console.debug = console.error;
   const skills = await loadSkills(SKILLS_FOLDER);
