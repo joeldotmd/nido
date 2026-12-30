@@ -74,9 +74,7 @@ export function foldedMatcher(
   const plain = words.map(folded);
   const isAscii = plain.every((word) => /^[\0-\x7f]+$/u.test(word));
   const letters = (word: string) =>
-    [...word].map((letter) =>
-      isAscii ? `[${escaped(asciiVariants().get(letter) ?? letter)}]` : escaped(letter),
-    );
+    [...word].map((letter) => `[${escaped((isAscii && asciiVariants().get(letter)) || letter)}]`);
   // An accent can be a character of its own after its letter.
   const body = plain.map((word) => letters(word).join("\\p{M}*")).join(`\\p{M}*${GAP}`);
   const all = `${body}\\p{M}*`;

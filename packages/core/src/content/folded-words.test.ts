@@ -23,6 +23,7 @@ test("ignores case and accents in the query and the text", () => {
   expect(found("Résumé", "a re\u0301sume\u0301 b")).toBe("re\u0301sume\u0301");
   expect(found("total(", "sum = total(cart)")).toBe("total(");
   expect(found("год", "Новый ГОД")).toBe("ГОД");
+  expect(found("год-2", "ГОД-2")).toBe("ГОД-2");
   expect(found("beans", "peas")).toBeNull();
 });
 

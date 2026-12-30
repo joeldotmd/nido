@@ -54,7 +54,7 @@ export type RankedItem = {
 
 export type RankedSearch = {
   items: RankedItem[];
-  /** Number of matches before applying `maxResults`. */
+  /** Number of matches found before applying `maxResults`. A stopped search can miss some. */
   count: number;
   /** How many of the query's words each result has. */
   matchedWords: number;
@@ -72,6 +72,12 @@ const SNIPPET_AFTER = 160;
 
 /** Read up to 2 MiB per file. Keep batches small so timers can run. */
 const FILES_AT_ONCE = 16;
+
+/** Yield between groups of paths so other work can run. */
+const PATHS_AT_ONCE = 200;
+
+/** Extra time to check paths after `maxTimeMs` runs out. */
+const PATHS_AFTER_STOP_MS = 250;
 
 /** Nido's own block in the frontmatter, such as the page's ID. */
 const NIDO_BLOCK = /^nido:.*(?:\r?\n(?:[ \t]+.*|(?=\r?\n)))*/mu;
@@ -212,8 +218,12 @@ export async function searchRanked(
           : /\.md$/iu.test(candidate.path)
             ? 2
             : 3;
-    const byPriority = Map.groupBy(candidates, priority);
-    const ordered = ([0, 1, 2, 3] as const).flatMap((group) => byPriority.get(group) ?? []);
+    const byPriority: Record<0 | 1 | 2 | 3, Candidate[]> = { 0: [], 1: [], 2: [], 3: [] };
+    for (const [index, candidate] of candidates.entries()) {
+      if (index % PATHS_AT_ONCE === 0) await nextTurn();
+      byPriority[priority(candidate)].push(candidate);
+    }
+    const ordered = ([0, 1, 2, 3] as const).flatMap((group) => byPriority[group]);
 
     const collectionFolders: CollectionFolders = new Map();
     // Use a Markdown file's title only for a page or Collection item.
@@ -284,9 +294,12 @@ export async function searchRanked(
         next += 1;
       }
     }
-    // Check the remaining listed paths without opening more files.
-    for (const candidate of ordered.slice(next)) {
-      if (inPath(candidate)) await add(candidate, "");
+    // When time runs out, briefly check the remaining matching paths without opening files.
+    const pathsUntil = performance.now() + PATHS_AFTER_STOP_MS;
+    for (const [index, candidate] of byPriority[0].slice(next).entries()) {
+      if (index % PATHS_AT_ONCE === 0) await nextTurn();
+      if (signal?.aborted || performance.now() > pathsUntil) break;
+      await add(candidate, "");
     }
 
     keepBest();

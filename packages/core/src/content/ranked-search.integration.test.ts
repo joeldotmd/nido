@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "n
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { canLockFolders } from "../testing/index.js";
+import { nodeGitRepositoryService } from "./git-repository.js";
 import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
 import { searchRanked, type RankedSearchOptions } from "./ranked-search.js";
 
@@ -146,6 +147,23 @@ test("reports why search stopped and leaves files unchanged", async () => {
   expect(await search("beans", { maxResults: 1 })).toMatchObject({ count: 2, cutBy: "results" });
   expect(await search("beans", { maxEntries: 1 })).toMatchObject({ cutBy: "entries" });
   expect(await contents()).toEqual(before);
+});
+
+test("skips remaining paths after cancellation", async () => {
+  await write({ "beans.txt": "", "z/beans.txt": "", "z/.git/HEAD": "" });
+  const cancel = new AbortController();
+  const found = await search("beans", {
+    signal: cancel.signal,
+    git: {
+      ...nodeGitRepositoryService,
+      // Cancel while listing `z`, when the search has paths but hasn't read any files.
+      findRepositoryRoot: async (path) => {
+        if (path.endsWith("z")) cancel.abort();
+        return null;
+      },
+    },
+  });
+  expect(found).toMatchObject({ count: 0, cutBy: "signal" });
 });
 
 test("matches the word 'title' in text but ignores the property name", async () => {
