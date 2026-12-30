@@ -64,7 +64,7 @@ A failed ticket or lock write doesn't always end the wait. If Core can still see
 
 Use Core's `withNestTurn` around the whole action, never in a helper another action calls. Only programs that ask for a turn on the same computer coordinate with each other. Use `takeNestTurn` when holding a turn for another process and release it in `finally`.
 
-Inside a `withNestTurn` or `withNestTurns` callback, requesting another turn throws unless an upload is placing files inside its receiving folder. For several Nests, use `withNestTurns` so every caller takes turns in the same order.
+Inside a `withNestTurn` or `withNestTurns` callback, requesting another turn throws unless an upload is placing files inside its receiving folder. Use `withNestTurns` for changes across Nests. Pass Nests to the API's `NestQueue.runInBoth` in the same order, sorted by real path, to avoid deadlocks.
 
 Take the turn first, then the transfer or trash entry lock, the item ID lock, the catalog lock, and the file lock. Never ask for a turn while holding any of those locks.
 

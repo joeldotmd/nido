@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, normalize } from "node:path";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import { createId } from "../../utils/id.js";
 import { refreshNestCatalog } from "../catalog.js";
@@ -14,7 +14,12 @@ import { transactionRelativePath } from "../transfer-state.js";
 import { listTrash, moveToTrash } from "../trash.js";
 import { deleteItem, deleteTrashEntry } from "../trash-delete.js";
 import { restoreFromTrash, restoreTrashEntry } from "../trash-restore.js";
-import { executeContentTransfer, planContentTransfer } from "../transfer.js";
+import {
+  executeContentTransfer,
+  listUnfinishedTransfers,
+  planContentTransfer,
+  recoverContentTransfer,
+} from "../transfer.js";
 import type {
   ContentTransferIfTaken,
   ContentTransferOperation,
@@ -437,7 +442,7 @@ describe("undoChange", () => {
     expect(await text("archive/plan.md")).toBe("# Plan, edited\n");
     expect(exists("inbox/plan.md")).toBe(false);
     expect(existsSync(join(nest, UNDO_RECORDS_RELATIVE_DIR))).toBe(false);
-    expect(await listUnfinishedUndos(nest)).toEqual([]);
+    expect((await listUnfinishedUndos(nest)).undos).toEqual([]);
   });
 
   test("refuses, changing nothing, when a file whose links the move updated changed since", async () => {
@@ -551,6 +556,7 @@ describe("undoChange", () => {
       ],
       done: [{ action: "move", id: back.id, from: "archive/notes.md", to: "inbox/notes.md" }],
       pendingTransferId: null,
+      nests: null,
       runner: null,
     };
     await mkdir(join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR), { recursive: true });
@@ -558,16 +564,29 @@ describe("undoChange", () => {
       join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR, `${journal.id}.json`),
       JSON.stringify(journal),
     );
-    expect(await listUnfinishedUndos(nest)).toEqual([
-      { id: journal.id, undoes: moved.id, startedAt: journal.startedAt, done: 1, total: 2 },
+    expect((await listUnfinishedUndos(nest)).undos).toEqual([
+      {
+        id: journal.id,
+        undoes: moved.id,
+        startedAt: journal.startedAt,
+        done: 1,
+        total: 2,
+        running: false,
+      },
     ]);
     expect((await refusal(undoChange(nest, journal.id, byCli))).code).toBe("unfinished");
 
-    const recovered = await recoverUndo(nest, journal.id, byCli);
+    // Concurrent recoveries must finish the undo only once.
+    const ended = await Promise.allSettled([
+      recoverUndo(nest, journal.id, byCli),
+      recoverUndo(nest, journal.id, byCli),
+    ]);
 
-    expect(recovered?.steps.map((step) => step.action)).toEqual(["move", "restore"]);
+    const results = ended.flatMap((end) => (end.status === "fulfilled" ? (end.value ?? []) : []));
+    expect(results).toHaveLength(1);
+    expect(results[0]?.steps.map((step) => step.action)).toEqual(["move", "restore"]);
     expect(await text("archive/notes.md")).toBe("old notes\n");
-    expect(await listUnfinishedUndos(nest)).toEqual([]);
+    expect((await listUnfinishedUndos(nest)).undos).toEqual([]);
     expect(await recoverUndo(nest, journal.id, byCli)).toBeNull();
     const saved = async (path: string) => JSON.parse(await text(path));
     expect(await saved(`${UNDO_RECORDS_RELATIVE_DIR}/${journal.id}.json`)).toMatchObject({
@@ -575,7 +594,7 @@ describe("undoChange", () => {
       sender,
       recovered: true,
     });
-    expect(await saved(`.nido/audit/restores/${recovered?.steps[1]?.id}.json`)).toMatchObject({
+    expect(await saved(`.nido/audit/restores/${results[0]?.steps[1]?.id}.json`)).toMatchObject({
       authority: "local-cli",
       sender: null,
     });
@@ -620,6 +639,7 @@ describe("undoChange", () => {
       actions: [{ action: "move", from: "archive/plan.md", to: "inbox/plan.md" }],
       done: [],
       pendingTransferId: plan.id,
+      nests: null,
       runner: null,
     };
     await mkdir(join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR), { recursive: true });
@@ -755,6 +775,7 @@ describe("undoChange", () => {
       actions: [{ action: "move", from: "archive/plan.md", to: "inbox/plan.md" }],
       done: [],
       pendingTransferId: null,
+      nests: null,
       runner: null,
     };
     const folder = join(nest, UNDO_TRANSACTIONS_RELATIVE_DIR);
@@ -782,6 +803,7 @@ describe("undoChange", () => {
         actions: [{ action: "move", from: "archive/plan.md", to: "inbox/plan.md" }],
         done: [],
         pendingTransferId: null,
+        nests: null,
         runner: null,
         ...rest,
       };
@@ -921,17 +943,15 @@ describe("undoChange", () => {
 
   test("uses the supplied undo ID and lists both paths for undo and redo after a move with Replace", async () => {
     const moved = await transfer("move", "inbox/notes.md", "archive/notes.md", "replace");
-    expect(await readPathsUndoChanges(nest, moved.id)).toEqual([
-      "archive/notes.md",
-      "inbox/notes.md",
-    ]);
+    const paths = ["archive/notes.md", "inbox/notes.md"];
+    expect(await readPathsUndoChanges(nest, moved.id)).toEqual({ paths, other: null });
     const id = createId();
     expect(await readPathsUndoChanges(nest, id)).toBeNull();
 
     expect((await undoChange(nest, moved.id, { ...byCli, id })).id).toBe(id);
 
     // Redo sends the restored item to trash before moving the other item back to the destination.
-    expect(await readPathsUndoChanges(nest, id)).toEqual(["archive/notes.md", "inbox/notes.md"]);
+    expect(await readPathsUndoChanges(nest, id)).toEqual({ paths, other: null });
   });
 
   test("records the move ID before execution so recovery can start a pending move", async () => {
@@ -986,7 +1006,7 @@ describe("undoChange", () => {
       stderr: "inherit",
     });
     expect(await child.exited).not.toBe(0);
-    expect((await listUnfinishedUndos(nest)).map((undo) => undo.id)).toEqual([id]);
+    expect((await listUnfinishedUndos(nest)).undos.map((undo) => undo.id)).toEqual([id]);
     const journal = UndoJournalSchema.parse(
       JSON.parse(await text(`${UNDO_TRANSACTIONS_RELATIVE_DIR}/${id}.json`)),
     );
@@ -999,6 +1019,65 @@ describe("undoChange", () => {
     expect(await text("inbox/plan.md")).toBe("# Plan\n");
     expect(await text("archive/notes.md")).toBe("old notes\n");
   });
+
+  test("refuses other undos of a change while one is unfinished, then recovers it", async () => {
+    const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
+    await writeFile(join(nest, "inbox/other.txt"), "other\n");
+    const other = await transfer("move", "inbox/other.txt", "archive/other.txt");
+    /** Remove the copy after the crash so a retry would find the destination free. */
+    const stoppedUndo = async (changeId: string, copy: string) => {
+      const id = createId();
+      const script = `
+        const { undoChange } = await import(${JSON.stringify(import.meta.resolve("./undo.js"))});
+        const { nodeFileSystem } = await import(${JSON.stringify(import.meta.resolve("../../filesystem/filesystem.js"))});
+        const [nest, changeId, id, copy] = process.argv.slice(1);
+        const run = nodeFileSystem.copyFileExclusive;
+        nodeFileSystem.copyFileExclusive = async (from, to) => {
+          await run.call(nodeFileSystem, from, to);
+          if (to.endsWith(copy)) {
+            process.kill(process.pid, "SIGKILL");
+            await new Promise(() => {});
+          }
+        };
+        await undoChange(nest, changeId, { authority: "local-cli", id });
+      `;
+      const child = Bun.spawn(
+        [process.execPath, "-e", script, nest, changeId, id, normalize(copy)],
+        {
+          stderr: "inherit",
+        },
+      );
+      expect(await child.exited).not.toBe(0);
+      expect(await text(copy)).toBe("# Plan\n");
+      await rm(join(nest, copy));
+      return id;
+    };
+    const expectRefused = async (changeId: string, id: string) => {
+      const error = await refusal(undoChange(nest, changeId, byCli));
+      expect([error.code, error.message]).toEqual([
+        "unfinished",
+        "An earlier undo was interrupted.",
+      ]);
+      expect(error).toMatchObject({ undoId: id, nestRoot: nest, isDamaged: false });
+    };
+
+    const undoId = await stoppedUndo(moved.id, "inbox/plan.md");
+    await expectRefused(moved.id, undoId);
+    expect(await text("archive/plan.md")).toBe("# Plan\n");
+    // The journal identifies the blocked change, so we can still undo the other move.
+    await undoChange(nest, other.id, byCli);
+    await recoverUndo(nest, undoId, byCli);
+    expect(await text("inbox/plan.md")).toBe("# Plan\n");
+    expect(exists("archive/plan.md")).toBe(false);
+
+    const redoId = await stoppedUndo(undoId, "archive/plan.md");
+    await expectRefused(undoId, redoId);
+    await expectRefused(moved.id, redoId);
+    expect(await text("inbox/plan.md")).toBe("# Plan\n");
+    await recoverUndo(nest, redoId, byCli);
+    expect(await text("archive/plan.md")).toBe("# Plan\n");
+    expect(exists("inbox/plan.md")).toBe(false);
+  }, 60_000);
 
   test("keeps the journal and reports an incomplete undo if the move fails with a transaction on disk", async () => {
     const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
@@ -1020,7 +1099,7 @@ describe("undoChange", () => {
     );
     expect(error.code).toBe("incomplete");
     expect(error.partial).toEqual({ id, undid: moved.id, steps: [] });
-    expect((await listUnfinishedUndos(nest)).map((undo) => undo.id)).toEqual([id]);
+    expect((await listUnfinishedUndos(nest)).undos.map((undo) => undo.id)).toEqual([id]);
     const journal = JSON.parse(await text(`${UNDO_TRANSACTIONS_RELATIVE_DIR}/${id}.json`));
     expect(journal.pendingTransferId).toBe(moveId);
   });
@@ -1037,8 +1116,66 @@ describe("undoChange", () => {
     await rm(join(nest, UNDO_RECORDS_RELATIVE_DIR));
     const id = error.partial?.id ?? "";
     expect((await recoverUndo(nest, id, byCli))?.steps).toEqual(error.partial!.steps);
-    expect(await listUnfinishedUndos(nest)).toEqual([]);
+    expect((await listUnfinishedUndos(nest)).undos).toEqual([]);
   });
+
+  test.each([
+    ["", false],
+    [", even if the move was recovered first", true],
+  ])(
+    "keeps the new title when recovery ends an undo of a rename without moving the folder%s",
+    async (_, isMoveFirst) => {
+      const page = "---\nid: 019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f75\nkind: page\ntitle: Trip\n---\n";
+      await mkdir(join(nest, "trip"));
+      await writeFile(join(nest, "trip/page.md"), page);
+      await writeFile(join(nest, "trip/a.txt"), "a\n");
+      await refreshNestCatalog(nest);
+      const renamed = await renamePage(nest, "trip", "Journey", { ...byCli });
+      const id = createId();
+      const script = `
+      const { undoChange } = await import(${JSON.stringify(import.meta.resolve("./undo.js"))});
+      const { nodeFileSystem } = await import(${JSON.stringify(import.meta.resolve("../../filesystem/filesystem.js"))});
+      const [nest, changeId, id] = process.argv.slice(1);
+      const run = nodeFileSystem.copyFileExclusive;
+      nodeFileSystem.copyFileExclusive = async (from, to) => {
+        await run.call(nodeFileSystem, from, to);
+        if (to.endsWith("a.txt")) {
+          process.kill(process.pid, "SIGKILL");
+          await new Promise(() => {});
+        }
+      };
+      await undoChange(nest, changeId, { authority: "local-cli", id });
+    `;
+      const child = Bun.spawn([process.execPath, "-e", script, nest, renamed.changeId, id], {
+        stderr: "inherit",
+      });
+      expect(await child.exited).not.toBe(0);
+      expect(await text("journey/page.md")).toContain("title: Trip");
+      await writeFile(join(nest, "journey/a.txt"), "edited\n");
+      if (isMoveFirst) {
+        const [stopped] = (await listUnfinishedTransfers(nest)).transfers;
+        expect(await recoverContentTransfer(nest, stopped!.id)).toMatchObject({
+          recovery: "rolled-back",
+          keptPaths: ["trip/a.txt"],
+        });
+        // Neither folder has the whole item now.
+        expect(await readUndoPlaces(nest, id, renamed.changeId)).toEqual({ item: null });
+      }
+
+      const error = await refusal(recoverUndo(nest, id, byCli));
+
+      expect(error).toMatchObject({ code: "refused", keptPaths: ["trip/a.txt"] });
+      expect(await text("journey/page.md")).toContain("title: Journey");
+      expect(await listUnfinishedUndos(nest)).toEqual({ undos: [], unreadable: [] });
+
+      await rm(join(nest, "trip"), { recursive: true });
+      await writeFile(join(nest, "journey/a.txt"), "a\n");
+      await undoChange(nest, renamed.changeId, byCli);
+      expect(await text("trip/page.md")).toContain("title: Trip");
+      expect(await text("trip/a.txt")).toBe("a\n");
+    },
+    60_000,
+  );
 
   test("leaves the page untouched when the original folder name is taken", async () => {
     const page = "---\nid: 019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f74\nkind: page\ntitle: Trip\n---\n";
@@ -1066,7 +1203,7 @@ describe("undoChange", () => {
 
     const deleted = await refusal(undoChange(nest, DELETE_ID, byCli));
     expect(deleted.code).toBe("deleted");
-    expect(await readPathsUndoChanges(nest, DELETE_ID)).toEqual([]);
+    expect(await readPathsUndoChanges(nest, DELETE_ID)).toEqual({ paths: [], other: null });
     expect(deleted.message).toBe(
       "Unable to undo: `inbox/plan.md` was deleted for good, so there's nothing to bring back.",
     );

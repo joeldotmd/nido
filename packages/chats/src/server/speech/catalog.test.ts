@@ -7,8 +7,9 @@ test("pins revisions and SHA-256 hashes for all files the loader needs", () => {
   for (const [id, entry] of Object.entries(speechModels)) {
     expect(SpeechModelIdSchema.safeParse(id).success).toBe(true);
     const names: string[] = entry.files.map(({ name }) => name);
-    const { encoder, decoder, joiner, tokens } = entry.load;
-    expect(names).toEqual(expect.arrayContaining([encoder, decoder, joiner, tokens]));
+    const { kind: _, ...load } = entry.load;
+    const { modelType: __, ...needed } = { modelType: "", ...load };
+    expect(names).toEqual(expect.arrayContaining(Object.values(needed)));
     for (const { name, url, sha256 } of [...entry.files, voiceDetector]) {
       expect(url).toMatch(/^https:\/\/huggingface\.co\/[^/]+\/[^/]+\/resolve\/[0-9a-f]{40}\//);
       expect(url.endsWith(`/${name}`)).toBe(true);
@@ -16,6 +17,7 @@ test("pins revisions and SHA-256 hashes for all files the loader needs", () => {
     }
   }
   expect(speechModels[defaultModel].languages).toHaveLength(25);
+  expect(new Set(speechModels["whisper-small"].languages).size).toBe(99);
 });
 
 test("requires a license for each model", () => {

@@ -52,6 +52,21 @@ export async function readNestIdAndName(
 }
 
 /**
+ * Return the registered folder only if its `nest.json` confirms the requested Nest ID. Return null
+ * if the Home has no matching entry, the folder is missing, or the ID differs.
+ */
+export async function findNestRootById(
+  homePath: string,
+  id: string,
+  fs: NestDetailsFileSystem = nodeFileSystem,
+): Promise<string | null> {
+  const nests = await loadRegisteredNests(homePath, fs).catch(() => []);
+  const nest = nests.find((entry) => entry.id === id);
+  if (!nest) return null;
+  return (await readNestIdAndName(nest.rootPath, fs))?.id === id ? nest.rootPath : null;
+}
+
+/**
  * Every Nest registered in the Home, with its name, folder on disk, icon and purpose. A Nest whose `nest.json`
  * can't be read is listed by its slug, as `invalid`. Never writes.
  */

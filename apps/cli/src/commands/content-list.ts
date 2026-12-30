@@ -9,6 +9,7 @@ import {
   type ViewFlags,
 } from "./content-view.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger } from "../ui/style.js";
 
 export type ContentListCommandDeps = {
@@ -68,7 +69,7 @@ export async function contentList(
   const rootPath = process.cwd();
   const success = await runContentListCommand(inputPath, {
     rootPath,
-    print: (line) => console.log(line),
+    print: resultsOutput(iconMode).print,
     printError: (line) => console.error(line),
     iconMode,
     view: () => contentView(rootPath, flags, process.env, warnOnStderr(iconMode)),

@@ -93,6 +93,31 @@ const CASES = {
   "No known reason": failed({ code: "internal-error", message: "EIO: /private/path" }),
 } satisfies Record<string, Say>;
 
+describe("An earlier undo in the way", () => {
+  it.each<[UndoLabel, Kind, string]>([
+    ["Undo", "move", "Couldn’t move “notes” back"],
+    ["Redo", "move", "Couldn’t move “notes”"],
+    ["Undo", "rename", "Couldn’t rename “notes” back"],
+    ["Redo", "rename", "Couldn’t rename “draft”"],
+    ["Undo", "trash", "Couldn’t restore “notes”"],
+    ["Redo", "trash", "Couldn’t move “notes” to trash"],
+    ["Undo", "restore", "Couldn’t move “notes” back to trash"],
+    ["Redo", "restore", "Couldn’t restore “notes”"],
+  ])("%s · %s says how to get it out of the way", (label, kind, title) => {
+    const earlier = { code: "unfinished", cause: "earlier-undo" } as const;
+    expect(failed(earlier)(label, kind)).toEqual({
+      title,
+      description: "An earlier undo didn’t finish. Run `nido recover`, then try again.",
+    });
+    const damagedFile = ".nido/transactions/undos/undo-1.json";
+    expect(failed({ ...earlier, damagedFile })(label, kind)).toEqual({
+      title,
+      description:
+        "An earlier undo’s file is damaged. Delete `.nido/transactions/undos/undo-1.json`, then try again.",
+    });
+  });
+});
+
 describe("Undo · move", () => {
   it.each<[keyof typeof CASES, string, string]>([
     [

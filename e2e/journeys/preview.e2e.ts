@@ -157,15 +157,15 @@ test("finds text in a PDF and goes to a page from its thumbnails", async ({ page
   const text = search.getByRole("textbox", { name: "Search text" });
   await expect(text).toBeFocused();
   await text.fill("fox");
-  await expect(search.getByText("1 of 2")).toBeVisible();
+  await expect(search.getByText("1/2")).toBeVisible();
   await expect(pageNumber).toHaveValue("2");
   await expect(frame.locator('[aria-live="polite"]')).toHaveText("Match 1 of 2");
   await text.press("Enter");
-  await expect(search.getByText("2 of 2")).toBeVisible();
+  await expect(search.getByText("2/2")).toBeVisible();
   // Each match scrolls into view inside the reader, never the page around it.
   expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
   await text.fill("zebra");
-  await expect(search.getByText("No matches")).toBeVisible();
+  await expect(search.getByText("0/0")).toBeVisible();
   await text.press("Escape");
   await expect(search).toHaveCount(0);
 
@@ -178,6 +178,93 @@ test("finds text in a PDF and goes to a page from its thumbnails", async ({ page
   );
   await thumbnails.getByRole("button", { name: "Page 3" }).click();
   await expect(pageNumber).toHaveValue("3");
+});
+
+test("opens PDF search with Ctrl/Cmd+F or the phone menu", layout, async ({ page, nido }) => {
+  const frame = await openSample(page, nido, "three-pages.pdf");
+  await expect(frame.getByRole("toolbar", { name: "Preview controls" })).toBeVisible();
+  const phone = page.viewportSize()!.width < 640;
+  const more = page.getByRole("button", { name: "More actions" }).last();
+  if (phone) {
+    await more.click();
+    await page.getByRole("menuitem", { name: "Search", exact: true }).click();
+  } else {
+    await page.keyboard.press("ControlOrMeta+KeyF");
+  }
+  const search = page.getByRole("search");
+  const field = search.getByRole("textbox", { name: "Search text" });
+  await expect(field).toBeFocused();
+  await field.fill("fox");
+  await expect(search).toContainText("1/2");
+  // Matches use the same amber and blue as in chats and code files.
+  await expect(frame.locator(".highlight.selected")).toHaveCSS(
+    "background-color",
+    "rgba(226, 170, 40, 0.33)",
+  );
+  await expect(frame.locator(".highlight:not(.selected)")).toHaveCSS(
+    "background-color",
+    "rgba(92, 121, 226, 0.2)",
+  );
+  await search.getByRole("button", { name: "Find next" }).click();
+  await expect(search).toContainText("2/2");
+  const [area, row] = await Promise.all([box(frame), box(search)]);
+  if (phone) {
+    // The bar sits between the title row and the PDF, and the controls stay in view.
+    const title = await box(more);
+    expect(row.y).toBeGreaterThanOrEqual(title.y + title.height);
+    expect(row.y + row.height).toBeLessThanOrEqual(area.y);
+    await expect(frame.getByRole("toolbar", { name: "Preview controls" })).toBeInViewport();
+  } else {
+    // Check the same 16px inset as in chats and code files.
+    expect(row.y - area.y).toBeCloseTo(16, 0);
+    expect(area.x + area.width - (row.x + row.width)).toBeCloseTo(16, 0);
+  }
+  await search.getByRole("button", { name: "Close search" }).click();
+  await expect(search).toHaveCount(0);
+  await expect(more).toBeVisible();
+});
+
+test("keeps Fit page zoom when search opens the phone keyboard", layout, async ({ page, nido }) => {
+  test.skip(page.viewportSize()!.width >= 640, "Only phones have an on-screen keyboard.");
+  // Simulate the phone keyboard by shrinking the visual viewport.
+  await page.addInitScript(() => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: window.innerHeight,
+      scale: 1,
+      offsetTop: 0,
+    });
+    Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true });
+  });
+  const frame = await openSample(page, nido, "three-pages.pdf");
+  const zoom = frame.getByRole("combobox", { name: "Zoom level" });
+  await frame.focus();
+  await page.keyboard.press("Digit0");
+  await expect(zoom).toHaveValue("100%");
+  await page.keyboard.press("KeyF");
+  await expect.poll(() => zoomValue(zoom)).toBeLessThan(100);
+  await page.getByRole("button", { name: "More actions" }).last().click();
+  await page.getByRole("menuitem", { name: "Search", exact: true }).click();
+  const field = page.getByRole("search").getByRole("textbox", { name: "Search text" });
+  await expect(field).toBeFocused();
+  // Wait for Fit page to adjust to the search bar before simulating the keyboard.
+  await page.waitForTimeout(500);
+  const fitted = await zoomValue(zoom);
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.assign(viewport, { height: window.innerHeight - 300 });
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  await field.fill("fox");
+  const match = frame.locator(".highlight.selected");
+  const keyboardTop = page.viewportSize()!.height - 300;
+  await expect
+    .poll(async () => {
+      const { y, height } = await box(match);
+      return y + height;
+    })
+    .toBeLessThanOrEqual(keyboardTop);
+  await page.waitForTimeout(500);
+  expect(await zoomValue(zoom)).toBe(fitted);
 });
 
 test("says a damaged PDF can't be shown, and still offers it to download", async ({

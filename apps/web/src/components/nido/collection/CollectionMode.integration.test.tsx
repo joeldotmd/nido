@@ -215,19 +215,35 @@ describe("A Collection full screen", () => {
     expect(await screen.findByRole("heading", { name: "Written by hand" })).toBeVisible();
   });
 
-  it("says what in it can't be read", firstPageTest, async () => {
-    answerCollection(
-      [view("All")],
-      [
-        { kind: "view", name: null, message: "The page's `collection` isn't a list of settings." },
-        { kind: "view", name: "All", message: "The view All is named twice; the first is kept." },
-      ],
-    );
-    renderNido(address);
-    await screen.findByRole("tablist", { name: "Views" }, firstPage);
-    expect(screen.getByText(/isn't a list of settings/u)).toBeVisible();
-    expect(screen.getByText("The view “All” is named twice; the first is kept.")).toBeVisible();
-  });
+  it(
+    "shows Collection errors and duplicate view names but hides warnings about skipped settings",
+    firstPageTest,
+    async () => {
+      answerCollection(
+        [view("All")],
+        [
+          {
+            kind: "view",
+            name: null,
+            message: "The page's `collection` isn't a list of settings.",
+          },
+          { kind: "view", name: "All", message: "The view All is named twice; the first is kept." },
+          {
+            kind: "view",
+            name: "All",
+            message: "The view All sorts by `Deadline`, which the Collection doesn't have.",
+            viewOpens: true,
+          },
+        ],
+      );
+      renderNido(address);
+      await screen.findByRole("tablist", { name: "Views" }, firstPage);
+      expect(screen.getByText(/isn't a list of settings/u)).toBeVisible();
+      expect(screen.getByText("The view “All” is named twice; the first is kept.")).toBeVisible();
+      // The view can open without the sort, so the app hides the warning about “Deadline”.
+      expect(screen.queryByText(/Deadline/u)).toBeNull();
+    },
+  );
 
   it("offers Page before Collection in Mode, and shows its text there", firstPageTest, async () => {
     answerCollection([view("All tasks")]);

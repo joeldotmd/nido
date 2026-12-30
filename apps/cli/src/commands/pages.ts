@@ -9,6 +9,7 @@ import {
 } from "./content-view.js";
 import { formatPageGroups } from "./item-format.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger } from "../ui/style.js";
 
 export type PagesCommandDeps = {
@@ -55,7 +56,7 @@ export async function pages(
 ): Promise<void> {
   const success = await runPagesCommand({
     rootPath: process.cwd(),
-    print: (line) => console.log(line),
+    print: resultsOutput(iconMode).print,
     printError: (line) => console.error(line),
     iconMode,
     view: (nestRoot) => contentView(nestRoot, flags, process.env, warnOnStderr(iconMode)),

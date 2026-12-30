@@ -377,6 +377,78 @@ export const FavoritesNotLoaded: Story = {
   },
 };
 
+const manyModels: AgentOptionsAnswer = {
+  ...agentOptions,
+  model: "default",
+  models: [
+    "Default (recommended)",
+    "Opus 5.6",
+    "Opus 5.5",
+    "Sonnet 5.5",
+    "Sonnet 5",
+    "Haiku 5.5",
+    "Haiku 4.5",
+  ].map((name, at) => ({
+    id: at === 0 ? "default" : name,
+    name,
+    description: null,
+    efforts: levels,
+    defaultEffort: "medium",
+  })),
+  recent: [],
+};
+
+const modelNames = (menu: Awaited<ReturnType<typeof openMenu>>) =>
+  within(menu.getByRole("group", { name: "Model" }))
+    .getAllByRole("button")
+    .filter((row) => row.ariaLabel === null)
+    .map((row) => row.textContent);
+
+/** More models reveals older versions. Reopening the menu hides all but the chosen one. */
+export const MoreModels: Story = {
+  args: { options: manyModels },
+  play: async ({ canvasElement, args }) => {
+    const menu = await openMenu(canvasElement);
+    const top = ["Default (recommended)", "Opus 5.6", "Sonnet 5.5", "Haiku 5.5"];
+    await expect(modelNames(menu)).toEqual([...top, "More models"]);
+    const more = menu.getByRole("button", { name: "More models" });
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(more);
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await expect(modelNames(menu)).toEqual([
+      ...top,
+      "More models",
+      "Opus 5.5",
+      "Sonnet 5",
+      "Haiku 4.5",
+    ]);
+    await userEvent.click(menu.getByRole("button", { name: "Sonnet 5" }));
+    await expect(args.onChoose).toHaveBeenLastCalledWith({
+      agent: "fake",
+      model: "Sonnet 5",
+      effort: null,
+    });
+    // Sonnet 5 keeps keyboard focus as it moves above More models.
+    const withSonnet = [...top.slice(0, 3), "Sonnet 5", "Haiku 5.5", "More models"];
+    await expect(modelNames(menu)).toEqual([...withSonnet, "Opus 5.5", "Haiku 4.5"]);
+    await expect(menu.getByRole("button", { name: "Sonnet 5" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await expect(modelNames(await openMenu(canvasElement))).toEqual(withSonnet);
+  },
+};
+
+/** On phones, More models shows older versions in the same menu. */
+export const MoreModelsOnPhone: Story = {
+  args: { options: manyModels },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu(canvasElement);
+    await userEvent.click(menu.getByRole("button", { name: "More models" }));
+    await expect(modelNames(menu)).toHaveLength(8);
+  },
+};
+
 /** The menu lists recent choices above the models. A check marks the current model. */
 export const Models: Story = {
   play: async ({ canvasElement, args }) => {

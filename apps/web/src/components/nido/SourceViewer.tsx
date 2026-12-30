@@ -25,7 +25,12 @@ import { createPortal, flushSync } from "react-dom";
 import { useAppearanceMode } from "@/appearance/appearance-mode";
 import { useInPanel } from "./in-panel";
 import { useCommandShortcuts } from "./keyboard-shortcuts";
-import { SearchRow } from "./SearchRow";
+import {
+  QuickSearch,
+  useMatchAboveKeyboard,
+  usePhoneSearchSlot,
+  type QuickSearchState,
+} from "./QuickSearch";
 import { loadSourceLanguage } from "./source-language";
 import { openSearch, shownViews } from "./source-search";
 import {
@@ -81,7 +86,7 @@ const theme = EditorView.theme({
     background:
       "linear-gradient(var(--search-match-current), var(--search-match-current)) var(--canvas)",
   },
-  // The search row floats over the text's top right corner.
+  // On wider screens, the search bar floats over the top right of the text.
   ".cm-panels": { backgroundColor: "transparent", color: "inherit", zIndex: "10" },
   ".cm-panels-top": {
     border: "none",
@@ -141,7 +146,7 @@ const typesText = (target: EventTarget | null) =>
 
 /**
  * Read-only text fills the parent with syntax colors from `loadSourceLanguage`. Alt+Z switches
- * between wrapping and horizontal scrolling. Ctrl/Cmd+F opens search over the text.
+ * between wrapping and horizontal scrolling. Ctrl/Cmd+F searches the file.
  * Use `place` to save and restore the selection and scroll position.
  */
 export function SourceViewer({
@@ -165,6 +170,7 @@ export function SourceViewer({
   const fieldRef = useRef<HTMLInputElement>(null);
   // CodeMirror provides the portal target only while search is open.
   const [searchRoom, setSearchRoom] = useState<HTMLElement | null>(null);
+  const onPhone = usePhoneSearchSlot() !== null;
   const [query, setQuery] = useState("");
   const [starts, setStarts] = useState<readonly number[]>([]);
   const [selected, setSelected] = useState({ from: 0, to: 0 });
@@ -265,6 +271,10 @@ export function SourceViewer({
     });
   }
 
+  /** Clear the selection but keep the cursor where the match started so search can resume there. */
+  const deselect = (shown: EditorView) =>
+    shown.dispatch({ selection: { anchor: shown.state.selection.main.from } });
+
   /** Use a single-line selection of up to 100 characters. Otherwise reuse the last query. */
   const open = useEffectEvent((shown: EditorView) => {
     // Render the row before scrolling to the match so its height counts.
@@ -285,12 +295,15 @@ export function SourceViewer({
 
   // Scroll by the change in top padding to keep the text in place as search opens and closes.
   useLayoutEffect(() => {
-    if (!view || !searchRoom) return;
+    // Phone search sits outside the editor and needs no padding.
+    if (!view || !searchRoom || onPhone) return;
     const { scrollDOM } = view;
     const room = searchRoom.getBoundingClientRect().bottom - scrollDOM.getBoundingClientRect().top;
     const make = (space: number, by: number) => {
+      // Near the end, removing the padding can lower scrollTop, so read it first.
+      const { scrollTop } = scrollDOM;
       scrollDOM.style.setProperty("--source-search-room", `${space}px`);
-      scrollDOM.scrollTop += by;
+      scrollDOM.scrollTop = scrollTop + by;
       view.requestMeasure();
     };
     make(room, room);
@@ -299,7 +312,13 @@ export function SourceViewer({
       // Switching tabs closes search, so save the position after removing the row's padding.
       keepScroll.current();
     };
-  }, [view, searchRoom]);
+  }, [view, searchRoom, onPhone]);
+
+  useMatchAboveKeyboard(searchRoom && view ? view.scrollDOM : null, fieldRef, () => {
+    const range = view?.state.selection.main;
+    if (!view || !range || range.empty) return;
+    view.dispatch({ effects: EditorView.scrollIntoView(range, { y: "nearest", yMargin: 40 }) });
+  });
 
   useEffect(() => {
     if (!view) return;
@@ -307,10 +326,16 @@ export function SourceViewer({
     return () => void shownViews.delete(view.dom);
   }, [view, inPanel]);
 
+  const current = selected.from === selected.to ? 0 : starts.indexOf(selected.from) + 1;
+  const matchGone = useEffectEvent((shown: EditorView) => {
+    if (current > 0 && matchStarts(query, text).length === 0) deselect(shown);
+  });
   useEffect(() => {
     if (!view) return;
     const changes = changedStretch(view.state.doc.toString(), text);
-    if (changes) view.dispatch({ changes });
+    if (!changes) return;
+    view.dispatch({ changes });
+    matchGone(view);
   }, [view, text]);
 
   useEffect(() => {
@@ -345,9 +370,28 @@ export function SourceViewer({
     },
   });
 
-  const current = selected.from === selected.to ? 0 : starts.indexOf(selected.from) + 1;
-  const count =
-    query === "" ? "" : starts.length === 0 ? "No matches" : `${current} of ${starts.length}`;
+  const quickSearch: QuickSearchState = {
+    open: searchRoom !== null,
+    state: query === "" ? "typing" : starts.length === 0 ? "none" : "matches",
+    current,
+    total: starts.length,
+    query,
+    fieldRef,
+    onQuery: (typed) => {
+      if (!view) return;
+      find(view, typed);
+      if (matchStarts(typed, text).length === 0) deselect(view);
+    },
+    step: (previous) => {
+      if (view) (previous ? findPrevious : findNext)(view);
+    },
+    close: () => {
+      if (!view) return;
+      closeSearchPanel(view);
+      // The editor cannot restore focus from the separate phone search field.
+      view.focus();
+    },
+  };
 
   return (
     <div
@@ -360,26 +404,8 @@ export function SourceViewer({
         } as CSSProperties
       }
     >
-      {view && searchRoom
-        ? createPortal(
-            <>
-              <SearchRow
-                fieldRef={fieldRef}
-                query={query}
-                count={count}
-                canFind={starts.length > 0}
-                tooltipSide="bottom"
-                className="relative"
-                onQuery={(typed) => find(view, typed)}
-                onFind={(previous) => (previous ? findPrevious : findNext)(view)}
-                onClose={() => closeSearchPanel(view)}
-              />
-              <div aria-live="polite" className="sr-only">
-                {count === "" || count === "No matches" ? count : `Match ${count}`}
-              </div>
-            </>,
-            searchRoom,
-          )
+      {searchRoom
+        ? createPortal(<QuickSearch search={quickSearch} floats={false} />, searchRoom)
         : null}
     </div>
   );

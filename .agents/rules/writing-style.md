@@ -138,7 +138,7 @@ Sources: the Microsoft Writing Style Guide (whole words in a sentence) and Go's 
 
 **In the app**, give only the reason in 2 to 5 words. Use the same words for the same problem everywhere. For example, “Chat not found.” or “Disk full.” If the cause is unknown, say what didn't happen (“Favorite not saved.”) or say “Unknown error.”
 
-Keep “Unable to connect to the server.” and “Something went wrong.” exactly as written. Otherwise, leave out “Unable to …”.
+Keep “Unable to connect to the server.” and “Something went wrong.” exactly as written. Otherwise, leave out “Unable to …”. Name conflicts can take more than 5 words to name the existing item or its location (see rule 7 under [Interface Text](#interface-text)).
 
 Give each detail the reader needs its own line below the error. Explain how to correct a field and include its limits. Say what finished before the failure. Keep confirmed counts separate from any warning about possible partial loss.
 
@@ -151,6 +151,23 @@ Never turn a failed check into a claim that something was deleted, that nothing 
 Use the error code and details to write the message. Put the affected item, destination, limit, and any recovery instructions the reader needs on separate lines. Never split an arbitrary sentence at a colon. Keep raw exceptions, private paths, and parser output out of the app.
 
 **In the CLI and logs**, keep the existing wording, including “Unable to …”. For new CLI messages, follow `cli-output.md`. For an ordinary refusal use “Unable to …” once, followed by a specific reason when known. “Unable to read `settings.json`: permission denied.” Keep command-specific formats for previews, warnings, partial results, and recovery instructions. In logs preserve diagnostic detail. A reason passed to another formatter needs no opener of its own.
+
+### Say what happened, then what to do
+
+Use this shape in every client, for errors and for messages about something that's paused, slow, or in use elsewhere.
+
+1. **What happened:** one short sentence. Name the item or device if the reader can't tell which one it is.
+2. **What to do:** the one step that fixes it, as an instruction. Leave this out if there's nothing to do.
+3. **A less common case:** put its step on a separate line and start with when it applies, such as “If it's stuck, …”.
+
+In the app, the first part is the title and the rest goes below it. In the CLI, both can share a line. Leave out how the feature works inside. Name an internal file only if the reader has to edit or delete it. When an existing format above already covers a message, keep that format.
+
+| Avoid                                                                                                                         | Prefer                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| “notes” couldn't be moved back to `inbox` because an earlier undo was interrupted.                                            | **Couldn't move “notes” back**<br>An earlier undo didn't finish. Run `nido recover`, then try again. |
+| Version history paused: less than 500 MB of disk space is left. Saving continues once there's more.                           | Version history paused: not enough disk space. Free up at least 500 MB to continue.                  |
+| Versions are being saved by `studio`. If you no longer use that device, you can save from this one by deleting its lock file. | Versions are already being saved on `studio`. To save them here instead, stop Nido on `studio`.      |
+| A move has been running for 30 minutes, so its files aren't being saved.                                                      | This move is taking longer than usual. Its files won't be saved until it finishes.                   |
 
 ---
 
@@ -184,11 +201,8 @@ These rules cover visible and spoken text. Keep shared setting titles, descripti
 | Sends right away and redirects the agent.                      | Send without waiting for the agent to finish.            |
 | The files follow your other edit, not this one.                | Your files don't match this version of the conversation. |
 | Back to the chat                                               | Back to chat                                             |
-| Nido couldn't check `docs/photos`.                             | The folder `docs/photos` couldn't be checked.            |
-| Permission denied.                                             | You don't have permission to open `docs/photos`.         |
-| Unknown error.                                                 | The folder `docs/photos` couldn't be opened.             |
-
-Checking a folder and opening it are different actions. Name the one that failed.
+| You don't have permission to open `docs/photos`.               | Permission denied.                                       |
+| The folder `docs/photos` couldn't be opened.                   | Unknown error.                                           |
 
 Sources: Nielsen Norman Group, "Toggle-Switch Guidelines" (https://www.nngroup.com/articles/toggle-switch-guidelines/); Microsoft Fluent 2, "Switch: usage" (https://fluent2.microsoft.design/components/web/react/switch/usage); and Tog's principle, cited by NN/g, that labels put their key words first.
 

@@ -9,6 +9,7 @@ import {
   favoriteRows,
   recentRows,
   shortModelName,
+  splitModels,
   withModel,
 } from "./options";
 
@@ -149,5 +150,86 @@ describe("favorites", () => {
       ["Big", "High", false],
     ]);
     expect(favoriteRows(saved, null, optionsOf).some(({ current }) => current)).toBe(false);
+  });
+});
+
+describe("splitModels", () => {
+  const listed = (...names: string[]) => names.map((name) => model(name.toLowerCase(), name, null));
+  const split = (names: string[], current: string | null = null) => {
+    const models = listed(...names);
+    const { top, more } = splitModels(models, models.find(({ name }) => name === current) ?? null);
+    return [top, more].map((part) => part.map(({ name }) => name));
+  };
+  const families = [
+    "Default",
+    "Opus 4.9",
+    "Opus 5.6",
+    "Opus 5.10",
+    "Sonnet 5.5",
+    "Sonnet 5",
+    "Haiku 5.5",
+  ];
+
+  test("compares version numbers to pick the newest model in each family", () => {
+    expect(split(families)).toEqual([
+      ["Default", "Opus 5.10", "Sonnet 5.5", "Haiku 5.5"],
+      ["Opus 4.9", "Opus 5.6", "Sonnet 5"],
+    ]);
+  });
+
+  test("keeps the current model on top even when all five spots are taken", () => {
+    expect(split(families, "Sonnet 5")).toEqual([
+      ["Default", "Opus 5.10", "Sonnet 5.5", "Sonnet 5", "Haiku 5.5"],
+      ["Opus 4.9", "Opus 5.6"],
+    ]);
+    const many = ["Default", "A 2", "B 2", "C 2", "D 2", "E 2", "A 1"];
+    expect(split(many)).toEqual([many.slice(0, 5), ["E 2", "A 1"]]);
+    expect(split(many, "A 1")).toEqual([
+      ["Default", "A 2", "B 2", "C 2", "A 1"],
+      ["D 2", "E 2"],
+    ]);
+  });
+
+  test("shows the first five models when no name has a version", () => {
+    const names = ["Default (recommended)", "Opus", "Sonnet", "Haiku", "Mini", "Nano"];
+    expect(split(names)).toEqual([names.slice(0, 5), ["Nano"]]);
+    expect(split(names.slice(0, 5))).toEqual([names.slice(0, 5), []]);
+  });
+
+  test("handles hyphenated versions and context variants but treats 4o as a name", () => {
+    const names = ["GPT-6.3-astra", "GPT-6.1-astra", "GPT-6.3", "GPT-4o", "Opus 5.6"];
+    expect(split([...names, "Opus 5.6 (1M context)"])).toEqual([
+      ["GPT-6.3-astra", "GPT-6.3", "GPT-4o", "Opus 5.6"],
+      ["GPT-6.1-astra", "Opus 5.6 (1M context)"],
+    ]);
+  });
+
+  test("ignores dates when identifying the model family and version", () => {
+    expect(
+      split([
+        "claude-opus-4-20250514",
+        "claude-opus-4-6",
+        "claude-sonnet-4-5-20250929",
+        "claude-sonnet-4-20250514",
+        "gpt-5-2025-08-07",
+        "gpt-5.5",
+      ]),
+    ).toEqual([
+      ["claude-opus-4-6", "claude-sonnet-4-5-20250929", "gpt-5.5"],
+      ["claude-opus-4-20250514", "claude-sonnet-4-20250514", "gpt-5-2025-08-07"],
+    ]);
+  });
+
+  test("keeps all models on top when the agent lists five or fewer", () => {
+    const names = ["Default", "Opus 5.6", "Opus 5.5", "Sonnet 5.5", "Sonnet 5"];
+    expect(split(names)).toEqual([names, []]);
+  });
+
+  test("keeps the plain name on top regardless of list order", () => {
+    const twins = ["6.2 Sol (low)", "6.2 Sol (high)", "6.2 Sol", "6.2 Sol (max)"];
+    expect(split([...twins, "6.3 Astra (low)", "6.2 Astra"])).toEqual([
+      ["6.2 Sol", "6.3 Astra (low)"],
+      ["6.2 Sol (low)", "6.2 Sol (high)", "6.2 Sol (max)", "6.2 Astra"],
+    ]);
   });
 });

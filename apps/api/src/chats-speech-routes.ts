@@ -48,6 +48,13 @@ export function registerChatsSpeechRoutes(
     return pass(reply, () => chats.send("DELETE", path), SpeechAnswerSchema);
   });
 
+  app.post(`${modelPath}/use`, async (request, reply) => {
+    const params = checked(ModelParamsSchema, request.params, reply);
+    if (!params) return reply;
+    const path = `${modelRoute(params.modelId)}/use`;
+    return pass(reply, () => chats.send("POST", path), SpeechAnswerSchema);
+  });
+
   app.delete(modelPath, async (request, reply) => {
     const params = checked(ModelParamsSchema, request.params, reply);
     if (!params) return reply;

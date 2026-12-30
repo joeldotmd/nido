@@ -47,14 +47,8 @@ function createDictation({ appendWords, saveWith }: Draft) {
   };
 }
 
-/**
- * Keep the controls available until dictation ends even if the model list changes.
- * Hiding the message box stops dictation and keeps the words in the draft.
- */
-export function useDictation(
-  { appendWords, saveWith }: Draft,
-  { hidden = false }: { hidden?: boolean } = {},
-): BoxDictation | null {
+/** Keep the controls available until dictation ends even if the model list changes. */
+export function useDictation({ appendWords, saveWith }: Draft): BoxDictation | null {
   const speech = useSpeech().data;
   const installed = speech?.inUse != null;
   const model = speech?.supported ? speechModel(speech) : null;
@@ -73,10 +67,6 @@ export function useDictation(
     // When the chat closes or the tab changes, stop the mic and keep the last words.
     return () => void dictation.stop();
   }, [dictation]);
-  useEffect(() => {
-    // Hiding the message box also hides the Stop dictating button.
-    if (hidden) void dictation.stop();
-  }, [dictation, hidden]);
   if (!installed && model === null && state.phase === "idle") return null;
   return {
     state,

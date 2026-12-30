@@ -5,13 +5,25 @@ import { loadCatalogIndex } from "../catalog-state.js";
 import type { UndoItemPlace } from "../content-contract.js";
 import { buildIdMap } from "../id-map.js";
 import { loadIdentityRecords } from "../item-identity-records.js";
+import { TRANSFER_RECORDS_RELATIVE_DIR } from "../transfer-state.js";
+import { TransferSourceRecordSchema } from "../transfer-types.js";
 import { readTrashEntry, readTrashRows, TRASH_RELATIVE_DIR } from "../trash-state.js";
+import { jsonFilesIn } from "./undone-changes.js";
 
 const absolute = (nestRoot: string, path: string) => join(nestRoot, ...path.split("/"));
 
+/** Whether a move took what was at `path`, or a folder it was in, to another Nest. */
+export async function hasLeftNest(nestRoot: string, path: string): Promise<boolean> {
+  return (await jsonFilesIn(nestRoot, TRANSFER_RECORDS_RELATIVE_DIR)).some((json) => {
+    const { success, data } = TransferSourceRecordSchema.safeParse(json);
+    if (!success || data.outcome === "rolled-back") return false;
+    return path === data.sourcePath || path.startsWith(`${data.sourcePath}/`);
+  });
+}
+
 /**
  * Use the IDs known at `path` to look for the item in the Nest and its trash. Return `"gone"` only
- * after ruling out both locations, and `null` if there’s no known ID or the search is inconclusive.
+ * after ruling out both locations and a move to another Nest, and `null` if there’s no known ID or the search is inconclusive.
  */
 export async function locateItem(
   nestRoot: string,
@@ -46,5 +58,6 @@ export async function locateItem(
   }
   // An unreadable folder could still contain the item.
   if (catalog.unreadable?.length || rows.some((row) => row.damaged)) return null;
+  if (await hasLeftNest(nestRoot, path)) return null;
   return "gone";
 }

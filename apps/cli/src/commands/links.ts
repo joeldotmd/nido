@@ -1,6 +1,7 @@
 import { findBrokenLinks, type BrokenLink, type BrokenLinkReason } from "@nido/core";
 import { plural, SKIPPED_LINK_FILE_REASONS } from "@nido/core/move-review";
 import { requireNestRoot } from "./content-catalog.js";
+import { resultsOutput } from "../ui/results-output.js";
 import { danger, path, secondary, success, warning } from "../ui/style.js";
 
 type BrokenLinksDeps = {
@@ -85,7 +86,7 @@ export async function linksBroken(): Promise<boolean> {
   }
   const success = await runBrokenLinksCommand({
     nestRootPath,
-    print: (line) => console.log(line),
+    print: resultsOutput().print,
     printError: (line) => console.error(line),
   });
   if (!success) process.exitCode = 1;

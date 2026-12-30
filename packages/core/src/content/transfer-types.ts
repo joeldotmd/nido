@@ -158,11 +158,11 @@ export type ContentTransferExecutionResult =
       /** Link updates and skipped files across the transfer, including files that stayed in place. */
       links: TransferLinkResult | null;
       /**
-       * The Nest whose `nido undo <id>` undoes it, and whether its source was elsewhere (only a
-       * copy's can be). Null when it can't be undone: a move from another Nest or from outside one,
-       * or a transfer finished by recovery.
+       * The target Nest and whether the transfer came from another Nest. For moves between Nests,
+       * `movedFromNest` gives the source root. `undo` is null for recovered transfers, moves from
+       * outside all Nests, and moves between Nests without both IDs.
        */
-      undo: { nestRootPath: string; fromOtherNest: boolean } | null;
+      undo: { nestRootPath: string; fromOtherNest: boolean; movedFromNest?: string } | null;
       replaced?: TrashEntry;
     }
   | { status: "blocked"; conflicts: ContentTransferConflict[]; replaced?: TrashEntry }
@@ -173,6 +173,11 @@ export type ContentTransferExecutionResult =
       /** The file system error code that stopped recovery, if available. */
       systemCode?: string;
       recovery: "rolled-back" | "required";
+      /**
+       * Copied files that recovery kept while rolling back because their originals changed or are
+       * gone. Paths are relative to the target Nest. Omitted if recovery removed everything.
+       */
+      keptPaths?: string[];
       transactionPath: string | null;
       replaced?: TrashEntry;
     };
@@ -435,13 +440,15 @@ export const TransferAuditRecordSchema = z.object({
   replacedTrashEntryId: z.string().nullable().default(null),
   /** Undo restores this title change before moving the folder back. */
   retitleId: z.string().nullable().default(null),
+  /** For `rolled-back`: copied files that recovery left at the target, as Nest-relative paths. */
+  keptPaths: z.array(z.string()).default([]),
 });
 export type TransferAuditRecord = z.infer<typeof TransferAuditRecordSchema>;
 
 /**
- * Both Nests use the same move ID in `.nido/audit/transfers/<id>.json`. The source record has
- * a separate schema so `undoChange` can't mistake it for a local move. It omits edited files
- * because the move leaves files remaining in the source Nest unchanged.
+ * Both Nests use the same move ID in `.nido/audit/transfers/<id>.json`. The source schema tells
+ * `undoChange` to look up the target record instead of treating the move as local. The source
+ * record omits edits because the move never edits files that stay in the source Nest.
  */
 export const TransferSourceRecordSchema = z.object({
   schema: z.literal("nido.transfer-source-audit.v1"),
@@ -466,6 +473,8 @@ export const TransferSourceRecordSchema = z.object({
   /** Stays `interrupted` until the move records its final outcome. */
   outcome: z.enum(["complete", "interrupted", "rolled-back"]),
   recovered: z.boolean(),
+  /** For `rolled-back`: copied files that recovery left in the target Nest. */
+  keptPaths: z.array(z.string()).default([]),
   runner: ChangeRunnerSchema,
 });
 export type TransferSourceRecord = z.infer<typeof TransferSourceRecordSchema>;
