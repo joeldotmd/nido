@@ -58,6 +58,7 @@ export {
 } from "./filesystem/process-liveness.js";
 export { windowsProcessStartTime } from "./filesystem/windows-processes.js";
 export { writeTextFileAtomic } from "./filesystem/atomic-write.js";
+export { isNidoName } from "./filesystem/nest-exclusions.js";
 export {
   fileErrorCode,
   isPermissionError,
