@@ -86,8 +86,9 @@ export function CollectionMode({
   const issues = collection
     ? [
         ...(page.data?.metadata.issues ?? []).map(({ message }) => message),
-        ...collection.issues.map(viewNameQuoted),
-        ...(collection.collection?.issues ?? []).map(viewNameQuoted),
+        ...[...collection.issues, ...(collection.collection?.issues ?? [])]
+          .filter(({ viewOpens }) => !viewOpens)
+          .map(viewNameQuoted),
       ]
     : [];
   // Select the new tab immediately while its rows load.

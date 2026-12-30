@@ -464,6 +464,23 @@ describe("a Collection's views", () => {
     ]);
   });
 
+  test("only issues in views that still open have viewOpens set", () => {
+    const read = collectionOf(
+      [
+        "    views:",
+        "      - {name: All, layout: table, sort: [{field: due}]}",
+        "      - {name: All, layout: list}",
+        "      - {name: Next, layout: nope}",
+      ].join("\n"),
+    );
+    expect(read?.views.map((view) => view.name)).toEqual(["All"]);
+    expect(read?.issues.map((issue) => [issue.name, issue.viewOpens])).toEqual([
+      ["All", true],
+      ["All", undefined],
+      ["Next", undefined],
+    ]);
+  });
+
   test("a field named twice in a sort or `show`, or not by a name, is left out", () => {
     const read = collectionOf(
       [
