@@ -85,6 +85,8 @@ export function useOlderMessages(
     () => (whole || timeline === null ? timeline : turnsThatFill(timeline, height)),
     [whole, timeline, height],
   );
+  /** Find needs the matching row as soon as this call returns. */
+  const drawRest = useCallback(() => flushSync(() => setAtOnce(true)), []);
   // Folded notes and code can take less room than their text suggests. If the first rows leave
   // a gap, draw the rest before the browser paints so the newest message doesn't move.
   useLayoutEffect(() => {
@@ -125,7 +127,7 @@ export function useOlderMessages(
     };
   }, [canLoad, oldest, loadOlder, returning, scrollRef]);
 
-  return { ...chat, inFrame, returning };
+  return { ...chat, inFrame, drawRest, returning };
 }
 
 /** Exclude placeholders above the first row. They can hide a gap in the messages. */

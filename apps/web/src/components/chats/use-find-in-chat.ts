@@ -39,6 +39,7 @@ export function useFindInChat({
   timelineRef,
   scrollRef,
   loadOlder,
+  drawRest,
   stay,
   inPanel,
 }: {
@@ -48,6 +49,8 @@ export function useFindInChat({
   timelineRef: RefObject<TimelineHandle | null>;
   scrollRef: RefObject<HTMLElement | null>;
   loadOlder(limit?: number): Promise<boolean>;
+  /** Draws the remaining loaded messages before Find scrolls to a match. */
+  drawRest(): void;
   /** Stops following the newest reply, so a match keeps its place while the reply grows. */
   stay(): void;
   /** Whether the chat is in a side panel. */
@@ -174,6 +177,7 @@ export function useFindInChat({
       setFailed(true);
       return;
     }
+    drawRest();
     const scroller = scrollRef.current;
     const rows = timelineRef.current;
     if (!scroller || !rows) return;

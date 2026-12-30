@@ -82,7 +82,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
   const tabKey = chatTabKey(chatId);
-  const { timeline, inFrame, error, retry, streamDown, older, loadOlder, returning } =
+  const { timeline, inFrame, drawRest, error, retry, streamDown, older, loadOlder, returning } =
     useOlderMessages(host, chatId, scrollRef, tabKey);
   const head = timeline?.head ?? null;
   const title = head?.title ?? null;
@@ -185,6 +185,7 @@ export function ChatPage({ chatId }: { chatId: string }) {
     timelineRef,
     scrollRef,
     loadOlder,
+    drawRest,
     stay,
     inPanel,
   });
