@@ -11,7 +11,10 @@ export class GitProgramError extends Error {
   }
 }
 
-/** A Git command that exited with a code the caller didn't allow, ran out of time, or didn't start. */
+/**
+ * Git couldn't start, timed out, returned an unexpected exit code, or warned that its result
+ * was incomplete. For example, `check-ignore` can succeed even when it skips a `.gitignore` file.
+ */
 export class GitCommandError extends Error {
   constructor(
     readonly command: string,

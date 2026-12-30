@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
-import { limiter } from "./catalog-parallel-read.js";
+import { limiter } from "../utils/limiter.js";
 import {
   canonicalGitPath,
   hasGitMarker,
