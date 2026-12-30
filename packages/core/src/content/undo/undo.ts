@@ -66,14 +66,13 @@ async function readJournal(nestRoot: string, id: string): Promise<UndoJournal | 
   return journal.id === id ? journal : null;
 }
 
-/** The Nests an undo involves, the one where it runs first. */
+/** The first root always belongs to the Nest where the undo runs. */
 const nestRootsOf = (nestRoot: string, nests: UndoNests | null) =>
   nests ? [nestRoot, nests.other.rootPath] : [nestRoot];
 
 /**
- * Both Nests lock the same change in the Nest whose real path sorts first. A second attempt
- * waits for the first to finish before checking whether the change can still be undone. The lock
- * is on the change that was undone first, so an undo and a redo of it wait for each other too.
+ * Undos and redos share a lock keyed by the original change ID in the Nest whose real path
+ * sorts first. A second attempt waits for the first to finish before checking whether it can proceed.
  */
 async function lockChange(
   nestRoot: string,
@@ -93,8 +92,8 @@ async function lockChange(
 }
 
 /**
- * Refuse while an earlier undo or redo of the same change is unfinished in either Nest. Its
- * recovery could otherwise remove what this undo moved back. Call this under `lockChange`.
+ * While holding the lock, check each Nest involved for an unfinished undo or redo of this change.
+ * Otherwise, recovering the earlier undo could delete a file this undo moved back.
  */
 async function assertNoneUnfinished(nestRoot: string, nests: UndoNests | null, id: string) {
   const history = await readUndoHistory(nestRootsOf(nestRoot, nests));

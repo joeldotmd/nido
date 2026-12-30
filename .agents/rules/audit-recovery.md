@@ -68,11 +68,11 @@ For a move between Nests, write `.nido/audit/transfers/<id>.json` in the source 
 
 Allow undo from either Nest. Look up the other Nest by ID in the Home's Nest list. Never use a saved path. If the folder is missing or its `nest.json` doesn't confirm the ID, stop before changing anything. Use the target Nest's record to check the digests and plan the undo. Include the relevant Nest IDs in each action and step.
 
-Keep the undo journal in the Nest where the undo started and recover it there. Write the same undo record in both Nests. Both Nests must use the same lock so a second undo waits for the first. Put `.nido/transactions/undos/<change ID>.lock` in the Nest whose real path sorts first, named for the change that was undone first, so an undo and its redo share it.
+Keep the undo journal in the Nest where the undo started and recover it there. Write the same undo record in both Nests. Put `.nido/transactions/undos/<change ID>.lock` in the Nest whose real path sorts first. Use the original change ID so undos and redos from either Nest wait for each other.
 
-Under that lock, before planning, read the undo journals in every Nest the undo involves. Refuse while an undo or redo of the same change is unfinished, or while a journal can't be read. Otherwise recovery could take a file the second undo moved back for its own copy and remove it.
+While holding the lock, read the undo journals in every Nest involved before planning the undo. Refuse the undo if an undo or redo of the same change is unfinished. Otherwise, recovery could mistake a file moved back by the second undo for a partial copy and delete it. If a journal is unreadable, block every undo involving that Nest because the journal could belong to any change.
 
-When recovery rolls back a copy, remove a file only while the source still has the same content. Otherwise keep it and stop: it may be the only copy.
+When rolling back a partial move or copy during recovery, delete a destination file only if the source still has a file with the same content at the corresponding path. Otherwise, keep the file and stop recovery. It may be the only copy left.
 
 Recovery uses current real state plus durable operation metadata, not stale assumptions.
 

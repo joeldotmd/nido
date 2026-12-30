@@ -447,7 +447,7 @@ describe("recovering an undo between Nests", () => {
       const id = await killedUndo(nestOf(first), undone.id, "copyFileExclusive");
       await rm(join(work, "Q1 roadmap"), { recursive: true });
 
-      // The move, its undo, and the move that undo ran are all the same item's history.
+      // The unfinished redo must block all three IDs, including the undo's own move ID.
       for (const relatedId of [changeId, undone.id, undone.steps[0]!.id]) {
         expect((await refusal(undo(nestOf(second), relatedId))).message).toBe(unfinishedIn(first));
         expect((await refusal(undo(nestOf(first), relatedId))).message).toBe(unfinishedHere(id));
@@ -475,7 +475,7 @@ describe("recovering an undo between Nests", () => {
     const id = await killedUndo(personal, changeId, "copyFileExclusive");
     await rm(join(personal, "plans/Roadmap"), { recursive: true });
     await rename(join(work, "Roadmap"), join(personal, "plans/Roadmap"));
-    // Another item has the same names at the old place.
+    // Reuse the filenames in Work with different contents.
     await write(work, "Roadmap/page.md", "# Old roadmap\n");
     await write(work, "Roadmap/budget.md", "Old costs\n");
 

@@ -30,7 +30,7 @@ export const undoText = {
     `Unable to undo: Nido recovered the change to \`${path}\` but can't tell whether it replaced anything.`,
   undoUnfinished: (id: string) =>
     `Unable to undo \`${id}\`: that undo didn't finish. Recover it first.`,
-  /** The unfinished undo's journal is in the other Nest, so only recovery there can find it. */
+  /** Recovery must run in the other Nest because only that Nest has the undo journal. */
   undoUnfinishedIn: (name: string) =>
     `Unable to undo: an earlier undo didn't finish in \`${name}\`. Recover it there first.`,
   tooOld: (path: string) =>

@@ -300,9 +300,8 @@ async function copySnapshot(
 }
 
 /**
- * Removes what the transfer copied so far. With `keepOnlyCopies`, it stops at a file the source no
- * longer has: matching content alone can't prove the transfer created it, and it may be the last
- * copy.
+ * With `keepOnlyCopies`, rollback stops before deleting a file if the source is missing or has
+ * changed. A matching hash at the destination can't prove the transfer put the file there.
  */
 export async function rollbackCreatedTarget(
   fs: ExecutableTransferFileSystem,
@@ -358,7 +357,7 @@ export async function rollbackCreatedTarget(
   return { complete: true };
 }
 
-/** Whether the source still has this file with the same content, not reached through a symlink. */
+/** Checks that the source file still matches the snapshot without following symlinks. */
 async function sourceHasFile(
   fs: ExecutableTransferFileSystem,
   tx: TransferTransaction,

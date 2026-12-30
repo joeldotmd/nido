@@ -762,7 +762,7 @@ describe("undoChange", () => {
     const moved = await transfer("move", "inbox/plan.md", "archive/plan.md");
     await writeFile(join(nest, "inbox/other.txt"), "other\n");
     const other = await transfer("move", "inbox/other.txt", "archive/other.txt");
-    /** An undo that a crash stopped right after it copied the item. */
+    /** Remove the copy after the crash so a retry would find the destination free. */
     const stoppedUndo = async (changeId: string, copy: string) => {
       const id = createId();
       const script = `
@@ -798,7 +798,7 @@ describe("undoChange", () => {
     const undoId = await stoppedUndo(moved.id, "inbox/plan.md");
     await expectRefused(moved.id, undoId);
     expect(await text("archive/plan.md")).toBe("# Plan\n");
-    // An unrelated change can still be undone.
+    // The journal identifies the blocked change, so we can still undo the other move.
     await undoChange(nest, other.id, byCli);
     await recoverUndo(nest, undoId, byCli);
     expect(await text("inbox/plan.md")).toBe("# Plan\n");

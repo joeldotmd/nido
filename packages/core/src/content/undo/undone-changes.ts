@@ -51,10 +51,10 @@ export async function undoneBy(
   return undo ? { id: undo.id, finished: true } : null;
 }
 
-/** An undo's journal. `undoes` is null when the journal can't be read. */
+/** If the journal is unreadable, `undoes` is null because we can't identify the change. */
 type UnfinishedJournal = { id: string; nestRoot: string; undoes: string | null };
 
-/** What ties an undo to other changes: the one it undoes and those its own steps made. */
+/** Links an undo to the change it reverses and the changes its steps made. */
 type UndoLink = { id: string; undoes: string; made: string[] };
 
 export type UndoHistory = { links: UndoLink[]; unfinished: UnfinishedJournal[] };
@@ -81,17 +81,17 @@ async function readJournals(nestRoot: string) {
       links.push({ id, undoes, made });
       unfinished.push({ id, nestRoot, undoes });
     } catch (error) {
-      // An undo that finished since the folder was read has removed its journal.
+      // The undo may have finished and removed its journal after we listed the folder.
       if (fileErrorCode(error) !== "ENOENT") unfinished.push({ id, nestRoot, undoes: null });
     }
   }
   return { links, unfinished };
 }
 
-/** The undos these Nests know of, finished or not. */
+/** Combines unfinished undo journals and completed undo records from all involved Nests. */
 export async function readUndoHistory(nestRoots: string[]): Promise<UndoHistory> {
-  // Read the journals first: an undo that finishes meanwhile saves its record, then removes its
-  // journal, so one of the two reads finds it.
+  // An undo saves its record before deleting its journal. Read journals first so we can't
+  // miss both if the undo finishes between reads.
   const journals = await Promise.all(nestRoots.map(readJournals));
   const records = await Promise.all(
     nestRoots.map((nestRoot) => jsonFilesIn(nestRoot, UNDO_RECORDS_RELATIVE_DIR)),
@@ -109,8 +109,7 @@ export async function readUndoHistory(nestRoots: string[]): Promise<UndoHistory>
 }
 
 /**
- * The change that started the chain `id` is in. An undo, its redo and the changes they made all
- * lead back to the change that was undone first.
+ * Traces an undo, a redo or any change their steps made back to the original change.
  */
 export function firstChangeOf({ links }: UndoHistory, id: string): string {
   const seen = new Set<string>();
@@ -125,8 +124,8 @@ export function firstChangeOf({ links }: UndoHistory, id: string): string {
 }
 
 /**
- * An unfinished undo in the same chain as `id`, or null. A journal that can't be read counts, since
- * it may be one.
+ * Returns an unfinished undo of the same original change, or null if none exists.
+ * An unreadable journal blocks every undo in its Nest because we can't rule out a match.
  */
 export function unfinishedUndoOf(history: UndoHistory, id: string): UnfinishedJournal | null {
   const first = firstChangeOf(history, id);
