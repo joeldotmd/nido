@@ -92,7 +92,7 @@ type SaveOutcome =
   | { status: "change-running"; changes: RunningChange[] }
   /**
    * Nothing was saved: `paths` was given, but the rest can't stay as it is. A history has no
-   * version yet, or a folder with other files became private or public.
+   * version yet, or a folder became private and its other files are still in the main history.
    */
   | { status: "whole-save-needed" };
 
@@ -139,7 +139,8 @@ async function trySave(
 ): Promise<Attempt> {
   const { nestRoot, paths, signal } = input;
   const git = withSignal(context.git, signal);
-  const { settings, warnings: settingWarnings } = await readNest(nestRoot);
+  const { id: nestId, settings, warnings: settingWarnings } = await readNest(nestRoot);
+  const home = { homePath: context.homePath, nestId };
   const settingsPause = pauseForSettings(settingWarnings);
   if (settingsPause) return { status: "paused", pause: settingsPause };
 
@@ -147,7 +148,7 @@ async function trySave(
   const overdue = input.overdueChanges ?? new Set<string>();
   // The records first: a change that ends in between counts as new below.
   const recordsBefore = await listChangeRecords(nestRoot);
-  const running = await listRunningChanges(nestRoot);
+  const running = await listRunningChanges(nestRoot, home);
   if (running.some(({ id }) => !overdue.has(id))) {
     return { status: "change-running", changes: running };
   }
@@ -178,32 +179,23 @@ async function trySave(
   if (folderPause) return { status: "paused", pause: folderPause };
 
   const belongsTo = (path: string) => historyOf(path, settings, list.privateRecords);
-  // Files that are still in the history they belonged to before the settings changed.
-  const inWrongHistory = {
-    main: (savedMain ?? []).filter((path) => belongsTo(path) === "device-only"),
-    deviceOnly: (savedDeviceOnly ?? []).filter((path) => belongsTo(path) === "main"),
-  };
+  // Still in the main history from before the settings changed.
+  const nowPrivate = (savedMain ?? []).filter((path) => belongsTo(path) === "device-only");
   if (paths) {
     const named = new Set(paths);
     const isLeftBehind = (path: string) =>
       // The list didn't read these ID records, so it can't tell where they belong.
       !isInside(path, RECORDS_FOLDER) && !isInsideAny(path, named);
-    if (Object.values(inWrongHistory).flat().some(isLeftBehind)) {
-      return { status: "whole-save-needed" };
-    }
+    if (nowPrivate.some(isLeftBehind)) return { status: "whole-save-needed" };
   }
 
   const texts = {
     main: textFor("main", input, settings),
     deviceOnly: textFor("device-only", input, settings),
   };
-  // A history left without a version would ask for a whole save every time. Give it an empty one.
-  if (savedDeviceOnly === null) texts.deviceOnly.hasOwnText = true;
-  const savesDeviceOnly =
-    hasDeviceOnly ||
-    list.deviceOnly.size > 0 ||
-    inWrongHistory.main.length > 0 ||
-    texts.deviceOnly.hasOwnText;
+  const savesDeviceOnly = hasDeviceOnly || list.deviceOnly.size > 0 || texts.deviceOnly.hasOwnText;
+  // A history without a version would ask for a whole save, so its first one can be empty.
+  if (!hasDeviceOnly || savedDeviceOnly === null) texts.deviceOnly.hasOwnText = true;
   if (savesDeviceOnly && !hasDeviceOnly) await open(histories.deviceOnly);
 
   const changedRecords = new Set<string>();
@@ -214,7 +206,7 @@ async function trySave(
       history,
       workTree: nestRoot,
       wanted,
-      keep: keepRule(kind, list, settings, paths),
+      keep: keepRule(kind, list, settings, paths, new Set(savedMain)),
       describe: describeListed(nestRoot, wanted, settings, changedRecords),
       now: context.now(),
       signal,
@@ -224,13 +216,13 @@ async function trySave(
   try {
     const main = await prepare(histories.main, "main", list.main);
     prepared.push(main);
-    const deviceOnly = savesDeviceOnly
+    let deviceOnly = savesDeviceOnly
       ? await prepare(histories.deviceOnly, "device-only", list.deviceOnly)
       : null;
     if (deviceOnly) prepared.push(deviceOnly);
 
     // Nothing is in a version yet, so a change that got in between can still be kept out.
-    const seen = await listChangesSince(nestRoot, recordsBefore);
+    const seen = await listChangesSince(nestRoot, home, recordsBefore);
     const inBetween = seen.filter(({ id }) => !overdue.has(id));
     if (inBetween.length > 0 || changedRecords.size > 0) {
       if (!isLast) return { status: "start-over" };
@@ -247,9 +239,7 @@ async function trySave(
       await main.putBack((path) => isPutBack(path) && belongsTo(path) === "main");
     }
 
-    // A file that only has its last saved copy may still be in the wrong history. A private one
-    // moves with that copy. One that's public now stays private until it's read again, because
-    // its last copy was saved while it was private.
+    // A private file that only has its last saved copy moves with that copy.
     const unreadable = new Set(
       prepared.flatMap(({ warnings }) =>
         warnings.filter(({ reason }) => reason === "unreadable").map(({ path }) => path),
@@ -257,13 +247,15 @@ async function trySave(
     );
     const hasOnlyLastCopy = (path: string) =>
       isPutBack(path) || unreadable.has(path) || isKept(list, path);
-    const staysPrivate = new Set(inWrongHistory.deviceOnly.filter(hasOnlyLastCopy));
     const inDeviceOnly = new Set(savedDeviceOnly);
     const becomesPrivate = new Set(
-      inWrongHistory.main.filter((path) => hasOnlyLastCopy(path) && !inDeviceOnly.has(path)),
+      nowPrivate.filter((path) => hasOnlyLastCopy(path) && !inDeviceOnly.has(path)),
     );
-    if (heldBack.length > 0 || changedRecords.size > 0 || staysPrivate.size > 0) {
-      await deviceOnly?.putBack((path) => isPutBack(path) || staysPrivate.has(path));
+    if (heldBack.length > 0 || changedRecords.size > 0) await deviceOnly?.putBack(isPutBack);
+    if (!deviceOnly && becomesPrivate.size > 0) {
+      await open(histories.deviceOnly);
+      deviceOnly = await prepare(histories.deviceOnly, "device-only", list.deviceOnly);
+      prepared.push(deviceOnly);
     }
     await deviceOnly?.copyFrom(histories.main, becomesPrivate);
 
@@ -278,7 +270,11 @@ async function trySave(
       main,
       deviceOnly,
     });
-    const warnings = [...list.warnings, ...prepared.flatMap((snapshot) => snapshot.warnings)];
+    const warnings = [
+      ...list.warnings,
+      ...prepared.flatMap((snapshot) => snapshot.warnings),
+      ...[...changedRecords].map((path): SaveWarning => ({ path, reason: "changing" })),
+    ];
     return {
       status: "done",
       ...written,
@@ -327,8 +323,8 @@ async function writeVersions(
       ? { status: "saved", version: result.version }
       : { status: "unchanged" };
   };
-  // The device-only version first. If the main one then fails, a file that moves between them is
-  // in both, not in neither.
+  // The device-only version first: it takes over private files before the main history drops them.
+  // Files that became public stay in it until the main history has them, see `keepRule`.
   const deviceOnly: HistorySaveResult =
     save.deviceOnly && deviceOnlyMessage !== null
       ? await write(save.deviceOnly, deviceOnlyMessage, texts.deviceOnly.hasOwnText)
@@ -360,23 +356,27 @@ async function savedPaths(git: GitRunner, { gitDir }: HistoryPaths): Promise<str
 }
 
 /**
- * Which files of the last version stay as they are. A kept file stays only in the history it
- * belongs to now, so a folder that became device-only leaves the main history.
+ * Which files of the last version stay as they are. A private file never stays in the main history.
+ *
+ * A file that became public can stay in the device-only one: until the main history has it, or
+ * while it isn't read, because its last copy was saved while it was private.
  */
 function keepRule(
   kind: HistoryKind,
   list: SaveFileList,
   settings: VersionHistorySettings,
   paths: readonly string[] | undefined,
+  savedMain: ReadonlySet<string>,
 ): (path: string) => boolean {
   const named = paths && new Set(paths);
   return (path) => {
     const isOutside = named !== undefined && !isInsideAny(path, named);
     // The list only read the ID records it was asked for, so it can't tell which others are private.
     if (isOutside && isInside(path, RECORDS_FOLDER)) return true;
-    return (
-      (isOutside || isKept(list, path)) && historyOf(path, settings, list.privateRecords) === kind
-    );
+    const keepsLastCopy = isOutside || isKept(list, path);
+    return kind === "main"
+      ? keepsLastCopy && historyOf(path, settings, list.privateRecords) === "main"
+      : keepsLastCopy || (list.main.has(path) && !savedMain.has(path));
   };
 }
 
