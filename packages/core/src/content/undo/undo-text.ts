@@ -41,6 +41,9 @@ export const undoText = {
   /** The text of moved blocks is kept only for a while. */
   textsDeleted: (days: number) =>
     `Unable to undo: moved blocks can be put back for ${days} days only.`,
+  /** Permanent deletion clears the saved text for every block move that changed the page. */
+  pageDeleted: (path: string) =>
+    `Unable to undo: the saved text for \`${path}\` was cleared for permanent deletion.`,
   alreadyUndone: "Unable to undo: this change was already undone.",
   refused: (reason: string) => `Unable to undo: ${reason}`,
   /** `message` is the failed step's own sentence. */

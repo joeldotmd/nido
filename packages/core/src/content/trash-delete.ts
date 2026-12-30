@@ -5,6 +5,7 @@ import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { tallyFolder } from "../filesystem/folder-tally.js";
 import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { createId } from "../utils/id.js";
+import { forgetDeletedPages, type KnownMoves } from "./block-move/forget-deleted-pages.js";
 import { refreshNestCatalog } from "./catalog.js";
 import { claimChange, releaseChange } from "./change-runner.js";
 import type { ItemKind } from "./content-contract.js";
@@ -329,6 +330,7 @@ export async function deleteItem(
     // Continue the delete even if the audit write fails.
     await writeDeleteRecord(fs, nestRoot, record).catch(() => undefined);
     try {
+      await forgetDeletedPages(nestRoot, { absolutePath, path, leftAt: null });
       await fs.remove(absolutePath);
     } catch (error) {
       await writeDeleteRecord(fs, nestRoot, { ...record, runner: null }).catch(() => undefined);
@@ -444,13 +446,20 @@ export async function deleteTrashEntry(
   const entry = await readEntry(fs, nestRoot, entryId, at);
   const path = entry.place ?? entry.name;
   try {
-    await removeTrashEntry(fs, nestRoot, entryId, entry.record, {
-      outcome: "deleted",
-      endedAt: now().toISOString(),
-      restoredTo: null,
-      endedAuthority: options.authority,
-      endedSender: options.sender ?? null,
-    });
+    await removeTrashEntry(
+      fs,
+      nestRoot,
+      entryId,
+      entry.record,
+      {
+        outcome: "deleted",
+        endedAt: now().toISOString(),
+        restoredTo: null,
+        endedAuthority: options.authority,
+        endedSender: options.sender ?? null,
+      },
+      (item) => forgetDeletedPages(nestRoot, item),
+    );
   } catch (error) {
     throw removalFailure(at ?? path, error, entry.isFolder);
   }
@@ -570,16 +579,24 @@ export async function emptyTrash(
     .filter((row) => confirmed.has(row.id))
     .reverse();
   let deleted = 0;
+  const known: KnownMoves = new Map();
   for (const row of rows) {
     try {
       const { record } = await readTrashEntry(fs, trashFolder, row.id);
-      const outcome = await removeTrashEntry(fs, nestRoot, row.id, record, {
-        outcome: "deleted",
-        endedAt: now().toISOString(),
-        restoredTo: null,
-        endedAuthority: options.authority,
-        endedSender: options.sender ?? null,
-      });
+      const outcome = await removeTrashEntry(
+        fs,
+        nestRoot,
+        row.id,
+        record,
+        {
+          outcome: "deleted",
+          endedAt: now().toISOString(),
+          restoredTo: null,
+          endedAuthority: options.authority,
+          endedSender: options.sender ?? null,
+        },
+        (item) => forgetDeletedPages(nestRoot, item, known),
+      );
       if (outcome === "removed") deleted += 1;
     } catch (error) {
       const { code, reason } = removalReason(error);

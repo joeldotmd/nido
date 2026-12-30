@@ -21,6 +21,11 @@ export type ActionFacts = {
   reach: "folder" | "home" | "computer";
   /** Changes to files, chats, settings, or records count. Index updates alone don't. */
   changes: boolean;
+  /**
+   * In the same Nest, `together` changes can run concurrently. An `alone` change waits for
+   * all of them to finish. Omit `turn` for read-only actions.
+   */
+  turn?: "together" | "alone";
   /** An agent may start this action. A person must approve it each time. */
   asksPerson?: string;
   /** Only a person may do this. No one can grant an agent permission to do it. */

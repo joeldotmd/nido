@@ -2,7 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createContainer, createFile, createMarkdown } from "./filesystem-creation.js";
+import { createMarkdownAction } from "../action-runs/create-actions.js";
+import { runAction } from "../action-runs/define-action.js";
+import { createContainer, createFile, typedItemPlace } from "./filesystem-creation.js";
+
+const createMarkdown = (root: string, folder: string, name: string) =>
+  runAction(
+    createMarkdownAction,
+    { folder, name },
+    { folder: root, inTurn: (_turn, task) => task() },
+  );
 
 describe("filesystem content creation", () => {
   test("creates containers, files, and Markdown without semantic metadata", async () => {
@@ -13,8 +22,7 @@ describe("filesystem content creation", () => {
         kind: "file",
         path: "notes/data.json",
       });
-      expect(await createMarkdown(root, "notes/readme")).toEqual({
-        kind: "markdown",
+      expect(await createMarkdown(root, "notes", "readme")).toEqual({
         path: "notes/readme.md",
       });
 
@@ -28,11 +36,10 @@ describe("filesystem content creation", () => {
   test("preserves explicit Markdown extensions and rejects misleading ones", async () => {
     const root = await mkdtemp(join(tmpdir(), "nido-create-markdown-"));
     try {
-      expect(await createMarkdown(root, "notes.markdown")).toEqual({
-        kind: "markdown",
+      expect(await createMarkdown(root, ".", "notes.markdown")).toEqual({
         path: "notes.markdown",
       });
-      await expect(createMarkdown(root, "notes.txt")).rejects.toThrow(
+      await expect(createMarkdown(root, ".", "notes.txt")).rejects.toThrow(
         "Markdown path must end in .md or .markdown",
       );
     } finally {
@@ -65,7 +72,9 @@ describe("filesystem content creation", () => {
         "Unable to write in `.git`: `.git/config`",
       );
       // `.GIT` is the same folder as `.git` on macOS and Windows.
-      await expect(createMarkdown(root, ".GIT/notes")).rejects.toThrow("Unable to write in `.git`");
+      await expect(createMarkdown(root, ".GIT", "notes")).rejects.toThrow(
+        "Unable to write in `.git`",
+      );
       await expect(createContainer(root, "code/.git/hooks")).rejects.toThrow(
         "Unable to write in `.git`",
       );
@@ -84,7 +93,7 @@ describe("filesystem content creation", () => {
     try {
       await mkdir(join(root, ".stversions"));
       await createFile(root, ".stignore");
-      await createMarkdown(root, ".stversions/notes");
+      await createMarkdown(root, ".stversions", "notes");
       expect((await readdir(root)).sort()).toEqual([".stignore", ".stversions"]);
       expect(await readdir(join(root, ".stversions"))).toEqual(["notes.md"]);
     } finally {
@@ -102,7 +111,9 @@ describe("filesystem content creation", () => {
       );
 
       await symlink(outside, join(root, "shortcut"), "dir");
-      await expect(createMarkdown(root, "shortcut/note")).rejects.toThrow("symlink");
+      await expect(typedItemPlace("markdown", root, "shortcut/note")).rejects.toThrow("symlink");
+      await expect(createMarkdown(root, "shortcut", "note")).rejects.toThrow("doesn't exist");
+      expect(await readdir(outside)).toEqual([]);
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(outside, { recursive: true, force: true });

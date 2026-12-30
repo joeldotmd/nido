@@ -1,4 +1,18 @@
-export type { ActionContext, KeptLists, NestActionContext } from "./context.js";
+export type {
+  ActionContext,
+  ActionTurn,
+  KeptLists,
+  NestActionContext,
+  WritingContext,
+} from "./context.js";
+export {
+  createFileAction,
+  createFolderAction,
+  createMarkdownAction,
+  createPageAction,
+  createProjectAction,
+  pageFromFileAction,
+} from "./create-actions.js";
 export {
   ActionInputError,
   runAction,
@@ -9,6 +23,7 @@ export { inspectAction } from "./inspect-action.js";
 export { listAction } from "./list-action.js";
 export { findAction, pagesAction, projectsAction } from "./nest-actions.js";
 export { readAction, type ReadAnswer } from "./read-action.js";
+export { renameAction } from "./rename-action.js";
 export { rootsAction } from "./roots-action.js";
 export { searchTextAction, TextQueryError, type TextSearchAnswer } from "./search-text-action.js";
 export { treeAction } from "./tree-action.js";

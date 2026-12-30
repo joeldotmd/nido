@@ -7,6 +7,8 @@ import { createId } from "../../utils/id.js";
 import { refreshNestCatalog } from "../catalog.js";
 import { loadIdentityRecords, saveItemIdentityRecord } from "../item-identity-records.js";
 import { auditRelativePath } from "../transfer-state.js";
+import { listTrash } from "../trash.js";
+import { deleteItem, deleteTrashEntry } from "../trash-delete.js";
 import { TRASH_RELATIVE_DIR } from "../trash-state.js";
 import {
   executeContentTransfer,
@@ -279,6 +281,60 @@ describe("undoing a move between Nests", () => {
     const redone = await undo(personal, undone.id);
     expect(redone.steps).toMatchObject([{ fromNestName: "New Personal", toNestName: "New Work" }]);
   });
+
+  test.each(["Personal", "Work"])(
+    "refuses from %s once the moved item was deleted for good, and keeps both records",
+    async (from) => {
+      const id = await moveToWork();
+      await deleteItem(work, join(work, "Q1 roadmap"), { ...options(), confirmed: true });
+
+      expect(await refusal(undo(nestOf(from), id))).toMatchObject({
+        code: "changed",
+        message: "Unable to undo: `Q1 roadmap` has changed since the original command ran.",
+      });
+      for (const nest of [personal, work]) {
+        expect(await saved(nest, "transfers", id)).toMatchObject({ id, outcome: "complete" });
+        expect(await readUndoPlaces(nest, createId(), id)).toBeNull();
+        expect(await listUnfinishedUndos(nest)).toEqual({ undos: [], unreadable: [] });
+      }
+      expect(exists(personal, "plans/Roadmap")).toBe(false);
+    },
+  );
+
+  test.each(["Personal", "Work"])(
+    "refuses a redo from %s once the item was deleted for good after its undo",
+    async (from) => {
+      const undone = await undo(personal, await moveToWork());
+      await deleteItem(personal, join(personal, "plans/Roadmap"), {
+        ...options(),
+        confirmed: true,
+      });
+
+      expect(await refusal(undo(nestOf(from), undone.id))).toMatchObject({ code: "changed" });
+      await expectSameRecord(undone);
+      for (const nest of [personal, work]) {
+        expect(await readUndoEnd(nest, undone.id)).toEqual({ complete: undone });
+        expect(await readUndoPlaces(nest, createId(), undone.id)).toBeNull();
+      }
+      expect(exists(work, "Q1 roadmap")).toBe(false);
+    },
+  );
+
+  test.each(["Personal", "Work"])(
+    "refuses from %s once the item that Replace moved to trash was deleted for good",
+    async (from) => {
+      const id = await moveToWork("Roadmap", "replace");
+      const [replaced] = await listTrash(work);
+      await deleteTrashEntry(work, replaced!.id, { ...options(), confirmed: true });
+
+      expect(await refusal(undo(nestOf(from), id))).toMatchObject({
+        code: "not-in-trash",
+        reason: "deleted",
+      });
+      expect(await text(work, "Roadmap/page.md")).toBe("# Roadmap\n");
+      expect(exists(personal, "plans/Roadmap")).toBe(false);
+    },
+  );
 
   test("doesn't report an item as gone, or at its old path, after it went to the other Nest", async () => {
     const plan = await planContentTransfer("move", personal, "plans/Roadmap", personal, "Plan");
@@ -695,6 +751,25 @@ describe("recovering an undo between Nests", () => {
     expect(await text(work, "Roadmap/page.md")).toBe("# Old roadmap\n");
     expect(await listUnfinishedUndos(personal)).toEqual({ undos: [], unreadable: [] });
     expect(await listUnfinishedTransfers(personal)).toEqual({ transfers: [], unreadable: [] });
+  }, 60_000);
+
+  test("recovery keeps what the undo had copied once the item was deleted for good in the other Nest", async () => {
+    const changeId = await moveToWork();
+    const id = await killedUndo(personal, changeId, "copyFileExclusive");
+    const [copied] = await readdir(join(personal, "plans/Roadmap"));
+    await deleteItem(work, join(work, "Q1 roadmap"), { ...options(), confirmed: true });
+    expect(await listUnfinishedUndos(personal)).toMatchObject({ undos: [{ id }] });
+    expect(await readUndoPlaces(personal, id, changeId)).toEqual({ item: null });
+
+    expect(await refusal(recover(personal, id))).toMatchObject({
+      code: "refused",
+      keptPaths: [`plans/Roadmap/${copied}`],
+    });
+
+    expect(await readdir(join(personal, "plans/Roadmap"))).toEqual([copied!]);
+    for (const nest of [personal, work]) {
+      expect(await listUnfinishedUndos(nest)).toEqual({ undos: [], unreadable: [] });
+    }
   }, 60_000);
 
   test("writes both records when the other Nest's couldn't be written", async () => {

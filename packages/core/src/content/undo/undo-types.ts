@@ -175,10 +175,10 @@ export type UndoChangeOptions = {
 };
 
 /**
- * Undo can fail if the record is missing, predates undo, or describes a deletion or unfinished
- * change. It also fails if the item changed, can't be verified, left the trash, came from outside
- * all Nests, or belongs to a missing Nest. An action can fail or be refused. `incomplete` means
- * the undo stopped partway.
+ * Why undo failed. `deleted` covers permanent deletion itself and a block move whose saved text was
+ * cleared for deletion. `changed` includes cases where the record can't confirm that the items are
+ * unchanged. `other-nest` means the item came from outside all Nests or belongs to a missing Nest.
+ * `incomplete` means some steps ran before undo stopped.
  */
 export type UndoErrorCode =
   | "not-found"

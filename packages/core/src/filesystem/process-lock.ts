@@ -29,7 +29,7 @@ export function lockHolder(lock: z.infer<typeof ProcessLockSchema>): ProcessIden
 
 export type ProcessLockFileSystem = Pick<FileSystem, "stat" | "readText" | "remove"> &
   Required<Pick<FileSystem, "writeTextExclusive">> &
-  Pick<Partial<FileSystem>, "linkExclusive" | "describe" | "readRegularText">;
+  Pick<Partial<FileSystem>, "linkExclusive" | "describe" | "readRegularText" | "syncFile">;
 
 export type ProcessLockOptions = {
   fs: ProcessLockFileSystem;
@@ -39,6 +39,15 @@ export type ProcessLockOptions = {
   timeoutMs?: number;
   signal?: AbortSignal;
   platform?: NodeJS.Platform;
+  /**
+   * By default, we allow time for a writer to finish, then take over an unreadable lock.
+   * Use "held" if another account or computer might own it. We can't tell whether it's still in use.
+   * With "held", we sync the lock before linking it into place. Without hard links, a power cut
+   * between creation and sync can leave an empty lock that blocks all future attempts.
+   */
+  unreadable?: "broken" | "held";
+  /** Permission bits for the lock file. Without them, the folder may let other accounts write it. */
+  mode?: number;
 };
 
 /**
@@ -129,11 +138,11 @@ export function holderWatch(holder: ProcessIdentity): () => Promise<boolean> {
 }
 
 // Track each lock by token so a new holder gets its own start time check.
-function lockWatch(): (found: LockRead) => Promise<boolean> {
+function lockWatch(unreadable: "broken" | "held"): (found: LockRead) => Promise<boolean> {
   let last: { token: string; running: () => Promise<boolean> } | undefined;
   return async (found) => {
     if (found.kind === "gone") return false;
-    if (found.kind === "unreadable") return found.young;
+    if (found.kind === "unreadable") return unreadable === "held" || found.young;
     if (last?.token !== found.token) {
       last = { token: found.token, running: holderWatch(found.process) };
     }
@@ -151,10 +160,22 @@ async function placeLock(
   path: string,
   text: string,
   platform: NodeJS.Platform,
+  mode: number | undefined,
+  sync: boolean,
 ): Promise<boolean> {
+  const write = async (target: string) => {
+    await fs.writeTextExclusive(target, text, mode);
+    if (!sync) return;
+    try {
+      await fs.syncFile?.(target);
+    } catch (error) {
+      await fs.remove(target).catch(() => undefined);
+      throw error;
+    }
+  };
   const inPlace = async () => {
     try {
-      await fs.writeTextExclusive(path, text);
+      await write(path);
       return true;
     } catch (error) {
       if (isAlreadyExists(error)) return false;
@@ -166,7 +187,7 @@ async function placeLock(
   if (!fs.linkExclusive) return inPlace();
   const temp = nidoTempName(path, createId());
   try {
-    await fs.writeTextExclusive(temp, text);
+    await write(temp);
     await fs.linkExclusive(temp, path);
     return true;
   } catch (error) {
@@ -237,9 +258,11 @@ async function takeOver(
   payload: string,
   guardBlocks: (found: LockRead) => Promise<boolean>,
   platform: NodeJS.Platform,
+  mode: number | undefined,
+  sync: boolean,
 ): Promise<boolean> {
   const guard = `${path}.takeover`;
-  if (!(await placeLock(fs, guard, payload, platform))) {
+  if (!(await placeLock(fs, guard, payload, platform, mode, sync))) {
     const held = await readLock(fs, guard, { at: null });
     if (held.kind !== "gone" && !(await guardBlocks(held))) {
       await fs.remove(guard).catch(() => undefined);
@@ -261,7 +284,15 @@ async function takeOver(
  */
 export async function takeProcessLock(
   path: string,
-  { fs, beforeTry, timeoutMs = Infinity, signal, platform = process.platform }: ProcessLockOptions,
+  {
+    fs,
+    beforeTry,
+    timeoutMs = Infinity,
+    signal,
+    platform = process.platform,
+    unreadable = "broken",
+    mode,
+  }: ProcessLockOptions,
 ): Promise<(() => Promise<void>) | null> {
   const token = createId();
   const started = Date.now();
@@ -272,13 +303,14 @@ export async function takeProcessLock(
     startedAt: new Date().toISOString(),
     processStartedAt: self.startedAt ?? undefined,
   })}\n`;
-  const lockBlocks = lockWatch();
-  const guardBlocks = lockWatch();
+  const sync = unreadable === "held";
+  const lockBlocks = lockWatch(unreadable);
+  const guardBlocks = lockWatch(unreadable);
   const seen: { at: number | null } = { at: null };
   let inUseSince: number | null = null;
 
   const tryLock = async (): Promise<"taken" | "again" | "wait"> => {
-    if (await placeLock(fs, path, payload, platform)) return "taken";
+    if (await placeLock(fs, path, payload, platform, mode, sync)) return "taken";
     const found = await readLock(fs, path, seen);
     if (found.kind === "gone") return "again";
     if (await lockBlocks(found)) return "wait";
@@ -287,7 +319,17 @@ export async function takeProcessLock(
       found.kind === "holder"
         ? now.kind === "holder" && now.token === found.token
         : now.kind === "unreadable" && !now.young;
-    const removed = await takeOver(fs, path, stillStale, token, payload, guardBlocks, platform);
+    const removed = await takeOver(
+      fs,
+      path,
+      stillStale,
+      token,
+      payload,
+      guardBlocks,
+      platform,
+      mode,
+      sync,
+    );
     return removed ? "again" : "wait";
   };
 

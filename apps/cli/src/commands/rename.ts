@@ -1,5 +1,12 @@
 import { relative, resolve, sep } from "node:path";
-import { findNidoNestRoot, pageNamingFromSettings, renamePage, type PageNaming } from "@nido/core";
+import {
+  findNidoNestRoot,
+  pageNamingFromSettings,
+  renameAction,
+  runAction,
+  type PageNaming,
+} from "@nido/core";
+import { inTurn } from "../nest-turn.js";
 import { danger } from "../ui/style.js";
 import { cliSettings } from "./content-view.js";
 import { undoLine } from "./undo.js";
@@ -32,10 +39,11 @@ export async function runRenameCommand(
       return false;
     }
     const inNest = relative(nestRoot, resolve(deps.cwd, path)).split(sep).join("/") || ".";
-    const result = await renamePage(nestRoot, inNest, title, {
-      authority: "local-cli",
-      ...(deps.naming && { naming: deps.naming }),
-    });
+    const result = await runAction(
+      renameAction,
+      { path: inNest, title },
+      { folder: nestRoot, nestRoot, naming: deps.naming, authority: "local-cli", inTurn },
+    );
     deps.print(
       result.moved
         ? `Renamed \`${inNest}\` to \`${result.path}\` and set the title to “${title.trim()}”`
