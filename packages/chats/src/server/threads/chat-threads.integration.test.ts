@@ -7,6 +7,7 @@ import { chatsStatePlaces, writeTranscript } from "@nido/core";
 import { removeFolder } from "../../testing";
 import { longChat, writeLongChat, type LongChat } from "../../testing/long-chat";
 import { clientInfo } from "../acp/test-agents";
+import { Uploads } from "../attachments/uploads";
 import { ChatsEngine } from "../engine/engine";
 import { readThreadState, writeThreadState } from "../thread-state/state";
 import { transcriptPath } from "../transcript/place";
@@ -48,11 +49,14 @@ async function restart(): Promise<void> {
   const host = {
     stateFolder,
     nestFolder: async () => nest,
+    addFile: () => Promise.reject(new Error("This service saves no files.")),
     writeTranscript: (_nest: string, file: string, text: string) =>
       writeTranscript(path.join(nest, file), text),
   };
+  const uploads = new Uploads(chatsStatePlaces(stateFolder).uploads);
   engine = new ChatsEngine({
     host,
+    uploads,
     agent: () => {
       agentStarts += 1;
       return undefined;
@@ -60,7 +64,7 @@ async function restart(): Promise<void> {
     clientInfo,
     log: () => {},
   });
-  threads = new ChatThreads({ engine, host, agent: () => undefined, log: () => {} });
+  threads = new ChatThreads({ engine, host, uploads, agent: () => undefined, log: () => {} });
   await threads.list(nestId);
 }
 

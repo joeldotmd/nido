@@ -1,17 +1,22 @@
+import path from "node:path";
 import type { ChatsThreadPlaces } from "@nido/core";
 import { z } from "zod";
 import {
   AgentChoiceSchema,
   AgentIdSchema,
+  AttachmentSchema,
   ChatsLimits,
   KeySchema,
   PathSchema,
   SendMessageAnswerSchema,
   TurnIdSchema,
 } from "../../contract";
-import { inOrder, readJsonFile, writeTextFile, type WriteOptions } from "./files";
+import { inOrder, readJsonFile, readTextIfFile, writeTextFile, type WriteOptions } from "./files";
 
 export const threadStateVersion = 1;
+
+/** Keep this pattern in sync with `chatsStatePlaces`. */
+const stateFiles = new Bun.Glob("nests/*/threads/*/state.json");
 
 /** One agent's session in the chat. */
 const AgentSessionSchema = z.strictObject({
@@ -29,7 +34,9 @@ export type AgentSessionState = z.infer<typeof AgentSessionSchema>;
 const QueuedMessageSchema = z.strictObject({
   key: KeySchema,
   turnId: TurnIdSchema,
-  text: z.string().min(1).max(ChatsLimits.textChars),
+  text: z.string().max(ChatsLimits.textChars),
+  /** Uploads to save in the Nest when the turn starts. Omitted when there are none. */
+  files: z.array(AttachmentSchema).max(ChatsLimits.messageFiles).optional(),
   retryOf: TurnIdSchema.optional(),
 });
 export type StoredMessage = z.infer<typeof QueuedMessageSchema>;
@@ -70,6 +77,22 @@ export type NewThreadStateFile = z.input<typeof ThreadStateFileSchema>;
 /** The chat's state, or null when it has none yet. */
 export function readThreadState(places: ChatsThreadPlaces): Promise<ThreadStateFile | null> {
   return readJsonFile(places.state, ThreadStateFileSchema, threadStateVersion);
+}
+
+/**
+ * Check every chat in every Nest for uploads that waiting messages may need.
+ * Upload IDs are random, so a match protects the upload even if we can't parse the state file.
+ */
+export async function queuedUploads(
+  stateFolder: string,
+  uploads: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const queued = new Set<string>();
+  for await (const file of stateFiles.scan({ cwd: stateFolder, onlyFiles: true })) {
+    const text = (await readTextIfFile(path.join(stateFolder, file))) ?? "";
+    for (const id of uploads) if (text.includes(id)) queued.add(id);
+  }
+  return queued;
 }
 
 /** Replaces the chat's state. A state that doesn't match the schema is refused, not written. */

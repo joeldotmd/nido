@@ -48,18 +48,36 @@ export class Segments {
     return spoke ? open : null;
   }
 
+  /** Include the partial window so Stop can reuse a preview of the same samples. */
+  open(): Float32Array | null {
+    return this.#speaking ? joined([...this.#open, this.#part]) : null;
+  }
+
+  /** Discard confirmed audio up to a window boundary without resetting the detector. */
+  drop(samples: number): void {
+    this.#open.splice(0, samples / windowSize);
+  }
+
   /** Split after the quietest window and keep the rest for the next piece. */
   #cut(): Float32Array {
-    let quietest = this.#open.length - 1;
-    for (let at = this.#open.length - cutWindows; at < this.#open.length; at += 1) {
-      if (loudness(this.#open[at]) < loudness(this.#open[quietest])) quietest = at;
-    }
-    return joined(this.#open.splice(0, quietest + 1));
+    const open = joined(this.#open);
+    const cut = quietestWindow(open, open.length - cutWindows * windowSize, open.length);
+    return joined(this.#open.splice(0, cut / windowSize));
   }
 }
 
-function loudness(window: Float32Array | undefined): number {
-  return window?.reduce((total, sample) => total + sample * sample, 0) ?? 0;
+/** Returns the sample offset just after the quietest window, or zero if none fits. */
+export function quietestWindow(sound: Float32Array, from: number, to: number): number {
+  let cut = 0;
+  let quietest = Infinity;
+  for (let at = Math.floor(from / windowSize); (at + 1) * windowSize <= to; at += 1) {
+    const window = sound.subarray(at * windowSize, (at + 1) * windowSize);
+    const loudness = window.reduce((total, sample) => total + sample * sample, 0);
+    if (loudness >= quietest) continue;
+    quietest = loudness;
+    cut = (at + 1) * windowSize;
+  }
+  return cut;
 }
 
 function joined(parts: readonly Float32Array[]): Float32Array<ArrayBuffer> {

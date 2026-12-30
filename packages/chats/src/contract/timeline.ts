@@ -9,6 +9,7 @@ import {
   TimeSchema,
   TurnIdSchema,
 } from "./basics";
+import { MessageFileSchema } from "./attachments";
 import { ChatsLimits } from "./limits";
 
 const TextSchema = z.string().max(ChatsLimits.textChars);
@@ -25,7 +26,10 @@ const MessageItemSchema = z.strictObject({
   ...itemBase,
   kind: z.literal("message"),
   turnId: TurnIdSchema,
-  text: TextSchema.min(1),
+  /** Empty when the message holds only files. */
+  text: TextSchema,
+  /** Omitted when the message has none. */
+  files: z.array(MessageFileSchema).max(ChatsLimits.messageFiles).optional(),
   sentAt: TimeSchema,
 });
 

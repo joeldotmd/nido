@@ -1,7 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
-import { attachmentKind, attachmentKindBytes, ChatsLimits, type Attachment } from "../../contract";
+import { z } from "zod";
+import {
+  attachmentKind,
+  attachmentKindBytes,
+  AttachmentSchema,
+  ChatsLimits,
+  type Attachment,
+} from "../../contract";
 import type { EngineLog } from "../engine/options";
 import { ChatsRequestError } from "../threads/request-error";
 
@@ -12,6 +29,8 @@ const keepMs = 24 * 60 * 60 * 1000;
 const cleanEveryMs = 60 * 60 * 1000;
 const unfinished = ".part-";
 
+const SavedUploadSchema = AttachmentSchema.extend({ version: z.literal(1) });
+
 /** Keeps unsent files in the private Chats state folder until cleanup. */
 export class Uploads {
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -21,6 +40,9 @@ export class Uploads {
   constructor(
     readonly folder: string,
     private readonly log: EngineLog = () => {},
+    /** Waiting messages keep their uploads regardless of age. */
+    private readonly queued: (ids: readonly string[]) => Promise<ReadonlySet<string>> = async () =>
+      new Set(),
   ) {}
 
   /** Run before accepting uploads so every unfinished directory belongs to a previous run. */
@@ -85,11 +107,59 @@ export class Uploads {
     }
   }
 
-  removeOld(): Promise<void> {
-    return this.#remove(async (name) => {
-      const { mtimeMs } = await stat(path.join(this.folder, name));
-      return Date.now() - mtimeMs > keepMs;
-    });
+  /**
+   * Returns uploads in the requested order. Extending their lifetime by 24h keeps cleanup
+   * from deleting them before the service saves the message.
+   */
+  find(ids: readonly string[]): Promise<Attachment[]> {
+    return Promise.all(
+      ids.map(async (id) => {
+        try {
+          const folder = path.join(this.folder, id);
+          const text = await readFile(path.join(folder, "upload.json"), "utf8");
+          const { version: _, ...attachment } = SavedUploadSchema.parse(JSON.parse(text));
+          await utimes(folder, new Date(), new Date());
+          return attachment;
+        } catch {
+          throw new ChatsRequestError("attachment-not-found", "File not found.");
+        }
+      }),
+    );
+  }
+
+  /** The upload's bytes. */
+  async *read(id: string): AsyncGenerator<Uint8Array> {
+    const file = await open(path.join(this.folder, id, "file"));
+    try {
+      yield* file.createReadStream({ autoClose: false });
+    } finally {
+      await file.close();
+    }
+  }
+
+  /** Removes uploads after the service saves their files in the Nest. */
+  remove(ids: readonly string[]): Promise<void> {
+    return this.#remove((name) => ids.includes(name));
+  }
+
+  /** Removes nothing when the waiting messages can't be read. */
+  async removeOld(): Promise<void> {
+    const old: string[] = [];
+    for (const name of await this.#names()) {
+      if (await this.#isOld(name)) old.push(name);
+    }
+    if (old.length === 0) return;
+    const queued = await this.queued(old).catch(() => null);
+    if (!queued) return;
+    // A message may have claimed the upload since the first check.
+    await this.#remove(
+      async (name) => old.includes(name) && !queued.has(name) && (await this.#isOld(name)),
+    );
+  }
+
+  async #isOld(name: string): Promise<boolean> {
+    const found = await stat(path.join(this.folder, name)).catch(() => null);
+    return found !== null && Date.now() - found.mtimeMs > keepMs;
   }
 
   #names(): Promise<string[]> {

@@ -38,10 +38,6 @@ export const timelineColumn =
   "relative mx-auto flex w-full max-w-[768px] flex-col gap-6 px-5 pt-6 pb-10 max-sm:px-4";
 export const bubbleShape =
   "text-ui-base ml-auto max-w-[82%] rounded-multiline px-4 py-2.5 break-words whitespace-pre-wrap max-sm:max-w-[88%]";
-// Keep this color in sync with ordinary search matches in SourceViewer (`.cm-searchMatch`).
-// The highlight fills the whole row, so the darker current match color would leave
-// links and quotes below the WCAG AA contrast threshold.
-const matchColor = "bg-(--status-warning)";
 /** Step lists and expanded summaries share a left border. */
 const runList = "border-divider ml-2 flex flex-col border-l pl-3";
 
@@ -66,13 +62,8 @@ export type TimelineHandle = {
    * On a phone, expand in place so the sheet won't cover the control that called `showRow`.
    * Pass `scroll: false` to scroll to a word in a long reply yourself. The fold still opens
    * and the row is in the page after the next draw.
-   * With `colored`, the row gets the match color and `aria-current` for screen readers.
    */
-  showRow(rowId: string, options?: { colored?: boolean; scroll?: boolean }): void;
-  /** Color all matching rows without changing which one is current. */
-  colorRows(rowIds: readonly string[]): void;
-  /** Clear all match colors and the current row marker without scrolling. */
-  clearColor(): void;
+  showRow(rowId: string, options?: { scroll?: boolean }): void;
 };
 
 /** Steps and thoughts share a list. */
@@ -119,7 +110,7 @@ export type TimelineProps = {
   start?: ReactNode;
   /** Content after the status line in the same scrolling column. */
   end?: ReactNode;
-  /** Lets the caller reveal a row and clear its match color. */
+  /** Lets the caller reveal a row. */
   ref?: Ref<TimelineHandle>;
 };
 
@@ -184,8 +175,6 @@ export function Timeline({
   const column = useRef<HTMLDivElement>(null);
   // A fresh object makes the scroll effect run again when asked to show the same row.
   const [target, setTarget] = useState<{ rowId: string } | null>(null);
-  const [currentRow, setCurrentRow] = useState<string | null>(null);
-  const [coloredRows, setColoredRows] = useState<readonly string[]>([]);
   const focused = useRef<{ itemId: string; element: Element } | null>(null);
   useLayoutEffect(() => {
     if (target === null) return;
@@ -246,20 +235,12 @@ export function Timeline({
     ));
 
   useImperativeHandle(ref, () => ({
-    showRow(rowId, { colored = false, scroll = true } = {}) {
+    showRow(rowId, { scroll = true } = {}) {
       const fold = foldOf.get(rowId);
       if (fold) setRevealedFolds((was) => new Set(was).add(fold.summary.id));
-      setCurrentRow(colored ? rowId : null);
       if (scroll) setTarget({ rowId });
     },
-    colorRows: setColoredRows,
-    clearColor() {
-      setCurrentRow(null);
-      setColoredRows([]);
-    },
   }));
-
-  const isColored = (rowId: string) => rowId === currentRow || coloredRows.includes(rowId);
 
   // The Summary sheet needs a loader for step details.
   const inSheet = phone && loadStep !== undefined;
@@ -360,15 +341,7 @@ export function Timeline({
         );
       }
       if (item.kind === "message") {
-        return (
-          <MessageBubble
-            key={item.id}
-            data-row-id={item.id}
-            text={item.text}
-            colored={isColored(item.id)}
-            aria-current={item.id === currentRow || undefined}
-          />
-        );
+        return <MessageBubble key={item.id} data-row-id={item.id} text={item.text} />;
       }
       if (item.kind === "plan") {
         return (
@@ -417,19 +390,8 @@ export function Timeline({
       // A reply's row arrives empty and grows with its text.
       if (item.kind === "reply-text" && item.text !== "") {
         const streaming = working && item.id === newestId;
-        // Negative margins offset the highlight padding so the text stays put as the color changes.
         return (
-          <div
-            key={item.id}
-            data-row-id={item.id}
-            aria-current={item.id === currentRow || undefined}
-            className={
-              isColored(item.id)
-                ? `${matchColor} rounded-multiline -mx-3 -my-2 min-w-0 px-3 py-2`
-                : "min-w-0"
-            }
-            {...tracksFocus(item.id)}
-          >
+          <div key={item.id} data-row-id={item.id} className="min-w-0" {...tracksFocus(item.id)}>
             <ReplyText text={item.text} streaming={streaming} />
           </div>
         );
@@ -471,16 +433,11 @@ export function Timeline({
  */
 export const MessageBubble = memo(function MessageBubble({
   text,
-  colored = false,
   className,
   ...props
-}: { text: string; colored?: boolean } & Omit<ComponentProps<"p">, "children">) {
+}: { text: string } & Omit<ComponentProps<"p">, "children">) {
   return (
-    <p
-      dir="auto"
-      {...props}
-      className={cn(bubbleShape, colored ? matchColor : "bg-muted", className)}
-    >
+    <p dir="auto" {...props} className={cn(bubbleShape, "bg-muted", className)}>
       {text}
     </p>
   );

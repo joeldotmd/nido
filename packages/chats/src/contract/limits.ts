@@ -25,6 +25,8 @@ export const ChatsLimits = {
   speechSilenceMs: 60_000,
   /** Total size of unsent files, including uploads in progress. */
   attachmentsWaitingBytes: 1_024 * 1_048_576,
+  /** Files in one message. */
+  messageFiles: 10,
   /** A message can hold a whole pasted transcript, and a reply's text can be as long. */
   textChars: 1_048_576,
   /** One streamed piece of text in a live event. */

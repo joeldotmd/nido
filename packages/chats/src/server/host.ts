@@ -20,6 +20,18 @@ export interface ChatsHost {
     text: string,
   ): Promise<{ id: string; created: boolean }>;
   /**
+   * Creates a missing folder and numbers duplicate names, as in `photo (2).png`.
+   * Returns the saved file's path relative to the Nest root.
+   *
+   * @param folder Path relative to the Nest root, with `/` as the separator.
+   */
+  addFile(
+    nestId: string,
+    folder: string,
+    name: string,
+    bytes: AsyncIterable<Uint8Array>,
+  ): Promise<string>;
+  /**
    * The top folder of the Nest with this registered ID, where its chats' transcripts are. Throws
    * when no Nest has it.
    */
