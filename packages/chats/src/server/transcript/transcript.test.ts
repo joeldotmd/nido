@@ -320,7 +320,7 @@ describe("where the transcript goes", () => {
 });
 
 describe("TranscriptFile", () => {
-  const writer = () => {
+  const writer = (start: Transcript = { head, turns: [] }) => {
     const writes: { nestId: string; path: string; text: string }[] = [];
     const host = {
       writeTranscript: async (nestId: string, path: string, text: string) => {
@@ -328,7 +328,7 @@ describe("TranscriptFile", () => {
         return { id: "01a1f775-1bb9-7115-bdc5-781648b990a1", created: writes.length === 1 };
       },
     };
-    return { writes, file: new TranscriptFile(host, "nest-1", { head, turns: [] }) };
+    return { writes, file: new TranscriptFile(host, "nest-1", start) };
   };
   const running = { ...finished.record, status: "running" as const, endedAt: null };
 
@@ -371,6 +371,69 @@ describe("TranscriptFile", () => {
       { kind: "step", title: "Ran tests" },
       { kind: "reply-text", text: "Done." },
     ]);
+  });
+
+  test("writes the full transcript before, during, and after a retry", async () => {
+    // A turn can still be marked as running if the service stopped mid-reply.
+    const { status, endedAt, stopReason, context, cost, files } = finished.record;
+    const open = { ...second.record, status: "running" as const, endedAt: null, stopReason: null };
+    const { writes, file } = writer({ head, turns: [finished, { ...second, record: open }] });
+    const same = (count: number) => {
+      expect(writes).toHaveLength(count);
+      expect(writes.at(-1)?.text).toBe(transcriptText(file.transcript));
+    };
+    await file.step(open.id, [
+      { kind: "plan", entries: [{ text: "Read the code", status: "in-progress" }] },
+      { kind: "step", title: "Read `a.ts`" },
+    ]);
+    same(1);
+    file.plan(open.id, [{ text: "Read the code", status: "completed" }]);
+    await file.step(open.id, [{ kind: "step", title: "Ran tests" }]);
+    same(2);
+    expect(writes.at(-1)?.text).toContain("- [x] Read the code");
+    const end = { status, endedAt, stopReason, context, cost, files };
+    await file.end(open.id, { ...end, status: "failed" }, [{ kind: "reply-text", text: "No." }]);
+    same(3);
+    const retry = { ...running, id: turnId(4), parent: open.parent, retryOf: open.id };
+    await file.begin({ record: retry, agentName: "Codex", message: null });
+    same(4);
+    await file.step(retry.id, [{ kind: "step", title: "Read `b.ts`" }]);
+    same(5);
+    await file.end(retry.id, end);
+    same(6);
+    await file.begin({ record: { ...running, id: turnId(5) }, agentName: "Codex", message: "Go" });
+    same(7);
+  });
+
+  test("reuses Markdown for earlier turns", async () => {
+    const ended = structuredClone(finished);
+    const { writes, file } = writer({ head, turns: [ended] });
+    await file.begin({ record: { ...running, id: turnId(4) }, agentName: "Codex", message: "Go" });
+    const before = writes[0]?.text ?? "";
+    // If the writer rebuilds this shared turn, the next write will include the new row.
+    ended.rows.push({ kind: "reply-text", text: "Built again" });
+    await file.step(turnId(4), [{ kind: "step", title: "Read `a.ts`" }]);
+    expect(writes[1]?.text).toStartWith(before.trimEnd());
+    expect(writes[1]?.text).not.toContain("Built again");
+  });
+
+  test("includes the step from a failed write in the next full transcript", async () => {
+    const texts: string[] = [];
+    const host = {
+      writeTranscript: async (_nestId: string, _path: string, text: string) => {
+        texts.push(text);
+        if (texts.length === 2) throw new Error("The disk is full.");
+        return { id: "01a1f775-1bb9-7115-bdc5-781648b990a1", created: false };
+      },
+    };
+    const file = new TranscriptFile(host, "nest-1", { head, turns: [finished] });
+    const id = turnId(4);
+    await file.begin({ record: { ...running, id }, agentName: "Codex", message: "Go" });
+    const failing = file.step(id, [{ kind: "step", title: "Read `a.ts`" }]);
+    await expect(failing).rejects.toThrow("The disk is full.");
+    await file.step(id, [{ kind: "step", title: "Read `b.ts`" }]);
+    expect(texts.at(-1)).toBe(transcriptText(file.transcript));
+    expect(texts.at(-1)).toContain("Read `a.ts`");
   });
 
   test("gives a copy that later writes don't change, and shares the turns that ended", async () => {

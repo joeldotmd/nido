@@ -3,7 +3,7 @@ import type { IndexedTurn } from "../index/records";
 import type { PlanRowEntry, Transcript, TranscriptRow, TranscriptTurn } from "./format";
 import { transcriptPath } from "./place";
 import { oneLine } from "./markers";
-import { transcriptText, trimBlankLines } from "./write";
+import { joinedText, trimBlankLines, turnGap, turnText } from "./write";
 
 export type TurnStart = {
   /** The turn as it starts: `running`, with no end. */
@@ -41,6 +41,8 @@ export class TranscriptFile {
   readonly path: string;
   #transcript: Transcript;
   #writes: Promise<unknown> = Promise.resolve();
+  /** Cached Markdown for the first `turns` turns. These turns can no longer change. */
+  #ended = { turns: 0, text: "" };
 
   constructor(
     private readonly host: Pick<ChatsHost, "writeTranscript">,
@@ -125,8 +127,22 @@ export class TranscriptFile {
     }
   }
 
+  /** Rebuild the last turn on every write. Cache its Markdown once the next turn starts. */
+  #text(): string {
+    const { head, turns } = this.#transcript;
+    const last = turns.at(-1);
+    if (!last) return joinedText(head, []);
+    const added = turns.slice(this.#ended.turns, -1).map(turnText);
+    if (added.length > 0) {
+      const before = this.#ended.turns > 0 ? [this.#ended.text] : [];
+      this.#ended = { turns: turns.length - 1, text: [...before, ...added].join(turnGap) };
+    }
+    const ended = this.#ended.turns > 0 ? [this.#ended.text] : [];
+    return joinedText(head, [...ended, turnText(last)]);
+  }
+
   #write(): Promise<void> {
-    const text = transcriptText(this.#transcript);
+    const text = this.#text();
     // `#writes` never rejects: a failed write is the caller's to handle, and the next one runs.
     const write = this.#writes.then(() => this.host.writeTranscript(this.nestId, this.path, text));
     this.#writes = write.catch(() => undefined);

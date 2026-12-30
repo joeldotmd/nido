@@ -5,16 +5,26 @@ import { escapeText, markerLine, oneLine } from "./markers";
 /** What a record line starts with, by the user's answer. */
 export const recordPrefixes = { "allow-once": "Allowed once: ", deny: "Denied: " } as const;
 
+/** One blank line separates blocks within and between turns. */
+export const turnGap = "\n\n";
+
 /**
  * The transcript's Markdown, without the `nido:` block that Core's writer adds. A turn without an
  * end marker is one still running, or one a crash interrupted. Text loses its leading and trailing
  * blank lines; a row with no text left is left out.
  */
 export function transcriptText({ head, turns }: Transcript): string {
-  const blocks = [`---\n${headLines(head).join("\n")}\n---`, `# ${oneLine(head.title)}`];
-  for (const turn of turns) blocks.push(...turnBlocks(turn));
-  return `${blocks.join("\n\n")}\n`;
+  return joinedText(head, turns.map(turnText));
 }
+
+/** Combine the header and title with the turns in transcript order. */
+export function joinedText(head: Transcript["head"], turnTexts: readonly string[]): string {
+  const blocks = [`---\n${headLines(head).join("\n")}\n---`, `# ${oneLine(head.title)}`];
+  return `${[...blocks, ...turnTexts].join(turnGap)}\n`;
+}
+
+/** Markdown for one turn, without a trailing separator. */
+export const turnText = (turn: TranscriptTurn): string => turnBlocks(turn).join(turnGap);
 
 /** A retry carries `retry-of` on the turn marker and leaves the message text out. */
 function turnBlocks({ record, agentName, rows }: TranscriptTurn): string[] {
