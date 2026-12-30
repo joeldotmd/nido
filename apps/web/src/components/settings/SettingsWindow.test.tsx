@@ -370,7 +370,7 @@ describe("SettingsWindow", () => {
     fireEvent.change(field, { target: { value: "8" } });
     fireEvent.keyDown(field, { key: "Enter" });
     expect(await within(page).findByRole("alert")).toHaveTextContent(
-      "The server couldn’t be reached. Your change may not have been saved.",
+      "Unable to connect to the server. Your change may not have been saved.",
     );
     expect(field).toHaveValue(8);
     expect(field).toHaveAttribute("aria-invalid", "true");
@@ -521,7 +521,7 @@ describe("SettingsWindow", () => {
     );
     chooseOption(page, "Folders", "Mixed with files");
     expect(await within(page).findByRole("alert")).toHaveTextContent(
-      "The server couldn’t be reached. Your change may not have been saved.",
+      "Unable to connect to the server. Your change may not have been saved.",
     );
   });
 

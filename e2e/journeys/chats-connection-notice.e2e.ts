@@ -7,7 +7,7 @@ test("the connection notice stays above the message box and Close hides it until
 }) => {
   // Allow extra time for the API to restart.
   test.slow();
-  const notice = page.locator('[role="status"]', { hasText: "The server couldn’t be reached." });
+  const notice = page.locator('[role="status"]', { hasText: "Unable to connect to the server." });
   await page.goto(nido.nestPath);
   await openSidebar(page);
   await page

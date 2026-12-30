@@ -365,14 +365,14 @@ export const WorkingWithText: Story = {
 export const Failed: Story = {
   args: {
     onSend: fn(async () => {
-      throw new Error("The server couldn’t be reached.");
+      throw new Error("Unable to connect to the server.");
     }),
   },
   play: async ({ canvasElement, args }) => {
     const field = box(canvasElement);
     await userEvent.type(field, "Hello{Enter}");
     const alert = await within(canvasElement).findByRole("alert");
-    await expect(alert.textContent).toBe("The server couldn’t be reached.");
+    await expect(alert.textContent).toBe("Unable to connect to the server.");
     await expect(field).toHaveValue("Hello");
     await expect(args.onSend).toHaveBeenCalledOnce();
   },

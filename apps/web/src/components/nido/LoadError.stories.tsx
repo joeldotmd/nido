@@ -18,7 +18,7 @@ const meta = {
   },
   args: {
     subject: "Folder",
-    error: new ApiError("unreachable", null, null, "The server couldn’t be reached."),
+    error: new ApiError("unreachable", null, null, "Unable to connect to the server."),
     onRetry: fn(),
   },
 } satisfies Meta<typeof LoadError>;
@@ -29,7 +29,7 @@ type Story = StoryObj<typeof meta>;
 export const Unreachable: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("alert")).toHaveTextContent("The server couldn’t be reached.");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Unable to connect to the server.");
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
     await expect(args.onRetry).toHaveBeenCalledOnce();
   },

@@ -84,7 +84,7 @@ export const Offline: Story = {
   parameters: { demoState: "offline" },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "The server couldn’t be reached.",
+      "Unable to connect to the server.",
     );
   },
 };

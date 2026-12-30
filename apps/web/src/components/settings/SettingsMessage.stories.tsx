@@ -61,10 +61,10 @@ export const BrokenFile: Story = {
 };
 
 export const Offline: Story = {
-  args: { block: { reason: "The server couldn’t be reached.", brokenFile: false } },
+  args: { block: { reason: "Unable to connect to the server.", brokenFile: false } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("alert")).toHaveTextContent("The server couldn’t be reached.");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Unable to connect to the server.");
     await expect(canvas.queryByRole("button")).not.toBeInTheDocument();
   },
 };
