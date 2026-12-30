@@ -62,7 +62,7 @@ test("allows removals when the favorites list is full", async () => {
   const file = chatsStatePlaces(folder).favorites;
   await writeFile(file, JSON.stringify({ version: 1, favorites: saved }));
   await expect(open().change({ choice: favorite("a"), saved: true })).rejects.toThrow(
-    "You can save up to 100 favorites. Remove one first.",
+    "Limit of 100 favorites reached.",
   );
   await open().change({ choice: favorite("0"), saved: false });
   await open().change({ choice: favorite("a"), saved: true });

@@ -302,9 +302,9 @@ export function AgentMenu({
   // Only show “No favorites yet” when the saved list is empty.
   const noFavorites =
     favorites === "failed"
-      ? "Your favorites couldn’t be loaded."
+      ? "Favorites not loaded."
       : favorited.length === 0
-        ? "None of your favorites are available right now."
+        ? "No favorites available."
         : null;
   const favoritesSection =
     favorites === "failed" || favorites?.length ? (

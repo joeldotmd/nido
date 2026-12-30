@@ -28,7 +28,7 @@ it("keeps quick changes in order and restores favorites after a refusal", async 
       if (refuse) {
         const error = {
           code: "favorites-full",
-          message: "You can save up to 100 favorites. Remove one first.",
+          message: "Limit of 100 favorites reached.",
         };
         return HttpResponse.json({ error }, { status: 409 });
       }
@@ -94,18 +94,18 @@ it("explains failed changes while the favorites list is unreadable", async () =>
     const { title, description } = add.mock.calls[0]![0];
     return [title, description];
   };
-  expect(await refused(true)).toEqual(["The favorite wasn’t saved.", undefined]);
+  expect(await refused(true)).toEqual(["Favorite not saved.", undefined]);
+  puts = () =>
+    HttpResponse.json({ error: { code: "disk-full", message: "Disk full." } }, { status: 409 });
+  expect(await refused(false)).toEqual(["Favorite not removed.", "Disk full."]);
   puts = () =>
     HttpResponse.json(
-      { error: { code: "disk-full", message: "The disk is full." } },
-      { status: 409 },
+      { error: { code: "chats-not-running", message: "Chats isn't running." } },
+      { status: 503 },
     );
-  expect(await refused(false)).toEqual(["The favorite wasn’t removed.", "The disk is full."]);
+  expect(await refused(true)).toEqual(["Favorite not saved.", "Chats isn't running."]);
   puts = () => HttpResponse.error();
-  expect(await refused(true)).toEqual([
-    "The favorite may not have been saved.",
-    "The server couldn’t be reached.",
-  ]);
+  expect(await refused(true)).toEqual(["Favorite not saved.", "The server couldn’t be reached."]);
 
   readable = true;
   await act(() => client.invalidateQueries());

@@ -358,7 +358,7 @@ export const FavoritesWithoutModels: Story = {
     const menu = await openMenu(canvasElement);
     await userEvent.click(menu.getByRole("button", { name: "Favorites" }));
     await expect(menu.getByRole("group", { name: "Favorites" })).toHaveTextContent(
-      "None of your favorites are available right now.",
+      "No favorites available.",
     );
     await expect(menu.queryByText("No favorites yet")).toBeNull();
   },
@@ -372,7 +372,7 @@ export const FavoritesNotLoaded: Story = {
     await expect(menu.getByRole("button", { name: "Add to favorites" })).toBeVisible();
     await userEvent.click(menu.getByRole("button", { name: "Favorites" }));
     await expect(menu.getByRole("group", { name: "Favorites" })).toHaveTextContent(
-      "Your favorites couldn’t be loaded.",
+      "Favorites not loaded.",
     );
   },
 };

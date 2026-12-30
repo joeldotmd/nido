@@ -17,14 +17,14 @@ export function followFavorites(client: QueryClient, answer: unknown): void {
 
 /** A single toast covers several refusals when one click removes multiple matches. */
 function showRefusal(error: unknown, { saved }: ChangeFavoriteBody): void {
-  const change = saved ? "saved" : "removed";
-  const unsure = error instanceof ApiError && error.kind === "unreachable";
+  const known =
+    error instanceof ApiError && (error.kind !== "server" || error.details?.message !== undefined);
   toast.add({
     id: "favorite-refused",
     type: "error",
-    title: unsure ? `The favorite may not have been ${change}.` : `The favorite wasn’t ${change}.`,
-    // Unexpected server errors give no reason to show.
-    description: error instanceof ApiError && error.kind !== "server" ? error.message : undefined,
+    title: saved ? "Favorite not saved." : "Favorite not removed.",
+    // For server errors, omit the description unless the response includes a message.
+    description: known ? error.message : undefined,
   });
 }
 

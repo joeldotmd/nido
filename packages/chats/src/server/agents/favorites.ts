@@ -47,7 +47,7 @@ export class Favorites {
       if (saved && favorites.length >= ChatsLimits.favorites) {
         throw new ChatsRequestError(
           "favorites-full",
-          `You can save up to ${ChatsLimits.favorites} favorites. Remove one first.`,
+          `Limit of ${ChatsLimits.favorites} favorites reached.`,
         );
       }
       const next = saved
@@ -58,7 +58,7 @@ export class Favorites {
         await writeTextFile(this.#path, `${JSON.stringify(file, null, 2)}\n`);
       } catch (error) {
         if (Reflect.get(Object(error), "code") !== "ENOSPC") throw error;
-        throw new ChatsRequestError("disk-full", "The disk is full.");
+        throw new ChatsRequestError("disk-full", "Disk full.");
       }
       const answer = this.#answer(next);
       for (const follower of this.#followers) follower(answer);

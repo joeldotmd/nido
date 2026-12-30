@@ -77,15 +77,16 @@ function AgentTile({
   );
 }
 
+/** Agent tiles and the Favorites button share these classes. */
+const tile =
+  "focus-visible:ring-ring/50 rounded-choice-card shrink-0 outline-none focus-visible:ring-3";
+const selectedTile = "border-primary bg-primary/10 ring-primary/25 ring-3";
+
 /**
  * An agent's logo on its tile, as a button named by the agent and described as installed or not;
  * its name shows when it's pointed at or has the keyboard. `dimmed` dims the tile, as the agent
  * menu shows an agent that isn't installed.
  */
-const tile =
-  "focus-visible:ring-ring/50 rounded-choice-card shrink-0 outline-none focus-visible:ring-3";
-const selectedTile = "border-primary bg-primary/10 ring-primary/25 ring-3";
-
 export function AgentLogo({
   agent,
   selected,
