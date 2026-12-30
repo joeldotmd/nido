@@ -1,6 +1,8 @@
 import {
-  createItem,
-  normalizeMarkdownPath,
+  createFileAction,
+  createFolderAction,
+  createMarkdownAction,
+  runAction,
   typedItemPlace,
   type FilesystemCreationKind,
   type FilesystemCreationResult,
@@ -13,6 +15,7 @@ import {
 } from "./content-format.js";
 import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger, successStrong } from "../ui/style.js";
+import { inTurn } from "../nest-turn.js";
 import { createFailure } from "./create-failure.js";
 
 type FilesystemCreateDeps = {
@@ -25,22 +28,20 @@ type FilesystemCreateDeps = {
 
 type CreateFunction = (rootPath: string, inputPath: string) => Promise<FilesystemCreationResult>;
 
+const ACTIONS = {
+  container: createFolderAction,
+  file: createFileAction,
+  markdown: createMarkdownAction,
+};
+
 async function createTyped(
   kind: FilesystemCreationKind,
   rootPath: string,
   inputPath: string,
 ): Promise<FilesystemCreationResult> {
-  const { folder, name } = await typedItemPlace(kind, rootPath, inputPath);
-  const made = await createItem(
-    rootPath,
-    {
-      kind: kind === "container" ? "folder" : "file",
-      folder,
-      name: kind === "markdown" ? normalizeMarkdownPath(name) : name,
-    },
-    { anyName: true },
-  );
-  return { kind, path: made.path };
+  const place = await typedItemPlace(kind, rootPath, inputPath);
+  const context = { folder: rootPath, anyName: true, inTurn };
+  return { kind, path: (await runAction(ACTIONS[kind], place, context)).path };
 }
 
 function createdLabel(

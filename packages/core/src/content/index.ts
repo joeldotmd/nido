@@ -167,10 +167,8 @@ export {
 export {
   createItem,
   CreateItemError,
-  createPageItem,
   NEW_PROJECT_TEMPLATES,
   UNTITLED_PAGE_TITLE,
-  type CreatedPageItem,
 } from "./create-item.js";
 export { UploadError, UploadIncompleteError, type UploadErrorCode } from "./upload-names.js";
 export {
@@ -537,7 +535,6 @@ export {
   createContainer,
   createFile,
   createMarkdown,
-  normalizeMarkdownPath,
   typedItemPlace,
   type FilesystemCreationKind,
   type FilesystemCreationOptions,

@@ -1,9 +1,10 @@
 import { basename, posix } from "node:path";
 import {
   checkTypedPage,
-  createPageItem,
+  createProjectAction,
   pageNamingFromSettings,
   requireChildProjectName,
+  runAction,
   type PageNaming,
   type PageNode,
   type ProjectLifecycleOptions,
@@ -13,6 +14,7 @@ import { getCliIcons, iconValue, type CliIconMode } from "../ui/icons.js";
 import { danger, secondary, successStrong } from "../ui/style.js";
 import { formatCliPath, formatTypeAnnotation } from "./content-format.js";
 import { cliSettings } from "./content-view.js";
+import { inTurn } from "../nest-turn.js";
 import { createFailure } from "./create-failure.js";
 
 type ProjectCommandDeps = {
@@ -43,12 +45,12 @@ async function createProjectIn(
   { subtype = "general", naming }: ProjectLifecycleOptions = {},
 ): Promise<CreatedProject> {
   await checkTypedPage(rootPath, folder, title, naming);
-  const made = await createPageItem(
-    rootPath,
-    { kind: "project", folder, name: title, template: subtype },
-    { naming, anyName: true },
+  const page = await runAction(
+    createProjectAction,
+    { folder, title, template: subtype },
+    { folder: rootPath, naming, anyName: true, inTurn },
   );
-  return { id: made.id, page: made, subtype };
+  return { id: page.id, page, subtype };
 }
 
 function printCreatedProject(

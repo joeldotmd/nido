@@ -2,12 +2,13 @@ import {
   checkTypedPage,
   childPageFolder,
   ContentInspectError,
-  createChildPage,
-  createPageItem,
+  createPageAction,
   inspectContent,
   materializePage,
+  pageFromFileAction,
   pageNamingFromSettings,
   promoteProjectRoot,
+  runAction,
   type DiscoveryEntry,
   type PageCreationResult,
   type PageLifecycleOptions,
@@ -16,6 +17,7 @@ import {
   type PageNode,
   type TitledPageOptions,
 } from "@nido/core";
+import { inTurn } from "../nest-turn.js";
 import { createFailure } from "./create-failure.js";
 import { cliSettings } from "./content-view.js";
 import { posix } from "node:path";
@@ -48,8 +50,9 @@ async function createPageIn(
   { naming }: TitledPageOptions = {},
 ): Promise<CreatedPage> {
   await checkTypedPage(rootPath, folder, title, naming);
-  const made = await createPageItem(rootPath, { kind: "page", folder, name: title }, { naming });
-  return { id: made.id, page: made };
+  const context = { folder: rootPath, naming, inTurn };
+  const page = await runAction(createPageAction, { folder, title }, context);
+  return { id: page.id, page };
 }
 
 /** Convert a standalone Markdown file to a folder before adding a child page. */
@@ -61,12 +64,16 @@ async function createPageUnder(
 ): Promise<CreatedChildPage> {
   const folder = await childPageFolder(rootPath, parentPath, title, options).catch(
     (error: unknown) => {
-      // Pass the path on so `createPageItem` can name the missing folder.
+      // Keep the path so the action can name the missing folder in its error.
       if (error instanceof ContentInspectError && error.code === "not-found") return parentPath;
       throw error;
     },
   );
-  if (folder === null) return createChildPage(rootPath, parentPath, title, options);
+  if (folder === null) {
+    const context = { folder: rootPath, naming: options.naming, inTurn };
+    const page = await runAction(pageFromFileAction, { path: parentPath, title }, context);
+    return { id: page.id, page, parentPath: page.parentPath, parentConverted: true };
+  }
   const created = await createPageIn(rootPath, folder, title, options);
   return { ...created, parentPath: folder, parentConverted: false };
 }

@@ -222,7 +222,7 @@ function pathIn(folder: ResolvedPathWithinRoot, name: string): string {
 }
 
 function requireName(name: string | undefined, { anyName }: CreateItemOptions): string {
-  if (name === undefined) {
+  if (name === undefined || name === "") {
     throw new CreateItemError("invalid-name", "Unable to create: enter a name");
   }
   if (!anyName) checkName(name);

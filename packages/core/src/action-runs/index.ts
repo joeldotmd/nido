@@ -1,4 +1,18 @@
-export type { ActionContext, KeptLists, NestActionContext } from "./context.js";
+export type {
+  ActionContext,
+  ActionTurn,
+  KeptLists,
+  NestActionContext,
+  WritingContext,
+} from "./context.js";
+export {
+  createFileAction,
+  createFolderAction,
+  createMarkdownAction,
+  createPageAction,
+  createProjectAction,
+  pageFromFileAction,
+} from "./create-actions.js";
 export {
   ActionInputError,
   runAction,
