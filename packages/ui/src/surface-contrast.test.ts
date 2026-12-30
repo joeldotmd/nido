@@ -356,6 +356,15 @@ describe("search highlight contrast", () => {
     { color: "--muted-foreground", background: "--canvas" },
     { color: "--link", background: "--canvas" },
     { color: "--foreground", background: "--muted" },
+    { color: "--foreground", background: "--subtle" },
+    // Pages and code files use the foreground color tested above for these three syntax colors.
+    ...syntaxColors
+      .filter((name) => !["comment", "keyword", "operator"].includes(name))
+      .map((name) => ({ color: `--syntax-${name}`, background: "--canvas" })),
+    // Chat highlights blend with `--subtle`, so links also need the normal text color.
+    ...syntaxColors
+      .filter((name) => !["comment", "keyword", "operator", "link"].includes(name))
+      .map((name) => ({ color: `--syntax-${name}`, background: "--subtle" })),
   ];
 
   for (const [theme, rules] of Object.entries(themes)) {

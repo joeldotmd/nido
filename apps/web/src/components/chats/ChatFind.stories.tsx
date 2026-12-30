@@ -189,6 +189,23 @@ export const ClosedAtEnd: Story = {
   },
 };
 
+/** Closing search restores the syntax colors of both matched keywords. */
+export const MatchedKeywords: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = await canvas.findByRole("textbox", { name: "Search text" });
+    await userEvent.type(field, "export function");
+    const words = () => [...(CSS.highlights.get("nido-find-text") ?? [])].map(String);
+    await waitFor(() => expect(words()).toEqual(["export", "function"]));
+    // The language name above the code changes color too.
+    await userEvent.clear(field);
+    await userEvent.type(field, "ts");
+    await waitFor(() => expect(words()).toEqual(["ts"]));
+    await userEvent.type(field, "{Escape}");
+    await waitFor(() => expect(words()).toEqual([]));
+  },
+};
+
 /** When nothing matches, the count is a red 0/0 and the arrows are disabled. */
 export const NoResults: Story = {
   play: async ({ canvasElement }) => {
