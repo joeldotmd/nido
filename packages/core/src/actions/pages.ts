@@ -30,6 +30,8 @@ export const PAGE_ACTIONS = [
   { name: "text edit", ...EDITS },
   // Restore creates a missing page or edits the page if it already exists.
   { name: "text restore", ...EDITS, rights: ["create", "edit"] },
+  // Moving blocks edits both pages and can also update links on other pages.
+  { name: "move blocks", ...EDITS },
   // Changing the title can also rename the page's folder.
   { name: "rename", ...EDITS, rights: ["edit", "move"] },
   { name: "convert", ...EDITS, runsIn: "folder" },

@@ -61,7 +61,7 @@ export function checkUploadPath(folder: ResolvedPathWithinRoot, path: string): s
     if (protectedFolder) {
       throw new UploadError(
         "protected",
-        `Unable to write in \`${protectedFolder}\`: \`${nestPath(folder, path)}\``,
+        `Unable to write in “${protectedFolder}”: \`${nestPath(folder, path)}\``,
         [],
         { reason: "protected", path: protectedFolder },
       );
@@ -124,10 +124,13 @@ export async function findUploadClashes(
   const seen = new Set<string>();
   for (const item of items) {
     if (checkUploadPath(resolved, item.name).length !== 1) {
-      throw new UploadError("invalid-upload", `Unable to upload \`${item.name}\`: not a name`);
+      throw new UploadError(
+        "invalid-upload",
+        `Unable to upload “${item.name}”. Use a single file or folder name without a path.`,
+      );
     }
     if (seen.has(item.name)) {
-      throw new UploadError("invalid-upload", `Unable to upload \`${item.name}\` twice`);
+      throw new UploadError("invalid-upload", `Unable to upload “${item.name}” twice`);
     }
     seen.add(item.name);
   }

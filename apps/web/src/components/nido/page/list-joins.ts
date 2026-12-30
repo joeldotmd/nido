@@ -83,10 +83,9 @@ export function joinTouchingLists(
 }
 
 /**
- * In Markdown, an ID above the first item belongs to the list. If the new first item has an ID, move
- * its key and ID to the list, replacing the previous pair. That pair goes to the item that was first
- * in `before`, or to the text it became, unless it was deleted or has an ID. `mapping` leads from
- * `before` to the transaction's document.
+ * In Markdown, an ID above the first item belongs to the list. If the new first item has an ID,
+ * move its key and ID to the list. Use `mapping` to find the former first item or the text it
+ * became. Give it the old list key and ID if it still exists and has no ID of its own.
  */
 export function liftFirstIds(
   transaction: Transform,
@@ -121,8 +120,8 @@ export function liftFirstIds(
 }
 
 /**
- * Where the first item of the list with `blockId` in `before` is in `doc`, or the text it became.
- * Null if it's gone, or if a block still has that ID.
+ * Find the original first item or its replacement text in the edited document. Return null if
+ * neither can be found or another block still has the list ID.
  */
 function firstItemNow(
   doc: ProseMirrorNode,

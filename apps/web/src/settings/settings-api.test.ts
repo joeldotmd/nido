@@ -43,7 +43,7 @@ describe("saveSettings", () => {
     });
     await expect(saveSettings({ "appearance.theme": "nido-dark" })).rejects.toThrow(
       new SettingsSaveError(
-        "Missing comma on line 3, column 1. Fix settings.json first; nothing was changed.",
+        "Missing comma on line 3, column 1. Fix “settings.json” first. Nothing was changed.",
       ),
     );
   });

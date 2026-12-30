@@ -790,14 +790,27 @@ export type PageTitleAnswer = {
 };
 
 /**
- * Each move, move to trash, restore, or title change has its own change ID. Paths are relative to
- * the Nest root.
+ * Each move, move to trash, restore, title change, or block move has its own change ID. Paths are
+ * relative to the Nest root.
  */
 export type UndoStep =
   | { action: "move"; id: string; from: string; to: string }
   | { action: "trash"; id: string; path: string }
   | { action: "restore"; id: string; path: string }
-  | { action: "retitle"; id: string; path: string };
+  | { action: "retitle"; id: string; path: string }
+  /**
+   * `blocks` says what happened to the blocks in `path`. `kept` lists the pages Core didn't
+   * take them out of, because it couldn't or because `blocks` is `unconfirmed`.
+   */
+  | { action: "move-blocks"; id: string; path: string; blocks: MovedBlocks; kept: string[] };
+
+/**
+ * - `restored`: the blocks are back.
+ * - `removed`: redoing a move took them out, because their new page comes back from the trash.
+ * - `unconfirmed`: the undo stopped, and the page was edited before it was finished. The blocks may
+ *   not be back.
+ */
+export type MovedBlocks = "restored" | "removed" | "unconfirmed";
 
 /** What an undo did: the undo's own ID, to undo it by, and each action it ran, in order. */
 export type UndoResult = {
@@ -898,6 +911,75 @@ export type PageSaveAnswer =
   | { status: "not-permitted" }
   /** No file has the Page's ID, at its path or anywhere else. */
   | { status: "not-found" };
+
+/** Consecutive children of `parent`, starting at `from` and ending just before `to`. */
+export type BlockRun = {
+  /** Parent block key, or null for top-level blocks. */
+  parent: string | null;
+  from: number;
+  to: number;
+};
+
+/**
+ * `POST /v1/nests/:nestId/items/document/move-blocks`: move blocks to the end of another page.
+ */
+export type MoveBlocksBody = {
+  /** Source page path. Pass the reading that came with it as `seen`. */
+  path: string;
+  seen?: string;
+  /** Source revision used to select the blocks. */
+  revision: string;
+  blocks: BlockRun;
+  /** Destination path in the same Nest. Pass its reading as `targetSeen` if available. */
+  target: string;
+  targetSeen?: string;
+};
+
+/** Why Core couldn't save the page. */
+export type PageWriteRefusal = "changed-again" | "read-only" | "not-permitted";
+
+/** A page where Core couldn't update links to the moved blocks. */
+export type SkippedLinkPage = {
+  path: string;
+  reason: PageWriteRefusal | "git-repository" | "unreadable";
+};
+
+/** Page path and file revision after the move. */
+export type WrittenPage = { path: string; revision: string };
+
+/** Only `moved` and `in-both` mean Core wrote to the destination. */
+export type MoveBlocksAnswer =
+  | {
+      status: "moved";
+      /**
+       * Pass this ID to undo the move. If the record couldn't be saved, the move succeeds but the
+       * ID is null.
+       */
+      changeId: string | null;
+      source: WrittenPage;
+      /** The destination page. */
+      targets: WrittenPage[];
+      /** Number of links updated in other pages and the pages skipped. */
+      links: { updated: number; skipped: SkippedLinkPage[] };
+    }
+  /**
+   * Core saved the destination but couldn't remove the source blocks. They changed during the move
+   * or the source page couldn't be saved.
+   */
+  | { status: "in-both"; reason: "changed" | "failed" | PageWriteRefusal; targets: WrittenPage[] }
+  /** The source revision changed before the move began. Nothing was written. */
+  | { status: "source-changed" }
+  | { status: "no-such-blocks" }
+  /**
+   * Core writes nothing if it can't safely remove the selection. For example, an item ID could
+   * attach to the list instead, or the selection could consist entirely of definitions the source
+   * still needs.
+   */
+  | { status: "cant-remove" }
+  | { status: "same-page" }
+  /** Appending the blocks would change how the destination's Markdown is parsed. */
+  | { status: "cant-add" }
+  | { status: PageWriteRefusal; page: "source" | "target" };
 
 /**
  * `POST /v1/nests/:nestId/items/document/restore`: put a deleted Page back, as the editor loaded it

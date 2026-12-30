@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { z } from "zod";
+import { refreshNestCatalog } from "../content/catalog.js";
 import { moveToTrash } from "../content/trash.js";
 import { PathPatternError } from "../content/path-pattern.js";
 import { ContentInspectError, type ContentTreeEvent } from "../content/types.js";
 import { buildSampleHome } from "../testing/sample-home.js";
+import { createId } from "../utils/id.js";
 import type { NestActionContext } from "./context.js";
 import { ActionInputError, runAction, type Action } from "./define-action.js";
 import { inspectAction } from "./inspect-action.js";
@@ -83,6 +85,24 @@ describe("action answers match their schemas", () => {
     expect((await answer(findAction, { name: "e" })).items.length).toBeGreaterThan(20);
     expect((await answer(pagesAction, { pagesOnly: true })).length).toBeGreaterThan(0);
     expect((await answer(projectsAction, {})).hidden).toHaveLength(1);
+  });
+
+  test("find, pages, and projects with a Collection", async () => {
+    const path = "projects/book-club";
+    await mkdir(join(context.nestRoot, path), { recursive: true });
+    await writeFile(
+      join(context.nestRoot, path, "page.md"),
+      `---\nnido:\n  schema: nido.page.v1\n  id: ${createId()}\n  role: project\n  collection: {}\n---\n`,
+    );
+    await refreshNestCatalog(context.nestRoot, { source: "startup" });
+    const collection = expect.objectContaining({
+      path,
+      modes: ["collection", "page", "contents", "source"],
+    });
+    expect((await answer(findAction, { name: "book-club" })).items).toEqual([collection]);
+    const groups = await answer(pagesAction, {});
+    expect(groups.flatMap(({ pages }) => pages)).toContainEqual(collection);
+    expect((await answer(projectsAction, {})).items).toContainEqual(collection);
   });
 });
 

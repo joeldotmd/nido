@@ -144,10 +144,38 @@ describe("turnInto", () => {
     expect([typeOf("One"), typeOf("Two")]).toEqual(["Bulleted list", "To-do"]);
   });
 
-  it("keeps a numbered item's tick when it becomes a to-do", () => {
-    expect(turned([ol(task("One", true), li("Two"))], "One", "To-do").markdown).toBe(
-      "- [x] One\n\n1. Two",
-    );
+  it.each([
+    ["One", "1. [ ] One\n2. Two\n   - Under\n3. Three"],
+    ["Two", "1. One\n2. [ ] Two\n   - Under\n3. Three"],
+    ["Three", "1. One\n2. Two\n   - Under\n3. [ ] Three"],
+  ])("keeps item %s numbered when its checkbox is added or removed", (words, markdown) => {
+    const items = [li("One"), li("Two", ul(li("Under"))), li("Three")];
+    const made = turned([node("orderedList", { blockId: ID }, ...items)], words, "To-do", words, 2);
+    expect(made.markdown).toBe(markdown);
+    expect(made.cursor).toBe(`${words}@2`);
+    expect(made.ids).toEqual([true]);
+    const boxed = made.shown.state.doc;
+    let at = 0;
+    boxed.descendants((each, position) => {
+      if (each.type.name === "listItem" && each.firstChild?.textContent === words) at = position;
+    });
+    const blocks = { from: at, to: at + boxed.nodeAt(at)!.nodeSize };
+    expect(blockTypeOf(made.shown.state, blocks)?.name).toBe("To-do");
+    expect(turnInto(made.shown, blocks, row("Numbered list"))).toBe(true);
+    expect(made.shown.state.doc.eq(made.start)).toBe(true);
+    undo(made.shown.state, made.shown.view.dispatch);
+    expect(made.shown.state.doc.eq(boxed)).toBe(true);
+    undo(made.shown.state, made.shown.view.dispatch);
+    expect(made.shown.state.doc.eq(made.start)).toBe(true);
+  });
+
+  it("takes a numbered to-do out of its list for a bullet, without its box", () => {
+    const made = turned([ol(task("One", true), li("Two"))], "One", "Bulleted list");
+    expect(made.markdown).toBe("- One\n\n1. Two");
+  });
+
+  it("numbers a bulleted to-do without its box", () => {
+    expect(turned([ul(task("One", true))], "One", "Numbered list").markdown).toBe("1. One");
   });
 
   it("joins the lists of the new type above and below", () => {

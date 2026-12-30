@@ -29,6 +29,21 @@ export function stepLine(step: UndoStep): string {
   if (step.action === "move") return `Moved \`${step.from}\` to \`${step.to}\``;
   if (step.action === "trash") return `Moved \`${step.path}\` to trash`;
   if (step.action === "retitle") return `Restored the title of \`${step.path}\``;
+  if (step.action === "move-blocks") {
+    const kept = step.kept.map((path) => `\`${path}\``).join(", ");
+    if (step.blocks === "unconfirmed") {
+      const changed = `\`${step.path}\` changed before the undo finished`;
+      return kept === ""
+        ? `${changed}. Check it for the blocks`
+        : `${changed}, so Nido didn't remove the blocks from ${kept}`;
+    }
+    const line =
+      step.blocks === "restored"
+        ? `Restored blocks to \`${step.path}\``
+        : `Moved blocks out of \`${step.path}\``;
+    if (kept === "") return line;
+    return `${line}. ${step.kept.length === 1 ? "A copy remains" : "Copies remain"} in ${kept}`;
+  }
   return `Restored \`${step.path}\``;
 }
 

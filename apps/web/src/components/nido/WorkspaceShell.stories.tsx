@@ -1143,7 +1143,7 @@ export const CloseTab: Story = {
     const personal = canvas.getByRole("tab", { name: "Personal" });
     await expect(personal).toHaveAttribute("aria-selected", "true");
     await expect(personal).toHaveFocus();
-    await expect(canvas.getByText("Closed resources")).toHaveAttribute("role", "status");
+    await expect(canvas.getByText("Closed “resources”")).toHaveAttribute("role", "status");
   },
 };
 
@@ -1245,7 +1245,7 @@ export const CloseLastTab: Story = {
     // The empty panel has no row of its own, so no Maximize either.
     await expect(maximize).not.toBeInTheDocument();
     await expect(canvas.getByRole("complementary")).toBeVisible();
-    await expect(canvas.getByText("Closed Personal")).toHaveAttribute("role", "status");
+    await expect(canvas.getByText("Closed “Personal”")).toHaveAttribute("role", "status");
 
     // Open Nest, then the open Nest: its top folder shows in a tab.
     await userEvent.click(canvas.getByRole("button", { name: "Open Nest" }));
@@ -1291,7 +1291,7 @@ export const CloseAllTabs: Story = {
     const title = await canvas.findByRole("heading", { name: "No open tabs" }, loaded);
     await waitFor(() => expect(title).toHaveFocus());
     await expect(openTabs(canvasElement)).toHaveLength(0);
-    await expect(canvas.getByText("Closed Personal")).toHaveAttribute("role", "status");
+    await expect(canvas.getByText("Closed “Personal”")).toHaveAttribute("role", "status");
   },
 };
 
@@ -1352,7 +1352,7 @@ export const ReopenFromTabMenu: Story = {
     await expect(await canvas.findByRole("heading", { name: "resources" }, loaded)).toBeVisible();
     await expect(tabNames()).toEqual(["Personal", "resources"]);
     await waitFor(() => expect(canvas.getByRole("tab", { name: "resources" })).toHaveFocus());
-    await expect(canvas.getByText("Reopened resources")).toHaveAttribute("role", "status");
+    await expect(canvas.getByText("Reopened “resources”")).toHaveAttribute("role", "status");
 
     await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
     await userEvent.pointer({
@@ -1391,13 +1391,13 @@ export const CloseAndReopenWithKeys: Story = {
     await expect(await canvas.findByRole("heading", { name: "Personal" }, loaded)).toBeVisible();
     await expect(tabNames()).toEqual(["Personal"]);
     await expect(panel).toHaveFocus();
-    await expect(canvas.getByText("Closed resources")).toHaveAttribute("role", "status");
+    await expect(canvas.getByText("Closed “resources”")).toHaveAttribute("role", "status");
 
     await userEvent.keyboard("{Alt>}{Shift>}[KeyT]{/Shift}{/Alt}");
     await expect(await canvas.findByRole("heading", { name: "resources" }, loaded)).toBeVisible();
     await expect(tabNames()).toEqual(["Personal", "resources"]);
     await expect(panel).toHaveFocus();
-    await expect(canvas.getByText("Reopened resources")).toHaveAttribute("role", "status");
+    await expect(canvas.getByText("Reopened “resources”")).toHaveAttribute("role", "status");
 
     // From the tabs row, focus goes to the tab shown next.
     canvas.getByRole("tab", { name: "resources" }).focus();
@@ -1497,7 +1497,7 @@ export const AppWindowKeys: Story = {
     await user.keyboard(`{${primary}>}[KeyW]{/${primary}}`);
     await expect(await heading("Personal")).toBeVisible();
     await expect(tabNames()).toEqual(["Personal", "samples"]);
-    await expect(canvas.getByText("Closed resources")).toHaveAttribute("role", "status");
+    await expect(canvas.getByText("Closed “resources”")).toHaveAttribute("role", "status");
     await user.keyboard(`{${primary}>}{Shift>}[KeyT]{/Shift}{/${primary}}`);
     await expect(await heading("resources")).toBeVisible();
     await expect(tabNames()).toEqual(["Personal", "resources", "samples"]);
@@ -1552,7 +1552,7 @@ export const SwitchTabsKeepingFocus: Story = {
     await user.keyboard("{Alt>}[Period]{/Alt}");
     await expect(await heading("resources")).toBeVisible();
     await expect(find).toHaveFocus();
-    await expect(canvas.getByText("Switched to resources")).toHaveAttribute("role", "status");
+    await expect(canvas.getByText("Switched to “resources”")).toHaveAttribute("role", "status");
   },
 };
 
@@ -1641,7 +1641,7 @@ export const OpenTabLimit: Story = {
     await user.click(await canvas.findByRole("link", { name: "samples" }, loaded));
     await user.keyboard(`{/${modifier}}`);
     await waitFor(() => expect(tabNames()).toEqual(["resources", "samples"]));
-    await expect(canvas.getByText("Closed Personal")).toHaveAttribute("role", "status");
+    await expect(canvas.getByText("Closed “Personal”")).toHaveAttribute("role", "status");
 
     await userEvent.pointer({
       keys: "[MouseRight]",
@@ -1650,7 +1650,7 @@ export const OpenTabLimit: Story = {
     await userEvent.click(await page.findByRole("menuitem", { name: "Reopen closed tab" }));
     await expect(await canvas.findByRole("heading", { name: "Personal" }, loaded)).toBeVisible();
     await expect(tabNames()).toEqual(["Personal", "samples"]);
-    await expect(canvas.getByText("Reopened Personal. Closed resources")).toHaveAttribute(
+    await expect(canvas.getByText("Reopened “Personal”. Closed “resources”")).toHaveAttribute(
       "role",
       "status",
     );

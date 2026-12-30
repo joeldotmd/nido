@@ -188,7 +188,7 @@ export function ExplorerListHeader({
     tooltip:
       folder.path === "."
         ? "New page, collection, folder, file, or project"
-        : `New page, collection, folder, file, or project in \`${baseName(folder.path)}\``,
+        : `New page, collection, folder, file, or project in “${baseName(folder.path)}”`,
     menu,
     buttonRef: (button: HTMLButtonElement | null) => {
       newButton.current = button;

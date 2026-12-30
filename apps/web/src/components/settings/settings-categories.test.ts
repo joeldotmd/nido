@@ -240,7 +240,7 @@ describe("the Features categories", () => {
       ],
     ]);
   });
-  it("lists Activity indicator, Finished replies and the to-do list under Chats → Conversation", () => {
+  it("lists Conversation settings and Dictation under Chats", () => {
     expect(sections("chats")).toEqual([
       [
         "Conversation",
@@ -251,6 +251,7 @@ describe("the Features categories", () => {
           { kind: "setting", setting: "chats.conversation.todoListLength" },
         ],
       ],
+      ["Dictation", [{ kind: "dictation" }]],
     ]);
   });
 });

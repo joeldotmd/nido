@@ -17,7 +17,7 @@ const refused = (status: number, code: string, folderName?: string) =>
 describe("titleError", () => {
   it("shows the folder name when the title produces a reserved Windows name", () => {
     expect(titleError(refused(400, "reserved-name", "CON"))).toBe(
-      "`CON` is a reserved name on Windows. Try a different title.",
+      "“CON” is a reserved name on Windows. Try a different title.",
     );
   });
 

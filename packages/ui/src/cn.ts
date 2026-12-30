@@ -16,6 +16,7 @@ const mergeClasses = extendTailwindMerge({
         "field-sm",
         "message-box",
         "tab",
+        "tab-joined",
         "icon-button",
         "icon-button-sm",
         "viewer",

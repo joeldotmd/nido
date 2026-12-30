@@ -1,6 +1,11 @@
 import type { SettingsSnapshot } from "@nido/core/settings-contract";
 import { describe, expect, it } from "vitest";
-import { settingsSaveBlock, settingsStatus, settingsStatusMessage } from "./settings-status";
+import {
+  settingsSaveBlock,
+  settingsSentence,
+  settingsStatus,
+  settingsStatusMessage,
+} from "./settings-status";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 
 const values: SettingsSnapshot["values"] = DEFAULT_SETTING_VALUES;
@@ -58,13 +63,13 @@ describe("settingsSaveBlock", () => {
   it("names the first error and the validate command when settings.json can't be used", () => {
     expect(settingsSaveBlock({ connection: "live", snapshot: invalidSnapshot })).toEqual({
       reason:
-        "Fix settings.json first: Missing comma on line 3, column 1. Run `nido settings validate` to check it.",
+        "Fix “settings.json” first: Missing comma on line 3, column 1. Run `nido settings validate` to check it.",
       brokenFile: true,
     });
     expect(
       settingsSaveBlock({ connection: "live", snapshot: { ...invalidSnapshot, issues: [] } }),
     ).toEqual({
-      reason: "Run `nido settings validate` to see what to fix in `settings.json`.",
+      reason: "Run `nido settings validate` to see what to fix in “settings.json”.",
       brokenFile: true,
     });
   });
@@ -81,7 +86,7 @@ describe("settingsStatus", () => {
     };
     const status = settingsStatus({ connection: "live", snapshot: warned });
     expect(status).toEqual({ kind: "fine", error: "Theme isn't a theme." });
-    expect(settingsStatusMessage(status)).toBe("settings.json: Theme isn't a theme.");
+    expect(settingsStatusMessage(status)).toBe("“settings.json”: Theme isn't a theme.");
     expect(settingsSaveBlock({ connection: "live", snapshot: warned })).toBeNull();
   });
 
@@ -93,5 +98,27 @@ describe("settingsStatus", () => {
 
   it("reports offline before a missing snapshot", () => {
     expect(settingsStatus({ connection: "offline", snapshot: null })).toEqual({ kind: "offline" });
+  });
+});
+
+describe("settingsSentence", () => {
+  it.each([
+    ["settings.json isn't a regular file.", "“settings.json” isn't a regular file."],
+    [
+      "settings.json or a folder above it is a symbolic link. Nido doesn't follow links here; use a regular file.",
+      "“settings.json” or a folder above it is a symbolic link. Nido doesn't follow links here. Use a regular file.",
+    ],
+    [
+      "web in settings.json isn't an object. Fix it first; nothing was changed.",
+      "web in “settings.json” isn't an object. Fix it first. Nothing was changed.",
+    ],
+    [
+      "settings.json kept changing while Nido was saving. Nothing was changed; try again.",
+      "“settings.json” kept changing while Nido was saving. Nothing was changed. Try again.",
+    ],
+    ["Theme isn't a theme.", "Theme isn't a theme."],
+  ])("words %j for the app", (core, app) => {
+    expect(settingsSentence(core)).toBe(app);
+    expect(settingsSentence(app)).toBe(app);
   });
 });

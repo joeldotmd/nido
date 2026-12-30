@@ -132,7 +132,7 @@ describe("Contents' + makes a folder or a file through the dialog", () => {
     fireEvent.change(field, { target: { value: "receipts" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "A folder with this name already exists in inbox.",
+      "A folder with this name already exists in “inbox”.",
     );
     expect(screen.getByRole("dialog", { name: "New folder" })).toBeInTheDocument();
     expect(field).toHaveValue("receipts");
@@ -181,7 +181,7 @@ describe("Contents' + makes a folder or a file through the dialog", () => {
       ),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "A folder with this name already exists in inbox.",
+      "A folder with this name already exists in “inbox”.",
     );
     expect(screen.getByRole("dialog", { name: "New folder" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Create" })).not.toHaveAttribute("aria-busy");

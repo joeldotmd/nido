@@ -7,6 +7,7 @@ export * from "./status-tint";
 export * from "./themes";
 export * from "./components/alert";
 export * from "./components/button";
+export * from "./components/calendar";
 export * from "./components/card";
 export * from "./components/collapsible";
 export * from "./components/input";

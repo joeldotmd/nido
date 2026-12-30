@@ -124,8 +124,8 @@ export async function openFolderArchive(nestRoot: string, path: string): Promise
   }
   if (resolved.relativePath !== "." && resolved.relativePath.split("/").some(leftOut)) {
     throw new ContentReadError(
-      `Unable to download a folder in \`.nido\` or \`.git\`: "${path}"`,
-      "it's in `.nido` or `.git`",
+      `Unable to download a folder in “.nido” or “.git”: \`${path}\``,
+      "it's in “.nido” or “.git”",
     );
   }
 
