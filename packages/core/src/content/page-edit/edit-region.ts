@@ -111,13 +111,14 @@ function joined(left: ListShape | null, right: ListShape | null) {
 
 export function groupRegion(
   group: EditGroup,
+  groups: EditGroup[],
   document: StartDocument,
   writer: BlockWriterContext,
 ): GroupRegion {
   const parent = group.parent === null ? null : document.byKey.get(group.parent)!;
   const region =
     parent?.data.type === "list"
-      ? listRegion(group, parent, document, writer)
+      ? listRegion(group, groups, parent, document, writer)
       : blockRegion(group, parent, document, writer);
   return { ...region, points: [...region.points, ...enclosingListPoints(group, document)] };
 }
@@ -180,9 +181,81 @@ function emptyBodyRegion(block: PageBlock, written: string, text: string): TextR
   };
 }
 
+/**
+ * Delete the items before `next` when the list starts directly below text.
+ * Markdown would treat `2. b` as part of the preceding paragraph, so change
+ * the number to 1 before parsing the list again.
+ *
+ * For an empty item or a number with multiple digits, insert a blank line.
+ * Return null when the usual deletion is enough.
+ */
+function deleteUnderText(
+  text: string,
+  first: PageBlock,
+  next: PageBlock,
+  base: number | null,
+  above: Continued | null,
+): GroupRegion | null {
+  const start = markerStart(text, first);
+  const end = markerStart(text, next);
+  // When the first item would join the text too, the edit above the list adds the blank line.
+  if (!joins(above, text.slice(end), true) || joins(above, text.slice(start), true)) return null;
+  const line = firstLine(text.slice(end)).trimEnd();
+  const marker = markerOf(line)!;
+  const numbered = marker.number !== null;
+  if (numbered && marker.text.length === 2 && line !== marker.text) {
+    return { start, end: end + 1, text: "1", points: [{ old: null, base }] };
+  }
+  const front = frontAt(text, start);
+  return {
+    start: lineStart(text, start),
+    end,
+    text: `${front.trimEnd()}\n${front}`,
+    points: numbered ? [{ old: end, base }] : [],
+  };
+}
+
+/**
+ * What the line right above a block does to its first line once the other edits are written. Null
+ * when it stands apart, as under a blank line or the block's own ID comment. Text above a quote
+ * also continues into a list that opens the quote.
+ */
+function aboveBlock(
+  block: PageBlock,
+  groups: EditGroup[],
+  document: StartDocument,
+  writer: BlockWriterContext,
+): Continued | null {
+  if (block.id !== null) return null;
+  const { text } = document;
+  const dot = block.key.lastIndexOf(".");
+  const parent = dot < 0 ? null : document.byKey.get(block.key.slice(0, dot))!;
+  const siblings = childrenOf(document, parent?.key ?? null);
+  const at = siblings.indexOf(block);
+  const edited = groups.find((group) => group.parent === (parent?.key ?? null) && group.to === at);
+  const from = edited?.from ?? at;
+  // Blocks added there bring their own blank line.
+  if (edited !== undefined && from === at) return null;
+  const shape = startListShape(block, text);
+  const last = edited?.blocks.at(-1);
+  if (last !== undefined) {
+    if (isContainerText(lineBefore(text, block.range.start))) return null;
+    if (joined(editShape(last, document, writer), shape) !== null) return null;
+    return writtenKind(last, document, writer);
+  }
+  const left = siblings[from - 1];
+  if (left !== undefined && joined(startListShape(left, text), shape) !== null) return null;
+  if (from === 0 && parent?.data.type === "quote") {
+    if (isContainerText(lineBefore(text, siblings[0]!.range.start))) return null;
+    return aboveBlock(parent, groups, document, writer);
+  }
+  return textAbove(text, parent, siblings, from);
+}
+
 /** Items under a list: numbered from where they go, the whole list renumbered by a later pass. */
 function listRegion(
   group: EditGroup,
+  groups: EditGroup[],
   list: PageBlock,
   document: StartDocument,
   writer: BlockWriterContext,
@@ -214,6 +287,11 @@ function listRegion(
     const points = numbered ? [{ old: markerStart(text, next), base }] : [];
     // The first item goes from its marker to the next one's, so the quote marks in front of the
     // list stay: an edit just above the list writes up to there.
+    if (from === 0) {
+      const above = aboveBlock(list, groups, document, writer);
+      const underText = deleteUnderText(text, first, next, base, above);
+      if (underText !== null) return underText;
+    }
     if (from === 0 || !isContainerText(frontAt(text, first.range.start))) {
       return { start: first.range.start, end: next.range.start, text: "", points };
     }
