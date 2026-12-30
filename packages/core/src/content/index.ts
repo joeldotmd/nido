@@ -108,6 +108,11 @@ export {
   type ReadLinesOptions,
 } from "./line-read.js";
 export type { ExpressionProblem } from "./expression-match.js";
+export {
+  searchItemText,
+  type ItemTextSearch,
+  type ItemTextSearchOptions,
+} from "./item-text-search.js";
 export type { FoundLine, MatchRange } from "./matching-lines.js";
 export {
   searchText,

@@ -28,9 +28,13 @@ export type FindCommandDeps = {
   view?: (searchRoot: string, flags: ViewFlags) => Promise<ContentView>;
 };
 
-const OUTSIDE_NEST_FLAGS: ViewFlags = { hideGitIgnored: true };
+export const OUTSIDE_NEST_FLAGS: ViewFlags = { hideGitIgnored: true };
 
 /** Only `*` signals a pattern, so brackets in names like `[draft]` match literally. */
+export function nameOrPattern(name: string): { name: string } | { pattern: string } {
+  return name.includes("*") ? { pattern: name } : { name };
+}
+
 export async function runFindCommand(name: string, deps: FindCommandDeps): Promise<boolean> {
   let nestRoot: string | undefined;
   try {
@@ -41,7 +45,7 @@ export async function runFindCommand(name: string, deps: FindCommandDeps): Promi
     );
     const result = await runAction(
       findAction,
-      { ...(name.includes("*") ? { pattern: name } : { name }), types: view?.types },
+      { ...nameOrPattern(name), types: view?.types },
       { folder: deps.rootPath, nestRoot, hidden: view?.hidden, sortOrder: view?.sortOrder },
     );
     for (const line of formatNameSearch(result, deps.iconMode, deps.platform)) deps.print(line);
@@ -53,7 +57,7 @@ export async function runFindCommand(name: string, deps: FindCommandDeps): Promi
   }
 }
 
-function findErrorMessage(error: unknown, outsideNest: boolean): string {
+export function findErrorMessage(error: unknown, outsideNest: boolean): string {
   if (error instanceof PathPatternError || error instanceof ContentInspectError) {
     return error.message;
   }
@@ -64,18 +68,22 @@ function findErrorMessage(error: unknown, outsideNest: boolean): string {
   return `Find failed: ${error instanceof Error ? error.message : "Unknown find error"}`;
 }
 
-export async function find(
-  name: string,
-  iconMode: CliIconMode = "auto",
-  flags: ViewFlags = {},
-): Promise<void> {
-  const success = await runFindCommand(name, {
+export function processFindDeps(iconMode: CliIconMode, flags: ViewFlags): FindCommandDeps {
+  return {
     rootPath: process.cwd(),
     print: (line) => console.log(line),
     printError: (line) => console.error(line),
     iconMode,
     view: (searchRoot, defaults) =>
       contentView(searchRoot, { ...defaults, ...flags }, process.env, warnOnStderr(iconMode)),
-  });
+  };
+}
+
+export async function find(
+  name: string,
+  iconMode: CliIconMode = "auto",
+  flags: ViewFlags = {},
+): Promise<void> {
+  const success = await runFindCommand(name, processFindDeps(iconMode, flags));
   if (!success) process.exitCode = 1;
 }

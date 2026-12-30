@@ -15,6 +15,7 @@ import { inspectAction } from "./inspect-action.js";
 import { listAction } from "./list-action.js";
 import { findAction, pagesAction, projectsAction } from "./nest-actions.js";
 import { readAction } from "./read-action.js";
+import { searchTextAction, TextQueryError } from "./search-text-action.js";
 import { treeAction } from "./tree-action.js";
 
 let dir = "";
@@ -191,4 +192,36 @@ test("list rejects pagesOnly outside a Nest", async () => {
   const error = await listing.catch((caught: unknown) => caught);
   if (!(error instanceof ActionInputError)) throw error;
   expect(error.problems.map(({ field }) => field)).toEqual(["pagesOnly"]);
+});
+
+describe("search text", () => {
+  test("reports each matching file as it finds it and returns them in the same order", async () => {
+    const told: string[] = [];
+    const { files, summary } = await runAction(
+      searchTextAction,
+      { text: "the" },
+      { ...context, onFoundFile: ({ path }) => told.push(path) },
+    );
+    expect(told.length).toBeGreaterThan(1);
+    expect(told).toEqual(files.map(({ path }) => path));
+    expect(summary.matchedFiles).toBe(files.length);
+    await answer(searchTextAction, { text: "the", types: ["page"] });
+  });
+
+  test("reports when maxMatches cuts the results short", async () => {
+    const { files, summary } = await answer(searchTextAction, { text: "the", maxMatches: 1 });
+    expect(files).toHaveLength(1);
+    expect(summary.cutBy).toEqual(["matches"]);
+  });
+
+  test("rejects conflicting filters, invalid limits, and malformed patterns", async () => {
+    const run = (input: z.input<typeof searchTextAction.input>) =>
+      runAction(searchTextAction, input, context);
+    await expect(run({ text: "a", name: "b", pattern: "*" })).rejects.toThrow(ActionInputError);
+    await expect(run({ text: "a", maxMatches: 0 })).rejects.toThrow(ActionInputError);
+    await expect(run({ text: "a", pattern: "[a*" })).rejects.toThrow(PathPatternError);
+    const wrong = await run({ text: "(", regex: true }).catch((error: unknown) => error);
+    expect(wrong).toBeInstanceOf(TextQueryError);
+    expect(wrong).toMatchObject({ problem: "unclosed-parenthesis" });
+  });
 });
