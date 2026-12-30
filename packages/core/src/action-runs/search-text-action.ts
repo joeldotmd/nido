@@ -1,13 +1,15 @@
 import { z } from "zod";
+import { FOLDER_HIDDEN_RULES } from "../content/item-search.js";
 import { searchItemText } from "../content/item-text-search.js";
 import type { FoundLine } from "../content/matching-lines.js";
 import { DEFAULT_LIMIT } from "../content/name-search.js";
 import { PathPatternError } from "../content/path-pattern.js";
-import type {
-  FoundFile,
-  TextQueryProblem,
-  TextSearchCut,
-  TextSearchSummary,
+import {
+  searchText,
+  type FoundFile,
+  type TextQueryProblem,
+  type TextSearchCut,
+  type TextSearchSummary,
 } from "../content/text-search.js";
 import type { ActionContext } from "./context.js";
 import { actionFacts, defineAction } from "./define-action.js";
@@ -82,13 +84,34 @@ export const searchTextAction = defineAction(
         name: z.string().optional(),
         /** Match item paths regardless of the text query’s case setting. */
         pattern: z.string().optional(),
+        /** Search a folder's files instead of a Nest's items. */
+        files: z
+          .strictObject({
+            folder: z.string(),
+            /** Match paths relative to `folder`. Name dotfiles to bypass `hideDotfiles`. */
+            include: z.array(z.string()).optional(),
+            exclude: z.array(z.string()).optional(),
+          })
+          .optional(),
         types: ItemTypesSchema.optional(),
+        /** Include this many lines before each match. */
+        before: z.int().min(0).optional(),
+        after: z.int().min(0).optional(),
         /** Limit the total number of matching lines across all files. */
         maxMatches: atLeastOne.optional(),
+        maxMatchesPerFile: atLeastOne.optional(),
+        maxFiles: atLeastOne.optional(),
+        maxTimeMs: atLeastOne.optional(),
         maxLineLength: atLeastOne.min(3).optional(),
       })
-      .refine(({ name, pattern }) => name === undefined || pattern === undefined, {
-        error: "Use at most one of `name` and `pattern`.",
+      .refine(
+        ({ name, pattern, files }) =>
+          [name, pattern, files].filter((way) => way !== undefined).length <= 1,
+        { error: "Use at most one of `name`, `pattern`, and `files`." },
+      )
+      .refine(({ files, types }) => files === undefined || types === undefined, {
+        path: ["types"],
+        error: "Use `types` only without `files`.",
       }),
     output: z.strictObject({
       files: z.array(FoundFileSchema),
@@ -96,22 +119,51 @@ export const searchTextAction = defineAction(
     }) satisfies z.ZodType<TextSearchAnswer>,
   },
   async (input, context: ActionContext) => {
-    const { text, regex, caseSensitive, name, pattern, types } = input;
-    const { maxMatches = DEFAULT_LIMIT, maxLineLength } = input;
-    const { nestRoot, folder, hidden, onFoundFile, signal } = context;
-    const items =
-      pattern !== undefined
-        ? { pattern, caseSensitive: false }
-        : name !== undefined
-          ? { name }
-          : null;
-    const lists = nestRoot === undefined ? { hidden } : await nestLists({ ...context, nestRoot });
-    const search = await searchItemText(
-      nestRoot === undefined ? { folder, signal } : { nest: nestRoot },
-      items,
-      { text, regex, caseSensitive },
-      { ...lists, types, maxMatches, maxLineLength, signal },
-    );
+    const { files: within, name, pattern, types } = input;
+    const { text, regex, caseSensitive } = input;
+    const { before, after, maxMatchesPerFile, maxFiles, maxTimeMs, maxLineLength } = input;
+    const { maxMatches = DEFAULT_LIMIT } = input;
+    const { nestRoot, folder, hidden, signal, onFoundFile } = context;
+    const query = { text, regex, caseSensitive };
+    const options = {
+      before,
+      after,
+      maxMatches,
+      maxMatchesPerFile,
+      maxFiles,
+      maxTimeMs,
+      maxLineLength,
+      signal,
+    };
+    let search;
+    if (within) {
+      const { folder: start, include, exclude } = within;
+      const found = searchText(
+        folder,
+        { folder: start, hidden: hidden ?? FOLDER_HIDDEN_RULES },
+        query,
+        {
+          ...options,
+          include,
+          exclude,
+          pathCaseSensitive: caseSensitive,
+        },
+      );
+      if (found.status === "invalid-pattern") {
+        throw new PathPatternError(found.pattern, found.problem);
+      }
+      search = found;
+    } else {
+      const items =
+        pattern !== undefined
+          ? { pattern, caseSensitive: false }
+          : name !== undefined
+            ? { name }
+            : null;
+      const lists = nestRoot === undefined ? { hidden } : await nestLists({ ...context, nestRoot });
+      const place = nestRoot === undefined ? { folder, signal } : { nest: nestRoot };
+      search = await searchItemText(place, items, query, { ...lists, ...options, types });
+    }
     if (search.status === "invalid-text") throw new TextQueryError(search.problem, search.detail);
     if (search.status === "invalid-pattern") {
       throw new PathPatternError(pattern ?? "", search.problem);

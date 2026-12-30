@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pathPattern } from "./path-pattern.js";
+import { namedDotfiles, pathPattern } from "./path-pattern.js";
 
 function matches(pattern: string, path: string, caseSensitive = true): boolean {
   const found = pathPattern(pattern, { caseSensitive });
@@ -65,4 +65,21 @@ describe("path patterns", () => {
     }
     expect(matches("notes..*", "notes..txt")).toBe(true);
   });
+});
+
+test.each([
+  ["src/**", []],
+  ["**/*.{ts,.tsx}", []],
+  ["file{.ts,.js}", []],
+  ["./notes/*.md", []],
+  [".github/**", [".github"]],
+  ["**/.env*", [".env", ".env.local"]],
+  ["{src,.github}/**", [".github"]],
+  [".{github,env}", [".env", ".github"]],
+  ["{.en,.np}v", [".env", ".env.local"]],
+  ["{src,.git}/**", []],
+  [".*", [".env", ".env.local", ".github"]],
+])("identifies dotfile names in %s", (pattern, names) => {
+  const named = namedDotfiles([pattern], { caseSensitive: true });
+  expect([".env", ".env.local", ".github"].filter(named)).toEqual(names);
 });

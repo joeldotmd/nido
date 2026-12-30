@@ -26,6 +26,8 @@ export const READING_ACTIONS = [
   // Watch also reads move, deletion, and trash events from `.nido`.
   { name: "watch", ...READS, runsIn: "both" },
   { name: "find", ...READS, feature: "search" },
+  { name: "search", ...READS, feature: "search" },
+  { name: "find files", ...READS, feature: "search" },
   { name: "search text", ...READS, feature: "search" },
   { name: "links", ...READS, feature: "broken-links" },
   { name: "history", ...READS, feature: "history", runsIn: "main" },

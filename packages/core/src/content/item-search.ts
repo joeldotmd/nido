@@ -57,7 +57,8 @@ export type ItemSearch =
     })
   | { status: "invalid-pattern"; problem: PatternProblem };
 
-const FOLDER_HIDDEN_RULES: HiddenRules = { ...DEFAULT_HIDDEN_RULES, hideGitIgnored: true };
+/** For folders outside a Nest, which have no settings. */
+export const FOLDER_HIDDEN_RULES: HiddenRules = { ...DEFAULT_HIDDEN_RULES, hideGitIgnored: true };
 
 /** Check the result count after each batch because several types share a catalog kind. */
 const TYPE_READS = 200;
