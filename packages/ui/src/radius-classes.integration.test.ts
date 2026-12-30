@@ -96,7 +96,6 @@ export function fixedShapes(css: string): string[] {
 type Allowed = { file: string; found: string; times?: number; why: string };
 
 const nido = "apps/web/src/components/nido";
-const settings = "apps/web/src/components/settings";
 const chats = "packages/chats/src/screens";
 const globals = "apps/web/styles/globals.css";
 
@@ -128,11 +127,6 @@ const staysRound: Allowed[] = [
 
 /** Remove each exception when the component starts using the selected style. */
 const notFixedYet: Allowed[] = [
-  {
-    file: `${settings}/SwitchSetting.tsx`,
-    found: "rounded-full",
-    why: "Placeholder for a switch.",
-  },
   {
     file: `${chats}/AgentInstall.tsx`,
     found: "rounded-full",

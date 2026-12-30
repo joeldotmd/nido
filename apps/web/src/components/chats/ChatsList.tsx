@@ -12,7 +12,8 @@ import { LoadError } from "../nido/LoadError";
 import { NewItemButton, NewItemFloat, useNewItemFloats } from "../nido/new-item/NewItemButton";
 import { openButtonHandlers, useOpenInWorkspace, type OpenOptions } from "../nido/open-item";
 import { SidebarEntry } from "../nido/SidebarEntry";
-import { SidebarRowsSkeleton } from "../nido/SidebarRowsSkeleton";
+import { rememberedRows, useRememberRows } from "../nido/list-shapes";
+import { SidebarRowsSkeleton, TITLE_ROWS } from "../nido/SidebarRowsSkeleton";
 import { useClock } from "../nido/use-minute-clock";
 import { chatTabKey, useWorkspace } from "../nido/workspace-context";
 import { chatTime } from "./chat-time";
@@ -74,7 +75,25 @@ function ChatRows({ filter }: { filter: string }) {
   const wanted = now.getTime() - newest < MINUTE_MS ? SECOND_MS : MINUTE_MS;
   if (wanted !== step) setStep(wanted);
 
-  if (threads.isPending) return <SidebarRowsSkeleton label="Loading chats" className="px-1.5" />;
+  const activeIndex = chats.findIndex((chat) => chat.id === shownChat);
+  useRememberRows(
+    nest.id,
+    "chats",
+    threads.data ? chats.map((chat) => ({ ...TITLE_ROWS[0]!, length: chat.title.length })) : null,
+    shownChat === undefined || activeIndex < 0 ? null : { key: shownChat, index: activeIndex },
+  );
+
+  if (threads.isPending) {
+    return (
+      <SidebarRowsSkeleton
+        label="Loading chats"
+        rows={TITLE_ROWS}
+        {...rememberedRows(nest.id, "chats", shownChat ?? null)}
+        end
+        className="px-1.5"
+      />
+    );
+  }
   if (threads.isError) {
     // Chats not started: the API's own sentence says so.
     const notRunning = isChatsNotRunning(threads.error) ? threads.error : null;

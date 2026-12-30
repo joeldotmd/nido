@@ -95,6 +95,9 @@ export const Connecting: Story = {
     await expect(canvas.getByText("Sort by")).toBeVisible();
     await expect(canvas.getByText("Folders")).toBeVisible();
     await expect(canvas.queryByRole("combobox")).not.toBeInTheDocument();
+    const fields = canvasElement.querySelectorAll("[data-slot=select-trigger]");
+    await expect(fields).toHaveLength(3);
+    for (const field of fields) await expect(field).toHaveAttribute("inert");
   },
 };
 

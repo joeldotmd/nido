@@ -8,9 +8,10 @@ import {
   type SourceLimitKey,
 } from "@nido/core/setting-choices";
 import { useState, type KeyboardEvent } from "react";
-import { Input, Skeleton } from "@nido/ui";
+import { Input } from "@nido/ui";
 import { useSettings } from "@/settings/settings-context";
 import { settingsSaveBlock, type SettingsSaveBlock } from "@/settings/settings-status";
+import { NumberFieldSkeleton } from "./ControlSkeletons";
 import { SettingsMessage } from "./SettingsMessage";
 import { SettingsRow } from "./SettingsRow";
 import { useSettingChoice } from "./use-setting-choice";
@@ -191,7 +192,7 @@ function NumberSettingRow({
       {/* On a narrow page the field gives up width before the unit wraps or clips. */}
       <span className="flex min-w-0 items-center gap-2">
         {shown === undefined ? (
-          <Skeleton className="h-(--control-height) w-24 min-w-14 shrink" />
+          <NumberFieldSkeleton className="w-24 min-w-14 shrink" />
         ) : (
           <Input
             type="number"

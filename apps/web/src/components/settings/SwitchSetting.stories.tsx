@@ -69,6 +69,13 @@ export const Connecting: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Hide dotfiles")).toBeVisible();
     await expect(canvas.queryByRole("switch")).not.toBeInTheDocument();
+    const shape = canvasElement.querySelector("[data-slot=skeleton]")!;
+    const probe = document.createElement("span");
+    probe.className = "rounded-switch";
+    canvasElement.append(probe);
+    const corner = getComputedStyle(probe).borderTopLeftRadius;
+    probe.remove();
+    await expect(getComputedStyle(shape).borderTopLeftRadius).toBe(corner);
   },
 };
 

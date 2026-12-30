@@ -65,6 +65,9 @@ export const Connecting: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Warning limit")).toBeVisible();
     await expect(canvas.queryByRole("spinbutton")).not.toBeInTheDocument();
+    const field = canvasElement.querySelector("[data-slot=input]")!;
+    await expect(field.closest("[inert]")).not.toBeNull();
+    await expect(field.getBoundingClientRect().width).toBe(96);
   },
 };
 
