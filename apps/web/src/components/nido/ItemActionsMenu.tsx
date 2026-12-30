@@ -46,7 +46,7 @@ import { useMediaQuery } from "./use-media-query";
  * in `renamePlace` into a field, and Move, which opens the dialog to pick its folder, except for
  * the Nest's top and where items can't be moved; Download, a file as it is and anything that
  * holds items as a zip; and Upload files and Upload folder into anything that holds items, where
- * uploads are on. On phones, Search comes next for code files and PDFs. Source mode also
+ * uploads are on. On phones, Search comes next for pages, code files, and PDFs. Source mode also
  * offers Wrap lines. History and View details come next.
  * Last, in red, are Move to trash and Delete,
  * which asks first, except for the Nest's top and where items can't be moved. With
