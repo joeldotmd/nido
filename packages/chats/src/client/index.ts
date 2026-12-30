@@ -38,6 +38,7 @@ export {
 export {
   applyChatsEvent,
   chatsEventsQuery,
+  fromRow,
   oldestRowId,
   timelineFromWindow,
   withOlderItems,

@@ -55,19 +55,22 @@ export function loadOlderWindow(
 }
 
 /**
- * Read `seq()` each time the stream opens and resume after that event to avoid gaps and minimize
+ * Read `last()` each time the stream opens and resume after that event to avoid gaps and minimize
  * repeats. Browser retries send the last event ID, which the API also honors. Ignore invalid
  * events.
  */
 export function followChat(
   host: ChatsHost,
   threadId: string,
-  seq: () => number,
+  last: () => Pick<ChatTimeline, "seq" | "start"> | null,
   onEvent: (event: ChatsEvent) => void,
   onConnection?: (open: boolean) => void,
 ): { close(): void } {
   return host.follow(
-    () => `/chats/events?${chatsEventsQuery(new Map([[threadId, seq()]]))}`,
+    () => {
+      const held = last();
+      return `/chats/events?${chatsEventsQuery(new Map([[threadId, held?.seq ?? 0]]), held?.start)}`;
+    },
     {
       chats(data) {
         let event: unknown;

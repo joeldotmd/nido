@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { chatsStatePlaces, type ChatsStatePlaces } from "@nido/core";
@@ -151,6 +151,8 @@ function shownModes(
  * chat opened in the engine on first use. Opening a chat can resume a saved agent session.
  */
 export class ChatThreads {
+  /** Event numbers repeat after a restart, so the number alone can't identify an event. */
+  readonly #start = randomUUID();
   readonly #places: ChatsStatePlaces;
   #indexes = new Map<string, Promise<ChatIndex>>();
   #chats = new Map<string, Promise<Chat>>();
@@ -267,7 +269,7 @@ export class ChatThreads {
       this.#places.thread(nestId, id),
       new Set(turns.map(({ record }) => record.id)),
     );
-    return timelineWindow(moment, steps, query);
+    return { ...timelineWindow(moment, steps, query), start: this.#start };
   }
 
   /** Returns the request and response for a step without starting the chat. */
@@ -419,11 +421,12 @@ export class ChatThreads {
   /**
    * Sends the chats' events to `send`: first each chat's events after its number in `after` (the
    * whole running turn for a chat not in it), then each new one, until the returned function is
-   * called. A number past the chat's last one gets a `resync`: the chat's numbers started again.
+   * called. Send `resync` if the start ID changed or the requested number exceeds the chat's
+   * latest event number.
    */
   async follow(
     nestId: string,
-    { threads, after }: ChatsEventsQuery,
+    { threads, after, start = this.#start }: ChatsEventsQuery,
     send: (event: ChatsEvent) => void,
   ): Promise<() => void> {
     const chats = await Promise.all(threads.map((id) => this.#open(nestId, id)));
@@ -433,7 +436,7 @@ export class ChatThreads {
       const seen = after[chat.id];
       const { seq } = chat.events;
       const backlog: ChatsEvent[] =
-        seen !== undefined && seen > seq
+        seen !== undefined && (start !== this.#start || seen > seq)
           ? [{ thread: chat.id, seq: Math.max(seq, 1), type: "resync" }]
           : chat.events.since(seen);
       for (const event of backlog) send(event);
