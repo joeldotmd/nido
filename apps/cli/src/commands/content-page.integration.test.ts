@@ -69,6 +69,15 @@ describe("nido create page", () => {
     expect(child.errors).toEqual(missing);
   });
 
+  test("reports when the parent is a file and leaves it unchanged", async () => {
+    await writeFile(join(root, "notes.md"), "notes");
+    const file = ["[!] Unable to create in `notes.md`: it's a file"];
+    expect((await createPage("notes.md/Trip")).errors).toEqual(file);
+    const folder = await run((deps) => runCreateFilesystemCommand("container", "notes.md/x", deps));
+    expect(folder.errors).toEqual(file);
+    expect(await readFile(join(root, "notes.md"), "utf8")).toBe("notes");
+  });
+
   test("reports paths outside the root or through symlinks as path errors", async () => {
     await mkdir(join(root, "real"));
     await symlink(join(root, "real"), join(root, "linked"), "junction");

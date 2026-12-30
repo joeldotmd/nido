@@ -191,7 +191,10 @@ export type CreatedPageItem = {
   pagePath: string;
 };
 
-/** A folder outside the Nest, past a symlink or past a file counts as missing. */
+/**
+ * Report a file only when it's the requested parent. Treat the folder as missing
+ * if the path leaves the Nest, crosses a symlink, or passes through a file.
+ */
 async function openFolder(
   fs: CreateItemFileSystem,
   rootPath: string,
@@ -213,6 +216,12 @@ async function openFolder(
   const found = await fs.stat(folder.absolutePath).catch((error: unknown) => {
     throw fileFailure(inFolder, error);
   });
+  if (found?.kind === "file") {
+    throw new CreateItemError(
+      "folder-not-found",
+      `Unable to create in \`${folderPath}\`: it's a file`,
+    );
+  }
   if (found?.kind !== "directory") throw noFolder();
   return folder;
 }

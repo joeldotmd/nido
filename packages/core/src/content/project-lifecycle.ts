@@ -115,26 +115,6 @@ export function requireChildProjectName(childName: string): void {
   }
 }
 
-export async function createChildProject(
-  rootPath: string,
-  parentPath: string,
-  childName: string,
-  options: ProjectLifecycleOptions = {},
-): Promise<ProjectCreationResult> {
-  requireChildProjectName(childName);
-  const parent = await resolveSafeContentMutationTarget(
-    options.fs ?? nodeFileSystem,
-    rootPath,
-    parentPath,
-  );
-  if ((await (options.fs ?? nodeFileSystem).stat(parent.absolutePath))?.kind !== "directory") {
-    throw new Error(`Project parent must be an existing directory: "${parentPath}"`);
-  }
-  const childPath =
-    parent.relativePath === "." ? childName : posix.join(parent.relativePath, childName);
-  return createProject(rootPath, childPath, options);
-}
-
 export async function promoteProjectRoot(
   rootPath: string,
   folderPath: string,

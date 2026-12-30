@@ -523,7 +523,6 @@ export {
   type PageNaming,
 } from "./page-names.js";
 export {
-  createChildProject,
   createProject,
   promoteProjectRoot,
   requireChildProjectName,
