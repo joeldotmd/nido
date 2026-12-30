@@ -826,7 +826,7 @@ describe("a chat in its tab", () => {
     renderNido(`${nest}/chats/${chatId}`);
     expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
     // The chat is already open. Only older messages failed to load.
-    expect(await screen.findByText("Unknown error.")).toBeInTheDocument();
+    expect(await screen.findByText("Older messages couldn't be loaded.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(
       await screen.findByText("Say pong, please", { selector: "[data-row-id]" }),
@@ -1516,7 +1516,7 @@ describe("writing in a chat", () => {
     });
     fireEvent.keyDown(box, { key: "Enter" });
     const alert = await screen.findByRole("alert").finally(() => storage.mockRestore());
-    expect(alert.textContent).toBe("Unable to connect to the server.");
+    expect(alert.textContent).toBe("The server couldn’t be reached.");
     expect(box).toHaveValue("Hello");
     expect(unsent()).toEqual([]);
   });

@@ -3,7 +3,7 @@ import { editorTitle, openSidebar } from "../support/workspace.js";
 
 test("says when Nido can't be reached, and recovers when it's back", async ({ page, nido }) => {
   await page.goto(nido.nestPath);
-  const notice = page.getByRole("status").filter({ hasText: "Unable to connect to the server." });
+  const notice = page.getByRole("status").filter({ hasText: "The server couldn’t be reached." });
   await expect(editorTitle(page)).toHaveText("Personal");
   await expect(notice).toHaveCount(0);
 
@@ -20,7 +20,9 @@ test("says when Nido can't be reached, and recovers when it's back", async ({ pa
     await expect(settings.getByRole("alert")).toHaveClass(/\bsr-only\b/);
     // The modal hides the page from screen readers, so this finds the notice by its text alone;
     // inside the window, the disabled controls give the reason.
-    await expect(page.locator('[role="status"]', { hasText: "Unable to connect" })).toBeVisible();
+    await expect(
+      page.locator('[role="status"]', { hasText: "The server couldn’t be reached." }),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
   } finally {
     await nido.startApi();

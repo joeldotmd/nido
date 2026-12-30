@@ -2,6 +2,7 @@ import {
   CUSTOM_RETENTION_TEXT,
   customRetentionProblem,
   SETTING_TEXT,
+  TRASH_RETENTION_AMOUNT_LIMITS,
   TRASH_RETENTION_AS_CUSTOM,
   TRASH_RETENTION_CHOICES,
   TRASH_RETENTION_UNIT_CHOICES,
@@ -30,19 +31,15 @@ type RetentionUnit = CustomTrashRetention["unit"];
 /** Custom picked from Never has no time to start from: an empty field, in days. */
 const FIRST_CUSTOM_UNIT: RetentionUnit = "days";
 
-function unitLabel(unit: RetentionUnit): string {
-  return TRASH_RETENTION_UNIT_CHOICES.find((choice) => choice.value === unit)?.label ?? unit;
-}
+const { min, max } = TRASH_RETENTION_AMOUNT_LIMITS;
 
-/** The amount field's text as a whole number of `unit`s, or why it can't be saved. */
-function parseAmount(draft: string, unit: RetentionUnit): number | { problem: string } {
+const NOT_AN_AMOUNT = `Enter a whole number from ${min} to ${max}.`;
+
+/** Return `null` for an empty field, a fraction, or an amount outside the allowed range. */
+function parseAmount(draft: string): number | null {
   const text = draft.trim();
-  if (text === "") return { problem: "Unable to save: enter a number." };
   const amount = Number(text);
-  const reason = customRetentionProblem(amount);
-  return reason
-    ? { problem: `Unable to save ${text} ${unitLabel(unit).toLowerCase()}: it ${reason}.` }
-    : amount;
+  return text !== "" && customRetentionProblem(amount) === null ? amount : null;
 }
 
 /**
@@ -57,7 +54,7 @@ export function TrashRetentionSetting() {
   const { shown, choose, block, error } = useSettingChoice(
     "trash.retention",
     snapshot?.values["trash.retention"],
-    `Unable to save ${title}: Nido couldn't confirm that the setting was saved.`,
+    "Your change may not have been saved.",
   );
   // Custom picked from Never, with no amount saved yet; it counts only while Never is saved.
   const [customFromNever, setCustomFromNever] = useState(false);
@@ -106,9 +103,9 @@ export function TrashRetentionSetting() {
 
   async function commit() {
     if (draft === null) return;
-    const amount = parseAmount(draft, unit);
-    if (typeof amount !== "number") {
-      setProblem(amount.problem);
+    const amount = parseAmount(draft);
+    if (amount === null) {
+      setProblem(NOT_AN_AMOUNT);
       return;
     }
     setProblem(null);

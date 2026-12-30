@@ -184,7 +184,60 @@ export type ApiErrorBody = {
       /** For a create's `name-taken`: what has the name, when Core could tell. */
       existing?: CreateItemExisting;
       retryAfterSeconds?: number;
+      /** Details of the trash action that failed. */
+      refusal?: TrashRefusal;
+      /** For `protected`, the rejected path and the protected folder that caused the refusal. */
+      protectedPath?: { folder: string; path: string };
+      /** Restore moved the existing item to trash before it failed. */
+      replaced?: true;
+      /**
+       * Why the server refused the upload before it started. Applies to `invalid-upload` and
+       * `protected`.
+       */
+      uploadRefusal?: UploadRefusal;
+      /** The folder name derived from the page title. */
+      folderName?: string;
     };
+};
+
+/** Details clients can use to explain why a trash action failed. */
+export type TrashRefusal = {
+  /**
+   * The action that failed. During a restore with Replace, `trash` means the existing item couldn’t
+   * move to the trash.
+   */
+  action: "trash" | "restore" | "delete" | "empty" | "list";
+  /** The item’s path relative to the Nest, or `null` if unknown. */
+  path: string | null;
+  /** The path check that failed or the folder that couldn’t be prepared. */
+  reason?:
+    | "outside-nest"
+    | "not-a-folder"
+    | "symlink"
+    | "nest-symlink"
+    | "nest-not-a-folder"
+    | "trash-folder"
+    | "original-folder";
+  /** The file system error code, such as `EBUSY`, if available. */
+  systemCode?: string;
+  /** Folder deletion stopped before completion. Some items may already have been deleted. */
+  partial?: true;
+  /** The number of items Empty trash deleted before it stopped, including zero. */
+  deleted?: number;
+  /**
+   * For `no-free-name`, the first path Restore tried with “(restored)” and no number, such as
+   * `docs/a (restored).txt`.
+   */
+  restoredPath?: string;
+};
+
+/**
+ * Depending on the reason, `path` identifies the protected folder, the item with no available copy
+ * name, or the invalid upload path.
+ */
+export type UploadRefusal = {
+  reason: "protected" | "no-free-name" | "invalid-path";
+  path: string;
 };
 
 /** An item an upload puts in a folder: its own name, and whether it's a file or a folder. */
@@ -296,6 +349,10 @@ export type UploadFailedItem = {
    * another drive."
    */
   message?: string;
+  /**
+   * The error code and details behind `message` when the existing item couldn’t move to the trash.
+   */
+  trash?: { code: string; refusal: TrashRefusal };
 };
 
 /**

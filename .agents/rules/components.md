@@ -113,6 +113,10 @@ Controls that float over content, such as Preview controls and their menus, use 
 
 Exception, decided 2026-12-12: the floating "New" pill over a list on a phone (`NewItemFloat`) uses the primary `Button` style instead.
 
+## Dialogs and Sheets
+
+When a dialog or sheet uses a two-column layout for buttons, let the last button span both columns if it’s alone in its row.
+
 ## Settings Page Type
 
 Settings pages use six type levels, through the `nido-settings-*` classes in `styles/globals.css`. Never set sizes on a Settings page manually; the Settings sidebar keeps its navigation type.

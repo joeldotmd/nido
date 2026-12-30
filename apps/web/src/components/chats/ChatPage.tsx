@@ -328,7 +328,11 @@ export function ChatPage({ chatId }: { chatId: string }) {
             )}
             start={
               older.error !== null ? (
-                <ChatLoadError error={older.error} onRetry={() => void loadOlder()} />
+                <ChatLoadError
+                  error={older.error}
+                  message="Older messages couldn't be loaded."
+                  onRetry={() => void loadOlder()}
+                />
               ) : timeline?.hasMore ? (
                 <OlderRows loading={older.loading} />
               ) : null
@@ -407,10 +411,12 @@ const PHONE = "(max-width: 639px)";
 
 function ChatLoadError({
   error,
+  message,
   onRetry,
   className,
 }: {
   error: unknown;
+  message?: string;
   onRetry(): void;
   className?: string;
 }) {
@@ -419,7 +425,7 @@ function ChatLoadError({
       subject="Chat"
       error={error}
       // The API explains when Chats isn't running.
-      message={isChatsNotRunning(error) ? error.message : undefined}
+      message={isChatsNotRunning(error) ? error.message : message}
       onRetry={onRetry}
       className={className}
     />

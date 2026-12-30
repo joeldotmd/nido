@@ -1,6 +1,8 @@
 import { type MovePreview, type MovePreviewConflict } from "@nido/core/move-review";
 import { ApiError } from "@/api/api-client";
 import { baseName, parentPath } from "@/lib/nest-path";
+import { goneText } from "../gone-text";
+import { folderText } from "../name-taken-text";
 import { reasonSentence } from "../reason-sentence";
 
 // Rename's and Move's sentences, under the field or in a toast. Paths and names are in backticks,
@@ -26,16 +28,20 @@ function separateCauses(conflicts: MovePreviewConflict[], from: string) {
 }
 
 /** Show each cause once, even when the same folder fails both permission checks. */
-export function previewError(answer: MovePreview, rename: boolean): MoveError | null {
+export function previewError(
+  answer: MovePreview,
+  rename: boolean,
+  nestName: string,
+): MoveError | null {
   switch (answer.state) {
     case "blocked":
       return joinErrors(
         separateCauses(answer.conflicts, answer.from).map((conflict) =>
-          conflictError(conflict, { from: answer.from, to: answer.to, rename }),
+          conflictError(conflict, { from: answer.from, to: answer.to, rename, nestName }),
         ),
       );
     case "failed":
-      return failedError(answer.error);
+      return failedError(answer.error, rename);
     case "interrupted":
       return interruptedError(answer);
     default:
@@ -44,6 +50,7 @@ export function previewError(answer: MovePreview, rename: boolean): MoveError | 
 }
 
 const changed = (path: string) => `${code(path)} has changed on disk. Try again.`;
+const NEST_TOP_UNVERIFIED = "The Nest's top folder couldn't be verified. Try again.";
 const permission = (folder: string) =>
   folder === "."
     ? "You don't have permission to change this Nest."
@@ -51,7 +58,7 @@ const permission = (folder: string) =>
 
 export function conflictError(
   conflict: MovePreviewConflict,
-  { from, to, rename }: { from: string; to: string; rename: boolean },
+  { from, to, rename, nestName }: { from: string; to: string; rename: boolean; nestName: string },
 ): MoveError {
   const name = code(baseName(from));
   const parent = parentPath(to);
@@ -60,31 +67,29 @@ export function conflictError(
     case "target-exists":
     case "target-taken":
       return {
-        message: rename
-          ? `A file or folder named ${code(baseName(to))} already exists at this location. Choose a different name.`
-          : `A file or folder named ${code(baseName(to))} already exists in the destination folder.`,
+        message: `An item named ${code(baseName(to))} already exists in ${folderText(parent, nestName)}.${rename ? " Choose a different name." : ""}`,
       };
     case "source-changed":
       return { message: changed(baseName(from)) };
     case "source-missing":
     case "source-not-found":
-      return { message: `${name} was moved or deleted.` };
+      return { message: `${name} couldn't be found here.` };
     case "source-unreadable":
-      return { message: `Unable to read ${name}.` };
+      return { message: `${name} couldn’t be read.` };
     case "source-read-only":
       return { message: permission(parentPath(from)) };
     case "target-read-only":
       return { message: permission(parent) };
     case "target-parent-missing":
-      if (parent === ".") return { message: "This Nest has changed on disk. Try again." };
-      return { message: `${code(parent)} not found.` };
+      if (parent === ".") return { message: NEST_TOP_UNVERIFIED };
+      return { message: `The destination folder ${code(parent)} couldn't be found.` };
     case "target-nest":
-      if (parent === ".") return { message: "This Nest has changed on disk. Try again." };
+      if (parent === ".") return { message: NEST_TOP_UNVERIFIED };
       return { message: `${code(parent)} isn't in this Nest.` };
     case "links-changed":
       return { message: changed(conflict.path) };
     case "links-missing":
-      return { message: `${code(conflict.path)} was moved or deleted. Try again.` };
+      return { message: `${code(conflict.path)} couldn't be found. Try again.` };
     case "stale-source":
     case "stale-target":
     case "stale-links":
@@ -95,7 +100,7 @@ export function conflictError(
         return {
           message: ownName
             ? `${code(name)} is a reserved name.`
-            : `Items can't be moved into ${code(name)}.`,
+            : `You can't move items into ${code(name)}.`,
         };
       }
       break;
@@ -131,20 +136,33 @@ export function requestError(error: unknown, rename: boolean): MoveError | null 
   if (error instanceof ApiError) {
     if (error.kind === "unreachable") return null;
     if (error.code === "move-not-found") return previewGone(rename);
+    const gone = goneText(error);
+    if (gone !== null) return { message: gone };
+    if (error.details)
+      return failedError({ code: error.details.code, message: error.message }, rename);
   }
   return { message: reasonSentence(error instanceof Error ? error.message : String(error)) };
 }
 
-export function failedError(error: { code: string; message?: string }): MoveError {
-  return { message: reasonSentence(error.message ?? error.code) };
+export function failedError(error: { code: string; message?: string }, rename: boolean): MoveError {
+  if (rename && error.code === "move-paths-changed") {
+    return { message: "The item or its location may have changed. Try renaming it again." };
+  }
+  if (!error.message) {
+    return {
+      message: rename ? "The item couldn't be renamed." : "The move couldn't be completed.",
+    };
+  }
+  return { message: reasonSentence(error.message) };
 }
 
 type Interrupted = Extract<MovePreview, { state: "interrupted" }>;
 
 export function interruptedError({ from, to, recovery, message }: Interrupted): MoveError {
+  const noun = parentPath(from) === parentPath(to) ? "rename" : "move";
   return recovery === "rolled-back"
-    ? { message: `${reasonSentence(message)} Nothing was changed.` }
-    : { message: `A move from ${code(from)} to ${code(to)} didn't finish.` };
+    ? { message: `${reasonSentence(message)} The ${noun} was undone.` }
+    : { message: `The ${noun} from ${code(from)} to ${code(to)} didn't finish.` };
 }
 
 /** "Renamed `notes.txt` to `meeting-notes.txt`", the names only. */

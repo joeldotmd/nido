@@ -251,6 +251,52 @@ function replayTransferProgress(tx: TransferTransaction, steps: TransferProgress
   tx.removedSourcePaths = [...new Set(tx.removedSourcePaths)];
 }
 
+/** Keep the reason separate so clients can explain why the transfer record can’t be used. */
+export class TransferRecordError extends Error {
+  override name = "TransferRecordError";
+  constructor(
+    readonly reason: "incomplete" | "invalid" | "other-transfer",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function isJsonCutShort(raw: string): boolean {
+  const closers: string[] = [];
+  let inString = false;
+  for (let at = 0; at < raw.length; at += 1) {
+    const char = raw[at];
+    if (inString) {
+      if (char === "\\") at += 1;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === "{") closers.unshift("}");
+    else if (char === "[") closers.unshift("]");
+    else if ((char === "}" || char === "]") && closers.shift() !== char) return false;
+  }
+  if (closers.length === 0) return raw.trim() === "";
+  const starts = inString
+    ? [raw, raw.replace(/\\(u[\da-fA-F]{0,3})?$/, "")].map((text) => `${text}"`)
+    : [raw, `${raw}0`, ..."true false null".split(" ").map((word) => finishWord(raw, word))];
+  const ends = ["", ":0", "0", '"":0'];
+  return starts.some((start) => ends.some((end) => isJson(start + end + closers.join(""))));
+}
+
+function finishWord(raw: string, word: string): string {
+  const typed = /[a-z]+$/.exec(raw)?.[0] ?? "";
+  return typed !== "" && word.startsWith(typed) ? raw + word.slice(typed.length) : raw;
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function readTransferRecord(
   fs: ExecutableTransferFileSystem,
   root: string,
@@ -262,10 +308,18 @@ async function readTransferRecord(
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new Error(`Malformed transfer transaction: "${path}"`);
+    const message = `Malformed transfer transaction: "${path}"`;
+    // Check whether the record is empty or the JSON could continue. A closing brace may end a nested
+    // object while the outer object is still open.
+    if (isJsonCutShort(raw)) throw new TransferRecordError("incomplete", message);
+    throw new Error(message);
   }
   const result = TransferTransactionSchema.safeParse(parsed);
-  if (!result.success) throw new Error(`Invalid transfer transaction: ${result.error.message}`);
+  if (!result.success)
+    throw new TransferRecordError(
+      "invalid",
+      `Invalid transfer transaction: ${result.error.message}`,
+    );
   return result.data;
 }
 

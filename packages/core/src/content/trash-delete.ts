@@ -16,6 +16,7 @@ import {
   isInUse,
   listTrashAt,
   pathChainReason,
+  pathChainRefusal,
   TRASH_DAMAGED_FIX,
 } from "./trash.js";
 import {
@@ -71,12 +72,17 @@ export type EmptyTrashOptions = DeleteOptions & {
 const cannot = (path: string, reason: string) => `Unable to delete \`${path}\`: ${reason}.`;
 
 const notConfirmed = () =>
-  new TrashError("not-confirmed", "Unable to delete the item: confirmation is required.");
+  new TrashError("not-confirmed", "Unable to delete the item: confirmation is required.", null, {
+    action: "delete",
+    path: null,
+  });
 
 const notInTrash = (path: string | null) =>
   new TrashError(
     "not-in-trash",
     `Unable to delete ${path === null ? "the item" : `\`${path}\``}: not found in trash`,
+    null,
+    { action: "delete", path },
   );
 
 const damagedTrash = (path: string | null) =>
@@ -87,10 +93,15 @@ const damagedTrash = (path: string | null) =>
         ? "Unable to delete the item: this Nest's trash folder is damaged."
         : cannot(path, "this Nest's trash folder is damaged")
     }${TRASH_DAMAGED_FIX}`,
+    null,
+    { action: "delete", path },
   );
 
 const notFound = (path: string) =>
-  new TrashError("not-found", cannot(path, "it was moved or deleted"));
+  new TrashError("not-found", cannot(path, "it was moved or deleted"), null, {
+    action: "delete",
+    path,
+  });
 
 /** The step that failed, said when the system gives no reason. */
 const FAILED_STEP = "Nido couldn't delete it";
@@ -117,6 +128,13 @@ function removalFailure(path: string, error: unknown, isFolder: boolean): TrashE
     isFolder
       ? `Unable to finish deleting \`${path}\`: ${reason}. Some items may already have been deleted.`
       : cannot(path, reason),
+    null,
+    {
+      action: "delete",
+      path,
+      systemCode: fileErrorCode(error),
+      ...(isFolder && { partial: true }),
+    },
   );
 }
 
@@ -141,6 +159,7 @@ async function resolveTarget(
       throw new ContentInspectError(
         "outside-root",
         cannot(typedPath ?? inputPath, "it's outside this Nest"),
+        { action: "delete", path: typedPath ?? inputPath, reason: "outside-nest" },
       );
     }
     // The check reads each folder above the item: EACCES on one is a refusal in plain words.
@@ -150,6 +169,11 @@ async function resolveTarget(
     throw new ContentInspectError(
       "outside-root",
       cannot(path, issue ? pathChainReason(issue) : "part of the path isn't a folder"),
+      {
+        action: "delete",
+        path,
+        reason: issue ? pathChainRefusal(issue) : "not-a-folder",
+      },
     );
   }
 }
@@ -176,7 +200,12 @@ async function findTarget(
     options.typedPath,
   );
   if (path === ".") {
-    throw new TrashError("nest-top", "Unable to move a Nest to trash. Delete the Nest instead.");
+    throw new TrashError(
+      "nest-top",
+      "Unable to move a Nest to trash. Delete the Nest instead.",
+      null,
+      { action: "delete", path },
+    );
   }
   // A file where a folder above the item should be counts as nothing at the path.
   const found = await fs.stat(absolutePath).catch((error: unknown) => {
@@ -184,7 +213,10 @@ async function findTarget(
   });
   if (!found) throw notFound(path);
   if (await isInUse(nestRoot, absolutePath, options.now)) {
-    throw new TrashError("busy", cannot(path, "it is being used by another move or upload"));
+    throw new TrashError("busy", cannot(path, "it is being used by another move or upload"), null, {
+      action: "delete",
+      path,
+    });
   }
   return { path, absolutePath, isFolder: found.kind === "directory" };
 }
@@ -468,6 +500,8 @@ const emptyDamaged = () =>
   new TrashError(
     "trash-damaged",
     `Unable to empty trash: this Nest's trash folder is damaged.${TRASH_DAMAGED_FIX}`,
+    null,
+    { action: "empty", path: null },
   );
 
 /** The rows emptying the trash deletes: every row `show`'s Trash lists, damaged ones too. */
@@ -505,7 +539,15 @@ export async function emptyTrash(
   options: EmptyTrashOptions,
 ): Promise<EmptyTrashResult> {
   if (options.confirmed !== true) {
-    throw new TrashError("not-confirmed", "Unable to empty trash: confirmation is required.");
+    throw new TrashError(
+      "not-confirmed",
+      "Unable to empty trash: confirmation is required.",
+      null,
+      {
+        action: "empty",
+        path: null,
+      },
+    );
   }
   const fs = options.fs ?? nodeFileSystem;
   const now = options.now ?? (() => new Date());
@@ -535,7 +577,17 @@ export async function emptyTrash(
       const before = `Deleted \`${deleted}\` ${deleted === 1 ? "item" : "items"} before stopping.`;
       return {
         deleted,
-        stopped: new TrashError(code, `Unable to finish emptying trash: ${reason}. ${before}`),
+        stopped: new TrashError(
+          code,
+          `Unable to finish emptying trash: ${reason}. ${before}`,
+          null,
+          {
+            action: "empty",
+            path: row.path ?? row.name,
+            systemCode: fileErrorCode(error),
+            deleted,
+          },
+        ),
       };
     }
   }

@@ -34,8 +34,8 @@ test("restores from the Trash, keeps both when the name is taken, and keeps the 
 
     await writeFile(nido.at(folder, "second.md"), "# A new second\n");
     await row("second.md").getByRole("button", { name: "Restore second.md", exact: true }).click();
-    const question = page.getByRole("dialog", { name: "Page already exists" });
-    await expect(question).toContainText(`“second.md” already exists in ${folder}.`);
+    const question = page.getByRole("dialog", { name: "Name already taken" });
+    await expect(question).toContainText(`An item named “second.md” already exists in ${folder}.`);
     await question.getByRole("button", { name: "Keep both" }).click();
     await expect(page.getByRole("dialog", { name: /^Restored as / })).toBeVisible();
     await expect(row("second.md")).toHaveCount(0);

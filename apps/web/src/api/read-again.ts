@@ -45,7 +45,7 @@ export async function whereNow(nestId: string, at: SeenPath): Promise<SeenPath> 
     return { path: body.summary.path, seen: label, id: at.id };
   } catch (error) {
     if (!(error instanceof ApiError) || error.kind !== "not-found") throw error;
-    const message = "This item is no longer available.";
+    const message = "This item couldn't be found.";
     throw new ApiError("not-found", 404, { code: "item-gone", message }, message);
   }
 }

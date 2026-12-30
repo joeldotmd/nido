@@ -152,7 +152,7 @@ describe("Reset selections", () => {
     fireEvent.click(within(section).getByRole("button", { name: "Reset selections" }));
     const dialog = await screen.findByRole("dialog", { name: "Reset selections" });
     expect(await within(dialog).findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
-      "Unknown error.",
+      "The folders couldn't be loaded.",
     );
     expect(within(dialog).queryByText("Missing")).toBeNull();
 

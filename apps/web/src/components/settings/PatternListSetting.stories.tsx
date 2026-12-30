@@ -87,7 +87,7 @@ export const Offline: Story = {
     const field = canvas.getByRole("textbox", { name: "Pattern to hide" });
     await expect(field).toBeDisabled();
     await expect(field).toHaveAccessibleDescription(
-      expect.stringContaining("Unable to connect to the server."),
+      expect.stringContaining("The server couldn’t be reached."),
     );
   },
 };
@@ -182,7 +182,7 @@ export const SaveFails: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Remove **/~$*" }));
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "Unable to connect to the server. Nothing was saved.",
+        "The server couldn’t be reached. Your change may not have been saved.",
       ),
     );
     await expect(canvas.getByRole("button", { name: "Remove **/~$*" })).toBeVisible();

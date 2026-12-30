@@ -3,8 +3,7 @@ import { useState } from "react";
 import { Button } from "@nido/ui";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { DeleteDialog } from "./DeleteDialog";
-import { emptyTrashText } from "@nido/core/trash-shows";
-import { deleteQuestion } from "./delete-text";
+import { deleteQuestion, emptyTrashQuestion } from "./delete-text";
 
 const meta = {
   title: "Nido/Trash/DeleteDialog",
@@ -16,7 +15,7 @@ const meta = {
       story: { inline: false, iframeHeight: 320 },
       description: {
         component:
-          "The question before a permanent delete: Delete, or Empty trash, as the title and as the red button, then Cancel, last, which has first focus. Its text says what goes: a folder with its count, the trash with its own, and the version-history sentence when one applies. Stacked on phones.",
+          "Delete and Empty trash ask for confirmation. The message identifies what will be deleted and explains any effect on version history. Cancel has focus. The buttons stack on phones.",
       },
     },
   },
@@ -110,14 +109,14 @@ export const FolderWithHistory: Story = {
 
 /** "Empty trash", with the count. */
 export const EmptyTrash: Story = {
-  args: { question: { title: "Empty trash", text: emptyTrashText(6, "all") } },
+  args: { question: { title: "Empty trash", text: emptyTrashQuestion(6, "all") } },
 };
 export const EmptyTrashDark: Story = { ...EmptyTrash, ...dark };
 export const EmptyTrashPhone: Story = { ...EmptyTrash, ...phone };
 
 /** "Empty trash" under "Pages": only what that list's Trash shows, named in the question. */
 export const EmptyTrashUnderPages: Story = {
-  args: { question: { title: "Empty trash", text: emptyTrashText(4, "pages") } },
+  args: { question: { title: "Empty trash", text: emptyTrashQuestion(4, "pages") } },
 };
 
 /** What opened the question, here a button, gets focus back when it closes. */

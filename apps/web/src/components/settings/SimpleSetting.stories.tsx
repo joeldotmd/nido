@@ -111,7 +111,7 @@ export const Offline: Story = {
     await expect(canvas.getByRole("radio", { name: "Dark" })).toBeDisabled();
     await expect(
       canvas.getByRole("radiogroup", { name: "Color theme" }),
-    ).toHaveAccessibleDescription(expect.stringContaining("Unable to connect to the server."));
+    ).toHaveAccessibleDescription(expect.stringContaining("The server couldn’t be reached."));
     // Open settings.json belongs to a broken file only.
     await expect(canvas.queryByText("Open settings.json")).not.toBeInTheDocument();
   },
@@ -124,7 +124,7 @@ export const OfflineDropdown: Story = {
     const trigger = within(canvasElement).getByRole("combobox", { name: "File icon pack" });
     await expect(trigger).toBeDisabled();
     await expect(trigger).toHaveAccessibleDescription(
-      expect.stringContaining("Unable to connect to the server."),
+      expect.stringContaining("The server couldn’t be reached."),
     );
     await expect(trigger).toHaveTextContent("Modern File Icons");
   },
@@ -272,7 +272,7 @@ export const SaveRequestFails: Story = {
     await userEvent.click(canvas.getByRole("radio", { name: "Dark" }));
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "Unable to connect to the server. Nothing was saved.",
+        "The server couldn’t be reached. Your change may not have been saved.",
       ),
     );
     await expect(canvas.getByRole("radio", { name: "Light" })).toBeChecked();

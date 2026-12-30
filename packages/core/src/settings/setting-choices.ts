@@ -496,7 +496,7 @@ export const TRASH_RETENTION_CHOICES = [
     "30-days": "30 days",
     "90-days": "90 days",
     "1-year": "1 year",
-    never: "Never",
+    never: "Never delete automatically",
   }),
   { value: "custom", label: "Custom" },
 ] as const satisfies readonly SettingChoice[];
@@ -510,7 +510,10 @@ export const TRASH_RETENTION_UNIT_CHOICES = choices(TRASH_RETENTION_UNITS, {
 });
 
 /** The accessible names of a custom time's amount field and unit list. */
-export const CUSTOM_RETENTION_TEXT = { amount: "Custom time", unit: "Unit" } as const;
+export const CUSTOM_RETENTION_TEXT = {
+  amount: "Time in trash",
+  unit: "Unit of time in trash",
+} as const;
 
 /** Each named time as a custom one, so picking Custom starts at the time already chosen. */
 export const TRASH_RETENTION_AS_CUSTOM = {
@@ -725,7 +728,7 @@ export const SETTING_TEXT = {
   "trash.retention": {
     title: "Time in trash",
     description:
-      "Choose how long items stay in the trash before they're deleted permanently. Applies to items already in the trash.",
+      "Choose how long items stay in the trash before they're permanently deleted. This also applies to items already in the trash.",
   },
   "editor.openInNewTab": {
     title: "Open items in new tabs",
