@@ -1,6 +1,12 @@
 // Reading saved versions. Everything that writes is in `versioning-write.ts`.
 export { HISTORY_BRANCH, openHistoryForReading } from "./history-store.js";
+export { type HistoryStatus, readHistoryStatus } from "./history-status.js";
+export { historyNoticeText, historyPauseText, otherWriterText } from "./history-texts.js";
 export { type SavePause, savePauseText } from "./save-pause.js";
+export {
+  parseVersionHistorySettings,
+  type VersionHistorySettings,
+} from "./version-history-settings.js";
 export {
   openVersioningForReading,
   type OpenVersioningForReadingOptions,
@@ -19,3 +25,4 @@ export {
   nestHistoryPaths,
   type NestHistoryPaths,
 } from "./versioning-paths.js";
+export { type HistoryWriter, readHistoryWriter } from "./writer-lock.js";
