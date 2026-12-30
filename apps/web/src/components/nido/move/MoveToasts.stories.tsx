@@ -1,11 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient } from "@tanstack/react-query";
 import type { TransferProgressReport } from "@nido/core/move-review";
 import { useEffect } from "react";
 import { expect, within } from "storybook/test";
 import { Toaster, toast } from "@nido/ui";
 import { ApiError } from "@/api/api-client";
 import { moveNotes, progressAt } from "../../../../.storybook/move-previews";
-import { conflictError, previewGone, requestError, type MoveError } from "./move-sentences";
+import type { UndoLabel } from "../undo/undo-sentences";
+import { showUndoable } from "../undo/undo-toast";
+import { conflictError, moved, previewGone, requestError, type MoveError } from "./move-sentences";
 import {
   showChecking,
   showMoved,
@@ -19,7 +22,7 @@ const id = "moved-notes";
 type Shown =
   | { toast: "checking" }
   | { toast: "progress"; progress: TransferProgressReport | null }
-  | { toast: "moved" }
+  | { toast: "moved"; button?: UndoLabel }
   | { toast: "stopped"; error: MoveError };
 
 /** Shows one of Move's toasts, as a move would. */
@@ -27,8 +30,18 @@ function MoveToast({ shown }: { shown: Shown }) {
   useEffect(() => {
     if (shown.toast === "checking") showChecking(id);
     else if (shown.toast === "progress") showProgress(id, shown.progress, "Move");
-    else if (shown.toast === "moved") showMoved(id, moveNotes.from, moveNotes.to);
-    else showStopped(id, shown.error);
+    else if (shown.toast === "moved") {
+      const { from, to } = moveNotes;
+      if (!shown.button) showMoved(id, from, to);
+      else {
+        const change = { nestId: "nest", changeId: "change", toastId: id };
+        const move = shown.button === "Undo" ? { from, to } : { from: to, to: from };
+        const text = moved(move.from, move.to);
+        const undoneText = moved(move.to, move.from);
+        const original = { kind: "move" as const, from, to, nestName: "Personal" };
+        showUndoable(new QueryClient(), { ...change, text, undoneText, original }, shown.button);
+      }
+    } else showStopped(id, shown.error);
   }, [shown]);
   return <Toaster timeout={0} />;
 }
@@ -104,6 +117,32 @@ export const Moved: Story = {
   },
 };
 export const MovedDark: Story = { ...Moved, ...dark };
+
+/** The move message offers Undo for 10s. */
+export const MovedWithUndo: Story = {
+  args: { shown: { toast: "moved", button: "Undo" } },
+  play: async () => {
+    const shown = await body().findByRole("dialog");
+    await expect(shown).toHaveTextContent(
+      "Moved resources/samples/notes.txt to resources/notes.txt",
+    );
+    await expect(within(shown).getByRole("button", { name: "Undo" })).toBeVisible();
+  },
+};
+export const MovedWithUndoDark: Story = { ...MovedWithUndo, ...dark };
+
+/** After Undo, the paths switch places and the message offers Redo. */
+export const UndoneWithRedo: Story = {
+  args: { shown: { toast: "moved", button: "Redo" } },
+  play: async () => {
+    const shown = await body().findByRole("dialog");
+    await expect(shown).toHaveTextContent(
+      "Moved resources/notes.txt to resources/samples/notes.txt",
+    );
+    await expect(within(shown).getByRole("button", { name: "Redo" })).toBeVisible();
+  },
+};
+export const UndoneWithRedoDark: Story = { ...UndoneWithRedo, ...dark };
 
 export const NameTaken: Story = {
   args: { shown: conflict("target-exists") },

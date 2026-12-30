@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState, type ReactNode } from "react";
 import { toast } from "@nido/ui";
 import { ApiError, apiSend } from "@/api/api-client";
-import { isTrashRestored } from "@/api/api-guards";
+import { isTrashRestored, type TrashedItem } from "@/api/api-guards";
 import { contentKeys, nestPath } from "@/api/content-queries";
 import { parentPath } from "@/lib/nest-path";
 import { InlineCodeText } from "../InlineCodeText";
@@ -15,9 +15,11 @@ import {
   NameTakenContent,
   NameTakenDialog,
 } from "../NameTakenDialog";
+import type { UndoLabel } from "../undo/undo-sentences";
+import { showUndoable } from "../undo/undo-toast";
+import { showTrashed, trashedText, trashedToastId } from "./trash-toasts";
 import { useWorkspace } from "../workspace-context";
 import { trashError } from "./trash-sentences";
-import { showTrashed } from "./trash-toasts";
 
 type IfTaken = "keep-both" | "replace";
 
@@ -42,14 +44,20 @@ export function restoredText(path: string, beside: boolean): string {
 export type Restored = { path: string; beside: boolean };
 
 /**
- * `restore(entry)` puts it back where it was, or in the Nest's top for a damaged entry, and
- * answers where it went, or null when it didn't go. When the name is taken there, it asks: Keep
- * both, Replace or Cancel, one restore at a time. After Replace, the item that was there is in the
- * trash, and a second message says so with Undo. `pending` holds the IDs being restored. Render
- * `dialog`, the question, once.
+ * `restore(entry)` puts it back where it was, or in the Nest's top for a damaged entry, and answers
+ * where it went, or null when it didn't go. When the name is taken there, it asks: Keep both,
+ * Replace or Cancel, one restore at a time. After Replace, the item that was there is in the trash,
+ * and a second message says so. A recorded restore offers Undo, or Redo if the restore undid a move
+ * to trash. Either button returns the item to the trash and restores anything it replaced.
+ * `pending` holds the IDs being restored. Render `dialog`, the question, once.
+ *
+ * `offerUndo(entry)` shows Undo after a move to trash and checks the result after a disconnect. If
+ * the original name is taken or the undo record is missing, use `restore` so the person can choose
+ * Keep both or Replace if needed.
  */
 export function useRestore(nestId: string): {
-  restore(entry: RestoreEntry): Promise<Restored | null>;
+  restore(entry: RestoreEntry, label?: UndoLabel): Promise<Restored | null>;
+  offerUndo(entry: TrashedItem): void;
   pending: ReadonlySet<string>;
   dialog: ReactNode;
 } {
@@ -74,7 +82,7 @@ export function useRestore(nestId: string): {
   };
 
   const restore = useCallback(
-    async (entry: RestoreEntry): Promise<Restored | null> => {
+    async (entry: RestoreEntry, label: UndoLabel = "Undo"): Promise<Restored | null> => {
       const mark = (on: boolean) =>
         setPending((current) => {
           const next = new Set(current);
@@ -105,14 +113,44 @@ export function useRestore(nestId: string): {
           replacing = choice === "replace";
           restored = await send({ ifTaken: choice });
         }
-        toast.add({
-          id: toastId(entry),
-          title: <InlineCodeText message={restoredText(restored.path, restored.beside)} />,
-          description: undefined,
-          timeout: undefined,
-        });
-        const { replaced } = restored;
-        if (replaced) showTrashed(replaced, () => void restore(replaced));
+        const { replaced, changeId } = restored;
+        const text = restoredText(restored.path, restored.beside);
+        if (changeId === null) {
+          // Without a saved change ID, the restore can’t offer Undo or Redo.
+          toast.add({
+            id: toastId(entry),
+            title: <InlineCodeText message={text} />,
+            description: undefined,
+            timeout: undefined,
+            actionProps: undefined,
+          });
+        } else {
+          showUndoable(
+            queryClient,
+            {
+              nestId,
+              changeId,
+              toastId: toastId(entry),
+              text,
+              undoneText: trashedText(restored.path),
+              // If the button says Redo, this restore undid a move to trash.
+              original: {
+                kind: label === "Redo" ? "trash" : "restore",
+                path: restored.path,
+                nestName,
+              },
+              replaced: replaced !== undefined && replaced !== null,
+              replacedToastId: replaced ? trashedToastId(replaced) : undefined,
+            },
+            label,
+          );
+        }
+        if (replaced) {
+          showTrashed(
+            replaced,
+            changeId === null ? () => void restore(replaced, "Redo") : undefined,
+          );
+        }
         void reloadTrash();
         void queryClient.invalidateQueries({
           queryKey: [...contentKeys.nest(nestId), "folder", parentPath(restored.path)],
@@ -130,6 +168,7 @@ export function useRestore(nestId: string): {
           title: <MessageLines message={trashError(error, entry.path, { nestName, replacing })} />,
           description: undefined,
           timeout: 0,
+          actionProps: undefined,
         });
         if (error instanceof ApiError && error.code === "not-in-trash") void reloadTrash();
         return null;
@@ -159,5 +198,23 @@ export function useRestore(nestId: string): {
     </NameTakenDialog>
   );
 
-  return { restore, pending, dialog };
+  const offerUndo = useCallback(
+    (entry: TrashedItem) =>
+      showUndoable(queryClient, {
+        nestId,
+        changeId: entry.id,
+        toastId: trashedToastId(entry),
+        text: trashedText(entry.path),
+        undoneText: restoredText(entry.path, false),
+        original: { kind: "trash", path: entry.path, nestName },
+        onFailed: ({ code, cause }) => {
+          if (cause !== "name-taken" && code !== "not-found") return false;
+          void restore(entry, "Redo");
+          return true;
+        },
+      }),
+    [nestId, nestName, queryClient, restore],
+  );
+
+  return { restore, offerUndo, pending, dialog };
 }

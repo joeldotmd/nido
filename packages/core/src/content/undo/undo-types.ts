@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { z } from "zod";
 import { isValidUuidv7 } from "../../utils/id.js";
 import { RecordedSenderSchema, type ChangeSender } from "../change-sender.js";
-import type { UndoResult, UndoStep } from "../content-contract.js";
+import type { UndoCause, UndoResult, UndoStep } from "../content-contract.js";
 import {
   ChangeRunnerSchema,
   TransferAuthoritySchema,
@@ -164,6 +164,8 @@ export class UndoError extends Error {
      * be at either path. `null` means nothing moved.
      */
     readonly moveEnded: "rolled-back" | "stopped" | null = null,
+    /** A confirmed cause lets clients explain the failure without parsing the error message. */
+    readonly reason: UndoCause | null = null,
   ) {
     super(message);
     this.name = "UndoError";

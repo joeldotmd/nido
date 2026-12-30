@@ -21,6 +21,9 @@ import type {
   TextRead,
   TrashedMark,
   TrashListItem,
+  UndoAnswer,
+  UndoItemPlace,
+  UndoPlaces,
   UploadClash,
   UploadFailedItem,
   UploadIncomplete,
@@ -553,7 +556,13 @@ export function isTrashed(value: unknown): value is Trashed {
  * A restore's answer: where the item is now, whether it came back beside a taken name, and with
  * "Replace", the entry of the item that was in its place and is now in the trash.
  */
-export type TrashRestored = { path: string; beside: boolean; replaced: TrashedItem | null };
+export type TrashRestored = {
+  path: string;
+  beside: boolean;
+  replaced: TrashedItem | null;
+  /** Use the restore’s change ID to undo it. It’s `null` if the API couldn’t save the record. */
+  changeId: string | null;
+};
 
 export function isTrashRestored(value: unknown): value is TrashRestored {
   return (
@@ -561,8 +570,42 @@ export function isTrashRestored(value: unknown): value is TrashRestored {
     value.status === "restored" &&
     isString(value.path) &&
     typeof value.beside === "boolean" &&
-    (value.replaced === null || isTrashedItem(value.replaced))
+    (value.replaced === null || isTrashedItem(value.replaced)) &&
+    isStringOrNull(value.changeId)
   );
+}
+
+const isUndoItemPlace = (value: unknown): value is UndoItemPlace =>
+  isRecord(value) && (value.in === "trash" || (value.in === "nest" && isString(value.path)));
+
+/** Check the location data returned when an undo stops partway or its result is missing. */
+export function isUndoPlaces(value: unknown): value is UndoPlaces {
+  return (
+    isRecord(value) &&
+    (value.item === null || isUndoItemPlace(value.item)) &&
+    (value.leftover === undefined || isString(value.leftover)) &&
+    (value.replaced === undefined || value.replaced === null || isUndoItemPlace(value.replaced))
+  );
+}
+
+/** Checks the fields the Web app uses. It skips the individual undo steps. */
+export function isUndoAnswer(value: unknown): value is UndoAnswer {
+  if (!isRecord(value) || !isString(value.id)) return false;
+  switch (value.state) {
+    case "running":
+      return isStringOrNull(value.moveId);
+    case "complete":
+      return true;
+    case "failed":
+      return (
+        isRecord(value.error) &&
+        isString(value.error.code) &&
+        (value.error.cause === undefined || isString(value.error.cause)) &&
+        (value.places === undefined || isUndoPlaces(value.places))
+      );
+    default:
+      return false;
+  }
 }
 
 function isTrashedMark(value: unknown): value is TrashedMark {
