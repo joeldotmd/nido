@@ -217,10 +217,7 @@ async function openFolder(
     throw fileFailure(inFolder, error);
   });
   if (found?.kind === "file") {
-    throw new CreateItemError(
-      "folder-not-found",
-      `Unable to create in \`${folderPath}\`: it's a file`,
-    );
+    throw new CreateItemError("folder-not-found", `Unable to create: \`${folderPath}\` is a file`);
   }
   if (found?.kind !== "directory") throw noFolder();
   return folder;

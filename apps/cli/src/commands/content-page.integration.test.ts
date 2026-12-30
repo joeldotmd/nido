@@ -71,7 +71,7 @@ describe("nido create page", () => {
 
   test("reports when the parent is a file and leaves it unchanged", async () => {
     await writeFile(join(root, "notes.md"), "notes");
-    const file = ["[!] Unable to create in `notes.md`: it's a file"];
+    const file = ["[!] Unable to create: `notes.md` is a file"];
     expect((await createPage("notes.md/Trip")).errors).toEqual(file);
     const folder = await run((deps) => runCreateFilesystemCommand("container", "notes.md/x", deps));
     expect(folder.errors).toEqual(file);
