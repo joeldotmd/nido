@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { nodeFileSystem, type FileSystem } from "../filesystem/filesystem.js";
 import { fileErrorCode, plainFileErrorReason } from "../filesystem/file-errors.js";
 import { MAX_NAME_BYTES } from "../filesystem/nest-exclusions.js";
+import type { ResolvedPathWithinRoot } from "../filesystem/path-safety.js";
 import type { ProjectSubtype } from "../templates/types.js";
 import type {
   CreateItemErrorCode,
@@ -38,8 +39,10 @@ export class CreateItemError extends Error {
     message: string,
     /** For `name-taken`: what has the name, when it could be told. */
     readonly existing?: CreateItemExisting,
+    /** The original file system error when the code is `failed`. */
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, { cause });
     this.name = "CreateItemError";
   }
 }
@@ -109,6 +112,8 @@ function fileFailure(what: string, error: unknown): unknown {
     cannot(
       reason.startsWith("an unexpected error") ? `the file system returned \`${code}\`` : reason,
     ),
+    undefined,
+    error,
   );
 }
 
@@ -144,9 +149,10 @@ function checkName(name: string): void {
 async function createNamedPage(
   title: string,
   create: () => Promise<PageCreationResult>,
-): Promise<{ path: string }> {
+): Promise<CreatedPageItem> {
   try {
-    return { path: (await create()).page.path };
+    const { id, page } = await create();
+    return { path: page.path, id, pagePath: page.pagePath };
   } catch (error) {
     if (error instanceof PageNameError) {
       throw new CreateItemError(
@@ -166,31 +172,41 @@ async function createNamedPage(
   }
 }
 
+export type CreateItemOptions = {
+  fs?: CreateItemFileSystem;
+  warn?: (message: string) => void;
+  /** Settings for naming page and project folders from their titles. */
+  naming?: PageNaming;
+  /** Allow any file, folder, or project name the file system accepts, such as `a\\b` on Linux. */
+  anyName?: boolean;
+};
+
+export type NewPageItem = NewItem & { kind: "page" | "collection" | "project" };
+
+export type CreatedPageItem = {
+  /** Path to the new folder. */
+  path: string;
+  id: string;
+  /** Path to `page.md` in the new folder. */
+  pagePath: string;
+};
+
 /**
- * Return the new item's path in the Nest. For pages, Collections, and projects, use `item.name`
- * as the title and create a folder containing `page.md`. A Collection starts with one table view.
- * The default project template is `general`. Roll back a failed project creation and warn if
- * cleanup fails. Writes under `.nido` or `.git` throw `ProtectedContentPathError`.
+ * Report a file only when it's the requested parent. Treat the folder as missing
+ * if the path leaves the Nest, crosses a symlink, or passes through a file.
  */
-export async function createItem(
+async function openFolder(
+  fs: CreateItemFileSystem,
   rootPath: string,
-  item: NewItem,
-  options: {
-    fs?: CreateItemFileSystem;
-    warn?: (message: string) => void;
-    /** Settings for naming page and project folders from their titles. */
-    naming?: PageNaming;
-  } = {},
-): Promise<{ path: string }> {
-  const fs = options.fs ?? nodeFileSystem;
+  folderPath: string,
+): Promise<ResolvedPathWithinRoot> {
   const noFolder = () =>
     new CreateItemError(
       "folder-not-found",
-      `Unable to create: the folder \`${item.folder}\` doesn't exist`,
+      `Unable to create: the folder \`${folderPath}\` doesn't exist`,
     );
-  // A folder outside the Nest, past a symlink or past a file counts as missing.
-  const inFolder = `in \`${item.folder}\``;
-  const folder = await resolveSafeContentMutationTarget(fs, rootPath, item.folder).catch(
+  const inFolder = `in \`${folderPath}\``;
+  const folder = await resolveSafeContentMutationTarget(fs, rootPath, folderPath).catch(
     (error: unknown) => {
       if (error instanceof ProtectedContentPathError) throw error;
       if (systemCode(error) !== undefined) throw fileFailure(inFolder, error);
@@ -200,17 +216,39 @@ export async function createItem(
   const found = await fs.stat(folder.absolutePath).catch((error: unknown) => {
     throw fileFailure(inFolder, error);
   });
+  if (found?.kind === "file") {
+    throw new CreateItemError("folder-not-found", `Unable to create: \`${folderPath}\` is a file`);
+  }
   if (found?.kind !== "directory") throw noFolder();
-  const pathOf = (name: string) =>
-    folder.relativePath === "." ? name : posix.join(folder.relativePath, name);
-  const existing = (name: string) => existingAt(fs, posix.join(folder.absolutePath, name));
-  const isTaken = async (name: string) =>
-    (await fs.stat(posix.join(folder.absolutePath, name)).catch((error: unknown) => {
-      throw fileFailure(inFolder, error);
-    })) !== null;
+  return folder;
+}
 
+function pathIn(folder: ResolvedPathWithinRoot, name: string): string {
+  return folder.relativePath === "." ? name : posix.join(folder.relativePath, name);
+}
+
+function requireName(name: string | undefined, { anyName }: CreateItemOptions): string {
+  if (name === undefined || name === "") {
+    throw new CreateItemError("invalid-name", "Unable to create: enter a name");
+  }
+  if (!anyName) checkName(name);
+  return name;
+}
+
+/**
+ * Create a page, Collection, or project in a new folder with `page.md`. Use `item.name` as the
+ * title. Collections start with one table view. Projects use the `general` template by default.
+ * If project creation fails, roll back the changes and warn if cleanup fails.
+ */
+export async function createPageItem(
+  rootPath: string,
+  item: NewPageItem,
+  options: CreateItemOptions = {},
+): Promise<CreatedPageItem> {
+  const fs = options.fs ?? nodeFileSystem;
+  const folder = await openFolder(fs, rootPath, item.folder);
   const naming = { fs, naming: options.naming };
-  if (item.kind === "page" || item.kind === "collection") {
+  if (item.kind !== "project") {
     const title = item.name ?? UNTITLED_PAGE_TITLE;
     return createNamedPage(title, () =>
       createTitledPage(rootPath, folder.relativePath, title, {
@@ -219,26 +257,43 @@ export async function createItem(
       }),
     );
   }
-  const name = item.name;
-  if (name === undefined) {
-    throw new CreateItemError("invalid-name", "Unable to create: enter a name");
+  // A slash would treat part of the project title as a parent folder.
+  const name = requireName(item.name, options);
+  const template = item.template ?? "general";
+  return createNamedPage(name, () =>
+    createProjectOrNothing(
+      rootPath,
+      pathIn(folder, name),
+      template,
+      naming,
+      options.warn ?? console.warn,
+    ),
+  );
+}
+
+/**
+ * Create an item and return its path in the Nest. See `createPageItem` for pages,
+ * Collections, and projects. Writes under `.nido` or `.git` throw `ProtectedContentPathError`.
+ */
+export async function createItem(
+  rootPath: string,
+  item: NewItem,
+  options: CreateItemOptions = {},
+): Promise<{ path: string }> {
+  const { kind } = item;
+  if (kind === "page" || kind === "collection" || kind === "project") {
+    return { path: (await createPageItem(rootPath, { ...item, kind }, options)).path };
   }
-  if (item.kind === "project") {
-    // A slash would treat part of the project title as a parent folder.
-    checkName(name);
-    const template = item.template ?? "general";
-    return createNamedPage(name, () =>
-      createProjectOrNothing(
-        rootPath,
-        pathOf(name),
-        template,
-        naming,
-        options.warn ?? console.warn,
-      ),
-    );
-  }
-  checkName(name);
-  const path = pathOf(name);
+  const fs = options.fs ?? nodeFileSystem;
+  const folder = await openFolder(fs, rootPath, item.folder);
+  const inFolder = `in \`${item.folder}\``;
+  const existing = (name: string) => existingAt(fs, posix.join(folder.absolutePath, name));
+  const isTaken = async (name: string) =>
+    (await fs.stat(posix.join(folder.absolutePath, name)).catch((error: unknown) => {
+      throw fileFailure(inFolder, error);
+    })) !== null;
+  const name = requireName(item.name, options);
+  const path = pathIn(folder, name);
   // A `.nido` or `.git` name is refused as such, even where one is already there.
   await resolveSafeContentMutationTarget(fs, rootPath, path).catch((error: unknown) => {
     throw fileFailure(inFolder, error);

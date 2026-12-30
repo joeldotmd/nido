@@ -17,13 +17,13 @@ const EDITS = {
 } as const;
 
 export const PAGE_ACTIONS = [
-  { name: "create page", ...CREATES },
-  { name: "create project", ...CREATES },
-  { name: "create folder", ...CREATES },
-  { name: "create markdown", ...CREATES },
-  { name: "create file", ...CREATES },
+  { name: "create page", ...CREATES, turn: "together" },
+  { name: "create project", ...CREATES, turn: "together" },
+  { name: "create folder", ...CREATES, turn: "together" },
+  { name: "create markdown", ...CREATES, turn: "together" },
+  { name: "create file", ...CREATES, turn: "together" },
   // Creating the folder moves `<file>.md` to `<file>/page.md` without changing its text.
-  { name: "page from file", ...CREATES, rights: ["create", "move"] },
+  { name: "page from file", ...CREATES, rights: ["create", "move"], turn: "alone" },
   // Uploads write files in the folder and a journal in `.nido`.
   { name: "upload", ...CREATES, runsIn: "both" },
   { name: "upload check", ...CREATES, changes: false },
@@ -33,7 +33,7 @@ export const PAGE_ACTIONS = [
   // Moving blocks edits both pages and can also update links on other pages.
   { name: "move blocks", ...EDITS },
   // Changing the title can also rename the page's folder.
-  { name: "rename", ...EDITS, rights: ["edit", "move"] },
+  { name: "rename", ...EDITS, rights: ["edit", "move"], turn: "alone" },
   { name: "convert", ...EDITS, runsIn: "folder" },
   // Assigning an ID edits the page's text or a record in `.nido`.
   { name: "identify", ...EDITS },

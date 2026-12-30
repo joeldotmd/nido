@@ -503,6 +503,8 @@ export {
   type NidoPageMetadata,
 } from "./page-metadata.js";
 export {
+  checkTypedPage,
+  childPageFolder,
   createChildPage,
   createPage,
   createTitledPage,
@@ -528,9 +530,9 @@ export {
   type PageNaming,
 } from "./page-names.js";
 export {
-  createChildProject,
   createProject,
   promoteProjectRoot,
+  requireChildProjectName,
   type ProjectCreationResult,
   type ProjectLifecycleOptions,
   type ProjectPromotionResult,
@@ -538,7 +540,7 @@ export {
 export {
   createContainer,
   createFile,
-  createMarkdown,
+  typedItemPlace,
   type FilesystemCreationKind,
   type FilesystemCreationOptions,
   type FilesystemCreationResult,
