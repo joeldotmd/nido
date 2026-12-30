@@ -339,7 +339,7 @@ export const ICON_ROLES = defineIconRoles({
     title: "Favorite",
     keywords: ["favorite", "star", "bookmark", "pin"],
     default: { library: "solar", name: "star" },
-    hasActiveState: false,
+    hasActiveState: true,
     group: "viewer",
   },
   "ui.action.share": {

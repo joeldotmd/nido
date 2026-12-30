@@ -1,3 +1,4 @@
+import { sameChoice } from "@nido/chats/client";
 import type { AgentOptionsAnswer, RecentChoice } from "@nido/chats/contract";
 import { AgentMenu, FolderChip, MessageBox } from "@nido/chats/screens";
 import type { Meta, StoryObj } from "@storybook/react-vite";
@@ -67,24 +68,36 @@ function Chips({
   folder: startFolder,
   onCheck,
   options,
+  otherOptions = null,
+  startFavorites = [],
   onChoose,
 }: {
   folder: string | null;
   onCheck(path: string): Promise<string>;
   /** Models and recent choices for the installed agent. */
   options: AgentOptionsAnswer;
+  /** The saved options for the agent that isn't installed. */
+  otherOptions?: AgentOptionsAnswer | null;
+  startFavorites?: RecentChoice[];
   onChoose(choice: RecentChoice): void;
 }) {
   const [folder, setFolder] = useState(startFolder);
   const [choice, setChoice] = useState<RecentChoice>({ agent: "fake", model: null, effort: null });
+  const [favorites, setFavorites] = useState(startFavorites);
   const [text, setText] = useState("");
   const phone = useMediaQuery(PHONE);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const menu = {
     agents,
     choice,
-    optionsOf: (agent: string) => (agent === "fake" ? options : null),
+    optionsOf: (agent: string) => (agent === "fake" ? options : otherOptions),
     progress: () => ({ kind: "none" as const }),
+    favorites,
+    onFavorite: (next: RecentChoice, saved: boolean) =>
+      setFavorites((all) => {
+        const others = all.filter((each) => !sameChoice(each, next));
+        return saved ? [...others, next] : others;
+      }),
     onChange: (next: RecentChoice) => {
       setChoice(next);
       onChoose(next);
@@ -122,7 +135,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The folder and agent chips sit above the message box. Open the folder chip to see recent folders and their paths. Select "Choose folder…" to enter a path for the server to check. The agent chip opens a menu with agents at the top, followed by recent choices and the selected agent\'s models. Select a dimmed tile to see how to install that agent. A check marks the current model. Focus the message field to see the model button when models are available. It opens the same menu, which slides up from the bottom on phones.',
+          "Use the chips above the message box to choose a folder and an agent. The star beside the current model saves the agent, model, and effort level together, and the star before the agent logos opens Favorites.",
       },
     },
   },
@@ -250,17 +263,110 @@ export const Agents: Story = {
   },
 };
 
+const openMenu = async (canvasElement: HTMLElement) => {
+  await userEvent.click(within(canvasElement).getByRole("button", { name: "Agent and model" }));
+  return within(await screen.findByRole("dialog", { name: "Agent and model" }));
+};
+
+/** Save two effort levels for one model, then choose and remove the first favorite. */
+export const Favorites: Story = {
+  play: async ({ canvasElement, args }) => {
+    let menu = await openMenu(canvasElement);
+    const all = () => menu.getByRole("button", { name: "Favorites" });
+    await userEvent.click(all());
+    await expect(all()).toHaveAttribute("aria-pressed", "true");
+    await expect(menu.getByRole("button", { name: "Fake agent" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await expect(menu.getByText("No favorites yet")).toBeVisible();
+    await expect(menu.queryByRole("group", { name: "Model" })).toBeNull();
+
+    await userEvent.click(menu.getByRole("button", { name: "Fake agent" }));
+    await userEvent.click(menu.getByRole("button", { name: "Add to favorites" }));
+    await expect(menu.getByRole("button", { name: "Remove from favorites" })).toHaveFocus();
+    const effort = menu.getByRole("slider", { name: "Effort" });
+    effort.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.click(menu.getByRole("button", { name: "Add to favorites" }));
+    await userEvent.click(all());
+    const rows = () =>
+      within(menu.getByRole("group", { name: "Favorites" })).getAllByRole("button");
+    await expect(rows().map((row) => row.textContent)).toEqual([
+      "Fake agent · Sonnet · Medium",
+      "Fake agent · Sonnet · High",
+    ]);
+    await expect(rows().map((row) => row.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+
+    await userEvent.click(rows()[0]!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await expect(args.onChoose).toHaveBeenLastCalledWith({
+      agent: "fake",
+      model: "sonnet",
+      effort: "medium",
+    });
+    menu = await openMenu(canvasElement);
+    await userEvent.click(menu.getByRole("button", { name: "Remove from favorites" }));
+    await userEvent.click(all());
+    await expect(rows()).toHaveLength(1);
+  },
+};
+
+/** Choosing a favorite marked "Not installed" shows how to install the agent. */
+export const FavoriteNotInstalled: Story = {
+  args: {
+    otherOptions: agentOptions,
+    startFavorites: [
+      { agent: "fake", model: "haiku", effort: "low" },
+      { agent: "claude-code", model: "sonnet", effort: "high" },
+      { agent: "fake", model: "gone", effort: null },
+    ],
+  },
+  play: async ({ canvasElement, args }) => {
+    const menu = await openMenu(canvasElement);
+    await userEvent.click(menu.getByRole("button", { name: "Favorites" }));
+    const rows = within(menu.getByRole("group", { name: "Favorites" })).getAllByRole("button");
+    // The third favorite refers to a model the agent no longer lists.
+    await expect(rows).toHaveLength(2);
+    await expect(rows[0]).not.toHaveAccessibleDescription();
+    await expect(rows[1]).toHaveAccessibleName("Claude Agent · Sonnet · High");
+    await expect(rows[1]).toHaveAccessibleDescription("Not installed");
+    await userEvent.click(rows[1]!);
+    await expect(menu.getByRole("button", { name: "Install" })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Claude Agent" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(screen.getByRole("dialog", { name: "Agent and model" })).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+    await expect(args.onChoose).not.toHaveBeenCalled();
+  },
+};
+
+/** A saved favorite still counts while the agent's model list is empty. */
+export const FavoritesWithoutModels: Story = {
+  args: {
+    options: { ...agentOptions, models: [], recent: [] },
+    startFavorites: [{ agent: "fake", model: "haiku", effort: "low" }],
+  },
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu(canvasElement);
+    await userEvent.click(menu.getByRole("button", { name: "Favorites" }));
+    await expect(menu.getByRole("group", { name: "Favorites" })).toBeVisible();
+    await expect(menu.queryByText("No favorites yet")).toBeNull();
+  },
+};
+
 /** The menu lists recent choices above the models. A check marks the current model. */
 export const Models: Story = {
   play: async ({ canvasElement, args }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Agent and model" }));
     const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
     const models = within(menu.getByRole("group", { name: "Model" }));
-    await expect(models.getAllByRole("button").map((row) => row.textContent)).toEqual([
-      "Sonnet",
-      "Haiku",
-      "Mini",
-    ]);
+    await expect(
+      models.getAllByRole("button").map((row) => row.ariaLabel ?? row.textContent),
+    ).toEqual(["Sonnet", "Add to favorites", "Haiku", "Mini"]);
     await expect(models.getByRole("button", { name: "Sonnet" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -332,7 +438,7 @@ export const ModelPill: Story = {
     const pill = await canvas.findByRole("button", { name: "Model: Sonnet" });
     await userEvent.click(pill);
     const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
-    await waitFor(() => expect(menu.getByRole("button", { name: "Fake agent" })).toHaveFocus());
+    await waitFor(() => expect(menu.getByRole("button", { name: "Favorites" })).toHaveFocus());
     await expect(pill).toBeVisible();
     await userEvent.click(menu.getByRole("button", { name: "Mini" }));
     await expect(args.onChoose).toHaveBeenLastCalledWith({
@@ -393,7 +499,7 @@ export const AgentMenuFocus: Story = {
       chip.focus();
       await userEvent.keyboard("{Enter}");
       const menu = within(await screen.findByRole("dialog", { name: "Agent and model" }));
-      await waitFor(() => expect(menu.getByRole("button", { name: "Fake agent" })).toHaveFocus());
+      await waitFor(() => expect(menu.getByRole("button", { name: "Favorites" })).toHaveFocus());
       // The first Escape closes the logo's name, the second the menu.
       if (leave === "escape") await userEvent.keyboard("{Escape}{Escape}");
       else if (leave === "outside") await userEvent.click(canvasElement);

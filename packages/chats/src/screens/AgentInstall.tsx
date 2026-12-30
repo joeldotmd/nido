@@ -124,6 +124,31 @@ export function AgentLogo({
   );
 }
 
+/** The first button in the agent row gets focus when the menu opens. */
+export function FavoritesButton({ selected, onSelect }: { selected: boolean; onSelect(): void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label="Favorites"
+          aria-pressed={selected}
+          onClick={onSelect}
+          className={cn(
+            "focus-visible:ring-ring/50 rounded-choice-card flex size-14 shrink-0 items-center justify-center border outline-none focus-visible:ring-3",
+            selected
+              ? "border-primary bg-primary/10 ring-primary/25 ring-3"
+              : "hover:bg-accent border-transparent",
+          )}
+        >
+          <UiIcon icon="ui.action.favorite" size={24} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>Favorites</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** Text with `code` spans for the parts between backticks, as the server's sentences have them. */
 function WithCode({ text }: { text: string }) {
   const parts = text.split("`");

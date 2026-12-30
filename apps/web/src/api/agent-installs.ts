@@ -8,6 +8,7 @@ import { toast } from "@nido/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
 import { apiSend } from "./api-client";
+import { favoritesKey, followFavorites } from "./chat-favorites";
 import { chatAgentsKey, chatAgentsQuery, speechKey } from "./chats-queries";
 import { useDataSource } from "./data-source";
 import { followEventStream, parseEventData } from "./event-stream";
@@ -55,8 +56,10 @@ export function useAgentInstallEvents(): void {
         forgetRunningSpeechInstalls();
         void queryClient.invalidateQueries({ queryKey: chatAgentsKey });
         void queryClient.invalidateQueries({ queryKey: speechKey });
+        void queryClient.invalidateQueries({ queryKey: favoritesKey });
       },
       events: {
+        favorites: (data) => followFavorites(queryClient, parseEventData(data)),
         install: (data) => {
           const event = parseEventData(data);
           if (!isAgentInstallEvent(event)) return;
