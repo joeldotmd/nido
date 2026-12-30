@@ -6,6 +6,7 @@ import { isInternal, type CatalogItemsFileSystem } from "./catalog-items.js";
 import { loadRegisteredNests, type RegisteredNest } from "./catalog-home.js";
 import { readContentHistory } from "./catalog-state.js";
 import type { ItemDetails, ItemLastSeen, ItemSummary } from "./content-contract.js";
+import { detailsOnce, readInOrder } from "./entry-reads.js";
 import { hasGitMarker } from "./git-repository.js";
 import { buildIdMap, type IdMap } from "./id-map.js";
 import { inspectContent } from "./inspect.js";
@@ -14,7 +15,7 @@ import {
   loadIdentityRecords,
   oldIdRecordsError,
 } from "./item-identity-records.js";
-import { listedItem, recordIds } from "./listing.js";
+import { listedItem, recordIds, type CollectionFolders } from "./listing.js";
 import { ancestorPaths } from "./pages.js";
 import type { PageHeadCache } from "./page-head-cache.js";
 import { ContentInspectError } from "./types.js";
@@ -61,6 +62,42 @@ export async function findItemByPath(
   const item = await listedItem(root, { entry }, ids, fs, options.headCache, options.idMap);
   if (!item) throw new ContentInspectError("not-found", `Content path does not exist: "${path}"`);
   return isInternal(entry.path) ? { ...item.summary, id: null } : item.summary;
+}
+
+/**
+ * Reads the Nest's ID records once for the whole batch. Returns the same summaries as
+ * `findItemByPath` for readable paths outside `.git` and `.nido`. Skips all other paths.
+ */
+export async function findItemsByPath(
+  nestRoot: string,
+  paths: readonly string[],
+): Promise<Map<string, ItemSummary>> {
+  // Most paths share parent folders, so reuse their file details.
+  const fs = detailsOnce(nodeFileSystem);
+  const root = resolve(nestRoot);
+  const isRepositoryRoot = (absolutePath: string) => hasGitMarker(absolutePath, fs);
+  const items = new Map<string, ItemSummary>();
+  if (paths.length === 0) return items;
+  const ids = await recordIds(root, fs);
+  const collectionFolders: CollectionFolders = new Map();
+  await readInOrder(root, paths, async (path) => {
+    try {
+      const entry = await inspectContent(root, path, { fs, isRepositoryRoot });
+      const item = await listedItem(
+        root,
+        { entry },
+        ids,
+        fs,
+        undefined,
+        undefined,
+        collectionFolders,
+      );
+      if (item && !isInternal(entry.path)) items.set(path, item.summary);
+    } catch {
+      // A file may have moved or its permissions may have changed since the search.
+    }
+  });
+  return items;
 }
 
 /** Where `id` was last seen: any record for it, else the newest history event for it. */

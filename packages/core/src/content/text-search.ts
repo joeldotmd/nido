@@ -89,6 +89,19 @@ export type TextSearchSummary = {
 
 export type TextQueryProblem = "empty" | "line-break" | ExpressionProblem;
 
+const TEXT_QUERY_REASONS: Record<TextQueryProblem, string | null> = {
+  empty: "enter some text",
+  "line-break": "matches can't include line breaks",
+  "unclosed-parenthesis": 'it has a "(" without its ")"',
+  "unopened-parenthesis": 'it has a ")" without its "("',
+  "unclosed-bracket": 'it has a "[" without its "]"',
+  "trailing-backslash": "the last `\\` needs a character after it",
+  other: null,
+};
+
+/** Returns null if we can't identify why the engine rejected the regular expression. */
+export const textQueryReason = (problem: TextQueryProblem) => TEXT_QUERY_REASONS[problem];
+
 export type TextSearch =
   /** Yields each matching file as soon as it's found, followed by a final summary. */
   | { status: "ready"; results: AsyncGenerator<FoundFile | TextSearchSummary, void> }
