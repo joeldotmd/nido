@@ -77,7 +77,10 @@ export function SidebarEntry({
   const tree = depth !== undefined;
   const mainButton = useRef<HTMLButtonElement>(null);
   const chevron = expand && (
-    <UiIcon icon={expand.open ? "ui.tree.expanded" : "ui.tree.collapsed"} size={tree ? 12 : 16} />
+    <UiIcon
+      icon={expand.open ? "ui.tree.expanded" : "ui.tree.collapsed"}
+      size={tree ? "tree-arrow" : 16}
+    />
   );
   const arrow = expand && (
     <CollapsibleTrigger
@@ -124,7 +127,13 @@ export function SidebarEntry({
   };
   const height = size === "sm" ? "min-h-(--nav-row-height-sm)" : "min-h-(--nav-row-height)";
   const content = tree
-    ? "flex min-w-0 flex-1 items-center gap-(--tree-row-gap) py-(--tree-row-padding-y) text-left"
+    ? cn(
+        "flex min-w-0 flex-1 items-center gap-(--tree-row-gap) text-left",
+        // Reduce the vertical padding as needed so a larger file icon doesn’t make the row taller.
+        size === "sm"
+          ? "py-[min(var(--tree-row-padding-y),calc((var(--nav-row-height-sm)-var(--file-icon-size))/2))]"
+          : "py-[min(var(--tree-row-padding-y),calc((var(--nav-row-height)-var(--file-icon-size))/2))]",
+      )
     : cn(
         "flex min-w-0 flex-1 items-center gap-(--nav-row-gap) px-(--nav-row-padding-x) text-left font-medium",
         height,

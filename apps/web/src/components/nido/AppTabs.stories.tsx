@@ -113,7 +113,7 @@ function StatefulTabs({
 
   const row = (
     <div
-      className={`border-divider bg-chrome flex h-10 border ${narrow ? "w-[320px]" : "w-[680px]"}`}
+      className={`border-divider bg-chrome flex h-10 border-b ${narrow ? "w-[320px]" : "w-[680px]"}`}
     >
       <AppTabs
         tabs={tabs}
@@ -346,7 +346,9 @@ export const NarrowKeepsShownTabInView: Story = {
         const list = canvas.getByRole("tablist", { name: "Open tabs" }).getBoundingClientRect();
         const tab = canvas.getByRole("tab", { name }).parentElement!.getBoundingClientRect();
         expect(tab.width).toBeGreaterThan(list.width);
-        expect(Math.abs(tab.left - list.left)).toBeLessThan(1);
+        // A tab wider than the row starts just after its left curve, which takes up to 7 px.
+        expect(tab.left - list.left).toBeGreaterThanOrEqual(0);
+        expect(tab.left - list.left).toBeLessThan(8);
       });
     }
   },

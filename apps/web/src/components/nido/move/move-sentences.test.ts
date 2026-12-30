@@ -12,7 +12,11 @@ import {
   requestError,
 } from "./move-sentences";
 
-const paths = { from: "resources/notes.txt", to: "resources/meeting-notes.txt" };
+const paths = {
+  from: "resources/notes.txt",
+  to: "resources/meeting-notes.txt",
+  nestName: "Personal",
+};
 const sentence = (code: string, rename: boolean, path = paths.from) =>
   conflictError(
     { code, message: "Unable to move `a:b`: the disk is full.", path },
@@ -22,13 +26,15 @@ const sentence = (code: string, rename: boolean, path = paths.from) =>
 describe("conflictError", () => {
   it("uses the same words for a taken name before and after review", () => {
     expect(sentence("target-exists", true)).toBe(
-      "A file or folder named `meeting-notes.txt` already exists at this location. Choose a different name.",
+      "An item named “meeting-notes.txt” already exists in `resources`. Choose a different name.",
     );
     expect(sentence("target-exists", false)).toBe(
-      "A file or folder named `meeting-notes.txt` already exists in the destination folder.",
+      "An item named “meeting-notes.txt” already exists in `resources`.",
     );
-    expect(sentence("source-not-found", true)).toBe("`notes.txt` was moved or deleted.");
-    expect(sentence("target-parent-missing", false)).toBe("`resources` not found.");
+    expect(sentence("source-not-found", true)).toBe("“notes.txt” couldn't be found here.");
+    expect(sentence("target-parent-missing", false)).toBe(
+      "The destination folder `resources` couldn't be found.",
+    );
   });
   it("names the reserved name or the protected folder", () => {
     const named = (name: string, ownName: boolean, rename: boolean) =>
@@ -36,11 +42,11 @@ describe("conflictError", () => {
         { code: "target-protected", message: "", path: paths.to, protectedName: { name, ownName } },
         { ...paths, rename },
       ).message;
-    expect(named(".git", true, true)).toBe("`.git` is a reserved name.");
-    expect(named(".Nido", true, false)).toBe("`.Nido` is a reserved name.");
-    expect(named(".git", false, false)).toBe("Items can't be moved into `.git`.");
-    expect(sentence("source-protected", true)).toBe("Items in `.nido` or `.git` can't be renamed.");
-    expect(sentence("source-protected", false)).toBe("Items in `.nido` or `.git` can't be moved.");
+    expect(named(".git", true, true)).toBe("“.git” is a reserved name.");
+    expect(named(".Nido", true, false)).toBe("“.Nido” is a reserved name.");
+    expect(named(".git", false, false)).toBe("You can't move items into “.git”.");
+    expect(sentence("source-protected", true)).toBe("Items in “.nido” or “.git” can't be renamed.");
+    expect(sentence("source-protected", false)).toBe("Items in “.nido” or “.git” can't be moved.");
   });
   it("distinguishes moving a folder into itself from replacing its parent", () => {
     const conflict = {
@@ -48,12 +54,14 @@ describe("conflictError", () => {
       path: "docs/a",
       message: "Transfer source cannot be the item it replaces, or inside it",
     };
-    expect(conflictError(conflict, { from: "docs", to: "docs/a", rename: false }).message).toBe(
-      "A folder can't be moved into itself.",
-    );
-    expect(conflictError(conflict, { from: "docs/a", to: "docs", rename: false }).message).toBe(
-      conflict.message + ".",
-    );
+    expect(
+      conflictError(conflict, { from: "docs", to: "docs/a", rename: false, nestName: "Personal" })
+        .message,
+    ).toBe("A folder can't be moved into itself.");
+    expect(
+      conflictError(conflict, { from: "docs/a", to: "docs", rename: false, nestName: "Personal" })
+        .message,
+    ).toBe(conflict.message + ".");
   });
   it("shows only Core's reason for other conflicts", () => {
     expect(sentence("source-symlink", false)).toBe("The disk is full.");
@@ -75,7 +83,31 @@ describe("a request or run that failed", () => {
     expect(requestError(gone, true)?.message).toBe("The rename took too long to start. Try again.");
     expect(requestError(running, true)?.message).toBe("Another move is running in this Nest.");
     expect(requestError(new Error("Disk full."), true)?.message).toBe("Disk full.");
-    expect(failedError({ code: "EACCES" }).message).toBe("EACCES.");
+    expect(failedError({ code: "EACCES" }, true).message).toBe("The item couldn't be renamed.");
+    expect(failedError({ code: "internal-error" }, false).message).toBe(
+      "The move couldn't be completed.",
+    );
+  });
+
+  it("suggests retrying the rename when paths change and keeps the original message for moves", () => {
+    const changed = {
+      code: "move-paths-changed",
+      message: "The item or its destination may have changed. Start the move again.",
+    };
+    const refused = new ApiError("conflict", 409, changed, "");
+    const again = "The item or its location may have changed. Try renaming it again.";
+    expect(failedError(changed, true).message).toBe(again);
+    expect(requestError(refused, true)?.message).toBe(again);
+    expect(requestError(refused, false)?.message).toBe(changed.message);
+  });
+
+  it("distinguishes a missing original item from a failed lookup by ID", () => {
+    const gone = (status: number, message: string) =>
+      requestError(new ApiError("conflict", status, { code: "item-gone", message }, ""), true);
+    expect(gone(409, "The original item is no longer here. Refresh the list.")?.message).toBe(
+      "The original item is no longer here. Refresh the list.",
+    );
+    expect(gone(404, "This item couldn't be found.")?.message).toBe("This item couldn't be found.");
   });
 
   it("says move for a move", () => {
@@ -102,8 +134,12 @@ describe("one message per cause", () => {
   });
   it("reports one edit even if the moved file has links to update", () => {
     expect(
-      previewError(preview(link(from, "links-changed"), source("source-changed")), false)?.message,
-    ).toBe("`trip` has changed on disk. Try again.");
+      previewError(
+        preview(link(from, "links-changed"), source("source-changed")),
+        false,
+        "Personal",
+      )?.message,
+    ).toBe("“trip” has changed on disk. Try again.");
   });
   it("reports a missing source once and keeps unrelated link failures", () => {
     const answer = preview(
@@ -114,12 +150,12 @@ describe("one message per cause", () => {
       link("docs/trip/b.md"),
       link("docs/trips/a.md"),
     );
-    expect(previewError(answer, true)?.message).toBe(
-      "`trip` was moved or deleted.\n`docs/trips/a.md` was moved or deleted. Try again.",
+    expect(previewError(answer, true, "Personal")?.message).toBe(
+      "“trip” couldn't be found here.\n`docs/trips/a.md` couldn't be found. Try again.",
     );
   });
   it("keeps link errors when the source has no error", () => {
-    expect(previewError(preview(link("docs/trip/a.md")), false)?.message).toContain(
+    expect(previewError(preview(link("docs/trip/a.md")), false, "Personal")?.message).toContain(
       "`docs/trip/a.md`",
     );
   });
@@ -131,7 +167,26 @@ describe("one message per cause", () => {
       }),
       to: "docs/new",
     };
-    expect(previewError(answer, true)?.message).toBe("You don't have permission to change `docs`.");
+    expect(previewError(answer, true, "Personal")?.message).toBe(
+      "You don't have permission to change `docs`.",
+    );
+  });
+});
+
+describe("an interrupted move or rename", () => {
+  const stopped = (to: string, recovery: "rolled-back" | "required") =>
+    previewError(
+      { id: "a", from: "docs/a", to, state: "interrupted", recovery, message: "The disk is full." },
+      false,
+      "Personal",
+    )?.message;
+  it("says it was undone, or that it didn't finish", () => {
+    expect(stopped("work/a", "rolled-back")).toBe("The disk is full. The move was undone.");
+    expect(stopped("docs/b", "rolled-back")).toBe("The disk is full. The rename was undone.");
+    expect(stopped("work/a", "required")).toBe("The move from `docs/a` to `work/a` didn't finish.");
+    expect(stopped("docs/b", "required")).toBe(
+      "The rename from `docs/a` to `docs/b` didn't finish.",
+    );
   });
 });
 
@@ -148,7 +203,7 @@ describe("a preview that's out of date", () => {
         path: "trip.md",
         message: "Unable to move: the plan is incomplete.",
       },
-      { from, to, rename },
+      { from, to, rename, nestName: "Personal" },
     );
   it.each(["target-parent-missing", "target-nest"] as const)(
     "names the Nest when %s is about its top folder",
@@ -156,21 +211,21 @@ describe("a preview that's out of date", () => {
       expect(
         conflictError(
           { code: "stale-target", message: "The plan is incomplete.", path: "photos", reason },
-          { from: "docs/photos", to: "photos", rename: false },
+          { from: "docs/photos", to: "photos", rename: false, nestName: "Personal" },
         ).message,
-      ).toBe("This Nest has changed on disk. Try again.");
+      ).toBe("The Nest's top folder couldn't be verified. Try again.");
     },
   );
   it.each([
-    ["source-changed", "`photos` has changed on disk. Try again."],
-    ["source-missing", "`photos` was moved or deleted."],
-    ["source-unreadable", "Unable to read `photos`."],
+    ["source-changed", "“photos” has changed on disk. Try again."],
+    ["source-missing", "“photos” couldn't be found here."],
+    ["source-unreadable", "“photos” couldn’t be read."],
     ["source-read-only", "You don't have permission to change `docs`."],
-    ["target-parent-missing", "`archive` not found."],
+    ["target-parent-missing", "The destination folder `archive` couldn't be found."],
     ["target-read-only", "You don't have permission to change `archive`."],
     ["target-nest", "`archive` isn't in this Nest."],
     ["links-changed", "`trip.md` has changed on disk. Try again."],
-    ["links-missing", "`trip.md` was moved or deleted. Try again."],
+    ["links-missing", "`trip.md` couldn't be found. Try again."],
     ["plan-incomplete", "The plan is incomplete."],
     ["approval-mismatch", "The plan is incomplete."],
   ])("explains %s for moves and renames", (reason, detail) => {
@@ -178,10 +233,10 @@ describe("a preview that's out of date", () => {
   });
   it("names the destination and distinguishes moves from renames", () => {
     expect(error("target-taken").message).toBe(
-      "A file or folder named `photos` already exists in the destination folder.",
+      "An item named “photos” already exists in `archive`.",
     );
     expect(error("target-taken", true, "draft.md", "plan.md").message).toBe(
-      "A file or folder named `plan.md` already exists at this location. Choose a different name.",
+      "An item named “plan.md” already exists in Personal. Choose a different name.",
     );
     for (const reason of ["source-read-only", "target-read-only"])
       expect(error(reason, true, "draft.md", "plan.md").message).toBe(
@@ -206,7 +261,7 @@ describe("the toast and the Name field", () => {
       "Moved `resources/notes.txt` to `archive/notes.txt`",
     );
     expect(renamed("resources/notes.txt", "resources/meeting-notes.txt")).toBe(
-      "Renamed `notes.txt` to `meeting-notes.txt`",
+      "Renamed “notes.txt” to “meeting-notes.txt”",
     );
   });
 

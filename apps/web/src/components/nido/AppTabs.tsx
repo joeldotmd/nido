@@ -55,9 +55,28 @@ const tabListName = (position: PanelPosition) =>
 function scrollIntoList(list: HTMLElement, tab: HTMLElement) {
   const listBox = list.getBoundingClientRect();
   const tabBox = tab.getBoundingClientRect();
-  if (tabBox.left < listBox.left || tabBox.width > listBox.width) {
-    list.scrollLeft -= listBox.left - tabBox.left;
-  } else if (tabBox.right > listBox.right) list.scrollLeft += tabBox.right - listBox.right;
+  // The list’s side padding matches the width of each curve. Include both curves when scrolling the
+  // tab into view.
+  const curve = Number.parseFloat(getComputedStyle(list).paddingLeft) || 0;
+  const left = tabBox.left - curve;
+  const right = tabBox.right + curve;
+  if (left < listBox.left || right - left > listBox.width) {
+    list.scrollLeft -= listBox.left - left;
+  } else if (right > listBox.right) list.scrollLeft += right - listBox.right;
+}
+
+/**
+ * The shape behind the active tab’s name covers the divider so the tab meets the page. On other
+ * tabs it stops above the divider and appears only on hover or keyboard focus.
+ */
+function JoinedShape({ shown }: { shown: boolean }) {
+  return (
+    <span
+      aria-hidden
+      data-joined-shape={shown ? "shown" : "hover"}
+      className="nido-joined-tab rounded-t-tab-joined pointer-events-none absolute inset-x-[calc(-1*var(--tab-border-width))] -z-10"
+    />
+  );
 }
 
 /**
@@ -242,7 +261,12 @@ export function AppTabs({
     <>
       <div
         ref={listRef}
-        className="flex min-w-0 flex-1 items-center gap-(--tab-list-gap) self-stretch overflow-x-auto"
+        // Extend the list by 1 px so the active tab can cover the divider. A scrollbar would
+        // separate the tab from the page, so hide it and let the wheel scroll the row sideways.
+        className="-mb-(--panel-edge-width) flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-(--tab-list-gap) self-stretch overflow-x-auto overflow-y-hidden px-(--tab-joined-curve) pt-(--tab-joined-gap) pb-(--panel-edge-width)"
+        onWheel={(event) => {
+          if (event.deltaX === 0) event.currentTarget.scrollLeft += event.deltaY;
+        }}
         role="tablist"
         aria-label={tabListName(position)}
       >
@@ -266,12 +290,11 @@ export function AppTabs({
                 onAuxClick={(event) => handleAuxClick(event, tab)}
                 data-nido-part="tab"
                 className={cn(
-                  "nido-motion-fast nido-ui-navigation nido-focus-row group/tab rounded-tab relative flex h-(--tab-height) max-w-(--tab-max-width) min-w-(--tab-min-width) items-center border-(length:--tab-border-width) border-transparent text-(length:--control-text-sm) transition-colors",
-                  selected
-                    ? "bg-canvas text-foreground border-divider"
-                    : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
+                  "nido-motion-fast nido-ui-navigation nido-focus-row group/tab rounded-tab relative isolate flex h-(--tab-height) max-w-(--tab-max-width) min-w-(--tab-min-width) items-center border-(length:--tab-border-width) border-transparent text-(length:--control-text-sm) transition-colors",
+                  selected ? "text-foreground z-10" : "text-muted-foreground hover:text-foreground",
                 )}
               >
+                <JoinedShape shown={selected} />
                 <button
                   ref={(node) => {
                     if (node) tabRefs.current.set(tab.key, node);
@@ -287,12 +310,14 @@ export function AppTabs({
                   onClick={() => onTabChange(tab)}
                   onKeyDown={(event) => handleKeyDown(event, index)}
                   className={cn(
+                    // Extend the button’s click area to the top and bottom of the tab shape.
+                    "after:absolute after:inset-x-0 after:-inset-y-(--tab-joined-reach) after:content-['']",
                     "rounded-tab flex h-full min-w-0 flex-1 items-center gap-(--tab-gap) pl-(--tab-padding-x) text-left",
                     closeOnHover && "[@media(hover:none)]:pr-(--tab-padding-x)",
                   )}
                 >
                   {tab.icon ? (
-                    <UiIcon icon={tab.icon} active={selected} size="text" />
+                    <UiIcon icon={tab.icon} active={selected} size="file" />
                   ) : (
                     <ItemIcon
                       kind={tab.kind}

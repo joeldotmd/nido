@@ -1,3 +1,4 @@
+import { RecordedSenderSchema } from "./change-sender.js";
 import { join, posix } from "node:path";
 import { z } from "zod";
 import { writeTextAtomic } from "../filesystem/atomic-write.js";
@@ -19,6 +20,7 @@ export const RestoreRecordSchema = z.object({
   id: IdSchema,
   principal: z.literal("local-owner"),
   authority: TransferAuthoritySchema,
+  sender: RecordedSenderSchema,
   /** The trash entry it came from. */
   entryId: IdSchema,
   /** Where it is now, Nest-relative. */

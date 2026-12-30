@@ -5,12 +5,14 @@ import {
   attachmentKind,
   AttachmentUploadQuerySchema,
   NewThreadBodySchema,
+  SendNowBodySchema,
   type Attachment,
   type ChatsEvent,
   type NewThreadBody,
   type SpeechAnswer,
   type ThreadHead,
 } from "@nido/chats/contract";
+import type { PageFieldsAnswer } from "@nido/core/fields-contract";
 import { replayEvents } from "@nido/chats/testing/replay";
 import { bypass, http, HttpResponse, passthrough, type HttpResponseResolver } from "msw";
 import {
@@ -27,6 +29,7 @@ import {
   followDemoChat,
   retryDemoTurn,
   sendDemoMessage,
+  sendDemoMessageNow,
   startDemoChat,
   startedDemoChat,
   startedDemoChats,
@@ -293,6 +296,22 @@ export const demoHandlers = [
       return document;
     }),
   ),
+  // No demo page has properties.
+  http.get(
+    "/v1/nests/:nestId/items/fields",
+    nestAnswer((url): PageFieldsAnswer | undefined => {
+      const document = demoAnswers.documents[pathOf(url)];
+      return (
+        document && {
+          revision: document.revision,
+          fields: [],
+          collection: null,
+          issues: [],
+          cut: false,
+        }
+      );
+    }),
+  ),
   http.get(
     "/v1/nests/:nestId/items/captions",
     nestAnswer((url) => demoAnswers.captions[pathOf(url)]),
@@ -405,7 +424,14 @@ export const demoHandlers = [
   ),
   http.get(
     "/v1/nests/:nestId/chats/threads/:id/timeline",
-    demoChat(() => ({ items: [], turns: [], requests: [], hasMore: false, seq: 0 })),
+    demoChat(() => ({
+      items: [],
+      turns: [],
+      requests: [],
+      hasMore: false,
+      seq: 0,
+      start: "00000000-0000-4000-9000-000000000001",
+    })),
   ),
   http.get("/v1/nests/:nestId/chats/events", replayChats),
   // Each message gets the demo's one recorded reply (`demo-chat-replies.ts`).
@@ -420,6 +446,22 @@ export const demoHandlers = [
   }),
   http.get("/v1/nests/:nestId/chats/threads/:id/queue/:key", demoWaiting(demoWaitingText)),
   http.delete("/v1/nests/:nestId/chats/threads/:id/queue/:key", demoWaiting(takeBackDemoMessage)),
+  http.post(
+    "/v1/nests/:nestId/chats/threads/:id/queue/:key/send-now",
+    async ({ params, request }) => {
+      if (params.nestId !== demoAnswers.nest.id) return notFound("nest-not-found");
+      const { id, key } = params;
+      const body = SendNowBodySchema.safeParse(await bodyOf(request));
+      if (!body.success) return invalidRequest();
+      const answer =
+        typeof id === "string" && typeof key === "string"
+          ? sendDemoMessageNow(id, key, body.data.turnId)
+          : null;
+      if (answer) return HttpResponse.json(answer);
+      const error = { code: "message-not-waiting", message: "Message not found." };
+      return HttpResponse.json({ error }, { status: 409 });
+    },
+  ),
   http.post(
     "/v1/nests/:nestId/chats/threads/:id/turns/:turnId/retry",
     async ({ request, params }) => {

@@ -1,6 +1,7 @@
 import { join, posix, resolve } from "node:path";
 import { isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import { limiter } from "../utils/limiter.js";
 import {
   classifyCatalogEntries,
   readNestCatalog,
@@ -8,7 +9,6 @@ import {
   type CatalogItemsOptions,
   type ClassifiedEntry,
 } from "./catalog-items.js";
-import { limiter } from "./catalog-parallel-read.js";
 import type { CatalogEntry, CatalogEntryKind } from "./catalog-types.js";
 import type { NameSearchResult, SortOrder } from "./content-contract.js";
 import { compareNames, DEFAULT_SORT_ORDER, sortItems } from "./item-sort.js";

@@ -805,14 +805,14 @@ describe("time in trash", () => {
     expect(SETTING_TEXT["trash.retention"]).toEqual({
       title: "Time in trash",
       description:
-        "Choose how long items stay in the trash before they're deleted permanently. Applies to items already in the trash.",
+        "Choose how long items stay in the trash before they're permanently deleted. This also applies to items already in the trash.",
     });
     expect(TRASH_RETENTION_CHOICES.map(({ label }) => label)).toEqual([
       "7 days",
       "30 days",
       "90 days",
       "1 year",
-      "Never",
+      "Never delete automatically",
       "Custom",
     ]);
     expect(TRASH_RETENTION_UNIT_CHOICES.map(({ label }) => label)).toEqual([
@@ -821,7 +821,10 @@ describe("time in trash", () => {
       "Weeks",
       "Months",
     ]);
-    expect(CUSTOM_RETENTION_TEXT).toEqual({ amount: "Custom time", unit: "Unit" });
+    expect(CUSTOM_RETENTION_TEXT).toEqual({
+      amount: "Time in trash",
+      unit: "Unit of time in trash",
+    });
   });
 
   test("refuses the custom amounts the schema refuses, and says why", () => {

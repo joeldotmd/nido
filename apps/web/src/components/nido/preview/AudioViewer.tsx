@@ -321,7 +321,9 @@ function WaveformTrack({ peaks }: { peaks: readonly number[] | null }) {
               y={(size.height - height) / 2}
               width={BAR_WIDTH}
               height={height}
-              rx={BAR_WIDTH / 2}
+              // Without `ry`, SVG uses `rx` for both axes and turns tall bars into ovals. Limit the
+              // vertical radius to half the bar’s width.
+              style={{ rx: "var(--shape-round)", ry: BAR_WIDTH / 2 }}
               fill="currentColor"
             />
           );

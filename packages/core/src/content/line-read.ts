@@ -1,7 +1,8 @@
 import { posix } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
-import { openNestFile } from "./file-bytes.js";
+import { openNestFile, type OpenedFile } from "./file-bytes.js";
 import { resolveContentPath } from "./inspect.js";
+import { ContentReadError } from "./read.js";
 
 const CHUNK_BYTES = 65_536;
 const NEWLINE = 0x0a;
@@ -45,6 +46,13 @@ export class LinePastEndError extends Error {
     super(`Unable to read line ${startLine} of \`${path}\`. The line count is ${totalLines}.`);
     this.name = "LinePastEndError";
     this.totalLines = totalLines;
+  }
+}
+
+export class FolderWithoutPageError extends ContentReadError {
+  constructor(path: string) {
+    super(`The folder \`${path}\` has no page.`, "it has no page");
+    this.name = "FolderWithoutPageError";
   }
 }
 
@@ -166,6 +174,16 @@ async function fileToRead(rootPath: string, inputPath: string): Promise<string> 
   return (await kindAt(pagePath)) === "file" ? pagePath : relativePath;
 }
 
+async function openFile(rootPath: string, path: string): Promise<OpenedFile> {
+  try {
+    return await openNestFile(rootPath, path);
+  } catch (error) {
+    if (!(error instanceof ContentReadError)) throw error;
+    const entry = await nodeFileSystem.stat(resolveContentPath(rootPath, path).absolutePath);
+    throw entry?.kind === "directory" ? new FolderWithoutPageError(path) : error;
+  }
+}
+
 /**
  * Read an inclusive line range, including page properties. Even a short range requires
  * scanning the rest of the file to count lines and detect binary content.
@@ -187,7 +205,7 @@ export async function readLines(
   }
 
   const path = await fileToRead(rootPath, inputPath);
-  const file = await openNestFile(rootPath, path);
+  const file = await openFile(rootPath, path);
   const lines = new LineCollector(options);
   try {
     const decoder = new TextDecoder("utf-8", { fatal: true });

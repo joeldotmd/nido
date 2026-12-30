@@ -43,7 +43,7 @@ describe("saveSettings", () => {
     });
     await expect(saveSettings({ "appearance.theme": "nido-dark" })).rejects.toThrow(
       new SettingsSaveError(
-        "Missing comma on line 3, column 1. Fix settings.json first; nothing was changed.",
+        "Missing comma on line 3, column 1. Fix “settings.json” first. Nothing was changed.",
       ),
     );
   });
@@ -51,19 +51,19 @@ describe("saveSettings", () => {
   it("says the API can't be reached when the request fails or the proxy has no API", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
     await expect(saveSettings({ "appearance.theme": "nido-dark" })).rejects.toThrow(
-      "Unable to connect to the server. Nothing was saved.",
+      "The server couldn’t be reached. Your change may not have been saved.",
     );
     vi.restoreAllMocks();
     respond(502);
     await expect(saveSettings({ "appearance.theme": "nido-dark" })).rejects.toThrow(
-      "Unable to connect to the server. Nothing was saved.",
+      "The server couldn’t be reached. Your change may not have been saved.",
     );
   });
 
   it("names the status when the API refuses without a message", async () => {
     respond(415, { error: { code: "invalid-request" } });
     await expect(saveSettings({ "appearance.theme": "nido-dark" })).rejects.toThrow(
-      "The Nido API refused the change (HTTP 415). Nothing was saved.",
+      "The server refused the change.",
     );
   });
 });

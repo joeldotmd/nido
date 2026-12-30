@@ -11,6 +11,8 @@ export type RequestSender =
 
 declare module "fastify" {
   interface FastifyRequest {
+    /** Set before signing a browser out, so the answer can still clear its cookie. */
+    keepAnswerOpen: boolean;
     sender: RequestSender | null;
   }
 }
@@ -54,8 +56,8 @@ async function findSender(
   return "not-signed-in";
 }
 
-/** Closes responses when their session ends or their key changes. Leaves `asker` open. */
-export type EndSignedOut = (asker?: FastifyReply) => Promise<void>;
+/** Closes responses when their session ends or their key changes, except those kept open. */
+export type EndSignedOut = () => Promise<void>;
 
 const CHECK_OPEN_ANSWERS_MS = 30_000;
 
@@ -66,18 +68,17 @@ export function requireSender(
   access: Access,
   checkEveryMs = CHECK_OPEN_ANSWERS_MS,
 ): EndSignedOut {
-  const open = new Map<ServerResponse, Pass>();
-  const endSignedOut: EndSignedOut = async (asker) => {
+  const open = new Map<ServerResponse, { pass: Pass; request: FastifyRequest }>();
+  const endSignedOut: EndSignedOut = async () => {
     if (open.size === 0) return;
     // A browser that signs in while we wait may be missing from the IDs.
     // Reading open afterward could cut off its first request.
     const opened = [...open];
     const signedIn = await access.signedInIds();
-    for (const [response, pass] of opened) {
-      if (response === asker?.raw) continue;
+    for (const [response, { pass, request }] of opened) {
       const valid =
         "key" in pass ? await access.isProgramKey(pass.key) : signedIn.has(pass.session);
-      if (!valid) response.destroy();
+      if (!valid && !request.keepAnswerOpen) response.destroy();
     }
   };
   // Live updates can continue without another request to check the session or key.
@@ -86,6 +87,7 @@ export function requireSender(
   app.addHook("onClose", async () => clearInterval(timer));
 
   app.decorateRequest("sender", null);
+  app.decorateRequest("keepAnswerOpen", false);
   app.addHook("onRequest", async (request, reply) => {
     const { action } = request.routeOptions.config;
     // The static file wildcard also matches unknown API paths. Keep those behind sign-in.
@@ -96,7 +98,7 @@ export function requireSender(
       request.sender = found.sender;
       // If the client disconnected during the check, we may have missed the only `close` event.
       if (!reply.raw.closed && !reply.raw.destroyed) {
-        open.set(reply.raw, found.pass);
+        open.set(reply.raw, { pass: found.pass, request });
         reply.raw.once("close", () => open.delete(reply.raw));
       }
       return;

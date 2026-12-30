@@ -91,6 +91,7 @@ function show(
       <StoryRouter address="/">
         <WorkspaceContext value={storyWorkspace}>
           <CollectionTable
+            id={null}
             path="tasks"
             run={readNow(runOf(structuredClone(shown), fields, names))}
             scrollRef={scrollRef}
@@ -127,7 +128,13 @@ function fileHas(now: CollectionItem) {
   server.use(
     http.get("*/v1/nests/:nestId/items/fields", ({ request }) => {
       read.push(new URL(request.url).searchParams.get("path"));
-      return HttpResponse.json({ revision: "r1", fields: now.fields, issues: [], cut: false });
+      return HttpResponse.json({
+        revision: "r1",
+        fields: now.fields,
+        collection: null,
+        issues: [],
+        cut: false,
+      });
     }),
   );
   return read;
@@ -316,6 +323,7 @@ describe("CollectionTable", () => {
       expect(sent).toEqual([
         {
           path: "tasks/plan-the-garden",
+          seen: "demo.0",
           revision: "r1",
           name: "Notes",
           value: "Roses by the fence",
@@ -358,7 +366,13 @@ describe("CollectionTable", () => {
     server.use(
       http.get("*/v1/nests/:nestId/items/fields", () => {
         const { fields } = item("Plan the garden", { Notes: { kind: "text", text: notes } });
-        return HttpResponse.json({ revision: notes, fields, issues: [], cut: false });
+        return HttpResponse.json({
+          revision: notes,
+          fields,
+          collection: null,
+          issues: [],
+          cut: false,
+        });
       }),
       http.post<never, { value: string }>(
         "*/v1/nests/:nestId/items/fields/value",
@@ -525,7 +539,7 @@ describe("CollectionTable", () => {
       http.post("*/v1/nests/:nestId/items/fields/value", async () => {
         await waits;
         return HttpResponse.json(
-          { status: "read-only", paths: [] },
+          { status: "read-only", paths: ["tasks/plan-the-garden/page.md"] },
           { status: 409, ...movesSoFar() },
         );
       }),
@@ -610,7 +624,13 @@ describe("CollectionTable", () => {
       http.get("*/v1/nests/:nestId/items/fields", () => {
         reads += 1;
         if (reads === 1) refreshAfterMove(client, storyWorkspace.nest.id);
-        return HttpResponse.json({ revision: "r1", fields: GARDEN.fields, issues: [], cut: false });
+        return HttpResponse.json({
+          revision: "r1",
+          fields: GARDEN.fields,
+          collection: null,
+          issues: [],
+          cut: false,
+        });
       }),
     );
     await userEvent.click(await screen.findByRole("checkbox", { name: "Booked" }));
@@ -625,7 +645,7 @@ describe("CollectionTable", () => {
       http.post("*/v1/nests/:nestId/items/fields/value", async () => {
         await new Promise<void>((resolve) => refusals.push(resolve));
         return HttpResponse.json(
-          { status: "read-only", paths: [] },
+          { status: "read-only", paths: ["tasks/plan-the-garden/page.md"] },
           { status: 409, ...movesSoFar() },
         );
       }),

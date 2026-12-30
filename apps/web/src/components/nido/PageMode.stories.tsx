@@ -29,7 +29,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A demo Nest page in Tiptap, under its title: a Nido page's `title:`, or one made from its name. Where Nido can change the page's files, the title is a field: Enter saves it and moves to the text, Escape puts it back, clicking away saves it, and a taken name says why under it. These stories can't change files, so their title is a heading, except where a story says otherwise. A plain Markdown file has no title and starts with its own text, its name being in the tab and the breadcrumb. Paragraphs, headings, lists, quotes, code, and callouts' titles and bodies can be typed in and save themselves (the demo stores nothing); a callout's label opens a menu of its kinds. Code shows in plain DOM blocks (`CodeView`), colored as a chat reply's code is once its grammar, or Shiki, loads. A colon fence named after a callout kind (`:::{note}`) is a callout; any other name shows as a plain block with its name as the label. HTML, footnotes, fences whose body is code or data and fences left open show as their source, typed in as plain text under a label naming their kind. Metadata that can't be read gets a notice above the body. Links to items open them, and broken links say why. A page above the `pages.warnAboveBlocks` setting first offers Open anyway or Open in Source mode. These stories also cover PageEditor, which draws the page.",
+          "Try editing a page in Tiptap. Most stories show a fixed heading. In an editable title, Enter saves and Escape restores the old title. The demo doesn’t write to disk. The stories also show plain Markdown, callouts, code, links, metadata errors, and large pages.",
       },
       story: { inline: false, height: "40rem" },
     },
@@ -216,6 +216,7 @@ export const TitleNameReserved: Story = {
               code: "reserved-name",
               message:
                 "Unable to rename `resources/manual-page`: `con` is a reserved name on Windows",
+              folderName: "con",
             },
           },
           { status: 400 },
@@ -229,7 +230,7 @@ export const TitleNameReserved: Story = {
     await userEvent.clear(title);
     await userEvent.type(title, "CON{Enter}");
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "This name is reserved on Windows. Try a different title.",
+      "“con” is a reserved name on Windows. Try a different title.",
     );
     await expect(title).toHaveValue("CON");
   },
@@ -291,7 +292,7 @@ export const Failing: Story = {
   parameters: { demoState: "error" },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unknown error.",
+      "The page couldn't be loaded.",
     );
   },
 };

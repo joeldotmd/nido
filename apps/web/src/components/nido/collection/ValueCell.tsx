@@ -1,21 +1,32 @@
 import type { FieldValue, PageField } from "@nido/core/fields-contract";
 import { Checkbox, toast } from "@nido/ui";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ViewItem } from "@/api/collection-queries";
-import { ChoiceChip } from "./ChoiceChip";
+import { cn } from "@/lib/utils";
+import { ChoiceCell } from "./ChoiceCell";
 import { EditableCell } from "./EditableCell";
-import { canBeTyped, fieldText, isTooLarge, readFieldText, typedText } from "./field-text";
+import { canBeEdited, fieldText, isTooLarge, typedText } from "./field-text";
+import type { PropertyOwner } from "./use-property-changes";
 import { useItemSaves } from "./use-item-saves";
+import { placeOf } from "./use-page-turns";
+import { useTypedSave } from "./use-typed-save";
 
 /** A property's value in a row: choices as chips, a checkbox, and anything else as text to edit. */
-export function ValueCell({ item, field }: { item: ViewItem; field: PageField }) {
+export function ValueCell({
+  item,
+  field,
+  owner,
+}: {
+  item: ViewItem;
+  field: PageField;
+  /** The page whose file defines the property. */
+  owner: PropertyOwner;
+}) {
   const { name, definition, value } = field;
-  const { saveValue } = useItemSaves(item);
+  const { saveValue } = useItemSaves(placeOf(item));
   const type = definition?.type ?? null;
   const property = { name, type, shown: value };
-  // Check the save against the value when the cell opened. Once it was changed elsewhere, check the
-  // retry against the latest displayed value.
-  const startedFrom = useRef<FieldValue | null>(null);
+  const typed = useTypedSave({ name, type, value }, saveValue);
 
   if (isTooLarge(item.cut, field)) {
     return (
@@ -33,21 +44,19 @@ export function ValueCell({ item, field }: { item: ViewItem; field: PageField })
       />
     );
   }
-  if (type === "status" || type === "single-choice" || type === "multi-choice") {
-    if (value.kind === "written")
-      return <span className="block truncate px-2.5">{fieldText(value)}</span>;
-    const choices =
-      value.kind === "choice" ? [value.choice] : value.kind === "choices" ? value.choices : [];
-    return (
-      <span className="flex items-center gap-1 overflow-hidden px-2.5">
-        {choices.map((choice) => (
-          <ChoiceChip key={choice} name={choice} definition={definition} />
-        ))}
-      </span>
-    );
-  }
-  if (!canBeTyped(type, value)) {
+  if (!canBeEdited(type, value)) {
     return <span className="block truncate px-2.5">{fieldText(value)}</span>;
+  }
+  if (definition && (type === "status" || type === "single-choice" || type === "multi-choice")) {
+    return (
+      <ChoiceCell
+        item={item}
+        definition={definition}
+        value={value}
+        owner={owner}
+        onSave={(picked) => saveValue(property, picked)}
+      />
+    );
   }
   // A date input holds only a date, so a value that isn't one is changed as text.
   const isDate = type === "date" && value.kind !== "written";
@@ -60,18 +69,7 @@ export function ValueCell({ item, field }: { item: ViewItem; field: PageField })
         fieldText(isDate && text !== "" ? { kind: "date", date: text } : shownAs(text, value))
       }
       type={isDate ? "date" : "text"}
-      onOpen={() => {
-        startedFrom.current = value;
-      }}
-      onSave={(typed) => {
-        const read = readFieldText(type, typed, value);
-        if ("problem" in read) return read;
-        const shown = startedFrom.current ?? value;
-        return saveValue({ ...property, shown }, read.value).then((result) => {
-          if (!result.saved && result.changedElsewhere) startedFrom.current = null;
-          return result;
-        });
-      }}
+      {...typed}
     />
   );
 }
@@ -80,13 +78,18 @@ export function ValueCell({ item, field }: { item: ViewItem; field: PageField })
 const shownAs = (text: string, saved: FieldValue): FieldValue =>
   text === typedText(saved) ? saved : { kind: "text", text };
 
-function CheckboxCell({
+export function CheckboxCell({
   label,
   checked,
+  className = "px-2.5",
+  startFocused = false,
   onSave,
 }: {
   label: string;
   checked: boolean;
+  className?: string;
+  /** Takes the focus as it appears. */
+  startFocused?: boolean;
   onSave(checked: boolean): ReturnType<ReturnType<typeof useItemSaves>["saveValue"]>;
 }) {
   // What was sent, shown until the saved value changes from what it was.
@@ -94,9 +97,15 @@ function CheckboxCell({
   // Clear the pending checkbox state when the saved value changes so a later change back is
   // visible.
   if (sent && sent.from !== checked) setSent(null);
+  const box = useRef<HTMLButtonElement>(null);
+  const takesFocus = useRef(startFocused);
+  useEffect(() => {
+    if (takesFocus.current) box.current?.focus();
+  }, []);
   return (
-    <span className="flex px-2.5">
+    <span className={cn("flex", className)}>
       <Checkbox
+        ref={box}
         aria-label={label}
         checked={sent?.from === checked ? !checked : checked}
         onCheckedChange={(next) => {

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { chatsStatePlaces, type ChatsStatePlaces } from "@nido/core";
@@ -21,6 +21,7 @@ import {
   type SendMessageAnswer,
   type SendMessageBody,
   type StepAnswer,
+  type SendNowBody,
   type StopAnswer,
   type ThreadHead,
   type ThreadState,
@@ -36,19 +37,20 @@ import {
 } from "../agents/agent-options";
 import type { Chat } from "../engine/chat";
 import type { ChatsEngine } from "../engine/engine";
-import { ModeRefusedError, type EngineAgent } from "../engine/options";
+import { ModeRefusedError, type EngineAgent, type EngineLog } from "../engine/options";
 import { waitingMessages } from "../engine/queue";
 import { isOpenTurn, stateOf } from "../engine/recover";
 import type { ChatsHost } from "../host";
 import type { ChatIndex } from "../index/chat-index";
 import { openChatIndex } from "../index/open";
 import type { ChatListEntry, IndexedTranscript } from "../index/records";
+import { readEvents } from "../thread-state/events";
 import { readThreadState, writeThreadState } from "../thread-state/state";
-import { readSteps } from "../thread-state/steps";
+import { StepsFile, type StepRecord } from "../thread-state/steps";
 import type { Transcript } from "../transcript/format";
 import { oneLine } from "../transcript/markers";
 import { expandHome, transcriptFolder, transcriptPath } from "../transcript/place";
-import { indexedTranscript, readTranscript } from "../transcript/read";
+import { indexedTranscript, readTranscriptEnd, readTranscriptInPieces } from "../transcript/read";
 import { searchChat } from "./chat-search";
 import { ChatsRequestError } from "./request-error";
 import {
@@ -62,6 +64,7 @@ import {
 export type ChatThreadsOptions = {
   engine: ChatsEngine;
   host: Pick<ChatsHost, "nestFolder" | "stateFolder">;
+  log: EngineLog;
   /** Returns undefined for an unknown agent. */
   agent(agentId: string): Pick<EngineAgent, "startMode" | "riskyModes" | "modeWords"> | undefined;
 };
@@ -150,9 +153,16 @@ function shownModes(
  * chat opened in the engine on first use. Opening a chat can resume a saved agent session.
  */
 export class ChatThreads {
+  /** Event numbers repeat after a restart, so the number alone can't identify an event. */
+  readonly #start = randomUUID();
   readonly #places: ChatsStatePlaces;
   #indexes = new Map<string, Promise<ChatIndex>>();
   #chats = new Map<string, Promise<Chat>>();
+  /** Timeline and step requests share one index of step locations per chat. */
+  #stepsFiles = new Map<string, StepsFile>();
+  /** Chats we've already opened or shown since startup. */
+  #shown = new Set<string>();
+  #closed = false;
   /** Requests for the same chat ID wait for each other so only one creates the chat. */
   #making = new Map<string, Promise<NewThreadAnswer>>();
 
@@ -256,23 +266,66 @@ export class ChatThreads {
     return this.#head(nestId, this.#entry(index, id), await this.#opened(nestId, id));
   }
 
-  /** Opens the chat and returns timeline rows, newest first. */
+  /**
+   * Returns timeline rows newest first and schedules the agent to wake after the response.
+   * After a restart, the first window can return before we parse earlier turns.
+   */
   async timeline(nestId: string, id: string, query: TimelineQuery): Promise<TimelineWindow> {
-    const chat = await this.#open(nestId, id);
-    chat.wake();
-    const moment = chat.live();
+    const moment =
+      (await this.#newestTurns(nestId, id, query)) ?? (await this.#open(nestId, id)).live();
+    const window = await this.#window(nestId, id, moment, query);
+    setImmediate(() => {
+      if (this.#closed) return;
+      void this.#open(nestId, id).then(
+        (chat) => chat.wake(),
+        () => undefined,
+      );
+    });
+    return window;
+  }
+
+  /**
+   * Parses the newest turns for the first window after a restart. Returns null for requests
+   * with `before` or chats we've already shown. We also need to open the chat if there's
+   * no transcript, there are saved live events, or the last turn has no end marker.
+   */
+  async #newestTurns(
+    nestId: string,
+    id: string,
+    { before, limit }: TimelineQuery,
+  ): Promise<ChatMoment | null> {
+    const key = this.#key(nestId, id);
+    if (before !== undefined || this.#shown.has(key)) return null;
+    const text = await this.#transcriptText(nestId, this.#entry(await this.#index(nestId), id));
+    if (!text || (await readEvents(this.#places.thread(nestId, id))).length > 0) return null;
+    let transcript: Transcript;
+    try {
+      transcript = readTranscriptEnd(text, limit);
+    } catch {
+      // The full parse decides whether the transcript is readable.
+      return null;
+    }
+    if (transcript.turns.at(-1)?.record.endedAt === null) return null;
+    // Later requests wait for the full parse, which can reveal damage in earlier turns.
+    this.#shown.add(key);
+    return { transcript, events: [], seq: 0 };
+  }
+
+  async #window(
+    nestId: string,
+    id: string,
+    moment: ChatMoment,
+    query: TimelineQuery,
+  ): Promise<TimelineWindow> {
     const { turns } = windowTurns(moment, query);
-    const steps = await readSteps(
-      this.#places.thread(nestId, id),
-      new Set(turns.map(({ record }) => record.id)),
-    );
-    return timelineWindow(moment, steps, query);
+    const steps = await this.#steps(nestId, id, new Set(turns.map(({ record }) => record.id)));
+    return { ...timelineWindow(moment, steps, query), start: this.#start };
   }
 
   /** Returns the request and response for a step without starting the chat. */
   async step(nestId: string, id: string, stepId: string): Promise<StepAnswer> {
     this.#entry(await this.#index(nestId), id);
-    const steps = await readSteps(this.#places.thread(nestId, id), new Set([turnIdOf(stepId)]));
+    const steps = await this.#steps(nestId, id, new Set([turnIdOf(stepId)]));
     const step = steps.find((saved) => saved.id === stepId);
     if (!step) throw new ChatsRequestError("step-not-found", "Step not found.");
     return { step };
@@ -377,6 +430,17 @@ export class ChatThreads {
     return stillWaiting(chat, key, await chat.takeBack(key));
   }
 
+  async sendNow(
+    nestId: string,
+    id: string,
+    key: string,
+    { turnId }: SendNowBody,
+  ): Promise<StopAnswer> {
+    const answer = await (await this.#open(nestId, id)).sendNow(key, turnId);
+    if (!answer) throw new ChatsRequestError("message-not-waiting", "Message not found.");
+    return answer;
+  }
+
   /** Stops the running turn. */
   async stop(nestId: string, id: string): Promise<StopAnswer> {
     const chat = await this.#open(nestId, id);
@@ -407,11 +471,12 @@ export class ChatThreads {
   /**
    * Sends the chats' events to `send`: first each chat's events after its number in `after` (the
    * whole running turn for a chat not in it), then each new one, until the returned function is
-   * called. A number past the chat's last one gets a `resync`: the chat's numbers started again.
+   * called. Send `resync` if the start ID changed or the requested number exceeds the chat's
+   * latest event number.
    */
   async follow(
     nestId: string,
-    { threads, after }: ChatsEventsQuery,
+    { threads, after, start = this.#start }: ChatsEventsQuery,
     send: (event: ChatsEvent) => void,
   ): Promise<() => void> {
     const chats = await Promise.all(threads.map((id) => this.#open(nestId, id)));
@@ -421,7 +486,7 @@ export class ChatThreads {
       const seen = after[chat.id];
       const { seq } = chat.events;
       const backlog: ChatsEvent[] =
-        seen !== undefined && seen > seq
+        seen !== undefined && (start !== this.#start || seen > seq)
           ? [{ thread: chat.id, seq: Math.max(seq, 1), type: "resync" }]
           : chat.events.since(seen);
       for (const event of backlog) send(event);
@@ -434,14 +499,28 @@ export class ChatThreads {
 
   /** Closes every Nest's index. The engine closes its chats itself. */
   async close(): Promise<void> {
+    this.#closed = true;
     const indexes = await Promise.allSettled(this.#indexes.values());
     this.#indexes.clear();
     this.#chats.clear();
+    this.#stepsFiles.clear();
     for (const index of indexes) if (index.status === "fulfilled") index.value.close();
   }
 
   #key(nestId: string, id: string): string {
     return `${nestId}/${id}`;
+  }
+
+  #steps(nestId: string, id: string, turnIds: ReadonlySet<string>): Promise<StepRecord[]> {
+    const key = this.#key(nestId, id);
+    let file = this.#stepsFiles.get(key);
+    if (!file) {
+      file = new StepsFile(this.#places.thread(nestId, id), (line) =>
+        this.options.log({ event: "chats.steps.line_skipped", thread: id, line }),
+      );
+      this.#stepsFiles.set(key, file);
+    }
+    return file.read(turnIds);
   }
 
   /** The Nest's chat index, opened on first use and rebuilt from its transcripts when needed. */
@@ -488,18 +567,29 @@ export class ChatThreads {
 
   async #openChat(nestId: string, id: string): Promise<Chat> {
     const index = await this.#index(nestId);
-    const { title, folder, createdAt, archived } = this.#entry(index, id);
+    const entry = this.#entry(index, id);
+    const { title, folder, createdAt, archived } = entry;
+    const text = await this.#transcriptText(nestId, entry);
+    const transcript = text
+      ? await readTranscriptInPieces(text)
+      : { head: { id, title, folder, createdAt, archived }, turns: [] };
+    if (this.#closed) throw new Error("Chats is closed.");
+    const chat = await this.options.engine.open({ nestId, transcript, index });
+    this.#shown.add(this.#key(nestId, id));
+    return chat;
+  }
+
+  /** Returns null if the file is missing, as it is before the first turn writes it. */
+  async #transcriptText(
+    nestId: string,
+    { id, createdAt }: Pick<ChatListEntry, "id" | "createdAt">,
+  ): Promise<string | null> {
     const root = await this.options.host.nestFolder(nestId);
     const file = path.join(root, ...transcriptPath(id, createdAt).split("/"));
-    // A chat whose first turn hasn't written its transcript yet has only its head.
-    const text = await readFile(file, "utf8").catch((error: unknown) => {
+    return readFile(file, "utf8").catch((error: unknown) => {
       if (Reflect.get(Object(error), "code") === "ENOENT") return null;
       throw error;
     });
-    const transcript = text
-      ? readTranscript(text)
-      : { head: { id, title, folder, createdAt, archived }, turns: [] };
-    return this.options.engine.open({ nestId, transcript, index });
   }
 
   async #head(nestId: string, entry: ChatListEntry, chat?: Chat): Promise<ThreadHead> {
@@ -530,7 +620,9 @@ async function readTranscripts(root: string): Promise<IndexedTranscript[]> {
   for await (const file of transcriptPattern.scan({ cwd: root, onlyFiles: true })) {
     try {
       transcripts.push(
-        indexedTranscript(readTranscript(await readFile(path.join(root, file), "utf8"))),
+        indexedTranscript(
+          await readTranscriptInPieces(await readFile(path.join(root, file), "utf8")),
+        ),
       );
     } catch {
       // A transcript that doesn't read stays out of the list, as the index leaves out a bad one.

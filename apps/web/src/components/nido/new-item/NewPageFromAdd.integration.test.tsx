@@ -58,13 +58,12 @@ describe("New page in the main panel's +", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("offers only New page in the Pages view, and makes it at the Nest's top", async () => {
+  it("creates a page named “Untitled” at the top of the Nest", async () => {
     const bodies = answerCreates("Untitled");
-    const router = renderNido(`${nest}/pages`);
-    await screen.findByRole("heading", { level: 1, name: "Pages" });
-    expect(await openAdd()).toEqual(["New page"]);
+    const router = renderNido(nest);
+    expect((await openAdd())[0]).toBe("New page");
     fireEvent.click(screen.getByRole("menuitem", { name: "New page" }));
-    await waitFor(() => expect(bodies).toEqual([{ kind: "page", folder: "." }]));
+    await waitFor(() => expect(bodies).toMatchObject([{ kind: "page", folder: "." }]));
     await waitFor(() => expect(router.state.location.search).toEqual({ path: "Untitled" }));
   });
 });

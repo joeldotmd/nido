@@ -279,6 +279,6 @@ export const Offline: Story = {
     await expect(canvas.getByRole("radio", { name: "Compact" })).toBeDisabled();
     await expect(
       canvas.getByRole("radiogroup", { name: "Style template" }),
-    ).toHaveAccessibleDescription(expect.stringContaining("Unable to connect to the server."));
+    ).toHaveAccessibleDescription(expect.stringContaining("The server couldn’t be reached."));
   },
 };

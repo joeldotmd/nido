@@ -146,6 +146,7 @@
   --radius-field-sm: var(--shape-field-sm);
   --radius-message-box: var(--shape-message-box);
   --radius-tab: var(--shape-tab);
+  --radius-tab-joined: var(--shape-tab-joined);
   --radius-icon-button: var(--shape-icon-button);
   --radius-icon-button-sm: var(--shape-icon-button-sm);
   --radius-viewer: var(--shape-viewer);
@@ -246,6 +247,12 @@
 [data-style-template] {
   /* Opened tabs follow the small button. */
   --shape-tab: var(--shape-control-sm);
+  /*
+   * Limit the top corner radius to half the tab height and the outward curves at the bottom to 7
+   * px.
+   */
+  --shape-tab-joined: min(var(--shape-tab), calc(var(--tab-height) / 2));
+  --tab-joined-curve: min(var(--shape-tab), 7px);
   /* Large panels such as file previews. */
   --shape-viewer: var(--shape-card);
   /* Panels that float above the page. */
@@ -521,6 +528,9 @@
   --activity-bar-gap: calc(var(--size-unit) * 1);
   --activity-bar-edge-width: 1px;
   --activity-button-size: var(--control-height);
+  /* Keep chat steps, status lines, and summaries slightly shorter than a small button
+     as the style and size change. */
+  --chat-row-height: calc(var(--control-height-sm) - var(--size-unit) * 0.5);
   /* Opened tabs, and a tab's Close button, which a touch target surrounds on a touch screen. */
   --tab-height: var(--control-height-sm);
   --tab-min-width: calc(var(--fixed-unit) * 36);
@@ -529,6 +539,18 @@
   --tab-gap: calc(var(--size-unit) * 2);
   --tab-border-width: 1px;
   --tab-list-gap: calc(var(--size-unit) * 1);
+  /*
+   * The gap leaves 3 px above the tab shape. The reach is how far the shape extends past the tab’s
+   * box above and below.
+   */
+  --tab-joined-gap: 3px;
+  --tab-joined-reach: calc(
+    (
+        var(--panel-header-height) - var(--panel-edge-width) - var(--tab-joined-gap) -
+          var(--tab-height)
+      ) /
+      2
+  );
   --tab-close-size: calc(var(--size-unit) * 6);
   --tab-close-margin-x: calc(var(--size-unit) * 1);
   /* Spacing and height for the search box and New button above a sidebar list. The box matches the style’s field height on a computer. */
@@ -546,6 +568,43 @@
 
 [data-size="large"] {
   --size-unit: calc(var(--fixed-unit) * 1.1);
+}
+
+/*
+ * Appearance → Icons sets `data-interface-icon-size` and `data-file-icon-size` on <html>. File icons
+ * scale with the text beside them. Folder arrows and interface icons keep their chosen sizes across
+ * styles and changes to Appearance → Size. Neither icon setting changes button sizes or row heights.
+ */
+:root,
+[data-interface-icon-size="large"] {
+  --activity-bar-icon-size: 1.5rem;
+  --top-row-icon-size: 1.375rem;
+}
+
+[data-interface-icon-size="medium"] {
+  --activity-bar-icon-size: 1.3125rem;
+  --top-row-icon-size: 1.25rem;
+}
+
+[data-interface-icon-size="small"] {
+  --activity-bar-icon-size: 1.125rem;
+  --top-row-icon-size: 1.125rem;
+}
+
+:root,
+[data-file-icon-size="medium"] {
+  --file-icon-size: 1.55em;
+  --tree-arrow-size: 0.875rem;
+}
+
+[data-file-icon-size="small"] {
+  --file-icon-size: 1.4em;
+  --tree-arrow-size: 0.75rem;
+}
+
+[data-file-icon-size="large"] {
+  --file-icon-size: 1.7em;
+  --tree-arrow-size: 1rem;
 }
 
 :root {
@@ -2022,6 +2081,12 @@
   --control-text-sm: var(--type-ui-xs);
   --button-icon-size-sm: calc(var(--fixed-unit) * 3.5);
   --shape-control-sm: 0;
+  /*
+   * Sharp uses a unitless zero for corners. Both lengths need `0px` here because `min()` compares
+   * lengths.
+   */
+  --shape-tab-joined: 0px;
+  --tab-joined-curve: 0px;
   --shape-icon-button-sm: 0;
   --shape-field-sm: 0;
   /* A select field's end padding, beside its arrow. */

@@ -7,12 +7,14 @@ export {
   sendMessage,
   startChat,
   stopChat,
+  sendMessageNow,
   takeBackMessage,
   waitingText,
 } from "./chat-actions";
 export { followChat, loadChat, loadOlderWindow } from "./chat-stream";
 export type { ByteOptions, ChatsHost } from "./host";
 export { uploadAttachment } from "./attachments";
+export { createOutbox, isUnsentMessages, type Outbox, type UnsentMessage } from "./outbox";
 export {
   changeChat,
   changeChatMode,
@@ -36,6 +38,7 @@ export {
 export {
   applyChatsEvent,
   chatsEventsQuery,
+  fromRow,
   oldestRowId,
   timelineFromWindow,
   withOlderItems,
@@ -77,7 +80,14 @@ export {
   type TodoListPlacement,
 } from "./todo-list";
 export {
+  aboutSize,
+  speechInstallView,
+  speechProgressFrom,
+  type SpeechInstallProgress,
+} from "./speech-install-view";
+export {
   Dictation,
+  joinWords,
   type DictationOptions,
   type DictationProblem,
   type DictationState,

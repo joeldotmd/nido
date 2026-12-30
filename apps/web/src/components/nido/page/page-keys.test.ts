@@ -151,7 +151,7 @@ describe("a Page's block keys", () => {
     const lists: [string, string][] = [
       ["Digit7", "orderedList"],
       ["Digit8", "bulletList"],
-      ["Digit9", "taskList"],
+      ["Digit9", "bulletList"],
     ];
     for (const [code, list] of lists) {
       page.select("Words");
@@ -536,7 +536,8 @@ describe("a block key keeps the block's ID", () => {
     expect(page.blocks()[0]).toBe("bulletList");
     expect(continued(pageEditsSince(start, page.shown.state.doc))).toEqual(["b0"]);
     page.press({ code: "Digit9", ctrlKey: true, shiftKey: true });
-    expect(page.blocks()[0]).toBe("taskList");
+    expect(page.blocks()[0]).toBe("bulletList");
+    expect(page.shown.state.doc.firstChild?.firstChild?.attrs.checked).toBe(false);
     expect(continued(pageEditsSince(start, page.shown.state.doc))).toEqual(["b0"]);
   });
 });

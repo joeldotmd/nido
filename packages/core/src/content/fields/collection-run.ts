@@ -213,7 +213,7 @@ export async function runCollectionView(
   if (view === undefined) {
     throw new CollectionRunError(
       "unknown-view",
-      `The Collection has no view named "${options.view}".`,
+      `The Collection has no view named “${options.view}”.`,
     );
   }
   const run = runView(view, fields, items, runOptions);

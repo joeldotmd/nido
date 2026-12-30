@@ -52,14 +52,20 @@ afterEach(() => {
 });
 
 describe("Contents' + makes a folder or a file through the dialog", () => {
-  it("offers New page, New folder, New file and New project above the uploads", async () => {
+  it("offers New page, New collection, New folder, New file and New project above the uploads", async () => {
     renderNido(inboxAddress);
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
     const menu = await screen.findByRole("menu");
     const rows = within(menu)
       .getAllByRole("menuitem")
       .map((row) => row.textContent);
-    expect(rows.slice(0, 4)).toEqual(["New page", "New folder", "New file", "New project"]);
+    expect(rows.slice(0, 5)).toEqual([
+      "New page",
+      "New collection",
+      "New folder",
+      "New file",
+      "New project",
+    ]);
   });
 
   it.each([
@@ -126,7 +132,7 @@ describe("Contents' + makes a folder or a file through the dialog", () => {
     fireEvent.change(field, { target: { value: "receipts" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "A folder with this name already exists in inbox.",
+      "A folder with this name already exists in “inbox”.",
     );
     expect(screen.getByRole("dialog", { name: "New folder" })).toBeInTheDocument();
     expect(field).toHaveValue("receipts");
@@ -175,7 +181,7 @@ describe("Contents' + makes a folder or a file through the dialog", () => {
       ),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "A folder with this name already exists in inbox.",
+      "A folder with this name already exists in “inbox”.",
     );
     expect(screen.getByRole("dialog", { name: "New folder" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Create" })).not.toHaveAttribute("aria-busy");

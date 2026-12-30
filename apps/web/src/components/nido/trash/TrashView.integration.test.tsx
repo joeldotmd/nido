@@ -1,5 +1,5 @@
 import { compactId } from "@nido/core/addresses";
-import type { TrashListItem } from "@nido/core/content-contract";
+import type { TrashListItem, TrashRefusal } from "@nido/core/content-contract";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,8 +79,8 @@ function serveTrash(
 
 const restored = (id: string, path: string, beside = false, replaced: unknown = null) =>
   HttpResponse.json({ status: "restored", nestId, entryId: id, path, beside, replaced });
-const failure = (status: number, code: string, message: string) =>
-  HttpResponse.json({ error: { code, message } }, { status });
+const failure = (status: number, code: string, message: string, refusal?: TrashRefusal) =>
+  HttpResponse.json({ error: { code, message, refusal } }, { status });
 
 const table = () => screen.findByRole("table", { name: "Trash" }, firstPage);
 // Waits past the placeholder rows for the entry's own row.
@@ -122,7 +122,14 @@ describe("the Trash", () => {
     const headers = within(await table())
       .getAllByRole("columnheader")
       .map((cell) => cell.textContent);
-    expect(headers).toEqual(["Name", "Original location", "Date trashed", "Time left", "Size", ""]);
+    expect(headers).toEqual([
+      "Name",
+      "Original location",
+      "Moved to trash",
+      "Time left",
+      "Size",
+      "",
+    ]);
     expect(
       screen.getByText("Items are deleted permanently after 30 days in the trash."),
     ).toBeVisible();
@@ -154,8 +161,10 @@ describe("the Trash", () => {
     const headers = within(await table())
       .getAllByRole("columnheader")
       .map((cell) => cell.textContent);
-    expect(headers).toEqual(["Name", "Original location", "Date trashed", "Size", ""]);
-    expect(screen.getByText("Items stay in the trash until you delete them.")).toBeVisible();
+    expect(headers).toEqual(["Name", "Original location", "Moved to trash", "Size", ""]);
+    expect(
+      screen.getByText("Items stay in the trash until you restore or permanently delete them."),
+    ).toBeVisible();
     expect(within(await rowOf("boarding-pass.pdf")).queryByText("13d")).toBeNull();
   });
 
@@ -181,21 +190,23 @@ describe("the Trash", () => {
     expect(screen.queryByText(/Items are deleted permanently/)).toBeNull();
   });
 
-  it("shows the API's sentence when the trash folder is damaged", firstPageTest, async () => {
+  it("shows how to repair a damaged trash folder", firstPageTest, async () => {
     server.use(
       http.get("/v1/nests/:nestId/trash", () =>
         failure(
           409,
           "trash-damaged",
           "Unable to list trash: this Nest's trash folder is damaged. To fix it, remove the file or link at `.nido/trash` in this Nest.",
+          { action: "list", path: null },
         ),
       ),
     );
     renderNido(trashAddress);
     const alert = await screen.findByRole("alert", undefined, firstPage);
     expect(alert).toHaveTextContent(
-      "Unable to list trash: this Nest's trash folder is damaged. To fix it, remove the file or link at .nido/trash in this Nest.",
+      "The trash can't be used because .nido/trash isn't a folder. Check the file or link there before removing it.",
     );
+    expect(alert).not.toHaveTextContent("Unable to");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
@@ -256,8 +267,10 @@ describe("the Trash", () => {
       name: "Restore old-notes",
     });
     fireEvent.click(button);
-    const dialog = await screen.findByRole("dialog", { name: "Page already exists" }, firstPage);
-    expect(dialog).toHaveTextContent("“old-notes” already exists in archive.");
+    const dialog = await screen.findByRole("dialog", { name: "Name already taken" }, firstPage);
+    expect(dialog).toHaveTextContent(
+      "An item named “old-notes” already exists in archive. Replace moves the existing item to trash.",
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(button).toBeEnabled());
     expect(sent).toEqual([{ id: "e4", body: {} }]);
@@ -273,8 +286,10 @@ describe("the Trash", () => {
     fireEvent.click(
       within(await rowOf("receipts")).getByRole("button", { name: "Restore receipts" }),
     );
-    const dialog = await screen.findByRole("dialog", { name: "Folder already exists" }, firstPage);
-    expect(dialog).toHaveTextContent("“receipts” already exists in inbox.");
+    const dialog = await screen.findByRole("dialog", { name: "Name already taken" }, firstPage);
+    expect(dialog).toHaveTextContent(
+      "An item named “receipts” already exists in inbox. Replace moves the existing item to trash.",
+    );
     const buttons = within(dialog)
       .getAllByRole("button")
       .map((button) => button.textContent);
@@ -302,15 +317,15 @@ describe("the Trash", () => {
         }),
       );
     await restore();
-    let dialog = await screen.findByRole("dialog", { name: "File already exists" }, firstPage);
+    let dialog = await screen.findByRole("dialog", { name: "Name already taken" }, firstPage);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "File already exists" })).toBeNull(),
+      expect(screen.queryByRole("dialog", { name: "Name already taken" })).toBeNull(),
     );
     expect(sent.map((one) => one.body)).toEqual([{}]);
 
     await restore();
-    dialog = await screen.findByRole("dialog", { name: "File already exists" }, firstPage);
+    dialog = await screen.findByRole("dialog", { name: "Name already taken" }, firstPage);
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
     const restoredToast = await findToast("Restored inbox/boarding-pass.pdf");
     expect(sent.map((one) => one.body)).toEqual([{}, {}, { ifTaken: "replace" }]);
@@ -334,22 +349,21 @@ describe("the Trash", () => {
     fireEvent.click(await restoreIn("boarding-pass.pdf"));
     fireEvent.click(await restoreIn("receipts"));
 
-    const titles = ["File already exists", "Folder already exists"];
     const findQuestion = () =>
       waitFor(() => {
         const shown = screen
           .queryAllByRole("dialog")
-          .find((one) => titles.some((title) => one.textContent?.includes(title)));
+          .find((one) => one.textContent?.includes("Name already taken"));
         if (!shown) throw new Error("No question.");
         return shown;
       }, firstPage);
     const first = await findQuestion();
-    const cancelled = first.textContent?.includes("Folder") ? "receipts" : "boarding-pass.pdf";
+    const cancelled = first.textContent?.includes("“receipts”") ? "receipts" : "boarding-pass.pdf";
     fireEvent.click(within(first).getByRole("button", { name: "Cancel" }));
 
     // The other restore asks next, instead of being dropped.
     const second = await findQuestion();
-    expect(second.textContent?.includes("Folder")).toBe(cancelled !== "receipts");
+    expect(second.textContent?.includes("“receipts”")).toBe(cancelled !== "receipts");
     fireEvent.click(within(second).getByRole("button", { name: "Keep both" }));
     await findToast("Restored as inbox/");
     expect(sent.filter((one) => one.body.ifTaken === "keep-both")).toHaveLength(1);
@@ -467,7 +481,7 @@ describe("the Trash's switch", () => {
     serveTrash([boardingPass], () => new Response(null));
     renderNido(`${trashAddress}?show=projects`);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "No Projects in the trash" }, firstPage),
+      await screen.findByRole("heading", { level: 1, name: "No projects in the trash" }, firstPage),
     ).toBeVisible();
     expect(screen.getByText("Projects you move to trash show up here.")).toBeVisible();
 
@@ -489,8 +503,9 @@ describe("the Trash's switch", () => {
 
 describe("Pages' and Projects' Trash rows", () => {
   it("open the Trash on their own list", firstPageTest, async () => {
-    const router = renderNido(`${nest}/pages`);
-    await screen.findByRole("navigation", { name: "Pages" }, firstPage);
+    const router = renderNido(nest);
+    fireEvent.click(await screen.findByRole("tab", { name: "Pages" }, firstPage));
+    await screen.findByRole("navigation", { name: "Pages" });
     fireEvent.click(screen.getByRole("button", { name: "Trash" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(trashAddress));
     expect(router.state.location.search).toEqual({ show: "pages" });
@@ -505,8 +520,9 @@ describe("Pages' and Projects' Trash rows", () => {
   });
 
   it("go to the open Trash tab and set its switch", firstPageTest, async () => {
-    const router = renderNido(`${nest}/pages`);
-    await screen.findByRole("navigation", { name: "Pages" }, firstPage);
+    const router = renderNido(nest);
+    fireEvent.click(await screen.findByRole("tab", { name: "Pages" }, firstPage));
+    await screen.findByRole("navigation", { name: "Pages" });
     fireEvent.click(screen.getByRole("button", { name: "Trash" }));
     await waitFor(() => expect(pressed("Pages")).toHaveAttribute("aria-pressed", "true"));
     fireEvent.click(pressed("All"));

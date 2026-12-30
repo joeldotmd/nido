@@ -1,13 +1,19 @@
 import type { Attrs, NodeType, Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import {
+  AllSelection,
+  Plugin,
+  PluginKey,
+  type Selection,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import { Extension, type ChainedCommands, type CommandProps, type Editor } from "@tiptap/react";
 import { isCommandShortcut, type ShortcutCommand } from "../keyboard-shortcuts";
 import { isMacPlatform } from "../use-show-hidden";
 import { changeBlocks, duplicateBlocks, moveBlocks } from "./block-actions";
 import { keepAsMarkdown } from "./inline-markdown";
-import { keyOf } from "./tiptap-to-page-blocks";
-
-const ITEM_TYPES = new Set(["listItem", "taskItem"]);
+import { itemsWithId } from "./list-joins";
+import { isList, isListItem, keyOf } from "./tiptap-to-page-blocks";
 
 /** Whether `node` can carry a block's key: the nodes a Page's blocks become. */
 const holdsKey = (node: ProseMirrorNode) => "key" in node.attrs;
@@ -25,11 +31,11 @@ function setKey(tr: Transaction, position: number, key: string | null, blockId: 
  * selection before the key. A key no block holds any more, as when a list goes, goes to the block
  * that has its text now, innermost first: the key changes no block's text, so the selection's
  * text blocks after it are the ones before it, in the same order. Where two lost keys reach the
- * same block, one with an ID wins over one given there without, so the ID line stays. A list made of paragraphs takes
- * the first one's, its items each their own, and an item's text gives its up, as a save reads an
- * item's text as the item.
+ * same block, one with an ID wins over one given there without, so the ID line stays. A list made of
+ * paragraphs takes the first one's, its items each their own, and an item's text gives its up, as a
+ * save reads an item's text as the item.
  */
-function keepKeys(from: number, to: number) {
+export function keepKeys(from: number, to: number) {
   return ({ tr }: CommandProps) => {
     // Each key the document still holds, and whether a block holding it has its ID. A list whose
     // type a key switched loses its key and ID while its first item keeps the key without the ID:
@@ -70,11 +76,11 @@ function keepKeys(from: number, to: number) {
       for (let depth = $text.depth; depth > 0; depth--) {
         const node = $text.node(depth);
         if (!holdsKey(node)) break;
-        const itemText = depth > 1 && ITEM_TYPES.has($text.node(depth - 1).type.name);
+        const itemText = depth > 1 && isListItem($text.node(depth - 1));
         if (itemText && $text.index(depth - 1) === 0) continue;
         const at = $text.before(depth);
         const outranks = given.get(at) === false && hasId(blockId);
-        if (keyOf(node) === null || (outranks && !ITEM_TYPES.has(node.type.name))) {
+        if (keyOf(node) === null || (outranks && !isListItem(node))) {
           setKey(tr, at, key, blockId);
           given.set(at, hasId(blockId));
           held.set(key, held.get(key) === true || hasId(blockId));
@@ -82,20 +88,20 @@ function keepKeys(from: number, to: number) {
           // takes an ID it brings, as its first item's ID line is the list's. A key without one
           // stays the item's, and a lost list's own key goes to the list.
           const list = $text.node(depth - 1);
-          const firstItem = ITEM_TYPES.has(node.type.name) && $text.index(depth - 1) === 0;
+          const firstItem = isListItem(node) && $text.index(depth - 1) === 0;
           if (firstItem && hasId(blockId) && holdsKey(list) && keyOf(list) === null) {
             setKey(tr, $text.before(depth - 1), key, blockId);
             setKey(tr, at, key, null);
           }
           break;
         }
-        if (!ITEM_TYPES.has(node.type.name)) break;
+        if (!isListItem(node)) break;
       }
     }
     const { from: start, to: end } = tr.selection;
     tr.doc.nodesBetween(start, end, (node, position, parent, index) => {
       const key = keyOf(node);
-      if (key === null || index !== 0 || parent === null || !ITEM_TYPES.has(parent.type.name)) {
+      if (key === null || index !== 0 || parent === null || !isListItem(parent)) {
         return true;
       }
       const $item = tr.doc.resolve(position);
@@ -110,8 +116,44 @@ function keepKeys(from: number, to: number) {
       if (toList) setKey(tr, $item.before($item.depth - 1), key, node.attrs.blockId);
       return true;
     });
+    keepJoinedIds(tr);
     return true;
   };
+}
+
+/**
+ * When a shortcut joins two lists, preserve the lower list's ID. Give it to the merged list if the
+ * shortcut created that list from text without an ID. Otherwise, give it to the lower list's first
+ * item if that item has no ID.
+ */
+function keepJoinedIds(tr: Transaction) {
+  const ids = new Set<unknown>();
+  tr.doc.descendants((node) => void ids.add(node.attrs.blockId));
+  const listKeys = new Set<string | null>();
+  const lost: { node: ProseMirrorNode; position: number }[] = [];
+  tr.before.descendants((node, position) => {
+    if (!isList(node)) return;
+    listKeys.add(keyOf(node));
+    if (hasId(node.attrs.blockId) && !ids.has(node.attrs.blockId)) lost.push({ node, position });
+  });
+  for (const { node, position } of lost) {
+    // In the first item's text, past where the list, the item and the text start.
+    const $text = tr.doc.resolve(tr.mapping.map(position + 3));
+    const depth = $text.depth - 1;
+    const words = node.firstChild?.firstChild?.textContent;
+    if (depth < 1 || !isListItem($text.node(depth)) || $text.parent.textContent !== words) continue;
+    if ($text.index(depth - 1) === 0) continue;
+    const list = $text.node(depth - 1);
+    const listAt = $text.before(depth - 1);
+    const { key, blockId } = node.attrs;
+    if (!hasId(list.attrs.blockId) && !listKeys.has(keyOf(list))) {
+      const first = list.firstChild;
+      if (first !== null && keyOf(first) === null) setKey(tr, listAt + 1, keyOf(list), null);
+      setKey(tr, listAt, key, blockId);
+    } else if (!hasId($text.node(depth).attrs.blockId)) {
+      setKey(tr, $text.before(depth), key, blockId);
+    }
+  }
 }
 
 /** Where each text block from `from` to `to` in `doc` starts, in order. */
@@ -144,7 +186,7 @@ function asText(tr: Transaction, type: NodeType) {
  * Makes each block the selection touches a `name` block with `attrs`, keeping the rest of its own,
  * its key and ID among them. False where none could be.
  */
-function setBlocks(name: string, attrs: Attrs = {}) {
+export function setBlocks(name: string, attrs: Attrs = {}) {
   return ({ tr }: CommandProps) => {
     const type = tr.doc.type.schema.nodes[name];
     if (type === undefined) return false;
@@ -156,6 +198,334 @@ function setBlocks(name: string, attrs: Attrs = {}) {
     }));
     return tr.steps.length > steps;
   };
+}
+
+/**
+ * Find the list that holds the whole selection. A list that fills the page counts when the whole
+ * page is selected.
+ */
+function listSelected(tr: Transaction): ProseMirrorNode | null {
+  const { $from, $to, from, to } = tr.selection;
+  const only = tr.doc.childCount === 1 ? tr.doc.child(0) : null;
+  if (from === 0 && to === tr.doc.content.size && only !== null && isList(only)) {
+    return only;
+  }
+  const range = $from.blockRange($to);
+  let depth = range?.depth ?? 0;
+  while (depth > 0 && !isList($from.node(depth))) depth--;
+  // A quote in an item is a place of its own, where a new list goes.
+  if (range === null || depth === 0 || range.depth - depth > 1) return null;
+  return $from.node(depth);
+}
+
+/** Where each text block the selection touches starts. A list key keeps them all, in order. */
+const textsSelected = (tr: Transaction) => textblocks(tr.doc, tr.selection.from, tr.selection.to);
+
+/**
+ * Where the selected items start, in page order: the closest item around each selected text, which
+ * can be a later paragraph or in a quote.
+ */
+function itemsSelected(tr: Transaction): number[] {
+  const items = textsSelected(tr).flatMap((text) => {
+    const $text = tr.doc.resolve(text);
+    let depth = $text.depth;
+    while (depth > 0 && !isListItem($text.node(depth))) depth--;
+    return depth > 0 ? [$text.before(depth)] : [];
+  });
+  // An item's later text comes after the items nested in it.
+  return [...new Set(items)].sort((a, b) => a - b);
+}
+
+/** Add an empty box to each item at `items`, or remove its box. Items with a box keep their tick. */
+function setBoxes(tr: Transaction, items: number[], boxes: boolean) {
+  for (const at of items) {
+    const checked: unknown = tr.doc.nodeAt(at)?.attrs.checked ?? null;
+    if ((checked !== null) !== boxes) tr.setNodeAttribute(at, "checked", boxes ? false : null);
+  }
+}
+
+/** Group children by position relative to the selection. Include partial matches in the selected group. */
+function partsOf(node: ProseMirrorNode, at: number, { from, to }: Selection) {
+  const above: ProseMirrorNode[] = [];
+  const inside: { child: ProseMirrorNode; at: number }[] = [];
+  const below: ProseMirrorNode[] = [];
+  node.forEach((child, offset) => {
+    const start = at + 1 + offset;
+    if (start + child.nodeSize <= from) above.push(child);
+    else if (start >= to) below.push(child);
+    else inside.push({ child, at: start });
+  });
+  return { above, inside, below };
+}
+
+/** A selection can take blocks out of a quote or callout unless it includes the callout title. */
+const comesApart = ({ type }: ProseMirrorNode, { inside }: ReturnType<typeof partsOf>) =>
+  type.name === "blockquote" ||
+  (type.name === "callout" && inside[0]?.child.type.name !== "calloutTitle");
+
+/**
+ * Check whether the selection includes a list directly or inside a quote or callout that can be
+ * split.
+ */
+function givesList(block: ProseMirrorNode, at: number, selection: Selection): boolean {
+  if (isList(block) || block.isTextblock) return isList(block);
+  const parts = partsOf(block, at, selection);
+  return comesApart(block, parts) && parts.inside.some((e) => givesList(e.child, e.at, selection));
+}
+
+/**
+ * Combine selected lists and nearby selected text into lists of the requested type.
+ * Converting to bullets includes each list in full. When numbering a bulleted list, include only the
+ * selected items. Tables and other blocks that can't become items separate the lists.
+ *
+ * Take selected blocks out of quotes and out of callouts whose titles aren't selected.
+ * Return false if the selection contains no list.
+ */
+function joinIntoLists(tr: Transaction, name: "bulletList" | "orderedList"): boolean {
+  const { selection, doc } = tr;
+  const { nodes } = doc.type.schema;
+  const range = selection.$from.blockRange(selection.$to);
+  if (range === null) return false;
+  const blocks = range.parent.children.slice(range.startIndex, range.endIndex);
+  const starts = blocks.map((_block, index) =>
+    selection.$from.posAtIndex(range.startIndex + index, range.depth),
+  );
+  if (!blocks.some((block, index) => givesList(block, starts[index]!, selection))) return false;
+
+  const made: ProseMirrorNode[] = [];
+  /** The list being made, until a block that can't be in it. */
+  let open: { attrs: Attrs | null; items: ProseMirrorNode[] } | null = null;
+  const keep = (...others: ProseMirrorNode[]) => {
+    if (open !== null) made.push(nodes[name]!.create(open.attrs, open.items));
+    open = null;
+    made.push(...others);
+  };
+  /** Adds `block`, which starts at `at`. `ids` are the key and ID it takes from a quote that goes. */
+  const add = (block: ProseMirrorNode, at: number, ids: Attrs = block.attrs) => {
+    const { key, blockId } = ids;
+    if (block.isTextblock && block.type.name !== "calloutTitle") {
+      const words = nodes.paragraph!.create(null, block.content);
+      // A list's first item leaves the ID to the list, as in `keepKeys`.
+      const own = { key, blockId: open === null ? null : blockId };
+      open ??= { attrs: { key, blockId }, items: [] };
+      open.items.push(nodes.listItem!.create(own, words));
+      return;
+    }
+    const parts = partsOf(block, at, selection);
+    const { above, inside, below } = parts;
+    // A list can't keep its ID above an item with one, so the items taken from its start have it.
+    const gives = isList(block) && hasId(blockId) && hasId(below[0]?.attrs.blockId);
+    const rest = () => {
+      const without = above.length > 0 || gives;
+      const own = without ? { ...block.attrs, key: null, blockId: null } : block.attrs;
+      if (below.length > 0) keep(block.type.create(own, below));
+    };
+    if (isList(block)) {
+      const same = block.type.name === name;
+      const whole = same || name === "bulletList" || above.length + below.length === 0;
+      if (!whole && above.length > 0) keep(block.type.create(block.attrs, above));
+      const takes = whole || (gives && above.length === 0);
+      const attrs = same ? { ...block.attrs, key, blockId } : takes ? { key, blockId } : null;
+      const items = whole ? block.children : inside.map(({ child }) => child);
+      if (open === null) open = { attrs, items: [...items] };
+      else open.items.push(...itemsWithId(block.type.create(attrs, items)));
+      if (!whole) rest();
+    } else if (comesApart(block, parts)) {
+      if (above.length > 0) keep(block.type.create(block.attrs, above));
+      const goes = above.length + below.length === 0 && hasId(blockId);
+      inside.forEach(({ child, at: start }, index) => {
+        const takes = goes && index === 0 && !hasId(child.attrs.blockId);
+        add(child, start, takes ? { key, blockId } : child.attrs);
+      });
+      rest();
+    } else keep(block);
+  };
+  blocks.forEach((block, index) => add(block, starts[index]!));
+  keep();
+
+  // A list of this kind beside text or another kind of list now touches the new one: they're one.
+  let { start, end } = range;
+  const beside = (index: number, next: ProseMirrorNode | undefined) => {
+    const list = range.parent.maybeChild(index);
+    return list?.type.name === name && next?.type.name !== name ? list : null;
+  };
+  const above = beside(range.startIndex - 1, blocks[0]);
+  const first = made[0];
+  if (above !== null && first?.type === above.type) {
+    made[0] = above.type.create(above.attrs, [...above.children, ...itemsWithId(first)]);
+    start -= above.nodeSize;
+  }
+  const below = beside(range.endIndex, blocks.at(-1));
+  const last = made.at(-1);
+  if (below !== null && last?.type === below.type) {
+    made[made.length - 1] = last.type.create(last.attrs, [...last.children, ...itemsWithId(below)]);
+    end += below.nodeSize;
+  }
+
+  // The same text stays selected: a text block keeps its place in the order.
+  const old = textblocks(doc, start, end);
+  const place = (from: number) => {
+    const index = old.findLastIndex((text) => text < from);
+    return { index, offset: from - (old[index] ?? from) };
+  };
+  const ends = [place(selection.anchor), place(selection.head)];
+  tr.replaceWith(start, end, made);
+  const size = made.reduce((sum, block) => sum + block.nodeSize, 0);
+  const now = textblocks(tr.doc, start, start + size);
+  const [anchor, head] = ends.map(({ index, offset }) => (now[index] ?? 0) + offset);
+  tr.setSelection(
+    selection instanceof TextSelection
+      ? TextSelection.create(tr.doc, anchor!, head!)
+      : new AllSelection(tr.doc),
+  );
+  return true;
+}
+
+/** The innermost list around the start of the selection. */
+function listAtStart({ selection: { $from } }: Transaction): ProseMirrorNode | null {
+  let depth = $from.depth;
+  while (depth > 0 && !isList($from.node(depth))) depth--;
+  return depth > 0 ? $from.node(depth) : null;
+}
+
+/** Run `change`, then select the same text again. */
+function keepSelection(tr: Transaction, change: () => boolean): boolean {
+  const { anchor, head } = tr.selection;
+  const steps = tr.mapping.maps.length;
+  const changed = change();
+  const [from, to] = [anchor, head].map((end) => tr.mapping.slice(steps).map(end));
+  tr.setSelection(TextSelection.create(tr.doc, from!, to!));
+  return changed;
+}
+
+/**
+ * Select `from` to `to` for the kit's next command. Its `state` keeps the selection and document
+ * from the last time `state.tr` was read, so read that again.
+ */
+function selectFor({ tr, state }: CommandProps, from: number, to = from) {
+  tr.setSelection(TextSelection.create(tr.doc, from, to));
+  void state.tr;
+}
+
+/**
+ * Switch the list that holds the whole selection to the type `name`, or take the selected items out
+ * if it has that type. The kit's command changes the list around the start of the selection, so
+ * select from the start of the outer item while it runs.
+ */
+function toggleSelectedList(props: CommandProps, name: string): boolean {
+  const { tr, commands } = props;
+  const toggle = () =>
+    name === "bulletList" ? commands.toggleBulletList() : commands.toggleOrderedList();
+  const list = listSelected(tr);
+  const nested = listAtStart(tr);
+  if (list === null || nested === null || nested === list) return toggle();
+  // A nested list of another type switches first, before anything leaves the list.
+  if (list.type.name === name) return nested.type.name === name ? takeOut(props) : toggle();
+  return keepSelection(tr, () => {
+    const { $from, to } = tr.selection;
+    let depth = $from.depth;
+    while (depth > 0 && $from.node(depth) !== list) depth--;
+    const start = $from.start(depth + 1) + 1;
+    selectFor(props, start, to);
+    // The key's own `keepKeys` starts at the nested list, below where this list's ID is found.
+    return toggle() && keepKeys(start, to)(props);
+  });
+}
+
+/**
+ * Take each selected item out of its own list. A nested item moves to the list around it. An item
+ * inside another selected item moves with that one.
+ */
+function takeOut(props: CommandProps): boolean {
+  const { tr, commands } = props;
+  const { to } = tr.selection;
+  let end = 0;
+  const items = itemsSelected(tr).filter((item) => {
+    if (item < end) return false;
+    end = item + tr.doc.nodeAt(item)!.nodeSize;
+    return true;
+  });
+  const [first] = items;
+  if (first === undefined) return false;
+  const start = first + 2;
+  const steps = tr.mapping.maps.length;
+  return keepSelection(tr, () => {
+    // From the last, so the places of the others stay as they were.
+    for (const item of items.reverse()) {
+      selectFor(props, item + 2);
+      if (!commands.liftListItem("listItem")) return false;
+    }
+    // The key's own `keepKeys` starts below the outer item, whose text takes the list's ID.
+    selectFor(props, tr.mapping.slice(steps).map(start), tr.mapping.slice(steps).map(to));
+    return keepKeys(start, to)(props);
+  });
+}
+
+/**
+ * Within one list, To-do adds checkboxes to the selected items without changing their numbers. If
+ * all selected items already have the requested type, take them out of the list. Bulleted list
+ * converts the whole numbered list because a bullet would split it. Only the selected items lose
+ * their checkboxes.
+ */
+export function toggleItems(boxes: boolean) {
+  return (props: CommandProps) => {
+    const { tr } = props;
+    const list = listSelected(tr);
+    if (list !== null && (boxes || list.type.name === "bulletList")) {
+      const items = itemsSelected(tr);
+      const others = items.filter((item) => (tr.doc.nodeAt(item)?.attrs.checked != null) !== boxes);
+      if (others.length === 0) {
+        const { name } = list.type;
+        const nested = listAtStart(tr);
+        if (boxes && nested !== null && nested !== list) return takeOut(props);
+        return toggleSelectedList(props, name);
+      }
+      setBoxes(tr, others, boxes);
+      return true;
+    }
+    if (list !== null) setBoxes(tr, itemsSelected(tr), false);
+    if (list === null && joinIntoLists(tr, "bulletList")) {
+      setBoxes(tr, itemsSelected(tr), boxes);
+      return true;
+    }
+    // The kit makes new items of a selection that isn't in one list, so note the ticks first.
+    const ticked = textsSelected(tr).map(
+      (text) => tr.doc.resolve(text).parent.attrs.checked === true,
+    );
+    if (!toggleSelectedList(props, "bulletList")) return false;
+    if (list !== null) return true;
+    setBoxes(tr, itemsSelected(tr), boxes);
+    textsSelected(tr).forEach((text, index) => {
+      const item = tr.doc.resolve(text);
+      if (boxes && ticked[index] && isListItem(item.parent)) {
+        tr.setNodeAttribute(item.before(), "checked", true);
+      }
+    });
+    return true;
+  };
+}
+
+/**
+ * In a numbered list, remove checkboxes from selected to-dos and keep the numbers. If no numbered
+ * to-dos are selected, take the selected items out of the list. A bulleted list is converted in
+ * full, but only the selected items lose their checkboxes.
+ */
+export function toggleNumbers(props: CommandProps) {
+  const { tr } = props;
+  const list = listSelected(tr);
+  // A nested bullet gets no number, so it can stay a to-do.
+  const numbered = () =>
+    itemsSelected(tr).filter((item) => tr.doc.resolve(item).parent.type.name === "orderedList");
+  if (list?.type.name === "orderedList") {
+    const todos = numbered().filter((item) => tr.doc.nodeAt(item)?.attrs.checked !== null);
+    if (todos.length === 0) return toggleSelectedList(props, "orderedList");
+    setBoxes(tr, todos, false);
+    return true;
+  }
+  const joined = list === null && joinIntoLists(tr, "orderedList");
+  if (!joined && !toggleSelectedList(props, "orderedList")) return false;
+  setBoxes(tr, numbered(), false);
+  return true;
 }
 
 /** Runs a block key's `change`, keeping the blocks' keys and IDs (`keepKeys`). */
@@ -172,7 +542,7 @@ const setType =
   (name: string, attrs: Attrs = {}) =>
   (editor: Editor) =>
     blockKey(editor, (chain) => chain.command(setBlocks(name, attrs))) ||
-    ([...ITEM_TYPES].some((item) => editor.isActive(item)) &&
+    (editor.isActive("listItem") &&
       blockKey(editor, (chain) => chain.clearNodes().command(setBlocks(name, attrs))));
 
 const heading = (level: number) => setType("heading", { level });
@@ -194,9 +564,9 @@ const PAGE_KEYS = {
   "page.heading4": heading(4),
   "page.heading5": heading(5),
   "page.heading6": heading(6),
-  "page.numberedList": (editor) => blockKey(editor, (chain) => chain.toggleOrderedList()),
-  "page.bulletedList": (editor) => blockKey(editor, (chain) => chain.toggleBulletList()),
-  "page.toDo": (editor) => blockKey(editor, (chain) => chain.toggleTaskList()),
+  "page.numberedList": (editor) => blockKey(editor, (chain) => chain.command(toggleNumbers)),
+  "page.bulletedList": (editor) => blockKey(editor, (chain) => chain.command(toggleItems(false))),
+  "page.toDo": (editor) => blockKey(editor, (chain) => chain.command(toggleItems(true))),
   "page.quote": (editor) => blockKey(editor, (chain) => chain.toggleBlockquote()),
   "page.codeBlock": (editor) =>
     setType(editor.isActive("nidoCode") ? "paragraph" : "nidoCode")(editor),

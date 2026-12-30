@@ -4,19 +4,18 @@
 
 CLI output should be easy to scan without making each command invent its own formatting.
 
-Keep the domain model in Core. Keep terminal wording, alignment, icons, and fallbacks in the CLI.
+Core supplies facts, shared terms, and safe default messages. The CLI owns terminal layout and command guidance. The Web app can write its own sentence from the same facts.
 
 ## Basic rules
 
-- Follow `writing-style.md` for human-facing wording. Lead with the thing the user cares about.
-- Put the type after the name.
+- Follow `writing-style.md` for human-facing wording. In listings, lead with the name and follow it with the type. For a command refusal, name the failed action and target once. Give a specific reason and any safe next step. Follow the command's documented output format for structured results.
 - Keep type names visible in text. Icons are extra context, not the only signal.
 - Reuse the shared CLI formatter and icon helpers.
 - Do not add decorative icons to every field.
 - Do not use Nerd Font or private-use glyphs as a requirement.
 - Machine-readable output must stay icon-free.
 - Name a command or path in a message inside backticks, for example ``Run `nido settings list` to see the settings.``
-  Core, CLI and Web share the text; the Web shows the backticked part as inline code (`InlineCodeText`).
+  Backticks mark literal paths and commands in shared messages. The Web app renders them as inline code (`InlineCodeText`). Shared formatting doesn't require identical sentences. Keep the deliberate daemon exception below.
 - Exception: "Daemon not installed. Run nido daemon install first." is deliberate wording and stays as written, with "Daemon" and without backticks.
 - Write durations in human-facing output as `writing-style.md` ("Durations", rule 2) says.
 - When a human-facing path value is literally `.`, keep the literal path and annotate it as `. (Current path)`.
@@ -26,6 +25,8 @@ Keep the domain model in Core. Keep terminal wording, alignment, icons, and fall
   prompt. Apply this once at the CLI command boundary rather than inside individual commands.
 - Do not add that spacer to piped/redirected output or the interactive setup wizard. Interactive `nido read --raw`
   still gets terminal spacing; raw pipe/redirect output remains exact.
+
+The following examples describe terminal output. Keep the command’s existing words, exit status, formatting, and recovery instructions. For the Web app, follow [Error Messages](writing-style.md#error-messages).
 
 ## Visual hierarchy
 
@@ -123,7 +124,7 @@ Commands that need the Nido Home, and `nido setup`:
 - Exit with failure when setup couldn't continue, and with success when it finished or the user chose to stop.
 - Explain errors in plain words, never as a raw system error.
 - Never recreate a Home on its own. When the saved Home is missing, finding it or creating a new one is the user's choice.
-- Keep exact message texts in the code and its tests (`apps/cli/src/commands/setup.test.ts`), not here.
+- Keep exact setup messages in the implementation and its tests (`apps/cli/src/commands/setup.test.ts`). Examples here illustrate the format unless explicitly marked as required wording.
 
 Creation is `nido create <kind>`, with the kind as its first word:
 
@@ -279,6 +280,7 @@ nido settings <list|get|set|unset|validate|path|schema> [...args]
 - When settings.json has errors, never present a default as the user's setting: `get` and `list` explain on stderr and exit 1. `validate` exits 1 too.
 - `set` parses the value as JSON first and falls back to the plain string. `set` and `unset` keep the file's comments and formatting, and refuse to save over a file with errors.
 - Messages name `settings.json`, never an absolute path; only `path` prints the full path.
+- For an invalid value, name the key, the rejected value when safe, and the accepted values or range. For an unconfirmed write, say what to check with `nido settings get <key>`.
 - The usage comes from the one table of actions in `apps/cli/src/commands/settings.ts`.
 
 ## Folder wording
@@ -473,8 +475,8 @@ Hidden projects (1)
 
 ## Pages output
 
-`nido pages` lists the current Nest's Pages like the Web's Pages view: one heading per folder
-over that folder's Pages, both in `pages.sortOrder` (Sort by and Order; it has no Folders part).
+`nido pages` groups the pages in the current Nest by folder. Each folder has a heading followed by
+its pages. Both follow `pages.sortOrder`, which has **Sort by** and **Order** but no **Folders** option.
 Each heading is the folder's real Nest path, as written on disk, in the path style, or the
 Nest's name in bold for Pages at the Nest top. The rows stay plain.
 By name or kind the folders keep tree order, reversed for Z to A; by a date or size a folder sits
@@ -503,10 +505,18 @@ projects
 
 ## Find output
 
-`nido find <name>` searches the whole current Nest by name, like the sidebar's name filter,
-ignoring case and accents: exact names first, then names starting with it, then the rest, each
-by `explorer.sortOrder`. Rows show the title for pages in folder form and Markdown files directly
-inside a Collection. For everything else, they show the name. The Nest path and type follow.
+`nido find <name>` searches the whole Nest. Outside a Nest, it searches the current folder
+and its subfolders, skipping Git-ignored items unless you pass `--no-hide-git-ignored`.
+
+- Only `*` makes the argument a pattern. Quote patterns so the shell passes them as one argument.
+  `"*.md"` matches names at any depth. A pattern containing `/` matches the whole path from
+  the Nest's top or, outside a Nest, from the current folder. Leave off the leading `/`.
+- Both searches ignore case. Name searches also ignore accents and show exact matches first,
+  then names starting with the search text, then other matches. `explorer.sortOrder` orders each
+  group and the full list of pattern matches.
+
+Rows show the title for pages in folder form and Markdown files directly inside a Collection.
+For everything else, they show the name. The relative path and type follow.
 
 ```text
 [P]  Notes      areas/notes                     (Page)
@@ -518,8 +528,12 @@ inside a Collection. For everything else, they show the name. The Nest path and 
 - `--type <kind>` keeps only matches of those kinds, before the limit.
 - It shows the first 200 matches and then says "Showing the first 200 matches" in secondary
   text. With none it prints "No matches."
-- Outside a Nest, it stops with "Find failed: Current path is not inside a registered Nido
-  Nest".
+- Below the list or "No matches.", say how many folders couldn't be read, if any. If the search
+  stopped after checking 100,000 files and folders, warn that some matches may be missing.
+- For extra words, print "Enter one name." followed by the example with a quoted pattern.
+- Print pattern errors and both messages below without "Find failed:".
+  - Outside a Nest, if `find` can't read the current folder, print "Unable to search this folder: permission denied."
+  - If the search starts inside `.git` or `.nido`, print "Unable to search inside `.git` or `.nido`. Choose another folder."
 
 ## Tree output
 
@@ -613,17 +627,33 @@ Keep UUIDs, schema names, representation strings, and plain labels textually unc
 
 ## Read output
 
-Read exposes the shared Core read capability as terminal-native output:
-
 ```text
 nido read <path>
 nido read <path> --raw
+nido read <path> --lines <range>
 nido read --id <id>
 ```
 
 `nido read --id <id>` prints the item exactly as `read <path>` does. It searches every Nest of the
 Home, so it works from any folder. When no item has the ID it says so, and names the path where
 the item was last seen if the catalog remembers one.
+
+### With `--lines <range>`
+
+Use `10` for one line or `10-20` for lines 10 through 20. Count from 1 in the file itself,
+including a page's properties. This works with `--id`, `--nest`, and items in the trash.
+In a terminal, right-align line numbers and leave two spaces before the text. When piped or
+redirected, write only the selected lines, exactly as stored, including their line endings.
+
+- For invalid input, show how to enter a number or range. For zero, say "enter 1 or higher".
+  For a reversed range, say "put the smaller number first".
+- Stop at the last line. If the first requested line is past the end, name the line or range
+  and path, then say "that line doesn't exist." or "those lines don't exist."
+- For an empty file, a binary file, or a folder without a page, print "`notes.txt` is empty.",
+  "`photo.jpg` isn't a text file.", or "The folder `photos` has no page." Other read errors
+  use the usual messages.
+
+### Without `--lines`
 
 - Page in an interactive terminal -> render the semantic Page body with Bun's terminal Markdown renderer,
   without Nido frontmatter.
@@ -907,7 +937,9 @@ When CLI presentation changes, cover the actual contract:
 - warning/reference status icons
 - invalid `--icons` values fail before routing
 
-Do not touch Core tests unless domain behavior changed.
+Check the whole rendered message with and without color. Include a missing reason, a path containing a colon, one item, several items, and partial completion where applicable. Check that the command suggested is safe to run in that state.
+
+Leave Core tests alone for CLI-only presentation changes. When shared Core wording changes, cover it in the Core tests that own it.
 
 ## Bottom line
 

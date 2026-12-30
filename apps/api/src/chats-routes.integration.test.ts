@@ -396,6 +396,19 @@ describe("Chats routes, with the service and the fake agent", () => {
     const repeated = await request("DELETE", `${threadPath}/queue/${key}`);
     expect(repeated.json<unknown>()).toEqual({ text: long });
 
+    const sendNow = (key: string, body: object) =>
+      request("POST", `${threadPath}/queue/${key}/send-now`, body);
+    const missing = await sendNow(key, { turnId: started.turn.id });
+    expect(missing.statusCode).toBe(409);
+    expect(missing.json()).toMatchObject({
+      error: { code: "message-not-waiting", message: "Message not found." },
+    });
+    expect((await sendNow(key, {})).statusCode).toBe(400);
+    const next = newKey();
+    await request("POST", `${threadPath}/messages`, { key: next, text: "Ping" });
+    expect((await sendNow(next, { turnId: null })).json<unknown>()).toEqual({ turnId: null });
+    await request("DELETE", `${threadPath}/queue/${next}`);
+
     const stopped = await request("POST", `${nestPath()}/threads/${thread.id}/stop`);
     expect(stopped.json<unknown>()).toEqual({ turnId: started.turn.id });
     await resumed.readUntil('"status":"stopped"');
@@ -665,3 +678,56 @@ describe("Chats routes without the service", () => {
     }
   });
 });
+
+test("after a restart, only the old start ID triggers a resync", async () => {
+  const setup = await setUp();
+  const nestPath = `/v1/nests/${setup.nestId}/chats`;
+  const run = async <T>(use: (request: ReturnType<typeof api>, base: string) => Promise<T>) => {
+    const service = await startService(setup.homePath, setup.stateFolder);
+    const app = await createSignedInApp({ homePath: setup.homePath, chatsSocket: service.socket });
+    try {
+      return await use(api(app), await listenLocally(app));
+    } finally {
+      await app.close();
+      await service.stop();
+    }
+  };
+  const firstEvent = async (base: string, query: string) => {
+    const stream = await openEventStream(`${base}${nestPath}/events?${query}`);
+    const [first] = events(await stream.readUntil("event: chats"));
+    await stream.cancel();
+    return first?.data.type;
+  };
+  try {
+    const { id, before } = await run(async (request) => {
+      const created = await request("POST", `${nestPath}/threads`, {
+        folder: setup.work,
+        choice,
+        message: { key: newKey(), text: "Hello" },
+      });
+      const { id } = created.json<NewThreadAnswer>().thread;
+      await waitFor(
+        async () => (await request("GET", `${nestPath}/threads/${id}`)).json().thread,
+        (head) => head.state === "idle" && head.turns === 1,
+        "The turn didn't end.",
+      );
+      const window = await request("GET", `${nestPath}/threads/${id}/timeline`);
+      return { id, before: window.json<TimelineWindow>() };
+    });
+    await run(async (request, base) => {
+      const window = await request("GET", `${nestPath}/threads/${id}/timeline`);
+      const now = window.json<TimelineWindow>();
+      expect(now.start).not.toBe(before.start);
+      // Both runs can have a sequence number of 0, so only the start ID reveals the restart.
+      const old = `threads=${id}&after=${id}:0&start=${before.start}`;
+      expect(await firstEvent(base, old)).toBe("resync");
+
+      // With the current start ID, the stream can continue from the last event.
+      const next = firstEvent(base, `threads=${id}&after=${id}:${now.seq}&start=${now.start}`);
+      await request("POST", `${nestPath}/threads/${id}/messages`, { key: newKey(), text: "Hello" });
+      expect(await next).not.toBe("resync");
+    });
+  } finally {
+    await tearDown(setup);
+  }
+}, 30_000);

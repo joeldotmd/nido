@@ -1,15 +1,8 @@
-import { posix } from "node:path";
-import {
-  ContentInspectError,
-  listContentWithHidden,
-  pageFolders,
-  readNestCatalog,
-} from "@nido/core";
+import { ContentInspectError, listAction, runAction, type listContentWithHidden } from "@nido/core";
 import { formatDiscoveryEntryList, type CliPlatform } from "./content-format.js";
 import { requireNestRoot } from "./content-catalog.js";
 import {
   contentView,
-  pathInNest,
   warnOnStderr,
   type ContentView,
   type PagesOnlyFlag,
@@ -31,22 +24,21 @@ export type ContentListCommandDeps = {
   list?: typeof listContentWithHidden;
 };
 
-/** Whether a path from `rootPath` is in the Nest's Pages-only listing. */
-async function pagesOnlyFilter(rootPath: string): Promise<(path: string) => boolean> {
-  const nestRoot = await requireNestRoot(rootPath);
-  const pages = await pageFolders(nestRoot, await readNestCatalog(nestRoot));
-  const base = pathInNest(nestRoot, rootPath);
-  return (path) => pages.has(base === "." ? path : posix.join(base, path));
-}
-
 export async function runContentListCommand(
   inputPath: string,
   deps: ContentListCommandDeps,
 ): Promise<boolean> {
   try {
-    const list = deps.list ?? listContentWithHidden;
-    const only = deps.pagesOnly ? await pagesOnlyFilter(deps.rootPath) : undefined;
-    const { entries } = await list(deps.rootPath, inputPath, await deps.view?.(), only);
+    const { rootPath, pagesOnly } = deps;
+    const nestRoot = pagesOnly ? await requireNestRoot(rootPath) : undefined;
+    const view = await deps.view?.();
+    const { entries } = deps.list
+      ? await deps.list(rootPath, inputPath, view)
+      : await runAction(
+          listAction,
+          { path: inputPath, types: view?.types, pagesOnly },
+          { folder: rootPath, nestRoot, hidden: view?.hidden, sortOrder: view?.sortOrder },
+        );
     for (const line of formatDiscoveryEntryList(
       entries.map(({ entry }) => entry),
       deps.platform,

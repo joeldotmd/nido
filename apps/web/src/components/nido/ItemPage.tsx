@@ -45,7 +45,7 @@ const KIND_NAMES: Record<string, string> = { d: "folder", p: "page", f: "file" }
 
 /** Announce the title when known. Otherwise use the item kind from the address. */
 function loadingStatus(title: string | null, kind: string | undefined): string {
-  if (title !== null) return `Loading ${title}`;
+  if (title !== null) return `Loading “${title}”`;
   const kindName = kind === undefined ? undefined : KIND_NAMES[kind];
   return kindName ? `Loading ${kindName}` : "Loading";
 }
@@ -148,8 +148,9 @@ export function ItemPage({
   // What its tab and last crumb show: its title, else its name.
   const shownTitle = top ? nest.displayName : ready ? itemTitle(ready) : known.title;
   const knownModes = known.modes?.modes;
-  // A trashed or deleted item shows in its first mode only.
-  const asked = away ? undefined : requested;
+  // A trashed or deleted item shows in its first mode only, and a Collection, whose items aren't
+  // read there, as the page it is.
+  const asked = away ? (item?.modes[0] === "collection" ? "page" : undefined) : requested;
   const mode = ready
     ? shownMode(ready, asked)
     : knownModes
@@ -207,7 +208,12 @@ export function ItemPage({
             )
           }
         >
-          <p role="status" className="sr-only">
+          <p
+            role="status"
+            className="sr-only"
+            // Keep the outline visible during the 200ms wait for the page placeholders.
+            data-placeholders-wait={(loading && !shown) || undefined}
+          >
             {shown && loading ? loadingStatus(shownTitle, address.kind) : null}
           </p>
           <KeptPageContext value={deleted !== null}>

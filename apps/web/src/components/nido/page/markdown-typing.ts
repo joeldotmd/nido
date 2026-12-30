@@ -53,7 +53,7 @@ type Made = "block" | "list" | "text";
 const madeKey = new PluginKey<Made | null>("nidoMarkdownMade");
 
 /** The marker Core writes a new list with, which the file joins to a list with the same one. */
-const NEW_MARKER: Record<string, string> = { bulletList: "-", taskList: "-", orderedList: "." };
+const NEW_MARKER: Record<string, string> = { bulletList: "-", orderedList: "." };
 
 /**
  * `rule`, applied only where the editor's selection is a cursor. Where it makes the paragraph into
@@ -188,7 +188,7 @@ function markdownRules(editor: Editor): InputRule[] {
   const { nodes, marks } = editor.schema;
   const rules: InputRule[] = [];
   const add = (rule: InputRule, makes: Made = "text") => rules.push(atCursor(editor, rule, makes));
-  const { heading, bulletList, orderedList, taskItem, blockquote, horizontalRule, nidoCode } =
+  const { heading, bulletList, orderedList, listItem, blockquote, horizontalRule, nidoCode } =
     nodes;
   if (heading) {
     add(
@@ -226,11 +226,11 @@ function markdownRules(editor: Editor): InputRule[] {
       "list",
     );
   }
-  if (taskItem) {
+  if (listItem) {
     add(
       wrappingInputRule({
         find: new RegExp(`^\\s*(\\[([ xX])?\\])${SPACE}$`),
-        type: taskItem,
+        type: listItem,
         getAttributes: (match) => ({ checked: match[2] === "x" || match[2] === "X" }),
       }),
       "list",

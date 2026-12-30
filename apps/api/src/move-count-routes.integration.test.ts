@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPageHeadCache, renamePage } from "@nido/core";
 import { buildSampleHome, type SampleNest } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { createSignedInApp } from "./testing/signed-in-app.js";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { errorReply } from "./error-reply.js";
 import { createKeptCatalogs } from "./kept-catalogs.js";
 import { createKeptIdMaps } from "./kept-id-maps.js";
@@ -67,6 +68,7 @@ describe("Move counts on API responses", () => {
       `${base}/items/by-path?path=${path}`,
       `/v1/items/${id}`,
       `${base}/items/collection?path=${path}&today=2027-01-14`,
+      `${base}/items/fields?path=${path}`,
     ];
     for (const url of reads) {
       const answer = await app.inject({ method: "GET", url });
@@ -118,7 +120,7 @@ describe("Move counts on API responses", () => {
     const inside = new Promise<void>((done) => (reached = done));
     let release: () => void = () => {};
     const gate = new Promise<void>((done) => (release = done));
-    app = Fastify();
+    app = createBareRoutesApp();
     app.setErrorHandler((error, _request, reply) => {
       const { status, body } = errorReply(error);
       return reply.code(status).send(body);

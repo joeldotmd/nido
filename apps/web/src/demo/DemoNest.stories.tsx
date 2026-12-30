@@ -75,7 +75,7 @@ export const Failing: Story = {
   parameters: { demoState: "error" },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unknown error.",
+      "The folder couldn't be loaded.",
     );
   },
 };
@@ -84,7 +84,7 @@ export const Offline: Story = {
   parameters: { demoState: "offline" },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(
-      "Unable to connect to the server.",
+      "The server couldn’t be reached.",
     );
   },
 };

@@ -53,6 +53,7 @@ export type SettingsSectionId =
   | "pages.mode"
   | "pages.names"
   | "chats.conversation"
+  | "chats.dictation"
   | "about.credits";
 
 type KeysWithValue<Value> = {
@@ -94,6 +95,8 @@ export type SettingsBlock =
   /** Style template's cards, each with a picture of its template, by `StyleTemplateSetting`. */
   | { kind: "style-template" }
   | { kind: "devices" }
+  /** DictationSettings shows the state of the Home's speech model. */
+  | { kind: "dictation" }
   /**
    * Blocks that belong together, such as one icon pack: its first block (the pack's row) heads
    * the group, and the subsections after it are indented under it.
@@ -225,6 +228,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
                 kind: "group",
                 blocks: [
                   { kind: "setting", setting: "appearance.fileIconTheme" },
+                  { kind: "setting", setting: "appearance.fileIconSize" },
                   {
                     kind: "subsection",
                     heading: overrides.title,
@@ -236,6 +240,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
                 kind: "group",
                 blocks: [
                   { kind: "setting", setting: "appearance.interfaceIconTheme" },
+                  { kind: "setting", setting: "appearance.interfaceIconSize" },
                   {
                     kind: "subsection",
                     heading: overrides.title,
@@ -456,6 +461,12 @@ export const settingsGroups: readonly SettingsGroup[] = [
               { kind: "setting", setting: "chats.conversation.todoListLength" },
             ],
           },
+          {
+            id: "chats.dictation",
+            label: "Dictation",
+            description: "Turns speech into text.",
+            blocks: [{ kind: "dictation" }],
+          },
         ],
       },
     ],
@@ -529,6 +540,7 @@ function blockHasSettings(block: SettingsBlock): boolean {
     case "style-template":
       return true;
     case "devices":
+    case "dictation":
       return false;
     case "group":
       return block.blocks.some(blockHasSettings);

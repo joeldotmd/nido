@@ -262,14 +262,14 @@ function Timeline({
       )}
     >
       {waveform ?? (
-        <TimeSlider.Track className="bg-muted-foreground/30 relative h-(--slider-track-height) w-full rounded-full">
-          <TimeSlider.Buffer className="bg-muted-foreground/40 absolute inset-y-0 left-0 w-(--media-slider-buffer) rounded-full" />
-          <TimeSlider.Fill className="bg-foreground absolute inset-y-0 left-0 w-(--media-slider-fill) rounded-full" />
+        <TimeSlider.Track className="bg-muted-foreground/30 rounded-round relative h-(--slider-track-height) w-full">
+          <TimeSlider.Buffer className="bg-muted-foreground/40 rounded-round absolute inset-y-0 left-0 w-(--media-slider-buffer)" />
+          <TimeSlider.Fill className="bg-foreground rounded-round absolute inset-y-0 left-0 w-(--media-slider-fill)" />
         </TimeSlider.Track>
       )}
       <TimeSlider.Thumb
         aria-valuetext={timeReadout(current, duration).spoken}
-        className="bg-foreground focus-visible:ring-ring absolute left-(--media-slider-fill) size-(--slider-thumb-size) -translate-x-1/2 rounded-full outline-none focus-visible:ring-(length:--focus-ring-width)"
+        className="bg-foreground focus-visible:ring-ring rounded-round absolute left-(--media-slider-fill) size-(--slider-thumb-size) -translate-x-1/2 outline-none focus-visible:ring-(length:--focus-ring-width)"
       />
       <TimeSlider.Preview
         className={cn(
@@ -317,12 +317,12 @@ function VolumeBar() {
       label="Volume"
       className="relative mx-(--slider-margin-x) flex h-(--control-size) w-20 shrink-0 cursor-pointer touch-none items-center outline-none"
     >
-      <VolumeSlider.Track className="bg-muted-foreground/30 relative h-(--slider-track-height) w-full rounded-full">
-        <VolumeSlider.Fill className="bg-foreground absolute inset-y-0 left-0 w-(--media-slider-fill) rounded-full" />
+      <VolumeSlider.Track className="bg-muted-foreground/30 rounded-round relative h-(--slider-track-height) w-full">
+        <VolumeSlider.Fill className="bg-foreground rounded-round absolute inset-y-0 left-0 w-(--media-slider-fill)" />
       </VolumeSlider.Track>
       <VolumeSlider.Thumb
         aria-valuetext={valueText}
-        className="bg-foreground focus-visible:ring-ring absolute left-(--media-slider-fill) size-(--slider-thumb-size) -translate-x-1/2 rounded-full outline-none focus-visible:ring-(length:--focus-ring-width)"
+        className="bg-foreground focus-visible:ring-ring rounded-round absolute left-(--media-slider-fill) size-(--slider-thumb-size) -translate-x-1/2 outline-none focus-visible:ring-(length:--focus-ring-width)"
       />
     </VolumeSlider.Root>
   );

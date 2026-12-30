@@ -3,8 +3,10 @@ import { defaultPanelLayout, movePanelView } from "@nido/core/setting-choices";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useMatch, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { contentKeys } from "@/api/content-queries";
+import { contentKeys, itemByPathQuery } from "@/api/content-queries";
+import { forgetClosedTabChats } from "@/components/chats/kept-chats";
 import { NewChatShortcut } from "@/components/chats/use-new-chat";
+import { OutboxSender } from "@/components/chats/use-outbox";
 import { useDataSource } from "@/api/data-source";
 import { PANEL_MIN_WIDTH, SidePanel, sidePanelWidth, type SidePanelPosition } from "@nido/ui";
 import { useAgentInstallEvents } from "@/api/agent-installs";
@@ -12,7 +14,8 @@ import { useNestChanges, useSettingsChanges } from "@/api/nest-changes";
 import { cn } from "@/lib/utils";
 import { isItemSummary } from "@/api/api-guards";
 import { baseName } from "@/lib/nest-path";
-import { ancestorPaths, contentKind } from "./item-labels";
+import { ancestorPaths, contentKind, itemTitle } from "./item-labels";
+import { cachedSummary } from "./known-item";
 import { opensNewTab } from "./open-item";
 import { NO_TABS_ROUTE, noTabsLink, showsNoTabs } from "@/routes/no-tabs-address";
 import { useSettings } from "@/settings/settings-context";
@@ -32,7 +35,7 @@ import { PanelViewsBar } from "./PanelViewsBar";
 import { PanelTabs } from "./PanelTabs";
 import { heldTabIcons, SidePanelRouter, useShownHeldTab } from "./held-tabs";
 import { openInPanel as openThroughRouter } from "./open-item";
-import { PanelPage } from "./PanelPage";
+import { PanelPage, withoutBase } from "./PanelPage";
 import { PanelMaximizeContext } from "./panel-maximize";
 import { PanelToggle } from "./PanelToggle";
 import { TabHoldTip } from "./TabHoldTip";
@@ -304,7 +307,7 @@ export function WorkspaceShell({
       const noted = state.tab?.nest === nest.id ? state.tab.id : null;
       const shown = showStoredTab({ ...tab, href }, noted);
       const statuses = [
-        ...(shown.reopened ? [`Reopened ${shown.reopened.label}`] : []),
+        ...(shown.reopened ? [`Reopened “${shown.reopened.label}”`] : []),
         ...(shown.closed.length > 0 ? [closedStatus(shown.closed)] : []),
       ];
       if (statuses.length > 0) setTabStatus(statuses.join(". "));
@@ -342,7 +345,7 @@ export function WorkspaceShell({
     const [only] = reopened.tabs;
     const status =
       reopened.tabs.length === 1 && only
-        ? `Reopened ${only.label}`
+        ? `Reopened “${only.label}”`
         : `Reopened ${reopened.tabs.length} tabs`;
     setTabStatus(
       reopened.closed.length > 0 ? `${status}. ${closedStatus(reopened.closed)}` : status,
@@ -383,11 +386,12 @@ export function WorkspaceShell({
     sideRouters.current.right = router;
   }, []);
   type OpenInPanel = NonNullable<WorkspaceContextValue["openInPanel"]>;
-  const openInPanelRef = useRef<OpenInPanel>(() => undefined);
-  const openInPanel = useCallback<OpenInPanel>(
-    (target, href, panel, newTab) => openInPanelRef.current(target, href, panel, newTab),
-    [],
-  );
+  // Leave `found` undefined until the first lookup. Pass `null` if it fails so the next call skips
+  // the lookup.
+  const openInPanelRef = useRef<
+    (...args: [...Parameters<OpenInPanel>, found?: ItemSummary | null]) => void
+  >(() => undefined);
+  const openInPanel = useCallback<OpenInPanel>((...args) => openInPanelRef.current(...args), []);
   const closeTabsWhere = useCallback<WorkspaceContextValue["closeTabsWhere"]>(
     (match) => closeMatchingRef.current(match),
     [],
@@ -643,7 +647,7 @@ export function WorkspaceShell({
       if (next) {
         void router.navigate({ href: next.href, replace: true });
       } else {
-        if (maximized !== null) toggleMaximize();
+        if (maximized !== null) restore();
         void router.navigate({ ...noTabsLink(nestParam), replace: true });
       }
       return;
@@ -668,15 +672,41 @@ export function WorkspaceShell({
     (panel === "left" ? setLeftOpen : setRightOpen)(true);
     setMovedFocus({ view });
   };
-  openInPanelRef.current = (target, href, panel, newTab) => {
+  openInPanelRef.current = (target, address, panel, newTab, given, found) => {
+    const href = withoutBase(router.basepath, address);
+    // When side panels cover the page, close any that would hide the chosen panel.
+    // Restore the layout if another maximized panel hides the chosen one.
+    const uncover = (to: PanelPosition) => {
+      if (maximized !== null && maximized !== to) restore();
+      if (sidebarBeside) return;
+      if (to !== "left") closeLeft();
+      if (to !== "right") closeRight();
+    };
     // The item as the Nest last said, if it has: a link may name it only by its path, while its
     // tab is keyed by its ID. A new tab's page corrects the name as it shows.
+    // A breadcrumb may give only a path. Check the parent folder’s cached listing for the ID so the
+    // app can move the existing tab instead of opening a duplicate.
+    const { path: at } = target;
     const cached =
-      target.path === undefined
-        ? undefined
-        : queryClient.getQueryData(contentKeys.itemByPath(nest.id, target.path));
-    const item = isItemSummary(cached) ? cached : null;
+      at === undefined ? null : queryClient.getQueryData(contentKeys.itemByPath(nest.id, at));
+    const item =
+      given ??
+      found ??
+      (isItemSummary(cached)
+        ? cached
+        : cachedSummary(
+            queryClient.getQueriesData({ queryKey: [...contentKeys.nest(nest.id), "folder"] }),
+            { path: at },
+          ));
     const known = { id: target.id ?? item?.id, path: target.path };
+    // With Explorer closed, a breadcrumb may give us only a path. Look up the item’s ID to find its
+    // tab. The tab’s saved path can be stale after a rename.
+    if (known.id === undefined && at !== undefined && found === undefined) {
+      const open = (item: ItemSummary | null) =>
+        openInPanelRef.current(target, address, panel, newTab, undefined, item);
+      queryClient.fetchQuery(itemByPathQuery(nest.id, at)).then(open, () => open(null));
+      return;
+    }
     const existing = tabs.find((tab) => showsTarget(tab, known));
     if (existing) {
       // At the place in it the link asks for, if any, as an open keeps it (`useOpenInWorkspace`).
@@ -688,6 +718,7 @@ export function WorkspaceShell({
       // A new tab is never a second one for the item: its tab shows where it is, as a Ctrl+click
       // shows it. "Open in…" moves it, as "Move to…" does.
       const to = newTab ? tabPanel(existing) : panel;
+      uncover(to);
       if (tabPanel(existing) !== to) moveTabTo(shown, to);
       else if (to !== "main" && (to === "left" ? leftTabId : rightTabId) === existing.id) {
         const sideRouter = sideRouters.current[to];
@@ -696,9 +727,8 @@ export function WorkspaceShell({
       } else showTabWhereItIs(shown);
       return;
     }
+    uncover(panel);
     if (panel === "main") {
-      // Over the page, the right panel gets out of the way, as after a move to the main panel.
-      if (!sidebarBeside) closeRight();
       beginOpen(target, opensNewTab({ newTab }, snapshot?.values["editor.openInNewTab"] ?? false));
       void router.navigate({ href, replace: showsNoTabs(router) });
       return;
@@ -707,8 +737,15 @@ export function WorkspaceShell({
     const held = holdTab(
       {
         key: known.id ?? path ?? href,
-        label: item?.name ?? (path === null ? href : baseName(path)),
-        kind: item ? contentKind(item) : "page",
+        label:
+          path === "."
+            ? nest.displayName
+            : item
+              ? itemTitle(item)
+              : path === null
+                ? href
+                : baseName(path),
+        kind: item ? contentKind(item) : path === "." ? "container" : "page",
         path,
         href,
       },
@@ -736,7 +773,7 @@ export function WorkspaceShell({
     <PanelTabs
       key={shown.id}
       position={position}
-      className="-mx-(--bar-padding-x) h-full min-w-0 flex-1 border-0 bg-transparent"
+      className="-mx-(--bar-padding-x) h-[calc(var(--panel-header-height)-var(--panel-edge-width))] min-w-0 flex-1 border-0 bg-transparent"
       router={panelRouter}
       tabs={held}
       activeTab={shown.key}
@@ -812,7 +849,7 @@ export function WorkspaceShell({
         const shown = switchTab(step, event.altKey ? "altKey" : "ctrlKey");
         return shown && { shown };
       },
-      (shown) => setTabStatus(`Switched to ${shown.label}`),
+      (shown) => setTabStatus(`Switched to “${shown.label}”`),
     );
   useCommandShortcuts({
     "tabs.close": () => {
@@ -836,6 +873,7 @@ export function WorkspaceShell({
   useEffect(() => {
     const open = new Set(tabs.map((tab) => tab.key));
     forgetClosedTabs(nest.id, (key) => open.has(key));
+    forgetClosedTabChats(nest.id, new Set(tabs.map((tab) => tab.id)));
   }, [nest.id, tabs]);
   // The empty panel's address with tabs open, typed or from history: the tab used last shows in
   // its place, and the panel never does.
@@ -1021,6 +1059,7 @@ export function WorkspaceShell({
   return (
     <WorkspaceContext value={workspace}>
       <NewChatShortcut />
+      <OutboxSender />
       <MaybeMoves moves={moves}>
         <main className="bg-chrome text-foreground h-app flex min-h-[520px] overflow-hidden">
           {sidePanel("left")}
@@ -1092,7 +1131,6 @@ export function WorkspaceShell({
  */
 function contextAt({ pathname, search }: { pathname: string; search: object }): ActivityContext {
   if (pathname.endsWith("/projects")) return "projects";
-  if (pathname.endsWith("/pages")) return "pages";
   if (pathname.endsWith("/trash") && "show" in search) {
     if (search.show === "projects") return "projects";
     if (search.show === "pages") return "pages";
@@ -1135,7 +1173,7 @@ const MOVED_FOCUS_WAIT_MS = 1000;
 /** What screen readers hear when `tabs` close. */
 function closedStatus(tabs: WorkspaceTab[]): string {
   const [only] = tabs;
-  return tabs.length === 1 && only ? `Closed ${only.label}` : `Closed ${tabs.length} tabs`;
+  return tabs.length === 1 && only ? `Closed “${only.label}”` : `Closed ${tabs.length} tabs`;
 }
 
 /**

@@ -63,7 +63,7 @@ const conflict = (code: string, path: string = moveNotes.to, reason?: string): S
   toast: "stopped",
   error: conflictError(
     { code, message: "Core's message.", path, ...(reason && { reason }) },
-    { ...moveNotes, to: path, rename: false },
+    { ...moveNotes, to: path, rename: false, nestName: "Personal" },
   ),
 });
 
@@ -107,18 +107,18 @@ export const MovedDark: Story = { ...Moved, ...dark };
 
 export const NameTaken: Story = {
   args: { shown: conflict("target-exists") },
-  play: says("A file or folder named notes.txt already exists in the destination folder."),
+  play: says("An item named “notes.txt” already exists in resources."),
 };
 export const NameTakenDark: Story = { ...NameTaken, ...dark };
 
 export const FolderNameTaken: Story = {
   args: { shown: conflict("target-exists", "resources/photos") },
-  play: says("A file or folder named photos already exists in the destination folder."),
+  play: says("An item named “photos” already exists in resources."),
 };
 
 export const SourceGone: Story = {
   args: { shown: conflict("source-not-found") },
-  play: says("notes.txt was moved or deleted."),
+  play: says("“notes.txt” couldn't be found here."),
 };
 
 export const ChangedJustNow: Story = {
@@ -128,7 +128,7 @@ export const ChangedJustNow: Story = {
 
 export const NameTakenAfterPreview: Story = {
   args: { shown: conflict("stale-target", moveNotes.to, "target-taken") },
-  play: says("A file or folder named notes.txt already exists in the destination folder."),
+  play: says("An item named “notes.txt” already exists in resources."),
 };
 
 export const TookTooLong: Story = {
@@ -148,18 +148,18 @@ export const Protected: Story = {
           path: ".nido/notes.txt",
           protectedName: { name: ".nido", ownName: false },
         },
-        { ...moveNotes, rename: false },
+        { ...moveNotes, rename: false, nestName: "Personal" },
       ),
     },
   },
-  play: says("Items can't be moved into .nido."),
+  play: says("You can't move items into “.nido”."),
 };
 export const ProtectedDark: Story = { ...Protected, ...dark };
 
 /** The item is itself in `.nido` or a `.git`. */
 export const ProtectedItem: Story = {
   args: { shown: conflict("source-protected", ".nido/notes.txt") },
-  play: says("Items in .nido or .git can't be moved."),
+  play: says("Items in “.nido” or “.git” can't be moved."),
 };
 
 export const IntoItself: Story = {
@@ -169,7 +169,7 @@ export const IntoItself: Story = {
 
 export const FolderMissing: Story = {
   args: { shown: conflict("target-parent-missing") },
-  play: says("resources not found."),
+  play: says("The destination folder resources couldn't be found."),
 };
 
 export const AnotherMoveRunning: Story = {

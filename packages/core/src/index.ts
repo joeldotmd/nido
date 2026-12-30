@@ -1,6 +1,7 @@
 export * from "./templates/index.js";
 export * from "./content/index.js";
 export * from "./access/index.js";
+export * from "./action-runs/index.js";
 export {
   listNestSummaries,
   nestDisplayName,
@@ -57,7 +58,11 @@ export {
 } from "./filesystem/process-liveness.js";
 export { windowsProcessStartTime } from "./filesystem/windows-processes.js";
 export { writeTextFileAtomic } from "./filesystem/atomic-write.js";
-export { fileErrorCode, plainFileErrorReason } from "./filesystem/file-errors.js";
+export {
+  fileErrorCode,
+  isPermissionError,
+  plainFileErrorReason,
+} from "./filesystem/file-errors.js";
 export { watchDirectoryTree, type DirectoryWatchSet } from "./filesystem/directory-watch.js";
 export { createChangeStamps, type ChangeStamps } from "./filesystem/change-stamps.js";
 export {

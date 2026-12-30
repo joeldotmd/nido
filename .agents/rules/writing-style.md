@@ -12,14 +12,21 @@ When the user gives exact wording for any text (interface text, docs, messages, 
 
 Write for the person reading the text. For technical discussions, docs, comments, and PRs, write like a pragmatic senior engineer talking to a teammate. For product users, use familiar, concise language that makes the action, state, or result clear without requiring knowledge of the implementation.
 
-**Natural language first.** Read the wording aloud. Rewrite anything awkward, robotic, repetitive, or unnecessarily formal. Prefer natural phrasing and clear meaning over rigid word counts or sentence patterns. Don't shorten text at the expense of accuracy or information the reader needs. Preserve the user's exact wording and deliberate terminology.
+**Natural language first.** Write what you would say to the person looking at this screen. Start with the fact they need to understand or the choice they need to make. Keep ordinary articles, verbs, and contractions. A familiar short label is fine. Give a sentence as much room as it needs to sound natural.
+
+Prefer familiar words. Say who does the work when that matters. “Choose a folder” usually says enough. Use “manually” when someone needs to distinguish a manual step from an automatic one.
+
+Preserve names, commands, paths, and quoted diagnostics exactly. Explain technical failures in ordinary language. Quote a diagnostic only when the reader needs it. Keep the original available for troubleshooting.
+
+Follow “The User’s Exact Wording” above. Otherwise, accuracy, safety, and natural speech take precedence over examples and preferred sentence patterns. Keep an existing sentence if the proposed edit makes it harder to understand.
 
 - **Casual & direct**: Use plain, human language. Drop ceremonial, academic, or corporate-lawyer wording.
 - **Zero fluff**: No marketing buzzwords, filler introductions, or robotic transitions.
-- **Exact technical precision**: Keep technical names, commands, types, and error strings exact, but make the surrounding sentences natural.
 - **Spelling**: Use American spelling.
-- **Plain words**: Prefer the common word. Write "manually", not "by hand".
 - **Say what happens**: Describe the actual behavior and its effect on the reader. Don't write "walk" when you mean "reads every file inside". Follow `.agents/rules/commits-and-prs.md` ("Describe each feature by what it does") in all writing.
+
+### Writing PRs
+
 - **Writing PR descriptions**: Explain the change as you would to a teammate who hasn't seen the code. Use everyday words and full sentences that sound natural aloud. Leave out personal names, private details, internal labels and comparisons with other products.
 - **Problem and Solution**: Use one or two sentences per section. Describe the problem someone encounters in the app, then explain what they'll see or be able to do now. If the change isn't visible, explain what could go wrong and how the change addresses it. Save other details for Changes or Notes, and include only what the reviewer needs.
 
@@ -35,7 +42,11 @@ Write for the person reading the text. For technical discussions, docs, comments
 
 ### Before you finish writing
 
-Read your draft aloud as you consider these questions.
+**Product text.** Read the whole interaction aloud with real values. Include the heading, message, buttons, and any text announced to a screen reader. Try one item, several items, a long path, and a missing name where they apply. Would you say this to someone who just tried the action? Can they tell what changed, what might have changed, and what they can safely do next? Close the original view and read any remaining notice again.
+
+Compare the result with the old text. Explain what the edit improves. If the original is clearer, keep it.
+
+**Docs and PRs.** Read your draft aloud as you consider these questions.
 
 - Does a reader lose anything if this sentence goes?
 - Could this sentence describe any other project?
@@ -125,35 +136,45 @@ Sources: the Microsoft Writing Style Guide (whole words in a sentence) and Go's 
 
 ## Error Messages
 
-Start an error message with "Unable to …", such as "Unable to read settings.json: permission denied.". Never start it with "Can't …", "Cannot …", "Couldn't …" or "Could not …". A plain reason that completes the sentence ("the drive couldn't be read") is fine.
+**In the app**, leave out “Unable to …”. Explain what happened in words the reader can use. Beside a field, say how to correct it. “Enter a whole number from 1 to 999.” Include the value when it helps identify the problem, especially when the app generated it. For example, **“CON” is a reserved name on Windows. Try a different title.**
 
-A message that only states a fact, such as "The background monitor isn't supported on aix.", doesn't start with "Unable to …" when every caller that shows it to users puts its own "Unable to …" in front.
+A heading can be short. “Page not found” works above an explanation. In a standalone notice, identify the action and item when the reader could otherwise mistake what happened. “You don't have permission to delete `docs/a`.” If the title already identifies the action and item, the next line can simply say “The disk is full.”
 
-**Exception: messages in the app.** Name the thing first, then say what's wrong. Aim for two to five words. Messages beside a field may be longer when they tell you what to change, as in "A folder with this name already exists." or "`.git` is a reserved name." Write "Page not found.", "Not enough disk space.", or "Unknown error." Avoid "isn't there anymore", "It's unclear why", "There's no … with that ID", and "ran into a problem".
+For file permission errors in the Web app, write “You don't have permission to …” followed by the action and the item when known. Use the same wording for `EACCES` and `EPERM`. Describe what the person can't do in the app. Leave account details to the logs.
 
-Use "Unable to …" only when the failed action itself explains why, as in "Unable to connect to the server." When Core gives a reason after "Unable to …:", show just the reason as a sentence. The CLI and logs keep "Unable to …".
+Check which operation returned the error. For `ENOSPC` while writing a file, say “The disk is full.” When registering a folder watch, the same code means “The system has reached its limit on file watches.” For `EDQUOT`, explain the storage limit. For example, **“a” couldn't be uploaded because you've reached your storage limit.**
+
+Give a known reason. When the cause is unknown, say which action didn't finish. If the result is uncertain, say so. “Your change may not have been saved.” Never turn a failed check into a claim that something was deleted, that nothing changed, or that another app caused it.
+
+Say what succeeded before a failure. Distinguish a confirmed count from possible partial loss. “Two items were deleted before the error.” “Some items in this folder may already have been deleted.” Keep these facts even when the reason is missing.
+
+Suggest a next step only if it is available, safe, and useful. Match the action the person chose. Check whether retrying could repeat a change. Don't suggest deleting a Nest or removing an unfamiliar file to fix a blocked action. If a view has gone away, give directions that still work.
+
+Use the error code and details to write the message. Keep the affected item, destination, limit, and any recovery instructions the reader needs. Never split an arbitrary sentence at a colon. If details are missing, keep a safe complete message or use a sentence about the action. Keep raw exceptions, private paths, and parser output out of the app.
+
+**In the CLI and logs**, keep the existing wording, including “Unable to …”. For new CLI messages, follow `cli-output.md`. For an ordinary refusal use “Unable to …” once, followed by a specific reason when known. “Unable to read `settings.json`: permission denied.” Keep command-specific formats for previews, warnings, partial results, and recovery instructions. In logs preserve diagnostic detail. A reason passed to another formatter needs no opener of its own.
 
 ---
 
 ## Interface Text
 
-Every title, label, description, section and category name in Nido's interface follows these rules, in every client: the Settings window, menus, dialogs, panels, forms and empty states. Settings' text lives in Core (`packages/core/src/settings/setting-choices.ts`), so every client shows the same words.
+These rules cover visible and spoken text. Keep shared setting titles, descriptions, choices, and units in `packages/core/src/settings/setting-choices.ts`. Use the shared limits and validation rules. Each client explains a problem where the reader encounters it. The Web app can refer to the field. The CLI can name the key and command. Use these rules for new and revised text in every client, including Settings, menus, dialogs, panels, forms, and empty states.
 
-1. **Titles and labels:** use the shortest natural wording that clearly names the thing or control, key word first. Prefer a noun phrase for a label. Use sentence case and no end punctuation for ordinary labels and headings. A welcome or empty-state prompt can be a natural question, with a question mark. Never make a label a sentence fragment that runs into its control (not "Warn before opening files larger than [5] MB").
-2. **Switches:** the label describes the "on" state with a specific verb ("Hide dotfiles"). Read it aloud with "on/off" after it; if that doesn't make sense, rewrite it. The label never changes with the state. Don't write "Turn on", "Enable" or "Disable".
-3. **Numbers and choices:** the label names the quantity or the choice ("Warning limit", "Sort order"). The unit sits next to the field, not in the label.
-4. **Descriptions:** every setting has a description. For settings, tooltips, menus, notices, and other descriptions, say what the thing does in familiar words. Start with an action or an effect when that reads naturally. Prefer one short sentence ending with a period; a short phrase is fine when it reads better, especially for read-only information. Include a reason, condition, or extra sentence only when it helps the user understand the behavior, make a choice, or avoid a mistake. Prefer plain verbs such as "Use" or "Show" over "Enable" or "Disable"; switch labels keep rule 2's ban. Don't repeat information already visible in the title, buttons, or surrounding text. Avoid filler such as "Controls whether …", "This setting", or "This option", and implementation details such as keys or schemas unless needed by the reader.
-5. **Same words everywhere:** one term per idea across titles, labels, descriptions and errors (for example "limit", "Source mode", "Pages list"). New text reuses the words Nido already uses for the same idea, especially deliberate wording. Don't invent a new phrasing for an existing idea.
+1. **Titles and labels:** Name the control or choice in sentence case. Put the distinguishing word early when that sounds natural. Use a noun for a quantity, a verb for an action, and a sentence for an explanation. Give each control a name that makes sense when heard alone. Leave off end punctuation for ordinary labels and headings. A welcome or empty-state prompt can be a natural question, with a question mark. Never make a label a sentence fragment that runs into its control (not "Warn before opening files larger than [5] MB").
+2. **Switches:** Use a stable verb phrase for what happens when the switch is on, such as “Hide dotfiles”. Check both states by completing “When this is on, …” and “When this is off, …”. Explain a surprising off state in the description. Let the control announce its state. Leave “Turn on”, “Enable”, and “Disable” out of the label.
+3. **Numbers and choices:** the label names the quantity or the choice ("Warning limit", "Sort order"). The unit sits next to the field, not in the label. Give the amount and unit distinct accessible names tied to the setting. Read the selected value with its unit, including 1. For invalid input, give all the constraints needed to fix it in one try. Use the actual limits. Avoid repeating a value still visible in a single field unless it resolves ambiguity. Distinguish an invalid draft, which was never sent, from a save the app couldn't confirm.
+4. **Descriptions:** Give each setting a description that helps someone choose. Explain the effect, scope, or exception the label leaves out. If all it does is repeat the label, reconsider the label and description together. Explain what happens to existing items when a change can affect them. Use a second sentence when the consequence matters. For example, the current **Time in trash** description says “Choose how long items stay in the trash before they're deleted permanently. Applies to items already in the trash.” The current choice is **Never**. “Never delete automatically” is an example of a more explicit label, not a required change. In other descriptions, omit what the surrounding controls already make clear. Repeat a name or action when a notice can outlive its screen or a warning would otherwise be ambiguous. Avoid filler such as "Controls whether …", "This setting", or "This option", and implementation details such as keys or schemas unless needed by the reader.
+5. **Same words everywhere:** Reuse established terms. Keep deliberate wording when a verb changes form. Write “Move to trash”, “Moved `docs/notes` to trash”, and “Replace moves the existing item to trash.” For location, write “This item is in the trash.” Keep a control's exact label when pointing to it. Say “Choose Empty trash” in instructions and “The trash couldn't be emptied” in a notice. Respect platform-specific terms in CLI output.
 6. **Categories, groups and sections:** use short, natural names for the feature or things they hold. A section's name is never the same as its parent's name (not "Files › Files"). Sharing a word is fine ("Files › Hidden files").
-7. **Errors:** follow "Error Messages" above, including its exception for messages in the app: the reason and the value, shown next to the field or thing that caused it.
-8. **Buttons and menu items:** use a clear action verb for actions ("Open anyway", "Restore defaults"). Use natural labels for choices, destinations, and submenus ("Date", "Main panel", "More options"). A dialog's title is the label of the button or menu item that opens it, word for word: the "Reset selections" button opens a dialog titled "Reset selections".
-9. **Paths:** show a path in text as code. A path in a message follows the backtick rule in `.agents/rules/cli-output.md` ("Basic rules"). Breadcrumbs and lists of items keep their own look.
-10. **Durations:** follow "Durations" above, rule 2 ("after 15 seconds", or "15s" where room is tight).
-11. **Lists:** in a list of three or more, put a comma before the last "and" or "or" (the serial comma): "glass, solid, or dark glass". Two items take no comma ("grid or list").
-12. **Pages:** Use sentence case in interface text and docs. Capitalize "Page" or "Pages" when it stands alone or starts a label, placeholder, screen reader name, or sentence ("Page", "Page name or link", "Pages list", "Pages moved to position 2 of 4"). Use lowercase after the first word ("Copy page contents", "Move this page to…", "3 pages", "Delete this page?"). Keep the capital, and leave out "Nido", when the type's name stands alone, as in a table's Type column ("Page", "Project"). Keep the capital too when a text names the Pages tab or view itself ("Closed Pages", "Move Pages up").
+7. **Errors:** Follow [Error Messages](#error-messages). Put correctable input errors beside the field and associate them with it for screen readers. Use a notice that identifies the item when the field closes. Avoid duplicate alerts for the same failure. Preserve any unsaved-work warning. For a name conflict, give the existing item’s kind when known. For example, **A file with this name already exists in “trip-plan”.** When the kind is unknown, say “An item”. At the top of a Nest use its display name, as in “An item with this name already exists in Personal.” Keep the attempted name if the field is gone or the app generated a different name. For a protected name, write **“.git” is a reserved name.** For a slash, write “A name can't contain `/`.” Preserve the path and any safe next step.
+8. **Buttons and menu items:** use a clear action verb for actions ("Open anyway", "Restore defaults"). Use natural labels for choices, destinations, and submenus ("Date", "Main panel", "More options"). Match the opening action for a directly opened dialog. For a follow-up question, name the decision or problem, such as “Name already taken”. Explain what Replace will do to the existing item. For permanent deletion, state exactly which items and contents will be lost, including the active filter, and what happens to earlier versions when known. Use normal counts in prose. Give the confirmation button the action it performs.
+9. **Names and paths:** In app sentences, put page, file, folder, Collection, and view names in curly double quotes. Also put the Nest name in curly double quotes when a message names its tab, as in **Closed “Personal”**. Leave names in lists, breadcrumbs, menus, and titles as they are, and show paths as code. A path in a message follows the backtick rule in `.agents/rules/cli-output.md` ("Basic rules"). For example, write **Renamed “notes.txt” to “draft.txt”** and **Moved `docs/draft.txt` to `archive/draft.txt`**. Show commands as code too. Preserve the meaningful part of a path, including its parent when it distinguishes items. Use a separate labeled line for a long path if needed. Read the sentence without relying on typography. Keep punctuation outside the value and handle backticks in names as data.
+10. **Durations:** follow "Durations" above, rule 2 ("after 15 seconds", or "15s" where room is tight). Use calendar units as the setting defines them. Read a selected duration in the singular for 1 and the plural otherwise.
+11. **Lists:** in a list of three or more, put a comma before the last "and" or "or" (the serial comma): "glass, solid, or dark glass". Two items take no comma ("grid or list"). This applies to generated lists too.
+12. **Pages:** Use sentence case in interface text and docs. Capitalize "Page" or "Pages" when it stands alone or starts a label, placeholder, screen reader name, or sentence ("Page", "Page name or link", "Pages list", "Pages moved to position 2 of 4"). Use lowercase after the first word ("Copy page contents", "Move this page to…", "3 pages", "Delete this page?"). Keep the capital, and leave out "Nido", when the type's name stands alone, as in a table's Type column ("Page", "Project"). Keep the capital too when a text names the Pages tab or view itself ("Closed Pages", "Move Pages up"). The Pages tab can include folders. Say “items shown under Pages” when the whole view is in scope.
 13. **Block menu:** Call the menu you open by typing `/` the "block menu" in labels, tooltips, screen reader names, help text, and docs. Keep `/` when explaining which key to type.
-14. **Collections:** Always capitalize "Collection" and "Collections".
-15. **App name:** Leave "Nido" out of all interface text, including titles, labels, descriptions, dialogs, buttons, notices, tooltips, empty states, and what the CLI prints for people. Describe the action or what happens to the file, folder, or setting. Keep the name only to identify the app or its version (as on an About screen), show a command to type (`nido create`) or a path (`.nido`), or distinguish the app from something else.
+14. **Collections:** Capitalize “Collection” and “Collections” except after the first word in menu items, button labels, and the titles of dialogs they open, as in “New collection”. Keep the capital in sentences.
+15. **App name:** Leave "Nido" out of all interface text, including titles, labels, descriptions, dialogs, buttons, notices, tooltips, empty states, and what the CLI prints for people. Describe the action or what happens to the file, folder, or setting. Keep the name only to identify the app or its version (as on an About screen), show a command to type (`nido create`) or a path (`.nido`), or distinguish the app from something else. For file permissions, follow [Error Messages](#error-messages).
 
 ### Interface wording examples
 
@@ -165,7 +186,11 @@ Every title, label, description, section and category name in Nido's interface f
 | Sends right away and redirects the agent.                      | Send without waiting for the agent to finish.            |
 | The files follow your other edit, not this one.                | Your files don't match this version of the conversation. |
 | Back to the chat                                               | Back to chat                                             |
-| Nido couldn't check `docs/photos`.                             | Unable to read `photos`.                                 |
+| Nido couldn't check `docs/photos`.                             | The folder `docs/photos` couldn't be checked.            |
+| Permission denied.                                             | You don't have permission to open `docs/photos`.         |
+| Unknown error.                                                 | The folder `docs/photos` couldn't be opened.             |
+
+Checking a folder and opening it are different actions. Name the one that failed.
 
 Sources: Nielsen Norman Group, "Toggle-Switch Guidelines" (https://www.nngroup.com/articles/toggle-switch-guidelines/); Microsoft Fluent 2, "Switch: usage" (https://fluent2.microsoft.design/components/web/react/switch/usage); and Tog's principle, cited by NN/g, that labels put their key words first.
 

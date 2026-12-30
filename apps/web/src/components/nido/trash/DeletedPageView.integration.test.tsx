@@ -88,7 +88,7 @@ const toastText = () =>
     const shown = screen
       .queryAllByRole("dialog")
       .map(({ textContent }) => textContent)
-      .find((text) => text?.startsWith("Restored") || text?.startsWith("Unable"));
+      .find((text) => text?.startsWith("Restored") || text?.startsWith("The name "));
     if (!shown) throw new Error("No toast yet.");
     return shown;
   });
@@ -184,7 +184,7 @@ describe("a Page deleted outside Nido while it's open", firstPageTest, () => {
     fireEvent.click(restore);
     // An error's toast stays until closed.
     expect(await toastText()).toBe(
-      `Unable to restore ${path}: every “(restored)” name is taken.Close`,
+      `The name ${path.replace(/\.md$/, " (restored).md")} and all its numbered alternatives are taken.Close`,
     );
     expect(await bar()).toBeInTheDocument();
     await waitFor(() => expect(restore).toBeEnabled());

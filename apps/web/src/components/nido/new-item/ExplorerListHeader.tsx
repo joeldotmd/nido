@@ -23,9 +23,9 @@ type Kind = "folder" | "file";
 
 /**
  * The Explorer's header over `children`, its list: "Search files" and "New", whose menu offers
- * Page, Folder, File and Project, all in `folder`, which its tooltip names. On a phone, "New"
- * floats over the bottom right of the list instead. Page makes an "Untitled" page at once and
- * opens it with its title ready to type over (`useNewPage`); Project opens the New project dialog
+ * Page, Collection, Folder, File and Project, all in `folder`, which its tooltip names. On a phone, "New"
+ * floats over the bottom right of the list instead. Page and Collection make an
+ * "Untitled" one at once and open it with its title ready to type over (`useNewPage`); Project opens the New project dialog
  * with Location at `folder`. Folder and File open a name field like Rename's, first among
  * `folder`'s items in the tree, or over the list while a search shows instead of the tree or the
  * folder isn't in it. New folder and New file
@@ -60,8 +60,9 @@ export function ExplorerListHeader({
   const [notInTree, setNotInTree] = useState(false);
   const newButton = useRef<HTMLButtonElement | null>(null);
   const { newPage } = useNewPage();
+  const { newPage: newCollection } = useNewPage("collection");
   const project = useNewProject(null);
-  // Whether Project or Page was chosen, so the closing menu leaves focus in the dialog or the new
+  // Whether Project, Page or Collection was chosen, so the closing menu leaves focus in the dialog or the new
   // page's title.
   const leaveFocus = useRef(false);
   // Whether the field still takes a name. Closing it moves focus away, and the field's blur that
@@ -158,21 +159,19 @@ export function ExplorerListHeader({
         }
       : null;
 
+  const atOnce = (make: typeof newPage) => {
+    leaveFocus.current = true;
+    // A page that can't be made opens no title: focus goes back to "New", from the menu
+    // still closing or once it has gone, unless something else has taken it.
+    make(folder, undefined, () => {
+      leaveFocus.current = false;
+      const now = document.activeElement;
+      if (now === null || now === document.body) newButton.current?.focus();
+    });
+  };
   const menu: NewItemChoice[] = [
-    {
-      label: "Page",
-      kind: "page",
-      onSelect: () => {
-        leaveFocus.current = true;
-        // A page that can't be made opens no title: focus goes back to "New", from the menu
-        // still closing or once it has gone, unless something else has taken it.
-        newPage(folder, undefined, () => {
-          leaveFocus.current = false;
-          const now = document.activeElement;
-          if (now === null || now === document.body) newButton.current?.focus();
-        });
-      },
-    },
+    { label: "Page", kind: "page", onSelect: () => atOnce(newPage) },
+    { label: "Collection", kind: "collection", onSelect: () => atOnce(newCollection) },
     { label: "Folder", kind: "container", onSelect: () => start("folder") },
     { label: "File", kind: "file", onSelect: () => start("file") },
     {
@@ -188,8 +187,8 @@ export function ExplorerListHeader({
     label: "New",
     tooltip:
       folder.path === "."
-        ? "New page, folder, file, or project"
-        : `New page, folder, file, or project in \`${baseName(folder.path)}\``,
+        ? "New page, collection, folder, file, or project"
+        : `New page, collection, folder, file, or project in “${baseName(folder.path)}”`,
     menu,
     buttonRef: (button: HTMLButtonElement | null) => {
       newButton.current = button;

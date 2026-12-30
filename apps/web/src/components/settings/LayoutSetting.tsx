@@ -6,12 +6,15 @@ import {
   type PanelViewId,
 } from "@nido/core/setting-choices";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Button, moved, Skeleton, UiIcon, useHoldToMove } from "@nido/ui";
+import { Button, moved, UiIcon, useHoldToMove } from "@nido/ui";
 import { InfoTooltip } from "@/components/nido/InfoTooltip";
+import { ItemIconSkeleton } from "@/components/nido/ItemIconSkeleton";
 import { DETAILS_VIEW, panelViews } from "@/components/nido/panel-views";
+import { TextSkeleton } from "@/components/nido/TextSkeleton";
 import { isMacPlatform } from "@/components/nido/use-show-hidden";
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/settings/settings-context";
+import { settingsListClass, SettingsListSkeleton } from "./ControlSkeletons";
 import { SettingsMessage } from "./SettingsMessage";
 import { SettingsRow } from "./SettingsRow";
 import { useSettingChoice } from "./use-setting-choice";
@@ -28,6 +31,36 @@ const PANELS = [
   { position: "left", label: "Left panel" },
   { position: "right", label: "Right panel" },
 ] as const;
+
+const rowClass =
+  "flex flex-wrap items-center gap-x-(--order-row-gap) py-(--settings-list-row-padding-y) pr-(--settings-list-row-padding-end) pl-(--settings-list-row-padding-start)";
+
+/**
+ * While the view order loads, show the up button as disabled in the first row and the down button
+ * as disabled in the last.
+ */
+function RowSkeleton({ first, last }: { first: boolean; last: boolean }) {
+  return (
+    <>
+      <span className="text-ui-sm flex min-w-0 grow items-center gap-3">
+        <ItemIconSkeleton kind={null} name={null} size={20} />
+        <TextSkeleton length={8} />
+      </span>
+      <span className="ml-auto flex shrink-0">
+        {(["up", "down"] as const).map((direction) => (
+          <Button
+            key={direction}
+            variant="ghost"
+            size="icon-sm"
+            disabled={direction === "up" ? first : last}
+          >
+            <UiIcon icon={MOVE[direction].icon} />
+          </Button>
+        ))}
+      </span>
+    </>
+  );
+}
 
 /**
  * Reorder views within each panel and save both lists together in `layout.views`.
@@ -83,10 +116,22 @@ export function LayoutSetting() {
         </Button>
       </SettingsRow>
       {layout === undefined ? (
-        <div className="space-y-2">
-          <Skeleton className="h-(--control-height-lg) w-full" />
-          <Skeleton className="h-(--control-height-lg) w-full" />
-          <Skeleton className="h-(--control-height-lg) w-full" />
+        <div className="space-y-4">
+          {PANELS.map(({ position, label }) => (
+            <div key={position}>
+              <p className="text-ui-sm mb-2 font-medium">{label}</p>
+              <SettingsListSkeleton
+                count={defaultPanelLayout()[position].length}
+                rowClassName={rowClass}
+                row={(index) => (
+                  <RowSkeleton
+                    first={index === 0}
+                    last={index === defaultPanelLayout()[position].length - 1}
+                  />
+                )}
+              />
+            </div>
+          ))}
         </div>
       ) : (
         <div className="space-y-4">
@@ -195,11 +240,7 @@ function PanelViewList({
       {contexts.length === 0 ? (
         <p className="text-ui-sm text-muted-foreground">This panel is empty</p>
       ) : (
-        <ol
-          ref={hold.column}
-          aria-labelledby={labelId}
-          className="rounded-card divide-y border-(length:--inset-border-width)"
-        >
+        <ol ref={hold.column} aria-labelledby={labelId} className={settingsListClass}>
           {drawn.map((contextId) => {
             const context = contexts.find((each) => each.id === contextId);
             if (!context) return null;
@@ -224,7 +265,7 @@ function PanelViewList({
                 data-held={held || undefined}
                 style={held ? { transform: `translateY(${hold.offset}px)` } : undefined}
                 className={cn(
-                  "flex flex-wrap items-center gap-x-(--order-row-gap) py-(--settings-list-row-padding-y) pr-(--settings-list-row-padding-end) pl-(--settings-list-row-padding-start)",
+                  rowClass,
                   movable && "touch-manipulation select-none [-webkit-touch-callout:none]",
                   held &&
                     "bg-background rounded-control relative z-10 cursor-grabbing shadow-(--held-row-shadow)",

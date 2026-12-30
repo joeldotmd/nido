@@ -20,9 +20,10 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { parentPath } from "@/lib/nest-path";
-import { apiGet, apiSend } from "./api-client";
+import { apiGetLabelled, apiSend } from "./api-client";
 import { isString, type Guard } from "./api-guards";
-import { nestPath } from "./content-queries";
+import { keepReadings, nestPath, readItems } from "./content-queries";
+import { seenField, type SeenPath } from "./readings";
 
 /** Under the Nest, beside its other answers about a path, so a change to its files reads it again. */
 export const pageFieldKeys = {
@@ -124,6 +125,11 @@ export function isPageFieldsAnswer(value: unknown): value is PageFieldsAnswer {
     isRecord(value) &&
     isString(value.revision) &&
     isArrayOf(value.fields, isPageField) &&
+    (value.collection === null ||
+      (isRecord(value.collection) &&
+        isString(value.collection.path) &&
+        isString(value.collection.title) &&
+        isArrayOf(value.collection.fields, isString))) &&
     isArrayOf(value.issues, isFieldIssue) &&
     typeof value.cut === "boolean"
   );
@@ -169,12 +175,22 @@ export function isPageFieldChangeOutcome(value: unknown): value is PageFieldChan
   return isOneOf([...ASKS, ...WRITE_FAILURES], value.status);
 }
 
-/** The query of a page's fields: each with its value and its definition, and the file's revision. */
-export function pageFieldsQuery(nestId: string, path: string) {
+/**
+ * The query of a page's fields: each with its value and its definition, and the file's revision.
+ * Before a save, pass the path's reading in `seen` so the API follows moves made since.
+ */
+export function pageFieldsQuery(nestId: string, path: string, seen: string | null = null) {
   return queryOptions({
     queryKey: pageFieldKeys.fields(nestId, path),
     queryFn: ({ signal }) =>
-      apiGet(nestPath(nestId, "/items/fields", { path }), isPageFieldsAnswer, { signal }),
+      readItems(
+        apiGetLabelled(
+          nestPath(nestId, "/items/fields", { path, ...seenField({ path, seen }) }),
+          isPageFieldsAnswer,
+          { signal },
+        ),
+      ),
+    structuralSharing: keepReadings,
   });
 }
 
@@ -184,8 +200,7 @@ export function usePageFields(nestId: string, path: string, { enabled = true } =
 }
 
 /** Where a change to a page's frontmatter starts: the page as it was read. */
-export type PageStart = {
-  path: string;
+export type PageStart = SeenPath & {
   /** The revision it was read at. */
   revision: string;
   /** The file's text at that revision, sent when the file changed since. */
@@ -213,7 +228,12 @@ export async function sendFromStart<Answer extends { status: string }>(
   guard: Guard<Answer>,
   onAnswer?: (answer: Answer) => void,
 ): Promise<Answer> {
-  const first: Record<string, unknown> = { path: start.path, revision: start.revision, ...body };
+  const first: Record<string, unknown> = {
+    path: start.path,
+    ...seenField(start),
+    revision: start.revision,
+    ...body,
+  };
   let sent = start.saveAnyway === true ? { ...first, saveAnyway: true } : first;
   for (let tries = 1; ; tries += 1) {
     const answer = await apiSend("POST", route, sent, guard, { answers: ANSWERS });
@@ -288,7 +308,6 @@ export function useSavePageField(nestId: string) {
         changed = ["saved", "changed-again", "not-permitted"].includes(answer.status);
         return "added" in answer ? { ...answer, added: [...added] } : answer;
       } finally {
-        // A try can add a choice to the Collection's field and the value still not be saved.
         if (changed || added.size > 0) {
           await Promise.all([
             readPageAgain(client, nestId, start.path),

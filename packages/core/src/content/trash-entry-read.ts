@@ -65,6 +65,7 @@ function placeSummary(summary: ItemSummary, read: TrashedReadRoot): ItemSummary 
 const noGit: GitRepositoryService = {
   findRepositoryRoot: async () => null,
   ignoredPathSnapshot: async () => new Set(),
+  ignoredPathsWithoutRepository: async () => new Set(),
   canonicalPath: async (path) => path,
 };
 

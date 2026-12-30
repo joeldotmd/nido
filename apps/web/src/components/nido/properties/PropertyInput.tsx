@@ -1,0 +1,96 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type HTMLAttributes } from "react";
+import { cn } from "@/lib/utils";
+import { Problem } from "./Problem";
+
+/**
+ * Edit a property name or value in place. Long text wraps. Enter or leaving the field submits the
+ * edit. Escape cancels it. Errors appear below the field. For multiline values, Shift+Enter adds a
+ * line.
+ */
+export function PropertyInput({
+  label,
+  value,
+  error,
+  busy = false,
+  inputMode,
+  focus = true,
+  className,
+  onChange,
+  onSend,
+  onCancel,
+}: {
+  label: string;
+  value: string;
+  error: string | null;
+  busy?: boolean;
+  inputMode?: HTMLAttributes<HTMLElement>["inputMode"];
+  /** Focus the input when it opens unless a failed save reopened it. */
+  focus?: boolean;
+  className?: string;
+  onChange(value: string): void;
+  /** Set `left` when focus leaves the field, and clear it when Enter submits the edit. */
+  onSend(left: boolean): void;
+  onCancel(): void;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const errorId = useId();
+  const [hasLines] = useState(() => value.includes("\n"));
+  const takesFocus = useRef(focus);
+  useEffect(() => {
+    const element = field.current;
+    if (!element || !takesFocus.current) return;
+    element.focus();
+    element.setSelectionRange(element.value.length, element.value.length);
+  }, []);
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+  }, [value]);
+  return (
+    <>
+      <textarea
+        ref={field}
+        rows={1}
+        aria-label={label}
+        value={value}
+        readOnly={busy}
+        aria-busy={busy || undefined}
+        aria-invalid={error !== null}
+        aria-describedby={error === null ? undefined : errorId}
+        autoComplete="off"
+        inputMode={inputMode}
+        className={cn(
+          "ring-ring rounded-choice-preview block w-full min-w-0 resize-none overflow-hidden bg-transparent px-2 py-1.75 leading-5 ring-(length:--focus-ring-width) outline-none ring-inset max-sm:py-2.5",
+          className,
+        )}
+        // Preserve line breaks in multiline values. For single-line values, replace pasted line
+        // breaks with spaces.
+        onChange={({ target }) =>
+          onChange(hasLines ? target.value : target.value.replace(/\s*[\r\n]+\s*/gu, " "))
+        }
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter" && !(hasLines && event.shiftKey)) {
+            event.preventDefault();
+            if (!busy) onSend(false);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            onCancel();
+          }
+        }}
+        // Switching windows leaves the edit open.
+        onBlur={() => {
+          if (!busy && document.hasFocus()) onSend(true);
+        }}
+      />
+      {error === null ? null : (
+        <div className="pt-1.5 pb-1">
+          <Problem id={errorId} message={error} />
+        </div>
+      )}
+    </>
+  );
+}

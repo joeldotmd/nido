@@ -73,7 +73,8 @@ test("makes a folder from a row's menu in the Explorer, and a file from a card's
     });
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem").first()).toHaveText("Open in new tab");
-    await expect(menu.getByRole("menuitem").nth(1)).toHaveText("New page");
+    await expect(menu.getByRole("menuitem").nth(1)).toHaveText("Open in…");
+    await expect(menu.getByRole("menuitem").nth(2)).toHaveText("New page");
     await menu.getByRole("menuitem", { name: "New folder" }).click();
     const field = explorer.getByRole("textbox", { name: "Name" });
     await expect(field).toBeFocused();

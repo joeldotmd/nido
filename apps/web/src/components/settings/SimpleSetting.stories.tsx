@@ -111,7 +111,7 @@ export const Offline: Story = {
     await expect(canvas.getByRole("radio", { name: "Dark" })).toBeDisabled();
     await expect(
       canvas.getByRole("radiogroup", { name: "Color theme" }),
-    ).toHaveAccessibleDescription(expect.stringContaining("Unable to connect to the server."));
+    ).toHaveAccessibleDescription(expect.stringContaining("The server couldn’t be reached."));
     // Open settings.json belongs to a broken file only.
     await expect(canvas.queryByText("Open settings.json")).not.toBeInTheDocument();
   },
@@ -124,7 +124,7 @@ export const OfflineDropdown: Story = {
     const trigger = within(canvasElement).getByRole("combobox", { name: "File icon pack" });
     await expect(trigger).toBeDisabled();
     await expect(trigger).toHaveAccessibleDescription(
-      expect.stringContaining("Unable to connect to the server."),
+      expect.stringContaining("The server couldn’t be reached."),
     );
     await expect(trigger).toHaveTextContent("Modern File Icons");
   },
@@ -173,7 +173,7 @@ export const FileInvalid: Story = {
       canvas.getByRole("radiogroup", { name: "Color theme" }),
     ).toHaveAccessibleDescription(
       expect.stringContaining(
-        "Fix settings.json first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
+        "Fix “settings.json” first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
       ),
     );
     // The banner shows the reason once; the control has no copy of it.
@@ -247,7 +247,7 @@ export const SaveRefused: Story = {
     await userEvent.click(canvas.getByRole("radio", { name: "Dark" }));
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "Missing comma on line 3, column 1. Fix settings.json first; nothing was changed.",
+        "Missing comma on line 3, column 1. Fix “settings.json” first. Nothing was changed.",
       ),
     );
     await expect(canvas.getByRole("radio", { name: "Light" })).toBeChecked();
@@ -255,7 +255,7 @@ export const SaveRefused: Story = {
       canvas.getByRole("radiogroup", { name: "Color theme" }),
     ).toHaveAccessibleDescription(
       expect.stringContaining(
-        "Missing comma on line 3, column 1. Fix settings.json first; nothing was changed.",
+        "Missing comma on line 3, column 1. Fix “settings.json” first. Nothing was changed.",
       ),
     );
   },
@@ -272,7 +272,7 @@ export const SaveRequestFails: Story = {
     await userEvent.click(canvas.getByRole("radio", { name: "Dark" }));
     await waitFor(() =>
       expect(canvas.getByRole("alert")).toHaveTextContent(
-        "Unable to connect to the server. Nothing was saved.",
+        "The server couldn’t be reached. Your change may not have been saved.",
       ),
     );
     await expect(canvas.getByRole("radio", { name: "Light" })).toBeChecked();

@@ -568,7 +568,7 @@ describe("the activity bar", () => {
     renderNido(nest);
     await row("resources");
     fireEvent.click(context("Chats"));
-    const alert = await alertSaying("Request refused.");
+    const alert = await alertSaying("The server refused the request.");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 

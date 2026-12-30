@@ -23,7 +23,7 @@ describe("failed-save words", () => {
     expect(NOT_SAVED).toBe("Not saved");
     expect(refusalTag("malformed")).toBe(CONFLICT);
     expect(refusalLine("malformed")).toBe(
-      "Another device, an agent or someone else edited this block at the same time.",
+      "This block was edited elsewhere while you were changing it.",
     );
     expect(refusalTag("changes-other-text")).toBe(NOT_SAVED);
     expect(refusalLine("changes-other-text")).toBe(
@@ -32,7 +32,7 @@ describe("failed-save words", () => {
   });
 
   it("names the Page and counts down, one second in the singular", () => {
-    expect(unableToSave("Trip plan")).toBe("Unable to save “Trip plan”");
+    expect(unableToSave("Trip plan")).toBe("“Trip plan” couldn’t be saved");
     expect(tryingAgainIn(15)).toBe("Trying again in 15 seconds.");
     expect(tryingAgainIn(1)).toBe("Trying again in 1 second.");
     expect(secondsUntil(10_000, 5_001)).toBe(5);

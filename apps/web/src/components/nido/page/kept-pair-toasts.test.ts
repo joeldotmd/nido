@@ -215,7 +215,7 @@ describe("a kept pair of table rows' toast", () => {
     const [shown] = toasts.open();
     expect(shown).toMatchObject({
       title: BOTH_VERSIONS_SAVED,
-      description: "Another device, an agent or someone else edited this row at the same time.",
+      description: "This row was edited elsewhere while you were changing it.",
     });
     button(shown!, KEEP_OTHER_EDIT).onClick();
     expect(view.state.doc.textContent).toBe("ItemDinner at nine");

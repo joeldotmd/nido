@@ -8,7 +8,7 @@ export type ItemKind =
   "page" | "container" | "file" | "reference" | "symlink" | "invalid-reference" | "unsupported";
 
 /** The modes the editor can show an item in. */
-export type ItemMode = "page" | "contents" | "source" | "preview";
+export type ItemMode = "page" | "collection" | "contents" | "source" | "preview";
 
 /** How the Preview mode shows a file. */
 export type PreviewKind = "image" | "svg" | "pdf" | "audio" | "video" | "html" | "text" | "card";
@@ -184,7 +184,60 @@ export type ApiErrorBody = {
       /** For a create's `name-taken`: what has the name, when Core could tell. */
       existing?: CreateItemExisting;
       retryAfterSeconds?: number;
+      /** Details of the trash action that failed. */
+      refusal?: TrashRefusal;
+      /** For `protected`, the rejected path and the protected folder that caused the refusal. */
+      protectedPath?: { folder: string; path: string };
+      /** Restore moved the existing item to trash before it failed. */
+      replaced?: true;
+      /**
+       * Why the server refused the upload before it started. Applies to `invalid-upload` and
+       * `protected`.
+       */
+      uploadRefusal?: UploadRefusal;
+      /** The folder name derived from the page title. */
+      folderName?: string;
     };
+};
+
+/** Details clients can use to explain why a trash action failed. */
+export type TrashRefusal = {
+  /**
+   * The action that failed. During a restore with Replace, `trash` means the existing item couldn’t
+   * move to the trash.
+   */
+  action: "trash" | "restore" | "delete" | "empty" | "list";
+  /** The item’s path relative to the Nest, or `null` if unknown. */
+  path: string | null;
+  /** The path check that failed or the folder that couldn’t be prepared. */
+  reason?:
+    | "outside-nest"
+    | "not-a-folder"
+    | "symlink"
+    | "nest-symlink"
+    | "nest-not-a-folder"
+    | "trash-folder"
+    | "original-folder";
+  /** The file system error code, such as `EBUSY`, if available. */
+  systemCode?: string;
+  /** Folder deletion stopped before completion. Some items may already have been deleted. */
+  partial?: true;
+  /** The number of items Empty trash deleted before it stopped, including zero. */
+  deleted?: number;
+  /**
+   * For `no-free-name`, the first path Restore tried with “(restored)” and no number, such as
+   * `docs/a (restored).txt`.
+   */
+  restoredPath?: string;
+};
+
+/**
+ * Depending on the reason, `path` identifies the protected folder, the item with no available copy
+ * name, or the invalid upload path.
+ */
+export type UploadRefusal = {
+  reason: "protected" | "no-free-name" | "invalid-path";
+  path: string;
 };
 
 /** An item an upload puts in a folder: its own name, and whether it's a file or a folder. */
@@ -296,6 +349,10 @@ export type UploadFailedItem = {
    * another drive."
    */
   message?: string;
+  /**
+   * The error code and details behind `message` when the existing item couldn’t move to the trash.
+   */
+  trash?: { code: string; refusal: TrashRefusal };
 };
 
 /**
@@ -733,14 +790,27 @@ export type PageTitleAnswer = {
 };
 
 /**
- * Each move, move to trash, restore, or title change has its own change ID. Paths are relative to
- * the Nest root.
+ * Each move, move to trash, restore, title change, or block move has its own change ID. Paths are
+ * relative to the Nest root.
  */
 export type UndoStep =
   | { action: "move"; id: string; from: string; to: string }
   | { action: "trash"; id: string; path: string }
   | { action: "restore"; id: string; path: string }
-  | { action: "retitle"; id: string; path: string };
+  | { action: "retitle"; id: string; path: string }
+  /**
+   * `blocks` says what happened to the blocks in `path`. `kept` lists the pages Core didn't
+   * take them out of, because it couldn't or because `blocks` is `unconfirmed`.
+   */
+  | { action: "move-blocks"; id: string; path: string; blocks: MovedBlocks; kept: string[] };
+
+/**
+ * - `restored`: the blocks are back.
+ * - `removed`: redoing a move took them out, because their new page comes back from the trash.
+ * - `unconfirmed`: the undo stopped, and the page was edited before it was finished. The blocks may
+ *   not be back.
+ */
+export type MovedBlocks = "restored" | "removed" | "unconfirmed";
 
 /** What an undo did: the undo's own ID, to undo it by, and each action it ran, in order. */
 export type UndoResult = {
@@ -842,6 +912,75 @@ export type PageSaveAnswer =
   /** No file has the Page's ID, at its path or anywhere else. */
   | { status: "not-found" };
 
+/** Consecutive children of `parent`, starting at `from` and ending just before `to`. */
+export type BlockRun = {
+  /** Parent block key, or null for top-level blocks. */
+  parent: string | null;
+  from: number;
+  to: number;
+};
+
+/**
+ * `POST /v1/nests/:nestId/items/document/move-blocks`: move blocks to the end of another page.
+ */
+export type MoveBlocksBody = {
+  /** Source page path. Pass the reading that came with it as `seen`. */
+  path: string;
+  seen?: string;
+  /** Source revision used to select the blocks. */
+  revision: string;
+  blocks: BlockRun;
+  /** Destination path in the same Nest. Pass its reading as `targetSeen` if available. */
+  target: string;
+  targetSeen?: string;
+};
+
+/** Why Core couldn't save the page. */
+export type PageWriteRefusal = "changed-again" | "read-only" | "not-permitted";
+
+/** A page where Core couldn't update links to the moved blocks. */
+export type SkippedLinkPage = {
+  path: string;
+  reason: PageWriteRefusal | "git-repository" | "unreadable";
+};
+
+/** Page path and file revision after the move. */
+export type WrittenPage = { path: string; revision: string };
+
+/** Only `moved` and `in-both` mean Core wrote to the destination. */
+export type MoveBlocksAnswer =
+  | {
+      status: "moved";
+      /**
+       * Pass this ID to undo the move. If the record couldn't be saved, the move succeeds but the
+       * ID is null.
+       */
+      changeId: string | null;
+      source: WrittenPage;
+      /** The destination page. */
+      targets: WrittenPage[];
+      /** Number of links updated in other pages and the pages skipped. */
+      links: { updated: number; skipped: SkippedLinkPage[] };
+    }
+  /**
+   * Core saved the destination but couldn't remove the source blocks. They changed during the move
+   * or the source page couldn't be saved.
+   */
+  | { status: "in-both"; reason: "changed" | "failed" | PageWriteRefusal; targets: WrittenPage[] }
+  /** The source revision changed before the move began. Nothing was written. */
+  | { status: "source-changed" }
+  | { status: "no-such-blocks" }
+  /**
+   * Core writes nothing if it can't safely remove the selection. For example, an item ID could
+   * attach to the list instead, or the selection could consist entirely of definitions the source
+   * still needs.
+   */
+  | { status: "cant-remove" }
+  | { status: "same-page" }
+  /** Appending the blocks would change how the destination's Markdown is parsed. */
+  | { status: "cant-add" }
+  | { status: PageWriteRefusal; page: "source" | "target" };
+
 /**
  * `POST /v1/nests/:nestId/items/document/restore`: put a deleted Page back, as the editor loaded it
  * and with the edits made since.
@@ -889,8 +1028,8 @@ export type PageRestoreAnswer =
       restored?: { path: string; beside: boolean };
     });
 
-/** What a list's "New" action makes: a Page, a folder, an empty file or a Project. */
-export type NewItemKind = "page" | "folder" | "file" | "project";
+/** What a list's "New" action makes: a Page, a Collection, a folder, an empty file or a Project. */
+export type NewItemKind = "page" | "collection" | "folder" | "file" | "project";
 
 /** The template a new Project starts from. Matches `ProjectSubtype`, which this file can't import. */
 export type NewProjectTemplate = "general" | "software" | "research" | "lightweight";
@@ -911,8 +1050,8 @@ export type NewItem = {
   /** The Nest path of the folder it goes in; `.` for the Nest's top. */
   folder: string;
   /**
-   * Item name. For pages and projects, use it as the title and derive the folder name from it. The
-   * default page title is “Untitled”.
+   * Item name. For pages, Collections, and projects, use it as the title and derive the folder name from it. The
+   * default title of a page or Collection is “Untitled”.
    */
   name?: string;
   /** A Project's template; `general` when none is given. Only with `kind: "project"`. */

@@ -119,7 +119,7 @@ export const Renamed: Story = {
   args: { shown: { toast: "renamed" } },
   play: async () => {
     await expect(await body().findByRole("dialog")).toHaveTextContent(
-      "Renamed notes.txt to meeting-notes.txt",
+      "Renamed “notes.txt” to “meeting-notes.txt”",
     );
   },
 };

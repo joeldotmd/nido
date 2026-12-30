@@ -52,7 +52,7 @@ function choose(field: string, option: string) {
   fireEvent.click(item, { detail: 1 });
 }
 
-const amountField = () => screen.getByRole("spinbutton", { name: "Custom time" });
+const amountField = () => screen.getByRole("spinbutton", { name: "Time in trash" });
 const saved = (retention: NidoSettings["trash.retention"]) => ({
   set: { "trash.retention": retention },
   client: "web",
@@ -78,14 +78,18 @@ describe("TrashRetentionSetting", () => {
     choose("Time in trash", "Custom");
     await waitFor(() => expect(saves()).toEqual([saved({ amount: 30, unit: "days" })]));
     expect(amountField()).toHaveValue(30);
-    expect(screen.getByRole("combobox", { name: "Unit" })).toHaveTextContent("Days");
+    expect(screen.getByRole("combobox", { name: "Unit of time in trash" })).toHaveTextContent(
+      "Days",
+    );
   });
 
   it("saves nothing when Custom is picked from Never until an amount is typed", async () => {
     const { saves } = renderRow("never");
     choose("Time in trash", "Custom");
     expect(amountField()).toHaveValue(null);
-    expect(screen.getByRole("combobox", { name: "Unit" })).toHaveTextContent("Days");
+    expect(screen.getByRole("combobox", { name: "Unit of time in trash" })).toHaveTextContent(
+      "Days",
+    );
     fireEvent.blur(amountField());
     expect(saves()).toEqual([]);
     fireEvent.change(amountField(), { target: { value: "14" } });
@@ -108,43 +112,41 @@ describe("TrashRetentionSetting", () => {
 
   it("saves the unit when picked", async () => {
     const { saves } = renderRow({ amount: 12, unit: "hours" });
-    choose("Unit", "Weeks");
+    choose("Unit of time in trash", "Weeks");
     await waitFor(() => expect(saves()).toEqual([saved({ amount: 12, unit: "weeks" })]));
   });
 
-  it.each([
-    ["0", "Unable to save 0 hours: it must be from 1 to 999."],
-    ["1000", "Unable to save 1000 hours: it must be from 1 to 999."],
-    ["1.5", "Unable to save 1.5 hours: it must be a whole number."],
-    ["", "Unable to save: enter a number."],
-  ])("refuses the amount %j, says why and saves nothing", async (amount, notice) => {
-    const { saves } = renderRow({ amount: 12, unit: "hours" });
-    fireEvent.change(amountField(), { target: { value: amount } });
-    fireEvent.keyDown(amountField(), { key: "Enter" });
-    expect(await screen.findByText(notice)).toBeInTheDocument();
-    expect(amountField()).toHaveAttribute("aria-invalid", "true");
-    expect(saves()).toEqual([]);
-  });
+  it.each(["0", "0.5", "1000", "1.5", ""])(
+    "shows the allowed range and skips saving the invalid amount %j",
+    async (amount) => {
+      const { saves } = renderRow({ amount: 12, unit: "hours" });
+      fireEvent.change(amountField(), { target: { value: amount } });
+      fireEvent.keyDown(amountField(), { key: "Enter" });
+      expect(await screen.findByText("Enter a whole number from 1 to 999.")).toBeInTheDocument();
+      expect(amountField()).toHaveAttribute("aria-invalid", "true");
+      expect(saves()).toEqual([]);
+    },
+  );
 
-  it("names the setting when a save fails with no reason", async () => {
+  it("warns that the change may not have been saved when the server gives no reason", async () => {
     renderRow("30-days");
     vi.spyOn(settingsApi, "saveSettings").mockRejectedValue(new Error("no answer"));
     choose("Time in trash", "90 days");
-    expect(
-      await screen.findByText(
-        "Unable to save Time in trash: Nido couldn't confirm that the setting was saved.",
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Your change may not have been saved.")).toBeInTheDocument();
   });
 
   it("shows the server's reason when a save is refused with one", async () => {
     renderRow("30-days");
     vi.spyOn(settingsApi, "saveSettings").mockRejectedValue(
-      new settingsApi.SettingsSaveError("Unable to connect to the server. Nothing was saved."),
+      new settingsApi.SettingsSaveError(
+        "The server couldn’t be reached. Your change may not have been saved.",
+      ),
     );
     choose("Time in trash", "90 days");
     expect(
-      await screen.findByText("Unable to connect to the server. Nothing was saved."),
+      await screen.findByText(
+        "The server couldn’t be reached. Your change may not have been saved.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -152,6 +154,6 @@ describe("TrashRetentionSetting", () => {
     renderRow({ amount: 12, unit: "hours" }, "invalid");
     expect(screen.getByRole("combobox", { name: "Time in trash" })).toBeDisabled();
     expect(amountField()).toBeDisabled();
-    expect(screen.getByRole("combobox", { name: "Unit" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Unit of time in trash" })).toBeDisabled();
   });
 });

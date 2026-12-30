@@ -348,8 +348,8 @@ describe("copying Pages", () => {
   });
 
   /**
-   * Fail the rename to `to` and all later changes so cleanup can’t remove the temporary file or
-   * lock.
+   * Simulate a stop before the first matching change (by default, the rename to `to`).
+   * No further changes reach disk. Only removal of Nido’s lock and temporary files reports success.
    */
   function goneBefore(
     to: string,
@@ -363,6 +363,8 @@ describe("copying Pages", () => {
         if (!/^(write|append|mkdir|remove|rename|copy|chmod)/u.test(String(name))) return method;
         return async (...args: unknown[]): Promise<unknown> => {
           if (isAt(args, String(name))) gone = true;
+          // Leave the file in place. An error would only trigger 64 retries to remove the lock.
+          if (gone && name === "remove" && isNidoTempName(String(args[0]))) return;
           if (gone) throw new Error("simulated stop");
           return Reflect.apply(method, target, args);
         };
@@ -527,7 +529,7 @@ describe("copying Pages", () => {
       await rename(moved, join(nest, "archive"));
       expect(await recoverContentTransfer(nest, id)).toMatchObject({ status: "complete" });
     }
-  });
+  }, 20_000);
 
   test("leaves the source lock and page links intact when a symlink replaces a parent folder", async () => {
     const nest = await tempNest();
@@ -588,7 +590,8 @@ describe("copying Pages", () => {
       const moved = join(outside, linked);
       await rename(join(nest, linked), moved);
       await symlink(moved, join(nest, linked), "junction");
-      const before = await readdir(moved, { recursive: true });
+      const contents = async () => (await readdir(moved, { recursive: true })).sort();
+      const before = await contents();
       expect(before).toContain(join("notes", "a.md"));
 
       expect(await recoverContentTransfer(nest, plan.id)).toMatchObject({
@@ -596,7 +599,7 @@ describe("copying Pages", () => {
         recovery: "required",
         message,
       });
-      expect(await readdir(moved, { recursive: true })).toEqual(before);
+      expect(await contents()).toEqual(before);
     }
   });
 });

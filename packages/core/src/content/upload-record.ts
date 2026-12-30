@@ -1,3 +1,4 @@
+import { type ChangeSender } from "./change-sender.js";
 import { lstat } from "node:fs/promises";
 import { z } from "zod";
 import { join, posix } from "node:path";
@@ -46,8 +47,9 @@ export type UploadRecord = {
   schema: "nido.upload-audit.v2";
   id: string;
   principal: "local-owner";
-  /** Who asked: `local-api` for the API's upload route. */
+  /** The upload route records `local-api` for both browsers and programs. */
   authority: TransferAuthority;
+  sender: ChangeSender | null;
   /** The folder the upload went into, Nest-relative. */
   folder: string;
   startedAt: string;
@@ -92,7 +94,7 @@ export async function describeReplaced(
 /** Checks that the Nest has its `.nido` folder, where an upload's journal and record go. */
 export async function assertCanRecord(nestRoot: string): Promise<void> {
   if ((await nodeFileSystem.stat(join(nestRoot, ".nido")))?.kind !== "directory") {
-    throw new Error(`Unable to upload: the Nest has no \`.nido\` folder`);
+    throw new Error("Unable to upload: the Nest has no “.nido” folder");
   }
 }
 

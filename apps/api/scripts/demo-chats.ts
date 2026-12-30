@@ -26,6 +26,9 @@ import { listenLocally, openEventStream, type EventStream } from "../src/testing
 import { startFakeChatsService } from "../src/testing/fake-chats-service.js";
 import { stableIds } from "./stable-ids.js";
 
+/** Use a fixed start ID so recording it doesn't renumber the other IDs. */
+const START = "00000000-0000-4000-9000-000000000001";
+
 /** One chat, as the screens ask for it. */
 type DemoChat = {
   /** `POST threads`, with the first message. */
@@ -192,7 +195,7 @@ async function recordChat(
     if (!events.read.some(({ seq }) => seq >= timeline.seq)) {
       await events.until(({ seq }) => seq >= timeline.seq);
     }
-    return { ...chat, head, timeline };
+    return { ...chat, head, timeline: { ...timeline, start: START } };
   } finally {
     await stream.cancel();
   }
@@ -327,7 +330,7 @@ export async function recordDemoChats(
             throw new Error("A Chats answer names a secret or a folder on this computer.");
           }
         }
-        return JSON.parse(stableIds(text, new Set([nest.id])));
+        return JSON.parse(stableIds(text, new Set([nest.id, START])));
       } finally {
         await app.close();
       }

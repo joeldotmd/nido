@@ -170,7 +170,7 @@ describe("Rename", () => {
 
     await afterPolls(() =>
       expect(screen.getByText(/^Renamed/)).toHaveTextContent(
-        "Renamed notes.txt to meeting-notes.txt",
+        "Renamed “notes.txt” to “meeting-notes.txt”",
       ),
     );
     expect(screen.queryByRole("progressbar")).toBeNull();
@@ -193,7 +193,7 @@ describe("Rename", () => {
     });
     answerRuns();
     await rename();
-    expect(await renamedToast()).toHaveTextContent("Renamed notes.txt to meeting-notes.txt");
+    expect(await renamedToast()).toHaveTextContent("Renamed “notes.txt” to “meeting-notes.txt”");
   });
 
   it("renames when the field loses focus to a click elsewhere", async () => {
@@ -202,7 +202,7 @@ describe("Rename", () => {
     const { field } = await openRename();
     fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
     fireEvent.blur(field);
-    expect(await renamedToast()).toHaveTextContent("Renamed notes.txt to meeting-notes.txt");
+    expect(await renamedToast()).toHaveTextContent("Renamed “notes.txt” to “meeting-notes.txt”");
     expect(started).toHaveLength(1);
   });
 
@@ -287,7 +287,7 @@ describe("Rename", () => {
     const { field } = await rename();
     await waitFor(() => expect(field).toHaveAttribute("aria-invalid", "true"));
     expect(field).toHaveAccessibleDescription(
-      "A file or folder named meeting-notes.txt already exists at this location. Choose a different name.",
+      /^An item named “meeting-notes\.txt” already exists in resources\/samples ?\. Choose a different name\.$/,
     );
     expect(field).not.toHaveAttribute("readonly");
     expect(field).toHaveFocus();
@@ -361,7 +361,7 @@ describe("Rename", () => {
 
     // Once the API is back, the page's connection notice loads every query on screen again.
     await act(() => page.queryClient.refetchQueries({ type: "active" }));
-    expect(await renamedToast()).toHaveTextContent("Renamed notes.txt to meeting-notes.txt");
+    expect(await renamedToast()).toHaveTextContent("Renamed “notes.txt” to “meeting-notes.txt”");
   });
 
   it("says in a toast when the rename stopped after the field closed", async () => {
@@ -378,7 +378,7 @@ describe("Rename", () => {
     fireEvent.change(field, { target: { value: "meeting-notes.txt" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await afterPolls(() =>
-      expect(screen.getByText("The disk is full. Nothing was changed.")).toBeDefined(),
+      expect(screen.getByText("The disk is full. The rename was undone.")).toBeDefined(),
     );
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
   });
@@ -507,7 +507,7 @@ describe("Rename", () => {
     expect(again).toHaveFocus();
     fireEvent.change(again, { target: { value: "examples" } });
     fireEvent.keyDown(again, { key: "Enter" });
-    expect(await renamedToast()).toHaveTextContent("Renamed notes.txt to meeting-notes.txt");
+    expect(await renamedToast()).toHaveTextContent("Renamed “notes.txt” to “meeting-notes.txt”");
     expect(started).toEqual([
       { from: "resources/samples", fromSeen: "demo.0", to: "resources/examples", toSeen: "demo.0" },
     ]);

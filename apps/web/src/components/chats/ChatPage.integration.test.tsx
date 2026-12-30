@@ -1,17 +1,30 @@
 import { compactId } from "@nido/core/addresses";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+  within,
+} from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetInstallProgress } from "@/api/agent-installs";
 import { demoChatStreams } from "@/demo/chats-answers";
 import chatsAnswers from "@/demo/chats-answers.json";
+import { resetDemoChatReplies } from "@/demo/demo-chat-replies";
 import { demoAnswers } from "@/demo/demo-answers";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
+import { stubElementSize } from "@/test/element-size";
 import { firstPage, renderNido } from "@/test/render-nido";
 import { DEFAULT_SETTING_SOURCES, DEFAULT_SETTING_VALUES } from "@/test/settings-defaults";
 import type { SettingsStreamState } from "@/settings/settings-stream";
+import { apiConnection } from "@/api/api-connection";
+import { resetKeptChats } from "./kept-chats";
 import { resetDrafts } from "./use-draft";
+import { resetOutboxes } from "./use-outbox";
 import { resetUndos } from "./use-waiting";
 
 const nest = `/n/Personal-${compactId(demoAnswers.nest.id)}`;
@@ -30,6 +43,8 @@ const chatStream = () =>
   });
 const after = (source: FakeEventSource) =>
   new URL(source.url, "http://localhost").searchParams.get("after");
+const startOf = (source: FakeEventSource) =>
+  new URL(source.url, "http://localhost").searchParams.get("start");
 
 /**
  * Waits until the open stream continues after `seq`. A load that just answered draws first, and
@@ -78,8 +93,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   Reflect.deleteProperty(navigator, "clipboard");
+  Reflect.deleteProperty(navigator, "mediaDevices");
   resetInstallProgress();
   resetDrafts();
+  resetOutboxes();
+  resetKeptChats();
   resetUndos();
   localStorage.clear();
   sessionStorage.clear();
@@ -88,6 +106,152 @@ afterEach(() => {
 });
 
 describe("a chat in its tab", () => {
+  it("hides Dictate on unsupported computers and reports missing HTTPS with a model in use", async () => {
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByRole("textbox", { name: /^Message / }, firstPage);
+    expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
+    cleanup();
+
+    server.use(
+      http.get("/v1/chats/speech", () =>
+        HttpResponse.json({ supported: true, inUse: "sample-model", models: [] }),
+      ),
+    );
+    vi.stubGlobal("isSecureContext", false);
+    renderNido(`${nest}/chats/${chatId}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Dictate" }, firstPage));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Dictation requires HTTPS.");
+    expect(screen.getByRole("textbox", { name: /^Message / })).toBeInTheDocument();
+  });
+
+  it("checks HTTPS before offering to install dictation from the microphone button", async () => {
+    const model = {
+      id: "sample-model",
+      name: "Sample",
+      maker: "Sample",
+      license: "MIT",
+      credit: null,
+      downloadBytes: 716_000_000,
+      installedBytes: null,
+      languages: ["English"],
+      state: "not-installed",
+    };
+    const requests: string[] = [];
+    let answer: object = { supported: true, inUse: null, models: [model] };
+    server.use(
+      http.get("/v1/chats/speech", () => HttpResponse.json(answer)),
+      http.all("/v1/chats/speech/models/sample-model/install", async ({ request }) => {
+        requests.push(`${request.method} ${await request.text()}`);
+        return HttpResponse.json({
+          supported: true,
+          inUse: null,
+          models: [{ ...model, state: "installing" }],
+        });
+      }),
+    );
+    // On an insecure page, Dictate explains why the microphone is unavailable.
+    vi.stubGlobal("isSecureContext", false);
+    renderNido(`${nest}/chats/${chatId}`);
+    const mic = await screen.findByRole("button", { name: "Dictate" }, firstPage);
+    fireEvent.click(mic);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Dictation requires HTTPS.");
+    expect(screen.queryByRole("region", { name: "Dictation" })).toBeNull();
+
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("AudioWorkletNode", class {});
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {} });
+    await new Promise((done) => setTimeout(done, 600));
+    fireEvent.click(mic);
+    const card = await screen.findByRole("region", { name: "Dictation" });
+    expect(mic).toHaveAttribute("aria-controls", card.id);
+    const install = within(card).getByRole("button", { name: "Install" });
+    expect(install).toHaveFocus();
+    await new Promise((done) => setTimeout(done, 600));
+    fireEvent.click(install);
+    expect(card.textContent).toMatch(/Installing · 0s.*Downloading 0 of 716 MB…/);
+    // Double-clicking Install should leave the download running.
+    fireEvent.click(within(card).getByRole("button", { name: "Cancel" }));
+    await new Promise((done) => setTimeout(done, 600));
+    expect(requests).toHaveLength(1);
+    const cancel = within(card).getByRole("button", { name: "Cancel" });
+    cancel.focus();
+    fireEvent.click(cancel);
+    await waitFor(() => expect(requests).toEqual(['POST {"fromScreen":true}', "DELETE {}"]));
+
+    answer = { supported: true, inUse: model.id, models: [{ ...model, state: "installed" }] };
+    const ended = { modelId: model.id, startedAt: "2026-12-28T08:00:00.000Z", elapsedMs: 1 };
+    const stream = FakeEventSource.instances.findLast(
+      ({ url }) => url === "/v1/chats/agents/events",
+    );
+    act(() =>
+      stream?.emit("speech-install", {
+        ...ended,
+        type: "install-ended",
+        end: { kind: "installed" },
+      }),
+    );
+    expect(card).toHaveTextContent("Dictation is ready.");
+    expect(mic).toHaveFocus();
+    await waitForElementToBeRemoved(card, { timeout: 5_000 });
+  });
+
+  it("catches up after a hidden tab misses the end of a dictation install", async () => {
+    const model = {
+      id: "sample-model",
+      name: "Sample",
+      maker: "Sample",
+      license: "MIT",
+      credit: null,
+      downloadBytes: 716_000_000,
+      installedBytes: null,
+      languages: ["English"],
+      state: "installing",
+    };
+    let answer: object = { supported: true, inUse: null, models: [model] };
+    server.use(http.get("/v1/chats/speech", () => HttpResponse.json(answer)));
+    vi.stubGlobal("AudioWorkletNode", class {});
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {} });
+    vi.stubGlobal("isSecureContext", true);
+    renderNido(`${nest}/chats/${chatId}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Dictate" }, firstPage));
+    const card = await screen.findByRole("region", { name: "Dictation" });
+    // The simulated click has detail 0, just like a keyboard click.
+    expect(within(card).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    const stream = () =>
+      FakeEventSource.instances.findLast(({ url }) => url === "/v1/chats/agents/events");
+    act(() =>
+      stream()?.emit("speech-install", {
+        modelId: model.id,
+        startedAt: "2026-12-28T08:00:00.000Z",
+        elapsedMs: 1_000,
+        type: "install-step",
+        step: { kind: "downloading", bytes: 212_000_000, totalBytes: 716_000_000 },
+      }),
+    );
+    expect(card).toHaveTextContent("Downloading 212 of 716 MB…");
+    const first = stream();
+
+    showTab("hidden");
+    answer = { supported: true, inUse: model.id, models: [{ ...model, state: "installed" }] };
+    showTab("visible");
+    await waitFor(() => expect(stream()).not.toBe(first));
+    act(() => stream()?.emit("open", ""));
+    await waitFor(() => expect(card).not.toBeInTheDocument());
+
+    // Another window removes the model while this tab is visible.
+    answer = {
+      supported: true,
+      inUse: null,
+      models: [{ ...model, state: "not-installed" }],
+    };
+    act(() => stream()?.emit("speech-install", { type: "removed", modelId: model.id }));
+    await waitFor(() => {
+      const open = screen.queryByRole("region", { name: "Dictation" });
+      if (!open) fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
+      expect(open).toHaveTextContent("Not installed");
+    });
+  });
+
   it("catches up on a reload: what the window holds, then the stream after its number", async () => {
     server.use(
       http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
@@ -97,6 +261,169 @@ describe("a chat in its tab", () => {
     renderNido(`${nest}/chats/${chatId}`);
     expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
     await streamsAfter(recorded.timeline.seq);
+  });
+
+  /** Counts timeline requests and leaves them unanswered while `held` is true. */
+  const countLoads = (answer: () => object = () => recorded.timeline) => {
+    stubElementSize();
+    const loads = { count: 0, held: false };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", async () => {
+        loads.count += 1;
+        if (loads.held) await new Promise(() => {});
+        return HttpResponse.json(answer());
+      }),
+    );
+    return loads;
+  };
+  /** Opens a folder in a second tab, then shows the chat's tab again. */
+  const leaveAndReturn = async () => {
+    const tabs = () =>
+      within(screen.getByRole("tablist", { name: "Open tabs" })).queryAllByRole("tab");
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    const explorer = screen.getByRole("navigation", { name: "Explorer" });
+    fireEvent.click(await within(explorer).findByRole("button", { name: "resources" }), {
+      ctrlKey: true,
+    });
+    await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
+    expect(screen.queryByText("pong")).toBeNull();
+    await waitFor(() => expect(tabs()).toHaveLength(2));
+    fireEvent.click(tabs()[0]!);
+  };
+
+  it("shows messages when you switch back, then adds missed updates", async () => {
+    const loads = countLoads();
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const before = loads.count;
+    loads.held = true;
+
+    await leaveAndReturn();
+    expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
+    await streamsAfter(recorded.timeline.seq);
+    const stream = await chatStream();
+    const reply = recorded.timeline.items.find(({ kind }) => kind === "reply-text");
+    act(() =>
+      stream.emit("chats", {
+        thread: chatId,
+        seq: recorded.timeline.seq + 1,
+        type: "item",
+        item: { ...reply, id: "while-away", text: "Sent while away" },
+      }),
+    );
+    expect(await screen.findByText("Sent while away")).toBeInTheDocument();
+    expect(screen.getByText("pong")).toBeInTheDocument();
+    expect(loads.count).toBe(before);
+  });
+
+  it("shows messages without reloading when you use Back in the same tab", async () => {
+    const loads = countLoads();
+    const router = renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const before = loads.count;
+    loads.held = true;
+
+    act(() => void router.navigate({ to: `${nest}/open?path=resources` }));
+    await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
+    expect(screen.queryByText("pong")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
+    await streamsAfter(recorded.timeline.seq);
+    expect(loads.count).toBe(before);
+  });
+
+  it("reloads when the server can no longer replay missed updates", async () => {
+    let text = "pong";
+    const loads = countLoads(() => ({
+      ...recorded.timeline,
+      seq: text === "pong" ? recorded.timeline.seq : 40,
+      items: recorded.timeline.items.map((item) =>
+        item.kind === "reply-text" ? { ...item, text } : item,
+      ),
+      turns: recorded.timeline.turns.map((turn) =>
+        text === "pong" ? turn : { ...turn, status: "stopped", stopReason: "cancelled" },
+      ),
+    }));
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const before = loads.count;
+
+    text = "The stopped reply";
+    await leaveAndReturn();
+    await screen.findByText("pong", {}, firstPage);
+    const stream = await chatStream();
+    act(() => stream.emit("chats", { thread: chatId, seq: 40, type: "resync" }));
+    expect(await screen.findByText("The stopped reply")).toBeInTheDocument();
+    expect(loads.count).toBe(before + 1);
+    await streamsAfter(40);
+    // The reply stopped while the user was away.
+    expect(screen.getByRole("button", { name: /^Copy/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("sends the saved start ID and reloads the chat on resync", async () => {
+    let start = recorded.timeline.start;
+    const loads = countLoads(() => ({ ...recorded.timeline, start }));
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const before = loads.count;
+
+    const old = start;
+    start = "00000000-0000-4000-9000-000000000002";
+    await leaveAndReturn();
+    await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const stream = await chatStream();
+    expect(startOf(stream)).toBe(old);
+    // Simulate the service rejecting the old start ID.
+    act(() => stream.emit("chats", { thread: chatId, seq: 1, type: "resync" }));
+    await waitFor(async () => expect(startOf(await chatStream())).toBe(start));
+    expect(loads.count).toBe(before + 1);
+  });
+
+  it("loads the chat again when its closed tab is reopened", async () => {
+    const loads = countLoads();
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByText("pong", {}, firstPage);
+    await leaveAndReturn();
+    await screen.findByText("pong", {}, firstPage);
+    const before = loads.count;
+
+    const [tab] = within(screen.getByRole("tablist", { name: "Open tabs" })).getAllByRole("tab");
+    act(() => tab!.focus());
+    fireEvent.keyDown(tab!, { key: "Delete", code: "Delete" });
+    await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
+    fireEvent.keyDown(document.body, { key: "T", code: "KeyT", altKey: true, shiftKey: true });
+    await screen.findByText("pong", {}, firstPage);
+    expect(loads.count).toBe(before + 1);
+  });
+
+  it("restores all 500 rows and the scroll position without waiting for a response", async () => {
+    const [message] = recorded.timeline.items.filter(({ kind }) => kind === "message");
+    const items = Array.from({ length: 500 }, (_, index) => ({
+      ...message,
+      id: `${message!.turnId}:${500 - index}`,
+      text: index === 0 ? "pong" : `Row ${500 - index}`,
+    }));
+    const loads = countLoads(() => ({ ...recorded.timeline, items }));
+    renderNido(`${nest}/chats/${chatId}`);
+    const last = await screen.findByText("pong", {}, firstPage);
+    await streamsAfter(recorded.timeline.seq);
+    const scroller = last.closest(".overflow-y-auto")!;
+    // A wheel event stops the chat from scrolling to the latest message.
+    fireEvent.wheel(scroller);
+    scroller.scrollTop = 1_234;
+    fireEvent.scroll(scroller);
+    loads.held = true;
+
+    await leaveAndReturn();
+    const back = await screen.findByText("pong", {}, firstPage);
+    expect(document.querySelectorAll("p[data-row-id]")).toHaveLength(500);
+    expect(back.closest(".overflow-y-auto")!.scrollTop).toBe(1_234);
   });
 
   it("closes its stream while hidden and opens it again after the last event it holds", async () => {
@@ -193,6 +520,7 @@ describe("a chat in its tab", () => {
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
 
     cleanup();
+    resetKeptChats();
     items = items.filter(({ kind }) => kind !== "message");
     renderNido(`${nest}/chats/${chatId}`);
     expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
@@ -300,7 +628,8 @@ describe("a chat in its tab", () => {
     await undo(bubbles[2]!);
     await undo(bubbles[0]!);
     await waitFor(() => expect(box).toHaveValue("First, in full"));
-    await undo(bubbles[1]!);
+    // Undo should append the full message just like Undo send in the menu.
+    fireEvent.click(within(bubbles[1]!).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(box).toHaveValue("First, in full\n\nSecond, in full"));
     expect(box).toHaveFocus();
   });
@@ -330,6 +659,99 @@ describe("a chat in its tab", () => {
     const box = screen.getByRole("textbox", { name: /^Message / });
     await waitFor(() => expect(box).toHaveValue("First"), { timeout: 5000 });
     expect(asked).toBe(2);
+  });
+
+  it("retries Send now with the same reply ID after a lost response and shows the error", async () => {
+    const asked: unknown[] = [];
+    const [ended] = recorded.timeline.turns;
+    const running = {
+      ...ended!,
+      id: "01900000-0000-7000-8000-000000000009",
+      parent: ended!.id,
+      status: "running",
+      endedAt: null,
+    };
+    const waiting = [
+      {
+        key: "waiting-key-1",
+        turnId: "00000000-0000-7000-8000-0000000000e1",
+        text: "First",
+        cut: false,
+      },
+    ];
+    const thread = { ...recorded.head.thread, state: "running", waiting };
+    const timeline = { ...recorded.timeline, turns: [...recorded.timeline.turns, running] };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id", () => HttpResponse.json({ thread })),
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () => HttpResponse.json(timeline)),
+      http.post(
+        "/v1/nests/:nestId/chats/threads/:id/queue/:key/send-now",
+        async ({ params, request }) => {
+          asked.push([params.key, await request.json()]);
+          if (asked.length === 1) return HttpResponse.error();
+          const error = { code: "message-not-waiting", message: "Message not found." };
+          return HttpResponse.json({ error }, { status: 409 });
+        },
+      ),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    const link = await screen.findByRole("button", { name: "Send now" }, firstPage);
+    link.focus();
+    fireEvent.click(link);
+    expect(screen.getByRole("textbox", { name: /^Message / })).toHaveFocus();
+    const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
+    expect(alert.textContent).toBe("Message not found.");
+    expect(asked).toEqual([
+      ["waiting-key-1", { turnId: running.id }],
+      ["waiting-key-1", { turnId: running.id }],
+    ]);
+  });
+
+  it("sends a null turnId for Send now while the reply is starting", async () => {
+    const asked: unknown[] = [];
+    const waiting = [
+      {
+        key: "waiting-key-1",
+        turnId: "00000000-0000-7000-8000-0000000000e1",
+        text: "First",
+        cut: false,
+      },
+    ];
+    const thread = { ...recorded.head.thread, state: "running", waiting };
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id", () => HttpResponse.json({ thread })),
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+        HttpResponse.json(recorded.timeline),
+      ),
+      http.post("/v1/nests/:nestId/chats/threads/:id/queue/:key/send-now", async ({ request }) => {
+        asked.push(await request.json());
+        return HttpResponse.json({ turnId: null });
+      }),
+    );
+    renderNido(`${nest}/chats/${chatId}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Send now" }, firstPage));
+    await waitFor(() => expect(asked).toEqual([{ turnId: null }]));
+  });
+
+  it("stops the demo reply and sends the selected message next with Send now", async () => {
+    resetDemoChatReplies();
+    renderNido(`${nest}/chats/${chatId}`);
+    await screen.findByRole("textbox", { name: /^Message / }, firstPage);
+    const path = `/v1/nests/${demoAnswers.nest.id}/chats/threads/${chatId}`;
+    const post = async (route: string, body: object) =>
+      (await fetch(`${path}${route}`, { method: "POST", body: JSON.stringify(body) })).json();
+    const { turnId } = await post("/messages", { key: "demo-key-6", text: "Ping" });
+    await post("/messages", { key: "demo-key-7", text: "First" });
+    await post("/messages", { key: "demo-key-8", text: "Second" });
+    expect(await post("/queue/demo-key-8/send-now", { turnId })).toEqual({ turnId });
+    expect(await post("/queue/demo-key-8/send-now", { turnId })).toEqual({ turnId: null });
+    expect(await post("/queue/demo-key-9/send-now", { turnId })).toMatchObject({
+      error: { message: "Message not found." },
+    });
+    const { text } = await (await fetch(`${path}/queue/demo-key-7`)).json();
+    expect(text).toBe("First");
+    const gone = await (await fetch(`${path}/queue/demo-key-8`)).json();
+    expect(gone).toMatchObject({ error: { message: "Message already sent." } });
   });
 
   it("disables Undo send while pending and shows why it failed", async () => {
@@ -541,7 +963,7 @@ describe("a chat in its tab", () => {
     renderNido(`${nest}/chats/${chatId}`);
     expect(await screen.findByText("pong", {}, firstPage)).toBeInTheDocument();
     // The chat is already open. Only older messages failed to load.
-    expect(await screen.findByText("Unknown error.")).toBeInTheDocument();
+    expect(await screen.findByText("Older messages couldn't be loaded.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(
       await screen.findByText("Say pong, please", { selector: "[data-row-id]" }),
@@ -1083,6 +1505,157 @@ describe("writing in a chat", () => {
     expect(await findBox()).toHaveValue("Hello");
     await act(async () => answer());
     await waitFor(async () => expect(await findBox()).toHaveValue(""));
+  });
+
+  /** Requests fail until `line.answer` changes. `tried` records all attempts and `sent` only successes. */
+  function droppedConnection() {
+    const line = { answer: "none" as "none" | "ok" | "refused" };
+    const tried: unknown[] = [];
+    const sent: unknown[] = [];
+    server.use(
+      http.post("/v1/nests/:nestId/chats/threads/:id/messages", async ({ request }) => {
+        const body: unknown = await request.json();
+        tried.push(body);
+        if (line.answer === "none") return HttpResponse.error();
+        if (line.answer === "refused") {
+          const error = { code: "chat-not-found", message: "Chat not found." };
+          return HttpResponse.json({ error }, { status: 404 });
+        }
+        sent.push(body);
+        const turnId = "01900000-0000-7000-8000-000000000001";
+        return HttpResponse.json({ key: keyOf(body), turnId, queued: false });
+      }),
+    );
+    return { line, tried, sent };
+  }
+  const unsent = () =>
+    screen
+      .queryAllByRole("group", { name: /^Waiting message, / })
+      .map((group) => group.textContent);
+  const backOnline = () => act(() => void window.dispatchEvent(new Event("online")));
+
+  it("keeps offline messages across reloads and sends each once in order", async () => {
+    const { line, tried, sent } = droppedConnection();
+    const { box } = await openChat();
+    for (const text of ["First", "Second"]) {
+      fireEvent.change(box, { target: { value: text } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(box).toHaveValue(""));
+    }
+    const waiting = ["First", "Second"].map((text) => `${text}Waiting to send: no connection·Undo`);
+    await waitFor(() => expect(unsent()).toEqual(waiting));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(tried.every((body) => keyOf(body) === keyOf(tried[0]))).toBe(true);
+
+    cleanup();
+    resetDrafts();
+    resetOutboxes();
+    await openChat();
+    expect(unsent()).toEqual(waiting);
+    line.answer = "ok";
+    backOnline();
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[0]).toEqual({ key: keyOf(tried[0]), text: "First" });
+    expect(sent[1]).toMatchObject({ text: "Second" });
+    await waitFor(() => expect(unsent()).toEqual([]));
+    expect(Object.keys(localStorage).filter((key) => key.startsWith("nido.chatOutbox"))).toEqual(
+      [],
+    );
+  });
+
+  it("sends a waiting message after you leave the chat", async () => {
+    const { line, sent } = droppedConnection();
+    const router = renderNido(`${nest}/chats/${chatId}`);
+    const box = await screen.findByRole("textbox", { name: "Message Fake agent" }, firstPage);
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(unsent()).toHaveLength(1));
+    await act(() => router.navigate({ to: `${nest}/open?path=resources` }));
+    await screen.findByRole("heading", { level: 1, name: "resources" }, firstPage);
+    line.answer = "ok";
+    backOnline();
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("appends the offline message to the draft on Undo send", async () => {
+    const { line, sent } = droppedConnection();
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(unsent()).toHaveLength(1));
+    fireEvent.change(box, { target: { value: "Draft" } });
+    await waitFor(async () => {
+      fireEvent.contextMenu(screen.getByRole("group", { name: "Waiting message, Hello" }));
+      const undo = await screen.findByRole("menuitem", { name: "Undo send" });
+      expect(undo).not.toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(undo);
+    });
+    await waitFor(() => expect(box).toHaveValue("Draft\n\nHello"));
+    expect(unsent()).toEqual([]);
+    line.answer = "ok";
+    backOnline();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toEqual([]);
+  });
+
+  it("shows why the server refused a waiting message and stops retrying", async () => {
+    const { line, tried } = droppedConnection();
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(unsent()).toHaveLength(1));
+    line.answer = "refused";
+    backOnline();
+    expect((await screen.findByRole("alert")).textContent).toBe("Chat not found.");
+    expect(unsent()).toEqual(["HelloChat not found."]);
+    const before = tried.length;
+    backOnline();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(tried).toHaveLength(before);
+  });
+
+  it("waits between retries when other requests succeed", async () => {
+    const { tried } = droppedConnection();
+    const { box } = await openChat();
+    // Simulate a response to another request after each failed send.
+    const unsubscribe = apiConnection.subscribe(() => {
+      if (apiConnection.getState() !== "live") setTimeout(() => apiConnection.report("live"), 0);
+    });
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(unsent()).toHaveLength(1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2500)));
+    unsubscribe();
+    // The outbox tries immediately, then at 1s and 3s. Allow for timing differences.
+    expect(tried.length).toBeGreaterThanOrEqual(2);
+    expect(tried.length).toBeLessThanOrEqual(4);
+  });
+
+  it("retries immediately when the server comes back online", async () => {
+    const { line, tried, sent } = droppedConnection();
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(tried.length).toBeGreaterThanOrEqual(3), { timeout: 4000 });
+    await waitFor(() => expect(apiConnection.getState()).toBe("unreachable"));
+    line.answer = "ok";
+    act(() => apiConnection.report("live"));
+    // The next scheduled retry is 2s away.
+    await waitFor(() => expect(sent).toHaveLength(1), { timeout: 900 });
+  });
+
+  it("keeps the message in the box when the browser can't store it", async () => {
+    droppedConnection();
+    const { box } = await openChat();
+    fireEvent.change(box, { target: { value: "Hello" } });
+    const storage = vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new Error("Blocked");
+    });
+    fireEvent.keyDown(box, { key: "Enter" });
+    const alert = await screen.findByRole("alert").finally(() => storage.mockRestore());
+    expect(alert.textContent).toBe("The server couldn’t be reached.");
+    expect(box).toHaveValue("Hello");
+    expect(unsent()).toEqual([]);
   });
 
   it("restores drafts after a reload and clears only the one you send", async () => {

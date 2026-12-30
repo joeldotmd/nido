@@ -59,7 +59,7 @@ export function timelineWindow(
   moment: ChatMoment,
   steps: readonly StepRecord[],
   query: TimelineQuery,
-): TimelineWindow {
+): Omit<TimelineWindow, "start"> {
   const { events, seq } = moment;
   const { before, limit } = query;
   const live = events.find((event) => event.type === "turn");
@@ -143,10 +143,9 @@ function turnItems(
 type Thought = { item: ThinkingItem; after: string | null };
 
 /**
- * Each turn's thoughts, from the saved `think` steps. `steps.jsonl` keeps the order steps were
- * first saved in: a step when it starts, a thought when it ends, so each thought comes after the
- * step saved before it. The agent thinks at the start of each part of its reply, after the user's
- * message or a step's result and before that part's text, so that is where it goes back.
+ * The reader returns steps in the order first saved, even after updates. We save a step
+ * when it starts and a thought when it ends. That order lets us put each thought after
+ * the user message or step result it follows and before the next part of the reply.
  */
 function thoughtsByTurn(steps: readonly StepRecord[]): Map<string, Thought[]> {
   const byTurn = new Map<string, Thought[]>();

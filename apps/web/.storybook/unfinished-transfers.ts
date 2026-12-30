@@ -38,6 +38,7 @@ export const unreadableRecord: UnfinishedTransfers["unreadable"][number] = {
   id: "0f6b1d7e-7a43-4a55-9c1e-1c2b3d4e5f61",
   path: ".nido/transactions/transfers/0f6b1d7e-7a43-4a55-9c1e-1c2b3d4e5f61.json",
   message: "Unexpected end of JSON input\nat line 3",
+  reason: "incomplete",
 };
 
 export const listOf = (

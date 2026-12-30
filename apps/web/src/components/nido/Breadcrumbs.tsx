@@ -3,7 +3,7 @@ import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } fro
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@nido/ui";
 import { cn } from "@/lib/utils";
 import { foldedCrumbs } from "./breadcrumb-fold";
-import { FolderLink } from "./FolderLink";
+import { FolderLink, FolderPathMenu } from "./FolderLink";
 import { ItemContextMenu } from "./ItemContextMenu";
 import { ItemIcon } from "./ItemIcon";
 import {
@@ -14,7 +14,8 @@ import {
   useRenaming,
 } from "./move/move-actions";
 import { RenameField } from "./move/RenameField";
-import { useItemPublicLink, useOpenItem } from "./open-item";
+import { itemLink } from "@/routes/item-address";
+import { useItemPublicLink, useOpenInPanel, useOpenItem } from "./open-item";
 import { TextSkeleton } from "./TextSkeleton";
 import { useItemTrashKeys } from "./trash/use-item-trash-keys";
 import { useWorkspace } from "./workspace-context";
@@ -240,9 +241,11 @@ function Crumb({
     <li {...outOfView(folded)} className={liClassName}>
       {slash}
       {crumb.path !== undefined && !current ? (
-        <FolderLink path={crumb.path} className={className}>
-          {label}
-        </FolderLink>
+        <FolderPathMenu path={crumb.path} name={crumb.label}>
+          <FolderLink path={crumb.path} className={className}>
+            {label}
+          </FolderLink>
+        </FolderPathMenu>
       ) : current && page ? (
         <CurrentCrumb item={page} className={className}>
           {label}
@@ -280,6 +283,7 @@ function PathMenu({ folders }: { folders: { label: string; path: string }[] }) {
                 path={folder.path}
                 name={folder.label}
                 ownIcon={folder.path === "." ? nest.icon : undefined}
+                size="text"
               />
               {folder.label}
             </FolderLink>
@@ -301,7 +305,9 @@ function CurrentCrumb({
   children: ReactNode;
 }) {
   const moves = useMoveActions();
+  const { nestParam } = useWorkspace();
   const open = useOpenItem();
+  const openIn = useOpenInPanel({ id: item.id, path: item.path }, itemLink(nestParam, item), item);
   const publicLink = useItemPublicLink();
   const renaming = useRenaming(item, "breadcrumb");
   const { key: renameKey, pointer } = useRenameGestures(item, "breadcrumb");
@@ -327,6 +333,7 @@ function CurrentCrumb({
       <ItemContextMenu
         label={`Actions for ${item.name}`}
         onOpenInNewTab={() => open(item, { newTab: true })}
+        onOpenIn={openIn}
         link={() => publicLink(item)}
         item={item}
         place="breadcrumb"

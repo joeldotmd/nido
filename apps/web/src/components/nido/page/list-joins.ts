@@ -1,6 +1,6 @@
-import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Transform } from "@tiptap/pm/transform";
-import { isEmptyParagraph, isList, stringAttribute, WRITTEN_BOX } from "./tiptap-to-page-blocks";
+import type { Attrs, Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Transform, type Mapping } from "@tiptap/pm/transform";
+import { isEmptyParagraph, isList, isListItem, stringAttribute } from "./tiptap-to-page-blocks";
 
 /**
  * Touching lists with the same marker are one list in the file, so the editor joins them in the
@@ -8,55 +8,48 @@ import { isEmptyParagraph, isList, stringAttribute, WRITTEN_BOX } from "./tiptap
  * until Core picks one, so it isn't joined yet.
  */
 
-const TASKS = "taskList";
-const BULLETS = "bulletList";
-
 /** Whether `left` and its next sibling `right` are lists the file reads as one. */
 function joinable(left: ProseMirrorNode, right: ProseMirrorNode): boolean {
   if (!isList(left) || !isList(right)) return false;
   const marker = stringAttribute(left, "marker");
-  if (marker === null || marker !== stringAttribute(right, "marker")) return false;
-  const types = new Set([left.type.name, right.type.name]);
-  return types.size === 1 || (types.has(TASKS) && types.has(BULLETS));
+  return marker !== null && marker === stringAttribute(right, "marker") && left.type === right.type;
+}
+
+/** When appending a list, give its key and ID to its first item unless that item already has an ID. */
+export function itemsWithId(list: ProseMirrorNode): readonly ProseMirrorNode[] {
+  const [first, ...rest] = list.children;
+  const { key, blockId } = list.attrs;
+  if (first === undefined || !stringAttribute(list, "blockId")) return list.children;
+  if (stringAttribute(first, "blockId")) return list.children;
+  return [first.type.create({ ...first.attrs, key, blockId }, first.children), ...rest];
+}
+
+/** Collect IDs that separate adjacent lists with the same marker in the saved Markdown. */
+function partedLists(doc: ProseMirrorNode): Set<string> {
+  const ids = new Set<string>();
+  doc.descendants((node, _position, parent, index) => {
+    const id = stringAttribute(node, "blockId");
+    if (parent === null || index === 0 || id === null) return !node.isTextblock;
+    if (joinable(parent.child(index - 1), node)) ids.add(id);
+    return !node.isTextblock;
+  });
+  return ids;
 }
 
 /**
- * Turns a to-do list into bullets whose items show their boxes as text, as Core reads a list of
- * mixed items.
+ * Join adjacent lists with the same marker in and around the edited range.
+ * Keep lists separate if an ID line already separated them before the edit.
+ * The lower list's ID goes to its first item.
  */
-function asBullets(list: ProseMirrorNode): ProseMirrorNode {
-  const { schema } = list.type;
-  const items: ProseMirrorNode[] = [];
-  list.forEach((item) => {
-    const box = item.attrs.checked === true ? "[x] " : "[ ] ";
-    const [first, ...rest] = item.children;
-    const text = first ? first.copy(Fragment.from(schema.text(box)).append(first.content)) : null;
-    // The item keeps its key, ID and range; a list item has no `checked`, so that one drops.
-    items.push(
-      schema.nodes.listItem!.create({ ...item.attrs, box }, text ? [text, ...rest] : rest),
-    );
-  });
-  return schema.nodes[BULLETS]!.create(list.attrs, items);
-}
-
-/** Joins the list at `start` with the one right after it, turning a to-do list into bullets first. */
-function joinAt(transaction: Transform, start: number): void {
-  const left = transaction.doc.nodeAt(start);
-  if (!left) return;
-  const right = transaction.doc.nodeAt(start + left.nodeSize);
-  if (!right || !joinable(left, right)) return;
-  const end = start + left.nodeSize;
-  if (right.type.name === TASKS && left.type.name === BULLETS) {
-    transaction.replaceWith(end, end + right.nodeSize, asBullets(right));
-  }
-  const joined = left.type.name === TASKS && right.type.name === BULLETS ? asBullets(left) : left;
-  if (joined !== left) transaction.replaceWith(start, end, joined);
-  transaction.join(start + joined.nodeSize);
-}
-
-/** Joins every two touching lists with the same marker around `from` to `to` of the document. */
-export function joinTouchingLists(transaction: Transform, from: number, to: number): void {
+export function joinTouchingLists(
+  transaction: Transform,
+  from: number,
+  to: number,
+  before: ProseMirrorNode | null = null,
+): void {
   const { doc } = transaction;
+  // Read only when a list with an ID may join, since this runs on every change.
+  let parted: Set<string> | null = null;
   const starts: number[] = [];
   doc.nodesBetween(
     Math.max(0, from - 1),
@@ -64,69 +57,103 @@ export function joinTouchingLists(transaction: Transform, from: number, to: numb
     (node, position, parent, index) => {
       const next =
         parent !== null && index + 1 < parent.childCount ? parent.child(index + 1) : null;
-      if (next !== null && joinable(node, next)) starts.push(position);
+      if (next !== null && joinable(node, next)) {
+        const id = stringAttribute(next, "blockId");
+        if (id !== null && before !== null) parted ??= partedLists(before);
+        if (id === null || !parted?.has(id)) starts.push(position);
+      }
       return true;
     },
   );
   // From the end, so each join leaves the places of those before it as they were.
-  for (const start of starts.sort((a, b) => b - a)) joinAt(transaction, start);
-}
-
-/**
- * Whether the box a mixed list's item shows as text is ticked. Null when it shows none: a plain
- * item, or one whose text no longer starts with its box.
- */
-function shownBox(item: ProseMirrorNode): boolean | null {
-  if (item.type.name !== "listItem" || stringAttribute(item, "box") === null) return null;
-  const head = item.firstChild?.firstChild;
-  const box = head?.isText ? WRITTEN_BOX.exec(head.text ?? "") : null;
-  return box === null ? null : box[1] !== " ";
-}
-
-/**
- * Turns an item that shows its box as text back into the to-do it is in the file, with the same
- * key, ID and range. Null when it shows no box.
- */
-export function itemAsTask(item: ProseMirrorNode): ProseMirrorNode | null {
-  const checked = shownBox(item);
-  if (checked === null) return null;
-  const [first, ...rest] = item.children;
-  const box = WRITTEN_BOX.exec(first?.firstChild?.text ?? "")?.[0].length ?? 0;
-  const text = first ? first.cut(box) : null;
-  // A to-do has no `box`, so that one drops.
-  return item.type.schema.nodes.taskItem!.create(
-    { ...item.attrs, checked },
-    text ? [text, ...rest] : rest,
-  );
-}
-
-/** A bullet list whose items all show their boxes as text, as the to-do list the file holds. */
-function asTasks(list: ProseMirrorNode): ProseMirrorNode | null {
-  const items: ProseMirrorNode[] = [];
-  list.forEach((item) => {
-    const task = itemAsTask(item);
-    if (task !== null) items.push(task);
-  });
-  if (items.length !== list.childCount) return null;
-  return list.type.schema.nodes[TASKS]!.create(list.attrs, items);
-}
-
-/** Once the last plain item disappears, Markdown reads the remaining boxed items as tasks again. */
-export function boxedListsAsTasks(transaction: Transform, from: number, to: number): void {
-  const { doc } = transaction;
-  const starts: number[] = [];
-  doc.nodesBetween(Math.max(0, from - 1), Math.min(doc.content.size, to + 1), (node, position) => {
-    if (node.type.name === BULLETS && node.childCount > 0 && asTasks(node) !== null) {
-      starts.push(position);
-    }
-    return true;
-  });
-  // From the end, so a list inside another is made first and the outer one's start stays put.
   for (const start of starts.sort((a, b) => b - a)) {
     const list = transaction.doc.nodeAt(start);
-    const tasks = list ? asTasks(list) : null;
-    if (list && tasks) transaction.replaceWith(start, start + list.nodeSize, tasks);
+    if (list === null) continue;
+    const place = start + list.nodeSize;
+    const first = transaction.doc.nodeAt(place + 1);
+    const lower = transaction.doc.nodeAt(place);
+    const [named] = lower === null ? [] : itemsWithId(lower);
+    if (named !== undefined && named !== first) {
+      for (const name of ["key", "blockId"]) {
+        transaction.setNodeAttribute(place + 1, name, named.attrs[name]);
+      }
+    }
+    transaction.join(place);
   }
+}
+
+/**
+ * In Markdown, an ID above the first item belongs to the list. If the new first item has an ID,
+ * move its key and ID to the list. Use `mapping` to find the former first item or the text it
+ * became. Give it the old list key and ID if it still exists and has no ID of its own.
+ */
+export function liftFirstIds(
+  transaction: Transform,
+  from: number,
+  to: number,
+  before: ProseMirrorNode,
+  mapping: Mapping,
+): void {
+  const { doc } = transaction;
+  const replaced: Attrs[] = [];
+  const setPair = (position: number, { key, blockId }: Attrs) => {
+    transaction.setNodeAttribute(position, "key", key);
+    transaction.setNodeAttribute(position, "blockId", blockId);
+  };
+  const start = Math.max(0, from - 1);
+  doc.nodesBetween(start, Math.min(doc.content.size, to + 1), (node, position) => {
+    const first = node.firstChild;
+    if (!isList(node) || first === null || !stringAttribute(first, "blockId")) return true;
+    if (stringAttribute(node, "blockId")) replaced.push(node.attrs);
+    setPair(position, first.attrs);
+    transaction.setNodeAttribute(position + 1, "blockId", null);
+    return true;
+  });
+  for (const pair of replaced) {
+    const item = firstItemNow(transaction.doc, before, mapping, pair.blockId);
+    if (item === null) continue;
+    // The first item of another list leaves the ID to that list.
+    const $item = transaction.doc.resolve(item);
+    const at = isList($item.parent) && $item.index() === 0 ? $item.before() : item;
+    if (!stringAttribute(transaction.doc.nodeAt(at)!, "blockId")) setPair(at, pair);
+  }
+}
+
+/**
+ * Find the original first item or its replacement text in the edited document. Return null if
+ * neither can be found or another block still has the list ID.
+ */
+function firstItemNow(
+  doc: ProseMirrorNode,
+  before: ProseMirrorNode,
+  mapping: Mapping,
+  blockId: unknown,
+): number | null {
+  let text: number | null = null;
+  let key: string | null = null;
+  before.descendants((node, position) => {
+    if (!isList(node) || node.attrs.blockId !== blockId) return;
+    // In the first item's text, past where the list, the item and the text start.
+    text = position + 3;
+    key = node.firstChild === null ? null : stringAttribute(node.firstChild, "key");
+  });
+  if (text === null) return null;
+
+  let held = false;
+  let found: number | null = null;
+  doc.descendants((node, position) => {
+    held ||= node.attrs.blockId === blockId;
+    if (key !== null && !isList(node) && node.attrs.key === key) found ??= position;
+  });
+  if (held) return null;
+  if (found !== null) return found;
+  const { pos, deleted } = mapping.mapResult(text);
+  const $text = doc.resolve(pos);
+  if (deleted || !$text.parent.isTextblock) return null;
+  const inItem = isListItem($text.node(-1));
+  if (inItem && $text.index(-1) > 0) return null;
+  const at = $text.before(inItem ? -1 : undefined);
+  return "blockId" in (doc.nodeAt(at)?.attrs ?? {}) ? at : null;
 }
 
 /**
@@ -165,11 +192,7 @@ export function listsAsWritten(
   counts: (paragraph: ProseMirrorNode) => boolean,
 ): ProseMirrorNode {
   const transform = new Transform(doc);
-  // Recompute gaps after each join because converting tasks to bullets shifts item positions.
-  for (let gaps = gapsIn(doc, counts); gaps.length > 0; gaps = gapsIn(transform.doc, counts)) {
-    const { from, to } = gaps.reduce((latest, gap) => (gap.from > latest.from ? gap : latest));
-    transform.delete(from, to);
-    joinTouchingLists(transform, from, from);
-  }
+  // From the end, so each join leaves the places of those before it as they were.
+  for (const { from, to } of gapsIn(doc, counts).reverse()) transform.delete(from, to).join(from);
   return transform.doc;
 }

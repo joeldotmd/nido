@@ -28,7 +28,7 @@ test("a reply completed while updates are blocked appears once after reconnectio
 }) => {
   // Allow extra time for the API to restart.
   test.slow();
-  const notice = page.getByRole("status").filter({ hasText: "Unable to connect to the server." });
+  const notice = page.getByRole("status").filter({ hasText: "The server couldn’t be reached." });
   const status = (words: string) => page.getByRole("status").filter({ hasText: words });
   const card = page.getByRole("region", { name: "Permission request" });
   const timer = page.locator("p[data-indicator] > span.tabular-nums");

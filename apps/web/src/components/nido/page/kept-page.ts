@@ -2,6 +2,7 @@ import type { PageDocument, PageRestoreBody } from "@nido/core/content-contract"
 import type { JSONContent } from "@tiptap/react";
 import { createContext, useContext } from "react";
 import { restorePage } from "@/api/content-queries";
+import { namesTaken } from "../trash/trash-sentences";
 import type { SaveQueue, SaveTarget } from "../save-queue";
 import { pageDocumentToTiptap, type PageLinks } from "./page-document-to-tiptap";
 import { unsavedEdits, type PageStart } from "./page-save";
@@ -53,9 +54,6 @@ function sent(queue: Pick<SaveQueue<unknown, PageStart>, "getState" | "subscribe
   });
 }
 
-const unableToRestore = (path: string, reason: string) =>
-  `Unable to restore \`${path}\`: ${reason}`;
-
 /**
  * `restored`: the Page is at `path`, `beside` its old place when something else has that. From the
  * trash, its edits may still wait for the next save. `back`: it was back already, its unsaved text
@@ -95,7 +93,7 @@ export async function restoreKeptPage(
       edits: [],
     };
   } else {
-    throw new Error(`Nothing was loaded from ${target.path}.`);
+    throw new Error(`This tab has no copy of \`${target.path}\` to restore.`);
   }
 
   // Send the reading only with its original path. A later save may have moved the page, and the API
@@ -118,17 +116,17 @@ export async function restoreKeptPage(
     case "names-taken":
       return {
         status: "failed",
-        message: unableToRestore(body.path, "every “(restored)” name is taken."),
+        message: namesTaken(body.path.replace(/(\.md)?$/iu, " (restored)$1")),
       };
     case "not-permitted":
       return {
         status: "failed",
-        message: unableToRestore(body.path, "you don't have permission."),
+        message: `You don't have permission to restore \`${body.path}\`.`,
       };
     case "refused":
       return {
         status: "failed",
-        message: unableToRestore(body.path, "saving would have changed other parts of the file."),
+        message: `\`${body.path}\` couldn’t be restored because saving it would have changed other parts of the file.`,
       };
     default:
       // Back already, but its text isn't saved yet: its page saves it, and says so if that fails.

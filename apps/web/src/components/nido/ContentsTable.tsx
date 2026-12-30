@@ -175,7 +175,7 @@ export function ContentsTable({
   return (
     <Table className={cn("text-contents", readOnly ? "min-w-[640px]" : "min-w-[940px]")}>
       <ContentsTableHeader showType={showType} readOnly={readOnly} />
-      <TableBody ref={listRef}>
+      <TableBody ref={listRef} data-skipped-rows-height={paddingTop || undefined}>
         {paddingTop > 0 ? (
           <tr aria-hidden="true" style={{ height: paddingTop }}>
             <td colSpan={columns} />

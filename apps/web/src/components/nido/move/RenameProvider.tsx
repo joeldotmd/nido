@@ -257,8 +257,8 @@ export function RenameProvider({ children }: { children: ReactNode }) {
       return;
     }
     setMoveId(null);
-    update({ busy: false, error: previewError(answer, true)?.message ?? null });
-  }, [answer, readError, close]);
+    update({ busy: false, error: previewError(answer, true, nest.displayName)?.message ?? null });
+  }, [answer, readError, close, nest.displayName]);
 
   const onTaken = useCallback((run: Run, to: string) => {
     setRuns((all) => all.filter((other) => other.key !== run.key));
@@ -382,6 +382,7 @@ function MoveRun({
 }) {
   const { item, rename } = run;
   const toastId = renameToastId(item);
+  const nestName = useWorkspace().nest.displayName;
   const startMove = useStartMove(nestId);
   const runMove = useRunMove(nestId);
   const [id, setId] = useState(run.rename ? run.id : null);
@@ -490,11 +491,12 @@ function MoveRun({
       onDone(answer.to);
       return;
     }
-    end(null, previewError(answer, rename));
+    end(null, previewError(answer, rename, nestName));
     // A run that stopped after Replace, and couldn't put the item back.
     if (replaced) onReplaced(replaced);
   }, [
     id,
+    nestName,
     sent,
     ran,
     answer,

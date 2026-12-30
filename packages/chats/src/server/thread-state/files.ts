@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, open, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { writeTextFileAtomic } from "@nido/core";
 import type { z } from "zod";
@@ -21,10 +21,7 @@ export function inOrder<T>(path: string, work: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/**
- * The file's text, or null when it doesn't exist. Every write goes through a temporary file and a
- * rename, so a write cut short leaves the old text, never half of the new.
- */
+/** Returns the file contents or null if the file is missing. */
 export async function readTextIfFile(path: string): Promise<string | null> {
   try {
     return await readFile(path, "utf8");
@@ -45,6 +42,23 @@ export async function writeTextFile(
 ): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   await writeTextFileAtomic(path, text, options);
+}
+
+/**
+ * Checks only the last byte before appending. If a write stopped mid-line, a newline
+ * keeps the next record separate.
+ */
+export async function appendLines(path: string, lines: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const file = await open(path, "a+");
+  try {
+    const { size } = await file.stat();
+    const last = Buffer.alloc(1);
+    if (size > 0) await file.read(last, 0, 1, size - 1);
+    await file.appendFile(size === 0 || last[0] === 0x0a ? lines : `\n${lines}`, "utf8");
+  } finally {
+    await file.close();
+  }
 }
 
 /**
@@ -90,22 +104,18 @@ export async function readJsonFile<S extends z.ZodType>(
   return parseVersioned(parseJson(text, path), schema, current, path);
 }
 
-/**
- * Returns an empty list if the file is missing. Only lines that pass `wanted`
- * are parsed and checked against the schema.
- */
+/** Returns an empty list if the file is missing. */
 export async function readJsonLines<S extends z.ZodType>(
   path: string,
   schema: S,
   current: number,
-  wanted: (line: string) => boolean = () => true,
 ): Promise<z.output<S>[]> {
   const text = await readTextIfFile(path);
   if (text === null) return [];
   return text
     .split("\n")
     .map((line, index) => ({ line, where: `${path} line ${index + 1}` }))
-    .filter(({ line }) => line !== "" && wanted(line))
+    .filter(({ line }) => line !== "")
     .map(({ line, where }) => parseVersioned(parseJson(line, where), schema, current, where));
 }
 

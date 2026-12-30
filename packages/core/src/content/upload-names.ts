@@ -6,7 +6,10 @@ import type {
   UploadedItem,
   UploadFailedItem,
   UploadFailureReason,
+  UploadRefusal,
 } from "./content-contract.js";
+import { TrashError } from "./trash-types.js";
+import { ContentInspectError } from "./types.js";
 
 /**
  * `invalid-upload`: a bad plan, path or folder. `protected`: a path in `.nido` or a `.git`.
@@ -21,6 +24,8 @@ export class UploadError extends Error {
     message: string,
     /** For `upload-clash`: the names taken in the folder that the upload gave no choice for. */
     readonly clashes: UploadClash[] = [],
+    /** Clients can use the reason and path without parsing the error message. */
+    readonly refusal?: UploadRefusal,
   ) {
     super(message);
     this.name = "UploadError";
@@ -50,7 +55,12 @@ export class UploadTrashError extends Error {
 
 /** Why an item didn't land, from the error that stopped it. */
 export function uploadFailure(name: string, error: unknown): UploadFailedItem {
-  if (error instanceof UploadTrashError) return { name, reason: "other", message: error.message };
+  if (error instanceof UploadTrashError) {
+    const { cause } = error;
+    const refused = cause instanceof TrashError || cause instanceof ContentInspectError;
+    const trash = refused && cause.refusal && { code: cause.code, refusal: cause.refusal };
+    return { name, reason: "other", message: error.message, ...(trash && { trash }) };
+  }
   const code = fileErrorCode(error);
   if (code === undefined) return { name, reason: "other" };
   return { name, reason: FAILURE_REASONS[code] ?? "other", code };
@@ -64,7 +74,7 @@ export class UploadIncompleteError extends Error {
     readonly failed: UploadFailedItem[],
   ) {
     const landed = items.filter((item) => item.outcome !== "cancelled").length;
-    const names = failed.map((item) => `\`${item.name}\``).join(", ");
+    const names = failed.map((item) => `“${item.name}”`).join(", ");
     super(`Unable to upload ${names}: ${landed} of ${landed + failed.length} items landed`);
     this.name = "UploadIncompleteError";
   }
@@ -108,7 +118,10 @@ export async function freeCopyName(
     if (candidate === null) break;
     if (!(await isTaken(candidate))) return candidate;
   }
-  throw new UploadError("invalid-upload", `Unable to find a free name for \`${name}\``);
+  throw new UploadError("invalid-upload", `Unable to find a free name for \`${name}\``, [], {
+    reason: "no-free-name",
+    path: name,
+  });
 }
 
 /**
@@ -120,6 +133,14 @@ export function uploadPathNames(path: string): string[] {
     (name) => name === "" || name === "." || name === ".." || /[\\\0]/u.test(name),
   );
   if (bad)
-    throw new UploadError("invalid-upload", `Unable to upload to \`${path}\`: not a valid path`);
+    throw new UploadError(
+      "invalid-upload",
+      `Unable to upload to \`${path}\`: not a valid path`,
+      [],
+      {
+        reason: "invalid-path",
+        path,
+      },
+    );
   return names;
 }

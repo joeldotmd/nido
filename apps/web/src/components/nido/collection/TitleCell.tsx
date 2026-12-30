@@ -6,6 +6,7 @@ import { useNewTabLink } from "../open-item";
 import { useWorkspace } from "../workspace-context";
 import { EditableCell } from "./EditableCell";
 import { useItemSaves } from "./use-item-saves";
+import { placeOf } from "./use-page-turns";
 
 /**
  * An item's title. A click edits it, and Open, shown with the pointer or focus in the row, goes to
@@ -13,7 +14,7 @@ import { useItemSaves } from "./use-item-saves";
  */
 export function TitleCell({ item, opens }: { item: CollectionItem; opens: boolean }) {
   const { nestParam } = useWorkspace();
-  const { saveTitle } = useItemSaves(item);
+  const { saveTitle } = useItemSaves(placeOf(item));
   const destination = itemLink(nestParam, { ...item, kind: "page" });
   const { handlers } = useNewTabLink({ id: item.id, path: item.path }, destination);
   return (
@@ -25,7 +26,7 @@ export function TitleCell({ item, opens }: { item: CollectionItem; opens: boolea
         <Link
           {...destination}
           {...handlers}
-          className="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center px-1.5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset"
+          className="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center px-1.5 font-medium outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset"
         >
           <span className="truncate">{item.title}</span>
         </Link>
@@ -46,7 +47,7 @@ export function TitleCell({ item, opens }: { item: CollectionItem; opens: boolea
             {...destination}
             {...handlers}
             aria-label={`Open ${item.title}`}
-            className="bg-canvas ring-border focus-visible:ring-ring text-ui-sm rounded-small mr-1.5 shrink-0 px-2 py-0.5 font-medium opacity-0 ring-1 outline-none ring-inset group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:ring-2"
+            className="bg-canvas ring-border focus-visible:ring-ring text-ui-sm rounded-small mr-1.5 shrink-0 px-2 py-0.5 font-medium opacity-0 ring-(length:--control-border-width) outline-none ring-inset group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:ring-(length:--focus-ring-width)"
           >
             Open
           </Link>

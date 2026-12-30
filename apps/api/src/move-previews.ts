@@ -1,4 +1,8 @@
-import type { ContentTransferExecutionResult, ContentTransferPlan } from "@nido/core";
+import type {
+  ContentTransferExecutionResult,
+  ContentTransferOperation,
+  ContentTransferPlan,
+} from "@nido/core";
 
 /** How many previews the API keeps, newest first, and for how long. */
 export const MOVE_PREVIEW_LIMIT = 10;
@@ -16,6 +20,8 @@ export type MoveRun = {
 /** A preview the API keeps: its Nest, its paths, and Core's plan once it's made. */
 export type KeptMovePreview = {
   id: string;
+  /** Move and copy routes return 404 for previews of the other operation. */
+  operation: ContentTransferOperation;
   nestId: string;
   from: string;
   to: string;

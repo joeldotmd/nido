@@ -32,21 +32,21 @@ export const BrokenFile: Story = {
   args: {
     block: {
       reason:
-        "Fix settings.json first: Missing comma on line 3, column 1. Run `nido settings validate` to check it.",
+        "Fix “settings.json” first: Missing comma on line 3, column 1. Run `nido settings validate` to check it.",
       brokenFile: true,
     },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("alert")).toHaveTextContent(
-      "Fix settings.json first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
+      "Fix “settings.json” first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
     );
     // The command shows as code, in the app's mono font; its text stays plain.
     const command = canvas.getByText("nido settings validate", { selector: "code" });
     await expect(getComputedStyle(command).fontFamily).toContain("Mono");
     await expect(command).toHaveClass("nido-inline-code");
-    await expect(canvas.getByText(/^Fix settings\.json first/)).toHaveTextContent(
-      "Fix settings.json first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
+    await expect(canvas.getByText(/^Fix “settings\.json” first/)).toHaveTextContent(
+      "Fix “settings.json” first: Missing comma on line 3, column 1. Run nido settings validate to check it.",
     );
     const button = canvas.getByRole("button", { name: "Open settings.json" });
     await expect(button).toBeDisabled();
@@ -61,20 +61,20 @@ export const BrokenFile: Story = {
 };
 
 export const Offline: Story = {
-  args: { block: { reason: "Unable to connect to the server.", brokenFile: false } },
+  args: { block: { reason: "The server couldn’t be reached.", brokenFile: false } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("alert")).toHaveTextContent("Unable to connect to the server.");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("The server couldn’t be reached.");
     await expect(canvas.queryByRole("button")).not.toBeInTheDocument();
   },
 };
 
 export const SaveFailed: Story = {
-  args: { error: "Unable to save the setting. Nothing was saved." },
+  args: { error: "Your change may not have been saved." },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("alert")).toHaveTextContent(
-      "Unable to save the setting. Nothing was saved.",
+      "Your change may not have been saved.",
     );
     await expect(canvas.queryByRole("button")).not.toBeInTheDocument();
   },

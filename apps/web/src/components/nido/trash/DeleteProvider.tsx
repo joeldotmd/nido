@@ -1,5 +1,5 @@
 import type { DeletePreview, ItemSummary, TrashListItem } from "@nido/core/content-contract";
-import { emptyTrashText, type TrashShow } from "@nido/core/trash-shows";
+import type { TrashShow } from "@nido/core/trash-shows";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { toast } from "@nido/ui";
@@ -10,6 +10,7 @@ import { readAgain } from "@/api/read-again";
 import { freshPath, seenField, seenPath, withFreshPaths } from "@/api/readings";
 import { parentPath } from "@/lib/nest-path";
 import { InlineCodeText } from "../InlineCodeText";
+import { MessageLines } from "../MessageLines";
 import {
   FIXED_TAB_KEYS,
   trashedTabKey,
@@ -17,7 +18,8 @@ import {
   type WorkspaceTab,
 } from "../workspace-context";
 import { DeleteDialog } from "./DeleteDialog";
-import { deletedText, deleteQuestion, emptiedText } from "./delete-text";
+import { deletedText, deleteQuestion, emptiedText, emptyTrashQuestion } from "./delete-text";
+import { trashError } from "./trash-sentences";
 
 /** What deleting a trash entry needs of it: a row of the Trash list, or the entry a page shows. */
 export type DeleteEntry = Pick<TrashListItem, "id" | "name" | "path" | "kind">;
@@ -91,23 +93,27 @@ function showsLiveItemAt(tab: WorkspaceTab, path: string): boolean {
 /**
  * Gives the items under it Delete, and the Trash "Empty trash". Each asks first. Once confirmed,
  * the item goes for good: the message that says so has no Undo. Its tabs in this window close,
- * those of items inside a folder too; elsewhere they show the deleted-item page. A delete Core
- * refuses shows Core's sentence until it's closed.
+ * those of items inside a folder too; elsewhere they show the deleted-item page. If Core refuses to
+ * delete the item, the error message stays visible until dismissed.
  */
 export function DeleteProvider({ children }: { children: ReactNode }) {
   const { nest, closeTabsWhere } = useWorkspace();
   const queryClient = useQueryClient();
   const [question, setQuestion] = useState<Question | null>(null);
 
-  const showError = useCallback((id: string, error: unknown) => {
-    toast.add({
-      id,
-      title: <InlineCodeText message={error instanceof Error ? error.message : String(error)} />,
-      description: undefined,
-      // Core's reason stays until it's closed, as a failed move to trash's does.
-      timeout: 0,
-    });
-  }, []);
+  const showError = useCallback(
+    (id: string, error: unknown, path: string | null) => {
+      toast.add({
+        id,
+        title: <MessageLines message={trashError(error, path, { nestName: nest.displayName })} />,
+        description: undefined,
+        // Keep deletion errors visible until dismissed, just like errors when moving an item to the
+        // trash.
+        timeout: 0,
+      });
+    },
+    [nest.displayName],
+  );
   const showDone = useCallback((id: string, message: string) => {
     toast.add({ id, title: <InlineCodeText message={message} />, description: undefined });
   }, []);
@@ -120,6 +126,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
   const ask = useCallback(
     async (
       toastId: string,
+      path: string | null,
       readPreview: () => Promise<DeletePreview>,
       returnFocus: HTMLElement | null,
       run: (preview: DeletePreview) => Promise<void>,
@@ -128,7 +135,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
       try {
         preview = await readPreview();
       } catch (error) {
-        showError(toastId, error);
+        showError(toastId, error, path);
         return;
       }
       setQuestion({
@@ -155,7 +162,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
             isDeletePreview,
           );
         });
-      void ask(toastId, readPreview, returnFocus, async () => {
+      void ask(toastId, item.path, readPreview, returnFocus, async () => {
         try {
           const { path } = await withFreshPaths(nest.id, [at], readAgain, ([now]) =>
             apiSend(
@@ -170,7 +177,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
             (tab) => (item.id !== null && tab.key === item.id) || showsLiveItemAt(tab, path),
           );
         } catch (error) {
-          showError(toastId, error);
+          showError(toastId, error, item.path);
         } finally {
           if (item.id)
             void queryClient.invalidateQueries({ queryKey: contentKeys.itemById(item.id) });
@@ -191,7 +198,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
       const toastId = `delete-${entry.id}`;
       const at = `/trash/${encodeURIComponent(entry.id)}`;
       const readPreview = () => apiGet(nestPath(nest.id, `${at}/delete-preview`), isDeletePreview);
-      void ask(toastId, readPreview, returnFocus, async () => {
+      void ask(toastId, entry.path, readPreview, returnFocus, async () => {
         // Read before the delete: once it's gone, the tabs read it again and their answers change.
         const showing = tabKeysShowing(queryClient, nest.id, new Set([entry.id]));
         try {
@@ -204,7 +211,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
           showDone(toastId, deletedText(path));
           closeTabsWhere((tab) => showing.has(tab.key));
         } catch (error) {
-          showError(toastId, error);
+          showError(toastId, error, entry.path);
         } finally {
           void reloadTrash();
           void queryClient.invalidateQueries({ queryKey: ["item"] });
@@ -223,7 +230,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
       if (entries.length === 0) return;
       setQuestion({
         title: "Empty trash",
-        text: emptyTrashText(entries.length, show),
+        text: emptyTrashQuestion(entries.length, show),
         returnFocus,
         run: async () => {
           const ids = new Set(entries.map((entry) => entry.id));
@@ -238,7 +245,7 @@ export function DeleteProvider({ children }: { children: ReactNode }) {
             showDone("empty-trash", emptiedText(deleted));
             closeTabsWhere((tab) => showing.has(tab.key));
           } catch (error) {
-            showError("empty-trash", error);
+            showError("empty-trash", error, null);
           } finally {
             void reloadTrash();
             void queryClient.invalidateQueries({ queryKey: ["item"] });
