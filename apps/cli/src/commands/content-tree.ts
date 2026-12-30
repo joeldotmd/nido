@@ -1,6 +1,7 @@
 import {
   ContentInspectError,
-  streamContentTree,
+  runAction,
+  treeAction,
   type ContentTraversalOptions,
   type ContentTreeEvent,
 } from "@nido/core";
@@ -62,10 +63,10 @@ export async function runContentTreeCommand(
   options: ContentTreeCliOptions = {},
 ): Promise<boolean> {
   try {
-    const streamTree = deps.streamTree ?? streamContentTree;
-    const traversalOptions = resolvedTraversalOptions(options, await deps.view?.());
+    const view = await deps.view?.();
+    const traversalOptions = resolvedTraversalOptions(options, view);
 
-    for await (const event of streamTree(deps.rootPath, inputPath, traversalOptions)) {
+    const show = (event: ContentTreeEvent) => {
       if (event.kind === "entry") {
         deps.print(
           formatContentTreeEntry(
@@ -81,13 +82,36 @@ export async function runContentTreeCommand(
             event.revealedBy,
           ),
         );
-        continue;
+        return;
       }
 
       for (const line of formatContentTraversalSummary(event.summary, deps.iconMode)) {
         deps.print(line);
       }
+    };
+
+    if (deps.streamTree) {
+      for await (const event of deps.streamTree(deps.rootPath, inputPath, traversalOptions)) {
+        show(event);
+      }
+      return true;
     }
+    await runAction(
+      treeAction,
+      {
+        path: inputPath,
+        depth: traversalOptions.maxDepth,
+        maxEntries: traversalOptions.maxEntries,
+        includeInternal: options.includeInternal,
+        types: view?.types,
+      },
+      {
+        folder: deps.rootPath,
+        hidden: view?.hidden,
+        sortOrder: view?.sortOrder,
+        onTreeEvent: show,
+      },
+    );
     return true;
   } catch (error) {
     const message =
