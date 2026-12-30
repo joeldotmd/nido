@@ -37,7 +37,6 @@
     "@tiptap/suggestion": "3.32.0",
     "@videojs/react": "10.3.0",
     "modern-file-icons": "https://github.com/joeldotmd/modern-file-icons/releases/download/v0.2.0/modern-file-icons-0.2.0.tgz",
-    "monaco-editor": "^0.57.0",
     "msw": "3.0.4",
     "pdfjs-dist": "6.5.438",
     "react": "^19",

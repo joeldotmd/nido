@@ -13,6 +13,7 @@ import {
   choiceIn,
   permissionAnswer,
   promptLink,
+  promptParts,
   promptText,
   questionForm,
   Sessions,
@@ -154,6 +155,8 @@ export type FakeAgentV1Options = {
   store?: string | null;
   resume?: boolean;
   load?: boolean;
+  /** Tells the client the agent accepts images in prompts. */
+  images?: boolean;
   /** Refuses every new session, as `newSessionRefusal` says. */
   refuseNewSession?: NewSessionRefusal | null;
 };
@@ -166,6 +169,7 @@ export function fakeAgentV1(
     store = null,
     resume = true,
     load = true,
+    images = false,
     refuseNewSession = null,
   }: FakeAgentV1Options = {},
 ): acp.AgentApp {
@@ -183,7 +187,7 @@ export function fakeAgentV1(
           protocolVersion: acp.PROTOCOL_VERSION,
           agentInfo,
           agentCapabilities: {
-            promptCapabilities: { embeddedContext: true },
+            promptCapabilities: { embeddedContext: true, ...(images ? { image: true } : {}) },
             ...(store
               ? {
                   loadSession: load,
@@ -262,6 +266,7 @@ export function fakeAgentV1(
             steps: stepsFor(steps, promptText(params.prompt)),
             cwd: turn.cwd,
             link: promptLink(params.prompt),
+            parts: promptParts(params.prompt),
             wire: wire(client, params.sessionId, sessions.settings(params.sessionId), turn.signal),
             signal: turn.signal,
           });

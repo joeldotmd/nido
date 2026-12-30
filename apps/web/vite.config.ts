@@ -301,35 +301,6 @@ export default defineConfig({
           // could get a second copy of them that `@nido/ui/syntax` doesn't match, and code would
           // stay plain. Through Vite, every grammar shares the one copy.
           server: { deps: { inline: [/[\\/]@lezer[\\/]/, /[\\/]@codemirror[\\/]/] } },
-          // Monaco is about 650 files. Without this, each test file that reaches it imports them
-          // one by one, which took over 60s on a busy machine. Pre-bundled, Node imports one file.
-          // Vite then prints a deprecation line about `optimizeDeps.rollupOptions` once per run:
-          // Vitest passes Vite's resolved options, which still carry the old name, back in.
-          deps: {
-            optimizer: {
-              client: {
-                enabled: true,
-                include: [
-                  "monaco-editor/editor/editor.api",
-                  // Keep in step with the languages source-viewer-languages.ts registers. A language
-                  // left out loads a second copy of Monaco and registers itself on that copy.
-                  ...[
-                    "css",
-                    "html",
-                    "javascript",
-                    "markdown",
-                    "python",
-                    "shell",
-                    "sql",
-                    "typescript",
-                  ].map((language) => `monaco-editor/languages/definitions/${language}/register`),
-                ],
-                // Node can't import Monaco's CSS, and happy-dom doesn't need it.
-                extensions: [".css"],
-                rolldownOptions: { moduleTypes: { ".css": "empty" } },
-              },
-            },
-          },
         },
       },
       ...browserTestProjects,

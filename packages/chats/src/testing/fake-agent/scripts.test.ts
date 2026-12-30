@@ -243,6 +243,7 @@ describe.each([
     ["question", yes, "end_turn", ["Blue"]],
     // The engine tests play it with a linked transcript; this prompt links none.
     ["hand-off", yes, "end_turn", []],
+    ["parts", yes, "end_turn", ["text"]],
     ["plan", yes, "end_turn", ["done"]],
     ["plan", no, "cancelled", []],
     ["error", yes, overloaded, ["Let me check"]],
@@ -335,6 +336,7 @@ describe.each([
         "other-code",
         "own-mode",
         "own-risky-mode",
+        "parts",
         "permission",
         "plan",
         "question",

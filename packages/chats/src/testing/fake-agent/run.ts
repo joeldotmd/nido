@@ -84,6 +84,8 @@ export type TurnOptions = {
   signal: AbortSignal;
   /** The local file the prompt links, if any. */
   link?: string | null;
+  /** Prompt part types and image sizes from `promptParts`. */
+  parts?: string;
 };
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -112,6 +114,7 @@ export async function runTurn({
   wire,
   signal,
   link = null,
+  parts = "",
 }: TurnOptions): Promise<TurnEnd> {
   const leftRunning: string[] = [];
   const cancelled = { stopReason: "cancelled", leftRunning } as const;
@@ -194,6 +197,9 @@ export async function runTurn({
         await wire.say(firstLine ?? "", crypto.randomUUID());
         break;
       }
+      case "say-parts":
+        await wire.say(parts, crypto.randomUUID());
+        break;
       case "question": {
         const id = `toolu_fake_${crypto.randomUUID()}`;
         const choice = await unlessCancelled(() => wire.askQuestion(step, id), undefined);

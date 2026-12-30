@@ -8,6 +8,7 @@ import {
   realpath,
   rename,
   rm,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -1615,6 +1616,32 @@ describe("Retry on the chat's last reply", () => {
       ]);
     });
 
+    test("resumes the same session after Chats restarts and the agent fails to start", async () => {
+      protocol = { sessions: { folder: await sessionsFolder() } };
+      await writeNewThreadState();
+      const agent = startsOnceFixed();
+      agent.broken = false;
+      let { chat } = await startEngine(agent, { head, turns: [] });
+      await within((await send(chat, "One")).ended);
+      const { sessionId } = await savedSession(protocol.sessions!.folder);
+      await engine.close();
+      closeIndex();
+
+      agent.broken = true;
+      ({ chat } = await startEngine(agent, await readNestTranscript()));
+      const failed = await within((await send(chat, "Two")).ended);
+      expect(failed.status).toBe("failed");
+      agent.broken = false;
+      const again = await chat.retry(failed.id, "retry-key-1");
+      const last = await within(again?.ended ?? Promise.reject(new Error("Refused.")));
+      expect(last.status).toBe("finished");
+      // A resumed session needs no prompt to read the transcript.
+      expect((await readNestTranscript()).turns.at(-1)?.rows).toEqual([pong]);
+      const after = await savedSession(protocol.sessions!.folder);
+      expect(after.sessionId).toBe(sessionId);
+      expect(after.saved?.messages.map(({ text }) => text)).toEqual(["One", "Two"]);
+    });
+
     test("gives each queued message its own turn after a failure", async () => {
       await writeNewThreadState();
       const agent = startsOnceFixed();
@@ -2341,8 +2368,8 @@ describe("a message with files", () => {
     path.posix.dirname(transcriptPath(head.id, head.createdAt)),
     "attachments",
   );
-  const upload = (name: string, text: string) => {
-    const bytes = Buffer.from(text);
+  const upload = (name: string, content: string | Buffer) => {
+    const bytes = Buffer.from(content);
     const pieces = (async function* () {
       yield bytes;
     })();
@@ -2380,6 +2407,80 @@ describe("a message with files", () => {
     expect(await readdir(path.join(nest, attachments))).toEqual(["notes.txt"]);
     expect(record.checkpointAfter).toMatch(/^[0-9a-f]{40}$/);
     expect(record.files.filter(({ path }) => path.endsWith("notes.txt"))).toEqual([]);
+  });
+
+  /** A header for a square PNG followed by `extra` bytes. */
+  const png = (side: number, extra = 0) => {
+    const header = Buffer.from("89504e470d0a1a0a0000000d494844520000000000000000", "hex");
+    header.writeUInt32BE(side, 16);
+    header.writeUInt32BE(side, 20);
+    return Buffer.concat([header, Buffer.alloc(extra)]);
+  };
+
+  test.each([
+    ["version 1", true],
+    ["version 2", false],
+  ])("sends images and links to agents that accept images in %s", async (_, v1Only) => {
+    protocol = { v1Only, images: true };
+    const { chat } = await openChat("parts");
+    const files = [
+      await upload("small.png", png(640)),
+      await upload("notes.txt", "text"),
+      await upload("wide.png", png(3001)),
+      await upload("heavy.png", png(640, 3_750_000)),
+      await upload("large.png", png(640, 3_700_000)),
+      await upload("larger.png", png(640, 3_700_000)),
+      // The three images already included leave too little of the 7.5 MB limit for this one.
+      await upload("late.png", png(640, 200_000)),
+    ];
+    await within((await sendFiles(chat, "Compare these", files)).ended);
+    expect((await readNestTranscript()).turns[0]?.rows.at(-1)).toEqual({
+      kind: "reply-text",
+      text: [
+        "text, resource_link, image/png 24, resource_link, resource_link, resource_link",
+        "resource_link, image/png 3700024, resource_link, image/png 3700024, resource_link",
+      ].join(", "),
+    });
+  });
+
+  test.each([
+    ["moved in the Nest", "resource_link, image/png 24"],
+    ["deleted", "resource_link"],
+    // Skip this case where creating symlinks requires a special setting or admin rights.
+    ...(process.platform === "win32"
+      ? []
+      : [["replaced by a symlink out of the Nest", "resource_link"]]),
+  ])("a retry checks the saved path after the picture is %s", async (change, parts) => {
+    protocol = { images: true, sessions: { folder: await sessionsFolder() } };
+    const { chat } = await openChat("crash", "parts");
+    const first = await within(
+      (await sendFiles(chat, "", [await upload("small.png", png(640))])).ended,
+    );
+    const saved = path.join(nest, attachments, "small.png");
+    if (change === "moved in the Nest") {
+      await rename(saved, path.join(nest, attachments, "moved.png"));
+      const transcript = path.join(nest, transcriptPath(head.id, head.createdAt));
+      const text = await readFile(transcript, "utf8");
+      await writeFile(transcript, text.replace("attachments/small.png", "attachments/moved.png"));
+    } else {
+      await rename(saved, path.join(root, "outside.png"));
+      if (change !== "deleted") await symlink(path.join(root, "outside.png"), saved);
+    }
+    const again = await chat.retry(first.id, "retry-key-1");
+    await within(again?.ended ?? Promise.reject(new Error("Refused.")));
+    expect((await readNestTranscript()).turns.at(-1)?.rows.at(-1)).toEqual({
+      kind: "reply-text",
+      text: parts,
+    });
+  });
+
+  test("sends only a link if the agent doesn't accept images", async () => {
+    const { chat } = await openChat("parts");
+    await within((await sendFiles(chat, "", [await upload("small.png", png(640))])).ended);
+    expect((await readNestTranscript()).turns[0]?.rows.at(-1)).toEqual({
+      kind: "reply-text",
+      text: "resource_link",
+    });
   });
 
   test("takes ten files, also with one name, and refuses an eleventh", async () => {
