@@ -773,7 +773,7 @@ export function WorkspaceShell({
     <PanelTabs
       key={shown.id}
       position={position}
-      className="-mx-(--bar-padding-x) h-full min-w-0 flex-1 border-0 bg-transparent"
+      className="-mx-(--bar-padding-x) h-[calc(var(--panel-header-height)-var(--panel-edge-width))] min-w-0 flex-1 border-0 bg-transparent"
       router={panelRouter}
       tabs={held}
       activeTab={shown.key}
