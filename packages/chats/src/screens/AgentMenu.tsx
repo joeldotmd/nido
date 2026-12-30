@@ -153,8 +153,8 @@ export function AgentMenu({
   /** Returns null if the agent's options are unavailable in this chat. */
   optionsOf(agentId: string): AgentOptionsAnswer | null;
   progress(agentId: string): InstallProgress;
-  /** Null means the list is unavailable. An empty list still allows saving. */
-  favorites: readonly RecentChoice[] | null;
+  /** Null means the first request is pending. "failed" keeps both stars visible. */
+  favorites: readonly RecentChoice[] | "failed" | null;
   onChange(choice: RecentChoice): void;
   onFavorite(choice: RecentChoice, saved: boolean): void;
   onInstall(agentId: string): void;
@@ -238,7 +238,11 @@ export function AgentMenu({
     setInstalling(favorite.agent);
   };
   const saves = choice && options && favoriteChoice(choice, options);
-  const favorited = favoriteRows(favorites ?? [], choice, optionsOf);
+  const favorited = favoriteRows(
+    favorites === "failed" ? [] : (favorites ?? []),
+    choice,
+    optionsOf,
+  );
   const savedAs = favorited.filter(({ current }) => current).map((row) => row.choice);
   const changeFavorite = (save: boolean) => {
     if (save && saves) onFavorite(saves, true);
@@ -295,10 +299,17 @@ export function AgentMenu({
         )}
       </MenuSection>
     ) : null;
-  // Hidden favorites still count when deciding whether to show "No favorites yet".
+  // Only show “No favorites yet” when the saved list is empty.
+  const noFavorites =
+    favorites === "failed"
+      ? "Your favorites couldn’t be loaded."
+      : favorited.length === 0
+        ? "None of your favorites are available right now."
+        : null;
   const favoritesSection =
-    favorites !== null && favorites.length > 0 ? (
+    favorites === "failed" || favorites?.length ? (
       <MenuSection title="Favorites">
+        {noFavorites !== null ? <p className="text-menu px-2 py-1">{noFavorites}</p> : null}
         {favorited.map((row) => (
           <MenuRow
             key={JSON.stringify(row.choice)}
@@ -312,8 +323,8 @@ export function AgentMenu({
       </MenuSection>
     ) : (
       <div className="flex flex-col gap-1 px-2 py-6 text-center">
-        <p className="text-ui-base font-medium">No favorites yet</p>
-        <p className="text-ui-sm text-muted-foreground">
+        <p className="text-menu font-medium">No favorites yet</p>
+        <p className="text-menu-sm text-muted-foreground">
           To add a favorite, click the star next to a model.
         </p>
       </div>

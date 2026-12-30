@@ -155,13 +155,11 @@ export function NewChat({
     chosenFolder ?? (explorerPending ? null : (explorer.data?.folder ?? recent[0] ?? null));
   const agent = chosenAgent ?? firstAgent(agents, threads);
   const favorites = useFavorites();
+  const saved = favorites.favorites === "failed" ? null : favorites.favorites;
   // Favorites need model names even for agents that aren't installed.
   const optionsOf = useAgentOptions(
     agents
-      .filter(
-        (each) =>
-          agentInstalled(each) || favorites.favorites?.some(({ agent }) => agent === each.id),
-      )
+      .filter((each) => agentInstalled(each) || saved?.some(({ agent }) => agent === each.id))
       .map(({ id }) => id),
   );
   const options = agent === null ? null : optionsOf(agent);

@@ -37,7 +37,7 @@ export class Favorites {
 
   /** Read and write in one queue so concurrent changes from different windows survive. */
   change({ choice, saved }: ChangeFavoriteBody): Promise<FavoritesAnswer> {
-    if (!this.knownAgent(choice.agent)) {
+    if (saved && !this.knownAgent(choice.agent)) {
       throw new ChatsRequestError("agent-not-found", "Agent not found.");
     }
     return inOrder(this.#path, async () => {
@@ -45,13 +45,21 @@ export class Favorites {
       const isSaved = favorites.some((each) => Bun.deepEquals(each, choice));
       if (isSaved === saved) return this.#answer(favorites);
       if (saved && favorites.length >= ChatsLimits.favorites) {
-        throw new ChatsRequestError("favorites-full", "Favorites list is full.");
+        throw new ChatsRequestError(
+          "favorites-full",
+          `You can save up to ${ChatsLimits.favorites} favorites. Remove one first.`,
+        );
       }
       const next = saved
         ? [...favorites, choice]
         : favorites.filter((each) => !Bun.deepEquals(each, choice));
       const file = { version: fileVersion, favorites: next };
-      await writeTextFile(this.#path, `${JSON.stringify(file, null, 2)}\n`);
+      try {
+        await writeTextFile(this.#path, `${JSON.stringify(file, null, 2)}\n`);
+      } catch (error) {
+        if (Reflect.get(Object(error), "code") !== "ENOSPC") throw error;
+        throw new ChatsRequestError("disk-full", "The disk is full.");
+      }
       const answer = this.#answer(next);
       for (const follower of this.#followers) follower(answer);
       return answer;

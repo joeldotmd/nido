@@ -133,8 +133,8 @@ export function favoriteRows(
   const now = current && currentOptions && favoriteChoice(current, currentOptions);
   return favorites.flatMap((choice) => {
     const options = optionsOf(choice.agent);
-    const model = options?.models.find(({ id }) => id === choice.model);
-    if (!options || !model) return [];
+    const model = options && currentModel(options, choice.model);
+    if (!model || (choice.model !== null && model.id !== choice.model)) return [];
     const level = (id: string | null) => model.efforts?.find((effort) => effort.id === id) ?? null;
     if (choice.effort !== null && model.efforts !== null && level(choice.effort) === null)
       return [];

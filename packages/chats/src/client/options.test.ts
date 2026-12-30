@@ -139,12 +139,14 @@ describe("favorites", () => {
       choice("gone"),
       choice("big", "gone"),
       choice("big", "low", "two"),
+      choice(null, "high"),
     ];
     const rows = favoriteRows(saved, choice(null), optionsOf);
     expect(rows.map((row) => [row.model, row.effort, row.current])).toEqual([
       ["Big", "Low", true],
       ["Big", "High", false],
       ["Small", null, false],
+      ["Big", "High", false],
     ]);
     expect(favoriteRows(saved, null, optionsOf).some(({ current }) => current)).toBe(false);
   });

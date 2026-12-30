@@ -3,10 +3,16 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import type { ReactNode } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { toast } from "@nido/ui";
 import { server } from "@/test/msw-server";
 import { followFavorites, useFavorites } from "./chat-favorites";
 import { createNidoQueryClient } from "./query-client";
+
+const wrapperFor = (client: ReturnType<typeof createNidoQueryClient>) =>
+  function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  };
 
 const favorite = (model: string): RecentChoice => ({ agent: "fake", model, effort: null });
 
@@ -20,7 +26,10 @@ it("keeps quick changes in order and restores favorites after a refusal", async 
       const change = (await request.json()) as ChangeFavoriteBody;
       await new Promise<void>((resolve) => gates.push(resolve));
       if (refuse) {
-        const error = { code: "favorites-full", message: "Favorites list is full." };
+        const error = {
+          code: "favorites-full",
+          message: "You can save up to 100 favorites. Remove one first.",
+        };
         return HttpResponse.json({ error }, { status: 409 });
       }
       const others = saved.filter(({ model }) => model !== change.choice.model);
@@ -29,11 +38,11 @@ it("keeps quick changes in order and restores favorites after a refusal", async 
     }),
   );
   const client = createNidoQueryClient();
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  );
-  const { result } = renderHook(useFavorites, { wrapper });
-  const models = () => result.current.favorites?.map(({ model }) => model);
+  const { result } = renderHook(useFavorites, { wrapper: wrapperFor(client) });
+  const models = () => {
+    const { favorites } = result.current;
+    return Array.isArray(favorites) ? favorites.map(({ model }) => model) : favorites;
+  };
   await waitFor(() => expect(models()).toEqual(["a"]));
 
   act(() => result.current.onFavorite(favorite("b"), true));
@@ -59,4 +68,46 @@ it("keeps quick changes in order and restores favorites after a refusal", async 
   await waitFor(() => expect(gates).toHaveLength(3));
   gates[2]?.();
   await waitFor(() => expect(models()).toEqual(["b"]));
+});
+
+it("explains failed changes while the favorites list is unreadable", async () => {
+  const add = vi.spyOn(toast, "add");
+  const failed = () => HttpResponse.json({ error: { code: "internal-error" } }, { status: 500 });
+  let puts: () => Response = failed;
+  let readable = false;
+  server.use(
+    http.get("/v1/chats/favorites", () =>
+      readable ? HttpResponse.json({ favorites: [favorite("a")] }) : failed(),
+    ),
+    http.put("/v1/chats/favorites", () => puts()),
+  );
+  const client = createNidoQueryClient();
+  const { result } = renderHook(useFavorites, { wrapper: wrapperFor(client) });
+  await waitFor(() => expect(result.current.favorites).toBe("failed"));
+
+  const refused = async (saved: boolean) => {
+    add.mockClear();
+    act(() => result.current.onFavorite(favorite("a"), saved));
+    expect(result.current.favorites).toBe("failed");
+    await waitFor(() => expect(client.isMutating() + client.isFetching()).toBe(0));
+    expect(result.current.favorites).toBe("failed");
+    const { title, description } = add.mock.calls[0]![0];
+    return [title, description];
+  };
+  expect(await refused(true)).toEqual(["The favorite wasn’t saved.", undefined]);
+  puts = () =>
+    HttpResponse.json(
+      { error: { code: "disk-full", message: "The disk is full." } },
+      { status: 409 },
+    );
+  expect(await refused(false)).toEqual(["The favorite wasn’t removed.", "The disk is full."]);
+  puts = () => HttpResponse.error();
+  expect(await refused(true)).toEqual([
+    "The favorite may not have been saved.",
+    "The server couldn’t be reached.",
+  ]);
+
+  readable = true;
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(result.current.favorites).toEqual([favorite("a")]));
 });

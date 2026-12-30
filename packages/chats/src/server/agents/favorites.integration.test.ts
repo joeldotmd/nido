@@ -35,7 +35,7 @@ test("saves concurrent additions in order without duplicates", async () => {
   expect(sent).toHaveLength(2);
 });
 
-test("rejects unknown agents but keeps their saved favorites on disk", async () => {
+test("rejects new favorites for unknown agents and lets you remove saved ones", async () => {
   await open().change({ choice: favorite("a", "two"), saved: true });
   const one = open(["one"]);
   expect(() => one.change({ choice: favorite("a", "two"), saved: true })).toThrow(
@@ -44,6 +44,8 @@ test("rejects unknown agents but keeps their saved favorites on disk", async () 
   await one.change({ choice: favorite("a"), saved: true });
   expect(await one.answer()).toEqual({ favorites: [favorite("a")] });
   expect((await open().answer()).favorites).toHaveLength(2);
+  await one.change({ choice: favorite("a", "two"), saved: false });
+  expect(await open().answer()).toEqual({ favorites: [favorite("a")] });
 });
 
 test("leaves an unreadable favorites file untouched", async () => {
@@ -60,7 +62,7 @@ test("allows removals when the favorites list is full", async () => {
   const file = chatsStatePlaces(folder).favorites;
   await writeFile(file, JSON.stringify({ version: 1, favorites: saved }));
   await expect(open().change({ choice: favorite("a"), saved: true })).rejects.toThrow(
-    "Favorites list is full.",
+    "You can save up to 100 favorites. Remove one first.",
   );
   await open().change({ choice: favorite("0"), saved: false });
   await open().change({ choice: favorite("a"), saved: true });

@@ -78,12 +78,12 @@ function Chips({
   options: AgentOptionsAnswer;
   /** The saved options for the agent that isn't installed. */
   otherOptions?: AgentOptionsAnswer | null;
-  startFavorites?: RecentChoice[];
+  startFavorites?: RecentChoice[] | "failed";
   onChoose(choice: RecentChoice): void;
 }) {
   const [folder, setFolder] = useState(startFolder);
   const [choice, setChoice] = useState<RecentChoice>({ agent: "fake", model: null, effort: null });
-  const [favorites, setFavorites] = useState(startFavorites);
+  const [favorites, setFavorites] = useState<readonly RecentChoice[] | "failed">(startFavorites);
   const [text, setText] = useState("");
   const phone = useMediaQuery(PHONE);
   const boxRef = useRef<HTMLTextAreaElement>(null);
@@ -95,6 +95,7 @@ function Chips({
     favorites,
     onFavorite: (next: RecentChoice, saved: boolean) =>
       setFavorites((all) => {
+        if (all === "failed") return all;
         const others = all.filter((each) => !sameChoice(each, next));
         return saved ? [...others, next] : others;
       }),
@@ -344,7 +345,7 @@ export const FavoriteNotInstalled: Story = {
   },
 };
 
-/** A saved favorite still counts while the agent's model list is empty. */
+/** A favorite stays saved even when the agent lists no models. */
 export const FavoritesWithoutModels: Story = {
   args: {
     options: { ...agentOptions, models: [], recent: [] },
@@ -353,8 +354,23 @@ export const FavoritesWithoutModels: Story = {
   play: async ({ canvasElement }) => {
     const menu = await openMenu(canvasElement);
     await userEvent.click(menu.getByRole("button", { name: "Favorites" }));
-    await expect(menu.getByRole("group", { name: "Favorites" })).toBeVisible();
+    await expect(menu.getByRole("group", { name: "Favorites" })).toHaveTextContent(
+      "None of your favorites are available right now.",
+    );
     await expect(menu.queryByText("No favorites yet")).toBeNull();
+  },
+};
+
+/** Both stars stay visible when Favorites can’t load the list. */
+export const FavoritesNotLoaded: Story = {
+  args: { startFavorites: "failed" },
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu(canvasElement);
+    await expect(menu.getByRole("button", { name: "Add to favorites" })).toBeVisible();
+    await userEvent.click(menu.getByRole("button", { name: "Favorites" }));
+    await expect(menu.getByRole("group", { name: "Favorites" })).toHaveTextContent(
+      "Your favorites couldn’t be loaded.",
+    );
   },
 };
 
