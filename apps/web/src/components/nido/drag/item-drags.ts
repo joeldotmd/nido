@@ -1,4 +1,5 @@
 import type { ItemSummary } from "@nido/core/content-contract";
+import type { TrashShow } from "@nido/core/trash-shows";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import type { DropSpot } from "./drop-spot";
 
@@ -15,13 +16,20 @@ export type ListRows = {
   rowHeight: number;
 };
 
+/** Identify the folder or Trash row to highlight, including which list it belongs to. */
+export type DropTarget = { folder: ItemSummary; list: DragList } | { trash: TrashShow };
+
 export type ItemDrags = {
   /** The item and its source list when the drag started. */
   dragged: { item: ItemSummary; list: DragList } | null;
-  /** The folder to highlight and the list under the pointer. */
-  target: { folder: ItemSummary; list: DragList } | null;
+  target: DropTarget | null;
   /** Registers a list for dragging and dropping. Call the returned function to unregister it. */
   addList(list: DragList, element: HTMLElement, rows: () => ListRows): () => void;
+  /**
+   * Register the list’s Trash row. Calling the returned function unregisters the row and cancels
+   * any active drag.
+   */
+  addTrash(show: TrashShow, element: HTMLElement): () => void;
 };
 
 export const ItemDragsContext = createContext<ItemDrags | null>(null);
@@ -40,8 +48,20 @@ export function useListDrags(list: DragList, element: HTMLElement | null, rows: 
   useEffect(() => {
     if (addList && element) return addList(list, element, () => latest.current);
   }, [addList, list, element]);
+  const target = drags?.target;
   return {
     dragged: drags?.dragged?.list === list ? drags.dragged.item.path : null,
-    target: drags?.target?.list === list ? drags.target.folder.path : null,
+    target: target && "folder" in target && target.list === list ? target.folder.path : null,
   };
+}
+
+/** Registers a Trash row as a drop target and returns whether to highlight it. */
+export function useTrashDrop(show: TrashShow, element: HTMLElement | null): boolean {
+  const drags = useContext(ItemDragsContext);
+  const addTrash = drags?.addTrash;
+  useEffect(() => {
+    if (addTrash && element) return addTrash(show, element);
+  }, [addTrash, show, element]);
+  const target = drags?.target;
+  return target ? "trash" in target && target.trash === show : false;
 }

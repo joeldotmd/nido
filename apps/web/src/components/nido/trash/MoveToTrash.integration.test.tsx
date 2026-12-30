@@ -8,6 +8,7 @@ import { demoAnswers } from "@/demo/demo-answers";
 import { stubElementSize } from "@/test/element-size";
 import { server } from "@/test/msw-server";
 import { firstPage, firstPageTest, renderNido } from "@/test/render-nido";
+import { forgetLine, inLine } from "../move/change-line";
 import { UNDO_TOAST_MS } from "../undo/undo-button";
 
 const nestId = demoAnswers.nest.id;
@@ -77,6 +78,7 @@ beforeEach(() => stubElementSize());
 
 afterEach(() => {
   cleanup();
+  forgetLine();
   localStorage.clear();
   sessionStorage.clear();
   vi.restoreAllMocks();
@@ -113,6 +115,24 @@ describe("Move to trash", () => {
     expect(within(back).getByRole("button", { name: "Redo" })).toBeDefined();
     expect(sent.at(-1)).toEqual({ to: `undo ${entryId}`, body: {} });
   });
+
+  it(
+    "waits for the earlier move to finish before sending the request to move an item to trash",
+    firstPageTest,
+    async () => {
+      const { sent } = serveTrash();
+      renderNido(nest);
+      const menu = await openMenuOn("resources");
+      let finish = () => {};
+      void inLine(nestId, () => new Promise<void>((resolve) => (finish = resolve)));
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Move to trash" }));
+      await new Promise((done) => setTimeout(done, 50));
+      expect(sent).toEqual([]);
+      finish();
+      await findToast("Moved resources to trash");
+      expect(sent).toHaveLength(1);
+    },
+  );
 
   it("offers Keep both when Undo finds the original name taken", firstPageTest, async () => {
     const error = { code: "refused", cause: "name-taken" };

@@ -7,9 +7,13 @@ import { contentKind, itemTitle } from "../item-labels";
 /** Offset the label to keep the pointer and the drop destination visible. */
 const OFFSET = { x: 14, y: 16 };
 
-/** Position the label beside the pointer. */
+/** Place the label above the pointer if it won’t fit below, as can happen over Trash. */
 export function placeDragLabel(element: HTMLElement | null, { x, y }: { x: number; y: number }) {
-  if (element) element.style.transform = `translate(${x + OFFSET.x}px, ${y + OFFSET.y}px)`;
+  if (!element) return;
+  const height = element.offsetHeight;
+  const below = y + OFFSET.y;
+  const top = below + height <= window.innerHeight ? below : y - OFFSET.y - height;
+  element.style.transform = `translate(${x + OFFSET.x}px, ${top}px)`;
 }
 
 /**
