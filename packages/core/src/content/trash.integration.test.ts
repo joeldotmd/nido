@@ -229,6 +229,7 @@ describe("moveToTrash", () => {
       id: entry.id,
       principal: "local-owner",
       authority: "local-api",
+      sender: null,
       path: "inbox/budget.xlsx",
       kind: "file",
       size: 6,
@@ -238,6 +239,7 @@ describe("moveToTrash", () => {
       endedAt: null,
       restoredTo: null,
       endedAuthority: null,
+      endedSender: null,
     });
   });
 

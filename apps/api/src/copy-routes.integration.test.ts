@@ -17,7 +17,8 @@ import type {
   UnfinishedTransfers,
 } from "@nido/core/move-review";
 import { buildSampleHome, nodeFileSystem, type SampleNest } from "@nido/core/testing";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
+import { createBareRoutesApp } from "./testing/bare-routes-app.js";
 import { createSignedInApp } from "./testing/signed-in-app.js";
 import { createMovePreviews } from "./move-previews.js";
 import {
@@ -109,7 +110,7 @@ const pageId = (text: string) => /^ {2}id: (.+)$/mu.exec(text)?.[1];
  */
 async function appWithRun(fs: (id: string) => FileSystem): Promise<PathLog> {
   await app.close();
-  app = Fastify();
+  app = createBareRoutesApp();
   const counts = new PathLog();
   const shared = {
     homePath,

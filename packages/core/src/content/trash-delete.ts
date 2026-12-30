@@ -1,3 +1,4 @@
+import { type ChangeSender } from "./change-sender.js";
 import { join, posix, relative, resolve, sep } from "node:path";
 import { fileErrorCode } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
@@ -42,9 +43,10 @@ import { isShownInTrash, type TrashShow } from "./trash-shows.js";
 import { ContentInspectError } from "./types.js";
 
 export type DeleteOptions = {
-  /** How the delete was asked: `local-interactive` from the CLI's question, `local-api` from the API. */
+  /** Use `local-interactive` for a CLI prompt and `local-api` for an API request. */
   authority: TransferAuthority;
-  /** The person's yes. Without it, every delete refuses with `not-confirmed` and reads nothing. */
+  sender?: ChangeSender;
+  /** Without explicit confirmation, deletion fails with `not-confirmed` before reading anything. */
   confirmed: boolean | undefined;
   fs?: TrashFileSystem;
   now?: () => Date;
@@ -277,6 +279,7 @@ export async function deleteItem(
     id: idFactory(),
     principal: "local-owner",
     authority: options.authority,
+    sender: options.sender ?? null,
     path,
     name: posix.basename(path),
     kind,
@@ -405,6 +408,7 @@ export async function deleteTrashEntry(
       endedAt: now().toISOString(),
       restoredTo: null,
       endedAuthority: options.authority,
+      endedSender: options.sender ?? null,
     });
   } catch (error) {
     throw removalFailure(at ?? path, error, entry.isFolder);
@@ -523,6 +527,7 @@ export async function emptyTrash(
         endedAt: now().toISOString(),
         restoredTo: null,
         endedAuthority: options.authority,
+        endedSender: options.sender ?? null,
       });
       if (outcome === "removed") deleted += 1;
     } catch (error) {

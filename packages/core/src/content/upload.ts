@@ -1,3 +1,4 @@
+import { type ChangeSender } from "./change-sender.js";
 import { mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -177,6 +178,7 @@ async function stageUpload(
 type TrashContext = {
   nestRoot: string;
   authority: TransferAuthority;
+  sender?: ChangeSender;
   journal: UploadJournal;
   now: () => Date;
   /**
@@ -206,6 +208,7 @@ async function replaceWith(
   const old = await describeReplaced(place, listed, by);
   const trashOptions = {
     authority: context.authority,
+    sender: context.sender,
     now: context.now,
     uploadJournal: context.journal.file,
   };
@@ -358,8 +361,8 @@ async function placeItem(
 }
 
 export type ReceiveUploadOptions = {
-  /** Who asked, for the record a Replace or Merge leaves. */
   authority: TransferAuthority;
+  sender?: ChangeSender;
   /**
    * The Duplicate names setting, for a taken name the plan has no choice for: under `keep-both`
    * it's kept beside the other, as Keep both does, and under `replace` the item there goes to the
@@ -498,6 +501,7 @@ export async function receiveRecordedUpload(
               {
                 nestRoot: folder.rootPath,
                 authority: options.authority,
+                sender: options.sender,
                 journal,
                 now,
                 replaced: options.replaced ?? (() => {}),
@@ -522,6 +526,7 @@ export async function receiveRecordedUpload(
             id: recordId,
             principal: "local-owner",
             authority: options.authority,
+            sender: options.sender ?? null,
             folder: folder.relativePath,
             startedAt,
             completedAt: now().toISOString(),
