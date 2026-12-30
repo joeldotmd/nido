@@ -20,6 +20,16 @@ describe("item modes", () => {
     });
   });
 
+  test("a Collection opens as one, and offers a page folder's modes too", () => {
+    expect(
+      itemModes({ kind: "page", pageRepresentation: "page-container", collection: true }),
+    ).toEqual({ modes: ["collection", ...page, "contents", "source"], preview: null });
+    // A file has no pages inside it, whatever its frontmatter says.
+    expect(
+      itemModes({ kind: "page", pageRepresentation: "standalone-markdown", collection: true }),
+    ).toEqual({ modes: [...page, "source"], preview: null });
+  });
+
   test("folders show their contents", () => {
     expect(itemModes({ kind: "container" })).toEqual({ modes: ["contents"], preview: null });
   });

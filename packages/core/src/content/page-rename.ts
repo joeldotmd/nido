@@ -1,6 +1,7 @@
 // Use a move to rename the folder so links by ID still work. Link the move to the title change so
 // one undo restores both.
 
+import { type ChangeSender } from "./change-sender.js";
 import { posix } from "node:path";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { inspectContent } from "./inspect.js";
@@ -56,6 +57,7 @@ export type PageRenameResult = {
 
 export type PageRenameOptions = {
   authority: TransferAuthority;
+  sender?: ChangeSender;
   /** Folder naming settings. Omit to use the defaults. */
   naming?: PageNaming;
   now?: () => Date;
@@ -218,6 +220,7 @@ async function renameKeeping(
         confirmed: true,
         planId: plan.id,
         authority: options.authority,
+        sender: options.sender,
         retitleId: record.id,
       });
       if (result.status === "complete") return { path: target, changeId: result.id, moved: true };

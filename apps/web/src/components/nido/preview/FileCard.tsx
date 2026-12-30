@@ -35,7 +35,7 @@ function FileCardPlaceholder({
           <TextSkeleton length={DETAILS_LENGTH} />
         </p>
       </div>
-      <BoxSkeleton className="h-(--control-height) w-28 rounded-full" />
+      <BoxSkeleton className="rounded-control h-(--control-height) w-28" />
     </div>
   );
 }

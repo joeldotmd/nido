@@ -594,7 +594,7 @@ export function applyPageEdits(
       const item = document.byKey.get(key)!;
       const marker = markerStart(text, item);
       const body = withLineFeeds(
-        textWithoutContainers(text, { start: marker, end: item.range.end }),
+        textWithoutContainers(text, { start: marker, end: blockEnd(text, item) }),
       );
       return { comment: writer.idComment(key), body };
     },
@@ -632,7 +632,7 @@ export function applyPageEdits(
       if (table !== null) return table;
       const firstLine = calloutLineRegion(group, document, writer);
       if (firstLine !== null) return firstLine;
-      const region = groupRegion(group, document, writer);
+      const region = groupRegion(group, groups, document, writer);
       if (mostColons(region.text) >= fewestColonsAround(group.parent, document)) {
         fencesTooLong.push(index);
       }

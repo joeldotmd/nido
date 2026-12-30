@@ -75,9 +75,13 @@ function keyOfSaved(tab: Pick<SavedTab, "key" | "path">): string {
   return Object.entries(FIXED_TAB_KEYS).find(([name]) => name === tab.key)?.[1] ?? tab.key;
 }
 
-/** A saved tab as it's used now: with its own ID and its current key. */
-const loaded = <Tab extends SavedTab>(tab: Tab): Tab & { id: string } =>
-  withId({ ...tab, key: keyOfSaved(tab) });
+/** Check both old keys and require a missing path so an item named “pages” keeps its tab. */
+const isPagesListTab = (tab: Pick<SavedTab, "key" | "path">) =>
+  tab.path === null && (tab.key === "/pages" || tab.key === "pages");
+
+/** Saved tabs as they're used now: each with its own ID and its current key. */
+const loaded = <Tab extends SavedTab>(tabs: readonly Tab[]): (Tab & { id: string })[] =>
+  tabs.filter((tab) => !isPagesListTab(tab)).map((tab) => withId({ ...tab, key: keyOfSaved(tab) }));
 
 const sameTab = (left: WorkspaceTab, right: WorkspaceTab) =>
   left.label === right.label &&
@@ -242,15 +246,17 @@ export function useWorkspaceTabs(nestId: string, limit = 0) {
     const area = own ? "sessionStorage" : "localStorage";
     const closed = readStored(closedKey, isClosedEntries, area) ?? [];
     return {
-      tabs: (own ?? readStored(storageKey, isTabList) ?? []).map(loaded),
-      closed: closed.map((entry) => {
-        const current = entry.tabs.find((tab) => tab.key === entry.current);
-        return {
-          ...entry,
-          tabs: entry.tabs.map(loaded),
-          current: current ? keyOfSaved(current) : entry.current,
-        };
-      }),
+      tabs: loaded(own ?? readStored(storageKey, isTabList) ?? []),
+      closed: closed
+        .map((entry) => {
+          const current = entry.tabs.find((tab) => tab.key === entry.current);
+          return {
+            ...entry,
+            tabs: loaded(entry.tabs),
+            current: current ? keyOfSaved(current) : entry.current,
+          };
+        })
+        .filter((entry) => entry.tabs.length > 0),
     };
   });
   const [tabs, setTabs] = useState(saved.tabs);

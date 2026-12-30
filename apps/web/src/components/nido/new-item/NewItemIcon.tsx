@@ -1,10 +1,11 @@
 import { UiIcon } from "@nido/ui";
 
 /** The kind of item a menu action creates. */
-export type NewItemIconKind = "page" | "container" | "file" | "project";
+export type NewItemIconKind = "page" | "collection" | "container" | "file" | "project";
 
 const ROLES = {
   page: "nido.page",
+  collection: "ui.representation.collection",
   container: "nido.container.collapsed",
   file: "nido.file",
   project: "nido.project",

@@ -44,7 +44,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The item's modes as one Mode dropdown, then its other actions. The dropdown shows the current mode's icon and name under a small \"Mode\" caption, with no tint; its menu lists the item's modes (Page, Preview, Contents, Source, whichever it has) with a check on the current one. An item with one mode shows no dropdown. The bar holds Favorite, Share and Copy link, then More actions. Share is disabled; Favorite and Copy link do nothing yet. More actions opens the item menu: on an item that can hold others the New group first (New page, New folder, New file, New project), then Rename, Move and Download, then History and View details. Where the bar is under 768px wide, Favorite, Share and Copy link leave it and go into More actions, after the New group if there is one, over a separator.",
+          "The item's modes as one Mode dropdown, then its other actions. The dropdown shows the current mode's icon and name under a small \"Mode\" caption, with no tint; its menu lists the item's modes (Page, Collection, Preview, Contents, Source, whichever it has) with a check on the current one. An item with one mode shows no dropdown. The bar holds Favorite, Share and Copy link, then More actions. Share is disabled; Favorite and Copy link do nothing yet. More actions opens the item menu: on an item that can hold others the New group first (New page, New collection, New folder, New file, New project), then Rename, Move and Download, then History and View details. Where the bar is under 768px wide, Favorite, Share and Copy link leave it and go into More actions, after the New group if there is one, over a separator.",
       },
     },
   },
@@ -83,6 +83,24 @@ export const CanonicalPage: Story = {
     );
     await expect(caption.getBoundingClientRect().width).toBeLessThanOrEqual(
       name.getBoundingClientRect().width,
+    );
+  },
+};
+
+/** Collection mode is selected and appears just after Page in the menu. */
+export const CollectionOpen: Story = {
+  render: () => (
+    <StatefulEditorActions
+      initialMode="collection"
+      availableModes={["collection", "page", "contents", "source"]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(mode(canvasElement));
+    await expect(await optionNames()).toEqual(["Page", "Collection", "Contents", "Source"]);
+    await expect(screen.getByRole("option", { name: "Collection" })).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
   },
 };
@@ -285,7 +303,7 @@ export const WideBar: Story = {
 
 const samples = demoItem("resources/samples");
 /** The New group, which heads More actions on an item that can hold others. */
-const NEW_ROWS = ["New page", "New folder", "New file", "New project"];
+const NEW_ROWS = ["New page", "New collection", "New folder", "New file", "New project"];
 
 /**
  * A folder's bar under 768px wide: the New group heads More actions, then Favorite, Share and Copy
@@ -306,7 +324,7 @@ export const FolderNarrowBar: Story = {
   ],
   play: async ({ canvasElement }) => {
     const { rows } = await openMoreActions(canvasElement);
-    await expect(rows.slice(0, 11)).toEqual([...NEW_ROWS, "—", ...BAR_BUTTONS, ...COPY_ROWS, "—"]);
+    await expect(rows.slice(0, 12)).toEqual([...NEW_ROWS, "—", ...BAR_BUTTONS, ...COPY_ROWS, "—"]);
   },
 };
 
@@ -318,7 +336,7 @@ export const FolderWideBar: Story = {
     const bar = within(canvasElement);
     for (const name of BAR_BUTTONS) await expect(bar.getByRole("button", { name })).toBeVisible();
     const { rows } = await openMoreActions(canvasElement);
-    await expect(rows.slice(0, 5)).toEqual([...NEW_ROWS, "—"]);
+    await expect(rows.slice(0, 6)).toEqual([...NEW_ROWS, "—"]);
     for (const name of BAR_BUTTONS) await expect(rows).not.toContain(name);
   },
 };

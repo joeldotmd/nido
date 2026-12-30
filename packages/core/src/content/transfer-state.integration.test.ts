@@ -24,6 +24,7 @@ function transaction(nestRootPath: string): TransferTransaction {
     operation: "copy",
     stage: "copying",
     authority: "local-scripted",
+    sender: null,
     startedAt: "2026-09-30T00:00:00.000Z",
     updatedAt: "2026-09-30T00:00:00.000Z",
     runner: null,

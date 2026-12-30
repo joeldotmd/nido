@@ -174,7 +174,7 @@ export function LinkBox({
   const shownField = (
     <div className={chip === null ? "contents" : FIELD_FRAME}>
       {chip === null ? null : (
-        <span className="bg-background dark:bg-accent text-ui-sm rounded-chip -ml-1.5 inline-flex h-[26px] min-w-0 flex-none items-center gap-1.5 pr-1 pl-2">
+        <span className="bg-background dark:bg-accent text-menu rounded-chip -ml-1.5 inline-flex h-[26px] min-w-0 flex-none items-center gap-1.5 pr-1 pl-2">
           {chip.icon}
           <span className="truncate">{chip.name}</span>
           <button
@@ -198,7 +198,7 @@ export function LinkBox({
       <div
         id={ids.refusal}
         className={cn(
-          "text-ui-sm text-destructive-text flex basis-full items-start gap-1.5",
+          "text-menu text-destructive-text flex basis-full items-start gap-1.5",
           keyboard ? "order-first px-1.5" : "pr-1.5 pl-3",
         )}
       >

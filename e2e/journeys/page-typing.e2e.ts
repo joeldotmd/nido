@@ -1126,9 +1126,9 @@ test("Markdown typed at the start of blocks and while typing becomes blocks and 
   const content = page.locator(".nido-page-content .ProseMirror");
   await expect(content.locator("> *")).toHaveCount(9);
   await expect(content.locator("> h1")).toHaveText("Title");
-  await expect(content.locator("> ul:not([data-type]) li")).toHaveText("one");
+  await expect(content.locator("> ul > li:not([data-type])")).toHaveText("one");
   await expect(content.locator("> ol li")).toHaveText("first");
-  await expect(content.locator("> ul[data-type=taskList] li")).toHaveText(/task$/u);
+  await expect(content.locator("> ul > li[data-type=taskItem]")).toHaveText(/task$/u);
   await expect(content.locator("> blockquote")).toHaveText("quoted");
   await expect(content.locator("> hr")).toHaveCount(1);
   await expect(content.locator("strong")).toHaveText("bold");

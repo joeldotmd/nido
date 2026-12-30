@@ -33,6 +33,8 @@ Examples:
 - broad automated organization
 - rollback/recovery itself
 
+Keep `principal` as `local-owner`. Every sender acts for the Home's owner, and older versions reject other values during undo or restore. Read only missing or malformed senders as `null`. Keep every field of a sender even if this version doesn't recognize its kind. Preserve the original `sender` during transfer recovery. On restore or deletion, set `endedSender` on the trash record and leave `sender` unchanged. On a synced Nest, older versions that don't recognize `sender` drop it when they restore or delete an item from the trash.
+
 ## Recovery Design
 
 Before a multi-step mutation, decide:
@@ -62,7 +64,7 @@ Current State: Core's `undoChange` undoes one change by its ID, the ID of its re
 
 Current State: Moves, copies, permanent deletes, and undos save the process identity in `runner` when they start. Clear `runner` when the change finishes or fails. For a rename, keep it on each title record (`.nido/audit/retitles/`) until the entire rename ends. When a move, copy, or restore replaces an item, keep it on the trash record until the operation ends. Check `isChangeRunning` before recovery. Records without `runner` count as stopped. Don't resume a running undo. Use `.nido/transactions/undos/<id>.recovering` to keep two recoveries from finishing the same undo.
 
-For a move between Nests, write `.nido/audit/transfers/<id>.json` in the source Nest before moving any files. If the write fails, stop the move. Use the same move ID in both Nests. In each record, save both Nest-relative paths and the other Nest's ID and name as they were when the move started. If you can't read the other Nest's `nest.json`, set its ID and name to null. Use `nido.transfer-source-audit.v1` for the source record so `undoChange` can distinguish it from a local move.
+For a move between Nests, write `.nido/audit/transfers/<id>.json` in the source Nest before moving any files. If the write fails, stop the move. Use the same move ID and `sender` in both Nests. In each record, save both Nest-relative paths and the other Nest's ID and name as they were when the move started. If you can't read the other Nest's `nest.json`, set its ID and name to null. Use `nido.transfer-source-audit.v1` for the source record so `undoChange` can distinguish it from a local move.
 
 Allow undo from either Nest. Look up the other Nest by ID in the Home's Nest list. Never use a saved path. If the folder is missing or its `nest.json` doesn't confirm the ID, stop before changing anything. Use the target Nest's record to check the digests and plan the undo. Include the relevant Nest IDs in each action and step.
 

@@ -99,6 +99,76 @@ test("moves, duplicates, deletes and turns blocks into quotes from the handle's 
   await expect.poll(() => saved(page, file)).toBe(opened);
 });
 
+test("turns a block into another type from the handle's menu", async ({ page, nido }) => {
+  const { file, opened } = await openPage(
+    page,
+    nido,
+    "block-turn-into",
+    `Packing.\n\n${list}\n- Rope\n\nAfter.\n`,
+  );
+  const reads = (...blocks: string[]) =>
+    expect.poll(() => body(page, file)).toBe(`${blocks.join("\n\n")}\n`);
+  const turn = async (words: string, ...names: string[]) => {
+    await openMenu(page, words);
+    await menu(page).getByRole("menuitem", { name: "Turn into" }).click();
+    for (const name of names.slice(0, -1)) await page.getByRole("menuitem", { name }).click();
+    await page.getByRole("menuitemradio", { name: names.at(-1)!, exact: true }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  };
+
+  await endOf(page, "After.");
+  await turn("Packing.", "Headings", "Heading 2");
+  await reads("## Packing.", `${list}\n- Rope`, "After.");
+  expect(await cursorBlock(page)).toBe("Packing.");
+
+  // Only Map changes type. Its nested item, Compass, joins Rope in the list below.
+  await turn("Map", "Text");
+  await reads("## Packing.", "- Boots", "Map", "- Compass\n- Rope", "After.");
+  await page.keyboard.press(`${mod}+z`);
+  await reads("## Packing.", `${list}\n- Rope`, "After.");
+  await page.keyboard.press(`${mod}+z`);
+  await expect.poll(() => saved(page, file)).toBe(opened);
+});
+
+test("shows a list of bullets and to-dos with its boxes, and changes one item at a time", async ({
+  page,
+  nido,
+}) => {
+  // Markers and spaces the page wouldn't write itself: they stay on the items nobody changes.
+  const mixed = "* Boots\n* [x]  Map\n    * Compass\n* [ ] Rope";
+  const { file, opened } = await openPage(page, nido, "mixed-list", `${mixed}\n\n1. [ ] First\n`);
+  const reads = (...items: string[]) =>
+    expect.poll(() => body(page, file)).toBe(`${items.join("\n")}\n\n1. [ ] First\n`);
+  const turn = async (words: string, from: string, to: string) => {
+    await openMenu(page, words);
+    await menu(page).getByRole("menuitem", { name: "Turn into" }).click();
+    await expect(page.getByRole("menuitemradio", { name: from, exact: true })).toBeChecked();
+    await page.getByRole("menuitemradio", { name: to, exact: true }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  };
+  const content = page.locator(".nido-page-content");
+
+  await expect(content.getByRole("checkbox")).toHaveCount(3);
+  await expect(content.getByRole("checkbox", { name: "To-do: Map" })).toBeChecked();
+  await expect(content.getByText("[ ]")).toHaveCount(0);
+  // A to-do beside a bullet keeps its own bullet, as one in a numbered list keeps its number.
+  const map = content.getByRole("listitem").filter({ hasText: "Map" });
+  await expect(map).toHaveCSS("list-style-type", "disc");
+  await expect(content.getByRole("listitem").filter({ hasText: "First" })).toHaveCSS(
+    "list-style-type",
+    "decimal",
+  );
+
+  await turn("Boots", "Bulleted list", "To-do");
+  await reads("* [ ] Boots", "* [x]  Map", "    * Compass", "* [ ] Rope");
+  await turn("Rope", "To-do", "Bulleted list");
+  await reads("* [ ] Boots", "* [x]  Map", "    * Compass", "* Rope");
+  await content.getByRole("checkbox", { name: "To-do: Boots" }).click();
+  await reads("* [x] Boots", "* [x]  Map", "    * Compass", "* Rope");
+  for (let step = 0; step < 3; step++) await page.keyboard.press(`${mod}+z`);
+  await expect.poll(() => saved(page, file)).toBe(opened);
+});
+
 test("an open menu follows its block when the file changes, and closes when it's gone", async ({
   page,
   nido,

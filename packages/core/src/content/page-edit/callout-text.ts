@@ -338,14 +338,42 @@ export function calloutMark(kind: string, title: string, opening: CalloutOpening
 }
 
 /**
- * Whether the first line of a quoted callout's body would join its first line: Markdown reads a
- * line of `-` right under a line of text as a heading's underline, and a numbered list that
- * doesn't start at 1, or an empty first item, as more of that text. Such a body needs a blank `>`
- * line first, or the callout loses its first line to a heading, or its list to the first line.
+ * Link definitions, indented code, and some standalone HTML tags can become part of the opening
+ * line. Footnote definitions can follow it directly.
+ */
+const NEEDS_EMPTY_LINE =
+  /^(?: {4}| {0,3}(?:\t|\[(?!\^)(?:[^[\]\\]|\\[\s\S])+\]:|<\/?[a-z](?:"[^"\n]*"|'[^'\n]*'|[^<>"'\n])*>[ \t]*(?:\n|$)))/iu;
+
+/** A line of `=` or `-`, which makes the text above it a heading. */
+const UNDERLINE = /^ {0,3}\t?(?:=+|-+)[ \t]*$/u;
+
+/** A table delimiter can turn the callout opening into a table header. */
+const TABLE_DELIMITER =
+  /^ {0,3}(?=.*[|:])\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/u;
+
+/** Stop looking for an underline once the first paragraph ends. */
+const ENDS_PARAGRAPH =
+  /^(?:[ \t]*$| {0,3}(?:#{1,6}(?:[ \t]|$)|>|`{3,}[^`]*$|~{3}|<!--|<\?|(?:[-*+]|1[.)])[ \t]+\S|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$))/u;
+
+/** Check whether the first paragraph ends with a heading underline. */
+function isUnderlined(lines: string[]): boolean {
+  for (const line of lines) {
+    if (UNDERLINE.test(line)) return true;
+    if (ENDS_PARAGRAPH.test(line)) return false;
+  }
+  return false;
+}
+
+/**
+ * Check whether the body needs a blank `>` line after the callout opening. Without it, Markdown can
+ * read the opening as a heading or table header, or merge it with the first block. Pass `body`
+ * without the callout's `>` markers.
  */
 export function joinsFirstLine(body: string): boolean {
-  const line = body.split("\n", 1)[0]!.replace(/\r$/u, "");
-  if (/^(?:-[ \t]*){3,}$/u.test(line)) return true;
+  const lines = body.replace(/\r\n?/gu, "\n").split("\n");
+  const line = lines[0]!;
+  if (NEEDS_EMPTY_LINE.test(lines.join("\n")) || TABLE_DELIMITER.test(line)) return true;
+  if (isUnderlined(lines)) return true;
   const marker = markerOf(line);
   const words = marker === null ? "" : line.slice(marker.text.length);
   // Only a list item: `3.14` starts a paragraph.

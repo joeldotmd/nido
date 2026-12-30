@@ -1,6 +1,7 @@
 import type { ItemSummary } from "@nido/core/content-contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { collectionViewQuery, localDay } from "@/api/collection-queries";
 import {
   folderQuery,
   itemByIdQuery,
@@ -34,9 +35,15 @@ export function useStartItemReads(): (item: ItemSummary) => void {
       const mode = item.modes[0];
       if (mode === "contents") {
         void queryClient.prefetchQuery(folderQuery(nest.id, item.path, { showHidden }));
-      } else if (mode === "page") {
+      } else if (mode === "page" || mode === "collection") {
+        // A Collection shows its page's text above its views.
         const document = pageDocumentQuery(queryClient, nest.id, item.path, { id: item.id });
         void queryClient.prefetchQuery(document);
+        if (mode === "collection") {
+          const asked = { view: null, today: localDay(new Date()) };
+          const view = collectionViewQuery(nest.id, item.path, asked, { id: item.id });
+          void queryClient.prefetchQuery(view);
+        }
       } else if (mode === "source") {
         void queryClient.prefetchQuery(itemTextQuery(nest.id, sourcePath(item)));
       }

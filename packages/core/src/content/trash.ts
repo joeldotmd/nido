@@ -1,3 +1,4 @@
+import { type ChangeSender } from "./change-sender.js";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileErrorCode, plainFileErrorReason } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
@@ -38,8 +39,9 @@ import { uploadPlacesInUse } from "./upload-journal.js";
 import { listedPath } from "../filesystem/listed-name.js";
 
 export type MoveToTrashOptions = {
-  /** How the move was asked: `local-api` from the API, `local-cli` from the command. */
+  /** Use `local-api` for API requests and `local-cli` for the CLI command. */
   authority: TransferAuthority;
+  sender?: ChangeSender;
   fs?: TrashFileSystem;
   now?: () => Date;
   idFactory?: () => string;
@@ -339,6 +341,7 @@ export async function moveToTrash(
     id: entry.id,
     principal: "local-owner",
     authority: entry.authority,
+    sender: options.sender ?? null,
     path: entry.path,
     kind: entry.kind,
     size: entry.size,
@@ -348,6 +351,7 @@ export async function moveToTrash(
     endedAt: null,
     restoredTo: null,
     endedAuthority: null,
+    endedSender: null,
     runner: options.partOfChange ? await claimChange(entry.id) : null,
   }).catch(() => undefined);
   if (options.refreshCatalog !== false) {

@@ -9,16 +9,21 @@ export type ItemModes = { modes: ItemMode[]; preview: PreviewKind | null };
 const PAGE_MODES: ItemMode[] = PAGE_MODE_AVAILABLE ? ["page"] : [];
 const CARD: ItemModes = { modes: ["preview"], preview: "card" };
 
-/** The default mode comes first. Only files use `media`. */
+/**
+ * The default mode comes first. Only files use `media`; `collection` says a page is a Collection,
+ * which its folder shows as one.
+ */
 export function itemModes(
-  item: Pick<ItemSummary, "kind" | "pageRepresentation">,
+  item: Pick<ItemSummary, "kind" | "pageRepresentation"> & { collection?: boolean },
   media?: MediaInfo,
 ): ItemModes {
   if (item.kind === "page") {
     // Every Page folder offers Contents, even an empty one.
-    return item.pageRepresentation === "page-container"
-      ? { modes: [...PAGE_MODES, "contents", "source"], preview: null }
-      : { modes: [...PAGE_MODES, "source"], preview: null };
+    if (item.pageRepresentation !== "page-container") {
+      return { modes: [...PAGE_MODES, "source"], preview: null };
+    }
+    const modes: ItemMode[] = [...PAGE_MODES, "contents", "source"];
+    return { modes: item.collection ? ["collection", ...modes] : modes, preview: null };
   }
   if (item.kind === "container") return { modes: ["contents"], preview: null };
   if (item.kind !== "file" || !media) return CARD;

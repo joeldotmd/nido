@@ -127,24 +127,24 @@ describe("markdownToPasteContent", () => {
         ],
       },
       {
-        type: "taskList",
+        type: "bulletList",
         content: [
-          { type: "taskItem", attrs: { checked: true }, content: [paragraph(text("done"))] },
-          { type: "taskItem", attrs: { checked: false }, content: [paragraph(text("to do"))] },
+          { type: "listItem", attrs: { checked: true }, content: [paragraph(text("done"))] },
+          { type: "listItem", attrs: { checked: false }, content: [paragraph(text("to do"))] },
         ],
       },
     ]);
   });
 
-  it("keeps a box as its text in a list where not every item has one", () => {
+  it("keeps each box in a list where not every item has one, and in a numbered list", () => {
     expect(pasted("- [x] done\n- plain\n\n1. [ ] numbered")).toEqual([
       {
         type: "bulletList",
         content: [
           {
             type: "listItem",
-            content: [paragraph(text("[x] "), text("done"))],
-            attrs: { box: "[x] " },
+            content: [paragraph(text("done"))],
+            attrs: { checked: true },
           },
           { type: "listItem", content: [paragraph(text("plain"))] },
         ],
@@ -155,15 +155,15 @@ describe("markdownToPasteContent", () => {
         content: [
           {
             type: "listItem",
-            content: [paragraph(text("[ ] "), text("numbered"))],
-            attrs: { box: "[ ] " },
+            content: [paragraph(text("numbered"))],
+            attrs: { checked: false },
           },
         ],
       },
     ]);
   });
 
-  it("a box kept as text goes back as a box when saved; text that only looks like one doesn't", () => {
+  it("a box in a mixed list goes back as a box when saved; text that only looks like one doesn't", () => {
     const [list] = pasted("- [x] done\n- \\[ ] plain");
     if (list === undefined) throw new Error("A list expected");
     expect(childBlocks(schema.nodeFromJSON(list)).map(editBlockData)).toEqual([
@@ -198,7 +198,7 @@ describe("markdownToPasteContent", () => {
       {
         type: "bulletList",
         content: [
-          { ...item(paragraph(text("[x] "), text("done"))), attrs: { box: "[x] " } },
+          { ...item(paragraph(text("done"))), attrs: { checked: true } },
           item(empty, { type: "nidoCode", attrs: { language: null }, content: [text("x")] }),
         ],
       },

@@ -33,6 +33,7 @@ import { createPageQueue, pageKey, type PageQueue } from "./page-queue.js";
 import { PathLog, PathLogError, seenProperty } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readWebTableColumnPadding } from "./web-settings.js";
+import { askedBy } from "./change-sender.js";
 
 /**
  * The largest save this route reads. A save that merges carries the Page's whole start text, and
@@ -591,7 +592,11 @@ export async function registerPageSaveRoutes(
     );
   }
 
-  async function restore(nest: RegisteredNest, body: PageRestoreBody): Promise<PageRestoreAnswer> {
+  async function restore(
+    nest: RegisteredNest,
+    body: PageRestoreBody,
+    asked: ReturnType<typeof askedBy>,
+  ): Promise<PageRestoreAnswer> {
     const { startText, startBom, edits } = body;
     // A Page that's back already, here or elsewhere, is saved and merged: two files must never
     // carry one ID.
@@ -612,7 +617,7 @@ export async function registerPageSaveRoutes(
           let back;
           try {
             back = await restoreFromTrash(nest.rootPath, trashed.trash.entryId, {
-              authority: "local-api",
+              ...asked,
               ifTaken: "keep-both",
             });
           } finally {
@@ -691,7 +696,9 @@ export async function registerPageSaveRoutes(
     },
     async (request, reply) =>
       withRegisteredNest(homePath, request.params.nestId, reply, async (nest) => {
-        const answer = await queued(request.body.id, () => restore(nest, request.body));
+        const answer = await queued(request.body.id, () =>
+          restore(nest, request.body, askedBy(request)),
+        );
         return reply.code(ANSWER_STATUS[answer.status]).send(answer);
       }),
   );

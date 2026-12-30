@@ -80,7 +80,7 @@ export function itemSummary({
     modifiedAt: isoTime(details.mtimeMs ?? 0),
     createdAt: details.birthtimeMs ? isoTime(details.birthtimeMs) : null,
     mediaType: media?.mediaType ?? null,
-    ...itemModes({ kind, pageRepresentation }, media),
+    ...itemModes({ kind, pageRepresentation, collection: head?.collection ?? false }, media),
     canContain: folderBacked,
     repository: "repository" in entry && entry.repository ? { kind: "git" } : null,
     hidden: hidden ?? { gitIgnored: false, revealedBy: null },

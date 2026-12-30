@@ -23,6 +23,7 @@ import {
 } from "./path-log.js";
 import { nestParamsSchema, withRegisteredNest, type NestParams } from "./registered-nest.js";
 import { readDuplicateNames } from "./web-settings.js";
+import { askedBy } from "./change-sender.js";
 
 type UploadRoutesOptions = { homePath: string; moves?: NestQueue; counts?: PathLog };
 
@@ -194,7 +195,7 @@ export async function registerUploadRoutes(
               { ...parsed, folder },
               uploadedFiles(parts),
               {
-                authority: "local-api",
+                ...askedBy(request),
                 duplicateNames: moved && duplicateNames === "replace" ? "ask" : duplicateNames,
                 replaced: (path) => replaced.push(path),
                 place: (places, step) =>

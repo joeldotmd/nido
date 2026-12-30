@@ -148,8 +148,9 @@ export function ItemPage({
   // What its tab and last crumb show: its title, else its name.
   const shownTitle = top ? nest.displayName : ready ? itemTitle(ready) : known.title;
   const knownModes = known.modes?.modes;
-  // A trashed or deleted item shows in its first mode only.
-  const asked = away ? undefined : requested;
+  // A trashed or deleted item shows in its first mode only, and a Collection, whose items aren't
+  // read there, as the page it is.
+  const asked = away ? (item?.modes[0] === "collection" ? "page" : undefined) : requested;
   const mode = ready
     ? shownMode(ready, asked)
     : knownModes

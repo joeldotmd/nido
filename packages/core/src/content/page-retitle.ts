@@ -1,5 +1,6 @@
 // Record title changes separately so they can be undone even when the folder stays in place.
 
+import { RecordedSenderSchema, type ChangeSender } from "./change-sender.js";
 import { join, posix } from "node:path";
 import { z } from "zod";
 import { writeTextAtomic } from "../filesystem/atomic-write.js";
@@ -30,6 +31,7 @@ export const RetitleRecordSchema = z.object({
   id: IdSchema,
   principal: z.literal("local-owner"),
   authority: TransferAuthoritySchema,
+  sender: RecordedSenderSchema,
   /** Folder path relative to the Nest when the title changed. */
   path: z.string().min(1),
   before: TitleAndNameSchema,
@@ -92,7 +94,12 @@ export async function retitlePage(
   nestRoot: string,
   path: string,
   next: TitleAndName,
-  options: { authority: TransferAuthority; now?: () => Date; partOfChange?: boolean },
+  options: {
+    authority: TransferAuthority;
+    sender?: ChangeSender;
+    now?: () => Date;
+    partOfChange?: boolean;
+  },
 ): Promise<RetitleRecord> {
   const fs = nodeFileSystem;
   const target = await resolveSafeContentMutationTarget(fs, nestRoot, path);
@@ -127,6 +134,7 @@ export async function retitlePage(
     id,
     principal: "local-owner",
     authority: options.authority,
+    sender: options.sender ?? null,
     path: target.relativePath,
     before,
     after: next,

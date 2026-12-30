@@ -52,11 +52,31 @@ const content: JSONContent = {
   ],
 };
 
+/** A quote that starts with code. */
+const quotedCode: JSONContent = {
+  type: "doc",
+  content: [
+    {
+      type: "blockquote",
+      content: [
+        { type: "nidoCode", content: [{ type: "text", text: "boxes = 30" }] },
+        p("Enough."),
+      ],
+    },
+  ],
+};
+
 /** Show one block of each kind. Set `refused` to mark the first block “Not saved”. */
-function MovingPage({ refused = false }: { refused?: boolean }) {
+function MovingPage({
+  refused = false,
+  shown = content,
+}: {
+  refused?: boolean;
+  shown?: JSONContent;
+}) {
   const editor = useEditor({
     extensions: [...pageExtensions(), PageTyping, PickedBlocks, TableCellView],
-    content,
+    content: shown,
     onCreate({ editor: made }) {
       if (!refused) return;
       made.registerPlugin(notSavedMarks());
@@ -185,7 +205,7 @@ export const Table: Story = {
       }
     });
     await userEvent.click(handle());
-    await expect(await names()).toEqual(["Move up", "Move down", "Duplicate", "Delete"]);
+    await expect(await names()).toEqual(["Move up", "Move down", "Copy", "Duplicate", "Delete"]);
     await expect(cell.closest("table")).toHaveClass("nido-picked-block");
   },
 };
@@ -196,7 +216,14 @@ export const Menu: Story = {
     const first = within(canvasElement).getByText(/We get the keys/);
     await point(canvasElement, first);
     await userEvent.click(handle());
-    await expect(await names()).toEqual(["Move up", "Move down", "Duplicate", "Delete"]);
+    await expect(await names()).toEqual([
+      "Turn into",
+      "Move up",
+      "Move down",
+      "Copy",
+      "Duplicate",
+      "Delete",
+    ]);
     await expect(await names(false)).toEqual(["Move up"]);
     await expect(first).toHaveClass("nido-picked-block");
   },
@@ -215,6 +242,70 @@ export const ItemMenu: Story = {
   },
 };
 
+/** Opens "Turn into" in the menu of the block at `element`, and returns its types. */
+async function openTypes(canvas: HTMLElement, element: Element) {
+  await point(canvas, element);
+  await userEvent.click(handle());
+  const turn = (await rows()).find((item) => item.textContent === "Turn into")!;
+  await userEvent.click(turn);
+  return within(await waitFor(() => screen.getByRole("menu", { name: "Turn into" })));
+}
+
+/** Turn into shows a check beside the current block type. */
+export const TurnInto: Story = {
+  play: async ({ canvasElement }) => {
+    const types = await openTypes(
+      canvasElement,
+      within(canvasElement).getByText("Cancel the internet"),
+    );
+    await expect(types.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+      "Text",
+      "Bulleted list",
+      "Numbered list",
+      "To-do",
+      "Quote",
+      "Code block",
+      "Divider",
+      "Callout",
+    ]);
+    await expect(types.getByRole("menuitemradio", { checked: true })).toHaveTextContent(
+      "Bulleted list",
+    );
+    await waitFor(() => expect(types.getByRole("menuitem", { name: "Headings" })).toBeVisible());
+  },
+};
+export const TurnIntoDark: Story = { ...TurnInto, ...dark };
+
+/** Code can't become a list item or a heading, so a quote that starts with it leaves those out. */
+export const TurnIntoFromQuotedCode: Story = {
+  args: { shown: quotedCode },
+  play: async ({ canvasElement }) => {
+    const types = await openTypes(canvasElement, within(canvasElement).getByText("Enough."));
+    await expect(types.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+      "Text",
+      "Quote",
+      "Divider",
+      "Callout",
+    ]);
+    await expect(types.queryByRole("menuitem", { name: "Headings" })).toBeNull();
+  },
+};
+
+/** A block inside a callout can't become another callout. */
+export const TurnIntoInCallout: Story = {
+  play: async ({ canvasElement }) => {
+    const line = within(canvasElement).getByText("Pack them in small boxes.");
+    const types = await openTypes(canvasElement, line);
+    await expect(types.queryByRole("menuitemradio", { name: "Callout" })).toBeNull();
+    await userEvent.click(types.getByRole("menuitemradio", { name: "Quote" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await expect(
+      within(canvasElement).getByText("Pack them in small boxes.").closest("blockquote"),
+    ).not.toBeNull();
+    await waitFor(() => expect(page(canvasElement)).toHaveFocus());
+  },
+};
+
 /** A callout can also turn into a quote. */
 export const CalloutMenu: Story = {
   play: async ({ canvasElement }) => {
@@ -225,6 +316,7 @@ export const CalloutMenu: Story = {
       "Turn into quote",
       "Move up",
       "Move down",
+      "Copy",
       "Duplicate",
       "Delete",
     ]);

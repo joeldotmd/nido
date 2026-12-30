@@ -2,13 +2,23 @@ import type { FieldValue, PageField } from "@nido/core/fields-contract";
 import { Checkbox, toast } from "@nido/ui";
 import { useRef, useState } from "react";
 import type { ViewItem } from "@/api/collection-queries";
-import { ChoiceChip } from "./ChoiceChip";
+import { ChoiceCell } from "./ChoiceCell";
 import { EditableCell } from "./EditableCell";
-import { canBeTyped, fieldText, isTooLarge, readFieldText, typedText } from "./field-text";
+import { canBeEdited, fieldText, isTooLarge, readFieldText, typedText } from "./field-text";
+import type { PropertyOwner } from "./use-choice-changes";
 import { useItemSaves } from "./use-item-saves";
 
 /** A property's value in a row: choices as chips, a checkbox, and anything else as text to edit. */
-export function ValueCell({ item, field }: { item: ViewItem; field: PageField }) {
+export function ValueCell({
+  item,
+  field,
+  owner,
+}: {
+  item: ViewItem;
+  field: PageField;
+  /** The page whose file defines the property. */
+  owner: PropertyOwner;
+}) {
   const { name, definition, value } = field;
   const { saveValue } = useItemSaves(item);
   const type = definition?.type ?? null;
@@ -33,21 +43,19 @@ export function ValueCell({ item, field }: { item: ViewItem; field: PageField })
       />
     );
   }
-  if (type === "status" || type === "single-choice" || type === "multi-choice") {
-    if (value.kind === "written")
-      return <span className="block truncate px-2.5">{fieldText(value)}</span>;
-    const choices =
-      value.kind === "choice" ? [value.choice] : value.kind === "choices" ? value.choices : [];
-    return (
-      <span className="flex items-center gap-1 overflow-hidden px-2.5">
-        {choices.map((choice) => (
-          <ChoiceChip key={choice} name={choice} definition={definition} />
-        ))}
-      </span>
-    );
-  }
-  if (!canBeTyped(type, value)) {
+  if (!canBeEdited(type, value)) {
     return <span className="block truncate px-2.5">{fieldText(value)}</span>;
+  }
+  if (definition && (type === "status" || type === "single-choice" || type === "multi-choice")) {
+    return (
+      <ChoiceCell
+        item={item}
+        definition={definition}
+        value={value}
+        owner={owner}
+        onSave={(picked) => saveValue(property, picked)}
+      />
+    );
   }
   // A date input holds only a date, so a value that isn't one is changed as text.
   const isDate = type === "date" && value.kind !== "written";

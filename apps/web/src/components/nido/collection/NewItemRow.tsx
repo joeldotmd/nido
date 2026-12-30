@@ -94,7 +94,7 @@ export function NewItemRow({
           <button
             ref={button}
             type="button"
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring h-(--control-height) w-full outline-none focus-visible:ring-2 focus-visible:ring-inset"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring h-(--control-height) w-full outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-inset"
             disabled={busy}
             onClick={() => setTitle((typed) => typed ?? "")}
           >

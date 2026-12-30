@@ -1,5 +1,4 @@
 import { Button, UiIcon } from "@nido/ui";
-import { cn } from "@/lib/utils";
 import { InfoTooltip } from "./InfoTooltip";
 import type { IconRoleId } from "@nido/core/icon-roles";
 
@@ -22,7 +21,7 @@ export function LayoutToggle<T extends string>({
 }) {
   return (
     <div
-      className="border-divider rounded-navigation flex items-center gap-0.5 overflow-hidden border p-0.5"
+      className="border-divider rounded-navigation flex items-center gap-0.5 border p-0.5"
       role="group"
       aria-label={label}
     >
@@ -36,7 +35,7 @@ export function LayoutToggle<T extends string>({
               aria-label={option.label}
               aria-pressed={selected}
               onClick={() => onChange(option.value)}
-              className={cn("focus-visible:ring-1", selected && "bg-accent text-accent-foreground")}
+              className={selected ? "bg-accent text-accent-foreground" : undefined}
             >
               <UiIcon icon={option.icon} active={selected} />
             </Button>

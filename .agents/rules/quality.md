@@ -90,7 +90,7 @@ Before completion, ask:
 2. Did I reuse what already exists?
 3. Did I add an abstraction before it had a real need?
 4. Did I add docs that duplicate another source?
-5. Is any wording filler, generic, speculative, or unnatural? Read new or changed human-facing text in context as the intended reader. For interface changes, review it with the surrounding controls and actual behavior, not just as isolated strings. Follow `writing-style.md`.
+5. Does the wording lose anything the reader needs or sound unnatural in context? Follow “Before you finish writing” in `writing-style.md` for product text, docs, and PRs.
 6. Did simplification remove a real safety/control boundary?
 7. Can any new file, type, helper, section, or dependency be removed without losing required behavior?
 

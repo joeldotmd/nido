@@ -51,6 +51,7 @@ export async function purgeExpiredTrash(
         endedAt: now.toISOString(),
         restoredTo: null,
         endedAuthority: null,
+        endedSender: null,
       });
       if (removed === "removed") result.deleted += 1;
     } catch {

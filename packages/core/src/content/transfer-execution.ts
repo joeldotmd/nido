@@ -472,6 +472,7 @@ export async function executeContentTransfer(
     if (await fs.stat(target)) {
       replaced = await moveToTrash(nestRoot, target, {
         authority: approval.authority,
+        sender: approval.sender,
         now: () => new Date(now()),
         partOfChange: true,
       });
@@ -498,6 +499,7 @@ async function runReplacingTransfer(
   const putBack = (entry: TrashEntry) =>
     putBackFromTrash(nestRoot, entry.id, {
       authority: approval.authority,
+      sender: approval.sender,
       now: () => new Date(now()),
     });
 
@@ -557,6 +559,7 @@ async function runPlannedTransfer(
     operation: plan.operation,
     stage: "copying",
     authority: approval.authority,
+    sender: approval.sender ?? null,
     startedAt,
     updatedAt: startedAt,
     runner: null,
