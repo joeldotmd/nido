@@ -122,7 +122,8 @@ export function isKept(
 /** Limit concurrent file system calls so a large folder can't start thousands at once. */
 const FILE_CONCURRENCY = 64;
 
-const RecordPathSchema = z.object({ path: z.string() });
+/** The part of an ID record that says where its item is. */
+export const RecordPathSchema = z.object({ path: z.string() });
 
 /** Compares by code unit, so the order is the same on every device. */
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

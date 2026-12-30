@@ -12,6 +12,7 @@ const versioning = "packages/core/src/versioning/";
 const writingModules = new Set([
   "history-store",
   "own-access",
+  "save-nest",
   "save-snapshot",
   "versioning-context",
   "versioning-write",
