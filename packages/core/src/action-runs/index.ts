@@ -5,6 +5,7 @@ export {
   type Action,
   type ActionInputProblem,
 } from "./define-action.js";
+export { findFilesAction } from "./find-files-action.js";
 export { inspectAction } from "./inspect-action.js";
 export { listAction } from "./list-action.js";
 export { findAction, pagesAction, projectsAction } from "./nest-actions.js";

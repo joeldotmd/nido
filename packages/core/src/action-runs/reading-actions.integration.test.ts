@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { z } from "zod";
 import { refreshNestCatalog } from "../content/catalog.js";
+import { DEFAULT_HIDDEN_RULES } from "../content/hidden-rules.js";
 import { moveToTrash } from "../content/trash.js";
 import { PathPatternError } from "../content/path-pattern.js";
 import { ContentInspectError, type ContentTreeEvent } from "../content/types.js";
@@ -11,6 +12,7 @@ import { buildSampleHome } from "../testing/sample-home.js";
 import { createId } from "../utils/id.js";
 import type { NestActionContext } from "./context.js";
 import { ActionInputError, runAction, type Action } from "./define-action.js";
+import { findFilesAction } from "./find-files-action.js";
 import { inspectAction } from "./inspect-action.js";
 import { listAction } from "./list-action.js";
 import { findAction, pagesAction, projectsAction } from "./nest-actions.js";
@@ -194,6 +196,16 @@ test("list rejects pagesOnly outside a Nest", async () => {
   expect(error.problems.map(({ field }) => field)).toEqual(["pagesOnly"]);
 });
 
+/** Replaces the Nest's `files` folder. */
+async function withFiles(files: Record<string, string>): Promise<void> {
+  const root = join(context.nestRoot, "files");
+  await rm(root, { recursive: true, force: true });
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), text);
+  }
+}
+
 describe("search text", () => {
   test("reports each matching file as it finds it and returns them in the same order", async () => {
     const told: string[] = [];
@@ -223,5 +235,58 @@ describe("search text", () => {
     const wrong = await run({ text: "(", regex: true }).catch((error: unknown) => error);
     expect(wrong).toBeInstanceOf(TextQueryError);
     expect(wrong).toMatchObject({ problem: "unclosed-parenthesis" });
+  });
+});
+
+describe("find files", () => {
+  test("matches paths relative to the folder and returns file sizes", async () => {
+    await withFiles({
+      "garden/page.md": "Beans",
+      "garden/old/notes.md": "",
+      "src/cart.ts": "total",
+      "src/Cart.md": "",
+    });
+    const paths = async (input: Omit<z.input<typeof findFilesAction.input>, "path">) =>
+      (await answer(findFilesAction, { path: "files", ...input })).files.map(({ path }) => path);
+    const { files, cutBy } = await answer(findFilesAction, { path: "files", pattern: "src/*.ts" });
+    expect({ files, cutBy }).toEqual({
+      files: [{ path: "files/src/cart.ts", size: 5 }],
+      cutBy: null,
+    });
+    expect(await paths({ pattern: "*.md", exclude: ["old"] })).toEqual([
+      "files/garden/page.md",
+      "files/src/Cart.md",
+    ]);
+    expect(await paths({ pattern: "cart.*" })).toHaveLength(2);
+    expect(await paths({ pattern: "cart.*", caseSensitive: true })).toEqual(["files/src/cart.ts"]);
+    const limited = await answer(findFilesAction, { path: "files", pattern: "**", maxResults: 3 });
+    expect(limited.files).toHaveLength(3);
+    expect(limited.cutBy).toBe("results");
+  });
+
+  test("can show dotfiles but always skips `.nido` and `.git`", async () => {
+    await withFiles({ ".env": "", ".github/ci.yml": "", ".github/.cache/x": "", "plain.txt": "" });
+    const paths = async (pattern: string, hidden = context.hidden) => {
+      const run = runAction(findFilesAction, { path: ".", pattern }, { ...context, hidden });
+      return (await run).files.map(({ path }) => path);
+    };
+    expect(await paths("files/**")).toEqual(["files/plain.txt"]);
+    expect(await paths("files/.github/**")).toEqual(["files/.github/ci.yml"]);
+    expect(await paths("{files,.nido,.git}/**")).toEqual(["files/plain.txt"]);
+    const all = { ...DEFAULT_HIDDEN_RULES, hideDotfiles: false };
+    expect(await paths("**/.*", all)).toContain("files/.env");
+    expect((await paths("**", all)).filter((path) => /^\.(nido|git)\//.test(path))).toEqual([]);
+  });
+
+  test("rejects invalid patterns and stops on cancellation", async () => {
+    const input = { path: ".", pattern: "[a" };
+    await expect(runAction(findFilesAction, input, context)).rejects.toThrow(PathPatternError);
+    const signal = AbortSignal.abort();
+    const canceled = runAction(
+      findFilesAction,
+      { path: ".", pattern: "*" },
+      { ...context, signal },
+    );
+    expect(await canceled).toEqual({ files: [], unreadableFolders: 0, cutBy: "signal" });
   });
 });

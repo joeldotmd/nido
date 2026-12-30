@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import { unclosedBracket } from "../settings/setting-choices.js";
+import { pathAndAncestors } from "./hidden-rules.js";
 
 export type PatternProblem =
   | "empty"
@@ -81,4 +82,92 @@ export function pathPattern(
     status: "ready",
     matches: (path) => posix.matchesGlob(comparable(wholePath ? path : posix.basename(path)), glob),
   };
+}
+
+export type PathFilterOptions = {
+  include?: readonly string[];
+  /** Exclude matching paths and all descendants of matching folders. */
+  exclude?: readonly string[];
+  caseSensitive: boolean;
+};
+
+export type PathFilter =
+  | { status: "ready"; matches: (path: string) => boolean }
+  | { status: "invalid"; pattern: string; problem: PatternProblem };
+
+export function pathFilter({
+  include = [],
+  exclude = [],
+  caseSensitive,
+}: PathFilterOptions): PathFilter {
+  const included: ((path: string) => boolean)[] = [];
+  const excluded: ((path: string) => boolean)[] = [];
+  for (const [patterns, filters] of [
+    [include, included],
+    [exclude, excluded],
+  ] as const) {
+    for (const pattern of patterns) {
+      const parsed = pathPattern(pattern, { caseSensitive });
+      if (parsed.status === "invalid") return { ...parsed, pattern };
+      filters.push(parsed.matches);
+    }
+  }
+  return {
+    status: "ready",
+    matches: (path) =>
+      (included.length === 0 || included.some((matches) => matches(path))) &&
+      (excluded.length === 0 ||
+        !pathAndAncestors(path.split("/")).some((part) =>
+          excluded.some((matches) => matches(part)),
+        )),
+  };
+}
+
+/** Does the name continue after the closing brace, as in `{.env,.npm}rc`? */
+function goesOnAfterBraces(pattern: string, at: number): boolean {
+  let depth = 1;
+  let end = at;
+  for (; end < pattern.length && depth > 0; end += 1) {
+    if (pattern[end] === "{") depth += 1;
+    else if (pattern[end] === "}") depth -= 1;
+  }
+  return end < pattern.length && !"/,}".includes(pattern.charAt(end));
+}
+
+/** The parts of a pattern that start a file or folder name with a dot, as in `{.github,src}/**`. */
+function dotfileParts(pattern: string): string[] {
+  const parts: string[] = [];
+  /** For each open brace, whether it starts a name. */
+  const braces: boolean[] = [];
+  let startsName = true;
+  let from: { at: number; depth: number } | null = null;
+  for (let at = 0; at <= pattern.length; at += 1) {
+    const character = pattern.charAt(at);
+    const closes = character === "," || character === "}";
+    if (from && (character === "" || character === "/" || closes) && braces.length <= from.depth) {
+      const part = pattern.slice(from.at, at);
+      parts.push(closes && goesOnAfterBraces(pattern, at) ? `${part}*` : part);
+      from = null;
+    }
+    if (character === "." && startsName && !from) from = { at, depth: braces.length };
+    if (character === "{") braces.push(startsName);
+    else if (character === ",") startsName = braces.at(-1) ?? false;
+    else startsName = character === "/";
+    if (character === "}") braces.pop();
+  }
+  return parts.filter((part) => part !== "." && part !== "..");
+}
+
+/**
+ * Tests one name at a time. `.github/**` allows `.github` but leaves dotfiles inside it hidden.
+ */
+export function namedDotfiles(
+  patterns: readonly string[],
+  { caseSensitive }: { caseSensitive: boolean },
+): (name: string) => boolean {
+  const parts = patterns.flatMap(dotfileParts).flatMap((part) => {
+    const parsed = pathPattern(part, { caseSensitive });
+    return parsed.status === "ready" ? [parsed.matches] : [];
+  });
+  return (name) => parts.some((matches) => matches(name));
 }
