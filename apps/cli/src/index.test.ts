@@ -1487,7 +1487,6 @@ describe("@nido/cli", () => {
       [["create", "view"], "create view", "<path>, <name>, and <layout>"],
       [["rename"], "rename", "<page> and <title>"],
       [["convert"], "convert", "<target> and <type>"],
-      [["find"], "find", "<name>"],
       [["copy"], "copy", "<source> and <target>"],
       [["move"], "move", "<source> and <target>"],
     ] as const;
@@ -1500,6 +1499,63 @@ describe("@nido/cli", () => {
       );
       cli.unsetMatchedCommand();
     }
+  });
+
+  it("accepts a name, --text, or both and rejects invalid find arguments", async () => {
+    const calls: unknown[] = [];
+    const errors: string[] = [];
+    const exitCodes: number[] = [];
+    const cli = createCli(
+      testDeps({
+        find: (name) => {
+          calls.push([name]);
+        },
+        findText: (name, text) => {
+          calls.push([name, text]);
+        },
+        printError: (line) => errors.push(line),
+        setExitCode: (code) => exitCodes.push(code),
+      }),
+    );
+    for (const args of [
+      ["cart"],
+      ["--text", "2026"],
+      ["*.ts", "--text", "total(", "--match-case"],
+      ["--regex", "--text=tot.l"],
+      ["--text", ""],
+      [],
+      ["cart", "--regex"],
+      ["cart", "--match-case"],
+      ["--text", "beans", "--text", "peas"],
+      ["--text", "plant", "the", "beans"],
+      ["cart", "--text=plant", "beans", "--regex"],
+      ["--text", "costs", "$5", "today"],
+      ["cart", "extra", "--text", "beans"],
+      ["--text"],
+    ]) {
+      cli.unsetMatchedCommand();
+      cli.parse(["bun", "nido", "find", ...args], { run: false });
+      await cli.runMatchedCommand();
+    }
+    expect(calls).toEqual([
+      ["cart"],
+      [undefined, { text: "2026", regex: false, matchCase: false }],
+      ["*.ts", { text: "total(", regex: false, matchCase: true }],
+      [undefined, { text: "tot.l", regex: true, matchCase: false }],
+      [undefined, { text: "", regex: false, matchCase: false }],
+    ]);
+    expect(errors).toEqual([
+      "Enter a name, or use `--text <text>`.",
+      "Unable to use `--regex` without `--text`.",
+      "Unable to use `--match-case` without `--text`.",
+      "Unable to run `nido find`: use `--text` only once.",
+      'Put the words in quotes: `nido find --text "plant the beans"`.',
+      'Put the words in quotes: `nido find --text "plant beans"`.',
+      'Put the words in quotes: `nido find --text "plant the beans"`.',
+      'Enter one name. Put patterns in quotes: `nido find "*.md"`.',
+      "Unable to run `nido find`: --text needs a value. Run `nido find --help` to see how to use it.",
+    ]);
+    expect(exitCodes).toEqual(errors.map(() => 1));
   });
 
   it("reads by path or by --id, and asks for exactly one of them", async () => {
@@ -1840,6 +1896,16 @@ describe("@nido/cli", () => {
       run: (flag, word) => ["delete", "field", flag, word, "status"],
       seen: (word) => `delete-setting:field:${word}:true`,
     },
+    {
+      flag: "--regex",
+      run: (flag, word) => ["find", "--text", "beans", flag, word],
+      seen: (word) => `find-text:${word}:beans:true:false`,
+    },
+    {
+      flag: "--match-case",
+      run: (flag, word) => ["find", "--text", "beans", flag, word],
+      seen: (word) => `find-text:${word}:beans:false:true`,
+    },
   ];
 
   const flagCli = (calls: string[]) =>
@@ -1850,6 +1916,9 @@ describe("@nido/cli", () => {
         },
         find: (name, _icons, flags) => {
           calls.push(`find:${name}:${JSON.stringify(flags)}`);
+        },
+        findText: (name, { text, regex, matchCase }) => {
+          calls.push(`find-text:${name}:${text}:${regex}:${matchCase}`);
         },
         contentTree: (path, _icons, options, flags) => {
           calls.push(

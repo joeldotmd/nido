@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { z } from "zod";
 import { isValidUuidv7 } from "../../utils/id.js";
 import { RecordedSenderSchema, type ChangeSender } from "../change-sender.js";
-import type { UndoResult, UndoStep } from "../content-contract.js";
+import type { UndoCause, UndoResult, UndoStep } from "../content-contract.js";
 import {
   ChangeRunnerSchema,
   TransferAuthoritySchema,
@@ -191,26 +191,41 @@ export type UndoErrorCode =
   | "refused"
   | "incomplete";
 
+type UndoErrorDetails = {
+  /** For `incomplete`: the undo's ID, to recover it by, and the steps that ran. */
+  partial?: UndoResult | null;
+  /**
+   * A failed move can roll back or stop partway. If it stops partway, some or all of the item may
+   * be at either path. `null` means nothing moved.
+   */
+  moveEnded?: "rolled-back" | "stopped" | null;
+  /**
+   * Copied files that recovery kept because their originals changed or are gone. Paths are
+   * relative to the Nest the undo was moving the item to.
+   */
+  keptPaths?: readonly string[];
+  /** A confirmed cause lets clients explain the failure without parsing the error message. */
+  reason?: UndoCause | null;
+};
+
 /** A refused or failed undo. Its message is the sentence clients show. */
 export class UndoError extends Error {
+  readonly partial: UndoResult | null;
+  readonly moveEnded: "rolled-back" | "stopped" | null;
+  readonly keptPaths: readonly string[];
+  readonly reason: UndoCause | null;
+
   constructor(
     readonly code: UndoErrorCode,
     message: string,
-    /** For `incomplete`: the undo's ID, to recover it by, and the steps that ran. */
-    readonly partial: UndoResult | null = null,
-    /**
-     * A failed move can roll back or stop partway. If it stops partway, some or all of the item may
-     * be at either path. `null` means nothing moved.
-     */
-    readonly moveEnded: "rolled-back" | "stopped" | null = null,
-    /**
-     * Copied files that recovery kept because their originals changed or are gone. Paths are
-     * relative to the Nest the undo was moving the item to.
-     */
-    readonly keptPaths: readonly string[] = [],
+    details: UndoErrorDetails = {},
   ) {
     super(message);
     this.name = "UndoError";
+    this.partial = details.partial ?? null;
+    this.moveEnded = details.moveEnded ?? null;
+    this.keptPaths = details.keptPaths ?? [];
+    this.reason = details.reason ?? null;
   }
 }
 
@@ -231,6 +246,7 @@ export class EarlierUndoInterrupted extends UndoError {
     super(
       "unfinished",
       isDamaged ? undoText.undoDamaged(journalRelativePath(undoId)) : undoText.undoInterrupted(),
+      { reason: "earlier-undo" },
     );
     this.name = "EarlierUndoInterrupted";
   }

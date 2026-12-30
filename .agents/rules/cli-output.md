@@ -33,7 +33,7 @@ The following examples describe terminal output. Keep the command’s existing w
 Color and emphasis communicate meaning rather than decoration:
 
 ```text
-bold            primary heading/object name
+bold            primary heading/object name/text match
 dim             secondary metadata, technical detail, scaffolding
 green           success / ready state
 yellow          warning / truncation / unresolved state
@@ -85,6 +85,7 @@ nido tree [path]
 nido projects
 nido pages
 nido find <name>
+nido find [name] --text <text> [--regex] [--match-case]
 nido read <path>
 nido read --id <id>
 nido history [path]
@@ -110,8 +111,8 @@ Commands target items the same way everywhere:
 - **`--`** ends the options: every word after it is an argument, as typed, even one that starts
   with `-` (`nido read -- -notes.md`). An extra word there is refused like any extra argument.
 
-Filters are value flags. Today that is `--type <kind>` / `-t <kind>` on `list`, `tree` and `find` (see
-List output), and on `trash list` and `trash empty`.
+Filters take values. Use `--type <kind>` / `-t <kind>` on `list`, `tree`, `find`, `trash list`, and
+`trash empty`. On `find`, `--text <text>` also filters files by their contents.
 
 Commands that need the Nido Home, and `nido setup`:
 
@@ -505,15 +506,18 @@ projects
 
 ## Find output
 
-`nido find <name>` searches the whole Nest. Outside a Nest, it searches the current folder
+`nido find` searches the whole Nest. Outside a Nest, it searches the current folder
 and its subfolders, skipping Git-ignored items unless you pass `--no-hide-git-ignored`.
 
 - Only `*` makes the argument a pattern. Quote patterns so the shell passes them as one argument.
   `"*.md"` matches names at any depth. A pattern containing `/` matches the whole path from
   the Nest's top or, outside a Nest, from the current folder. Leave off the leading `/`.
-- Both searches ignore case. Name searches also ignore accents and show exact matches first,
-  then names starting with the search text, then other matches. `explorer.sortOrder` orders each
-  group and the full list of pattern matches.
+- Names and patterns ignore case. Names also ignore accents.
+
+### Find by name or pattern
+
+Without `--text`, a name search shows exact matches first, then names starting with the search
+text, then other matches. `explorer.sortOrder` orders each group and the full list of pattern matches.
 
 Rows show the title for pages in folder form and Markdown files directly inside a Collection.
 For everything else, they show the name. The relative path and type follow.
@@ -534,6 +538,29 @@ For everything else, they show the name. The relative path and type follow.
 - Print pattern errors and both messages below without "Find failed:".
   - Outside a Nest, if `find` can't read the current folder, print "Unable to search this folder: permission denied."
   - If the search starts inside `.git` or `.nido`, print "Unable to search inside `.git` or `.nido`. Choose another folder."
+
+### Find text in files
+
+`nido find --text <text>` searches visible files for literal text, ignoring case. Use `--regex`
+for a regular expression and `--match-case` for a case-sensitive text search. A name, pattern,
+or `--type` limits which files to search. A page in folder form counts as one item. If its name
+matches, search the page's own text. Search nested pages only if their names also match.
+
+- Print files in tree order regardless of `explorer.sortOrder`. Use each file's path as a heading
+  in the path style. Leave a blank line between files.
+- Under each path, print the matching lines with dim line numbers aligned to the right. Keep line
+  numbers in piped output. With color on, bold the matches. For lines over 500 characters, show
+  the part around the match and mark each cut with “…”.
+- Print control characters from file contents as spaces, except for tabs.
+- Stop searching when the output closes, for example when `head` closes the pipe.
+- The search has no overall time limit. Stop after 200 matching lines and say so in a dim note.
+  If nothing matches, print "No matches." Follow the results with dim notes about slow regular
+  expressions, unreadable folders, or the 100,000-entry limit when applicable.
+- After the notes, list unreadable files and files over 2 MB under "Not searched:".
+  Print the heading and count in the warning color. Show up to ten paths with reasons, then
+  count any remaining files. Skip files that aren't text without a note.
+
+See `apps/cli/src/text-search-messages.ts` for the exact text search messages.
 
 ## Tree output
 
@@ -844,7 +871,7 @@ Commands:
   tree [path]                  Show content hierarchy
   projects                     List the current Nest's Projects
   pages                        List the current Nest's pages by folder
-  find <name>                  Find items by name across the current Nest
+  find [name]                  Find by name or pattern, or search for text in files
   inspect [path]               Inspect content details
   read <path>                  Read content
   read --id <id>               Read the item with this ID

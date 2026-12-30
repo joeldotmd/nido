@@ -133,9 +133,11 @@ describe("nido undo", () => {
       printError: (line) => err.push(line),
       undo: async () => {
         throw new UndoError("incomplete", "Unable to finish the undo. The disk is full.", {
-          id: UNDO_ID,
-          undid: "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f71",
-          steps: [{ action: "move", id: UNDO_ID, from: "archive/a.md", to: "inbox/a.md" }],
+          partial: {
+            id: UNDO_ID,
+            undid: "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f71",
+            steps: [{ action: "move", id: UNDO_ID, from: "archive/a.md", to: "inbox/a.md" }],
+          },
         });
       },
     });

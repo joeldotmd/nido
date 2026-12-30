@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import chatsAnswers from "@/demo/chats-answers.json";
 import { demoAnswers } from "@/demo/demo-answers";
+import { stubElementSize } from "@/test/element-size";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { server } from "@/test/msw-server";
 import { firstPage, renderNido } from "@/test/render-nido";
@@ -305,4 +306,79 @@ it("leaves F3 to the main panel when the side panel lacks focus", async () => {
   expect(screen.queryByRole("search")).toBeNull();
   fireEvent.keyDown(message, { key: "F3", code: "F3" });
   expect(await screen.findByRole("search")).toBeInTheDocument();
+});
+
+it("scrolls to a match found before the message is drawn", async () => {
+  stubElementSize();
+  // Make the newest messages fill the view so Chats draws older ones later.
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(10_000);
+  // With these sizes, Find scrolls to the row itself.
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+  const [turn] = recorded.timeline.turns;
+  const turns = Array.from({ length: 40 }, (_, index) => ({ ...turn, id: `turn-${index}` }));
+  const rows = turns.flatMap(({ id }, index) => [
+    {
+      id: `${id}:0`,
+      turnId: id,
+      kind: "message",
+      text: index === 0 ? "Where is the harbor?" : `Question ${index}`,
+      sentAt,
+    },
+    // The footnote bypasses the cache so Chats formats each reply on every draw.
+    {
+      id: `${id}:1`,
+      turnId: id,
+      kind: "reply-text",
+      text: `Answer ${index}[^1]\n\n${"- A **long** list with `code`\n".repeat(15)}`,
+    },
+  ]);
+  const searched = Promise.withResolvers<void>();
+  const drawn = Promise.withResolvers<void>();
+  let olderDrawn: boolean | null = null;
+  server.use(
+    http.get("/v1/nests/:nestId/chats/threads/:id/timeline", async () => {
+      await searched.promise;
+      return HttpResponse.json({ ...recorded.timeline, items: rows.toReversed(), turns });
+    }),
+    http.get("/v1/nests/:nestId/chats/threads/:id/search", async () => {
+      searched.resolve();
+      await drawn.promise;
+      const match = { itemId: "turn-0:0", turnId: "turn-0", place: 0, text: "harbor" };
+      return HttpResponse.json({ total: 1, matches: [{ ...match, start: 0, length: 6 }] });
+    }),
+  );
+  const row = (id: string) => document.querySelector(`[data-row-id="${id}"]`);
+  const watch = new MutationObserver(() => {
+    if (olderDrawn !== null || !row("turn-39:0")) return;
+    olderDrawn = row("turn-0:0") !== null;
+    drawn.resolve();
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  // Keep typing to delay drawing older messages until Find gets the result.
+  let typed = "";
+  const typing = setInterval(() => {
+    const field = document.querySelector("textarea");
+    if (!field) return;
+    typed += "a";
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      field,
+      typed,
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 5);
+  try {
+    renderNido(`/n/Personal-${compactId(demoAnswers.nest.id)}/chats/${chatId}`);
+    await waitFor(
+      () => expect(document.querySelector("[aria-busy=true]")).not.toBeNull(),
+      firstPage,
+    );
+    fireEvent.change(await openFind(), { target: { value: "harbor" } });
+    await screen.findByText("Match 1 of 1", {}, firstPage);
+    expect(olderDrawn).toBe(false);
+    await waitFor(() => expect(row("turn-0:0")).not.toBeNull());
+    expect(scrolled.mock.contexts).toContain(row("turn-0:0"));
+  } finally {
+    clearInterval(typing);
+    watch.disconnect();
+  }
 });

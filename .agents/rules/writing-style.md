@@ -136,21 +136,19 @@ Sources: the Microsoft Writing Style Guide (whole words in a sentence) and Go's 
 
 ## Error Messages
 
-**In the app**, leave out “Unable to …”. Explain what happened in words the reader can use. Beside a field, say how to correct it. “Enter a whole number from 1 to 999.” Include the value when it helps identify the problem, especially when the app generated it. For example, **“CON” is a reserved name on Windows. Try a different title.**
+**In the app**, give only the reason in 2 to 5 words. Use the same words for the same problem everywhere. For example, “Chat not found.” or “Disk full.” If the cause is unknown, say what didn't happen (“Favorite not saved.”) or say “Unknown error.”
 
-A heading can be short. “Page not found” works above an explanation. In a standalone notice, identify the action and item when the reader could otherwise mistake what happened. “You don't have permission to delete `docs/a`.” If the title already identifies the action and item, the next line can simply say “The disk is full.”
+Keep “Unable to connect to the server.” and “Something went wrong.” exactly as written. Otherwise, leave out “Unable to …”.
 
-For file permission errors in the Web app, write “You don't have permission to …” followed by the action and the item when known. Use the same wording for `EACCES` and `EPERM`. Describe what the person can't do in the app. Leave account details to the logs.
+Give each detail the reader needs its own line below the error. Explain how to correct a field and include its limits. Say what finished before the failure. Keep confirmed counts separate from any warning about possible partial loss.
 
-Check which operation returned the error. For `ENOSPC` while writing a file, say “The disk is full.” When registering a folder watch, the same code means “The system has reached its limit on file watches.” For `EDQUOT`, explain the storage limit. For example, **“a” couldn't be uploaded because you've reached your storage limit.**
+Suggest a next step only if it's available, safe, and useful. Check whether retrying could repeat a change. For example, below “Microphone access denied.” write “Allow the microphone for this site in the browser's settings.”
 
-Give a known reason. When the cause is unknown, say which action didn't finish. If the result is uncertain, say so. “Your change may not have been saved.” Never turn a failed check into a claim that something was deleted, that nothing changed, or that another app caused it.
+Check which operation returned the error. For `ENOSPC` while writing a file, say “Disk full.” When registering a folder watch, say “File watch limit reached.” Use the same words for `EACCES` and `EPERM`. Leave account details to the logs.
 
-Say what succeeded before a failure. Distinguish a confirmed count from possible partial loss. “Two items were deleted before the error.” “Some items in this folder may already have been deleted.” Keep these facts even when the reason is missing.
+Never turn a failed check into a claim that something was deleted, that nothing changed, or that another app caused it.
 
-Suggest a next step only if it is available, safe, and useful. Match the action the person chose. Check whether retrying could repeat a change. Don't suggest deleting a Nest or removing an unfamiliar file to fix a blocked action. If a view has gone away, give directions that still work.
-
-Use the error code and details to write the message. Keep the affected item, destination, limit, and any recovery instructions the reader needs. Never split an arbitrary sentence at a colon. If details are missing, keep a safe complete message or use a sentence about the action. Keep raw exceptions, private paths, and parser output out of the app.
+Use the error code and details to write the message. Put the affected item, destination, limit, and any recovery instructions the reader needs on separate lines. Never split an arbitrary sentence at a colon. Keep raw exceptions, private paths, and parser output out of the app.
 
 **In the CLI and logs**, keep the existing wording, including “Unable to …”. For new CLI messages, follow `cli-output.md`. For an ordinary refusal use “Unable to …” once, followed by a specific reason when known. “Unable to read `settings.json`: permission denied.” Keep command-specific formats for previews, warnings, partial results, and recovery instructions. In logs preserve diagnostic detail. A reason passed to another formatter needs no opener of its own.
 

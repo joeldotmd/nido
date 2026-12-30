@@ -154,6 +154,34 @@ describe("floating surfaces over pure black and white", () => {
   }
 });
 
+describe("the glass message box", () => {
+  /**
+   * How dark the blurred reply gets behind the box, measured in Chromium as a fraction
+   * of the text color.
+   */
+  const INK = 0.31;
+
+  for (const [theme, rules] of Object.entries(themes)) {
+    const canvas = token("--canvas", rules);
+    const typed = token("--foreground", rules);
+
+    for (const [name, backdrop] of Object.entries(backdrops)) {
+      it(`keeps a draft at 4.5:1 over ${name} in the ${theme} theme`, () => {
+        const box = over(token("--message-glass-tall", rules), backdrop);
+        expect(contrast(typed, box)).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+
+    for (const fill of ["--message-glass", "--message-glass-tall"]) {
+      it(`keeps the placeholder at 4.5:1 on ${fill} over a reply in the ${theme} theme`, () => {
+        const reply = over({ ...typed, a: INK }, canvas);
+        const box = over(token(fill, rules), reply);
+        expect(contrast(token("--muted-foreground", rules), box)).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  }
+});
+
 /** A color as `#RRGGBB`, ignoring its alpha. */
 function hex({ r, g, b }: Rgba) {
   const byte = (channel: number) =>

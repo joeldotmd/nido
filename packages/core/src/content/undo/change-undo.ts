@@ -1,4 +1,5 @@
 import { basename, dirname, join } from "node:path";
+import { fileErrorCode } from "../../filesystem/file-errors.js";
 import { nodeFileSystem } from "../../filesystem/filesystem.js";
 import type { BlockMoveRecord } from "../block-move/block-move-record.js";
 import {
@@ -8,11 +9,12 @@ import {
   undoBlockMove,
 } from "../block-move/undo-block-move.js";
 import type { ChangeSender } from "../change-sender.js";
+import type { UndoCause } from "../content-contract.js";
 import { moveToTrash } from "../trash.js";
 import { restoreTrashEntry } from "../trash-restore.js";
 import { readTrashEntry, TRASH_RELATIVE_DIR } from "../trash-state.js";
 import { restoreNameTakenText } from "../trash-text.js";
-import { TrashError } from "../trash-types.js";
+import { TrashError, type TrashAuditRecord } from "../trash-types.js";
 import { executeContentTransfer, planContentTransfer } from "../transfer.js";
 import { hashFile } from "../transfer-filesystem.js";
 import { snapshotDigestAt } from "../transfer-snapshot.js";
@@ -20,6 +22,7 @@ import { readPageTitleAndName, retitlePage, type RetitleRecord } from "../page-r
 import { listTransferTransactionIds, transferCanBeUndone } from "../transfer-state.js";
 import type { ContentTransferConflict, TransferAuthority } from "../transfer-types.js";
 import { findChange, type Change, type ChangeKind } from "./change-lookup.js";
+import { locateItem } from "./item-locate.js";
 import { movedBetween, nestRootIn, type UndoNests } from "./undo-nests.js";
 import { undoneBy } from "./undone-changes.js";
 import { undoText } from "./undo-text.js";
@@ -48,21 +51,44 @@ type ChangeUndo<C extends Change> = {
 
 const absolute = (nestRoot: string, path: string) => join(nestRoot, ...path.split("/"));
 
+const changed = (path: string, cause: UndoCause | null = null) =>
+  new UndoError("changed", undoText.changed(path), { reason: cause });
+const notChecked = (path: string) =>
+  new UndoError("changed", undoText.cantCheck(path), { reason: "not-checked" });
+
+/**
+ * Report `item-gone` only when a known ID can’t be found anywhere in the Nest or its trash. A
+ * missing path alone may mean the item moved.
+ */
+async function missingOrUnreadable(nestRoot: string, path: string): Promise<UndoError> {
+  const there = await nodeFileSystem.stat(absolute(nestRoot, path)).catch(() => undefined);
+  if (there !== null) return notChecked(path);
+  return changed(
+    path,
+    (await locateItem(nestRoot, path).catch(() => null)) === "gone" ? "item-gone" : null,
+  );
+}
+
 /** Refuses when what's at `path` isn't what the change left there, by its snapshot digest. */
 async function assertUnchanged(context: UndoContext, path: string, digest: string | null) {
-  if (digest === null) throw new UndoError("changed", undoText.cantCheck(path));
+  if (digest === null) throw notChecked(path);
   const now = await snapshotDigestAt(nodeFileSystem, absolute(context.nestRoot, path));
-  if (now !== digest) throw new UndoError("changed", undoText.changed(path));
+  if (now === null) throw await missingOrUnreadable(context.nestRoot, path);
+  if (now !== digest) throw changed(path);
 }
 
 /** Refuse undo if the recorded hash is missing or the file no longer matches it. */
 async function assertFileUnchanged(context: UndoContext, path: string, sha256: string | null) {
-  if (sha256 === null) throw new UndoError("changed", undoText.cantCheck(path));
+  if (sha256 === null) throw notChecked(path);
   const now = await hashFile(nodeFileSystem, absolute(context.nestRoot, path)).then(
     (hashed) => hashed.sha256,
-    () => null,
+    // A missing file counts as a change. Other read errors leave the comparison unresolved.
+    (error: unknown) => {
+      if (["ENOENT", "ENOTDIR"].includes(fileErrorCode(error) ?? "")) return null;
+      throw notChecked(path);
+    },
   );
-  if (now !== sha256) throw new UndoError("changed", undoText.changed(path));
+  if (now !== sha256) throw changed(path);
 }
 
 /** Refuses when the trash entry, of the item that was at `path`, isn't in the trash any more. */
@@ -71,8 +97,21 @@ async function assertInTrash(context: UndoContext, entryId: string, path: string
   const { item } = await readTrashEntry(nodeFileSystem, trashFolder, entryId).catch(() => ({
     item: null,
   }));
-  if (!item) throw new UndoError("not-in-trash", undoText.notInTrash(path));
+  if (item) return;
+  const ended = await findChange(context.nestRoot, entryId).catch(() => null);
+  throw new UndoError("not-in-trash", undoText.notInTrash(path), {
+    reason: ended?.kind === "trash" ? TRASH_ENDS[ended.record.outcome] : null,
+  });
 }
+
+/** Only report how the item left the trash when the record confirms it. */
+const TRASH_ENDS: Record<TrashAuditRecord["outcome"], UndoCause | null> = {
+  restored: "restored",
+  deleted: "deleted",
+  expired: "item-gone",
+  interrupted: null,
+  "in-trash": null,
+};
 
 /** Refuses when the change is undone already. The pages alone can't always tell for moved blocks. */
 async function assertNotUndone(context: UndoContext, id: string) {
@@ -101,8 +140,9 @@ function nestIdsOf(record: TransferRecord, { nests }: PlanContext) {
 /** Refuse undo if the saved title or folder name has changed since this edit. */
 async function assertTitleUnchanged(context: UndoContext, path: string, record: RetitleRecord) {
   const now = await readPageTitleAndName(context.nestRoot, path).catch(() => null);
-  if (now?.title !== record.after.title || now?.name !== record.after.name) {
-    throw new UndoError("changed", undoText.changed(path));
+  if (!now) throw await missingOrUnreadable(context.nestRoot, path);
+  if (now.title !== record.after.title || now.name !== record.after.name) {
+    throw changed(path);
   }
 }
 
@@ -383,12 +423,24 @@ export function planChange(change: Change, context: PlanContext): Promise<UndoAc
 /** A trash action's refusal keeps its own sentence; anything else is said as an undo's. */
 function refusal(error: unknown): UndoError {
   if (error instanceof UndoError) return error;
-  if (error instanceof TrashError) return new UndoError("refused", error.message);
+  if (error instanceof TrashError) {
+    const taken = error.code === "name-taken" ? "name-taken" : null;
+    return new UndoError("refused", error.message, { reason: taken });
+  }
   return new UndoError(
     "refused",
     undoText.refused(error instanceof Error ? error.message : String(error)),
   );
 }
+
+/**
+ * Map conflicts the client can explain to specific causes. Keep the original reason for other
+ * conflicts.
+ */
+const causeOf = (conflict: ContentTransferConflict | undefined): UndoCause | null => {
+  if (conflict?.code === "target-exists") return "name-taken";
+  return conflict?.code === "target-parent-missing" ? "folder-missing" : null;
+};
 
 /** `toNest` names the destination Nest and is undefined for moves within one Nest. */
 const nameTaken = (path: string, toNest: string | undefined) =>
@@ -427,7 +479,7 @@ export class UndoMoveStopped extends UndoError {
     readonly transferId: string,
     message: string,
   ) {
-    super("unfinished", message, null, "stopped");
+    super("unfinished", message, { moveEnded: "stopped" });
   }
 }
 
@@ -527,7 +579,7 @@ async function move(
   // Check the old folder name before writing the title so a name conflict leaves the page
   // untouched.
   if (retitle && (await nodeFileSystem.stat(absolute(targetRoot, to)))) {
-    throw new UndoError("refused", nameTaken(to, between.toNestName));
+    throw new UndoError("refused", nameTaken(to, between.toNestName), { reason: "name-taken" });
   }
   // Restore the title before moving the folder so the move includes the restored metadata.
   const retitled = retitle
@@ -553,7 +605,9 @@ async function move(
   const [conflict] = plan.conflicts;
   if (conflict) {
     await putBack();
-    throw new UndoError("refused", conflictText(conflict, between.toNestName));
+    throw new UndoError("refused", conflictText(conflict, between.toNestName), {
+      reason: causeOf(conflict),
+    });
   }
   await beforeMove(plan.id).catch(async (error: unknown) => {
     await putBack();
@@ -586,6 +640,7 @@ async function move(
       blocked
         ? conflictText(blocked, between.toNestName)
         : undoText.refused(`\`${from}\` couldn't be moved.`),
+      { reason: causeOf(blocked) },
     );
   }
   if (result.status === "interrupted") {
@@ -593,7 +648,7 @@ async function move(
     // Rolled back, nothing moved. Otherwise it's partway, and recovery finishes it.
     if (result.recovery === "rolled-back") {
       await putBack();
-      throw new UndoError("refused", message, null, "rolled-back");
+      throw new UndoError("refused", message, { moveEnded: "rolled-back" });
     }
     throw new UndoMoveStopped(result.id, message);
   }

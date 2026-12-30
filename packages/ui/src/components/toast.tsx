@@ -145,7 +145,11 @@ function ToastText() {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       {/* A toast's title is a line of text, not a heading. */}
-      <ToastPrimitive.Title render={<p />} data-slot="toast-title" />
+      <ToastPrimitive.Title
+        render={<p />}
+        data-slot="toast-title"
+        className="[&:not(:last-child):not(:has(+_*_[role=progressbar]))]:font-semibold"
+      />
       {/* A div, so it can hold a move's progress bar. */}
       <ToastPrimitive.Description
         render={<div />}

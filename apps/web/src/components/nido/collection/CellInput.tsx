@@ -1,4 +1,5 @@
-import { Popover } from "@nido/ui";
+import type { IconRoleId } from "@nido/core/icon-roles";
+import { Popover, UiIcon } from "@nido/ui";
 import {
   useEffect,
   useId,
@@ -12,6 +13,7 @@ import {
 } from "react";
 import { cn } from "@/lib/utils";
 import { InlineCodeText } from "../InlineCodeText";
+import { Problem } from "../properties/Problem";
 
 const INPUT =
   "ring-ring bg-canvas absolute inset-0 w-full min-w-0 scroll-ml-43 px-2.5 ring-(length:--focus-ring-width) outline-none ring-inset sm:scroll-ml-55";
@@ -25,6 +27,7 @@ export function CellInput({
   value,
   error,
   type = "text",
+  icon,
   busy = false,
   focus = true,
   onChange,
@@ -35,6 +38,8 @@ export function CellInput({
   value: string;
   error: string | null;
   type?: HTMLInputTypeAttribute;
+  /** A property's kind, for its name in a column's header. */
+  icon?: IconRoleId;
   busy?: boolean;
   /** Whether to take focus as it opens; not when a refused save opens it again. */
   focus?: boolean;
@@ -43,7 +48,7 @@ export function CellInput({
    * cleared dates.
    */
   onChange(value: string, unfinished: boolean): void;
-  /** `left` when focus went elsewhere, rather than Enter. `unfinished` as in `onChange`. */
+  /** Set `left` when focus leaves the input and `unfinished` when the date is incomplete. */
   onSend(left: boolean, unfinished: boolean): void;
   onCancel(): void;
 }) {
@@ -70,7 +75,8 @@ export function CellInput({
     "aria-describedby": error === null ? undefined : errorId,
     autoComplete: "off",
     onChange: ({ target }: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => report(target),
-    // The browser doesn't report a change between a partial date and an empty one.
+    // Check validity on keyup. The browser reports an empty value for both partial and cleared
+    // dates, so switching between them may not fire a change event.
     onKeyUp: ({ currentTarget }: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       if (currentTarget.validity.badInput !== unfinished.current) report(currentTarget);
     },
@@ -99,9 +105,22 @@ export function CellInput({
           className={cn(INPUT, "h-full resize-none leading-(--control-height) whitespace-pre")}
         />
       ) : (
-        <input {...props} type={type} className={INPUT} />
+        <input
+          {...props}
+          type={type}
+          className={cn(
+            INPUT,
+            // Keeps "+" in view beside a new column.
+            icon && "text-foreground scroll-mr-11 pl-7.75",
+          )}
+        />
       )}
-      {error === null ? null : <CellProblem id={errorId} anchor={input} message={error} />}
+      {icon ? (
+        <UiIcon icon={icon} size={15} className="absolute top-1/2 left-2.5 -translate-y-1/2" />
+      ) : null}
+      {error === null ? null : (
+        <CellProblem id={errorId} anchor={input} message={error} header={icon !== undefined} />
+      )}
     </>
   );
 }
@@ -114,10 +133,13 @@ function CellProblem({
   id,
   anchor,
   message,
+  header,
 }: {
   id: string;
   anchor: RefObject<HTMLElement | null>;
   message: string;
+  /** In a column's header: as a property's own problem looks, from the column's right edge. */
+  header: boolean;
 }) {
   const focused = useRef(
     document.activeElement instanceof HTMLElement ? document.activeElement : null,
@@ -131,9 +153,14 @@ function CellProblem({
       onClose={() => undefined}
       sideOffset={4}
       initialFocus={focused}
-      className="text-destructive-text border-destructive text-ui-sm rounded-notice max-w-72 border px-2.5 py-1.5"
+      align={header ? "end" : undefined}
+      className={
+        header
+          ? "rounded-chip max-w-72 border-0 bg-transparent p-0 shadow-none"
+          : "text-destructive-text border-destructive text-ui-sm rounded-notice max-w-72 border px-2.5 py-1.5"
+      }
     >
-      <InlineCodeText message={message} />
+      {header ? <Problem message={message} /> : <InlineCodeText message={message} />}
     </Popover>
   );
 }

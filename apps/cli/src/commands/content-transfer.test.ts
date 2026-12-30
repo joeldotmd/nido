@@ -1373,7 +1373,7 @@ describe("nido recover", () => {
       "undo-1",
       recoverDeps(output, {
         recoverUndo: async () => {
-          throw new UndoError("refused", message, null, null, ["box/big/a.md"]);
+          throw new UndoError("refused", message, { keptPaths: ["box/big/a.md"] });
         },
       }),
     );

@@ -10,6 +10,7 @@ import {
   ChatsEngine,
   ChatThreads,
   Dictations,
+  Favorites,
   queuedUploads,
   Uploads,
   SpeechInstalls,
@@ -89,6 +90,7 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     clientInfo,
     programEnv: async (id) => (await agents.find((each) => each.id === id)?.programEnv?.()) ?? null,
   });
+  const favorites = new Favorites(options.stateFolder, (id) => agent(id) !== undefined);
   const speech: SpeechInstalls = new SpeechInstalls({
     ...options.speech,
     stateFolder: options.stateFolder,
@@ -122,7 +124,16 @@ export async function startChatsService(options: ChatsServiceOptions): Promise<C
     server = await listenChatsServer(
       places.socket,
       () => health,
-      (app) => registerChatsRoutes(app, { threads, agents, installs, uploads, speech, dictations }),
+      (app) =>
+        registerChatsRoutes(app, {
+          threads,
+          agents,
+          favorites,
+          installs,
+          uploads,
+          speech,
+          dictations,
+        }),
       { dateHeader: options.dateHeader },
     );
     try {

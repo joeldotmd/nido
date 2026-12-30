@@ -304,6 +304,35 @@
     backdrop-filter: blur(var(--surface-floating-blur));
   }
 
+  /* The message box in a chat. When the glass tokens are `initial`, the box
+     falls back to the normal field fill and shadow. */
+  .nido-message-glass {
+    background: var(--message-glass, var(--field-fill));
+    box-shadow: var(--message-glass-shadow, var(--field-shadow));
+    backdrop-filter: blur(var(--message-glass-blur));
+  }
+
+  .nido-message-glass[data-tall] {
+    background: var(--message-glass-tall, var(--field-fill));
+    backdrop-filter: blur(var(--message-glass-tall-blur));
+  }
+
+  /* Paint the page color over the content to fade it behind the floating footer.
+     use-floating-footer.ts sets the size of the fade. Don't mask the scrolling area.
+     The browser redraws the mask on every frame while scrolling, which made long
+     chats scroll much more slowly. */
+  .nido-footer-fade {
+    background: linear-gradient(
+        to bottom,
+        transparent,
+        color-mix(in srgb, var(--canvas) var(--message-fade-middle), transparent)
+          calc((100% - var(--footer-below, 0px)) / 2),
+        color-mix(in srgb, var(--canvas) var(--message-fade-end), transparent)
+          calc(100% - var(--footer-below, 0px))
+      )
+      var(--message-area);
+  }
+
   .nido-page-title {
     font-family: var(--font-content-family);
     font-size: var(--type-page-title);

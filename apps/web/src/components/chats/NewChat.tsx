@@ -19,6 +19,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useAgentInstallActions, useInstallProgress } from "@/api/agent-installs";
+import { useFavorites } from "@/api/chat-favorites";
 import {
   chatThreadsKey,
   installableAgents,
@@ -153,7 +154,14 @@ export function NewChat({
   const folder =
     chosenFolder ?? (explorerPending ? null : (explorer.data?.folder ?? recent[0] ?? null));
   const agent = chosenAgent ?? firstAgent(agents, threads);
-  const optionsOf = useAgentOptions(agents.filter(agentInstalled).map(({ id }) => id));
+  const favorites = useFavorites();
+  const saved = favorites.favorites === "failed" ? null : favorites.favorites;
+  // Favorites need model names even for agents that aren't installed.
+  const optionsOf = useAgentOptions(
+    agents
+      .filter((each) => agentInstalled(each) || saved?.some(({ agent }) => agent === each.id))
+      .map(({ id }) => id),
+  );
   const options = agent === null ? null : optionsOf(agent);
   // If the saved model is no longer available, let the agent choose both defaults.
   const gone =
@@ -248,6 +256,7 @@ export function NewChat({
     choice: agentReady ? choice : null,
     optionsOf,
     progress,
+    ...favorites,
     onChange: choose,
     onInstall: installs.install,
     onCancel: installs.cancel,

@@ -169,7 +169,7 @@ describe("PageProperties", () => {
     const budget = property("Budget", "number", { kind: "number", number: 900 });
     let sent = await changedElsewhere(budget, LEAVE);
     await userEvent.keyboard("{Enter}");
-    expect(await screen.findByText("Budget was changed elsewhere.")).toBeVisible();
+    expect(await screen.findByText("“Budget” was changed elsewhere.")).toBeVisible();
     expect(sent).toEqual([]);
     await userEvent.keyboard("{Escape}");
 
@@ -177,7 +177,7 @@ describe("PageProperties", () => {
     const leave = property("Leave", "date", { kind: "date", date: "2027-04-02" });
     sent = await changedElsewhere(budget, leave);
     await userEvent.click(await screen.findByRole("button", { name: "Clear" }));
-    expect(await screen.findByText("Leave was changed elsewhere.")).toBeVisible();
+    expect(await screen.findByText("“Leave” was changed elsewhere.")).toBeVisible();
     expect(sent).toEqual([]);
     expect(await value("Leave: Apr 2, 2027")).toBeVisible();
   });
@@ -371,7 +371,7 @@ describe("PageProperties", () => {
     await waitFor(() => expect(name).toHaveFocus());
     await userEvent.keyboard("Budget{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This page already has a property named Budget.",
+      "This page already has a property named “Budget”.",
     );
     await userEvent.clear(name);
     await userEvent.type(name, "Nights{Enter}");
@@ -481,7 +481,7 @@ describe("PageProperties", () => {
     await userEvent.type(name, "Cost{Enter}");
     await waitFor(() => expect(labels()).toEqual(["Cost"]));
     menu = within(await openMenu("Cost"));
-    await userEvent.click(menu.getByRole("menuitem", { name: "Type" }));
+    await userEvent.click(menu.getByRole("menuitem", { name: /^Type /u }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Text" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent).toMatchObject([
@@ -500,7 +500,7 @@ describe("PageProperties", () => {
     const sent = await show([BUDGET], { shared: ["Budget"] });
     const asked = pageIsAt("errands");
     const menu = within(await openMenu("Budget"));
-    await userEvent.click(menu.getByRole("menuitem", { name: "Type" }));
+    await userEvent.click(menu.getByRole("menuitem", { name: /^Type /u }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Text" }));
     await waitFor(() =>
       expect(sent).toMatchObject([
@@ -508,6 +508,40 @@ describe("PageProperties", () => {
       ]),
     );
     expect(asked).toEqual([{ path: "tasks", seen: "demo.0" }]);
+  });
+
+  it("opens a property's menu with a click, and says its type", async () => {
+    await show([BUDGET]);
+    const label = screen.getByRole("button", { name: "Budget" });
+    await userEvent.click(label);
+    const menu = within(await screen.findByRole("menu", { name: "Budget" }));
+    expect(menu.getByRole("menuitem", { name: "Type Number" })).toBeVisible();
+    // A click on the name of an open menu closes it.
+    await userEvent.click(label);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await userEvent.click(label);
+    expect(await screen.findByRole("menu", { name: "Budget" })).toBeVisible();
+  });
+
+  it("opens a property's menu with Enter after a press on its name that wasn't a click", async () => {
+    await show([BUDGET]);
+    const name = screen.getByRole("button", { name: "Budget" });
+    await userEvent.click(name);
+    await screen.findByRole("menu", { name: "Budget" });
+    await userEvent.pointer({ keys: "[MouseRight]", target: name });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    name.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("menu", { name: "Budget" })).toBeVisible();
+  });
+
+  it("opens a property's panel with a tap on a phone", async () => {
+    phone = true;
+    await show([BUDGET]);
+    await userEvent.click(screen.getByRole("button", { name: "Budget" }));
+    const panel = within(await screen.findByRole("dialog", { name: "Budget" }));
+    expect(panel.getByRole("button", { name: "Type Number" })).toBeVisible();
   });
 
   it("asks before it deletes a Collection's property from every page", async () => {
@@ -584,6 +618,27 @@ describe("PageProperties", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("2 pages in “Tasks” are read-only.");
   });
 
+  it("says once that a deletion may not have been saved when the server fails", async () => {
+    await show([BUDGET], { shared: ["Budget"] });
+    server.use(
+      http.post("*/v1/nests/:nestId/items/collection/change", () =>
+        HttpResponse.json({}, { status: 500 }),
+      ),
+    );
+    await userEvent.click(
+      within(await openMenu("Budget")).getByRole("menuitem", { name: "Delete property" }),
+    );
+    await userEvent.click(
+      within(await screen.findByRole("dialog", { name: "Delete property" })).getByRole("button", {
+        name: "Delete property",
+      }),
+    );
+    expect(
+      await screen.findByText("The change to “Budget” may not have been saved."),
+    ).toBeVisible();
+    expect(screen.queryByText(/wasn't saved|try again/iu)).toBeNull();
+  });
+
   it.each([
     [["a"], "one page"],
     [["a", "b"], "2 pages"],
@@ -602,7 +657,9 @@ describe("PageProperties", () => {
         }),
       ),
     );
-    await userEvent.click(within(await openMenu("Budget")).getByRole("menuitem", { name: "Type" }));
+    await userEvent.click(
+      within(await openMenu("Budget")).getByRole("menuitem", { name: /^Type /u }),
+    );
     await userEvent.click(await screen.findByRole("menuitem", { name: "Text" }));
     expect(
       await screen.findByText(`The change to “Budget” wasn't saved on ${pages}.`),
@@ -670,7 +727,7 @@ describe("PageProperties", () => {
       target: screen.getByRole("button", { name: "Budget" }),
     });
     const panel = within(await screen.findByRole("dialog", { name: "Budget" }));
-    await userEvent.click(panel.getByRole("button", { name: "Type" }));
+    await userEvent.click(panel.getByRole("button", { name: "Type Number" }));
     await userEvent.click(panel.getByRole("button", { name: "Text" }));
     await waitFor(() => expect(sent).toMatchObject([{ body: { change: { type: "text" } } }]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -13,7 +13,7 @@ import {
   type UndoRecord,
 } from "./undo-types.js";
 
-async function jsonFilesIn(nestRoot: string, relativeDir: string): Promise<unknown[]> {
+export async function jsonFilesIn(nestRoot: string, relativeDir: string): Promise<unknown[]> {
   const folder = join(nestRoot, ...relativeDir.split("/"));
   const names = await readdir(folder).catch(() => []);
   return Promise.all(

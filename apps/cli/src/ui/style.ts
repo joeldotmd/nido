@@ -113,6 +113,11 @@ export function command(value: string): string {
   return colors.cyan(value);
 }
 
+/** The part of a line that a text search matched. */
+export function match(value: string): string {
+  return colors.bold(value);
+}
+
 /** A path inside a sentence or a labeled field. Listings and trees keep theirs plain. */
 export function path(value: string): string {
   return colors.cyan(value);

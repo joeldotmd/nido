@@ -13,6 +13,7 @@ import {
   TASKS,
   text,
 } from "../../../../.storybook/demo-collection";
+import { pageLookup } from "../../../../.storybook/demo-properties";
 import { withWorkspace } from "../../../../.storybook/story-router";
 import { StoryScroll } from "../../../../.storybook/story-scroll";
 import { CollectionTable } from "./CollectionTable";
@@ -32,7 +33,14 @@ const meta = {
     },
   },
   decorators: [withWorkspace],
-  args: { id: null, path: "tasks", run: runOf(TASKS), scrollRef: { current: null } },
+  args: {
+    id: null,
+    path: "tasks",
+    title: "Tasks",
+    writable: true,
+    run: runOf(TASKS),
+    scrollRef: { current: null },
+  },
   render: (args) => (
     <StoryScroll>
       {(scrollRef) => (
@@ -58,6 +66,7 @@ export const Default: Story = {
       "Tags",
       "Due",
       "Notes",
+      "",
     ]);
     await expect(canvas.getByRole("button", { name: "Due: Jan 9, 2027" })).toBeVisible();
   },
@@ -108,6 +117,73 @@ export const Empty: Story = {
   args: { run: runOf([]) },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText("No items in this view")).toBeVisible();
+  },
+};
+
+const FEWER = runOf(TASKS);
+const SOME_HIDDEN = { ...FEWER, view: { ...FEWER.view, show: ["Status", "Area", "Due"] } };
+const TITLES = { ...FEWER, view: { ...FEWER.view, show: [] } };
+
+/** Add property's menu: the properties the view hides, then the types for a new one. */
+export const AddPropertyMenu: Story = {
+  args: { run: SOME_HIDDEN },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole("button", { name: "Add property" }),
+    );
+    const menu = within(document.body);
+    await waitFor(() => expect(menu.getByText("Hidden", { ignore: ".sr-only" })).toBeVisible());
+    await expect(menu.getByText("Several choices")).toBeVisible();
+  },
+};
+
+/** After a type is picked: a new last column, its name ready to type. */
+export const NamingAColumn: Story = {
+  args: { run: SOME_HIDDEN },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Add property" }));
+    await userEvent.click(await within(document.body).findByText("Number"));
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Property name" }), "Fee");
+    await expect(canvas.getByRole("textbox", { name: "Property name" })).toHaveFocus();
+  },
+};
+
+/** A new column whose name is taken: it stays to be changed, with why under it. */
+export const ColumnNameTaken: Story = {
+  args: { run: SOME_HIDDEN },
+  parameters: {
+    demoHandlers: [
+      pageLookup,
+      http.get("*/v1/nests/:nestId/items/fields", () =>
+        HttpResponse.json({ revision: "r1", fields: [], collection: null, issues: [], cut: false }),
+      ),
+      http.post("*/v1/nests/:nestId/items/collection/change", () =>
+        HttpResponse.json({ status: "refused", reason: "name-taken" }, { status: 409 }),
+      ),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Add property" }));
+    await userEvent.click(await within(document.body).findByText("Number"));
+    await userEvent.type(
+      await canvas.findByRole("textbox", { name: "Property name" }),
+      "Due{Enter}",
+    );
+    const problem = await within(document.body).findByRole("alert");
+    await expect(problem).toHaveTextContent("“Tasks” already has a property named “Due”.");
+    await waitFor(() => expect(problem).toBeVisible());
+  },
+};
+
+/** Only titles, as a new Collection has: the table is as wide as they need. */
+export const OnlyTitles: Story = {
+  args: { run: TITLES },
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement).findByRole("button", { name: "Add property" }),
+    ).toBeVisible();
   },
 };
 

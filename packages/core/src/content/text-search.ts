@@ -128,16 +128,21 @@ function checkLimits(options: TextSearchOptions): void {
   }
 }
 
-function queryProblem({ text, regex, caseSensitive = false }: TextQuery) {
-  if (text === "") return { problem: "empty" as const };
+/** Callers can reject an invalid query before listing files. */
+export function textQueryProblem({
+  text,
+  regex,
+  caseSensitive = false,
+}: TextQuery): { problem: TextQueryProblem; detail?: string } | null {
+  if (text === "") return { problem: "empty" };
   // Matches can't span lines.
-  if (/[\r\n]/u.test(text)) return { problem: "line-break" as const };
+  if (/[\r\n]/u.test(text)) return { problem: "line-break" };
   if (!regex) return null;
   const expression = expressionMatcher(text, caseSensitive);
   if (expression.status === "invalid") {
     return { problem: expression.problem, detail: expression.detail };
   }
-  return needsLineBreak(text) ? { problem: "line-break" as const } : null;
+  return needsLineBreak(text) ? { problem: "line-break" } : null;
 }
 
 function pathFilter({
@@ -226,7 +231,7 @@ export function searchText(
   options: TextSearchOptions = {},
 ): TextSearch {
   checkLimits(options);
-  const invalid = queryProblem(query);
+  const invalid = textQueryProblem(query);
   if (invalid) return { status: "invalid-text", ...invalid };
   const filter = pathFilter(options);
   if (filter.status === "invalid-pattern") return filter;

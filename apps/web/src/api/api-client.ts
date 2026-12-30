@@ -174,7 +174,7 @@ export const KEEPALIVE_LIMIT = 64 * 1024;
  * it.
  */
 export function apiSend<T>(
-  method: "POST" | "PATCH" | "DELETE",
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body: object,
   guard: Guard<T>,

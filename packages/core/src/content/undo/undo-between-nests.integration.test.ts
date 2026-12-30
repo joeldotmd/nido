@@ -7,6 +7,7 @@ import { createId } from "../../utils/id.js";
 import { refreshNestCatalog } from "../catalog.js";
 import { loadIdentityRecords, saveItemIdentityRecord } from "../item-identity-records.js";
 import { auditRelativePath } from "../transfer-state.js";
+import { TRASH_RELATIVE_DIR } from "../trash-state.js";
 import {
   executeContentTransfer,
   listUnfinishedTransfers,
@@ -15,7 +16,14 @@ import {
 } from "../transfer.js";
 import type { ContentTransferIfTaken } from "../transfer-types.js";
 import { UNDO_RECORDS_RELATIVE_DIR } from "./change-lookup.js";
-import { listUnfinishedUndos, readPathsUndoChanges, recoverUndo, undoChange } from "./undo.js";
+import {
+  listUnfinishedUndos,
+  readPathsUndoChanges,
+  readUndoEnd,
+  readUndoPlaces,
+  recoverUndo,
+  undoChange,
+} from "./undo.js";
 import { UNDO_TRANSACTIONS_RELATIVE_DIR, UndoError, type UndoResult } from "./undo-types.js";
 import { undoneBy } from "./undone-changes.js";
 
@@ -272,10 +280,30 @@ describe("undoing a move between Nests", () => {
     expect(redone.steps).toMatchObject([{ fromNestName: "New Personal", toNestName: "New Work" }]);
   });
 
+  test("doesn't report an item as gone, or at its old path, after it went to the other Nest", async () => {
+    const plan = await planContentTransfer("move", personal, "plans/Roadmap", personal, "Plan");
+    const approval = { confirmed: true, planId: plan.id, authority: "local-cli" } as const;
+    expect((await executeContentTransfer(plan, approval)).status).toBe("complete");
+    await moveToWork("Q1 roadmap", undefined, "Plan");
+    await saveItemIdentityRecord(personal, {
+      schema: "nido.item-identity.v1",
+      id: createId(),
+      kind: "container",
+      path: "Plan",
+      status: "active",
+    });
+    await mkdir(join(personal, TRASH_RELATIVE_DIR), { recursive: true });
+
+    expect(await refusal(undo(personal, plan.id))).toMatchObject({ code: "changed", reason: null });
+    await write(personal, "plans/Roadmap/page.md", "# Another roadmap\n");
+    expect(await readUndoPlaces(personal, createId(), plan.id)).toEqual({ item: null });
+  });
+
   test.each(["Personal", "Work"])("refuses from %s, changing nothing", async (from) => {
     const id = await moveToWork();
     await write(personal, "plans/Roadmap", "taken\n");
     const taken = await refusal(undo(nestOf(from), id));
+    expect(taken.reason).toBe("name-taken");
     expect(taken.message).toBe("Unable to undo: `plans/Roadmap` already exists in `Personal`.");
     expect(await text(personal, "plans/Roadmap")).toBe("taken\n");
     await rm(join(personal, "plans/Roadmap"));
@@ -429,6 +457,11 @@ describe("recovering an undo between Nests", () => {
     async (first) => {
       const changeId = await moveToWork();
       const id = await killedUndo(nestOf(first), changeId, "copyFileExclusive");
+      // A place can't say which Nest it's in, so both Nests answer that they don't know.
+      expect(await readUndoPlaces(nestOf(first), id, changeId)).toEqual({ item: null });
+      for (const nest of [personal, work]) {
+        expect(await readUndoPlaces(nest, createId(), changeId)).toBeNull();
+      }
       await rm(join(personal, "plans/Roadmap"), { recursive: true });
 
       for (const nest of [personal, work]) {
@@ -480,7 +513,9 @@ describe("recovering an undo between Nests", () => {
       undoId: id,
       nestRoot: personal,
       isDamaged: true,
+      reason: "earlier-undo",
     };
+    expect(await readUndoEnd(personal, id)).toEqual({ stopped: null });
     for (const [nest, changed] of [
       [work, changeId],
       [personal, changeId],

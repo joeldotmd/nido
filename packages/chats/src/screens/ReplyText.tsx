@@ -3,6 +3,7 @@ import { createElement, memo, type ComponentProps } from "react";
 import { defaultRehypePlugins, Streamdown, type Components, type ControlsConfig } from "streamdown";
 import { codeBlock } from "./CodeBlock";
 import { codeColors, streamingCodeColors } from "./code-colors";
+import { canKeep, keepingTrees, keptBlocks, keptRemarkPlugins } from "./kept-replies";
 
 /**
  * Offer Copy for code and tables only when the clipboard is available. Browsers can withhold it on
@@ -135,6 +136,13 @@ const { harden, ...beforeHarden } = defaultRehypePlugins;
 // A newer streamdown that renames the step would otherwise drop the address checks unnoticed.
 if (harden === undefined) throw new Error("streamdown no longer names its rehype-harden step.");
 const rehypePlugins = [...Object.values(beforeHarden), externalImagesAsLinks, harden];
+/** Reuse block boundaries and formatted HTML trees for finished replies. */
+const keeping = {
+  remarkPlugins: keptRemarkPlugins,
+  rehypePlugins: keepingTrees(rehypePlugins),
+  parseMarkdownIntoBlocksFn: keptBlocks,
+};
+const notKeeping = { rehypePlugins };
 
 const plainComponents: Components = Object.fromEntries(plainTags.map((tag) => [tag, plain(tag)]));
 // A long code block shows its first lines until it's opened; its Copy follows the same rule as
@@ -157,6 +165,7 @@ const streamingPlugins = { code: streamingCodeColors };
  * to left; code stays left to right. Links open in a new tab. Only images from Nido's own address
  * show; any other becomes a link. While the reply is still coming in (`streaming`), a growing code
  * block only has its new tail colored again; when it ends, every block is colored from scratch.
+ * See `kept-replies.ts` for which finished replies can reuse their formatting.
  */
 export const ReplyText = memo(function ReplyText({
   text,
@@ -172,7 +181,7 @@ export const ReplyText = memo(function ReplyText({
         controls={canCopy ? withCopy : withoutCopy}
         icons={icons}
         components={canCopy ? componentsWithCopy : componentsWithoutCopy}
-        rehypePlugins={rehypePlugins}
+        {...(streaming || !canKeep(text) ? notKeeping : keeping)}
         plugins={streaming ? streamingPlugins : plugins}
         linkSafety={linkSafety}
         lineNumbers={false}

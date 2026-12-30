@@ -138,8 +138,12 @@ export function CollectionMode({
                   >
                     {answer ? (
                       <CollectionTable
+                        // A new column being named is this view's.
+                        key={answer.view.name}
                         id={item.id}
                         path={item.path}
+                        title={item.title ?? item.name}
+                        writable={page.data?.writable === true}
                         run={answer}
                         scrollRef={scrollRef}
                       />

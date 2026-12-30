@@ -8,6 +8,7 @@ import {
   useUnfinishedTransfers,
   type ListedTransfer,
 } from "@/api/transfer-queries";
+import { useUndoMoves } from "@/api/undo-queries";
 import { toast } from "@nido/ui";
 import { InlineCodeText } from "../InlineCodeText";
 import { useWorkspace } from "../workspace-context";
@@ -92,7 +93,10 @@ export const unreadableToastOptions = (record: UnfinishedTransfers["unreadable"]
   timeout: 0,
 });
 
-/** The IDs of the moves this page already follows, such as a rename it runs. */
+/**
+ * The IDs of the moves this page already follows, such as a rename it runs or a move that’s part of
+ * an undo.
+ */
 function useFollowedMoves(nestId: string): ReadonlySet<string> {
   const cache = useQueryClient().getQueryCache();
   const followed = useSyncExternalStore(
@@ -108,7 +112,11 @@ function useFollowedMoves(nestId: string): ReadonlySet<string> {
         .sort()
         .join("\n"),
   );
-  return useMemo(() => new Set(followed.split("\n").filter(Boolean)), [followed]);
+  const undoing = useUndoMoves(nestId);
+  return useMemo(
+    () => new Set(`${followed}\n${undoing}`.split("\n").filter(Boolean)),
+    [followed, undoing],
+  );
 }
 
 /**

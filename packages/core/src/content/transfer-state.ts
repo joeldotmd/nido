@@ -59,8 +59,10 @@ export async function listTransferTransactionIds(
   );
 }
 
+export const TRANSFER_RECORDS_RELATIVE_DIR = posix.join(".nido", "audit", "transfers");
+
 export function auditRelativePath(id: string): string {
-  return posix.join(".nido", "audit", "transfers", `${id}.json`);
+  return posix.join(TRANSFER_RECORDS_RELATIVE_DIR, `${id}.json`);
 }
 
 function tempRelativePath(relativeFilePath: string): string {

@@ -33,7 +33,9 @@ import {
   readUndoHistory,
   unfinishedUndoOf,
 } from "./undone-changes.js";
+import { findUndoPlaces } from "./undo-places.js";
 import { undoText } from "./undo-text.js";
+import type { UndoPlaces } from "../content-contract.js";
 import {
   EarlierUndoInterrupted,
   journalRelativePath,
@@ -171,7 +173,7 @@ async function runJournal(
         : new UndoError("refused", undoText.refused(message));
     }
     await saveJournal().catch(() => undefined);
-    throw new UndoError("incomplete", undoText.incomplete(message), partial());
+    throw new UndoError("incomplete", undoText.incomplete(message), { partial: partial() });
   }
   const record: UndoRecord = {
     schema: "nido.undo-audit.v1",
@@ -197,7 +199,7 @@ async function runJournal(
     // All steps finished. Keep the journal so recovery can save the record needed to redo the
     // change.
     const message = error instanceof Error ? error.message : String(error);
-    throw new UndoError("incomplete", undoText.incomplete(message), partial());
+    throw new UndoError("incomplete", undoText.incomplete(message), { partial: partial() });
   }
   return partial();
 }
@@ -271,6 +273,45 @@ export async function undoChange(
   } finally {
     await unlock();
   }
+}
+
+/**
+ * Read the completed undo or the steps saved in an unfinished journal. `stopped` is `null` if the
+ * journal can’t be read. Return `null` if neither exists. That alone can’t tell the caller whether
+ * the request arrived.
+ */
+export async function readUndoEnd(
+  nestRoot: string,
+  id: string,
+): Promise<{ complete: UndoResult } | { stopped: UndoResult | null } | null> {
+  // Read the journal first so the completion record takes precedence if the undo finishes between
+  // reads.
+  const journal = await readJournal(nestRoot, id).catch(() => "unreadable" as const);
+  const complete = await readUndoResult(nestRoot, id);
+  if (complete) return { complete };
+  if (journal === "unreadable") return { stopped: null };
+  return journal && { stopped: { id, undid: journal.undoes, steps: journal.done } };
+}
+
+/**
+ * Look up the item without changing any files. If there’s no undo journal, use the original change
+ * to work out where to look. Return `null` for a change this Nest can’t plan an undo for by itself,
+ * such as a move between Nests.
+ */
+export async function readUndoPlaces(
+  nestRoot: string,
+  id: string,
+  changeId: string,
+): Promise<UndoPlaces | null> {
+  const journal = await readJournal(nestRoot, id);
+  if (journal) return findUndoPlaces(nestRoot, journal);
+  const change = await findChange(nestRoot, changeId);
+  if (!change || change.kind === "moved-out") return null;
+  const actions = await planChange(change, { nestRoot, nests: null }).catch((error: unknown) => {
+    if (error instanceof UndoError) return null;
+    throw error;
+  });
+  return actions && findUndoPlaces(nestRoot, { actions, done: [], pendingTransferId: null });
 }
 
 /**
@@ -425,8 +466,8 @@ async function recoverJournal(
     if (action?.action === "move") await putTitleBack(context, action, pending);
     return await runJournal(journal, context, true, options).catch((error: unknown) => {
       if (!(error instanceof UndoError)) throw error;
-      const { code, message, partial, moveEnded } = error;
-      throw new UndoError(code, message, partial, moveEnded, keptPaths);
+      const { code, message, partial, moveEnded, reason } = error;
+      throw new UndoError(code, message, { partial, moveEnded, keptPaths, reason });
     });
   } finally {
     await releaseUndo(nestRoot, id);
@@ -453,14 +494,14 @@ async function finishMove(
   if (!(await hasTransferStarted(nestRoot, transferId))) return notMoved;
   const result = await recoverContentTransfer(nestRoot, transferId).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    throw new UndoError("incomplete", undoText.incomplete(message), partial);
+    throw new UndoError("incomplete", undoText.incomplete(message), { partial });
   });
   if (result.status === "complete") return { moved: true, keptPaths: [] };
   if (result.status === "interrupted" && result.recovery === "rolled-back") {
     return { moved: false, keptPaths: result.keptPaths ?? [] };
   }
   const message = result.status === "interrupted" ? result.message : "the move is blocked.";
-  throw new UndoError("incomplete", undoText.incomplete(message), partial);
+  throw new UndoError("incomplete", undoText.incomplete(message), { partial });
 }
 
 /**

@@ -108,6 +108,11 @@ export {
   type ReadLinesOptions,
 } from "./line-read.js";
 export type { ExpressionProblem } from "./expression-match.js";
+export {
+  searchItemText,
+  type ItemTextSearch,
+  type ItemTextSearchOptions,
+} from "./item-text-search.js";
 export type { FoundLine, MatchRange } from "./matching-lines.js";
 export {
   searchText,
@@ -150,7 +155,8 @@ export { findUploadClashes } from "./upload-clashes.js";
 export {
   listUnfinishedUndos,
   readPathsUndoChanges,
-  readUndoResult,
+  readUndoEnd,
+  readUndoPlaces,
   recoverUndo,
   undoChange,
 } from "./undo/undo.js";
@@ -368,6 +374,7 @@ export type {
   TextRead,
   TrashListItem,
   UndoAnswer,
+  UndoPlaces,
   UndoBody,
   UndoStarted,
   UploadChoice,

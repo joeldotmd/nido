@@ -115,6 +115,7 @@ export function PropertyValue({
     return (
       <CheckboxCell
         label={name}
+        itemTitle={page.title}
         checked={value.kind === "checkbox" && value.checked}
         className={cn(LAYOUT, LIT)}
         startFocused={startOpen}
