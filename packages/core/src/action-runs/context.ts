@@ -4,6 +4,7 @@ import type { HiddenRules } from "../content/hidden-rules.js";
 import type { PageFolders } from "../content/page-folders.js";
 import type { PageHeadCache } from "../content/page-head-cache.js";
 import type { PageNaming } from "../content/page-names.js";
+import type { FoundFile } from "../content/text-search.js";
 import type { ContentTreeEvent } from "../content/types.js";
 import type { TrashRetention } from "../settings/setting-choices.js";
 
@@ -33,6 +34,10 @@ export type ActionContext = {
   keptLists?: KeptLists;
   /** Receives each entry as `tree` finds it, then the summary. */
   onTreeEvent?: (event: ContentTreeEvent) => void;
+  /** Receives each file as `search text` finds it. */
+  onFoundFile?: (file: FoundFile) => void;
+  /** When aborted, `search text` returns partial results. */
+  signal?: AbortSignal;
 };
 
 export type NestActionContext = ActionContext & { nestRoot: string };

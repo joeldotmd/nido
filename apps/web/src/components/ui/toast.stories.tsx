@@ -373,6 +373,8 @@ export const ErrorToast: Story = {
     );
     await expectCloseInCorner(shown);
     await expect(shown.querySelector("svg")).not.toBeNull();
+    const title = within(shown).getByText("“Trip plan” couldn’t be saved");
+    await expect(getComputedStyle(title).fontWeight).toBe("600");
   },
 };
 export const ErrorToastDark: Story = { ...ErrorToast, globals: { theme: "dark" } };
@@ -386,7 +388,9 @@ export const DoneToast: Story = {
   play: async () => {
     toast.add({ id: "done", title: "iPhone added", type: "done", timeout: 0 });
     const shown = await within(document.body).findByRole("dialog");
-    await expect(within(shown).getByText("iPhone added")).toBeVisible();
+    const title = within(shown).getByText("iPhone added");
+    await expect(title).toBeVisible();
+    await expect(getComputedStyle(title).fontWeight).toBe("400");
     await expectCloseInCorner(shown);
     await expect(shown.querySelector("svg")).not.toBeNull();
   },

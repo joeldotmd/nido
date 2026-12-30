@@ -7,7 +7,12 @@ import type {
 } from "@nido/core/fields-contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
-import { MOST_REQUESTS, pageFieldsQuery, useSavePageField } from "@/api/page-field-queries";
+import {
+  isUnexplained,
+  MOST_REQUESTS,
+  pageFieldsQuery,
+  useSavePageField,
+} from "@/api/page-field-queries";
 import { fetchNow, whereNow } from "@/api/read-again";
 import type { SeenPath } from "@/api/readings";
 import { useSavePageTitle } from "@/api/title-queries";
@@ -15,14 +20,18 @@ import { titleError } from "../title-sentences";
 import { useWorkspace } from "../workspace-context";
 import { typedText } from "./field-text";
 import { usePageTurns, type PagePlace } from "./use-page-turns";
-import { fieldAnswerProblem, fieldRequestProblem } from "./field-sentences";
+import { failedSave, fieldAnswerProblem } from "./field-sentences";
 
 /**
  * On failure, `problem` is the message to show, or null if another notice reports the error. Set
- * `changedElsewhere` only when the saved value differs from the one the edit started with.
+ * `changedElsewhere` only when the saved value differs from the one the edit started with, and
+ * `mayBeSaved` when the change was sent but its result is unknown.
  */
 export type SaveResult =
-  { saved: true } | { saved: false; problem: string | null; changedElsewhere?: boolean };
+  | { saved: true }
+  | { saved: false; problem: string | null; changedElsewhere?: boolean; mayBeSaved?: boolean };
+
+const TITLE_MAYBE_NOT_SAVED = "The new title may not have been saved.";
 
 /** Format the value as `typedText` will when the page is read again. */
 function savedText(type: FieldType | null, value: FrontmatterValue | null): string {
@@ -49,7 +58,11 @@ export function useItemSaves(page: PagePlace) {
   const saveTitle = (title: string): Promise<SaveResult> =>
     inTurn(({ path, seen }) => sendTitle({ path, seen, title })).then(
       () => ({ saved: true }),
-      (error: unknown) => ({ saved: false, problem: titleError(error, "cell") }),
+      (error: unknown) => ({
+        saved: false,
+        problem: isUnexplained(error) ? TITLE_MAYBE_NOT_SAVED : titleError(error, "cell"),
+        mayBeSaved: isUnexplained(error),
+      }),
     );
 
   /**
@@ -86,7 +99,7 @@ export function useItemSaves(page: PagePlace) {
       savedHere.current.set(name, savedText(type, value));
       return { saved: true };
     } catch (error) {
-      return { saved: false, problem: fieldRequestProblem(error, name) };
+      return failedSave(error, name);
     }
   };
 

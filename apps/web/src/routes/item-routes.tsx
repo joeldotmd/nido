@@ -269,6 +269,10 @@ function useMoveToast(id: string, path: string | undefined, nestName: string) {
           <FolderPath path={parentPath(path)} nestName={nestName} />
         </>
       ),
+      // Clear the previous move’s Undo button when reusing its toast.
+      description: undefined,
+      timeout: undefined,
+      actionProps: undefined,
     });
   }, [id, path, nestName, moves]);
 }

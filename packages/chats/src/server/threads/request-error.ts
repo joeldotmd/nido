@@ -8,6 +8,7 @@ export type ChatsRequestErrorCode =
   | "retry-not-offered"
   | "message-not-waiting"
   | "agent-not-found"
+  | "favorites-full"
   | "model-not-offered"
   | "mode-not-offered"
   | "mode-not-allowed"

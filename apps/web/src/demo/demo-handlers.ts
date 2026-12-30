@@ -1,6 +1,8 @@
+import { sameChoice } from "@nido/chats/client";
 import { demoDevicesHandlers } from "./demo-devices";
 import type { ApiErrorBody, PageSaveAnswer } from "@nido/core/content-contract";
 import {
+  ChangeFavoriteBodySchema,
   ChangeThreadBodySchema,
   attachmentKind,
   AttachmentUploadQuerySchema,
@@ -10,6 +12,8 @@ import {
   type Attachment,
   type ChatsEvent,
   type NewThreadBody,
+  type FavoritesAnswer,
+  type RecentChoice,
   type SpeechAnswer,
   type ThreadHead,
 } from "@nido/chats/contract";
@@ -226,6 +230,9 @@ function demoWaiting(read: (thread: string, key: string) => string | null): Http
     return HttpResponse.json({ error: { code: "message-not-waiting", message } }, { status: 409 });
   };
 }
+
+/** The demo keeps favorites in memory until the page reloads. */
+let demoFavorites: RecentChoice[] = [];
 
 /**
  * The API's answers for the demo Nest. Nothing is written: identify answers with the recorded ID,
@@ -521,6 +528,15 @@ export const demoHandlers = [
           { status: 400 },
         ),
   ),
+  http.get("/v1/chats/favorites", () => HttpResponse.json({ favorites: demoFavorites })),
+  http.put("/v1/chats/favorites", async ({ request }) => {
+    const body = ChangeFavoriteBodySchema.safeParse(await bodyOf(request));
+    if (!body.success) return invalidRequest();
+    const { choice, saved } = body.data;
+    const others = demoFavorites.filter((each) => !sameChoice(each, choice));
+    demoFavorites = saved ? [...others, choice] : others;
+    return HttpResponse.json({ favorites: demoFavorites } satisfies FavoritesAnswer);
+  }),
   // The demo has no service to run a speech model.
   http.get("/v1/chats/speech", () =>
     HttpResponse.json({ supported: false, inUse: null, models: [] } satisfies SpeechAnswer),

@@ -589,7 +589,7 @@ describe("setting choices", () => {
       choices: SETTING_CHOICES["appearance.surfaceStyle"].map(({ label }) => label),
     }).toEqual({
       title: "Surface style",
-      description: "Style of preview controls and their menus.",
+      description: "Style of preview controls, their menus, and the message box in chats.",
       choices: ["Glass", "Solid", "Dark glass"],
     });
   });

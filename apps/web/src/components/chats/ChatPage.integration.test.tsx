@@ -1,3 +1,4 @@
+import { resetKeptReplies } from "@nido/chats/screens";
 import { compactId } from "@nido/core/addresses";
 import {
   act,
@@ -98,6 +99,7 @@ afterEach(() => {
   resetDrafts();
   resetOutboxes();
   resetKeptChats();
+  resetKeptReplies();
   resetUndos();
   localStorage.clear();
   sessionStorage.clear();
@@ -424,6 +426,57 @@ describe("a chat in its tab", () => {
     const back = await screen.findByText("pong", {}, firstPage);
     expect(document.querySelectorAll("p[data-row-id]")).toHaveLength(500);
     expect(back.closest(".overflow-y-auto")!.scrollTop).toBe(1_234);
+  });
+
+  it("shows older messages even if you keep typing as the chat opens", async () => {
+    stubElementSize();
+    // Make the first rows fill the view so Chats defers the older rows.
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(10_000);
+    const [turn] = recorded.timeline.turns;
+    const turns = Array.from({ length: 40 }, (_, index) => ({ ...turn, id: `turn-${index}` }));
+    const items = turns
+      .flatMap(({ id }, index) => [
+        {
+          kind: "message",
+          id: `${id}:0`,
+          turnId: id,
+          text: `Question ${index}`,
+          sentAt: turn!.startedAt,
+        },
+        {
+          kind: "reply-text",
+          id: `${id}:1`,
+          turnId: id,
+          // The footnote keeps replies out of the formatting cache, so each draw starts over.
+          text: `Answer ${index}[^1]\n\n${"- A **long** list with `code`\n".repeat(15)}`,
+        },
+      ])
+      .toReversed();
+    server.use(
+      http.get("/v1/nests/:nestId/chats/threads/:id/timeline", () =>
+        HttpResponse.json({ ...recorded.timeline, items, turns }),
+      ),
+    );
+    // Dispatch input directly so typing can interrupt rendering. `fireEvent` flushes pending updates.
+    let typed = "";
+    const typing = setInterval(() => {
+      const box = document.querySelector("textarea");
+      if (!box) return;
+      typed += "a";
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        box,
+        typed,
+      );
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }, 5);
+    renderNido(`${nest}/chats/${chatId}`);
+    try {
+      expect(await screen.findByText("Question 39", {}, firstPage)).toBeInTheDocument();
+      // Without the limit, each keystroke restarts the render until it times out after about 5s.
+      expect(await screen.findByText("Question 0", {}, { timeout: 3_000 })).toBeInTheDocument();
+    } finally {
+      clearInterval(typing);
+    }
   });
 
   it("closes its stream while hidden and opens it again after the last event it holds", async () => {

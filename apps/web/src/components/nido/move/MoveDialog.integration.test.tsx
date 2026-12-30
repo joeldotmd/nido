@@ -349,7 +349,7 @@ describe("Move", () => {
       expect(screen.queryByText(/to trash$/)).toBeNull();
     });
 
-    it("says the item it replaced is in the trash, with Undo, on Replace", async () => {
+    it("offers one Undo for both items after a move with Replace", async () => {
       const replaced = {
         id: "4b0f2c1e-9d7a-4c3b-8e5f-6a7b8c9d0e1f",
         name: "notes.txt",
@@ -358,18 +358,15 @@ describe("Move", () => {
       } as const;
       const started = answerTakenThen(moved(readyPreview), { ...moved(completePreview), replaced });
       answerRun();
-      const restores: string[] = [];
+      const undos: unknown[] = [];
       server.use(
-        http.post("/v1/nests/:nestId/trash/:entryId/restore", ({ params }) => {
-          restores.push(String(params.entryId));
-          return HttpResponse.json({
-            status: "restored",
-            nestId: demoAnswers.nest.id,
-            path: "resources/notes (restored).txt",
-            beside: true,
-            replaced: null,
-          });
+        http.post("/v1/nests/:nestId/undos", async ({ request }) => {
+          undos.push(await request.json());
+          return HttpResponse.json({ id: "undo-1" }, { status: 202 });
         }),
+        http.get("/v1/nests/:nestId/undos/:id", () =>
+          HttpResponse.json({ id: "undo-1", state: "complete", undid: answeredId, steps: [] }),
+        ),
       );
       fireEvent.click(button((await moveOntoTakenName()).question, "Replace"));
       // Toasts are dialogs: find each message by its whole text.
@@ -384,12 +381,47 @@ describe("Move", () => {
           },
           { timeout: 3000 },
         );
-      await findMessage("Moved resources/samples/notes.txt to resources/notes.txt");
+      const move = await findMessage("Moved resources/samples/notes.txt to resources/notes.txt");
       expect(started.at(-1)).toEqual({ ...sent, ifTaken: "replace" });
-      const message = await findMessage("Moved resources/notes.txt to trash");
-      fireEvent.click(within(message).getByRole("button", { name: "Undo" }));
-      await waitFor(() => expect(restores).toEqual([replaced.id]));
+      const trashed = await findMessage("Moved resources/notes.txt to trash");
+      expect(within(trashed).queryByRole("button", { name: "Undo" })).toBeNull();
+      fireEvent.click(within(move).getByRole("button", { name: "Undo" }));
+      await findMessage("Moved resources/notes.txt to resources/samples/notes.txt");
+      expect(undos).toEqual([{ changeId: answeredId, id: expect.any(String) }]);
+      await waitFor(() => expect(screen.queryByText(/to trash$/)).toBeNull());
     });
+
+    it("keeps Undo on the replaced item’s message when the move stops", async () => {
+      const replaced = {
+        id: "4b0f2c1e-9d7a-4c3b-8e5f-6a7b8c9d0e1f",
+        name: "notes.txt",
+        kind: "file",
+        path: "resources/notes.txt",
+      } as const;
+      answerTakenThen(moved(readyPreview), {
+        id: moveId,
+        ...moveNotes,
+        state: "interrupted",
+        recovery: "rolled-back",
+        message: "The disk is full.",
+        replaced,
+      });
+      answerRun();
+      fireEvent.click(button((await moveOntoTakenName()).question, "Replace"));
+      await waitFor(() => expect(screen.getByText(/to trash$/)).toBeDefined(), { timeout: 3000 });
+      expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+    });
+  });
+
+  it("omits Undo when the path stays the same", async () => {
+    const same = { from: moveNotes.from, to: moveNotes.from };
+    answerMoves({ ...readyPreview, ...same }, { ...completePreview, ...same });
+    answerRuns();
+    const { dialog, destination } = await openMove();
+    fireEvent.click(await within(destination).findByRole("button", { name: "resources" }));
+    fireEvent.click(button(dialog, "Move"));
+    await screen.findByText(/^Moved/, {}, { timeout: 3000 });
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("says in the toast when a folder can't go inside itself", async () => {

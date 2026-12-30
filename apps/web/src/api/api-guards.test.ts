@@ -193,8 +193,9 @@ describe("API answer guards", () => {
     expect(isTrashed({ status: "trashed", nestId: "n", entry: { ...entry, path: null } })).toBe(
       false,
     );
-    const restored = { status: "restored", path: "inbox/notes.txt", beside: false };
+    const restored = { status: "restored", path: "inbox/notes.txt", beside: false, changeId: null };
     expect(isTrashRestored({ ...restored, replaced: null })).toBe(true);
+    expect(isTrashRestored({ ...restored, replaced: null, changeId: 1 })).toBe(false);
     expect(isTrashRestored({ ...restored, replaced: entry })).toBe(true);
     expect(isTrashRestored({ ...restored, replaced: { ...entry, kind: "box" } })).toBe(false);
     expect(isTrashRestored(restored)).toBe(false);
