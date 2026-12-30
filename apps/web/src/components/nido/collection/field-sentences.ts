@@ -4,6 +4,8 @@ import type {
   PageFieldSaveOutcome,
 } from "@nido/core/fields-contract";
 import { ApiError } from "@/api/api-client";
+import { ResultUnknownError } from "@/api/page-field-queries";
+import type { SaveResult } from "./use-item-saves";
 import type { PropertyChangeAnswer } from "./use-property-changes";
 
 // Why a property's value wasn't saved, for the line under its cell or a toast: short sentences
@@ -20,11 +22,23 @@ const EXAMPLES: Partial<Record<FieldType, string>> = {
   phone: "Enter a phone number, such as +1 555 0100.",
 };
 
-const notSaved = (name: string) => `${name} wasn't saved. Try again.`;
+/** Says a change wasn't saved, and to try again unless that can't help. */
+type NotSaved = (name: string, retry?: boolean) => string;
+const orTryAgain = (sentence: string, retry: boolean) =>
+  retry ? `${sentence} Try again.` : sentence;
+
+export const notSaved: NotSaved = (name, retry = true) =>
+  orTryAgain(`“${name}” wasn't saved.`, retry);
 
 /** Why a change to `choice` failed when there's no more to say. */
-export const choiceNotSaved = (choice: string) =>
-  `Changes to “${choice}” weren't saved. Try again.`;
+export const choiceNotSaved: NotSaved = (choice, retry = true) =>
+  orTryAgain(`Changes to “${choice}” weren't saved.`, retry);
+
+/** A refused value, with no more to say. */
+export const VALUE_REFUSED = "This property wasn't saved.";
+
+/** For a change to `name` that was sent without learning its result. */
+export const maybeNotSaved = (name: string) => `The change to “${name}” may not have been saved.`;
 
 /** Why Core didn't save the value of `name` in the page at `path`; null when it did. */
 export function fieldAnswerProblem(
@@ -37,7 +51,7 @@ export function fieldAnswerProblem(
     case "saved":
       return null;
     case "field-changed":
-      return `${name} was changed elsewhere.`;
+      return `“${name}” was changed elsewhere.`;
     case "read-only":
       // Adding a new choice also writes the Collection's page, which may be the only read-only one.
       return answer.paths.some((each) => each === path || each === `${path}/page.md`)
@@ -46,8 +60,8 @@ export function fieldAnswerProblem(
     case "not-permitted":
       return "You don't have permission to change this page.";
     case "refused":
-      if (answer.reason !== "doesnt-fit") return "This property wasn't saved.";
-      return (type === null ? undefined : EXAMPLES[type]) ?? notSaved(name);
+      if (answer.reason !== "doesnt-fit") return VALUE_REFUSED;
+      return (type === null ? undefined : EXAMPLES[type]) ?? notSaved(name, false);
     case "send-start-text":
     case "start-text-mismatch":
     case "changed-again":
@@ -95,7 +109,7 @@ export function propertyChangeProblem(
       return null;
     case undefined:
     case "field-changed":
-      return `${name} was changed elsewhere.`;
+      return `“${name}” was changed elsewhere.`;
     case "read-only":
       return `${place} is read-only.`;
     case "not-permitted":
@@ -109,12 +123,12 @@ export function propertyChangeProblem(
     case "refused":
       switch (answer.reason) {
         case "name-taken":
-          return `${place} already has a property named ${to}.`;
+          return `${place} already has a property named “${to}”.`;
         case "not-a-field":
-          return `${to} is a reserved name. Try another name.`;
+          return `“${to}” is a reserved name. Try another name.`;
         case "no-such-field":
         case "collection-field":
-          return `${name} was changed elsewhere.`;
+          return `“${name}” was changed elsewhere.`;
         default:
           return `The properties ${collection === null ? "on this page" : "in this Collection"} can't be updated safely.`;
       }
@@ -125,18 +139,30 @@ export function propertyChangeProblem(
 
 /**
  * Null for a lost connection, which `ConnectionNotice` reports. `otherwise` is for an error with no
- * reason of its own, and `place` what the change was sent to.
+ * reason of its own, and `place` what the change was sent to. A request the server rejects would be
+ * rejected again.
  */
 export function fieldRequestProblem(
   error: unknown,
   name: string,
-  otherwise = notSaved(name),
+  otherwise = notSaved,
   place: "page" | "collection" = "page",
 ): string | null {
   if (error instanceof ApiError) {
     if (error.kind === "unreachable") return null;
+    if (error instanceof ResultUnknownError) return maybeNotSaved(name);
     if (error.code === "not-found" || error.code === "item-gone")
       return `This ${place === "collection" ? "Collection" : "page"} was moved or deleted.`;
+    return otherwise(name, error.kind !== "refused" && error.kind !== "not-found");
   }
-  return otherwise;
+  return otherwise(name);
 }
+
+/** The result of a save whose request failed with `error` (`fieldRequestProblem`). */
+export const failedSave = (
+  ...failure: Parameters<typeof fieldRequestProblem>
+): Extract<SaveResult, { saved: false }> => ({
+  saved: false,
+  problem: fieldRequestProblem(...failure),
+  mayBeSaved: failure[0] instanceof ResultUnknownError,
+});

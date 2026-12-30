@@ -33,3 +33,17 @@ test("drops the oldest result at the limit and keeps running undos", () => {
   expect(undos.get("nest", "1")).toBeDefined();
   expect(undos.get("nest", "running")).toBe(running);
 });
+
+test("remembers request IDs after results expire and checks the API start time before rejecting late requests", () => {
+  let now = 0;
+  const undos = createKeptUndos(() => now);
+  undos.end(undos.start("nest", "arrived"), failed("arrived"));
+  now = MOVE_PREVIEW_MAX_AGE_MS * 2;
+  expect(undos.get("nest", "arrived")).toBeUndefined();
+  expect(undos.turnAway("arrived", 1)).toBe(false);
+
+  expect(undos.turnAway("never", now)).toBe(false);
+  expect(undos.isTurnedAway("never")).toBe(false);
+  expect(undos.turnAway("never", now - 1)).toBe(true);
+  expect(undos.isTurnedAway("never")).toBe(true);
+});

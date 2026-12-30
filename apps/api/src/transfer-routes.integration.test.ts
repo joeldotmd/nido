@@ -293,6 +293,8 @@ describe("POST /v1/nests/:nestId/transfers/:id/recover", () => {
     }
     expect(await settledList()).toEqual({ transfers: [], unreadable: [] });
     await expectMoved();
+    // The transfer list can be empty before the API accepts another move.
+    while (movingNests.has(nest.id)) await Bun.sleep(10);
     expect((await runMove(other)).statusCode).toBe(202);
     expect(await ran(other)).toMatchObject({ state: "complete" });
   });

@@ -111,6 +111,8 @@ Use `--floating-edge` for the single line around a floating panel, except on Pre
 
 Controls that float over content, such as Preview controls and their menus, use `nido-floating-surface` (`styles/globals.css`), never a background or blur of their own; Appearance → Surface style picks its look. Never lower its tokens' contrast; `surface-contrast.test.ts` checks it. An icon-only button in such a bar is a ghost `Button` with `size="icon-control"`. Check floating controls with each Surface style, which Storybook's toolbar switches.
 
+The message box in a chat uses its own thinner glass (`nido-message-glass`). Put a footer that floats over page content in the `footer` prop of `WorkspacePage`.
+
 Exception, decided 2026-12-12: the floating "New" pill over a list on a phone (`NewItemFloat`) uses the primary `Button` style instead.
 
 ## Dialogs and Sheets

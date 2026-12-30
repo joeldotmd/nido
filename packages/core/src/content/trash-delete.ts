@@ -6,6 +6,7 @@ import { tallyFolder } from "../filesystem/folder-tally.js";
 import { inspectPathChain, resolvePathWithinRoot } from "../filesystem/path-safety.js";
 import { createId } from "../utils/id.js";
 import { refreshNestCatalog } from "./catalog.js";
+import { claimChange, releaseChange } from "./change-runner.js";
 import type { ItemKind } from "./content-contract.js";
 import { writeDeleteRecord } from "./delete-record.js";
 import { hasGitMarker, repositoryRootBelowNest } from "./git-repository.js";
@@ -306,9 +307,10 @@ export async function deleteItem(
     ? await tallyFolder(absolutePath)
     : { items: null, size: Number((await fs.describe(absolutePath))?.size ?? 0) };
 
+  const id = idFactory();
   const record: DeleteRecord = {
     schema: "nido.delete-record.v1",
-    id: idFactory(),
+    id,
     principal: "local-owner",
     authority: options.authority,
     sender: options.sender ?? null,
@@ -321,19 +323,26 @@ export async function deleteItem(
     startedAt: now().toISOString(),
     outcome: "interrupted",
     endedAt: null,
+    runner: await claimChange(id),
   };
-  // The records are best effort: one that can't be written never stops the delete.
-  await writeDeleteRecord(fs, nestRoot, record).catch(() => undefined);
   try {
-    await fs.remove(absolutePath);
-  } catch (error) {
-    throw removalFailure(path, error, isFolder);
+    // Continue the delete even if the audit write fails.
+    await writeDeleteRecord(fs, nestRoot, record).catch(() => undefined);
+    try {
+      await fs.remove(absolutePath);
+    } catch (error) {
+      await writeDeleteRecord(fs, nestRoot, { ...record, runner: null }).catch(() => undefined);
+      throw removalFailure(path, error, isFolder);
+    }
+    await writeDeleteRecord(fs, nestRoot, {
+      ...record,
+      outcome: "deleted",
+      endedAt: now().toISOString(),
+      runner: null,
+    }).catch(() => undefined);
+  } finally {
+    releaseChange(id);
   }
-  await writeDeleteRecord(fs, nestRoot, {
-    ...record,
-    outcome: "deleted",
-    endedAt: now().toISOString(),
-  }).catch(() => undefined);
   await refreshNestCatalog(nestRoot, { fs, source: "nido-operation", now }).catch(() => undefined);
   return { path, kind, items };
 }

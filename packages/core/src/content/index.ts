@@ -155,7 +155,8 @@ export { findUploadClashes } from "./upload-clashes.js";
 export {
   listUnfinishedUndos,
   readPathsUndoChanges,
-  readUndoResult,
+  readUndoEnd,
+  readUndoPlaces,
   recoverUndo,
   undoChange,
 } from "./undo/undo.js";
@@ -370,6 +371,7 @@ export type {
   TextRead,
   TrashListItem,
   UndoAnswer,
+  UndoPlaces,
   UndoBody,
   UndoStarted,
   UploadChoice,

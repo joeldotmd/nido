@@ -8,7 +8,8 @@ import { toast } from "@nido/ui";
 import { useEffect, useRef, useState } from "react";
 import { seenWith } from "@/api/readings";
 import { isTooLarge } from "../collection/field-text";
-import { fieldRequestProblem, propertyChangeProblem } from "../collection/field-sentences";
+import { failedSave, propertyChangeProblem } from "../collection/field-sentences";
+import { sayNotSaved } from "../collection/say-not-saved";
 import { useItemSaves, type SaveResult } from "../collection/use-item-saves";
 import { usePropertyChanges, type PropertyOwner } from "../collection/use-property-changes";
 import type { PagePlace } from "../collection/use-page-turns";
@@ -141,19 +142,15 @@ export function PageProperties({
       return { saved: true };
     } catch (error) {
       const place = inCollection ? "collection" : "page";
-      return { saved: false, problem: fieldRequestProblem(error, name, undefined, place) };
+      return failedSave(error, name, undefined, place);
     }
-  };
-  const say = (name: string, result: SaveResult) => {
-    if (result.saved || result.problem === null) return;
-    toast.add({ title: `The change to “${name}” wasn't saved.`, description: result.problem });
   };
   /** Deletes a property with no kind, which is only its value. */
   const clear = async ({ name, value }: PageField) => {
-    say(name, await saveValue({ name, type: null, shown: value }, null));
+    sayNotSaved(name, await saveValue({ name, type: null, shown: value }, null));
   };
   const changeOrSay = async (name: string, made: PageFieldChange) => {
-    say(name, await change(name, made));
+    sayNotSaved(name, await change(name, made));
   };
 
   return (
@@ -238,7 +235,7 @@ export function PageProperties({
                 else showRow(name);
                 setAdding((now) => (now?.id === adding.id ? null : now));
               } else if (!row?.isConnected) {
-                say(name, result);
+                sayNotSaved(name, result);
               }
               return result;
             }}

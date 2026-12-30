@@ -77,8 +77,14 @@ function serveTrash(
   return { sent };
 }
 
-const restored = (id: string, path: string, beside = false, replaced: unknown = null) =>
-  HttpResponse.json({ status: "restored", nestId, entryId: id, path, beside, replaced });
+const restored = (
+  id: string,
+  path: string,
+  beside = false,
+  replaced: unknown = null,
+  changeId: string | null = `restore-${id}`,
+) =>
+  HttpResponse.json({ status: "restored", nestId, entryId: id, path, beside, replaced, changeId });
 const failure = (status: number, code: string, message: string, refusal?: TrashRefusal) =>
   HttpResponse.json({ error: { code, message, refusal } }, { status });
 
@@ -329,11 +335,49 @@ describe("the Trash", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
     const restoredToast = await findToast("Restored inbox/boarding-pass.pdf");
     expect(sent.map((one) => one.body)).toEqual([{}, {}, { ifTaken: "replace" }]);
-    // Restored has no Undo; the replaced item's own message has.
-    expect(within(restoredToast).queryByRole("button", { name: "Undo" })).toBeNull();
+    // Undo on the restore message covers both items, so the replaced item needs no separate button.
+    expect(within(restoredToast).getByRole("button", { name: "Undo" })).toBeDefined();
     const movedToast = await findToast("Moved inbox/boarding-pass.pdf to trash");
-    fireEvent.click(within(movedToast).getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(sent.at(-1)).toEqual({ id: "e9", body: {} }));
+    expect(within(movedToast).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("returns a restored item to the trash and offers Redo", firstPageTest, async () => {
+    serveTrash([boardingPass], (_, id) => restored(id, "inbox/boarding-pass.pdf"));
+    const undos: unknown[] = [];
+    server.use(
+      http.post("/v1/nests/:nestId/undos", async ({ request }) => {
+        undos.push(await request.json());
+        return HttpResponse.json({ id: "undo-1" }, { status: 202 });
+      }),
+      http.get("/v1/nests/:nestId/undos/:id", () =>
+        HttpResponse.json({ id: "undo-1", state: "complete", undid: "restore-e1", steps: [] }),
+      ),
+    );
+    renderNido(trashAddress);
+    fireEvent.click(
+      within(await rowOf("boarding-pass.pdf")).getByRole("button", {
+        name: "Restore boarding-pass.pdf",
+      }),
+    );
+    const shown = await findToast("Restored inbox/boarding-pass.pdf");
+    fireEvent.click(within(shown).getByRole("button", { name: "Undo" }));
+    const undone = await findToast("Moved inbox/boarding-pass.pdf to trash");
+    expect(within(undone).getByRole("button", { name: "Redo" })).toBeDefined();
+    expect(undos).toEqual([{ changeId: "restore-e1", id: expect.any(String) }]);
+  });
+
+  it("omits Undo when the restore record couldn’t be saved", firstPageTest, async () => {
+    serveTrash([boardingPass], (_, id) =>
+      restored(id, "inbox/boarding-pass.pdf", false, null, null),
+    );
+    renderNido(trashAddress);
+    fireEvent.click(
+      within(await rowOf("boarding-pass.pdf")).getByRole("button", {
+        name: "Restore boarding-pass.pdf",
+      }),
+    );
+    const shown = await findToast("Restored inbox/boarding-pass.pdf");
+    expect(within(shown).queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("asks about two taken names in turn", firstPageTest, async () => {

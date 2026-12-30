@@ -80,7 +80,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A page's properties, under its title: its Collection's in their order, then its own. A click on a value changes it in its place. Empty ones are left out, and Add property brings them back or makes a new one. A right-click or a long press on a property's name opens its menu.",
+          "A page's properties, under its title: its Collection's in their order, then its own. A click on a value changes it in its place. Empty ones are left out, and Add property brings them back or makes a new one. A click on a property's name opens its menu, and so does a right-click or a long press.",
       },
       story: { inline: false, height: "36rem" },
     },
@@ -149,7 +149,7 @@ export const Menu: Story = {
   parameters: inTasks(task(PASSPORT)),
   play: async () => {
     const label = await screen.findByRole("button", { name: "Notes" });
-    await userEvent.pointer({ keys: "[MouseRight]", target: label });
+    await userEvent.click(label);
     await waitFor(() =>
       expect(screen.getByText("Changes apply to all pages in “Tasks”.")).toBeVisible(),
     );
@@ -196,7 +196,7 @@ export const PhoneMenu: Story = {
   parameters: inTasks(task(PASSPORT)),
   play: async () => {
     const label = await screen.findByRole("button", { name: "Notes" });
-    await userEvent.pointer({ keys: "[MouseRight]", target: label });
+    await userEvent.click(label);
     await waitFor(() =>
       expect(screen.getByText("Changes apply to all pages in “Tasks”.")).toBeVisible(),
     );

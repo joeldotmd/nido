@@ -74,6 +74,7 @@ function ChatWithFind({
     timelineRef,
     scrollRef,
     loadOlder: async () => false,
+    drawRest: () => {},
     stay,
     inPanel: false,
   });

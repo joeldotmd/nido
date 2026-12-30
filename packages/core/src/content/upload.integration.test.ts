@@ -10,8 +10,18 @@ import { findUploadClashes } from "./upload-clashes.js";
 import { UploadError, UploadIncompleteError } from "./upload-names.js";
 import { z } from "zod";
 import type { ChangeSender } from "./change-sender.js";
-import { UPLOAD_RECORDS_RELATIVE_DIR, type UploadRecord } from "./upload-record.js";
-import { parseUploadPlan, receiveUpload, type UploadFile, type UploadPlan } from "./upload.js";
+import {
+  UPLOAD_RECORDS_RELATIVE_DIR,
+  UploadRecordSchema,
+  type UploadRecord,
+} from "./upload-record.js";
+import {
+  parseUploadPlan,
+  receiveRecordedUpload,
+  receiveUpload,
+  type UploadFile,
+  type UploadPlan,
+} from "./upload.js";
 
 const replacedSchema = z.object({
   path: z.string(),
@@ -32,6 +42,7 @@ const uploadRecordSchema = z.object({
   startedAt: z.string(),
   completedAt: z.string(),
   outcome: z.enum(["complete", "failed"]),
+  files: z.number(),
   replaced: z.array(replacedSchema),
   added: z.array(z.object({ path: z.string(), digest: z.string().nullable() })),
 });
@@ -262,6 +273,8 @@ describe("merging an uploaded folder into a folder", () => {
     expect(await records()).toMatchObject([
       {
         outcome: "failed",
+        // Exclude `photos/notes` because a folder already occupies that path.
+        files: 2,
         replaced: [],
         added: [{ path: "docs/photos/new.png" }, { path: "docs/other.txt" }],
       },
@@ -428,7 +441,9 @@ describe("what Replace and Merge replace", () => {
     expect(await read("docs/photos/old.png")).toBe("old photo");
     expect(await namesIn("docs")).toEqual(["a.txt", "photos", "report.pdf"]);
     expect(await namesIn("docs/photos")).toEqual(["old.png"]);
-    expect(await records()).toEqual([]);
+    expect(await records()).toMatchObject([
+      { outcome: "failed", files: 1, replaced: [], added: [{ path: "docs/a.txt" }] },
+    ]);
   });
 
   test("comes back from trash when the new item can't take its place", async () => {
@@ -617,12 +632,64 @@ describe("uploading", () => {
     });
   });
 
-  test("leaves no record when nothing is replaced", async () => {
+  test("records a plain upload, with everything it added and how many files that was", async () => {
+    const sender = { kind: "browser", session: "s1", browser: "Safari on iPhone" } as const;
+    await receiveUpload(
+      nest,
+      parseUploadPlan({
+        folder: "docs",
+        choices: { "report.pdf": "keep-both" },
+        folders: ["trip/empty"],
+      }),
+      filesOf({ "report.pdf": "a", "new.txt": "b", "trip/days/one.md": "1", "trip/two.md": "2" }),
+      { ...byApi, sender },
+    );
+    const digest = expect.any(String);
+    expect(await records()).toMatchObject([
+      {
+        outcome: "complete",
+        sender,
+        files: 4,
+        replaced: [],
+        added: [
+          { path: "docs/trip", digest },
+          { path: "docs/report (2).pdf", digest },
+          { path: "docs/new.txt", digest },
+        ],
+      },
+    ]);
+  });
+
+  test("leaves no record of an upload that was cancelled", async () => {
     await upload(
-      { folder: "docs", choices: { "report.pdf": "keep-both" } },
-      { "report.pdf": "a", "new.txt": "b" },
+      { folder: "docs", choices: { "report.pdf": "cancel", photos: "cancel" } },
+      { "report.pdf": "a", "photos/new.png": "b" },
     );
     expect(await records()).toEqual([]);
+  });
+
+  test("a plain upload still succeeds when its record can't be written", async () => {
+    await mkdir(join(nest, ".nido/audit"), { recursive: true });
+    await writeFile(join(nest, UPLOAD_RECORDS_RELATIVE_DIR), "a file");
+    const received = await receiveRecordedUpload(
+      nest,
+      parseUploadPlan({ folder: "docs" }),
+      filesOf({ "new.txt": "b" }),
+      byApi,
+    );
+    expect(received).toMatchObject({ changeId: null, result: { items: [{ name: "new.txt" }] } });
+    expect(await read("docs/new.txt")).toBe("b");
+  });
+
+  test("reads a record from before Nido counted the files", () => {
+    const old = {
+      schema: "nido.upload-audit.v2",
+      id: "019b0f3a-7c1e-7d42-9a6b-3f1c2d4e5f70",
+      folder: "docs",
+      replaced: [],
+      added: [],
+    };
+    expect(UploadRecordSchema.parse(old).files).toBeNull();
   });
 
   test("refuses an upload in a Nest with no `.nido`, where its journal goes, and changes nothing", async () => {
@@ -824,7 +891,7 @@ describe("uploading", () => {
     expect(await namesIn("docs")).toEqual(["a.txt", "photos", "report.pdf"]);
     expect(await read("docs/report.pdf")).toBe("new report");
     const [record] = await records();
-    expect(record?.outcome).toBe("failed");
+    expect(record).toMatchObject({ outcome: "failed", files: 2 });
   });
 
   test("leaves nothing behind when a file's bytes fail partway", async () => {

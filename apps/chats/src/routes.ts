@@ -21,6 +21,7 @@ import {
   type ChatThreads,
   type Uploads,
   type Dictations,
+  type Favorites,
   type SpeechInstalls,
 } from "@nido/chats/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -28,6 +29,7 @@ import { z } from "zod";
 import type { ChatsServiceAgent } from "./agents.js";
 import { registerAttachmentsRoute } from "./attachments-route.js";
 import { checked } from "./checked.js";
+import { registerFavoritesRoutes } from "./favorites-routes.js";
 import { registerSearchRoute } from "./search-route.js";
 import { registerQueueRoutes } from "./queue-routes.js";
 import { registerRetryRoute } from "./retry-route.js";
@@ -36,6 +38,7 @@ import { registerSpeechRoutes } from "./speech-routes.js";
 type ChatsRoutesOptions = {
   threads: ChatThreads;
   agents: readonly ChatsServiceAgent[];
+  favorites: Favorites;
   installs: AgentInstalls;
   uploads: Uploads;
   speech: SpeechInstalls;
@@ -54,12 +57,13 @@ const retryMs = 2_000;
 const heartbeatMs = 25_000;
 
 /**
- * The routes the API passes Chats' requests to, under the same paths as its own: a Nest's chats
- * under `/v1/nests/:nestId/chats/`, and the agents under `/v1/chats/agents`.
+ * The service uses the same paths as the API. Each Nest has chats under
+ * `/v1/nests/:nestId/chats/`. The Home shares agents at `/v1/chats/agents`
+ * and favorites at `/v1/chats/favorites`.
  */
 export function registerChatsRoutes(
   app: FastifyInstance,
-  { threads, agents, installs, uploads, speech, dictations }: ChatsRoutesOptions,
+  { threads, agents, favorites, installs, uploads, speech, dictations }: ChatsRoutesOptions,
 ) {
   const nestPath = "/v1/nests/:nestId/chats";
 
@@ -102,6 +106,7 @@ export function registerChatsRoutes(
 
   registerSearchRoute(app, threads);
   registerAttachmentsRoute(app, uploads);
+  registerFavoritesRoutes(app, favorites);
   registerSpeechRoutes(app, speech, dictations);
 
   app.get(`${nestPath}/threads/:id/steps/:stepId`, async (request) => {
@@ -196,10 +201,14 @@ export function registerChatsRoutes(
     const unfollowSpeech = speech.follow((event) => {
       response.write(`event: speech-install\ndata: ${JSON.stringify(event)}\n\n`);
     });
+    const unfollowFavorites = favorites.follow((answer) => {
+      response.write(`event: favorites\ndata: ${JSON.stringify(answer)}\n\n`);
+    });
     const finish = () => {
       clearInterval(heartbeat);
       unfollow();
       unfollowSpeech();
+      unfollowFavorites();
     };
     response.on("close", finish);
     if (response.destroyed) finish();

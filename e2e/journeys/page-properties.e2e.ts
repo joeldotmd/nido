@@ -68,10 +68,18 @@ test("changes a page's properties, also while its text is being saved", async ({
     await expect.poll(saved).toContain("Place: Lisbon");
 
     // Its menu renames it, and the value goes along.
-    await properties
-      .getByRole("button", { name: "Budget", exact: true })
-      .click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Rename" }).click();
+    // Its open menu hides the page around it from screen readers.
+    const label = page
+      .getByRole("group", { name: "Properties", includeHidden: true })
+      .getByRole("button", { name: "Budget", exact: true, includeHidden: true });
+    const rename = page.getByRole("menuitem", { name: "Rename" });
+    await label.click();
+    await expect(page.getByRole("menuitem", { name: "Type Number" })).toBeVisible();
+    // A second click closes it.
+    await label.click();
+    await expect(rename).toBeHidden();
+    await label.click();
+    await rename.click();
     await expect(name).toBeFocused();
     await name.fill("Cost");
     await name.press("Enter");

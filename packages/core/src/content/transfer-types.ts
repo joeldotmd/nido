@@ -123,6 +123,15 @@ export const TransferAuthoritySchema = z.enum([
 ]);
 export type TransferAuthority = z.infer<typeof TransferAuthoritySchema>;
 
+/**
+ * Other processes use this identity to check whether the change is still running.
+ * Older records and records with a cleared runner both read as null.
+ */
+export const ChangeRunnerSchema = z
+  .object({ pid: z.number().int().positive(), startedAt: z.string().nullable() })
+  .nullable()
+  .default(null);
+
 export type ContentTransferApproval = {
   confirmed: true;
   planId: string;
@@ -328,20 +337,22 @@ export const TransferTransactionSchema = z.object({
   sender: RecordedSenderSchema,
   startedAt: z.string(),
   updatedAt: z.string(),
-  /**
-   * The process running the transfer, so that another one doesn't recover it at the same time.
-   * Null once it stops without finishing, and in a record from before Nido named it.
-   */
-  runner: z
-    .object({ pid: z.number().int().positive(), startedAt: z.string().nullable() })
-    .nullable()
-    .default(null),
+  /** Recovery checks this process before resuming the transfer. */
+  runner: ChangeRunnerSchema,
   sourceRootPath: z.string(),
   sourcePath: z.string(),
   targetRootPath: z.string(),
   targetPath: z.string(),
   nestRootPath: z.string(),
   sourceNestRootPath: z.string().nullable().default(null),
+  /**
+   * Save both Nests' IDs and names when the move starts so recovery can reuse them.
+   * If a Nest's `nest.json` can't be read, its ID and name are both null.
+   */
+  sourceNestId: z.string().nullable().default(null),
+  sourceNestName: z.string().nullable().default(null),
+  targetNestId: z.string().nullable().default(null),
+  targetNestName: z.string().nullable().default(null),
   identityMigrations: z.array(ContentIdentityMigrationSchema).default([]),
   // Transitional read support for transactions written during early reconciliation dogfood.
   identityMigration: ContentIdentityMigrationSchema.nullable().optional(),
@@ -401,7 +412,14 @@ export const TransferAuditRecordSchema = z.object({
   id: z.string(),
   operation: z.enum(["copy", "move"]),
   source: z.discriminatedUnion("scope", [
-    z.object({ scope: z.literal("nest"), relation: z.enum(["same", "other"]), path: z.string() }),
+    z.object({
+      scope: z.literal("nest"),
+      relation: z.enum(["same", "other"]),
+      path: z.string(),
+      /** For moves between Nests, the source Nest's ID and name at the start of the move. */
+      nestId: z.string().nullable().default(null),
+      nestName: z.string().nullable().default(null),
+    }),
     z.object({ scope: z.literal("external"), name: z.string() }),
   ]),
   /** From the top of the Nest that holds the record. */
@@ -419,3 +437,35 @@ export const TransferAuditRecordSchema = z.object({
   retitleId: z.string().nullable().default(null),
 });
 export type TransferAuditRecord = z.infer<typeof TransferAuditRecordSchema>;
+
+/**
+ * Both Nests use the same move ID in `.nido/audit/transfers/<id>.json`. The source record has
+ * a separate schema so `undoChange` can't mistake it for a local move. It omits edited files
+ * because the move leaves files remaining in the source Nest unchanged.
+ */
+export const TransferSourceRecordSchema = z.object({
+  schema: z.literal("nido.transfer-source-audit.v1"),
+  id: z.string(),
+  operation: z.literal("move"),
+  principal: z.literal("local-owner"),
+  authority: TransferAuthoritySchema,
+  sender: RecordedSenderSchema,
+  /** Original path relative to the source Nest root. */
+  sourcePath: z.string(),
+  /**
+   * The path is relative to the destination Nest's root. The ID and name are those of
+   * the destination Nest when the move started, or null if unknown.
+   */
+  target: z.object({
+    nestId: z.string().nullable(),
+    nestName: z.string().nullable().default(null),
+    path: z.string(),
+  }),
+  startedAt: z.string(),
+  completedAt: z.string().nullable(),
+  /** Stays `interrupted` until the move records its final outcome. */
+  outcome: z.enum(["complete", "interrupted", "rolled-back"]),
+  recovered: z.boolean(),
+  runner: ChangeRunnerSchema,
+});
+export type TransferSourceRecord = z.infer<typeof TransferSourceRecordSchema>;

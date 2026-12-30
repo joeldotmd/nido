@@ -138,7 +138,14 @@ function LiveTable({ id }: { id: string | null }) {
   const asked = { view: null, today: "2027-01-01" };
   const { data } = useCollectionView(storyWorkspace.nest.id, "tasks", asked, { id });
   return data ? (
-    <CollectionTable id={id} path="tasks" run={data} scrollRef={{ current: document.body }} />
+    <CollectionTable
+      id={id}
+      path="tasks"
+      title="Tasks"
+      writable
+      run={data}
+      scrollRef={{ current: document.body }}
+    />
   ) : null;
 }
 

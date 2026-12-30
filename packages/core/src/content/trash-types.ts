@@ -3,7 +3,7 @@ import { z } from "zod";
 import { isValidUuidv7 } from "../utils/id.js";
 import { ItemIdentityKindSchema } from "./catalog-types.js";
 import type { DeletePreview, ItemKind, ItemRole, TrashRefusal } from "./content-contract.js";
-import { TransferAuthoritySchema } from "./transfer-types.js";
+import { ChangeRunnerSchema, TransferAuthoritySchema } from "./transfer-types.js";
 
 const IdSchema = z.string().refine(isValidUuidv7, "Expected UUIDv7");
 const ItemKindSchema = z.enum([
@@ -88,6 +88,8 @@ export const TrashAuditRecordSchema = z.object({
   endedAuthority: TransferAuthoritySchema.nullable().default(null),
   /** The restore or delete request can come from a different sender. */
   endedSender: RecordedSenderSchema,
+  /** The replacement can still be running after the old item moves to the trash. */
+  runner: ChangeRunnerSchema,
 });
 export type TrashAuditRecord = z.infer<typeof TrashAuditRecordSchema>;
 
@@ -115,6 +117,7 @@ export const DeleteRecordSchema = z.object({
   /** `interrupted` until the item is gone; it stays when the delete stops part of the way. */
   outcome: z.enum(["interrupted", "deleted"]),
   endedAt: z.string().datetime().nullable(),
+  runner: ChangeRunnerSchema,
 });
 export type DeleteRecord = z.infer<typeof DeleteRecordSchema>;
 

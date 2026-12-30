@@ -12,6 +12,7 @@ import { createId } from "../utils/id.js";
 import { readNestCatalog, summarizeCatalogEntries } from "./catalog-items.js";
 import { refreshNestCatalog } from "./catalog.js";
 import type { TrashRetention } from "../settings/setting-choices.js";
+import { claimChange } from "./change-runner.js";
 import type { TrashListItem, TrashRefusal } from "./content-contract.js";
 import { findItemByPath } from "./item-lookup.js";
 import { ProtectedContentPathError, resolveSafeContentMutationTarget } from "./mutation-safety.js";
@@ -56,6 +57,11 @@ export type MoveToTrashOptions = {
   uploadJournal?: string | null;
   /** Defaults to true. Batch callers can disable this and refresh once after all moves. */
   refreshCatalog?: boolean;
+  /**
+   * Set for a trash operation within Replace. Call `releaseTrashAudit` when the whole change
+   * finishes or fails.
+   */
+  partOfChange?: boolean;
 };
 
 /** How many times a new entry ID is taken when its folder is already there. */
@@ -381,6 +387,7 @@ export async function moveToTrash(
     restoredTo: null,
     endedAuthority: null,
     endedSender: null,
+    runner: options.partOfChange ? await claimChange(entry.id) : null,
   }).catch(() => undefined);
   if (options.refreshCatalog !== false) {
     await refreshNestCatalog(nestRoot, { fs, source: "nido-operation", now }).catch(

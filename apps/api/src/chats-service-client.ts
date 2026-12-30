@@ -16,7 +16,7 @@ export type ChatsServiceAnswer = { status: number; body: unknown };
 export type ChatsServiceClient = {
   /** Sends a request and reads its JSON answer. */
   send(
-    method: "GET" | "POST" | "PATCH" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     path: string,
     body?: unknown,
   ): Promise<ChatsServiceAnswer>;

@@ -96,6 +96,7 @@ export function MessageBox({
   dictation = null,
   pickerError = null,
   notice = null,
+  glass = false,
   onSend,
   onStop,
   ref,
@@ -117,6 +118,8 @@ export function MessageBox({
   pickerError?: unknown;
   /** The warning stays below the box even when it collapses to one row. */
   notice?: string | null;
+  /** True when a conversation scrolls behind the box. */
+  glass?: boolean;
   /** Pass null to hide Dictate when the Home cannot run speech models. */
   dictation?: BoxDictation | null;
   stopShortcut?: string;
@@ -282,6 +285,8 @@ export function MessageBox({
       ) : null}
       <div
         ref={frame}
+        data-message-box=""
+        data-tall={tall || dictating || undefined}
         // Let the frame take focus when the browser doesn't focus a clicked button.
         tabIndex={-1}
         onFocus={() => {
@@ -311,7 +316,8 @@ export function MessageBox({
           }
         }}
         className={cn(
-          "nido-motion-fast rounded-message-box flex flex-wrap items-center gap-1.5 border-(length:--control-border-width) border-(--field-edge) bg-(--field-fill) p-1.5 shadow-(--field-shadow) transition-[color,box-shadow,background-color] outline-none",
+          "nido-motion-fast rounded-message-box flex flex-wrap items-center gap-1.5 border-(length:--control-border-width) border-(--field-edge) p-1.5 transition-[color,box-shadow,background-color] outline-none",
+          glass ? "nido-message-glass" : "bg-(--field-fill) shadow-(--field-shadow)",
           !dictating && "cursor-text",
           failure === null
             ? "has-[textarea:focus-visible]:border-(--field-edge-active)"
