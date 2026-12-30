@@ -1,6 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import type { DictatedText } from "../contract/speech";
-import { Dictation, joinWords, type DictationState } from "./dictation";
+import { Dictation, type DictationState } from "./dictation";
+import { joinWords } from "../contract/join-words";
 import { MicrophoneError, type MicrophoneHandlers } from "./mic-capture";
 
 const settle = () => Bun.sleep(1);
@@ -284,6 +285,11 @@ test.each([
   ["One", "two", "One two"],
   ["One\n", "two", "One\ntwo"],
   ["One", "", "One"],
+  ["你好。", "世界", "你好。世界"],
+  ["今日は", "Nido", "今日は Nido"],
+  ["コーヒー", "を飲みます", "コーヒーを飲みます"],
+  ["テスト・", "です", "テスト・です"],
+  ["안녕", "세계", "안녕 세계"],
 ])("joins %j and %j as %j", (before, words, joined) => {
   expect(joinWords(before, words)).toBe(joined);
 });

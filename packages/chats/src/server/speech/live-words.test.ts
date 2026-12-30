@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fastEnough, LiveWords } from "./live-words";
+import { fastEnough, LiveWords, speedOf } from "./live-words";
 import { sampleRate, Segments } from "./segments";
 import type { SpokenWord } from "./transcript";
 
@@ -142,4 +142,19 @@ test("requires a median decode time under 1s for up to five recent pieces", () =
   expect(fastEnough(grown)).toBe(false);
   expect(fastEnough(grown, 2_500)).toBe(true);
   expect(fastEnough(grown, 500)).toBe(false);
+});
+
+test.each([
+  ["live", 600, 3_000],
+  ["pauses", 2_500, 3_000],
+  ["slow", 9_000, 3_000],
+] as const)("reports a model as %s if it takes %dms for %dms of sound", (kind, ms, soundMs) => {
+  const decodes = [
+    { soundMs, ms },
+    { soundMs, ms },
+    { soundMs, ms: ms * 2 },
+  ];
+  const quick = kind === "pauses" ? decodes.slice(0, 2) : decodes;
+  expect(speedOf(quick)).toEqual({ kind, sentenceMs: ms });
+  expect(speedOf([])).toBeNull();
 });

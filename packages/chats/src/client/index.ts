@@ -89,9 +89,9 @@ export {
   speechProgressFrom,
   type SpeechInstallProgress,
 } from "./speech-install-view";
+export { joinWords } from "../contract/join-words";
 export {
   Dictation,
-  joinWords,
   type DictationOptions,
   type DictationProblem,
   type DictationState,
