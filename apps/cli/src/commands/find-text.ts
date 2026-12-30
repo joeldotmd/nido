@@ -16,6 +16,7 @@ import {
   type FindCommandDeps,
 } from "./find.js";
 import type { ViewFlags } from "./content-view.js";
+import { oneLine } from "./fields.js";
 import { entryLimitNote, unreadableFoldersNote } from "./item-format.js";
 import {
   EXPRESSION_FAILED,
@@ -96,15 +97,20 @@ export async function runFindTextCommand(
 function fileLines({ path: filePath, lines }: FoundFile): string[] {
   const width = String(lines.at(-1)?.line ?? 0).length;
   return [
-    path(filePath),
+    path(oneLine(filePath)),
     ...lines.map((line) => `${secondary(String(line.line).padStart(width))}  ${marked(line)}`),
   ];
 }
 
-function marked({ text, matches }: FoundLine): string {
+// Keep tabs to preserve indentation.
+const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g;
+
+function marked(line: FoundLine): string {
+  // One space per character preserves match offsets.
+  const text = line.text.replace(CONTROL, " ");
   let shown = "";
   let at = 0;
-  for (const { start, end } of matches ?? []) {
+  for (const { start, end } of line.matches ?? []) {
     shown += text.slice(at, start) + match(text.slice(start, end));
     at = end;
   }
@@ -121,10 +127,9 @@ function searchNotes({ matches, cutBy, unreadableFolders }: TextSearchSummary): 
 }
 
 function skippedFiles({ tooLarge, unreadable }: TextSearchSummary): string[] {
-  const files = [
-    ...tooLarge.map((file) => ({ path: file.path, reason: TOO_LARGE })),
-    ...unreadable,
-  ].sort((a, b) => (a.path < b.path ? -1 : 1));
+  const files = [...tooLarge.map((file) => ({ path: file.path, reason: TOO_LARGE })), ...unreadable]
+    .map((file) => ({ ...file, path: oneLine(file.path) }))
+    .sort((a, b) => (a.path < b.path ? -1 : 1));
   if (files.length === 0) return [];
   const shown = files.slice(0, MAX_SKIPPED_ROWS);
   const width = Math.max(...shown.map((file) => characterWidth(file.path)));

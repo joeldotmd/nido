@@ -189,6 +189,24 @@ describe("nido find --text", () => {
     }
   });
 
+  test.skipIf(!canLockFolders)("reports how many folders it can't read in a Nest", async () => {
+    await write(nest, { "private/a.txt": "beans\n" });
+    await chmod(join(nest, "private"), 0o000);
+    try {
+      const { out } = await find("list.txt", "beans", { rootPath: nest });
+      expect(out).toEqual(["garden/list.txt", "2  beans", "", "1 folder couldn't be read."]);
+    } finally {
+      await chmod(join(nest, "private"), 0o755);
+    }
+  });
+
+  test("replaces control characters with spaces but keeps tabs", async () => {
+    await write(shop, { "odd.txt": "\ta\u001b[2J\rb\u009b total( c\n" });
+    configureCliColor("always");
+    const { out } = await find("odd.txt", "total(");
+    expect(out[1]).toEndWith("  \ta [2J b  \u001b[1mtotal(\u001b[22m c");
+  });
+
   test("warns when a slow regular expression may have missed matches", async () => {
     await write(shop, { "slow.txt": `${"a".repeat(48)}b\n` });
     expect((await find("slow", "^(a+)+$", { regex: true })).out).toEqual([
