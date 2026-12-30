@@ -22,20 +22,22 @@ const chat = (rows: number): ChatTimeline => ({
 afterEach(resetKeptChats);
 
 it("keeps a chat until its tab closes", () => {
-  const left = chat(1);
+  const left = { timeline: chat(1), atEnd: true };
   keepChat("nest-a", "chat-1", { id: "tab-1" }, left);
   keepChat("nest-b", "chat-1", { id: "tab-3" }, left);
   forgetClosedTabChats("nest-a", new Set(["tab-1", "tab-2"]));
-  expect(keptChat("nest-a", "chat-1")).toBe(left);
+  expect(keptChat("nest-a", "chat-1")).toMatchObject(left);
   forgetClosedTabChats("nest-a", new Set(["tab-2"]));
   expect(keptChat("nest-a", "chat-1")).toBeNull();
   // The other Nest's tabs aren't in the list.
-  expect(keptChat("nest-b", "chat-1")).toBe(left);
+  expect(keptChat("nest-b", "chat-1")).toMatchObject(left);
 });
 
 it("keeps only the last five chats you left", () => {
   const tab = { id: "tab-1" };
-  for (const id of ["1", "2", "3", "4", "5", "1", "6"]) keepChat("nest", id, tab, chat(1));
+  for (const id of ["1", "2", "3", "4", "5", "1", "6"]) {
+    keepChat("nest", id, tab, { timeline: chat(1), atEnd: true });
+  }
   const kept = ["1", "2", "3", "4", "5", "6"].filter((id) => keptChat("nest", id));
   expect(kept).toEqual(["1", "3", "4", "5", "6"]);
 });
