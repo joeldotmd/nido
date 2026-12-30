@@ -48,6 +48,13 @@ export type ProcessLockOptions = {
   unreadable?: "broken" | "held";
   /** Permission bits for the lock file. Without them, the folder may let other accounts write it. */
   mode?: number;
+  /** Written into the lock for its readers, next to what identifies the holder. */
+  details?: Record<string, unknown>;
+  /**
+   * Gets the content of a lock that's in the way. Return true if it belongs to another computer:
+   * we can't check its process here, so the lock counts as held.
+   */
+  isElsewhere?: (lock: unknown) => boolean;
 };
 
 /**
@@ -93,7 +100,7 @@ export async function retryWhileInUse<Result>(
 /** What a lock file holds: its holder, nothing readable, or no file. */
 type LockRead =
   | { kind: "gone" }
-  | { kind: "holder"; token: string; process: ProcessIdentity }
+  | { kind: "holder"; token: string; process: ProcessIdentity; content: unknown }
   | { kind: "unreadable"; young: boolean };
 
 function isAlreadyExists(error: unknown): boolean {
@@ -113,9 +120,10 @@ async function readLock(
   if (!entry) return { kind: "gone" };
   if (entry.kind !== "file") return { kind: "unreadable", young: false };
   try {
-    const lock = ProcessLockSchema.parse(JSON.parse((await readRecordText(fs, path)) ?? ""));
+    const content: unknown = JSON.parse((await readRecordText(fs, path)) ?? "");
+    const lock = ProcessLockSchema.parse(content);
     seen.at = null;
-    return { kind: "holder", token: lock.token, process: lockHolder(lock) };
+    return { kind: "holder", token: lock.token, process: lockHolder(lock), content };
   } catch {
     seen.at ??= Date.now();
     const changed = (await fs.describe?.(path))?.mtimeMs ?? seen.at;
@@ -138,11 +146,15 @@ export function holderWatch(holder: ProcessIdentity): () => Promise<boolean> {
 }
 
 // Track each lock by token so a new holder gets its own start time check.
-function lockWatch(unreadable: "broken" | "held"): (found: LockRead) => Promise<boolean> {
+function lockWatch(
+  unreadable: "broken" | "held",
+  isElsewhere: ProcessLockOptions["isElsewhere"],
+): (found: LockRead) => Promise<boolean> {
   let last: { token: string; running: () => Promise<boolean> } | undefined;
   return async (found) => {
     if (found.kind === "gone") return false;
     if (found.kind === "unreadable") return unreadable === "held" || found.young;
+    if (isElsewhere?.(found.content)) return true;
     if (last?.token !== found.token) {
       last = { token: found.token, running: holderWatch(found.process) };
     }
@@ -292,20 +304,23 @@ export async function takeProcessLock(
     platform = process.platform,
     unreadable = "broken",
     mode,
+    details,
+    isElsewhere,
   }: ProcessLockOptions,
 ): Promise<(() => Promise<void>) | null> {
   const token = createId();
   const started = Date.now();
   const self = await currentProcessIdentity();
   const payload = `${JSON.stringify({
+    ...details,
     token,
     pid: self.pid,
     startedAt: new Date().toISOString(),
     processStartedAt: self.startedAt ?? undefined,
   })}\n`;
   const sync = unreadable === "held";
-  const lockBlocks = lockWatch(unreadable);
-  const guardBlocks = lockWatch(unreadable);
+  const lockBlocks = lockWatch(unreadable, isElsewhere);
+  const guardBlocks = lockWatch(unreadable, isElsewhere);
   const seen: { at: number | null } = { at: null };
   let inUseSince: number | null = null;
 
