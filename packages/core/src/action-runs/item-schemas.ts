@@ -28,7 +28,7 @@ export const ItemSummarySchema = z.strictObject({
   modifiedAt: z.string(),
   createdAt: z.string().nullable(),
   mediaType: z.string().nullable(),
-  modes: z.array(z.enum(["page", "contents", "source", "preview"])),
+  modes: z.array(z.enum(["page", "collection", "contents", "source", "preview"])),
   preview: z.enum(["image", "svg", "pdf", "audio", "video", "html", "text", "card"]).nullable(),
   canContain: z.boolean(),
   repository: z.strictObject({ kind: z.literal("git") }).nullable(),
