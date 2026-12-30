@@ -21,10 +21,15 @@ export type Nido = NidoServers & {
   at(...parts: string[]): string;
 };
 
+export type ChatsNido = Nido & {
+  /** Restarts the Chats service with the same Home. */
+  restartChats(): Promise<void>;
+};
+
 /** Builds a `full` sample Home in a temporary folder and starts Nido over it with `startIn`. */
-async function useSampleNido(
-  startIn: (dir: string, homePath: string) => Promise<NidoServers>,
-  use: (nido: Nido) => Promise<void>,
+async function useSampleNido<Servers extends NidoServers>(
+  startIn: (dir: string, homePath: string) => Promise<Servers>,
+  use: (nido: Servers & Nido) => Promise<void>,
 ): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "nido-e2e-"));
   try {
@@ -121,7 +126,7 @@ export const test = base.extend<object, { nido: Nido }>({
  * agent"): a message that names one of its scripts, such as `slow`, plays that script, and any
  * other plays its plain reply, "pong".
  */
-export const chatsTest = base.extend<object, { nido: Nido }>({
+export const chatsTest = base.extend<object, { nido: ChatsNido }>({
   nido: [async ({}, use) => useChatsNido([], use), { scope: "worker", timeout: 120_000 }],
   baseURL: async ({ nido }, use) => use(nido.webUrl),
   context: signedInContext,
@@ -160,10 +165,10 @@ export const chatsDictationInstallTest = base.extend<{ nido: Nido }>({
 });
 
 /** A sample Home with the Chats service, started with `flags`, beside the API. */
-function useChatsNido(flags: string[], use: (nido: Nido) => Promise<void>): Promise<void> {
-  return useSampleNido(async (dir, homePath) => {
+function useChatsNido(flags: string[], use: (nido: ChatsNido) => Promise<void>): Promise<void> {
+  return useSampleNido<NidoServers & Pick<ChatsNido, "restartChats">>(async (dir, homePath) => {
     const config = join(dir, "config");
-    const stopChats = await startFakeChats(homePath, config, flags);
+    let stopChats = await startFakeChats(homePath, config, flags);
     try {
       const built = builtWebApp();
       const servers = await startNido(homePath, config, {
@@ -171,6 +176,10 @@ function useChatsNido(flags: string[], use: (nido: Nido) => Promise<void>): Prom
       });
       return {
         ...servers,
+        restartChats: async () => {
+          await stopChats();
+          stopChats = await startFakeChats(homePath, config, flags);
+        },
         stop: async () => {
           await servers.stop();
           await stopChats();
