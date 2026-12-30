@@ -8,7 +8,7 @@ Core supplies facts, shared terms, and safe default messages. The CLI owns termi
 
 ## Basic rules
 
-- Follow `writing-style.md` for human-facing wording. In listings, lead with the name and follow it with the type. For a command refusal, name the failed action and target once. Give a specific reason and any safe next step. Follow the command's documented output format for structured results.
+- Follow `writing-style.md` for human-facing wording. In listings, lead with the name and follow it with the type. For a command refusal, name the failed action and target once. Give a specific reason and any safe next step, as in [Say what happened, then what to do](writing-style.md#say-what-happened-then-what-to-do). Follow the command's documented output format for structured results.
 - Keep type names visible in text. Icons are extra context, not the only signal.
 - Reuse the shared CLI formatter and icon helpers.
 - Do not add decorative icons to every field.
