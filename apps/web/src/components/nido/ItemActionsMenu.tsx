@@ -1,5 +1,5 @@
 import type { ItemSummary } from "@nido/core/content-contract";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { IconRoleId } from "@nido/core/icon-roles";
 import {
   Button,
@@ -12,8 +12,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@nido/ui";
-import { FindInSourceItem } from "./FindInSource";
-import { openSearch } from "./source-search";
+import { canSearch, openSearch } from "./source-search";
 import { ViewHiddenFilesItem } from "./ViewHiddenFiles";
 import { WrapLinesItem } from "./WrapLines";
 import {
@@ -26,10 +25,12 @@ import {
   useUploadActions,
 } from "./item-actions";
 import { canRename, isNestTop, type RenamePlace, useMoveActions } from "./move/move-actions";
+import { PHONE } from "./new-item/NewItemButton";
 import { useNewItemActions } from "./new-item/new-item-rows";
 import { usePageCopyActions } from "./page/use-page-copy";
 import { useDeleteActions } from "./trash/DeleteProvider";
 import { useTrashActions } from "./trash/MoveToTrashProvider";
+import { useMediaQuery } from "./use-media-query";
 
 /**
  * An item's "More actions" menu, on the editor's toolbar and on each Contents card and row, in the
@@ -45,8 +46,8 @@ import { useTrashActions } from "./trash/MoveToTrashProvider";
  * in `renamePlace` into a field, and Move, which opens the dialog to pick its folder, except for
  * the Nest's top and where items can't be moved; Download, a file as it is and anything that
  * holds items as a zip; and Upload files and Upload folder into anything that holds items, where
- * uploads are on. In Source mode, Wrap lines comes next. On phones, Find appears just above it
- * while Source shows text. History and View details always follow.
+ * uploads are on. On phones, Search comes next for code files and PDFs. Source mode also
+ * offers Wrap lines. History and View details come next.
  * Last, in red, are Move to trash and Delete,
  * which asks first, except for the Nest's top and where items can't be moved. With
  * `viewHiddenFiles`, as for the folder Contents shows, View hidden files comes last.
@@ -62,6 +63,7 @@ export function ItemActionsMenu({
   onOpenChange,
   viewHiddenFiles = false,
   sourceRows = false,
+  searchRow = false,
 }: {
   label: string;
   icon?: IconRoleId;
@@ -77,14 +79,18 @@ export function ItemActionsMenu({
   viewHiddenFiles?: boolean;
   /** Group the Source mode actions above History. */
   sourceRows?: boolean;
+  /** Show Search on phones if this panel has a searchable file. */
+  searchRow?: boolean;
 }) {
   const moves = useMoveActions();
   const trash = useTrashActions();
   const deletes = useDeleteActions();
   const trigger = useRef<HTMLButtonElement>(null);
-  // Rename, New, and Find move focus. Keep it there when the menu closes.
+  // Rename, New, and Search move focus. Keep it there when the menu closes.
   const focusMoved = useRef(false);
   const finding = useRef(false);
+  const phone = useMediaQuery(PHONE);
+  const [searchable, setSearchable] = useState(false);
   const news = useNewItemActions(item, {
     returnFocus: () => trigger.current,
     onNaming: (naming = true) => (focusMoved.current = naming),
@@ -131,7 +137,13 @@ export function ItemActionsMenu({
   };
   // A modal menu would leave the page unclickable once the details it opens are closed.
   return (
-    <DropdownMenu modal={false} onOpenChange={onOpenChange}>
+    <DropdownMenu
+      modal={false}
+      onOpenChange={(open) => {
+        if (open) setSearchable(searchRow && phone && canSearch(trigger.current));
+        onOpenChange?.(open);
+      }}
+    >
       <DropdownMenuTrigger asChild>
         <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={label}>
           <UiIcon icon={icon} />
@@ -154,17 +166,20 @@ export function ItemActionsMenu({
           Shortcut={DropdownMenuShortcut}
           actions={actions}
           view={
-            sourceRows ? (
+            searchable || sourceRows ? (
               <>
-                <FindInSourceItem
-                  Item={DropdownMenuItem}
-                  from={trigger.current}
-                  onSelect={() => (finding.current = true)}
-                />
-                <WrapLinesItem
-                  CheckboxItem={DropdownMenuCheckboxItem}
-                  Shortcut={DropdownMenuShortcut}
-                />
+                {searchable ? (
+                  <DropdownMenuItem onSelect={() => (finding.current = true)}>
+                    <UiIcon icon="ui.search" />
+                    Search
+                  </DropdownMenuItem>
+                ) : null}
+                {sourceRows ? (
+                  <WrapLinesItem
+                    CheckboxItem={DropdownMenuCheckboxItem}
+                    Shortcut={DropdownMenuShortcut}
+                  />
+                ) : null}
               </>
             ) : null
           }

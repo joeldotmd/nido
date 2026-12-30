@@ -587,6 +587,65 @@ describe("PreviewMode reading a PDF", () => {
     expect(pdfPlaces.kept(demoAnswers.nest.id, tabKey)).toBeNull();
   });
 
+  it("opens PDF search with Ctrl+F and returns focus to Search on Escape", async () => {
+    const { container } = await showPdf();
+    // Simulate a visible PDF because the test DOM has no layout.
+    const shown = vi
+      .spyOn(Element.prototype, "getClientRects")
+      .mockReturnValue([new DOMRect(0, 0, 1, 1)] as unknown as DOMRectList);
+    const find = vi.spyOn(pdf.state.viewer!.eventBus, "dispatch");
+    try {
+      fireEvent.keyDown(document.body, { code: "KeyF", ctrlKey: true });
+      const field = screen.getByRole("textbox", { name: "Search text" });
+      expect(field).toHaveFocus();
+      expect(screen.getByRole("search").parentElement).toHaveClass("end-4", "top-4");
+      fireEvent.change(field, { target: { value: "zebra" } });
+      expect(find).toHaveBeenLastCalledWith("find", expect.objectContaining({ query: "zebra" }));
+      act(() =>
+        pdf.state.viewer!.eventBus.dispatch("updatefindcontrolstate", {
+          state: 1,
+          matchesCount: { current: 0, total: 0 },
+        }),
+      );
+      expect(screen.getByRole("search")).toHaveTextContent("0/0");
+      await waitFor(() => expect(liveRegion(container)).toHaveTextContent("No results."));
+      fireEvent.keyDown(field, { key: "Escape" });
+      expect(screen.queryByRole("search")).toBeNull();
+      expect(screen.getByRole("button", { name: "Search" })).toHaveFocus();
+    } finally {
+      shown.mockRestore();
+      find.mockRestore();
+    }
+  });
+
+  it("moves forward and backward through PDF matches with F3 and Ctrl+G", async () => {
+    await showPdf();
+    const find = vi.spyOn(pdf.state.viewer!.eventBus, "dispatch");
+    try {
+      fireEvent.keyDown(document.body, { key: "F3", code: "F3" });
+      const field = screen.getByRole("textbox", { name: "Search text" });
+      expect(field).toHaveFocus();
+      fireEvent.change(field, { target: { value: "fox" } });
+      const frame = screen.getByRole("region", { name: "sample.pdf" });
+      for (const [target, keys, findPrevious] of [
+        [field, { key: "F3", code: "F3" }, false],
+        [frame, { key: "F3", code: "F3", shiftKey: true }, true],
+        [document.body, { key: "g", code: "KeyG", ctrlKey: true }, false],
+        [frame, { key: "G", code: "KeyG", ctrlKey: true, shiftKey: true }, true],
+      ] as const) {
+        find.mockClear();
+        // A false return value means the viewer canceled the browser's default shortcut.
+        expect(fireEvent.keyDown(target, keys)).toBe(false);
+        expect(find).toHaveBeenCalledExactlyOnceWith(
+          "find",
+          expect.objectContaining({ type: "again", query: "fox", findPrevious }),
+        );
+      }
+    } finally {
+      find.mockRestore();
+    }
+  });
+
   it("shows and hides the thumbnails with a toggle that says whether they're shown", async () => {
     const { controls } = await showPdf();
     const toggle = within(controls).getByRole("button", { name: "Show thumbnails" });
