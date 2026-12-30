@@ -465,6 +465,54 @@ describe("TranscriptFile", () => {
     expect(texts.at(-1)).toContain("Read `a.ts`");
   });
 
+  test("groups steps that finish during a write into the next write", async () => {
+    const texts: string[] = [];
+    const answers: PromiseWithResolvers<void>[] = [];
+    const host = {
+      writeTranscript: async (_nestId: string, _path: string, text: string) => {
+        texts.push(text);
+        const answer = Promise.withResolvers<void>();
+        answers.push(answer);
+        await answer.promise;
+        return { id: "01a1f775-1bb9-7115-bdc5-781648b990a1", created: false };
+      },
+    };
+    const file = new TranscriptFile(host, "nest-1", { head, turns: [finished] });
+    const id = turnId(4);
+    const begun = file.begin({ record: { ...running, id }, agentName: "Codex", message: "Go" });
+    await Bun.sleep(0);
+    const steps = Array.from({ length: 20 }, (_, step) =>
+      file.step(id, [{ kind: "step", title: `Step ${step}` }]),
+    );
+    let saved = false;
+    void Promise.all(steps).then(
+      () => (saved = true),
+      () => {},
+    );
+    await Bun.sleep(0);
+    expect(texts).toHaveLength(1);
+
+    answers[0]?.resolve();
+    await begun;
+    await Bun.sleep(0);
+    // All twenty steps must wait for the second write to finish.
+    expect(texts).toHaveLength(2);
+    expect(texts[1]).toBe(transcriptText(file.transcript));
+    expect(saved).toBe(false);
+    // The second write already has its text, so this step needs a third.
+    const last = file.step(id, [{ kind: "step", title: "Last step" }]);
+    expect(texts[1]).not.toContain("Last step");
+
+    answers[1]?.reject(new Error("The disk is full."));
+    const results = await Promise.allSettled(steps);
+    expect(results.every(({ status }) => status === "rejected")).toBe(true);
+    await Bun.sleep(0);
+    answers[2]?.resolve();
+    await last;
+    expect(texts).toHaveLength(3);
+    expect(texts[2]).toBe(transcriptText(file.transcript));
+  });
+
   test("gives a copy that later writes don't change, and shares the turns that ended", async () => {
     const { file } = writer();
     await file.begin({ record: running, agentName: "Claude Code", message: "Why?" });
