@@ -417,11 +417,18 @@ export function useFindInChat({
     const bar = barRef.current;
     if (!open || !scroller || !bar) return;
     const room = bar.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
+    // With reduced motion, the 1ms transition delays the padding change by one frame.
+    // The text jumps if the chat scrolls before the padding changes.
+    scroller.style.transitionProperty = "none";
     scroller.style.paddingTop = `${room}px`;
     scroller.scrollTop += room;
     return () => {
+      // Near the end of the chat, the browser can lower scrollTop when the padding shrinks.
+      // Use the original scrollTop so we don't subtract the bar's height twice.
+      const { scrollTop } = scroller;
       scroller.style.paddingTop = "";
-      scroller.scrollTop -= room;
+      scroller.scrollTop = scrollTop - room;
+      scroller.style.transitionProperty = "";
     };
   }, [open, scrollRef]);
 

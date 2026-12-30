@@ -7,6 +7,7 @@ import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import answers from "@/demo/chats-answers.json";
 import { ChatFindBar, ChatFindField, ChatFindSteps, ChatMenu } from "./ChatFind";
 import { useFindInChat } from "./use-find-in-chat";
+import { useFollowReply } from "./use-follow-reply";
 
 const chatId = "CONV-000000000000000000000007";
 const { timeline: recorded } = answers.chats[chatId];
@@ -56,12 +57,16 @@ const host: ChatsHost = {
 function ChatWithFind({
   phone = false,
   fillsWindow = false,
+  follows = false,
 }: {
   phone?: boolean;
   fillsWindow?: boolean;
+  /** Follow the reply, as in an open chat. */
+  follows?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
+  const { stay } = useFollowReply(scrollRef, { ready: follows, returning: false });
   const find = useFindInChat({
     host,
     chatId,
@@ -69,7 +74,7 @@ function ChatWithFind({
     timelineRef,
     scrollRef,
     loadOlder: async () => false,
-    stay: () => {},
+    stay,
     inPanel: false,
   });
   const { openBar } = find;
@@ -138,6 +143,29 @@ export const Matches: Story = {
       await userEvent.type(field, "{Enter}");
     }
     await expect(marks(canvasElement, "other").length).toBeGreaterThan(0);
+  },
+};
+
+/** After Find closes at the end of a chat, new lines of the reply still scroll into view. */
+export const ClosedAtEnd: Story = {
+  args: { follows: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = await canvas.findByRole("textbox", { name: "Search text" });
+    const scroller = canvasElement.querySelector(".overflow-auto")!;
+    const fromEnd = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    const frames = () =>
+      new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    await waitFor(() => expect(fromEnd()).toBeLessThanOrEqual(1));
+    await userEvent.type(field, "{Escape}");
+    await waitFor(() => expect(canvas.queryByRole("search")).toBeNull());
+    await frames();
+    await expect(fromEnd()).toBeLessThanOrEqual(1);
+    const line = document.createElement("div");
+    line.style.height = "200px";
+    scroller.lastElementChild!.append(line);
+    await frames();
+    await expect(fromEnd()).toBeLessThanOrEqual(1);
   },
 };
 
