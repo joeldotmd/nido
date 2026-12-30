@@ -266,6 +266,17 @@ test("search uses the index only when it can identify the Nest", async () => {
   expect(await count()).toBe(1);
 });
 
+test("puts the best match first within each rank", async () => {
+  await write("a.md", `beans ${"and other words ".repeat(50)}`);
+  await write("b.md", "beans, beans and beans");
+  await write("c.md", "---\ntags: beans\n---\nWords and other words.");
+  await update();
+  for (const index of [undefined, indexPath]) {
+    const { items } = await search("beans", index);
+    expect(items.map(({ path }) => path)).toEqual(["b.md", "c.md", "a.md"]);
+  }
+});
+
 test("returns no matches when canceled before the index lookup", async () => {
   await writeSample();
   await update();

@@ -13,6 +13,7 @@ import {
 } from "./folded-words.js";
 import { compareNames } from "./item-sort.js";
 import { isCollectionFolder, type CollectionFolders } from "./listing.js";
+import { MOST_COUNTED, SearchedTexts, type TextWords } from "./match-score.js";
 import { mediaInfoFor } from "./media-types.js";
 import { folded } from "./name-search.js";
 import { titleFromName } from "./page-title.js";
@@ -89,34 +90,54 @@ const PATHS_AFTER_STOP_MS = 250;
 
 type Candidate = Pick<RankedItem, "path" | "filePath"> & { kind: "page" | "markdown" | "file" };
 
+/** Titles and tags are among the properties. */
+const PROPERTIES_WEIGHT = 2;
+
 type SearchedParts = { properties: SearchedText; body: SearchedText };
+
+type QueryWord = { matcher: FoldedMatcher; count: (parts: SearchedParts) => number };
 
 type Query = {
   /** The phrase preserves word order and repetitions. */
   folded: { words: string[]; phrase: string[] };
-  words: FoldedMatcher[];
+  words: QueryWord[];
   /** Prefer the longest matching word when the phrase is absent. */
   longestFirst: FoldedMatcher[];
   phrase: FoldedMatcher;
   exactly: FoldedMatcher;
 };
 
-const wordMatcher = (word: string) =>
-  foldedMatcher([word], { atWordStart: matchesOnlyAtStart(word) });
+const weighed = ({ properties, body }: { properties: number; body: number }) =>
+  Math.min(properties, MOST_COUNTED) * PROPERTIES_WEIGHT + Math.min(body, MOST_COUNTED);
+
+function queryWord(word: string): QueryWord {
+  const atWordStart = matchesOnlyAtStart(word);
+  const matcher = foldedMatcher([word], { atWordStart });
+  // Short prefixes are common, so count each just once per file.
+  const count = ({ properties, body }: SearchedParts) =>
+    atWordStart
+      ? Number(matcher.isIn(properties) || matcher.isIn(body))
+      : weighed({
+          properties: matcher.count(properties, MOST_COUNTED),
+          body: matcher.count(body, MOST_COUNTED),
+        });
+  return { matcher, count };
+}
 
 /** Returns null when the query has no words. */
 function parseQuery(query: string): Query | null {
   const all = query.split(/\s+/u).filter((word) => word !== "");
   const [first, ...more] = all;
   if (first === undefined) return null;
-  const words = [...new Map(all.map((word) => [folded(word), wordMatcher(word)])).entries()];
+  const words = [...new Map(all.map((word) => [folded(word), queryWord(word)])).entries()];
   const longest = [...words].sort(([a], [b]) => b.length - a.length);
   return {
     folded: { words: words.map(([word]) => word), phrase: all.map(folded) },
     words: words.map(([, word]) => word),
-    longestFirst: longest.map(([, matcher]) => matcher),
+    longestFirst: longest.map(([, { matcher }]) => matcher),
     // A single word can match inside another word, as in `button` and `ToggleButton`.
-    phrase: more.length === 0 ? wordMatcher(first) : foldedMatcher(all, { atWordStart: true }),
+    phrase:
+      more.length === 0 ? queryWord(first).matcher : foldedMatcher(all, { atWordStart: true }),
     exactly: foldedMatcher(all, { whole: true }),
   };
 }
@@ -148,22 +169,31 @@ function snippetFrom(searched: SearchedText, { phrase, longestFirst }: Query): s
   return copied(text.toWellFormed().replaceAll("\uFFFD", "").replace(/\s+/gu, " ").trim());
 }
 
-/** Each entry in `has` corresponds to one distinct query word. */
-type TextFacts = { has: readonly boolean[]; hasPhrase: () => boolean };
+type TextFacts = TextWords & {
+  hasPhrase: () => boolean;
+  /** Defer counting until we know the file matches. */
+  counts: () => number[];
+};
 
 /** Read snippets from indexed files only after applying the result limit. */
-type Found = Omit<RankedItem, "snippet"> & { snippet: string | null };
+type Found = Omit<RankedItem, "snippet"> & {
+  snippet: string | null;
+  counts: number[];
+  length: number;
+};
 
 function partsOf({ kind }: Candidate, text: string): TextParts {
   return kind === "file" ? { title: null, properties: "", body: text } : textParts(text);
 }
 
 /** Possible multiword matches go to direct search to check the separators. */
-function indexedFactsOf(query: Query, { counts }: KnownText): TextFacts {
+function indexedFactsOf(query: Query, { counts, length }: KnownText): TextFacts {
   const has = counts.map(({ properties, body }) => properties + body > 0);
   return {
     has,
+    length,
     hasPhrase: () => query.folded.phrase.length === 1 && has[0] === true,
+    counts: () => counts.map(weighed),
   };
 }
 
@@ -171,8 +201,10 @@ function factsOf(query: Query, parts: SearchedParts): TextFacts {
   const isIn = (matcher: FoldedMatcher) =>
     matcher.isIn(parts.body) || matcher.isIn(parts.properties);
   return {
-    has: query.words.map(isIn),
+    has: query.words.map(({ matcher }) => isIn(matcher)),
+    length: parts.properties.original.length + parts.body.original.length,
     hasPhrase: () => isIn(query.phrase),
+    counts: () => query.words.map(({ count }) => count(parts)),
   };
 }
 
@@ -185,7 +217,7 @@ function rankOf(query: Query, itemPath: string, itemTitle: string | null, text: 
   const has = (texts: SearchedText[], matcher: FoldedMatcher) =>
     texts.some((searched) => matcher.isIn(searched));
   const present = query.words
-    .map((matcher, index) => {
+    .map(({ matcher }, index) => {
       const inName = has([name, title], matcher);
       const inPath = inName || has([path], matcher);
       return { inName, inPath, isPresent: inPath || text.has[index] === true };
@@ -237,7 +269,7 @@ export async function searchRanked(
       .filter(({ kind }) => kind === "file")
       .map(({ path }) => candidateFor(path, inNest));
     const inPath = ({ path }: Candidate) =>
-      query.words.some((matcher) => matcher.isIn(new SearchedText(path)));
+      query.words.some(({ matcher }) => matcher.isIn(new SearchedText(path)));
     const priority = (candidate: Candidate): 0 | 1 | 2 | 3 =>
       inPath(candidate)
         ? 0
@@ -269,7 +301,9 @@ export async function searchRanked(
       );
       return inCollection ? title : null;
     };
+    const texts = new SearchedTexts(query.words.length);
     let matchedWords = 0;
+    // BM25 needs statistics from every text before we can apply the result limit.
     let results: Found[] = [];
     const add = async (
       candidate: Candidate,
@@ -280,7 +314,7 @@ export async function searchRanked(
       // Skip the Collection lookup for obvious misses to avoid an extra read.
       const inTitle = () => {
         const searched = new SearchedText(ownTitle ?? "");
-        return query.words.some((matcher) => matcher.isIn(searched));
+        return query.words.some(({ matcher }) => matcher.isIn(searched));
       };
       if (!facts.has.includes(true) && !inPath(candidate) && !inTitle()) return;
       const title = await titleOf(candidate, ownTitle);
@@ -294,12 +328,15 @@ export async function searchRanked(
         title: title && copied(title),
         rank: found.rank,
         snippet: body && snippetFrom(body, query),
+        counts: facts.counts(),
+        length: facts.length,
       });
     };
     const addText = async (candidate: Candidate, text: string | null) => {
       const { title, properties, body } = partsOf(candidate, text ?? "");
       const parts = { properties: new SearchedText(properties), body: new SearchedText(body) };
       const facts = factsOf(query, parts);
+      if (text !== null) texts.add(facts);
       await add(candidate, facts, { title, body: parts.body });
     };
     const readFile = async ({ filePath }: Pick<Candidate, "filePath">): Promise<SearchedFile> => {
@@ -328,6 +365,7 @@ export async function searchRanked(
         continue;
       }
       const facts = indexedFactsOf(query, text);
+      texts.add(facts);
       await add(candidate, facts, { title: text.title, body: null });
     }
 
@@ -361,7 +399,16 @@ export async function searchRanked(
       await addText(candidate, null);
     }
 
-    const best = results.sort(compareRanked).slice(0, maxResults);
+    const best = results
+      .map(({ counts, length, ...item }) => ({ item, score: texts.score(counts, length) }))
+      .sort(
+        (a, b) =>
+          RANKS.indexOf(a.item.rank) - RANKS.indexOf(b.item.rank) ||
+          b.score - a.score ||
+          compareRanked(a.item, b.item),
+      )
+      .slice(0, maxResults)
+      .map(({ item }) => item);
     const items: RankedItem[] = [];
     for (let from = 0; from < best.length; from += FILES_AT_ONCE) {
       const batch = best.slice(from, from + FILES_AT_ONCE);

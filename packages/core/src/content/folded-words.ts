@@ -33,6 +33,7 @@ export class SearchedText {
 
 export type FoldedMatcher = {
   isIn: (text: SearchedText) => boolean;
+  count: (text: SearchedText, most: number) => number;
   /** Returns the range of the first match in the original text, or null if nothing matches. */
   find: (text: SearchedText) => { start: number; end: number } | null;
 };
@@ -112,6 +113,12 @@ export function foldedMatcher(
   };
   return {
     isIn: (text) => expression.test(searched(text)),
+    count: (text, most) => {
+      const inText = searched(text);
+      let count = 0;
+      while (count < most && expression.test(inText)) count += 1;
+      return count;
+    },
     find: (text) => {
       const match = expression.exec(searched(text));
       if (!match) return null;
