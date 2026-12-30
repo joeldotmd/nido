@@ -4,6 +4,7 @@ import { chmod, readdir, readFile, rename, rm, symlink, writeFile } from "node:f
 import { join } from "node:path";
 import { executeContentTransfer, planContentTransfer } from "../content/transfer.js";
 import type { TransferFileSystem } from "../content/transfer-types.js";
+import { undoChange } from "../content/undo/undo.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import type { GitRunner } from "../git/git-runner.js";
 import { canLockFolders } from "../testing/unreadable-folder.js";
@@ -620,6 +621,100 @@ describe("a move during a save", () => {
     const result = await save({}, git);
     expect(result).toMatchObject({ status: "change-running", changes: [{ paths: null }] });
     expect(await versionCount(main)).toBe(1);
+  });
+});
+
+describe("a change that no Nest turn shows", () => {
+  const approve = (id: string) =>
+    ({ confirmed: true, planId: id, authority: "local-scripted" }) as const;
+
+  /** Nothing of the change is saved while it runs, also not once it counts as overdue. */
+  async function expectNothingOfItSaved(
+    nestRoot: string,
+    history: HistoryPaths,
+    before: Record<string, string>,
+  ): Promise<void> {
+    const versions = await versionCount(history);
+    const refused = await save({ nestRoot });
+    if (refused.status !== "change-running") throw new Error(refused.status);
+    expect(await versionCount(history)).toBe(versions);
+    await writeTestFile(nestRoot, "other.md", "new\n");
+    const overdueChanges = new Set(refused.changes.map(({ id }) => id));
+    expect((await save({ nestRoot, overdueChanges })).status).toBe("done");
+    expect(await savedNotes(history)).toEqual({ ...before, "other.md": "new\n" });
+  }
+
+  test("a move between two Nests is in the versions of both as a whole", async () => {
+    const work = await createTestNest(home, "Work");
+    const workMain = nestHistoryPaths(home, work.id).main;
+    await write("tree/a.md", "a\n");
+    await write("tree/b.md", "b\n");
+    await writeTestFile(work.root, "here.md", "here\n");
+    const saveBoth = async () => {
+      for (const nestRoot of [nest.root, work.root]) {
+        expect((await save({ nestRoot })).status).toBe("done");
+      }
+    };
+    await saveBoth();
+    const plan = await planContentTransfer("move", nest.root, "tree", work.root, "arrived");
+    let removed = 0;
+    const fs: TransferFileSystem = {
+      ...nodeFileSystem,
+      async removeFile(path: string) {
+        // One original is gone and the other isn't.
+        if (/[ab]\.md$/.test(path) && ++removed === 2) {
+          await expectNothingOfItSaved(nest.root, main, {
+            "tree/a.md": "a\n",
+            "tree/b.md": "b\n",
+          });
+          await expectNothingOfItSaved(work.root, workMain, { "here.md": "here\n" });
+        }
+        await nodeFileSystem.removeFile?.(path);
+      },
+    };
+    const moved = await executeContentTransfer(plan, approve(plan.id), { fs });
+    if (moved.status !== "complete") throw new Error(JSON.stringify(moved));
+    expect(removed).toBe(2);
+    await saveBoth();
+    expect(await savedNotes(main)).toEqual({ "other.md": "new\n" });
+    expect(await savedNotes(workMain)).toEqual({
+      "arrived/a.md": "a\n",
+      "arrived/b.md": "b\n",
+      "here.md": "here\n",
+      "other.md": "new\n",
+    });
+    await checkHistory(context.git, workMain.gitDir);
+  });
+
+  test("an undo is in the version as a whole, also between two of its steps", async () => {
+    await write("a.md", "new\n");
+    await write("b.md", "old\n");
+    await write("links.md", "[a](a.md)\n");
+    const plan = await planContentTransfer("move", nest.root, "a.md", nest.root, "b.md", {
+      ifTaken: "replace",
+    });
+    const moved = await executeContentTransfer(plan, approve(plan.id));
+    if (moved.status !== "complete") throw new Error(JSON.stringify(moved));
+    await save();
+    const before = { "b.md": "new\n", "links.md": "[a](b.md)\n" };
+    expect(await savedNotes(main)).toEqual(before);
+    let steps = 0;
+    await undoChange(nest.root, plan.id, {
+      authority: "local-scripted",
+      aroundStep: async (_, run) => {
+        steps += 1;
+        if (steps === 2) await expectNothingOfItSaved(nest.root, main, before);
+        return run();
+      },
+    });
+    expect(steps).toBe(2);
+    await save();
+    expect(await savedNotes(main)).toEqual({
+      "a.md": "new\n",
+      "b.md": "old\n",
+      "links.md": "[a](a.md)\n",
+      "other.md": "new\n",
+    });
   });
 });
 

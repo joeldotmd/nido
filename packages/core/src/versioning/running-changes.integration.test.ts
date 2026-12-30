@@ -1,8 +1,9 @@
 // The change records and turn tickets are read as the monitor would, from the real functions that
 // write them. A path missing here could put half a move in a version.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { claimChange, releaseChange } from "../content/change-runner.js";
 import { nestChangesPath } from "../content/nest-turn-tickets.js";
 import { takeNestTurn, withNestTurn } from "../content/nest-turns.js";
 import { renamePage } from "../content/page-rename.js";
@@ -17,6 +18,7 @@ import { restoreFromTrash } from "../content/trash-restore.js";
 import { moveToTrash } from "../content/trash.js";
 import { undoChange } from "../content/undo/undo.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
+import type { ProcessIdentity } from "../filesystem/process-liveness.js";
 import { createId } from "../utils/id.js";
 import { listChangeRecords, listChangesSince, listRunningChanges } from "./running-changes.js";
 import { createTestNest, removeFolder, tempFolder, writeTestFile } from "./test-helpers.js";
@@ -164,6 +166,153 @@ describe("listRunningChanges", () => {
       // This process's own turn doesn't name its paths.
       expect((await listRunningChanges(nest)).map(({ paths }) => paths)).toEqual([null]);
     });
+    expect(await listRunningChanges(nest)).toEqual([]);
+  });
+
+  const time = "2026-11-10T09:30:00.000Z";
+  const base = { principal: "local-owner", authority, sender: null, startedAt: time };
+  const item = { path: "a.md", name: "a.md", kind: "file", itemId: null, size: 1, items: null };
+  const names = { title: null, name: null };
+  const sourceRecord = {
+    ...base,
+    schema: "nido.transfer-source-audit.v1",
+    operation: "move",
+    sourcePath: "a.md",
+    target: { nestId: null, nestName: null, path: "elsewhere.md" },
+    completedAt: null,
+    outcome: "interrupted",
+    recovered: false,
+  };
+  const kinds: [string, string, object, string[]][] = [
+    ["a move to another Nest", "audit/transfers", sourceRecord, ["a.md"]],
+    [
+      "a permanent delete",
+      "audit/deletes",
+      {
+        ...base,
+        ...item,
+        schema: "nido.delete-record.v1",
+        outcome: "interrupted",
+        endedAt: null,
+      },
+      ["a.md"],
+    ],
+    [
+      "the title change of a rename",
+      "audit/retitles",
+      {
+        ...base,
+        schema: "nido.retitle-audit.v1",
+        path: "Draft",
+        before: names,
+        after: names,
+        completedAt: time,
+      },
+      ["Draft"],
+    ],
+    [
+      "the trash record of a Replace",
+      "audit/trash",
+      {
+        ...base,
+        ...item,
+        schema: "nido.trash-audit.v1",
+        trashedAt: time,
+        outcome: "in-trash",
+        endedAt: null,
+        restoredTo: null,
+      },
+      ["a.md"],
+    ],
+    [
+      "an undo",
+      "transactions/undos",
+      {
+        ...base,
+        schema: "nido.undo-transaction.v1",
+        undoes: createId(),
+        actions: [
+          { action: "move", from: "new.md", to: "old.md" },
+          { action: "restore", entryId: createId(), path: "new.md" },
+        ],
+        done: [],
+        pendingTransferId: null,
+      },
+      ["new.md", "old.md"],
+    ],
+  ];
+
+  async function endedProcess(): Promise<ProcessIdentity> {
+    const ended = Bun.spawn([process.execPath, "-e", ""]);
+    await ended.exited;
+    return { pid: ended.pid, startedAt: null };
+  }
+
+  const writeRecord = (folder: string, id: string, content: object) =>
+    writeTestFile(nest, `.nido/${folder}/${id}.json`, JSON.stringify({ ...content, id }));
+
+  test.each(kinds)(
+    "lists %s only while its process works on it",
+    async (_, folder, record, paths) => {
+      const id = createId();
+      const runner = await claimChange(id);
+      try {
+        await writeRecord(folder, createId(), { ...record, runner: await endedProcess() });
+        await writeRecord(folder, createId(), { ...record, runner: null });
+        await writeTestFile(nest, `.nido/${folder}/${createId()}.json`, "{ damaged");
+        await writeRecord(folder, id, { ...record, runner });
+        expect(await listRunningChanges(nest)).toEqual([{ id, paths }]);
+        expect(await listRunningChanges(nest)).toEqual([{ id, paths }]);
+      } finally {
+        releaseChange(id);
+      }
+      expect(await listRunningChanges(nest)).toEqual([]);
+    },
+  );
+
+  test("opens the record of an ended change once, and of a stopped move every time", async () => {
+    const stopped = createId();
+    await writeRecord("audit/transfers", stopped, { ...sourceRecord, runner: null });
+    for (const [, folder, record] of kinds.filter(([, folder]) => folder.startsWith("audit/"))) {
+      await writeRecord(folder, createId(), { ...record, outcome: "deleted", runner: null });
+    }
+    const reads = spyOn(nodeFileSystem, "readRegularText");
+    try {
+      await listRunningChanges(nest);
+      expect(reads).toHaveBeenCalledTimes(5);
+      reads.mockClear();
+      const runner = await claimChange(stopped);
+      await writeRecord("audit/transfers", stopped, { ...sourceRecord, runner });
+      expect(await listRunningChanges(nest)).toEqual([{ id: stopped, paths: ["a.md"] }]);
+      expect(reads).toHaveBeenCalledTimes(1);
+    } finally {
+      reads.mockRestore();
+      releaseChange(stopped);
+    }
+  });
+
+  test("gives an undo's paths with the files whose links its finished moves changed", async () => {
+    await writeTestFile(nest, "a.md", "new\n");
+    await writeTestFile(nest, "b.md", "old\n");
+    await writeTestFile(nest, "links.md", "[a](a.md)\n");
+    const plan = await planContentTransfer("move", nest, "a.md", nest, "b.md", {
+      ifTaken: "replace",
+    });
+    await executeContentTransfer(plan, { confirmed: true, planId: plan.id, authority });
+    const id = createId();
+    let during: string[] | undefined;
+    await undoChange(nest, plan.id, {
+      authority,
+      id,
+      aroundStep: async (action, run) => {
+        if (action.action === "restore") {
+          const undo = (await listRunningChanges(nest)).find((change) => change.id === id);
+          during = [...(undo?.paths ?? [])].sort();
+        }
+        return run();
+      },
+    });
+    expect(during).toEqual(["a.md", "b.md", "links.md"]);
     expect(await listRunningChanges(nest)).toEqual([]);
   });
 });
