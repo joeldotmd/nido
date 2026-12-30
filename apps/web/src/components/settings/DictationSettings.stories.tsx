@@ -58,7 +58,10 @@ export const Installed: Story = {
     const remove = canvas.getByRole("button", { name: "Remove" });
     await userEvent.click(remove);
     const asking = await removeDialog();
-    await expect(asking.getByText("This will delete the speech model.")).toBeVisible();
+    // The dialog may still be fading in.
+    await waitFor(() =>
+      expect(asking.getByText("This will delete the speech model.")).toBeVisible(),
+    );
     await userEvent.click(asking.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await expect(canvas.getByText("720 MB")).toBeVisible();
