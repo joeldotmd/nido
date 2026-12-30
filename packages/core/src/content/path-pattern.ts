@@ -92,7 +92,12 @@ export type PathFilterOptions = {
 };
 
 export type PathFilter =
-  | { status: "ready"; matches: (path: string) => boolean }
+  | {
+      status: "ready";
+      matches: (path: string) => boolean;
+      /** Checks only this path because the caller never enters excluded folders. */
+      excludes: (path: string) => boolean;
+    }
   | { status: "invalid"; pattern: string; problem: PatternProblem };
 
 export function pathFilter({
@@ -112,14 +117,13 @@ export function pathFilter({
       filters.push(parsed.matches);
     }
   }
+  const excludes = (path: string) => excluded.some((matches) => matches(path));
   return {
     status: "ready",
     matches: (path) =>
       (included.length === 0 || included.some((matches) => matches(path))) &&
-      (excluded.length === 0 ||
-        !pathAndAncestors(path.split("/")).some((part) =>
-          excluded.some((matches) => matches(part)),
-        )),
+      (excluded.length === 0 || !pathAndAncestors(path.split("/")).some(excludes)),
+    excludes,
   };
 }
 

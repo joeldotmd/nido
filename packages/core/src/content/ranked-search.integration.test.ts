@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { canLockFolders } from "../testing/index.js";
 import { DEFAULT_HIDDEN_RULES } from "./hidden-rules.js";
 import { searchRanked, type RankedSearchOptions } from "./ranked-search.js";
 
@@ -146,6 +147,49 @@ test("reports why search stopped and leaves files unchanged", async () => {
   expect(await search("beans", { maxEntries: 1 })).toMatchObject({ cutBy: "entries" });
   expect(await contents()).toEqual(before);
 });
+
+test("matches the word 'title' in text but ignores the property name", async () => {
+  await write({
+    "book/page.md": page("Book", "The title of the book"),
+    "soup/page.md": page("Soup", "Leek"),
+    "loose.md": page("Leek", "Soup"),
+  });
+  expect(await shown("title")).toEqual(["phrase-in-text book"]);
+  expect(await shown("leek")).toEqual(["phrase-in-text loose.md", "phrase-in-text soup"]);
+});
+
+test("counts all matches and returns only the highest-ranked results", async () => {
+  const files = Object.fromEntries(
+    Array.from({ length: 40 }, (_, index) => [`${String(index).padStart(2, "0")}.txt`, "beans"]),
+  );
+  await write({ ...files, "z/beans.txt": "", "z/page.md": page("Beans", "") });
+  const { items, count, cutBy } = await search("beans", { maxResults: 3 });
+  expect(items.map(({ path }) => path)).toEqual(["z", "z/beans.txt", "00.txt"]);
+  expect({ count, cutBy }).toEqual({ count: 42, cutBy: "results" });
+});
+
+test.skipIf(!canLockFolders)(
+  "counts unreadable files and folders and oversized files",
+  async () => {
+    await write({
+      "open.txt": "beans",
+      "locked.txt": "beans",
+      "large.txt": "beans".repeat(500_000),
+      "shut/page.md": page("Shut", "beans"),
+    });
+    await chmod(join(root, "locked.txt"), 0);
+    await chmod(join(root, "shut"), 0);
+    const found = await search("beans");
+    await chmod(join(root, "shut"), 0o755);
+    expect(found).toMatchObject({
+      count: 1,
+      unreadableFolders: 1,
+      unreadableFiles: 1,
+      tooLargeFiles: 1,
+      cutBy: null,
+    });
+  },
+);
 
 async function contents() {
   const paths = await readdir(root, { recursive: true });

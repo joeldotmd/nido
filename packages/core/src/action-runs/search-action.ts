@@ -31,6 +31,9 @@ export const searchAction = defineAction(
       count: z.number(),
       matchedWords: z.number(),
       words: z.number(),
+      unreadableFolders: z.number(),
+      unreadableFiles: z.number(),
+      tooLargeFiles: z.number(),
       cutBy: z
         .enum(["signal", "time", "entries", "results"])
         .nullable() satisfies z.ZodType<FileSearchCut | null>,

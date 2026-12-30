@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { foldedMatcher } from "./folded-words.js";
+import { foldedMatcher, SearchedText } from "./folded-words.js";
 import { folded } from "./name-search.js";
 
 const found = (query: string, text: string) => {
-  const match = foldedMatcher(query.split(" "))(text);
+  const match = foldedMatcher(query.split(" ")).find(new SearchedText(text));
   return match && text.slice(match.start, match.end);
 };
 
@@ -13,7 +13,7 @@ test("matches characters that fold to printable ASCII", () => {
     if (code >= 0xd800 && code < 0xe000) continue;
     const character = String.fromCodePoint(code);
     const plain = folded(character);
-    if (/^[!-~]+$/u.test(plain) && !foldedMatcher([plain])(character)) missed.push(character);
+    if (/^[!-~]+$/u.test(plain) && !found(plain, character)) missed.push(character);
   }
   expect(missed).toEqual([]);
 });
@@ -30,5 +30,14 @@ test("matches words separated by whitespace or hyphens", () => {
   expect(found("apple trees", "Prune apple\n  trees now")).toBe("apple\n  trees");
   expect(found("apple trees", "apple-trees")).toBe("apple-trees");
   expect(found("apple trees", "appletrees")).toBeNull();
-  expect(foldedMatcher(["apple"], { whole: true })("apples")).toBeNull();
+  const whole = foldedMatcher(["apple"], { whole: true });
+  expect(whole.isIn(new SearchedText("apples"))).toBe(false);
+});
+
+test("maps matches back to the original text when folding changes its length", () => {
+  const korean = "정원에 물을 주었다. ".repeat(300);
+  expect(found("사과나무", `${korean}사과나무 아래`)).toBe("사과나무");
+  const accents = "\u{1F331} и\u0306 ".repeat(700);
+  expect(found("сад", `${accents}САД`)).toBe("САД");
+  expect(found("й", `${accents}`)).toBe("и");
 });

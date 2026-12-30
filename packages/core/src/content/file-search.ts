@@ -1,4 +1,5 @@
 import { join, posix } from "node:path";
+import { isPermissionError } from "../filesystem/file-errors.js";
 import { nodeFileSystem } from "../filesystem/filesystem.js";
 import { readInOrder } from "./entry-reads.js";
 import { walkFiles, type WalkFilesOptions } from "./file-walk.js";
@@ -25,11 +26,17 @@ export type FindFilesOptions = Pick<
 /** The `entries` limit counts files, folders, and symlinks. */
 export type FileSearchCut = "signal" | "time" | "entries" | "results";
 
+export type FoundPath = {
+  path: string;
+  /** Null if we don't have permission to open the file's folder. */
+  size: number | null;
+};
+
 export type FileSearch =
   | {
       status: "found";
       /** Paths are relative to the root and include `page.md` for pages. */
-      files: { path: string; size: number }[];
+      files: FoundPath[];
       unreadableFolders: number;
       cutBy: FileSearchCut | null;
     }
@@ -52,12 +59,19 @@ export async function findFiles(
       maxEntries,
       signal: stop.signal,
       namedDotfiles: namedDotfiles([pattern], { caseSensitive }),
+      skip: filter.excludes,
     });
     const found = walk.entries.filter(({ kind, path }) => kind === "file" && filter.matches(path));
     const paths = found.slice(0, maxResults).map(({ path }) => posix.join(folder, path));
-    const files = await readInOrder(rootPath, paths, async (path) => {
-      const details = await nodeFileSystem.describe(join(rootPath, path));
-      return details ? [{ path, size: Number(details.size) }] : [];
+    const files = await readInOrder(rootPath, paths, async (path): Promise<FoundPath[]> => {
+      try {
+        const details = await nodeFileSystem.describe(join(rootPath, path));
+        return details ? [{ path, size: Number(details.size) }] : [];
+      } catch (error) {
+        // Folder permissions can let us list file names without letting us read file sizes.
+        if (isPermissionError(error)) return [{ path, size: null }];
+        throw error;
+      }
     });
     const stopped = walk.stopped === "limit" ? "entries" : walk.stopped && stop.reason();
     return {

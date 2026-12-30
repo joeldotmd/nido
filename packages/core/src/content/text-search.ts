@@ -11,7 +11,7 @@ import {
   type MatchedText,
   type MatchingLinesOptions,
 } from "./matching-lines.js";
-import { namedDotfiles, pathFilter, type PatternProblem } from "./path-pattern.js";
+import { namedDotfiles, pathFilter, type PathFilter, type PatternProblem } from "./path-pattern.js";
 import { stopAfter } from "./search-stop.js";
 import { plainTextMatcher } from "./text-match.js";
 import { readSearchedFile, type OpenSearchedFile, type SearchedFile } from "./text-search-read.js";
@@ -179,15 +179,17 @@ export function searchText(
   const { include, exclude, pathCaseSensitive: caseSensitive = false } = options;
   const filter = pathFilter({ include, exclude, caseSensitive });
   if (filter.status === "invalid") return { ...filter, status: "invalid-pattern" };
-  return { status: "ready", results: search(rootPath, files, query, options, filter.matches) };
+  return { status: "ready", results: search(rootPath, files, query, options, filter) };
 }
+
+type ReadyPathFilter = Extract<PathFilter, { status: "ready" }>;
 
 async function* search(
   rootPath: string,
   files: TextSearchFiles,
   query: TextQuery,
   options: TextSearchOptions,
-  wanted: (path: string) => boolean,
+  { matches: wanted, excludes }: Pick<ReadyPathFilter, "matches" | "excludes">,
 ): AsyncGenerator<FoundFile | TextSearchSummary, void> {
   const { maxFiles = Infinity, openFile = openNestFile } = options;
   const { include = [], pathCaseSensitive: caseSensitive = false } = options;
@@ -214,6 +216,7 @@ async function* search(
         walkFiles(rootPath, folder, {
           ...walkOptions,
           namedDotfiles: namedDotfiles(include, { caseSensitive }),
+          skip: excludes,
           signal: stop.signal,
         }),
       );

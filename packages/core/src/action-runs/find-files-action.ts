@@ -21,7 +21,7 @@ export const findFilesAction = defineAction(
       maxTimeMs: z.int().min(1).optional(),
     }),
     output: z.strictObject({
-      files: z.array(z.strictObject({ path: z.string(), size: z.number() })),
+      files: z.array(z.strictObject({ path: z.string(), size: z.number().nullable() })),
       unreadableFolders: z.number(),
       cutBy: z
         .enum(["signal", "time", "entries", "results"])

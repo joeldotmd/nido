@@ -28,6 +28,8 @@ export type WalkFilesOptions = {
   ignoredPaths?: ReadonlySet<string>;
   /** Bypasses `hideDotfiles` for matching names. Other rules still apply. */
   namedDotfiles?: (name: string) => boolean;
+  /** Skips the path and its contents so neither counts toward `maxEntries`. */
+  skip?: (path: string) => boolean;
   /** Checks for cancellation before reading each folder and keeps entries already listed. */
   signal?: AbortSignal;
   /** Returns up to 100,000 entries by default, including folders and symlinks. */
@@ -94,7 +96,7 @@ export async function walkFiles(
   inputPath: string,
   options: WalkFilesOptions,
 ): Promise<FileWalk> {
-  const { ignoredPaths, namedDotfiles, signal, maxEntries = DEFAULT_MAX_ENTRIES } = options;
+  const { ignoredPaths, namedDotfiles, skip, signal, maxEntries = DEFAULT_MAX_ENTRIES } = options;
   const fs = options.fs ?? nodeFileSystem;
   const git = options.git ?? nodeGitRepositoryService;
   if (!Number.isInteger(maxEntries) || maxEntries < 1) {
@@ -181,6 +183,7 @@ export async function walkFiles(
     for (const { name, kind } of names) {
       if (kind === "other" || isInternalPath(name) || isNidoTempName(name)) continue;
       const path = childPath(folder.path, name);
+      if (skip?.(path)) continue;
       const repositoryPath = childPath(folder.repositoryPath, name);
       const gitIgnored =
         folder.ignored || ignored.has(repositoryPath) || ignored.has(`${repositoryPath}/`);

@@ -5,7 +5,7 @@ import { readInOrder } from "./entry-reads.js";
 import { openNestFile } from "./file-bytes.js";
 import type { FileSearchCut } from "./file-search.js";
 import { walkFiles, type WalkFilesOptions } from "./file-walk.js";
-import { foldedMatcher, type FoldedMatcher } from "./folded-words.js";
+import { foldedMatcher, SearchedText, type FoldedMatcher } from "./folded-words.js";
 import { frontmatterBounds } from "./frontmatter-bounds.js";
 import { compareNames } from "./item-sort.js";
 import { isCollectionFolder, type CollectionFolders } from "./listing.js";
@@ -13,7 +13,7 @@ import { mediaInfoFor } from "./media-types.js";
 import { headFrom } from "./page-head-cache.js";
 import { titleFromName } from "./page-title.js";
 import { stopAfter } from "./search-stop.js";
-import { readSearchedFile } from "./text-search-read.js";
+import { readSearchedFile, type SearchedFile } from "./text-search-read.js";
 
 export type RankedSearchOptions = Pick<
   WalkFilesOptions,
@@ -60,6 +60,10 @@ export type RankedSearch = {
   matchedWords: number;
   /** How many different words the query has. */
   words: number;
+  unreadableFolders: number;
+  /** Files we couldn't read can still match by name or path. */
+  unreadableFiles: number;
+  tooLargeFiles: number;
   cutBy: FileSearchCut | null;
 };
 
@@ -111,41 +115,57 @@ function candidateFor(filePath: string, inNest: boolean): Candidate {
 function partsOf(text: string): { properties: string; body: string } {
   const bounds = frontmatterBounds(text);
   if (!bounds) return { properties: "", body: text };
-  const properties = text.slice(0, bounds.closingAt).replace(NIDO_BLOCK, "");
+  // Keep the value but drop the property name so "title" doesn't match every page.
+  const properties = text
+    .slice(0, bounds.closingAt)
+    .replace(NIDO_BLOCK, "")
+    .replace(/^title[ \t]*:/mu, "");
   return { properties, body: text.slice(bounds.bodyStart) };
 }
 
-function snippetFrom(body: string, { phrase, longestFirst }: Query): string {
-  let found = phrase(body);
-  for (const word of longestFirst) found ??= word(body);
+/** Copy titles and snippets so a string slice can't keep the whole file in memory. */
+const copied = (text: string) => Buffer.from(text).toString();
+
+function snippetFrom(searched: SearchedText, { phrase, longestFirst }: Query): string {
+  const body = searched.original;
+  let found = phrase.find(searched);
+  for (const word of longestFirst) found ??= word.find(searched);
   const { start, end } = found ?? { start: 0, end: 0 };
   const from = Math.max(0, start - SNIPPET_BEFORE);
   const text = found
     ? body.slice(from, end + SNIPPET_AFTER)
     : body.trimStart().slice(0, SNIPPET_AFTER);
   // A cut can split a character that takes two code units.
-  return text.toWellFormed().replaceAll("\uFFFD", "").replace(/\s+/gu, " ").trim();
+  return copied(text.toWellFormed().replaceAll("\uFFFD", "").replace(/\s+/gu, " ").trim());
 }
 
-type Texts = { path: string; title: string | null; properties: string; body: string };
+type Texts = {
+  path: string;
+  title: string | null;
+  properties: SearchedText;
+  body: SearchedText;
+};
 
-function rankOf(query: Query, { path, title, properties, body }: Texts) {
-  const name = posix.basename(path);
-  const names = [name, name.slice(0, name.length - posix.extname(name).length), title ?? ""];
-  const inNames = `${name}\n${title ?? ""}`;
-  const has = (texts: string[]) => (word: FoldedMatcher) => texts.some((text) => word(text));
-  const everywhere = [inNames, path, body, properties];
+function rankOf(query: Query, { path: itemPath, title: itemTitle, properties, body }: Texts) {
+  const itemName = posix.basename(itemPath);
+  const path = new SearchedText(itemPath);
+  const name = new SearchedText(itemName);
+  const stem = new SearchedText(posix.basename(itemName, posix.extname(itemName)));
+  const title = new SearchedText(itemTitle ?? "");
+  const has = (texts: SearchedText[]) => (word: FoldedMatcher) =>
+    texts.some((text) => word.isIn(text));
+  const everywhere = [name, title, path, body, properties];
   const present = query.words.filter(has(everywhere));
   if (present.length === 0) return null;
   const all = present.length === query.words.length;
-  const phraseIn = (texts: string[]) => all && has(texts)(query.phrase);
+  const phraseIn = (texts: SearchedText[]) => all && has(texts)(query.phrase);
   let rank: Rank;
-  if (all && has(names)(query.exactly)) rank = "same-name";
-  else if (phraseIn([name, title ?? ""])) rank = "phrase-in-name";
+  if (all && has([name, stem, title])(query.exactly)) rank = "same-name";
+  else if (phraseIn([name, title])) rank = "phrase-in-name";
   else if (phraseIn([path])) rank = "phrase-in-path";
   else if (phraseIn([body, properties])) rank = "phrase-in-text";
-  else if (present.every(has([inNames]))) rank = "words-in-name";
-  else if (present.every(has([inNames, path]))) rank = "words-in-path";
+  else if (present.every(has([name, title]))) rank = "words-in-name";
+  else if (present.every(has([name, title, path]))) rank = "words-in-path";
   else rank = "words-in-text";
   return { rank, matched: present.length };
 }
@@ -182,7 +202,8 @@ export async function searchRanked(
     const candidates = walk.entries
       .filter(({ kind }) => kind === "file")
       .map(({ path }) => candidateFor(path, inNest));
-    const inPath = ({ path }: Candidate) => query.words.some((word) => word(path));
+    const inPath = ({ path }: Candidate) =>
+      query.words.some((word) => word.isIn(new SearchedText(path)));
     const priority = (candidate: Candidate): 0 | 1 | 2 | 3 =>
       inPath(candidate)
         ? 0
@@ -212,49 +233,76 @@ export async function searchRanked(
       return inCollection ? title : null;
     };
     let matchedWords = 0;
-    let results: RankedItem[] = [];
+    let count = 0;
+    let best: RankedItem[] = [];
+    const keepBest = () => {
+      best = best.sort(compareRanked).slice(0, maxResults);
+    };
     const add = async (candidate: Candidate, text: string) => {
       const { path, filePath, kind } = candidate;
       const parts = kind === "file" ? { properties: "", body: text } : partsOf(text);
+      const properties = new SearchedText(parts.properties);
+      const body = new SearchedText(parts.body);
       const title = await titleOf(candidate, text);
-      const found = rankOf(query, { path, title, ...parts });
+      const found = rankOf(query, { path, title, properties, body });
       if (!found || found.matched < matchedWords) return;
-      if (found.matched > matchedWords) results = [];
+      if (found.matched > matchedWords) {
+        best = [];
+        count = 0;
+      }
       matchedWords = found.matched;
-      const snippet = snippetFrom(parts.body, query);
-      results.push({ path, filePath, title, rank: found.rank, snippet });
+      count += 1;
+      const snippet = snippetFrom(body, query);
+      best.push({ path, filePath, title: title && copied(title), rank: found.rank, snippet });
+      if (best.length >= 2 * maxResults) keepBest();
     };
 
+    let unreadableFiles = 0;
+    let tooLargeFiles = 0;
     let stopped = walk.stopped !== null;
-    for (let from = 0; from < ordered.length; from += FILES_AT_ONCE) {
-      const batch = ordered.slice(from, from + FILES_AT_ONCE);
-      const contents = await readInOrder(rootPath, batch, async ({ filePath }) => {
-        if (stop.signal.aborted || !mediaInfoFor(posix.basename(filePath)).text) return "";
-        const file = await readSearchedFile(rootPath, filePath, { open: openNestFile });
-        return file.kind === "text" ? file.text : "";
-      });
-      for (const [index, candidate] of batch.entries()) await add(candidate, contents[index] ?? "");
-      await nextTurn();
-      if (!stop.signal.aborted) continue;
-      stopped = true;
-      // Check the remaining listed paths without opening more files.
-      for (const candidate of ordered.slice(from + FILES_AT_ONCE)) {
-        if (inPath(candidate)) await add(candidate, "");
+    let next = 0;
+    search: while (next < ordered.length) {
+      const batch = ordered.slice(next, next + FILES_AT_ONCE);
+      const contents = await stop.orStop(
+        readInOrder(rootPath, batch, async ({ filePath }): Promise<SearchedFile> => {
+          const isText = mediaInfoFor(posix.basename(filePath)).text;
+          if (stop.signal.aborted || !isText) return { kind: "not-text" };
+          return readSearchedFile(rootPath, filePath, { open: openNestFile });
+        }),
+      );
+      for (const [index, candidate] of batch.entries()) {
+        // Matching blocks the event loop. Yield before each file so the timer can fire.
+        await nextTurn();
+        const file = contents?.[index];
+        if (!file || stop.signal.aborted) {
+          stopped = true;
+          break search;
+        }
+        if (file.kind === "unreadable") unreadableFiles += 1;
+        if (file.kind === "too-large") tooLargeFiles += 1;
+        await add(candidate, file.kind === "text" ? file.text : "");
+        next += 1;
       }
-      break;
+    }
+    // Check the remaining listed paths without opening more files.
+    for (const candidate of ordered.slice(next)) {
+      if (inPath(candidate)) await add(candidate, "");
     }
 
-    const items = results.sort(compareRanked);
+    keepBest();
     return {
-      items: items.slice(0, maxResults),
-      count: items.length,
+      items: best,
+      count,
       matchedWords,
       words: query.words.length,
+      unreadableFolders: walk.unreadable,
+      unreadableFiles,
+      tooLargeFiles,
       cutBy: stopped
         ? stop.signal.aborted
           ? stop.reason()
           : "entries"
-        : items.length > maxResults
+        : count > maxResults
           ? "results"
           : null,
     };

@@ -20,10 +20,48 @@ function asciiVariants(): Map<string, string> {
 
 const escaped = (characters: string) => characters.replace(/[\\^$.*+?()[\]{}|/-]/gu, "\\$&");
 
-/** Returns the first match range, or null if nothing matches. */
-export type FoldedMatcher = (text: string) => { start: number; end: number } | null;
+/** Folds the text once and reuses it for every query word. */
+export class SearchedText {
+  #folded: string | undefined;
+
+  constructor(readonly original: string) {}
+
+  get folded(): string {
+    return (this.#folded ??= folded(this.original));
+  }
+}
+
+export type FoldedMatcher = {
+  isIn: (text: SearchedText) => boolean;
+  /** Returns the range of the first match in the original text, or null if nothing matches. */
+  find: (text: SearchedText) => { start: number; end: number } | null;
+};
 
 const GAP = "[\\s_-]+";
+
+/** Number of UTF-16 code units to fold at a time when mapping offsets. */
+const PIECE = 1024;
+
+/** Returns the range of the original character at offset `at` in the folded text. */
+function characterAt(text: string, at: number): { start: number; end: number } {
+  let before = 0;
+  let start = 0;
+  while (start < text.length) {
+    let end = start + PIECE;
+    // Extend the chunk by one code unit if it would split a surrogate pair.
+    if (/[\uDC00-\uDFFF]/u.test(text.charAt(end))) end += 1;
+    const length = folded(text.slice(start, end)).length;
+    if (before + length > at) break;
+    before += length;
+    start = end;
+  }
+  for (const character of text.slice(start, start + PIECE + 1)) {
+    before += folded(character).length;
+    if (before > at) return { start, end: start + character.length };
+    start += character.length;
+  }
+  return { start: text.length, end: text.length };
+}
 
 /**
  * Finds words that follow each other, ignoring case and accents. If the query folds to ASCII,
@@ -43,9 +81,20 @@ export function foldedMatcher(
   const body = plain.map((word) => letters(word).join("\\p{M}*")).join(`\\p{M}*${GAP}`);
   const all = `${body}\\p{M}*`;
   const expression = new RegExp(whole ? `^${all}$` : all, "u");
-  return (text) => {
-    // Folding can shift offsets slightly, which is fine for placing a snippet.
-    const match = expression.exec(isAscii ? text : folded(text));
-    return match && { start: match.index, end: match.index + match[0].length };
+  const searched = (text: SearchedText) => (isAscii ? text.original : text.folded);
+  return {
+    isIn: (text) => expression.test(searched(text)),
+    find: (text) => {
+      const match = expression.exec(searched(text));
+      if (!match) return null;
+      const start = match.index;
+      const end = start + match[0].length;
+      if (isAscii || end === start) return { start, end };
+      // Folding can shift offsets. A Korean syllable expands to two or three characters.
+      return {
+        start: characterAt(text.original, start).start,
+        end: characterAt(text.original, end - 1).end,
+      };
+    },
   };
 }
