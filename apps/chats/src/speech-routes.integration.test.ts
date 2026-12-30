@@ -122,7 +122,7 @@ test("reports model installation on the agent event stream and supports removal"
   });
 }, 30_000);
 
-test("returns new text at a pause and when dictation ends", async () => {
+test("previews words after the first pause and makes them final on stop", async () => {
   await startService();
   const dictations = "/v1/chats/speech/dictations";
   const code = (answer: { body: unknown }) =>
@@ -142,16 +142,16 @@ test("returns new text at a pause and when dictation ends", async () => {
   const { id } = DictationStartedSchema.parse(started.body);
   const spoken = new Uint8Array(new Int16Array(1_024).fill(9).buffer);
   const sound = (bytes: Uint8Array) => send("POST", `${dictations}/${id}/sound`, bytes);
-  expect(await sound(spoken)).toEqual({ status: 200, body: { text: "" } });
+  expect(await sound(spoken)).toEqual({ status: 200, body: { text: "", tail: "" } });
   expect(await sound(new Uint8Array(8_000))).toEqual({
     status: 200,
-    body: { text: "1024 samples" },
+    body: { text: "1024 samples", tail: "" },
   });
   expect((await sound(new Uint8Array(3))).status).toBe(400);
-  await sound(spoken);
+  expect(await sound(spoken)).toEqual({ status: 200, body: { text: "", tail: "1024 samples" } });
   expect(await send("POST", `${dictations}/${id}/finish`)).toEqual({
     status: 200,
-    body: { text: "1024 samples" },
+    body: { text: "1024 samples", tail: "" },
   });
   const ended = await sound(spoken);
   expect(ended.status).toBe(409);

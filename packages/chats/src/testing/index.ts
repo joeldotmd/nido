@@ -42,6 +42,8 @@ export type FakeAgentProtocol = {
   sessions?: { folder: string; resume?: boolean; load?: boolean };
   /** A prompt that is a script's name plays that script, so chats sharing it can differ. */
   promptPicksScript?: boolean;
+  /** Tells the client the agent accepts images in prompts. */
+  images?: boolean;
   /** Refuses every new session in one of the ways Claude Code's adapter does. */
   refuseNewSession?: NewSessionRefusal;
 };
@@ -58,6 +60,7 @@ export function fakeAgentCommand(
     ...(protocol.sessions?.resume === false ? ["--no-resume"] : []),
     ...(protocol.sessions?.load === false ? ["--no-load"] : []),
     ...(protocol.promptPicksScript ? ["--prompt-picks-script"] : []),
+    ...(protocol.images ? ["--images"] : []),
     ...(protocol.refuseNewSession ? [`--refuse-new-session=${protocol.refuseNewSession}`] : []),
   ];
   return {

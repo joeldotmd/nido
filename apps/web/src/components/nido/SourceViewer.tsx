@@ -71,10 +71,15 @@ const theme = EditorView.theme({
   },
   "& > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground":
     { background: "var(--source-selection)" },
-  ".cm-searchMatch": { backgroundColor: "var(--status-warning)" },
+  // The current match is also selected. Without an opaque color below them, the see-through match
+  // colors would mix with the selection's.
+  ".cm-searchMatch": {
+    background: "linear-gradient(var(--search-match), var(--search-match)) var(--canvas)",
+    borderRadius: "3px",
+  },
   ".cm-searchMatch-selected": {
-    backgroundColor:
-      "color-mix(in oklab, var(--status-warning-foreground) 25%, var(--status-warning))",
+    background:
+      "linear-gradient(var(--search-match-current), var(--search-match-current)) var(--canvas)",
   },
   // The search row floats over the text's top right corner.
   ".cm-panels": { backgroundColor: "transparent", color: "inherit", zIndex: "10" },

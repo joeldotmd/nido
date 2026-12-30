@@ -194,3 +194,24 @@
     --source-text-gap: 7px;
   }
 }
+
+/*
+ * The chat highlights from `match-marks.ts` sit above the text. Blending colors only the
+ * background, so the text stays as readable as it would over a background highlight.
+ * Giving the layer its own `z-index` would prevent the marks from blending with the text.
+ */
+.nido-find-mark {
+  position: absolute;
+  z-index: 1;
+  border-radius: 3px;
+  background-color: var(--search-match);
+  mix-blend-mode: darken;
+
+  .dark & {
+    mix-blend-mode: lighten;
+  }
+
+  &[data-find-match="current"] {
+    background-color: var(--search-match-current);
+  }
+}

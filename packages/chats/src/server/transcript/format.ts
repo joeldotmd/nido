@@ -1,4 +1,4 @@
-import type { RequestAnswer } from "../../contract";
+import type { MessageFile, RequestAnswer } from "../../contract";
 import type { IndexedTranscript, IndexedTurn } from "../index/records";
 
 /** The transcript's frontmatter: what the list shows of a chat. */
@@ -9,10 +9,11 @@ export type TranscriptHead = Pick<
 
 /**
  * A turn starts with its message unless it's a retry. A retry has only reply rows and can
- * be empty. Raw step requests, responses, and thinking stay in thread state.
+ * be empty. A message with files can omit text. Raw step requests, responses, and thinking
+ * stay in thread state.
  */
 export type TranscriptRow =
-  | { kind: "message"; text: string }
+  | { kind: "message"; text: string; files?: MessageFile[] }
   | { kind: "reply-text"; text: string }
   | { kind: "step"; title: string }
   | { kind: "record"; answer: RequestAnswer; title: string; endedTurn: boolean }

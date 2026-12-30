@@ -1,4 +1,5 @@
 import { ChatsLimits } from "../contract/limits";
+import type { DictatedText } from "../contract/speech";
 import {
   MicrophoneError,
   type Microphone,
@@ -8,8 +9,8 @@ import {
 
 export type DictationTransport = {
   start(): Promise<{ id: string }>;
-  sound(id: string, sound: Blob): Promise<{ text: string }>;
-  finish(id: string): Promise<{ text: string }>;
+  sound(id: string, sound: Blob): Promise<DictatedText>;
+  finish(id: string): Promise<DictatedText>;
   cancel(id: string): Promise<unknown>;
 };
 
@@ -23,8 +24,10 @@ export type DictationProblem =
 export type DictationState = {
   /** While asking, we wait for microphone access. While starting, we record as the model loads. */
   phase: "idle" | "asking" | "starting" | "listening" | "finishing";
-  /** Words transcribed so far. Empty again when dictation ends. */
+  /** Final words so far. Empty again when dictation ends. */
   text: string;
+  /** Words the next reply can replace or clear. */
+  tail: string;
   /** The current transcription request has taken more than 1s. */
   late: boolean;
   problem: DictationProblem | null;
@@ -37,7 +40,8 @@ export type DictationOptions = {
   openMicrophone(handlers: MicrophoneHandlers): Promise<Microphone>;
   onChange(state: DictationState): void;
   /**
-   * Pass any transcribed words to the draft once, even on failure. Discard skips this callback.
+   * Pass the visible words to the draft once, including any still dimmed when dictation ends.
+   * Skip this callback if there are no words or the user discards the dictation.
    */
   onEnd(text: string): void;
 };
@@ -58,7 +62,7 @@ type Run = {
   ending: Promise<string | null> | null;
 };
 
-const idle: DictationState = { phase: "idle", text: "", late: false, problem: null };
+const idle: DictationState = { phase: "idle", text: "", tail: "", late: false, problem: null };
 
 export class Dictation {
   #state = idle;
@@ -119,10 +123,10 @@ export class Dictation {
     while (this.#run === run && (run.sending || run.pieces.length > 0)) await this.#send(run);
     if (this.#run !== run || run.session === null) return null;
     try {
-      const { text } = await this.#answer(run, this.options.transport.finish(run.session));
+      const heard = await this.#answer(run, this.options.transport.finish(run.session));
       if (this.#run !== run) return null;
       run.session = null;
-      this.#add(text);
+      this.#add(heard);
       return this.#end(run, problem);
     } catch (error) {
       if (this.#run === run) this.#end(run, { kind: "server", error });
@@ -199,15 +203,15 @@ export class Dictation {
     try {
       while (this.#run === run && run.pieces.length > 0) {
         const sound = new Blob(take(run.pieces));
-        const { text } = await this.#answer(run, this.options.transport.sound(session, sound));
-        if (this.#run === run) this.#add(text);
+        const heard = await this.#answer(run, this.options.transport.sound(session, sound));
+        if (this.#run === run) this.#add(heard);
       }
     } catch (error) {
       if (this.#run === run) this.#end(run, { kind: "server", error });
     }
   }
 
-  async #answer(run: Run, answer: Promise<{ text: string }>): Promise<{ text: string }> {
+  async #answer(run: Run, answer: Promise<DictatedText>): Promise<DictatedText> {
     const timer = setTimeout(() => {
       if (this.#run === run) this.#set({ late: true });
     }, lateMs);
@@ -219,15 +223,17 @@ export class Dictation {
     }
   }
 
-  #add(text: string): void {
-    if (text) this.#set({ text: joinWords(this.#state.text, text) });
+  #add({ text, tail }: DictatedText): void {
+    if (text === "" && tail === this.#state.tail) return;
+    this.#set({ text: joinWords(this.#state.text, text), tail });
   }
 
   #end(run: Run, problem: DictationProblem | null): string {
     this.#run = null;
     void run.mic?.stop();
     if (run.session !== null) void this.#forget(run.session);
-    const { text } = this.#state;
+    // The last reply normally clears the tail. If dictation ends early, keep what the user saw.
+    const text = joinWords(this.#state.text, this.#state.tail);
     if (text) this.options.onEnd(text);
     this.#set({ ...idle, problem });
     return text;

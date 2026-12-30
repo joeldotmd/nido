@@ -5,8 +5,10 @@ import {
   ChatsLimits,
   KeySchema,
   LabelSchema,
+  MessageUploadsSchema,
   type AgentChoice,
   type ChatsEvent,
+  type MessageFile,
   type RequestAnswer,
   type SendMessageAnswer,
   type SendMessageBody,
@@ -14,6 +16,7 @@ import {
   type ThreadState,
   type TurnRecord,
   type WaitingMessage,
+  type WaitingMessageAnswer,
   type TurnStatus,
 } from "../../contract";
 import {
@@ -40,6 +43,7 @@ import {
   type ThreadStateFile,
 } from "../thread-state/state";
 import type { SessionModes } from "../acp/driver";
+import { ChatsRequestError } from "../threads/request-error";
 import type { ChatMoment } from "../threads/timeline-window";
 import type { TranscriptRow, TranscriptTurn } from "../transcript/format";
 import { indexedTranscript } from "../transcript/read";
@@ -47,6 +51,7 @@ import type { TranscriptFile } from "../transcript/transcript-file";
 import { AgentConnection } from "./connection";
 import type { ChatEvents } from "./events";
 import { handOffEvent, handOffPrompt, handsOff, isHandOffRow, readsOnlyInside } from "./hand-off";
+import { allSaved, fileLinks, saveFiles, withImages } from "./message-files";
 import { movedFirst, startsAtOnce, waitingMessages } from "./queue";
 import { messageOf, nothingToHandOff, retryMessage } from "./retry";
 import { KeepWarm } from "./idle";
@@ -97,6 +102,9 @@ type RunningTurn = {
   stopTimer?: ReturnType<typeof setTimeout>;
 };
 
+/** The agent gets the message text and a link to each file. */
+type PromptMessage = { text: string; links: PromptPart[] };
+
 const now = () => new Date().toISOString();
 
 /** A label from an agent, or null when it doesn't fit one. */
@@ -139,7 +147,7 @@ function startFailure(agent: EngineAgent, error: unknown): string {
 }
 
 /** Limit memory per chat because each message can be a megabyte. */
-const takenBackTexts = 10;
+const takenBackMessages = 10;
 
 /**
  * One chat in the engine. Messages wait in one ordered queue, and each runs as a turn, one at a
@@ -168,7 +176,7 @@ export class Chat {
   /** Starting a turn and taking it back both claim its ID before awaiting a write. Only one wins. */
   readonly #taken = new Set<string>();
   /** Keep the promise so concurrent requests for the same key share one queue write. */
-  readonly #takenBack = new Map<string, Promise<string>>();
+  readonly #takenBack = new Map<string, Promise<WaitingMessageAnswer>>();
   /** Each sender waits for its own turn, whichever step runs it. */
   readonly #ends = new Map<string, PromiseWithResolvers<TurnRecord>>();
   /** The last reply targeted by Send now and the message chosen to go next. */
@@ -207,6 +215,11 @@ export class Chat {
     return this.parts.events;
   }
 
+  /** Updates paths for files moved or renamed in Nido since the last check. */
+  followFiles(): Promise<void> {
+    return this.parts.file.followFiles();
+  }
+
   /**
    * The transcript as the chat has it now, with the running turn's live events and the last event
    * number, read at one moment, so a window of the timeline and the stream after it miss nothing.
@@ -220,15 +233,17 @@ export class Chat {
   }
 
   /**
-   * Puts a message in the chat's queue, and answers once it's stored in the thread state, so the
-   * device can let go of it. Its turn starts once every turn before it has ended. The device makes
-   * the key: a key sent again gets the first answer, whatever its text, and sends nothing. Once a
-   * message is taken back, reusing its key queues a new message.
+   * The client can discard its copy once the service confirms it saved the queue.
+   * Messages run in order. Files stay in upload storage until their turn starts.
+   *
+   * Reusing a client key returns the original response even if the text changes.
+   * After Undo send, the same key queues a new message.
    */
-  async send({ key, text }: SendMessageBody): Promise<SentMessage> {
+  async send({ key, text, files }: SendMessageBody): Promise<SentMessage> {
     KeySchema.parse(key);
-    if (!text.trim() || text.length > ChatsLimits.textChars) {
-      throw new Error(`A message needs 1 to ${ChatsLimits.textChars} characters.`);
+    if (files) MessageUploadsSchema.parse(files);
+    if ((!text.trim() && !files) || text.length > ChatsLimits.textChars) {
+      throw new Error(`A message needs a file or 1 to ${ChatsLimits.textChars} characters.`);
     }
     this.#keepWarm.touch();
     // Wait for Undo send to finish. If it fails, the original send still counts.
@@ -238,7 +253,8 @@ export class Chat {
     if (known) return known;
     // Discard the previous undo result so the next undo returns the new text.
     this.#takenBack.delete(key);
-    return this.#store({ key, turnId: Bun.randomUUIDv7(), text });
+    const message = { key, turnId: Bun.randomUUIDv7(), text: text.trim() ? text : "" };
+    return this.#store(message, files);
   }
 
   /**
@@ -252,9 +268,11 @@ export class Chat {
     this.#keepWarm.touch();
     const known = this.#sent.get(key) ?? this.#sentEarlier(key) ?? this.#retried(turnId);
     if (known) return known;
-    const text = retryMessage(this.parts.file.transcript.turns, turnId);
+    const message = retryMessage(this.parts.file.transcript.turns, turnId);
     const another = this.#hasWaiting() || (this.#turn !== null && this.#turn.id !== turnId);
-    if (text === null || another) return null;
+    if (message === null || another) return null;
+    // Retry reuses the original turn's saved files.
+    const { text } = message;
     const sent = this.#store({ key, turnId: Bun.randomUUIDv7(), text, retryOf: turnId });
     this.#retries.set(turnId, sent);
     sent.catch(() => this.#retries.delete(turnId));
@@ -269,14 +287,23 @@ export class Chat {
     return answer && (this.#sent.get(answer.key) ?? this.#sentEarlier(answer.key));
   }
 
-  #store(message: StoredMessage): Promise<SentMessage> {
+  /** Reserve a place in the queue so a slow upload lookup can't reorder messages. */
+  #store(message: StoredMessage, uploads?: readonly string[]): Promise<SentMessage> {
     const { key } = message;
     const answer = { key, turnId: message.turnId, queued: this.#queued > 0 };
-    const stored = this.#updateState((state) => ({
-      ...state,
-      sent: [...state.sent, answer].slice(-sentKeys),
-      queue: [...state.queue, message],
-    }));
+    const stored = this.#updateState(async (state) => {
+      const files = uploads && (await this.options.uploads.find(uploads));
+      // The first message removes the upload when it runs, so the next one can't save it.
+      const taken = new Set(state.queue.flatMap((each) => (each.files ?? []).map(({ id }) => id)));
+      if (files?.some(({ id }) => taken.has(id))) {
+        throw new ChatsRequestError("attachment-not-found", "File not found.");
+      }
+      return {
+        ...state,
+        sent: [...state.sent, answer].slice(-sentKeys),
+        queue: [...state.queue, files ? { ...message, files } : message],
+      };
+    });
     this.#storing += 1;
     const ended = this.#enqueue(
       message.turnId,
@@ -435,30 +462,31 @@ export class Chat {
     return this.#state.sent.some((sent) => sent.key === key);
   }
 
-  async waitingText(key: string): Promise<string | null> {
+  async readWaiting(key: string): Promise<WaitingMessageAnswer | null> {
     await this.#stateWrites;
-    return this.#waitingMessage(key)?.text ?? null;
+    const message = this.#waitingMessage(key);
+    return message ? contentOf(message) : null;
   }
 
   /**
-   * Removes a waiting message and returns its text. Repeated calls return the same text
-   * while the text is in memory. Returns null for keys missing from both the queue and the cache.
+   * Removes a waiting message and returns its text and uploads. Repeated calls return the same
+   * answer while it's in memory. Returns null for keys missing from both the queue and the cache.
    */
-  async takeBack(key: string): Promise<string | null> {
+  async takeBack(key: string): Promise<WaitingMessageAnswer | null> {
     this.#keepWarm.touch();
     await this.#stateWrites;
     const known = this.#takenBack.get(key);
     if (known) return known;
     const message = this.#waitingMessage(key);
     if (!message) return null;
-    const text = this.#removeWaiting(message);
-    this.#takenBack.set(key, text);
+    const content = this.#removeWaiting(message);
+    this.#takenBack.set(key, content);
     const oldest = this.#takenBack.keys().next().value;
-    if (this.#takenBack.size > takenBackTexts && oldest !== undefined) {
+    if (this.#takenBack.size > takenBackMessages && oldest !== undefined) {
       this.#takenBack.delete(oldest);
     }
-    text.catch(() => this.#takenBack.delete(key));
-    return text;
+    content.catch(() => this.#takenBack.delete(key));
+    return content;
   }
 
   /**
@@ -513,9 +541,14 @@ export class Chat {
     return next && startsAtOnce(next, sent) ? next.turnId : null;
   }
 
-  /** Return the text only after saving the updated queue. */
-  async #removeWaiting({ key, turnId, text }: StoredMessage): Promise<string> {
+  /** Return the content only after saving the updated queue. */
+  async #removeWaiting(message: StoredMessage): Promise<WaitingMessageAnswer> {
+    const { key, turnId, files } = message;
     this.#taken.add(turnId);
+    // Once the message leaves the queue, cleanup can delete its uploads. Keep them for another 24h.
+    if (files) {
+      await this.options.uploads.find(files.map(({ id }) => id)).catch(() => undefined);
+    }
     try {
       await this.#updateState((state) => ({
         ...state,
@@ -533,7 +566,7 @@ export class Chat {
     this.#ends.get(turnId)?.reject(new Error("The message was taken back."));
     this.#ends.delete(turnId);
     this.#publishHead();
-    return text;
+    return contentOf(message);
   }
 
   /** Keep the claim until the message leaves the stored queue so it cannot be claimed twice. */
@@ -748,7 +781,8 @@ export class Chat {
       const written = turn.rows.filter(({ kind }) => kind !== "message");
       const later = arrivedRows(turn, saved);
       const arrived = [...written, ...later].some((row) => !handOff(row));
-      if (!connection.replayed || message === null || arrived) {
+      const links = message && allSaved(message) ? await this.#links(message.files) : null;
+      if (!connection.replayed || message === null || links === null || arrived) {
         return await this.#interrupt(turn, saved, arrived && connection.how !== "new");
       }
       // A turn that handed off sends the linked transcript again, though its session is resumed
@@ -762,7 +796,7 @@ export class Chat {
         running,
         { ...turn.record, checkpointBefore: null, checkpointAfter: null, agentFiles: [] },
         { agent, connection, checkpoints: null },
-        message,
+        { text: message.text, links },
         key,
         handedOff,
       );
@@ -806,19 +840,55 @@ export class Chat {
     await this.#backgroundWrites;
   }
 
-  async #run(stored: StoredMessage): Promise<TurnRecord> {
-    const { turnId, text: message, key, retryOf } = stored;
+  /** Links to the message's files, or null when its Nest can't be found. */
+  async #links(files: readonly MessageFile[] = []): Promise<PromptPart[] | null> {
+    if (files.length === 0) return [];
+    try {
+      return fileLinks(await this.options.host.nestFolder(this.parts.nestId), files);
+    } catch {
+      return null;
+    }
+  }
+
+  async #withImages(links: PromptPart[]): Promise<PromptPart[]> {
+    try {
+      return await withImages(await this.options.host.nestFolder(this.parts.nestId), links);
+    } catch {
+      return links;
+    }
+  }
+
+  /** Copies the message's uploads into the chat's `attachments/` folder. */
+  async #saveFiles({ turnId, files = [] }: StoredMessage): Promise<MessageFile[]> {
+    const folder = path.posix.join(path.posix.dirname(this.parts.file.path), "attachments");
+    const saved = await saveFiles(this.options, this.parts.nestId, folder, files);
+    const count = saved.filter((file) => file.path === null).length;
+    if (count > 0) {
+      this.options.log({
+        event: "chats.engine.files_not_saved",
+        thread: this.id,
+        turn: turnId,
+        count,
+      });
+    }
+    return saved;
+  }
+
+  async #run(message: StoredMessage): Promise<TurnRecord> {
+    const { turnId, text, key, retryOf } = message;
     // Only a chat that closed while an orphaned agent held its last turn gets here with it open.
     if (isOpenTurn(this.parts.file.transcript.turns.at(-1))) {
       throw new Error("The chat's last turn hasn't ended.");
     }
     const stopped = this.#stopAtStart === turnId;
-    const unseen = startsAtOnce(stored, this.#state.sent);
+    const unseen = startsAtOnce(message, this.#state.sent);
     const running: RunningTurn = { id: turnId, stopped, unseen, prompted: null };
     this.#stopAtStart = null;
     this.#turn = running;
     const agentId = this.#state.next.agent;
     const agent = this.options.agent(agentId);
+    // A retry reuses the original message's file links.
+    if (retryOf !== undefined) await this.followFiles();
     const transcript = this.parts.file.transcript;
     let record: TurnRecord = {
       id: turnId,
@@ -842,13 +912,26 @@ export class Chat {
       ...(retryOf === undefined ? {} : { retryOf }),
     };
 
+    // Checkpoints always exclude the Nest's chats folder, including attachments.
+    const files =
+      retryOf === undefined
+        ? await this.#saveFiles(message)
+        : (messageOf(
+            transcript.turns,
+            transcript.turns.find(({ record }) => record.id === retryOf),
+          )?.files ?? []);
+
     // Steps 2 to 4. A failure here still keeps the message: the turn ends as failed, with why.
     let checkpoints: FolderCheckpoints | null = null;
     let connection: AgentConnection | null = null;
     let notStarted: string | null = null;
     let starting = false;
+    let links: PromptPart[] | null = null;
     try {
       if (!agent) throw new Error("Agent not found.");
+      if (!allSaved({ text, files })) throw new Error("File not saved.");
+      links = await this.#links(files);
+      if (!links) throw new Error("File not found.");
       checkpoints = await openFolderCheckpoints(this.options.host.stateFolder, {
         path: this.#state.folder,
         itemId: this.parts.folderItemId,
@@ -880,15 +963,22 @@ export class Chat {
       this.parts.file.begin({
         record: indexedTurn(record),
         agentName,
-        message: retryOf === undefined ? message : null,
+        message: retryOf === undefined ? text : null,
+        files: retryOf === undefined ? files : [],
       }),
     );
     // The transcript holds the message now. A failed write leaves it queued too, and a restart
     // finds its turn in the transcript and drops it then.
-    await this.#updateState((state) => ({
+    const left = await this.#updateState((state) => ({
       ...state,
       queue: state.queue.filter((queued) => queued.turnId !== turnId),
-    })).catch(() => undefined);
+    })).then(
+      () => true,
+      () => false,
+    );
+    // Keep uploads until the saved queue no longer includes the message. It may run again after a restart.
+    const inNest = (message.files ?? []).filter((_, at) => files[at]?.path != null);
+    if (left && inNest.length > 0) await this.options.uploads.remove(inNest.map(({ id }) => id));
     this.#index();
     running.unseen = false;
     this.events.publish({ type: "turn", turn: record });
@@ -899,13 +989,14 @@ export class Chat {
           id: rowId(turnId, 0),
           turnId,
           kind: "message",
-          text: message,
+          text,
+          ...(files.length > 0 && { files }),
           sentAt: record.startedAt,
         },
       });
     }
     this.#publishHead("running");
-    if (!agent || !connection) {
+    if (!agent || !connection || !links) {
       const timeline = new TurnTimeline(
         turnId,
         this.events,
@@ -918,7 +1009,7 @@ export class Chat {
       if (notStarted) timeline.notice("error", notStarted);
       return this.#end(record, "failed", null, null, timeline.finish(), false);
     }
-    return this.#prompt(running, record, { agent, connection, checkpoints }, message, key);
+    return this.#prompt(running, record, { agent, connection, checkpoints }, { text, links }, key);
   }
 
   /**
@@ -936,7 +1027,7 @@ export class Chat {
       connection,
       checkpoints,
     }: { agent: EngineAgent; connection: AgentConnection; checkpoints: FolderCheckpoints | null },
-    message: string,
+    message: PromptMessage,
     key: string,
     handedOff: { written: boolean; agentName: string } | null = null,
   ): Promise<TurnRecord> {
@@ -956,7 +1047,10 @@ export class Chat {
       },
       record.retryOf === undefined ? 1 : 0,
     );
-    const handOff = await this.#handOff(turnId, connection, message, handedOff !== null);
+    const handOff = await this.#handOff(turnId, connection, message.text, handedOff !== null);
+    const files = connection.driver.takesImages
+      ? await this.#withImages(message.links)
+      : message.links;
     // A turn stopped before this point ends without its prompt.
     let status: TurnStatus = "stopped";
     let stopReason: string | null = null;
@@ -972,7 +1066,8 @@ export class Chat {
           timeline.onPermission(request, signal, agent, (step) => this.#allowedByRule(step)),
       };
       try {
-        const prompt: PromptPart[] = handOff ?? [{ type: "text", text: message }];
+        const text: PromptPart[] = message.text ? [{ type: "text", text: message.text }] : [];
+        const prompt = [...(handOff ?? text), ...files];
         const end = await connection.driver.prompt(connection.sessionId, prompt, key);
         status = endStatus(end);
         if (end.outcome === "ended") stopReason = end.stopReason;
@@ -1299,9 +1394,11 @@ export class Chat {
   }
 
   /** Writes the state that `change` makes from the latest one, after every earlier write. */
-  #updateState(change: (state: ThreadStateFile) => ThreadStateFile): Promise<void> {
+  #updateState(
+    change: (state: ThreadStateFile) => ThreadStateFile | Promise<ThreadStateFile>,
+  ): Promise<void> {
     const write = this.#stateWrites.then(async () => {
-      const state = change(this.#state);
+      const state = await change(this.#state);
       await writeThreadState(this.#places, state);
       this.#state = state;
     });
@@ -1327,6 +1424,11 @@ export class Chat {
       },
     });
   }
+}
+
+/** Undo send returns the message text and the original upload responses. */
+function contentOf({ text, files }: StoredMessage): WaitingMessageAnswer {
+  return { text, ...(files && { files }) };
 }
 
 /** The turn as the transcript's markers carry it. */

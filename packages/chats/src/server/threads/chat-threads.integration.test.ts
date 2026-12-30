@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,6 +7,7 @@ import { chatsStatePlaces, writeTranscript } from "@nido/core";
 import { removeFolder } from "../../testing";
 import { longChat, writeLongChat, type LongChat } from "../../testing/long-chat";
 import { clientInfo } from "../acp/test-agents";
+import { Uploads } from "../attachments/uploads";
 import { ChatsEngine } from "../engine/engine";
 import { readThreadState, writeThreadState } from "../thread-state/state";
 import { transcriptPath } from "../transcript/place";
@@ -47,11 +49,14 @@ async function restart(): Promise<void> {
   const host = {
     stateFolder,
     nestFolder: async () => nest,
+    addFile: () => Promise.reject(new Error("This service saves no files.")),
     writeTranscript: (_nest: string, file: string, text: string) =>
       writeTranscript(path.join(nest, file), text),
   };
+  const uploads = new Uploads(chatsStatePlaces(stateFolder).uploads);
   engine = new ChatsEngine({
     host,
+    uploads,
     agent: () => {
       agentStarts += 1;
       return undefined;
@@ -59,7 +64,7 @@ async function restart(): Promise<void> {
     clientInfo,
     log: () => {},
   });
-  threads = new ChatThreads({ engine, host, agent: () => undefined, log: () => {} });
+  threads = new ChatThreads({ engine, host, uploads, agent: () => undefined, log: () => {} });
   await threads.list(nestId);
 }
 
@@ -126,4 +131,21 @@ test("the first window marks a turn with no end marker as interrupted", async ()
   const { turns } = await threads.timeline(nestId, id, { limit: 50 });
   expect(turns.at(-1)).toMatchObject({ status: "interrupted", endedAt: expect.any(String) });
   expect(readTranscript(await readFile(fileOf(chat), "utf8")).turns).toHaveLength(200);
+});
+
+test("reopens an interrupted chat when a saved thread event lacks path and riskyModesAllowed", async () => {
+  const chat = longChat({ turns: 3, image: "/photo.png" });
+  await save(chat);
+  await restart();
+  const text = await readFile(fileOf(chat), "utf8");
+  await writeFile(fileOf(chat), text.slice(0, text.lastIndexOf("<!-- nido:end ")));
+  const { id } = chat.transcript.head;
+  // Recreate a thread event from before Nido recorded consent to risky modes.
+  const { path: _, riskyModesAllowed: __, ...head } = await threads.head(nestId, id);
+  const event = { thread: id, seq: 1, type: "thread", head: { ...head, state: "running" } };
+  await writeFile(places(chat).events, `${JSON.stringify({ version: 1, event })}\n`);
+
+  const { turns } = await threads.timeline(nestId, id, { limit: 50 });
+  expect(turns.at(-1)).toMatchObject({ status: "interrupted", endedAt: expect.any(String) });
+  expect(existsSync(places(chat).events)).toBe(false);
 });

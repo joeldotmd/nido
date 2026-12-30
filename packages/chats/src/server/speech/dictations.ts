@@ -1,4 +1,5 @@
 import { ChatsLimits } from "../../contract/limits";
+import type { DictatedText } from "../../contract/speech";
 import { ChatsRequestError, type ChatsRequestErrorCode } from "../threads/request-error";
 import type { Decode } from "./process-messages";
 import { SpeechError, type SpeechErrorKind, type SpeechProcess } from "./speech-process";
@@ -48,15 +49,15 @@ export class Dictations {
     return id;
   }
 
-  async listen(id: string, sound: Uint8Array): Promise<string> {
+  async listen(id: string, sound: Uint8Array): Promise<DictatedText> {
     this.#pause(id);
-    const text = await this.#text(id, this.options.process.listen(id, sound));
+    const answer = await this.#text(id, this.options.process.listen(id, sound));
     this.#wait(id);
-    return text;
+    return answer;
   }
 
-  /** Decodes any speech left after the last pause and closes the dictation. */
-  async finish(id: string): Promise<string> {
+  /** Closes the dictation and returns any remaining words as final text. */
+  async finish(id: string): Promise<DictatedText> {
     this.#pause(id);
     this.#open.delete(id);
     return this.#text(id, this.options.process.finish(id));
@@ -74,12 +75,12 @@ export class Dictations {
     this.#open.clear();
   }
 
-  async #text(id: string, asked: Promise<SpeechText>): Promise<string> {
+  async #text(id: string, asked: Promise<SpeechText>): Promise<DictatedText> {
     try {
-      const { text, decodes, modelId } = await answered(asked);
+      const { text, tail, decodes, modelId } = await answered(asked);
       // A failed write to state.json mustn't cost the caller the transcript.
       void this.options.keepDecodes(modelId, decodes).catch(() => {});
-      return text;
+      return { text, tail };
     } catch (error) {
       this.#open.delete(id);
       throw error;

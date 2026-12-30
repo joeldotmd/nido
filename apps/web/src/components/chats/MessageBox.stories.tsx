@@ -45,7 +45,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. When the agent is working and dictation is off, the empty box shows Stop and hides Send. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. When the agent lists models, the expanded box shows the model button on the left of the bottom row. The button shows only the model name, without an arrow. Once the agent lists its permission modes, the mode button follows the model button. The warning for Bypass permissions stays below the box even on one row. If the Home supports speech models, select Dictate to install one or start dictating. Select Dictate again to close the install card without stopping the download. Stop dictating keeps the words in your draft. If transcription takes over 1s, three gray dots pulse softly after the last words. They stay still with reduced motion. Tap Send at any time, even after Stop dictating. A small spinner replaces the arrow until the last words arrive. The whole message then goes out once, even if you tap again. While you wait, Discard dictation cancels the send and restores your original draft. If transcription fails, nothing is sent. The box keeps the text and shows why. Only the stories supply `leading`, `above`, and `hasFiles`.",
+          "The message box starts on one row. Focus the text field or type a message to move the controls below it. On phones and whenever an on-screen keyboard is open, the box grows to about half the screen or the space available above the keyboard, whichever is smaller. Otherwise, the field grows to eight lines. The text then scrolls. With the on-screen keyboard open, press Enter for a new line and tap Send to send the message. On a hardware keyboard, Enter sends and Shift+Enter starts a new line. When the agent is working and dictation is off, the empty box shows Stop and hides Send. Type a message or add a file and Send appears to the right of Stop. Tap Send or press Enter on a hardware keyboard to queue the message. If sending fails, the draft stays in the box and the error appears below it. When the agent lists models, the expanded box shows the model button on the left of the bottom row. The button shows only the model name, without an arrow. Once the agent lists its permission modes, the mode button follows the model button. The warning for Bypass permissions stays below the box even on one row. If the Home supports speech models, select Dictate to install one or start dictating. Select Dictate again to close the install card without stopping the download. Words that can still change appear dimmed as you speak. Stop dictating keeps the words in your draft. If transcription takes over 1s, three gray dots appear only when no words are dimmed. They pulse softly unless you prefer reduced motion. You can tap Send at any time during dictation, even after you tap Stop dictating. A small spinner replaces the arrow until the last words arrive. The whole message then goes out once, even if you tap again. While you wait, Discard dictation cancels the send and restores your original draft. If transcription fails, nothing is sent. The box keeps the text and shows why. Only the stories supply `leading`, `above`, and `hasFiles`.",
       },
     },
   },
@@ -494,7 +494,7 @@ export const PhoneKeyboardLongText: Story = {
   },
 };
 
-const still: DictationState = { phase: "idle", text: "", late: false, problem: null };
+const still: DictationState = { phase: "idle", text: "", tail: "", late: false, problem: null };
 const dictationIn = (state: Partial<DictationState>): BoxDictation => ({
   state: { ...still, ...state },
   level: () => 0.8,
@@ -617,16 +617,26 @@ export const DictateButton: Story = {
   },
 };
 
-/** Select the sound bars to hide or show the draft and the words transcribed so far. */
+/** Dimmed words can still change. Select the sound bars to hide or show all the text. */
 export const Dictating: Story = {
   args: {
     text: "Read my notes",
     working: true,
-    dictation: dictationIn({ phase: "listening", text: "from this week" }),
+    dictation: dictationIn({
+      phase: "listening",
+      text: "from this week",
+      tail: "and turn them into",
+      late: true,
+    }),
   },
   play: async ({ canvasElement }) => {
+    // The dimmed words already show that more are coming, even when transcription is slow.
+    await expect(canvasElement.querySelector("[data-slot=coming-words]")).toBeNull();
     const canvas = within(canvasElement);
-    const text = canvas.getByText("Read my notes from this week");
+    const text = canvas.getByText(/^Read my notes from this week/);
+    const tail = canvas.getByText("and turn them into");
+    await expect(text).toHaveTextContent("Read my notes from this week and turn them into");
+    await expect(getComputedStyle(tail).color).not.toBe(getComputedStyle(text).color);
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
     await expect(canvas.getByRole("status")).toHaveTextContent("Dictating");
@@ -648,8 +658,8 @@ export const Dictating: Story = {
 };
 
 /**
- * If transcription takes over 1s, three gray dots pulse softly after the last words.
- * They stay still with reduced motion. You can still send, stop dictating, or discard.
+ * If transcription takes over 1s and no words are dimmed, three gray dots appear.
+ * They pulse softly unless you prefer reduced motion. You can still send, stop dictating, or discard.
  */
 export const SlowTranscription: Story = {
   args: {
@@ -764,10 +774,10 @@ function BoxWithDictation({
       new Dictation({
         transport: {
           start: async () => ({ id: "story" }),
-          sound: async () => ({ text: "" }),
+          sound: async () => ({ text: "", tail: "" }),
           finish: async () => {
             await lastWords;
-            return { text: "from this week" };
+            return { text: "from this week", tail: "" };
           },
           cancel: async () => {},
         },
