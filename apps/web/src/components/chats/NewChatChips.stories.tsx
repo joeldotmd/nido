@@ -266,7 +266,10 @@ export const Agents: Story = {
 
 const openMenu = async (canvasElement: HTMLElement) => {
   await userEvent.click(within(canvasElement).getByRole("button", { name: "Agent and model" }));
-  return within(await screen.findByRole("dialog", { name: "Agent and model" }));
+  const menu = await screen.findByRole("dialog", { name: "Agent and model" });
+  // findByRole can find the menu before it fades in.
+  await waitFor(() => expect(menu).toBeVisible());
+  return within(menu);
 };
 
 /** Save two effort levels for one model, then choose and remove the first favorite. */
