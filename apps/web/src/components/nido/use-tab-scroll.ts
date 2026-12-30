@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { tabPart, useTabPart } from "./tab-places";
 
 /**
@@ -57,6 +57,11 @@ function distanceTo(element: HTMLElement, place: ScrollPlace): number {
   return block.getBoundingClientRect().top - edge + place.anchor.offset;
 }
 
+function scrollToPlace(element: HTMLElement, place: ScrollPlace) {
+  const distance = distanceTo(element, place);
+  if (Math.abs(distance) >= 1) element.scrollTop += distance;
+}
+
 /**
  * Restore the tab's scroll position once the page is no longer `busy`. With `startAtEnd`,
  * a tab with no saved position opens at the bottom. Follow either position as the content
@@ -84,7 +89,15 @@ export function useTabScroll(
     return () => element.removeEventListener("scroll", keep);
   }, [scrollRef, tabPlace]);
 
-  useEffect(() => {
+  // Rows can render after the animation callbacks for this frame have run.
+  // Waiting for the next frame would briefly show the wrong part of the page.
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (!following.current || !element || !restore.current || restore.current === "done") return;
+    scrollToPlace(element, restore.current.place);
+  });
+
+  useLayoutEffect(() => {
     const element = scrollRef.current;
     if (busy || !element || tabKey === null || restore.current === "done") return;
     if (restore.current === null) {
@@ -109,8 +122,7 @@ export function useTabScroll(
       pause();
     }
     const follow = () => {
-      const distance = distanceTo(element, place);
-      if (Math.abs(distance) >= 1) element.scrollTop += distance;
+      scrollToPlace(element, place);
       if (performance.now() >= until) finish();
       else frame = requestAnimationFrame(follow);
     };
